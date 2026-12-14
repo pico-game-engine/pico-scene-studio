@@ -22,6 +22,19 @@ inline QString conflict(QWidget *host,QAction *current,const QKeySequence &keys)
 }
 }
 
+void Editor::indexCommand(QAction *action,const QString &name) {
+    if(commandsIndex.contains(action))return;
+    commandsIndex<<action;
+    action->setProperty("commandName",name);
+    action->setProperty("factoryKeys",QKeySequence::listToString(action->shortcuts()));
+    const auto path="commands/keys/"+studio_commands::key(name);
+    QSettings prefs("PicoGameEngine","SceneStudio");
+    if(prefs.contains(path)) {
+        auto keys=QKeySequence::fromString(prefs.value(path).toString());
+        if(studio_commands::conflict(this,action,keys).isEmpty())action->setShortcut(keys);
+    }
+}
+
 void Editor::setupCommands(QMenu *files,QMenu *projects,QMenu *editMenu,QMenu *viewMenu,QMenu *options,
                            QMenu *buildMenu,QAction *playGameAction) {
     using namespace studio_commands;
@@ -53,10 +66,11 @@ void Editor::setupCommands(QMenu *files,QMenu *projects,QMenu *editMenu,QMenu *v
         for(auto *a:viewMenu->actions()) if(a->text()=="Play Inspector") a->trigger();
         if(!tileWorkspace) preview->setFocus();
     });
+    toolsForRibbon.debug=debug;
     debug->setShortcut(Qt::Key_F7);
     focusGame=viewMenu->addAction("Focus game");focusGame->setCheckable(true);focusGame->setShortcut(Qt::Key_F11);
     connect(focusGame,&QAction::toggled,this,&Editor::updateFocus);
-    for(bool save:{true,false}) viewMenu->addAction(save?"Save layout…":"Restore layout…",this,[this,save] {
+    for(bool save:{true,false}) (save?toolsForRibbon.saveLayout:toolsForRibbon.restoreLayout)=viewMenu->addAction(save?"Save layout…":"Restore layout…",this,[this,save] {
         if(stop->isEnabled()) {statusBar()->showMessage("Stop Play to change workspace layouts.",5000);return;}
         QSettings prefs("PicoGameEngine","SceneStudio");prefs.beginGroup("workspaces");
         auto names=prefs.value("names").toStringList();
@@ -70,11 +84,16 @@ void Editor::setupCommands(QMenu *files,QMenu *projects,QMenu *editMenu,QMenu *v
             if(!names.contains(name))names<<name;
             prefs.setValue("names",names);prefs.setValue(id+"state",saveState(1));
             prefs.setValue(id+"quad",quad->isChecked());
+            prefs.setValue(id+"ribbon",ribbon->state());
             for(auto *panel:panels) prefs.setValue(id+panel->objectName(),panel->state());
         } else {
             quad->setChecked(prefs.value(id+"quad").toBool());
             if(!restoreState(prefs.value(id+"state").toByteArray(),1)) {
                 statusBar()->showMessage("Cannot restore this layout. Use Reset Layout.",6000);return;
+            }
+            if(prefs.contains(id+"ribbon")) {
+                ribbon->restore(prefs.value(id+"ribbon").toMap());
+                ribbon->persist();
             }
             for(auto *panel:panels) panel->restore(prefs.value(id+panel->objectName()).toMap());
             for(auto *panel:panels)panel->syncDock();
@@ -117,8 +136,8 @@ void Editor::setupCommands(QMenu *files,QMenu *projects,QMenu *editMenu,QMenu *v
         menu.addAction("Edit nodes",this,&Editor::openNodes);
         menu.exec(list->viewport()->mapToGlobal(point));
     });
-    buildMenu->addAction("Resource budget…",this,&Editor::showBudget);
-    buildMenu->addAction("Package profile…",this,[this] {
+    toolsForRibbon.budget=buildMenu->addAction("Resource budget…",this,&Editor::showBudget);
+    toolsForRibbon.profile=buildMenu->addAction("Package profile…",this,[this] {
         QSettings prefs("PicoGameEngine","SceneStudio");prefs.beginGroup("packages");
         auto names=prefs.value("names").toStringList();bool ok=false;
         const auto name=QInputDialog::getItem(this,"Package profile","Choose or name a profile",names,
@@ -143,6 +162,7 @@ void Editor::setupCommands(QMenu *files,QMenu *projects,QMenu *editMenu,QMenu *v
         if(tileWorkspace) {statusBar()->showMessage("Open a 3D scene to place model assets.",5000);return;}
         openLibrary();assetBrowser->favoriteAssets();
     });
+    toolsForRibbon.favorites=favorites;
     favorites->setShortcut(QKeySequence("Ctrl+Shift+L"));
     auto *palette=editMenu->addAction("Command palette…");
     palette->setShortcut(QKeySequence("Ctrl+Shift+P"));
@@ -151,20 +171,19 @@ void Editor::setupCommands(QMenu *files,QMenu *projects,QMenu *editMenu,QMenu *v
             auto name=path+" › "+a->text().remove('&');
             if(a->menu()) {collect(a->menu(),name);continue;}
             if(a->isSeparator() || a->text().isEmpty() || commandsIndex.contains(a) || a->shortcutContext()==Qt::WidgetShortcut) continue;
-            commandsIndex<<a;
-            a->setProperty("commandName",name);
-            a->setProperty("factoryKeys",QKeySequence::listToString(a->shortcuts()));
-            const auto shortcut="commands/keys/"+key(name);
-            if(prefs.contains(shortcut)) {
-                const auto keys=QKeySequence::fromString(prefs.value(shortcut).toString());
-                if(conflict(this,a,keys).isEmpty())a->setShortcut(keys);
-            }
+            indexCommand(a,name);
             if(a==check || a==debug || a->text()=="Check project")
                 connect(a,&QAction::triggered,this,[this,a]{repeatCommand=a;});
             if(projectActions.contains(a)) a->setStatusTip("Open a project to use this command.");
         }
     };
     for(auto *a:menuBar()->actions()) if(a->menu()) collect(a->menu(),a->text().remove('&'));
+    connect(ribbon->search,&QToolButton::clicked,palette,&QAction::trigger);
+    auto searchHint=[this,palette]{
+        ribbon->search->setToolTip("Command palette · "+palette->shortcut().toString(QKeySequence::NativeText));
+    };
+    connect(palette,&QAction::changed,ribbon,searchHint);
+    searchHint();
     connect(palette,&QAction::triggered,this,[this,palette] {
         QDialog dialog(this);dialog.setWindowTitle("Command palette");dialog.resize(620,490);
         QSettings prefs("PicoGameEngine","SceneStudio");
@@ -212,7 +231,7 @@ void Editor::setupCommands(QMenu *files,QMenu *projects,QMenu *editMenu,QMenu *v
             if(auto *a=current()) {
                 auto name=a->property("commandName").toString();
                 if(!pins.removeAll(name))pins<<name;
-                prefs.setValue("commands/pins",pins);refresh();
+                prefs.setValue("commands/pins",pins);ribbon->updatePins();refresh();
             }
         });
         auto change=[&](bool restore) {

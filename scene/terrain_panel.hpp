@@ -18,6 +18,7 @@ class TerrainPanel : public QDockWidget {
     int current() const;
     void choose(int index);
     void promptSave();
+    QTabWidget *editorTabs() const { return tabs; }
     std::function<void(int)> select;
     std::function<void(QString)> saveAsset;
     std::function<void(Terrain)> add;

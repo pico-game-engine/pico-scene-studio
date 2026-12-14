@@ -1,3 +1,4 @@
+#include "studio_icons.hpp"
 #include "node_presets.hpp"
 #include "event_dialog.hpp"
 #include "node_graph.hpp"
@@ -170,6 +171,7 @@ PresetBrowser::PresetBrowser() {
     search->setClearButtonEnabled(true);
     row->addWidget(search,1);
     star=new QToolButton;
+    star->setIcon(studio_icons::glyph(studio_icons::Mark::Star));
     star->setCheckable(true);
     row->addWidget(star);
     list->setMinimumHeight(36);

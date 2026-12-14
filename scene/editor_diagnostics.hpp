@@ -1,4 +1,5 @@
 #pragma once
+#include "studio_icons.hpp"
 // Editor-owned views share the same selection, undo stack and project paths.
 void Editor::setupProblems(QMenu *viewMenu) {
     setCorner(Qt::BottomLeftCorner,Qt::BottomDockWidgetArea);
@@ -11,6 +12,7 @@ void Editor::setupProblems(QMenu *viewMenu) {
     auto *row=new QHBoxLayout;
     problemSummary=new QLabel;
     problemSummary->setTextFormat(Qt::PlainText);
+    problemSummary->setWordWrap(true);
     problemSummary->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
     row->addWidget(problemSummary,1);
     auto *check=new QPushButton("Check project");
@@ -50,8 +52,10 @@ void Editor::setupProblems(QMenu *viewMenu) {
     auto *show=viewMenu->addAction("Check project",this,[this] {
         problems->show();problems->raise();scanProblems();problemList->setFocus();
     });
+    toolsForRibbon.check=show;
     show->setShortcut(QKeySequence("Ctrl+Shift+F7"));
     health=new QPushButton;
+    health->setIcon(studio_icons::glyph(studio_icons::Mark::Issues));
     health->setObjectName("ProjectHealth");
     health->setToolTip("Show project problems and recovery status");
     statusBar()->addPermanentWidget(health);
@@ -110,6 +114,7 @@ void Editor::refreshHealth() {
     if(!lastFailure.isEmpty())state=retryLabel+" blocked";
     if(!retryCommand && lastFailure.isEmpty() && !history.isClean() && !nodeEditor->pending())health->setToolTip("Undo "+history.undoText()+" · View project problems and recovery status");
     else health->setToolTip(lastFailure.isEmpty()?"Show project problems and recovery status":lastFailure);
+    if(syncRibbonHealth)syncRibbonHealth();
     health->setText(state+"  ·  Problems"+(issues.isEmpty()?QString():QString(" (%1)").arg(issues.size())));
 }
 
@@ -157,7 +162,11 @@ void Editor::scanProblems() {
         line->setToolTip(1,item.location);line->setToolTip(2,item.message);
     }
     if(!issues.isEmpty()) problemList->setCurrentItem(problemList->topLevelItem(qBound(0,previous,int(issues.size()-1))));
-    QString summary=QString("%1 errors · %2 warnings").arg(errors).arg(issues.size()-errors);
+    const auto warnings=issues.size()-errors;
+    QStringList counts;
+    if(errors)counts << QString::number(errors) + (errors==1 ? " error" : " errors");
+    if(warnings)counts << QString::number(warnings) + (warnings==1 ? " warning" : " warnings");
+    QString summary=counts.join(" · ");
     if(!lastFailure.isEmpty()) {
         if(!externalFailure && !errors && nodeEditor->blockingIssue().isEmpty()) {
             statusBar()->clearMessage();

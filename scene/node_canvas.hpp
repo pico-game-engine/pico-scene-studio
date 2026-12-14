@@ -104,7 +104,7 @@ class Canvas final : public QWidget {
     PresetBrowser *library = nullptr;
     QVector<Graph> undo, redo;
     QList<QStringList> choices;
-    QPushButton *start = new QPushButton("+ Add Rule",this);
+    QPushButton *start = new QPushButton("Add Rule",this);
 
     Canvas() {
         setMinimumSize(180,96);
@@ -581,6 +581,51 @@ class Canvas final : public QWidget {
         positionEdit();
         update();
     }
+  public:
+    void editNode(int i) {
+        if(i<0 || i>=graph.size())return;
+        if(graph[i].takesValue())editValue(i);else pickOperation(i);
+    }
+    void connectNode(int i,bool fromRibbon=false) {
+        if(i<0 || i>=graph.size() || eventTools)return;
+        if(fromRibbon)last=rect().center();
+        // An action has no output. Branch from its source or fill a missing input.
+        const bool branch=graph[i].type>=Action && graph[i].input>=0;
+        wire=branch?graph[i].input:i;
+        fromInput=graph[wire].type>=Action;
+        extendWire(true,branch);
+    }
+    void arrangeSelection() {
+        if(eventTools || selected.size()<2)return;
+        finishEdit();
+        auto indices=selected.values();
+        std::sort(indices.begin(),indices.end());
+        QPointF anchor=graph[indices.first()].pos;
+        auto next=graph;
+        for(int i:indices) {
+            anchor.setX(qMin(anchor.x(),graph[i].pos.x()));
+            anchor.setY(qMin(anchor.y(),graph[i].pos.y()));
+        }
+        // Keep rule order and links. Place branches on the next free row,
+        // leaving unselected nodes exactly where the author put them.
+        QSet<int> placed;
+        for(int i:indices) {
+            int parent=graph[i].input;
+            QPointF pos=placed.contains(parent)?next[parent].pos+QPointF(222,0):anchor;
+            auto occupied=[&] {
+                for(int j=0;j<next.size();++j) {
+                    if(selected.contains(j) && !placed.contains(j))continue;
+                    auto delta=next[j].pos-pos;
+                    if(qAbs(delta.x())<widthNode+14 && qAbs(delta.y())<heightNode+14)return true;
+                }
+                return false;
+            };
+            while(occupied())pos.ry()+=120;
+            next[i].pos=pos;
+            placed.insert(i);
+        }
+        checkpoint();graph=std::move(next);refresh();frame();
+    }
     void duplicateNodes() {
         if (selected.isEmpty()) return;
         checkpoint();
@@ -607,6 +652,7 @@ class Canvas final : public QWidget {
         frame();
         refresh();
     }
+  private:
     void addAt(Type type,QPointF point) {
         picker->clear();
         const auto pos=freePosition(world(point)-QPointF(widthNode/2,heightNode/2));
@@ -638,22 +684,13 @@ class Canvas final : public QWidget {
         actions[C::FrameAll]=commands.addAction("Frame All",this,&Canvas::frame);
         actions[C::FrameAll]->setEnabled(!graph.isEmpty());
         if (i>=0) {
-            actions[C::Edit]=commands.addAction("Edit",this,[this,i]{
-                if (graph[i].takesValue()) editValue(i);
-                else pickOperation(i);
-            });
+            actions[C::Edit]=commands.addAction("Edit",this,[this,i]{editNode(i);});
             actions[C::Delete]=commands.addAction("Delete",this,&Canvas::erase);
         }
         if (!eventTools && i>=0) {
             actions[C::Frame]=commands.addAction("Frame",this,[this,i]{focusNode(i);});
             actions[C::Duplicate]=commands.addAction("Duplicate",this,&Canvas::duplicateNodes);
-            actions[C::AddConnected]=commands.addAction("Add Connected",this,[this,i]{
-                // An action has no output. Branch from its source or fill a missing input.
-                const bool branch=graph[i].type>=Action && graph[i].input>=0;
-                wire=branch ? graph[i].input : i;
-                fromInput=graph[wire].type>=Action;
-                extendWire(true,branch);
-            });
+            actions[C::AddConnected]=commands.addAction("Add Connected",this,[this,i]{connectNode(i);});
         } else if (!eventTools) {
             actions[C::AddRule]=commands.addAction("Add Rule",this,[this,point]{addRuleAt(point);});
             actions[C::Trigger]=commands.addAction("Trigger",this,[this,point]{addAt(Trigger,point);});

@@ -59,6 +59,140 @@ static void choose(const QString &path, int *count = nullptr) {
 }
 
 struct StudioTest {
+    static void sceneRibbon() {
+        using R=SceneRibbon;
+        QSettings prefs("PicoGameEngine","SceneStudio");
+        Editor w;
+        auto *r=w.ribbon;
+        w.resize(1540,900);
+        w.show();
+        auto settle=[] {QTest::qWait(46);};
+        auto button=[&](QString label)->QAbstractButton*{
+            for(auto *b:r->findChildren<QAbstractButton*>())
+                if(b->isVisible() && b->text()==label)return b;
+            return nullptr;
+        };
+        auto capture=[&](QString name,QWidget *widget){
+            auto path=qEnvironmentVariable("STUDIO_TEST_SCREENSHOTS");
+            if(!path.isEmpty())CHECK(widget->grab().save(QDir(path).filePath(name+".png")));
+        };
+        auto checkIcons=[&] {
+            for(auto *b:r->findChildren<QAbstractButton*>()) {
+                if(!b->isVisible() || b->text().isEmpty() || b->window()!=w.window())continue;
+                if(b->icon().isNull())qFatal("Missing ribbon icon for %s",qPrintable(b->text()));
+                CHECK(!b->icon().pixmap(16,16).isNull());
+            }
+        };
+        auto tab=[&](R::Tab i) {
+            r->tabs->setCurrentIndex(i);settle();
+            CHECK(r->tabs->currentIndex()==i);
+            capture("ribbon-"+r->tabs->tabText(i),r);
+            checkIcons();
+            if(r->tabs->isVisible())for(int t=0;t<r->tabs->count();++t)
+                if(r->tabs->isTabVisible(t))CHECK(r->tabs->rect().contains(r->tabs->tabRect(t)));
+        };
+        settle();
+        CHECK(button("Add Asset") && w.play->isVisible());
+        const int full=r->height();
+        w.changeSelection({0,1},SelectOperation::Replace);settle();
+        auto *space=button("Space X");
+        CHECK(space && !space->isEnabled() && space->toolTip().contains("three free props"));
+        w.changeSelection({0,1,2},SelectOperation::Replace);settle();
+        CHECK(space->isEnabled() && button("Align Z"));
+        button("Align Z")->click();
+        space->click();settle();
+        const auto &objects=w.scene.objects;
+        CHECK(objects[0].position.y()==objects[1].position.y() && objects[1].position.y()==objects[2].position.y());
+        QList<double> xs;
+        for(int i:{0,1,2})xs<<objects[i].position.x();
+        std::sort(xs.begin(),xs.end());
+        CHECK(qAbs(xs[1]*2-xs[0]-xs[2])<0.001);
+        capture("ribbon-arrange",r);checkIcons();
+        tab(R::View);
+        tab(R::Insert);
+        auto *gallery=qobject_cast<QToolButton*>(button("Gallery ▾"));
+        CHECK(gallery && gallery->menu());
+        int count=w.scene.objects.size();
+        gallery->menu()->popup(w.mapToGlobal(QPoint(100,180)));settle();
+        auto *items=gallery->menu()->findChild<QListWidget*>();
+        CHECK(items && items->count() && !items->item(0)->icon().isNull());
+        items->itemClicked(items->item(0));settle();
+        CHECK(w.scene.objects.size()==count+1 && r->tabs->currentIndex()==R::Design);
+        tab(R::City);CHECK(button("Add road segment…"));
+        tab(R::Terrain);CHECK(button("Generate") && !button("Sculpt")->isEnabled());
+        tab(R::Build);CHECK(button("Check PicoCalc"));
+        tab(R::Gameplay);CHECK(button("Game Flow") && !button("Game Flow")->isEnabled());
+        auto *presets=qobject_cast<QToolButton*>(button("Presets ▾"));
+        CHECK(presets && presets->menu());
+        presets->menu()->popup(w.mapToGlobal(QPoint(100,190)));settle();
+        auto *entries=presets->menu()->findChild<QListWidget*>();
+        CHECK(entries && entries->count() && !entries->item(0)->icon().isNull());
+        capture("ribbon-presets",entries);
+        presets->menu()->close();
+        button("Node Editor")->click();w.nodeEditor->showSceneRules();settle();
+        capture("ribbon-rules",r);checkIcons();
+        CHECK(button("Add Rule"));
+        button("Add Rule")->click();settle();
+        CHECK(button("Duplicate Nodes") && button("Duplicate Nodes")->isEnabled());
+        CHECK(button("Arrange Nodes") && button("Arrange Nodes")->isEnabled());
+        button("Arrange Nodes")->click();settle();
+        w.nodePanel->toggleAction()->setChecked(false);settle();
+        tab(R::Design);
+        w.select(0);settle();
+        CHECK(button("Object Nodes") && !button("Align X"));
+        const auto wide=r->state();
+        auto custom=wide;
+        custom["pins"]=QStringList{"Project › Game Flow"};
+        custom["hidden"]=QStringList{"0/Create"};
+        custom["mode"]=int(R::Compact);
+        r->restore(custom);settle();
+        CHECK(!button("Add Asset") && button("More…") && button("Game Flow"));
+        CHECK(r->height()<full);
+        r->persist();
+        {
+            Editor reopened;
+            CHECK(reopened.ribbon->state()==custom);
+        }
+        r->restore(wide);r->persist();settle();
+        CHECK(button("Add Asset") && !button("Game Flow"));
+        r->setMode(R::Compact);settle();
+        w.resize(825,680);settle();
+        CHECK(button("More…") && w.play->isVisible() && r->modeButton->isVisible());
+        auto *overflow=qobject_cast<QToolButton*>(button("More…"))->menu();
+        overflow->aboutToShow();
+        CHECK(!overflow->actions().isEmpty());
+        capture("ribbon-compact",r);
+        if(!r->tabs->isVisible())CHECK(button("Design ▾"));
+        w.resize(665,670);settle();
+        for(auto *b:{w.play,r->modeButton,r->search,r->problems})
+            CHECK(r->rect().contains(QRect(b->mapTo(r,QPoint()),b->size())));
+        w.resize(1540,790);settle();
+        CHECK(r->tabs->isVisible());
+        const int compact=r->height();
+        r->setMode(R::Collapsed);settle();
+        CHECK(!button("Add Asset") && w.play->isVisible() && r->height()<compact);
+        QTest::mouseClick(r->tabs,Qt::LeftButton,{},r->tabs->tabRect(0).center());settle();
+        CHECK(button("Add Asset"));
+        QTest::mouseClick(r->tabs,Qt::LeftButton,{},r->tabs->tabRect(0).center());settle();
+        CHECK(!button("Add Asset"));
+        r->setMode(R::Expanded);settle();
+        w.activateWindow();settle();
+        QTest::keyClick(&w,Qt::Key_F10);QTest::keyClick(&w,Qt::Key_5);settle();
+        CHECK(r->tabs->currentIndex()==R::Gameplay);
+        QTest::keyClick(&w,Qt::Key_A);settle();
+        CHECK(w.nodeEditor->isVisible());
+        w.nodePanel->toggleAction()->setChecked(false);settle();
+        w.nodeEditor->reload();
+        w.setDocument(starterWorld(Starter::Tiles).rooms.first(),{},{});settle();
+        CHECK(r->tiles->isVisible() && !r->tabs->isTabVisible(R::Terrain));
+        capture("ribbon-tiles",r);checkIcons();
+        tab(R::Gameplay);CHECK(!button("Game Settings") && button("Node Editor"));
+        w.setDocument(starterScene(),{},{});settle();
+        CHECK(r->tabs->isTabVisible(R::Insert) && button("Add Asset"));
+        prefs.remove("ribbon");
+        prefs.remove("commands/pins");
+    }
+
     static void dockRestart() {
         QSettings prefs("PicoGameEngine","SceneStudio");
         // Tests run with an isolated settings directory. Exercise real closeEvent
@@ -136,17 +270,47 @@ struct StudioTest {
         const auto screenshots=qEnvironmentVariable("STUDIO_TEST_SCREENSHOTS");
         if(!screenshots.isEmpty()) {
             Editor w;
-            const auto world=starterWorld(Starter::Exploration);
-            w.setDocument(world.rooms.value(world.entry),{},{});
+            QTemporaryDir project;
+            CHECK(project.isValid());
+            w.newProject(false,Starter::Exploration,QDir(project.path()).filePath("Beacon Run"));
             w.resize(1540,930);
             w.show();
+            auto capture=[&](QString name,QWidget *widget){
+                QTest::qWait(175);
+                CHECK(widget->grab().save(QDir(screenshots).filePath(name+".png")));
+            };
+            w.select(-1);
+            capture("canvas-workspace",&w);
+            w.ribbon->tabs->setCurrentIndex(SceneRibbon::Gameplay);
+            capture("gameplay-toolbar",w.ribbon);
+            w.ribbon->tabs->setCurrentIndex(SceneRibbon::Design);
+            w.helpPanel->open();
+            capture("help-docked",&w);
+            w.helpPanel->toggleAction()->setChecked(false);
+            w.resize(1050,770);
+            w.changeView(2);w.openLibrary();
+            capture("compact-split",&w);
+            w.changeView(0);w.resize(1540,930);
+            w.assetBrowser->findAsset("house");
+            capture("library",&w);
+            w.inspectorPanel->open();
+            w.assetBrowser->findChild<QLineEdit*>()->setText("crate");
             w.select(2);
+            capture("floating-panels",&w);
+            w.assetBrowser->findChild<QLineEdit*>()->clear();
             auto *library=dock(w.libraryPanel,"Dock Left");
             auto *inspector=dock(w.inspectorPanel,"Dock Right");
             QTest::qWait(250);
             w.resizeDocks({library,w.previewDock,inspector},{308,930,290},Qt::Horizontal);
             QTest::qWait(250);
             CHECK(w.grab().save(QDir(screenshots).filePath("docked-panels.png")));
+            QTimer::singleShot(100,&w,[&]{
+                auto *workspace=dynamic_cast<author::Workspace*>(w.findChild<QWidget*>("AssetWorkspace"));
+                CHECK(workspace);
+                capture("asset-tools",workspace);
+                workspace->leave();
+            });
+            w.openAsset("crate");
         }
     }
 
@@ -292,6 +456,8 @@ struct StudioTest {
             fields.last()->setText(sandbox.path());fields.first()->setText("Quick Start");
             auto *quick=wizard->button(QWizard::CustomButton1);
             CHECK(quick && quick->isVisible() && quick->isEnabled());
+            for(auto which:{QWizard::CustomButton1,QWizard::BackButton,QWizard::FinishButton,QWizard::CancelButton})
+                CHECK(!wizard->button(which)->icon().isNull());
             const auto dir=qEnvironmentVariable("STUDIO_TEST_SCREENSHOTS");
             if(!dir.isEmpty()) CHECK(wizard->grab().save(QDir(dir).filePath("create-play.png")));
             quick->click();
@@ -1582,6 +1748,7 @@ struct StudioTest {
     }
 
     static void run(const QDir &root) {
+        sceneRibbon();
         dockRestart();
         counterRules();
         timerRules();
@@ -1788,7 +1955,7 @@ struct StudioTest {
         auto *search = reader->findChild<QLineEdit*>();
         auto *topics = reader->findChild<QListWidget*>();
         CHECK(topics->count()>=28);
-        for (auto term : {"divider between them","Command palette","Debug Scene","Package and Reveal","Create and Play","Solo selected layer","Live node updates","Preview a draft Game Flow","Build did not run","Guard patrol","Graph diagnostics","Typed reward","UI Designer","First game walkthrough","Estimated startup peak","Beacon Run","World Map","Advance quest","Remember room","Watch for player","Edit collision box","Camera timeline","Insert Linked Prefab","Sky Ferry","Run prop function","Collision box","State machine","Performance profiler","Design panel","Cloud Run","Round Trip","Edit waypoints","Bind control","Input cooldown","Calculate variable","Camera pan","Animation state","Breakpoint","Switchyard","Track manager","Design HUD","Stream scenery","Props collide","Save Prop Prefab","Pick in view","Trade items","Answer chosen","Set checkpoint","Market Day","Random item","Game Settings","HUD item indicator","AND NOT","Timer expires","Repeat timer","Beat the Clock","Open target","Play Inspector","Set counter","Game Flow","Title Menu Setup","Fail level","Back Up and Install","Applications → Games","Logo Editor","Edit Logo","Game Flow canvas","Project Browser","Recover scene","Check PicoCalc Compatibility","Archive Project",
+        for (auto term : {"Customize ribbon","key tips","Space X","divider between them","Command palette","Debug Scene","Package and Reveal","Create and Play","Solo selected layer","Live node updates","Preview a draft Game Flow","Build did not run","Guard patrol","Graph diagnostics","Typed reward","UI Designer","First game walkthrough","Estimated startup peak","Beacon Run","World Map","Advance quest","Remember room","Watch for player","Edit collision box","Camera timeline","Insert Linked Prefab","Sky Ferry","Run prop function","Collision box","State machine","Performance profiler","Design panel","Cloud Run","Round Trip","Edit waypoints","Bind control","Input cooldown","Calculate variable","Camera pan","Animation state","Breakpoint","Switchyard","Track manager","Design HUD","Stream scenery","Props collide","Save Prop Prefab","Pick in view","Trade items","Answer chosen","Set checkpoint","Market Day","Random item","Game Settings","HUD item indicator","AND NOT","Timer expires","Repeat timer","Beat the Clock","Open target","Play Inspector","Set counter","Game Flow","Title Menu Setup","Fail level","Back Up and Install","Applications → Games","Logo Editor","Edit Logo","Game Flow canvas","Project Browser","Recover scene","Check PicoCalc Compatibility","Archive Project",
                           "Set category", "Blender executable", "Send to Studio", "Cancel a Blender edit", "Bake in Blender",
                           "Save to Library and Return to Scene", "compact library", "Quad View", "Review bake",
                           "Delete from Library", "Rename in Library", "Select in Scene",
@@ -1816,5 +1983,6 @@ int main(int argc,char **argv) {
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,tmp.path());
     StudioLog::start(tmp.path());
-    StudioTest::run(QDir(tmp.path()));
+    if(app.arguments().contains("--ribbon"))StudioTest::sceneRibbon();
+    else StudioTest::run(QDir(tmp.path()));
 }

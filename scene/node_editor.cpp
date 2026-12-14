@@ -1,3 +1,4 @@
+#include "studio_icons.hpp"
 #include "node_editor.hpp"
 #include "settings_nodes.hpp"
 #include "event_dialog.hpp"
@@ -591,6 +592,7 @@ class NodeWorkspace final : public NodeEditor {
         flowEditor->checked=[this](const QString &issue){
             flowDelay.stop();
             flowIssue=issue;
+            if(ribbonChanged)ribbonChanged();
             showFeedback();
         };
         flowEditor->changed=[this]{
@@ -606,6 +608,7 @@ class NodeWorkspace final : public NodeEditor {
             picking=-1;
             object->pickOpenTarget(-1);
             pages->setCurrentIndex(i);
+            if(ribbonChanged)ribbonChanged();
             showFeedback();
             if (i==0) { describeRules(); refreshLibrary(); }
             frameObject->setVisible(i==1);
@@ -627,9 +630,10 @@ class NodeWorkspace final : public NodeEditor {
         more->setMenu(overflow);
         more->setPopupMode(QToolButton::InstantPopup);
         auto command=[this,overflow](const QString &label,auto fn) {
-            auto *action=new QAction(label,this);
+            auto *action=new QAction(studio_icons::commandIcon(label),label,this);
             connect(action,&QAction::triggered,this,fn);
             auto *tool=new QToolButton;
+            tool->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
             tool->setDefaultAction(action);
             tools.append(tool);
             bar->addWidget(tool);
@@ -649,7 +653,20 @@ class NodeWorkspace final : public NodeEditor {
         auto *erase=command("Delete",[this]{canvas->erase();});
         auto *undo=command("Undo",[this]{canvas->history(true);});
         auto *redo=command("Redo",[this]{canvas->history(false);});
-        command("Frame All",[this]{canvas->frame();});
+        auto *frameAll=command("Frame All",[this]{canvas->frame();});
+        auto *editNode=new QAction("Edit Node",this);
+        auto *duplicate=new QAction("Duplicate Nodes",this);
+        auto *link=new QAction("Add Connected",this);
+        connect(editNode,&QAction::triggered,this,[this]{canvas->editNode(canvas->current());});
+        connect(duplicate,&QAction::triggered,canvas,&Canvas::duplicateNodes);
+        connect(link,&QAction::triggered,this,[this]{canvas->connectNode(canvas->current(),true);});
+        auto *arrange=new QAction("Arrange Nodes",this);
+        arrange->setStatusTip("Select at least two scene nodes.");
+        arrange->setToolTip("Line up the selected nodes without changing their links.");
+        connect(arrange,&QAction::triggered,canvas,&Canvas::arrangeSelection);
+        sceneCommands={addRule,editNode,duplicate,link,erase,save,frameAll,arrange};
+        for(auto *a:{editNode,link})a->setStatusTip("Select one scene node.");
+        for(auto *a:{duplicate,erase})a->setStatusTip("Select one or more scene nodes.");
         command("UI Designer…",[this]{
             auto draft=canvas->graph;
             int selected=canvas->current();
@@ -738,6 +755,7 @@ class NodeWorkspace final : public NodeEditor {
             status->setText("Click the second prop in the 3D view.");
         });
         auto *design=new QPushButton;
+        design->setIcon(studio_icons::commandIcon("Edit"));
         form->addRow(design);
         connect(design,&QPushButton::clicked,this,[this] {
             int i=canvas->current();
@@ -807,6 +825,11 @@ class NodeWorkspace final : public NodeEditor {
             const int i=canvas->current();
             const auto count=canvas->selected.size();
             erase->setEnabled(count>0);
+            duplicate->setEnabled(count>0);
+            arrange->setEnabled(count>=2);
+            editNode->setEnabled(i>=0);
+            link->setEnabled(i>=0);
+            if(ribbonChanged)ribbonChanged();
             undo->setEnabled(!canvas->undo.isEmpty());redo->setEnabled(!canvas->redo.isEmpty());
             save->setEnabled(!canvas->graph.isEmpty());
             earlier->setEnabled(canvas->neighbor(-1)>=0);
@@ -958,6 +981,11 @@ class NodeWorkspace final : public NodeEditor {
         if (projectChanged) { describeRules(); refreshLibrary(); }
     }
 
+    bool sceneRulesVisible() const override {return canvas->isVisible();}
+    void insertPreset(const Preset &preset) override {
+        showSceneRules();
+        insertGroup(&preset,true);
+    }
     void showLibrary() override {
         showSceneRules();
         side->setCurrentWidget(presets);
@@ -1102,4 +1130,28 @@ class NodeWorkspace final : public NodeEditor {
 
 NodeEditor *NodeEditor::create(const Scene &scene,const Library &library) {
     return new NodeWorkspace(scene,library);
+}
+
+QIcon NodeEditor::presetPreview(const studio_nodes::Preset &preset) {
+    using namespace studio_nodes;
+    const auto graph=logic::decode(preset.data.toArray());
+    QPixmap pix(240,108);
+    pix.fill(Qt::transparent);
+    if(graph.isEmpty())return QIcon(pix);
+    QPainter painter(&pix);
+    painter.setRenderHint(QPainter::Antialiasing);
+    auto box=bounds(graph);
+    const auto scale=qMin(224./box.width(),96./box.height());
+    painter.translate(120,54);
+    painter.scale(scale,scale);
+    painter.translate(-box.center());
+    painter.setPen(QPen(QApplication::palette().text().color(),8));
+    for(auto &node:graph)if(node.input>=0)
+        painter.drawLine(graph[node.input].pos+QPointF(widthNode,heightNode/2),node.pos+QPointF(0,heightNode/2));
+    painter.setPen(Qt::NoPen);
+    for(auto &node:graph){
+        painter.setBrush(colors[node.type]);
+        painter.drawRoundedRect(QRectF(node.pos,QSizeF(widthNode,heightNode)),14,14);
+    }
+    return QIcon(pix);
 }

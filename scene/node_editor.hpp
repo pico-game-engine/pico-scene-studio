@@ -5,6 +5,7 @@
 #include <QWidget>
 #include <functional>
 
+namespace studio_nodes { struct Preset; }
 struct Scene;
 struct PlayState;
 struct ObjectEvent;
@@ -35,7 +36,11 @@ class NodeEditor : public QWidget {
     std::function<void(const QJsonArray &, const QJsonArray &)> publishRules;
     std::function<bool(const ItemIndicator &)> commitHud;
     std::function<void(const QJsonArray &, const QJsonArray &,const std::optional<ArenaRules> &)> commit;
-    std::function<void()> pendingChanged,graphChanged;
+    std::function<void()> pendingChanged,graphChanged,ribbonChanged;
+    QList<QAction *> sceneCommands;
+    virtual bool sceneRulesVisible() const=0;
+    static QIcon presetPreview(const studio_nodes::Preset &preset);
+    virtual void insertPreset(const studio_nodes::Preset &preset)=0;
     std::function<void(int,const ObjectEvent &,bool,bool)> commitObject;
     std::function<void()> frameTarget;
     std::function<void(int)> selectObject;

@@ -1,3 +1,4 @@
+#include "studio_icons.hpp"
 #include "canvas_panel.hpp"
 #include <QAction>
 #include <QApplication>
@@ -39,19 +40,23 @@ CanvasPanel::CanvasPanel(QMainWindow *host, const QString &title, const QString 
     handle->setToolTip("Drag to move. Release at a highlighted editor edge to dock.");
     handle->installEventFilter(this);
     row->addWidget(handle, 1);
-    auto button = [&](const QString &symbol, const QString &hint) {
+    using M=studio_icons::Mark;
+    auto button = [&](const QString &symbol, const QString &hint,M mark) {
         auto *b = new QToolButton;
         b->setObjectName("PanelButton");
         b->setText(symbol);
+        b->setIcon(studio_icons::glyph(mark));
+        b->setIconSize({14,14});
         b->setFixedSize(22, 22);
         b->setToolTip(hint);
         b->setAccessibleName(hint);
         row->addWidget(b);
         return b;
     };
-    collapseButton = button("▴", "Collapse panel");
-    auto *dockButton = button("Dock", "Dock panel");
-    dockButton->setFixedWidth(qMax(48,dockButton->fontMetrics().horizontalAdvance(dockButton->text())+10));
+    collapseButton = button("▴", "Collapse panel",M::Up);
+    auto *dockButton = button("Dock", "Dock panel",M::Dock);
+    dockButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    dockButton->setFixedWidth(dockButton->fontMetrics().horizontalAdvance(dockButton->text())+28);
     auto *menu = new QMenu(dockButton);
     for (auto entry : {std::pair{"Dock Left", Qt::LeftDockWidgetArea}, {"Dock Right", Qt::RightDockWidgetArea},
                        {"Dock Top", Qt::TopDockWidgetArea}, {"Dock Bottom", Qt::BottomDockWidgetArea}}) {
@@ -61,8 +66,8 @@ CanvasPanel::CanvasPanel(QMainWindow *host, const QString &title, const QString 
     dockButton->setPopupMode(QToolButton::InstantPopup);
     indicator = new QRubberBand(QRubberBand::Rectangle, host);
     indicator->setAttribute(Qt::WA_TransparentForMouseEvents);
-    detachButton = button("↗", "Detach window");
-    auto *close = button("×", "Close panel");
+    detachButton = button("↗", "Detach window",M::Expand);
+    auto *close = button("×", "Close panel",M::Close);
     outer->addWidget(header);
     content = new QScrollArea;
     content->setFrameShape(QFrame::NoFrame);
@@ -195,6 +200,7 @@ void CanvasPanel::dockAt(Qt::DockWidgetArea area, bool restoreLayout) {
         host->splitDockWidget(neighbor, dock, neighbor->objectName().startsWith("Dock_") ? Qt::Vertical : Qt::Horizontal);
     else
         host->addDockWidget(area, dock);
+    detachButton->setIcon(studio_icons::glyph(studio_icons::Mark::Return));
     detachButton->setText("↙");
     detachButton->setToolTip("Return to canvas");
     detachButton->setAccessibleName(detachButton->toolTip());
@@ -345,6 +351,7 @@ void CanvasPanel::setCollapsed(bool value) {
     content->setVisible(!value);
     if (footer) footer->setVisible(!value);
     grip->setVisible(!value && !dock);
+    collapseButton->setIcon(studio_icons::glyph(value?studio_icons::Mark::Down:studio_icons::Mark::Up));
     collapseButton->setText(value ? "▾" : "▴");
     const QString hint = value ? "Expand panel" : "Collapse panel";
     collapseButton->setToolTip(hint);
@@ -359,6 +366,7 @@ void CanvasPanel::setDetached(bool detached) {
     leaveDock();
     setParent(host, detached ? Qt::Tool | Qt::FramelessWindowHint : Qt::Widget);
     const QString hint = detached ? "Return to canvas" : "Detach window";
+    detachButton->setIcon(studio_icons::glyph(detached?studio_icons::Mark::Return:studio_icons::Mark::Expand));
     detachButton->setText(detached ? "↙" : "↗");
     detachButton->setToolTip(hint);
     detachButton->setAccessibleName(hint);

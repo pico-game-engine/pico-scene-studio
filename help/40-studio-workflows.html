@@ -15,7 +15,7 @@
 <ol>
 <li>Open an empty 3D scene. Choose <b>Gameplay → Node Library</b>, search for <b>Typed reward</b> and click <b>Insert Group</b>. The group contains a call and a function definition.</li>
 <li>Select <b>Function entry</b>. In <b>Properties → Function parameters…</b> inspect the two inputs, <code>amount</code> (int) and <code>bonus</code> (bool). The return type is int. The <b>Return value</b> node calculates <code>arg.amount*(1+arg.bonus)</code>.</li>
-<li>Select <b>Call function</b> and open <b>Call arguments…</b>. Set amount to 5, bonus to 1 and <b>Result counter</b> to <code>points</code>. Click <b>OK</b>, <b>Apply</b> and <b>Play</b>. Look in <b>View → Play Inspector</b> for <code>points = 10</code>. Set bonus to 0 and replay to get 5.</li>
+<li>Select <b>Call function</b> and open <b>Call arguments…</b>. Set amount to 5, bonus to 1 and <b>Result counter</b> to <code>points</code>. Click <b>OK</b>, <b>Apply</b> and <b>Play Scene</b>. Look in <b>View → Play Inspector</b> for <code>points = 10</code>. Set bonus to 0 and replay to get 5.</li>
 <li>Use <b>Save Group…</b> with the call and definition selected to reuse both together. Another call can supply different arguments and a different result counter.</li>
 </ol>
 <p><img src="images/parameters.png" width="420" alt="Function parameters for reward with integer and Boolean inputs"></p>

@@ -1,4 +1,5 @@
 #pragma once
+#include "studio_icons.hpp"
 #include <QDialog>
 #include <QTimer>
 #include <QLabel>
@@ -29,9 +30,11 @@ class FirstGame final : public QDialog {
         check();progress->setValue(index+1);
         title->setText(QString("%1 / %2    ").arg(index+1).arg(steps.size())+step.title);
         instructions->setText(step.instruction);
+        launch->setIcon(studio_icons::commandIcon(step.button));
         launch->setText(step.button);
         previous->setEnabled(index>0);
         next->setText(index+1==steps.size()?"Finish":"Next");
+        next->setIcon(studio_icons::commandIcon(next->text()));
     }
 public:
     std::function<bool(int)> complete;

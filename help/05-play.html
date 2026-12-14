@@ -8,7 +8,7 @@
 <ol>
 <li>Select <b>Player start</b> in the scene list. In the layout, the gold arrow shows where the player starts and which way they face.</li>
 <li>Choose <b>Move</b> and drag the arrow onto open ground outside the entrance. Set <b>Rotation Y</b> in the inspector to point the arrow toward the door.</li>
-<li>Click <b>Play</b> to see the entrance from the player’s viewpoint. Walk with WASD or Up/Down, strafe with A/D, and turn with Left/Right.</li>
+<li>Click <b>Play Scene</b> to see the entrance from the player’s viewpoint. Walk with WASD or Up/Down, strafe with A/D, and turn with Left/Right.</li>
 </ol>
 <p><img src="images/play.png" alt="Player view of the starter village with a crate and two houses at walking height"></p>
 <p><small>The square Play view shows the scene at game resolution. Walk past the crate to check its size and clearance.</small></p>
@@ -34,13 +34,13 @@
 <h2>Clear a blocked start</h2>
 <ol>
 <li>If the <b>Cannot start Play</b> dialog appears, note the blocking object and click <b>OK</b>. The editor selects Player start and keeps your current layout.</li>
-<li>Choose <b>Move</b> and drag the gold start arrow onto open ground. Click <b>Play</b> to try again. The same clearance check is used while walking.</li>
+<li>Choose <b>Move</b> and drag the gold start arrow onto open ground. Click <b>Play Scene</b> to try again. The same clearance check is used while walking.</li>
 </ol>
 <h2>Clear a blocked destination</h2>
 <ol>
-<li>Open a Key and Door project and click <b>Play</b>. If a linked room has a blocked start, the message names its scene, object number and asset.</li>
+<li>Open a Key and Door project and click <b>Play Scene</b>. If a linked room has a blocked start, the message names its scene, object number and asset.</li>
 <li>Open that scene with <b>File → Open…</b>. Select <b>Player start</b>, choose <b>Move</b> and drag the gold arrow clear of the obstacle. Choose <b>File → Save</b>.</li>
-<li>Reopen the project and click <b>Play</b>. Walk through the unlocked door. You should arrive with room to move. If an edit blocks the return trip during Play, the door leaves you in the current room and keeps the event available.</li>
+<li>Reopen the project and click <b>Play Scene</b>. Walk through the unlocked door. You should arrive with room to move. If an edit blocks the return trip during Play, the door leaves you in the current room and keeps the event available.</li>
 </ol>
 <h2>Adjust an obstacle and try again</h2>
 <ol>
@@ -57,7 +57,7 @@
 </ol>
 <h2 id="live">Test a live rule</h2>
 <ol>
-<li>Enable <a href="23-node-editor.html#live"><b>Options → Live node updates</b></a> and start <b>Play</b> in a scene with a repeatable rule.</li>
+<li>Enable <a href="23-node-editor.html#live"><b>Options → Live node updates</b></a> and start <b>Play Scene</b> in a scene with a repeatable rule.</li>
 <li>In <b>Scene rules</b>, change a <b>Show message</b> value and press <b>Enter</b>. Trigger the event again. The new text appears while the player keeps their progress.</li>
 <li>Use <b>Stop</b> and start Play again for <b>Game starts</b>, actor setup or streaming changes. In manual mode, Resume applies pending scene rules in 3D and tile games.</li>
 </ol>
@@ -69,7 +69,7 @@
 </ol>
 <h2>Play in a separate window</h2>
 <ol>
-<li>Open the arrow beside <b>Play</b> and choose <b>Play in Separate Window</b>, or press <b>F6</b>. Drag the new window to a second monitor if you have one.</li>
+<li>Open the arrow beside <b>Play Scene</b> and choose <b>Play in Separate Window</b>, or press <b>F6</b>. Drag the new window to a second monitor if you have one.</li>
 <li>Click the game view and walk with <b>WASD</b>. To delete a prop from the game window, first click it in that window, then press <b>Delete</b>. An editor selection alone does not activate the game window’s edit shortcuts. Click back into the editor to inspect or move an object. Both windows use the current scene, and the main 3D view keeps its editing camera.</li>
 <li>Use <b>Pause</b> or <b>F5</b> to pause and resume. To finish, click <b>Stop</b>, press <b>Esc</b> in the game window, or close that window. Your scene edits stay in the editor.</li>
 </ol>

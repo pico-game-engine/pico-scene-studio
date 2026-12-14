@@ -1,4 +1,5 @@
 #pragma once
+#include "studio_icons.hpp"
 #include "editor_view.hpp"
 #include "asset_categories.hpp"
 #include "asset_icons.hpp"
@@ -295,6 +296,7 @@ class AssetCatalog final : public QWidget {
         favorite = new QToolButton;
         favorite->setCheckable(true);
         favorite->setText("★");
+        favorite->setIcon(studio_icons::glyph(studio_icons::Mark::Star));
         favorite->setAccessibleName("Favorite");
         filters->addWidget(favorite);
         catalog->addLayout(filters);

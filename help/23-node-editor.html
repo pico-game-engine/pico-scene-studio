@@ -8,7 +8,7 @@
 <ol>
 <li>Open <b>Project → Node Editor</b>, choose <b>Scene rules</b> and click <b>Add Rule</b>. With live updates enabled, the new rule is active without clicking <b>Apply</b>.</li>
 <li>Right-click the input on <b>Show message</b> to disconnect it. A banner explains the broken connection. The last valid rules stay active during a running test. A new Play, save or build waits for a valid graph.</li>
-<li>Drag from the output on <b>Always</b> back to the input on <b>Show message</b>. The warning clears. Start <b>Play</b> to see “Ready!”</li>
+<li>Drag from the output on <b>Always</b> back to the input on <b>Show message</b>. The warning clears. Start <b>Play Scene</b> to see “Ready!”</li>
 </ol>
 <p><img src="images/live-nodes.png" width="640" alt="Rule changes blocked banner above a disconnected Add to counter action. Both loose sockets show a red plus."></p>
 <p>Finish a value with <b>Enter</b> or click away. Use <b>Revert</b> to abandon an unfinished draft. After a successful live edit, use <b>Edit → Undo</b>. Turn off <b>Live node updates</b> to stage several edits before applying them together. Object events keep their existing immediate editing behavior. <b>Game Settings</b> has its own <b>Apply</b>.</p>
@@ -17,6 +17,13 @@
 <p>In a project, choose <a href="34-game-flow.html">Game Flow</a> to connect a title menu, levels and endings. <b>End game</b> takes the Completed output and <b>Fail level</b> takes Failed.</p>
 <p>Follow <a href="37-game-mechanics.html#input">Bind control</a> to remap buttons. Try <a href="37-game-mechanics.html#functions">Call function and Calculate variable</a> to reuse a subgraph, guard it with a cooldown and compare expressions.</p>
 <p><a href="36-live-props.html#prefab">Save Prop Prefab…</a> keeps linked props and their local rules together. Use <a href="36-live-props.html#debug">live tracing and variable watches</a> to follow the selected action during Play.</p>
+<h2>Arrange scene nodes from the ribbon</h2>
+<ol>
+<li>Choose <b>Gameplay → Node Editor</b> and open <b>Scene rules</b>. Add a rule or drag a selection around a few connected nodes.</li>
+<li>Click <b>Arrange Nodes</b> in the ribbon’s <b>Scene rules</b> group. In a narrow window, look under <b>More…</b>. The selected nodes line up without changing the links or rule order. Unselected nodes stay in place.</li>
+<li>To reuse a built-in group, open <b>Gameplay → Presets</b>. Hover over a preview for its description and choose one to configure it. See <a href="42-ribbon.html">Use the scene ribbon</a> for other shortcuts.</li>
+</ol>
+<p><img src="images/ribbon-presets.png" width="445" alt="Scene preset gallery with miniature node graphs and their categories"></p>
 <h2 id="pies">Use the Node Editor pies</h2>
 <ol>
 <li>Open <a href="12-exploration.html">Beacon Run</a>. Right-click the brass key in the 3D view and choose <b>Nodes</b>. The dock opens on <b>Object · brass-key #7</b>.</li>

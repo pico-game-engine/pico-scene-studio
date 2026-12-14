@@ -1,4 +1,5 @@
 #include "help_reader.hpp"
+#include "studio_icons.hpp"
 #include <algorithm>
 #include <QImageReader>
 #include <QResizeEvent>
@@ -83,6 +84,8 @@ class HelpReader : public QWidget {
     void showEvent(QShowEvent *event) override;
     void resizeEvent(QResizeEvent *event) override {
         QWidget::resizeEvent(event);
+        for(auto *button:navigation)
+            button->setToolButtonStyle(width()<350 ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon);
         const bool narrow=width()<670;
         if (compact==narrow) return;
         compact=narrow;
@@ -99,6 +102,7 @@ class HelpReader : public QWidget {
     QListWidget *topics=new QListWidget;
     Article *page=new Article;
     QToolButton *browse=new QToolButton;
+    QList<QToolButton *> navigation;
 
     void showTopics(bool show) {
         sidebar->setVisible(!compact || show);
@@ -114,9 +118,12 @@ HelpReader::HelpReader(QWidget *parent, const QString &article) : QWidget(parent
     outer->setContentsMargins(5,4,5,5);
     outer->setSpacing(4);
     auto *nav = new QHBoxLayout;
-    auto button=[nav](QString text) {
+    auto button=[this,nav](QString text) {
         auto *b=new QToolButton;
         b->setText(text);
+        b->setToolTip(text);
+        b->setIcon(studio_icons::commandIcon(text));
+        navigation.append(b);
         nav->addWidget(b);
         return b;
     };
@@ -132,6 +139,8 @@ HelpReader::HelpReader(QWidget *parent, const QString &article) : QWidget(parent
     search->setClearButtonEnabled(true);
     setFocusProxy(search);
     filter->addWidget(search,1);
+    browse->setIcon(studio_icons::glyph(studio_icons::Mark::List));
+    browse->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     browse->hide();
     filter->addWidget(browse);
     outer->addLayout(filter);

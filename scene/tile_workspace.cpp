@@ -1,3 +1,4 @@
+#include "studio_icons.hpp"
 #include "gameplay.hpp"
 #include "tile_workspace.hpp"
 #include "pie_menu.hpp"
@@ -492,6 +493,8 @@ TileWorkspace::TileWorkspace(TileGame &game, std::function<void()> beforeEdit, Q
     board=new TileBoard(game,this); outer->addWidget(board);
     auto *brushes = new QToolBar("Tile brushes", commandHost);
     brushes->setObjectName("TileBrushes");
+    brushes->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    brushes->setIconSize({16,16});
     commandHost->layout()->addWidget(brushes);
     connect(this, &QObject::destroyed, brushes, [brushes] { delete brushes; });
     tools=brushes;
@@ -500,7 +503,7 @@ TileWorkspace::TileWorkspace(TileGame &game, std::function<void()> beforeEdit, Q
     struct Brush { PieCommand command; const char *label; char tile; };
     for (auto brush : {Brush{PieCommand::Floor,"Floor",'.'}, {PieCommand::Wall,"Wall",'#'},
                        {PieCommand::Gem,"Gem",'*'}, {PieCommand::PlayerStart,"Player start",'P'}}) {
-        auto *action=brushes->addAction(brush.label);
+        auto *action=brushes->addAction(studio_icons::commandIcon(brush.label),brush.label);
         pieActions.insert(brush.command,action);
         action->setCheckable(true); group->addAction(action); action->setChecked(brush.tile=='#');
         connect(action,&QAction::triggered,this,[this,c=brush.tile]{board->brush=c; board->setFocus();});
@@ -521,7 +524,7 @@ TileWorkspace::TileWorkspace(TileGame &game, std::function<void()> beforeEdit, Q
     selectLayer(0);
     connect(layers,&QComboBox::currentIndexChanged,this,selectLayer);
     connect(tiles,&QComboBox::currentIndexChanged,this,[this](int i){board->tileId=i+1;});
-    pieActions[PieCommand::Sprites] = brushes->addAction("Game and sprites…",this,&TileWorkspace::settings);
+    pieActions[PieCommand::Sprites] = brushes->addAction(studio_icons::glyph(studio_icons::Mark::Settings),"Game and sprites…",this,&TileWorkspace::settings);
     brushes->addSeparator();
     auto *display = new QToolButton(brushes);
     auto *menu = new QMenu("Tile Display", display);

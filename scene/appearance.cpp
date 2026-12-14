@@ -1,3 +1,4 @@
+#include "studio_icons.hpp"
 #include "viewport_shading.hpp"
 #include <QActionGroup>
 #include <QMenu>
@@ -139,6 +140,7 @@ QIcon editorToolIcon(const QPixmap &mask, bool accent) {
 }
 
 void loadEditorAppearance() {
+    studio_icons::installButtonIcons();
     applyTheme(savedTheme());
 }
 

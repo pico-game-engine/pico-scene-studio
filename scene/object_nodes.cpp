@@ -1,4 +1,5 @@
 #include "object_nodes.hpp"
+#include "studio_icons.hpp"
 #include "event_dialog.hpp"
 #include "node_canvas.hpp"
 #include <QInputDialog>
@@ -98,7 +99,7 @@ ObjectNodes::ObjectNodes(const Scene &source,const Library &assets) : scene(sour
     body->addWidget(canvas,1);
     setFocusProxy(canvas);
     menu=new QMenu(this);
-    canvas->start->setText("+ Add event");
+    canvas->start->setText("Add event");
     canvas->setToolTip("Click a field to edit it. Use + to add another action. Right-click for object commands. Double-click a header to zoom in.");
     canvas->eventTools=Canvas::EventTools{
         [this](int i,QPoint where){chooseNode(i,where);},
@@ -169,6 +170,7 @@ ObjectNodes::ObjectNodes(const Scene &source,const Library &assets) : scene(sour
     summary->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
     footer->addWidget(summary,1);
     related=new QPushButton;
+    related->setIcon(studio_icons::glyph(studio_icons::Mark::Link));
     auto *links=new QHBoxLayout;
     footer->addLayout(links);
     links->addWidget(related);

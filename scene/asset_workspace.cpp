@@ -1,3 +1,4 @@
+#include "studio_icons.hpp"
 #include "save_path.hpp"
 #include "blender.hpp"
 #include "studio_log.hpp"
@@ -355,6 +356,7 @@ Workspace::Workspace(QWidget *host, const Library &source, QString key, int obje
     panels->addAction("Restore Default Layout", this, &Workspace::resetPanels);
     context = new QToolButton(canvas);
     context->setObjectName("CanvasContext");
+    context->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     connect(context, &QToolButton::clicked, this, [this] {
         QMenu menu(context);
         for (auto *panel : {toolsPanel, inspector})
@@ -527,8 +529,17 @@ void Workspace::updateContext() {
     QString tool = mode() == ModelMode       ? (tools->checkedButton() ? tools->checkedButton()->text() : "Select")
                    : mode() == AnimationMode ? state.doc.clip.parts[state.part].name
                                              : paintTool();
-    if (orbit->isChecked()) tool = "Orbit";
-    if (panView->isChecked()) tool = "Pan";
+    if (orbit->isChecked() || panView->isChecked()) {
+        auto *action=orbit->isChecked() ? orbit : panView;
+        tool=action->text();
+        context->setIcon(action->icon());
+    } else if (mode()==ModelMode) {
+        context->setIcon(tools->checkedButton() ? tools->checkedButton()->icon() : viewportIcon(ViewportIcon::Box));
+    } else if (mode()==AnimationMode) {
+        context->setIcon(icon(Icon::Part));
+    } else {
+        context->setIcon((brush->checkedAction() ? brush->checkedAction() : suspendedBrush)->icon());
+    }
     context->setText(tool + "  ·  " + fontMetrics().elidedText(name->text(), Qt::ElideRight, 140) + "  ▾");
 }
 void Workspace::sizePanels() {
@@ -877,8 +888,15 @@ void Workspace::chooseColor(QRgb c) {
     const bool bb = mode() == BillboardMode;
     const int code = bb ? pack332(ink) : pack565(ink);
     QRgb preview = bb ? unpack332(code) : unpack565(code);
-    swatch->setStyleSheet("background:" + QColor(preview).name() +
-                          "; color:" + QString(qGray(preview) > 130 ? "black" : "white") + ";");
+    // The paint chip has its own background, independent of the editor theme.
+    const QColor foreground(qGray(preview) > 130 ? Qt::black : Qt::white);
+    auto paint=icon(Icon::Paint).pixmap(48,48);
+    QPainter tint(&paint);
+    tint.setCompositionMode(QPainter::CompositionMode_SourceIn);
+    tint.fillRect(paint.rect(),foreground);
+    tint.end();
+    swatch->setIcon(QIcon(paint));
+    swatch->setStyleSheet("background:" + QColor(preview).name() + "; color:" + foreground.name() + ";");
     swatch->setText(QString(bb ? "RGB332 · %1" : "RGB565 · %1").arg(code, bb ? 2 : 4, 16, QChar('0')).toUpper());
     swatch->setToolTip("Choose paint color");
 }
@@ -1676,6 +1694,7 @@ void Workspace::updateUi() {
     undo->setEnabled(!past.isEmpty());
     redo->setEnabled(!future.isEmpty());
 
+    isolate->setIcon(studio_icons::glyph(state.isolation.isEmpty()?studio_icons::Mark::Isolate:studio_icons::Mark::Eye));
     isolate->setText(state.isolation.isEmpty() ? "Isolate selection" : "Show all faces");
     selection->setCurrentIndex(state.pick.mode);
     // Pending part edits belong to the part, independent of the playback cursor.

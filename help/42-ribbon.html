@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Customize the ribbon, pin commands and use key tips</title></head>
+<body>
+<h1>Use the scene ribbon</h1>
+<p>Choose a task along the top of the editor. <b>Design</b> follows the selection. <b>Insert</b> offers assets and prefabs. <b>Terrain</b> and <b>City</b> open their editing tools. Use <b>Gameplay</b> for nodes and tests, <b>View</b> for cameras and panels and <b>Build</b> for packaging and installation. A tile game has <b>Tile Map</b>, <b>Gameplay</b> and <b>Build</b>. The Asset Editor has its own tabs.</p>
+<h2>Line up three props</h2>
+<ol>
+<li>Open a 3D room and choose <b>Design</b>. Select a free prop. <b>Object Nodes</b> opens its behavior and <b>Transform ↗</b> opens the exact values.</li>
+<li>Use <b>Select → Box Select</b> around three props. The <b>Arrange</b> group appears. With only two free props, hover over <b>Space X</b> to see why it is unavailable.</li>
+<li>Click <b>Align Z</b> and then <b>Space X</b>. The props form an evenly spaced row. <b>Group ↗</b> opens <b>Transform Group</b> for rotating or scaling the selection together.</li>
+</ol>
+<p><img src="images/ribbon-arrange.png" width="650" alt="Expanded Design ribbon with Align and Space buttons for each axis and the Test group"></p>
+<p>For more control over the active prop, see <a href="19-arrange.html">Arrange the selection</a>. <b>Insert → Gallery</b> places a model at the scene origin and returns to Design. Use <b>Add Asset</b> to drag a model to a specific location.</p>
+<h2>Change the ribbon size</h2>
+<ol>
+<li>Open <b>Ribbon</b> at the right. Choose <b>Compact</b> for one row of commands. In a narrow window, hover over a transform icon to see its name and a tip. The highlighted icon shows which tool is active. When tabs no longer fit, the tab name becomes a menu. Open it to switch tasks. Choose <b>More…</b> to find groups that no longer fit.</li>
+<li>Choose <b>Collapsed</b> to keep the top row visible. Click a tab to reveal its commands. Click the same tab again or click the canvas to close the row.</li>
+<li>Choose <b>Expanded</b> for larger primary buttons and group captions. Double-click a tab to switch between Expanded and Collapsed.</li>
+</ol>
+<p><img src="images/ribbon-compact.png" width="610" alt="Compact Design ribbon in a narrow window with More at the end of the command row"></p>
+<h2>Pin and organize commands</h2>
+<ol>
+<li>Choose <b>Search commands…</b> or <b>Search</b>. Type <b>Debug Scene</b>, select the command and choose <b>Pin</b>. Close the palette. The command appears beside the tabs or under <b>★</b> when space is limited. Right-click a supported command and choose <b>Pin to ribbon</b> for the same result.</li>
+<li>Open <b>Ribbon → Customize ribbon…</b>. Drag the <b>Test</b> group higher on Design and uncheck a group you rarely use. Choose <b>OK</b>. The test buttons move left. The unchecked group remains available in <b>More…</b> when applicable.</li>
+<li>Choose <b>View → Save layout…</b> and name the layout. <b>Restore layout…</b> recalls the group order, size mode and pins along with the panels. <b>Ribbon → Reset ribbon</b> restores the default size and groups. Use <b>Unpin</b> in the command palette to remove a favorite.</li>
+</ol>
+<p>Press <b>F10</b> for key tips, press the number over a tab and then the letter on the command. In a narrow window press <b>T</b> for the tab menu. Press <b>Esc</b> to dismiss the hints. For shortcuts and unavailable commands, see <a href="41-problems.html#commands">Choose your shortcuts</a>.</p>
+<h2>Test a change</h2>
+<ol>
+<li>Choose <b>Gameplay → Node Editor</b> and open <b>Scene rules</b>. Select a node to enable its editing tools. <b>Presets</b> shows a preview and category for each group. Choose <b>Live node updates</b> to publish valid scene edits immediately. Save separately.</li>
+<li>Choose <b>Problems</b> or <b>Blocked</b> to check the project. Open an issue to see where to make the correction. See <a href="41-problems.html">Problems and draft recovery</a>.</li>
+<li>Click <b>Play Scene</b> to run this room, or <b>Play Game</b> to start at a saved project's opening. <b>Debug Scene</b> opens the inspector. Use <b>Stop</b> to return to editing.</li>
+</ol>
+</body></html>
