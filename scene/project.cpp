@@ -253,11 +253,14 @@ static bool writeRoom(QTextStream &out, const Scene &scene, const Library &libra
             writeEvent(index,object.event);
             continue;
         }
-        if (asset == library.cend() || !asset->picoCalcMesh()) {
+        // Grid roads span 84 units. Their height triangles are ground, never walls.
+        const bool road=stream && asset!=library.cend() && asset->cityRoad(object)
+                        && object.event.trigger.isEmpty() && !targets.contains(object.id);
+        if (asset == library.cend() || (!road && !asset->picoCalcMesh())) {
             error = QString("Object %1 (%2): %3").arg(index+1)
                 .arg(asset == library.cend() ? object.asset : asset->name,
                      asset == library.cend() ? "Asset missing. Restore or replace it in this scene." :
-                     asset->roadSurface() ? "PicoGTA roads are unsupported on PicoCalc. Replace with a prop or terrain." :
+                     asset->roadSurface() ? "PicoGTA roads need a City road segment and Game starts → Stream scenery." :
                      "Replace with a mesh or PWBB billboard for the PicoCalc target.");
             return false;
         }
@@ -280,7 +283,7 @@ static bool writeRoom(QTextStream &out, const Scene &scene, const Library &libra
         }
         // Keep local collision faces and compile world-space faces for the renderer.
         const auto rotation = object.orientation();
-        const bool page=stream && !object.placement && object.event.trigger.isEmpty() && !targets.contains(object.id);
+        const bool page=stream && object.event.trigger.isEmpty() && !targets.contains(object.id);
         const bool independent=page || movable.contains(object.id);
         QByteArray packed;
         QDataStream faces(&packed, QIODevice::WriteOnly);
@@ -304,7 +307,8 @@ static bool writeRoom(QTextStream &out, const Scene &scene, const Library &libra
                 shapes.insert(packed,shapes.size());
                 record(out,"shape",{encodePlayMesh(packed)});
             }
-            record(out,page?"page":"actor",{object.position.x(),object.position.y(),object.height,shapes.value(packed)});
+            // The top bit in the packed page shape identifies a road.
+            record(out,page?"page":"actor",{object.position.x(),object.position.y(),object.height,shapes.value(packed) | (road ? 32768 : 0)});
         } else record(out,"mesh",{object.position.x(),object.position.y(),object.height,encodePlayMesh(packed)});
         writeEvent(index,object.event);
     }
@@ -334,6 +338,50 @@ static QByteArray stagedLibrary(const QByteArray &source) {
     return result;
 }
 
+// Saved SD actors are indexed by room and object order. Account for all
+// gameplay dependencies while allowing cosmetic edits and runtime rebuilds.
+QByteArray saveSchema(const PlayWorld &world,const Library &library) {
+    // Imported keys include textures and editor metadata. Hash collision
+    // geometry once so baking identical triangles keeps existing saves.
+    QMap<QString,QString> geometry;
+    auto assetShape=[&](const QString &key) {
+        if(!key.startsWith("import-")) return key;
+        if(geometry.contains(key)) return geometry.value(key);
+        const auto asset=library.constFind(key);
+        if(asset==library.cend() || (!asset->picoCalcMesh() && !asset->roadSurface())) return key;
+        QByteArray packed;
+        QDataStream out(&packed,QIODevice::WriteOnly);
+        out.setFloatingPointPrecision(QDataStream::SinglePrecision);
+        for(const auto &face:asset->faces) for(float coordinate:face.v) out<<coordinate;
+        geometry[key]=QString::fromLatin1(QCryptographicHash::hash(packed,QCryptographicHash::Sha256).toHex());
+        return geometry.value(key);
+    };
+    auto flow=world.flow;
+    for(auto i=flow.begin();i!=flow.end();++i) {
+        auto node=i.value().toObject();
+        node.remove("x");node.remove("y");i.value()=node;
+    }
+    QJsonArray schema{"room-slot-2",world.entry,flow};
+    for(auto it=world.rooms.cbegin();it!=world.rooms.cend();++it) {
+        QJsonArray objects,rows;
+        for(const auto &o:it->objects) {
+            auto event=o.event.json();
+            for(auto key:{"message","otherwise","prompt","sound"}) event.remove(key);
+            objects.append(QJsonArray{o.terrain ? QString::fromLatin1(o.terrainGridKey().toHex()) : o.placement ? QString("city") : o.id.toString(),assetShape(o.asset),
+                o.position.x(),o.position.y(),o.height,o.angle,o.rotationX,o.rotationZ,
+                o.scale[0],o.scale[1],o.scale[2],event});
+        }
+        for(auto v:it->rules) {
+            auto row=v.toArray();
+            for(int i=3;i<row.size();i+=2)
+                if(row[i]=="message" || row[i]=="sound") row[i+1]="";
+            rows.append(row);
+        }
+        schema.append(QJsonArray{it.key(),objects,rows,it->arena ? it->arena->json() : QJsonObject()});
+    }
+    return QCryptographicHash::hash(QJsonDocument(schema).toJson(QJsonDocument::Compact),QCryptographicHash::Sha256).toHex();
+}
+
 QByteArray buildPicoCalcApp(const PlayWorld &world, const Library &library, QString &error,
                             QStringList *bakedAssets) {
     if (bakedAssets) bakedAssets->clear();
@@ -341,9 +389,9 @@ QByteArray buildPicoCalcApp(const PlayWorld &world, const Library &library, QStr
     if (entry == world.rooms.cend()) { error = "Missing opening scene."; return {}; }
     // Append after the offset tables so a save cannot address a different
     // build's prop indices, even when two exported apps have the same size.
-    auto identified=[](QByteArray bytes) {
+    auto identified=[&](QByteArray bytes) {
         if (!bytes.isEmpty())
-            bytes+="\nSAVE_ID = '"+QCryptographicHash::hash(bytes,QCryptographicHash::Sha256).toHex()+"'\n";
+            bytes+="\nSAVE_ID = '"+(entry->tiles ? QCryptographicHash::hash(bytes,QCryptographicHash::Sha256).toHex() : saveSchema(world,library))+"'\n";
         return bytes;
     };
     QFile chime(":/scene/game_chime.py");
@@ -367,20 +415,24 @@ QByteArray buildPicoCalcApp(const PlayWorld &world, const Library &library, QStr
     QFile actors(":/scene/actors.py");
     if (!actors.open(QIODevice::ReadOnly)) {error=actors.errorString();return {};}
     QByteArray app = runtime.readAll() + "\n" + chime.readAll();
-    bool extended=false,profile=false;
-    const QStringList tools{"machine","notify","invoke","avatar","box","body","leap","rig","particles","panel"};
+    bool extended=false,profile=false,adventure=false;
+    const QStringList tools{"cameraPath","machine","notify","invoke","avatar","box","body","leap","rig","particles","panel"};
     for(const auto &room:world.rooms) for(auto v:room.rules) {
         const auto row=v.toArray();
+        adventure|=usesAction(row,"guard") || usesAction(row,"timeline") || usesAction(row,"cameraPath");
         profile|=usesAction(row,"profile");
         for(int i=3;i<row.size();i+=2) extended|=tools.contains(row[i].toString());
     }
     const bool hasArena=std::any_of(world.rooms.cbegin(),world.rooms.cend(),[](const Scene &s){return s.arena.has_value();});
-    if (extended || profile || hasArena || !world.flow.isEmpty()) {
-        app+=stagedLibrary(logic.readAll());
-        app+=stagedLibrary(actors.readAll());
-        app+="\ncollect()\n";
-    } else {
-        app+="\n"+logic.readAll()+"\n"+actors.readAll();
+    // Even a plain 3D game imports both libraries. Loading their full parse
+    // trees together can exhaust the Pico 2 W heap before start() runs.
+    app+=stagedLibrary(logic.readAll());
+    app+=stagedLibrary(actors.readAll());
+    app+="\ncollect()\n";
+    if(adventure) {
+        QFile extra(":/scene/adventure.py");
+        if(!extra.open(QIODevice::ReadOnly)) {error=extra.errorString();return {};}
+        app+=stagedLibrary(extra.readAll());
     }
     if(profile) {
         QFile timing(":/scene/frame_profile.py");

@@ -9,6 +9,7 @@ class CounterExpression {
     QString text;
     const QMap<QString,int> &values;
     QString prefix;
+    const QMap<QString,int> *parameters;
     int pos=0;
     bool valid=true;
     bool take(QChar c) {
@@ -25,12 +26,13 @@ class CounterExpression {
             value=parse(0,depth+1);
             if(!take(')')) valid=false;
         } else {
-            static const QRegularExpression token(R"((?:(?:local|self)\.)?[a-zA-Z_][a-zA-Z_0-9]{0,19}|[0-9]{1,6})");
+            static const QRegularExpression token(R"((?:(?:local|self|arg)\.)?[a-zA-Z_][a-zA-Z_0-9]{0,19}|[0-9]{1,6})");
             const auto part=token.match(text,pos,QRegularExpression::NormalMatch,QRegularExpression::AnchorAtOffsetMatchOption);
             if(!part.hasMatch()) {valid=false;return 0;}
             pos=part.capturedEnd();
             const auto name=part.captured();
-            value=name[0].isDigit() ? name.toInt() : values.value(name.startsWith("self.") ? prefix+name.mid(5) : name);
+            if(name.startsWith("arg.")) value=parameters ? parameters->value(name.mid(4)) : 0;
+            else value=name[0].isDigit() ? name.toInt() : values.value(name.startsWith("self.") ? prefix+name.mid(5) : name);
         }
         while(valid) {
             QChar op;
@@ -45,7 +47,7 @@ class CounterExpression {
         return value;
     }
 public:
-    CounterExpression(QString input,const QMap<QString,int> &counts,QString self="self."):text(input.trimmed()),values(counts),prefix(self){}
+    CounterExpression(QString input,const QMap<QString,int> &counts,QString self="self.",const QMap<QString,int> *args=nullptr):text(input.trimmed()),values(counts),prefix(self),parameters(args){}
     bool evaluate(bool compare,int &result) {
         if(text.size()>96) return false;
         int a=parse();

@@ -16,7 +16,7 @@ inline QVector<QRectF> obstacles(const Scene &room,const Library &library) {
         const auto row=value.toArray();
         for(int i=3;i<row.size();i+=2) {
             auto op=row[i].toString();
-            needed|=op=="route" || op=="navigate";
+            needed|=op=="guard" || op=="route" || op=="navigate";
             if((actorAction(op) && op!="invoke" && op!="notify" && op!="machine" && op!="box") || op=="passable" || (op=="box" && row[i+1].toString().endsWith(",sensor")))
                 moving.insert(QUuid(row[i+1].toString().section('|',0,0)));
         }

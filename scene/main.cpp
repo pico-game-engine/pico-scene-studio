@@ -1,6 +1,7 @@
 #include <QScopedValueRollback>
 #include "game_flow.hpp"
 #include "studio_tools.hpp"
+#include "world_editor.hpp"
 #include "terrain_panel.hpp"
 #include <QRandomGenerator>
 #include <QtMath>
@@ -19,6 +20,7 @@
 #include "pie_menu.hpp"
 #include <QWidgetAction>
 #include "help_reader.hpp"
+#include "first_game.hpp"
 #include "project.hpp"
 #include "new_game.hpp"
 #include "game_package.hpp"
@@ -385,6 +387,15 @@ Editor::Editor() {
     projects->addAction("New 3D Exploration Game…", this, [this] { newProject(false, Starter::Exploration); });
     projects->addSeparator();
     projects->addAction("Create Project from Current Scene…", this, [this] { newProject(true); });
+    projectActions << projects->addAction("World Map…",this,[this] {
+        if(!applyNodes()) return;
+        Scene draft=scene;
+        if(!editWorld(this,project,file,draft,library,selected) || serialize(draft,library)==serialize(scene,library)) return;
+        if(stop->isEnabled()) stop->click();
+        beforeEdit("edit world map");
+        scene=std::move(draft);
+        refreshList(selection);edit(true);nodeEditor->reload();
+    });
     projectActions << projects->addAction("Project Browser…",this,[this] {
         const auto choice = browseScenes(this,project,file);
         if (!choice.path.isEmpty()) openScene(choice.path,project,choice.opening);
@@ -427,7 +438,7 @@ Editor::Editor() {
             QMessageBox::warning(this,"Save Prop Prefab","Could not write the prefab. "+out.errorString());
         else statusBar()->showMessage("Prop prefab saved",3500);
     });
-    meshCommands << projects->addAction("Insert Prop Prefab…",this,[this] {
+    auto insertPart=[this](bool linked) {
         if (!applyNodes()) return;
         const auto path=QFileDialog::getOpenFileName(this,"Insert Prop Prefab",{},"Prop prefabs (*.picoprefab)");
         if (path.isEmpty()) return;
@@ -437,7 +448,7 @@ Editor::Editor() {
         QSet<int> added;
         QPointF p=selected>=0 && selected<scene.objects.size() ? scene.objects[selected].position : scene.spawn;
         p+=QPointF(2,0);
-        if (issue.isEmpty()) issue=insertPrefab(next,part,p,added);
+        if (issue.isEmpty()) issue=insertPrefab(next,part,p,added,linked);
         if (issue.isEmpty()) issue=validateRules(next.rules,GameKind::Room);
         if (!issue.isEmpty()) {QMessageBox::warning(this,"Insert Prop Prefab",issue);return;}
         if (stop->isEnabled()) stop->click();
@@ -447,7 +458,26 @@ Editor::Editor() {
         scene=next;
         refreshList(added);edit(true);nodeEditor->reload();
         statusBar()->showMessage("Prefab inserted. Move the selected props together.",4000);
-    });
+    };
+    meshCommands << projects->addAction("Insert Prop Prefab…",this,[=]{insertPart(false);});
+    meshCommands << projects->addAction("Insert Linked Prefab…",this,[=]{insertPart(true);});
+    auto updatePart=[this](bool revert){
+        if(!applyNodes()) return;
+        Scene draft=scene;
+        const int count=updateLinked(draft,selected,revert);
+        if(!count) {statusBar()->showMessage("Select a prop created with Insert Linked Prefab.",4500);return;}
+        QString issue;
+        Scene checked;Library assets=library;
+        if(!deserialize(serialize(draft,library),assets,checked,issue)) {
+            QMessageBox::warning(this,"Linked prefab",issue);return;
+        }
+        if(stop->isEnabled()) stop->click();
+        beforeEdit("edit linked props");
+        scene=std::move(draft);refreshList(selection);edit(true);nodeEditor->reload();
+        statusBar()->showMessage(QString("Updated %1 linked props in this room").arg(count),4000);
+    };
+    meshCommands << projects->addAction("Apply to Linked Props",this,[=]{updatePart(false);});
+    meshCommands << projects->addAction("Revert Linked Prop",this,[=]{updatePart(true);});
     auto *buildMenu = new QMenu("Build",this);
     buildMenu->addAction("Check PicoCalc Compatibility",this,[this]{buildApp(BuildTarget::Check);});
     buildMenu->addAction("Install on PicoCalc…", this, [this] { buildApp(BuildTarget::Device); });
@@ -886,6 +916,20 @@ Editor::Editor() {
         helpPanel->open();
         reader->setFocus();
     });
+    help->addAction("First game walkthrough…",this,[this,nodeLibrary] {
+        if(auto *tour=findChild<QDialog*>("FirstGameTour")) {
+            tour->show();tour->raise();tour->activateWindow();return;
+        }
+        auto *tour=new FirstGame(this,{
+            {"Start a project","Choose 3D Exploration Game. Click Next, choose a parent folder and create the project. Already in a 3D game? Skip ahead.","New Game…",[this]{startGame->trigger();}},
+            {"Place a prop","Search for crate. Drag one into a clear spot near the player. Select it to see its transform controls. Ctrl+Z undoes placement.","Add Asset",[this]{openLibrary();}},
+            {"Check the placement","Find your crate from above and from the side. Use the same command again to return to a single view.","Toggle Quad View",[this]{quad->trigger();}},
+            {"Make a pickup","Search for Collectible. Click Use on prop… and choose the new crate. Check its Touch and Give item nodes.","Node Library",[nodeLibrary]{nodeLibrary->trigger();}},
+            {"Try the game","Walk into the crate with Up. Look for the pickup message. Press Esc to stop before continuing.","Play / Pause",[this]{togglePlayAction->trigger();}},
+            {"Check the build","Look for Build check passed in Build Output. Resolve any warnings, then save. When ready, use Build → Install on PicoCalc… separately.","Check PicoCalc Compatibility",[this]{buildApp(BuildTarget::Check);}}
+        });
+        tour->show();
+    });
     StudioLog::addMenuActions(help);
     help->addAction("About Pico Scene Studio",this,[this] {
         QMessageBox::about(this,"About Pico Scene Studio",QString(
@@ -972,10 +1016,12 @@ Editor::Editor() {
     auto *browser = new CanvasPanel(this, "Scene Objects", "SceneObjects", objectsPanel, CanvasPanel::Position::Browser);
     inspectorPanel = new CanvasPanel(this, "Transform", "TransformInspector", side, CanvasPanel::Position::Inspector);
     nodeEditor = NodeEditor::create(scene,library);
+    nodeEditor->setBreakpoint=[stopAt](int row){stopAt->setValue(row);};
     nodePanel = new CanvasPanel(this, "Node Editor", "NodeEditor", nodeEditor, CanvasPanel::Position::Nodes);
     auto *traceTimer=new QTimer(nodeEditor);
     connect(traceTimer,&QTimer::timeout,nodeEditor,[this] {
-        if (nodeEditor->isVisible()) nodeEditor->trace(tileWorkspace ? tileWorkspace->traceRow() : playView()->traceRow());
+        if (nodeEditor->isVisible()) nodeEditor->trace(tileWorkspace ? tileWorkspace->traceRow() : playView()->traceRow(),
+            tileWorkspace ? tileWorkspace->liveState() : playView()->liveState(),debugger.breakpoint);
     });
     traceTimer->start(80);
     auto *flowPanel=nodeEditor->flowEditor;
@@ -3245,6 +3291,7 @@ void Editor::buildApp(BuildTarget targetKind) {
             ? QString("%1 × %2 tiles, %3 gems").arg(level.tiles->rows.first().size()).arg(level.tiles->rows.size()).arg(level.tiles->gemCount())
             : QString("%1 objects").arg(level.objects.size());
         report << QString("  %1   (%2)").arg(room.key(), content);
+        if(!level.tiles) report<<resourceBudget(level,assets);
     }
     if (targetKind == BuildTarget::Check) {
         report << "" << "Current scene" << sceneStats(scene,library,playView()->lastRenderMs);

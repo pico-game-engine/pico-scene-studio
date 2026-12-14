@@ -11,6 +11,9 @@ class _PageGrid:
         self.clear()
     def clear(self):
         self.cells = {}
+        self.roads = set()
+        self.streets = {}
+        self.pitch = 8
         self.live = set()
         self.fixed = []
         self.count = 0
@@ -18,27 +21,33 @@ class _PageGrid:
         return self.count
     def add(self,i,row):
         x,z,y,shape = row
-        # Avoid a single large rehash on a fragmented MicroPython heap.
-        u,v = floor(x/8),floor(z/8)
-        column = self.cells.get(u)
+        # Roads need a larger search radius. Keep lot lookups local.
+        cells,pitch = (self.streets,84) if shape&32768 else (self.cells,self.pitch)
+        u,v = floor(x/pitch),floor(z/pitch)
+        column = cells.get(u)
         if column is None:
             column = {}
-            self.cells[u] = column
+            cells[u] = column
         if v not in column:
             column[v] = bytearray()
         column[v].extend(pack("<HfffH",i,x,z,y,shape))
         self.count += 1
-    def buckets(self,x,z,r):
-        left,right = floor((x-r)/8),floor((x+r)/8)
-        top,bottom = floor((z-r)/8),floor((z+r)/8)
-        for u,column in self.cells.items():
+    def buckets(self,cells,pitch,x,z,r):
+        left,right = floor((x-r)/pitch),floor((x+r)/pitch)
+        top,bottom = floor((z-r)/pitch),floor((z+r)/pitch)
+        for u,column in cells.items():
             if left<=u<=right:
                 for v,data in column.items():
                     if top<=v<=bottom:
                         yield data
     def nearby(self,x,z,r):
+        yield from self.query(self.cells,self.pitch,x,z,r)
+        # Include the far end of an 84-unit grid road and its shoulders.
+        if self.streets:
+            yield from self.query(self.streets,84,x,z,r+46)
+    def query(self,cells,pitch,x,z,r):
         limit = r*r
-        for data in self.buckets(x,z,r):
+        for data in self.buckets(cells,pitch,x,z,r):
             for pos in range(0,len(data),16):
                 row = unpack_from("<HfffH",data,pos)
                 dx,dz = x-row[1],z-row[2]
@@ -48,7 +57,7 @@ class _PageGrid:
 _shapes, _pages, _models, _buffers = [], _PageGrid(), {}, {}
 _motions, _copies, _yaw = {}, {}, {}
 _destroyed, _contacts, _changed = set(), set(), set()
-_pairs = []
+_pairs, _cues, _scale = [], [], {}
 _obstacles,_legs = [],{}
 _radius, _budget, _frame_cost, _actor_time = 0, None, 0, 0
 _page_origin = None
@@ -56,7 +65,7 @@ _page_origin = None
 
 def _clear_actors():
     global _radius, _budget, _page_origin, _actor_time, _frame_cost
-    for table in (_obstacles,_legs,_shapes,_pages,_models,_buffers,_motions,_copies,_yaw,_destroyed,_contacts,_changed,_pairs):
+    for table in (_scale,_cues,_obstacles,_legs,_shapes,_pages,_models,_buffers,_motions,_copies,_yaw,_destroyed,_contacts,_changed,_pairs):
         table.clear()
     _radius, _budget, _page_origin, _actor_time, _frame_cost = 0, None, None, ticks_ms(), 0
 
@@ -64,13 +73,15 @@ def _clear_actors():
 def _read_model(source, i, row):
     x,z,y,shape = row
     if shape not in _buffers:
-        source.seek(_shapes[shape])
+        source.seek(_shapes[shape&32767])
         encoded = json.loads(source.readline()[8:])[0]
         collider = _collider([0,0,0,encoded])
         mesh = _mesh_from_data(collider[5])
         mesh.set_depth_sort_enabled(True)
         _buffers[shape] = (mesh,collider)
     _,_,low,high,_,data = _buffers[shape][1]
+    if shape&32768:
+        _pages.roads.add(i)
     _models[i] = shape
     _objects[i] = (x,z,low,high,y,data)
 
@@ -95,6 +106,7 @@ def _stream():
     for i in _pages.live:
         if i not in near:
             evicted = True
+            _pages.roads.discard(i)
             del _models[i]
             _objects[i] = None
     _pages.live = near
@@ -107,7 +119,7 @@ def _stream():
             del _buffers[shape]
     # Reclaim discarded geometry and frame temporaries before the next mesh
     # allocation. On MicroPython these can otherwise fragment the free heap.
-    if evicted:
+    if evicted and (load or mem_free()<32768):
         collect()
     source = None
     try:
@@ -122,6 +134,26 @@ def _stream():
         collect()
 
 
+def _road_height(x,z,top):
+    # Match ShadowLevel::roadHeight, including the higher of two crossings.
+    for i in _pages.roads:
+        cx,cz,lo,hi,h,data = _objects[i]
+        px,pz = x-cx,z-cz
+        if not (lo[0]<=px<=hi[0] and lo[2]<=pz<=hi[2]) or h+hi[1]<=top:
+            continue
+        for offset in range(0,len(data),38):
+            ox,y,oz,x1,y1,z1,x2,y2,z2 = unpack_from("<9f",data,offset)
+            ax,az,bx,bz = x1-ox,z1-oz,x2-ox,z2-oz
+            det = ax*bz-az*bx
+            if abs(det)<.0000001:
+                continue
+            u = ((px-ox)*bz-(pz-oz)*bx)/det
+            v = (ax*(pz-oz)-az*(px-ox))/det
+            if u>=-.00001 and v>=-.00001 and u+v<=1.00001:
+                top = max(top,h+y+u*(y1-y)+v*(y2-y))
+    return top
+
+
 def _active_indices():
     if _pages:
         yield from _pages.fixed
@@ -130,15 +162,24 @@ def _active_indices():
         yield from range(len(_objects))
 
 
-def _pose(i,x,z,turn=0):
+def _pose(i,x,z,turn=0,height=None,size=None):
     _,_,lo,hi,h,data = _objects[i]
+    if height is not None:
+        h = height
+    old = _scale.get(i,1)
+    if size is not None:
+        _scale[i] = size
     if i in _billboards:
         b = _billboards[i]
+        b[3] = h
+        if size is not None:
+            for j in (5,6,7):
+                b[j] *= size/old
         b[1],b[2],b[4] = x,z,b[4]+turn
         rx = sqrt((b[5]*cos(b[4]))**2+(b[7]*sin(b[4]))**2)/2
         rz = sqrt((b[5]*sin(b[4]))**2+(b[7]*cos(b[4]))**2)/2
         lo,hi = (-rx,0,-rz),(rx,b[6],rz)
-    elif turn:
+    elif turn or size is not None:
         # Keep collision vertices in mesh space, rotating the query instead.
         angle = _yaw.get(i,0)+turn
         _yaw[i] = angle
@@ -147,6 +188,9 @@ def _pose(i,x,z,turn=0):
         xs = [u*c-v*s for u in (a[0],b[0]) for v in (a[2],b[2])]
         zs = [u*s+v*c for u in (a[0],b[0]) for v in (a[2],b[2])]
         lo,hi = (min(xs),a[1],min(zs)),(max(xs),b[1],max(zs))
+        if i in _scale:
+            k = _scale[i]
+            lo,hi = tuple(v*k for v in lo),tuple(v*k for v in hi)
     _objects[i] = (x,z,lo,hi,h,data)
     _changed.add(i)
 
@@ -175,6 +219,7 @@ def _copy_actor(i,x,z,slot=None):
     if _pages and slot not in _pages.fixed:
         _pages.fixed.append(slot)
     _objects[slot] = _objects[i]
+    _scale[slot] = _scale.get(i,1)
     if i in _billboards:
         _billboards[slot] = list(_billboards[i])
     else:
@@ -187,7 +232,8 @@ def _copy_actor(i,x,z,slot=None):
         _events[slot] = event
     if i in _motions:
         m = list(_motions[i])
-        m[3],m[4] = x+m[3]-m[1],z+m[4]-m[2]
+        if m[0] not in ("guard","timeline"):
+            m[3],m[4] = x+m[3]-m[1],z+m[4]-m[2]
         m[1],m[2] = x,z
         _motions[slot] = m
     _pose(slot,x,z)
@@ -197,6 +243,10 @@ def _copy_actor(i,x,z,slot=None):
 def _actor(action,i,arg):
     x,z = _objects[i][:2]
     _legs.pop(i,None)
+    if action in ("guard","timeline"):
+        if i not in _destroyed:
+            _begin_motion(action,i,arg,x,z)
+        return
     if action=="route":
         if i not in _destroyed:
             fields = arg.split(";")
@@ -235,12 +285,21 @@ def _advance_actors():
     dt = max(0,min(250,ticks_diff(now,_actor_time)))/1000
     _actor_time = now
     _stream()
+    finished = None
     for i,m in _motions.items():
         mode,hx,hz,ex,ez,radius,speed,phase,back = m[:9]
         x,z = _objects[i][:2]
         tx,tz = _x,_z
         d = sqrt((x-tx)**2+(z-tz)**2)
-        if mode in ("route","navigate"):
+        if mode=="timeline":
+            if _animate(i,m,dt):
+                if finished is None:
+                    finished = []
+                finished.append(i)
+            continue
+        if mode=="guard":
+            tx,tz = _watch(i,m,x,z,d,now,dt)
+        elif mode in ("route","navigate"):
             if mode=="route":
                 tx,tz = m[9][phase]
                 if (tx-x)**2+(tz-z)**2<.000001:
@@ -272,6 +331,11 @@ def _advance_actors():
         if length>.0001:
             k = min(1,dt*speed/length)
             _pose(i,x+(tx-x)*k,z+(tz-z)*k)
+
+
+    if finished:
+        for i in finished:
+            del _motions[i]
 
 
 def _intersects(i,j):
@@ -316,16 +380,17 @@ def _actor_snapshot():
     for i in sorted(_changed):
         x,z = _objects[i][:2]
         angle = _billboards[i][4] if i in _billboards else _yaw.get(i,0)
-        rows.append([i,_copies.get(i,-1),x,z,angle,i in _destroyed,list(_motions.get(i,()))])
+        rows.append([i,_copies.get(i,-1),x,z,angle,i in _destroyed,list(_motions.get(i,())),_objects[i][4],_scale.get(i,1)])
     return [rows,list(_contacts)]
 
 
 def _restore_actors(value):
-    for i,base,x,z,angle,dead,motion in value[0]:
+    for row in value[0]:
+        i,base,x,z,angle,dead,motion = row[:7]
         if base>=0:
             _copy_actor(base,x,z,i)
         current = _billboards[i][4] if i in _billboards else _yaw.get(i,0)
-        _pose(i,x,z,angle-current)
+        _pose(i,x,z,angle-current,*row[7:])
         if dead:
             _actor("destroy",i,"")
         elif motion:
@@ -356,7 +421,11 @@ def _draw_model(i,eye,direction):
     mesh = _buffers[_models[i]][0]
     mesh.set_position(Vector(x,z,h))
     mesh.set_rotation_y(_yaw.get(i,0))
-    _level.render_3d_sprite(mesh,eye,direction,_eye_height)
+    # Scale the eye around the mesh pivot. Shared native buffers stay immutable.
+    k = _scale.get(i,1)
+    if k!=1:
+        eye = Vector(x+(eye.x-x)/k,z+(eye.y-z)/k)
+    _level.render_3d_sprite(mesh,eye,direction,h+(_eye_height-h)/k)
 
 
 def _draw_budget(draw):

@@ -210,6 +210,9 @@ play_button(6,12)
 assert env["_player"]==(9,7)
 env["_progress"](vm,"respawn","",env["_items"])
 assert env["_player"][0]<9 and env["_bindings"]["Right"]=="east"
+env["_counters"]["points"] = 99
+env["_progress"](vm,"respawn","",env["_items"])
+assert env["_counters"]["points"] == 10
 for x in (9,20):
     for _ in range(50):
         if env["_player"][0]>=x:

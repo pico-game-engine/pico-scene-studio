@@ -33,10 +33,12 @@ inline bool accepts(Type from, Type to) {
 
 inline QString caption(const QString &op) {
     static const QHash<QString,QString> labels{
+        {"revisit","Room revisited"},{"remember","Remember room"},{"guard","Watch for player"},{"quest","Advance quest"},{"stage","Quest stage is"},
+        {"timeline","Animate prop"},{"cameraPath","Camera timeline"},
         {"machine","State machine"},{"notify","Send state event"},{"invoke","Run prop function"},{"inState","Prop state is"},
         {"box","Collision box"},{"body","Player physics"},{"leap","Jump in 3D"},{"avatar","Player model"},
         {"rig","3D camera"},{"particles","Particles"},{"panel","Open panel"},{"profile","Performance profiler"},
-        {"function","Function entry"},{"call","Call function"},{"cooldown","Cooldown ready"},
+        {"return","Return value"},{"function","Function entry"},{"call","Call function"},{"cooldown","Cooldown ready"},
         {"bind","Bind control"},{"pressed","Input pressed"},{"held","Input held"},{"released","Input released"},
         {"compare","Compare expressions"},{"calc","Calculate variable"},
         {"gravity","Set gravity"},{"jump","Jump"},{"velocity","Set velocity"},{"acceleration","Set acceleration"},{"friction","Set friction"},

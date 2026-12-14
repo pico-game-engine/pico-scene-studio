@@ -153,3 +153,17 @@ restored.restore(rt.snapshot())
 assert restored.ride==0 and restored.machines==rt.machines
 env["_leave_room"]()
 assert env["_profile"] is None
+
+# Pursuit records the last visible point. A lost target cannot steer the guard.
+exec((root/"adventure.py").read_text(),env)
+env.update(_x=2,_z=0,_obstacles=[],_legs={},_cues=[],_objects=objects)
+env["_begin_motion"]("guard",0,"4,90,0,1,seen,lost,1;0,2;2,2",0,0)
+guard=env["_motions"][0]
+watch=env["_watch"]
+assert watch(0,guard,0,0,2,now,.2)==(2,0)
+env.update(_x=-3,_z=0)
+assert watch(0,guard,0,0,3,now+200,.2)==(2,0)
+assert env["_cues"]==["seen","lost"]
+watch(0,guard,0,0,3,now+1000,.8)
+assert watch(0,guard,0,0,3,now+1200,.2)==(0,2)
+assert env["_cues"]==["seen","lost"]

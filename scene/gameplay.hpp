@@ -48,7 +48,8 @@ struct PlayState {
     int choice=0;
     quint32 random=1;
     QString request,slot;
-    QJsonObject checkpoint;
+    QJsonObject checkpoint, visits;
+    bool remember=false;
     int roll(int range);
     void leaveRoom();
     int quantity(const QSet<QString> &items,const QString &name) const;
@@ -89,5 +90,6 @@ struct RuleContext {
     QUuid source, instance;
     std::function<void(int,const QString &)> beforeAction;
     int calls=0;
-    bool run(const QJsonArray &rules, const QString &trigger, PlayState &state);
+    bool run(const QJsonArray &rules, const QString &trigger, PlayState &state,
+             const QMap<QString,int> *parameters=nullptr,int *output=nullptr);
 };

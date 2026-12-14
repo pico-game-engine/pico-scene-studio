@@ -1,0 +1,88 @@
+#pragma once
+#include "node_graph.hpp"
+#include "document.hpp"
+
+namespace logic {
+struct Finding { int row; QString message; };
+
+// Check compiled action order. Timer, input and panel callbacks are deferred
+// edges: they can make a handler reachable, but cannot recurse in this tick.
+inline QList<Finding> inspectGraph(const QJsonArray &rows,const Scene &scene) {
+    struct Edge {QString from,to;int row;bool immediate;};
+    QList<Edge> edges;
+    QList<Finding> issues;
+    QSet<QString> events,reachable,stopped;
+    QMap<QString,QString> writes;
+    auto handler=[](QString event){return event.startsWith("function:") ? event.section('|',0,0) : event;};
+    for(int n=0;n<rows.size();++n) {
+        const auto row=rows[n].toArray();
+        const auto event=handler(row[0].toString());
+        events.insert(event);
+        if(!QStringList{"function","signal","timer","choice"}.contains(event.section(':',0,0))) reachable.insert(event);
+        auto warn=[&](QString message){issues.append({n+1,message});};
+        if(stopped.contains(event)) {warn("Unreachable after an action that stops "+event);continue;}
+        auto target=[&](QString id) {
+            if(scene.objectIndex(QUuid(id))<0) warn("Missing prop · pick an existing target");
+        };
+        if(event.startsWith("object:") || event.startsWith("contact:") || event.startsWith("collision:"))
+            for(const auto &id:event.section(':',1).split('|')) target(id);
+        auto link=[&](QString key,bool immediate=false) {
+            if(!key.endsWith(":-")) edges.append({event,key,n+1,immediate});
+        };
+        for(int i=3;i<row.size();i+=2) {
+            const auto op=row[i].toString(),v=row[i+1].toString(),key=v.section('|',0,0);
+            if(objectAction(op)) target(key);
+            if(op=="call") link("function:"+key,true);
+            if(op=="invoke") link("function:"+v.section('|',1),true);
+            if(op=="emit") link("signal:"+v,true);
+            if(op=="after" || op=="every") link("timer:"+v.section('=',0,0));
+            if(op=="panel") for(auto label:v.split('|').mid(5)) link("signal:"+label.section('=',1));
+            if(op=="ask") for(int j=1;j<=v.count('|')-1;++j) link("choice:"+key+"="+QString::number(j));
+            if(op=="guard") for(int j:{4,5}) link("signal:"+v.section(';',0,0).section(',',j,j));
+            if(op=="machine") for(auto line:v.split(';').mid(1)) link("function:"+line.section(',',3,3));
+            if(op=="timeline" || op=="cameraPath") for(auto line:v.split(';')) link("signal:"+line.section(',',6,6));
+            if(row[1]!="always") continue;
+            if(QStringList{"finish","fail","return","panel","ask","checkpoint","save","load","respawn"}.contains(op))
+                stopped.insert(event);
+            QString field;
+            if(op=="set" || op=="calc") field="counter "+v.section('=',0,0);
+            if(op=="hud") field="HUD "+key;
+            if(op=="show" || op=="hide") field="visibility "+v;
+            if(op=="solid" || op=="passable") field="collision "+v;
+            if(op=="after" || op=="every") field="timer "+v.section('=',0,0);
+            if(field.isEmpty()) continue;
+            const auto identity=event+"\n"+field;
+            if(writes.contains(identity) && writes[identity]!=op+":"+v) warn("Conflicting writes to "+field+" on "+event);
+            writes[identity]=op+":"+v;
+        }
+    }
+    QHash<QString,QStringList> sync,all;
+    for(const auto &e:edges) {
+        all[e.from]<<e.to;
+        if(e.immediate) sync[e.from]<<e.to;
+        if(!events.contains(e.to) && e.immediate) issues.append({e.row,"Missing handler for "+e.to});
+    }
+    auto queue=reachable.values();
+    while(!queue.isEmpty()) {
+        auto event=queue.takeLast();
+        for(const auto &to:all.value(event)) if(!reachable.contains(to)) {reachable.insert(to);queue.append(to);}
+    }
+    QSet<QString> checked;
+    for(int n=0;n<rows.size();++n) {
+        auto event=handler(rows[n].toArray()[0].toString());
+        if(checked.contains(event)) continue;
+        checked.insert(event);
+        if(!reachable.contains(event)) issues.append({n+1,"Unreachable handler · "+event});
+        QSet<QString> visited;
+        auto pending=sync.value(event);
+        while(!pending.isEmpty()) {
+            auto next=pending.takeLast();
+            if(next==event) {issues.append({n+1,"Possible immediate cycle · "+event});break;}
+            if(visited.contains(next)) continue;
+            visited.insert(next);
+            pending+=sync.value(next);
+        }
+    }
+    return issues;
+}
+}

@@ -8,10 +8,13 @@ _music = ""
 _tracks = {}
 _bindings, _down = {}, None
 _rt = _profile = None
+_visits = {}
+_remember = False
 
 
 def _leave_room():
-    global _down, _profile
+    global _down, _profile, _remember
+    _remember = False
     _profile = None
     _down = None
     _bindings.clear()
@@ -31,6 +34,7 @@ def _leave_room():
 def _reset_logic():
     global _checkpoint, _restored, _random, _hp, _max_hp, _music
     _hp = _max_hp = 100
+    _visits.clear()
     _hud.clear()
     _music = ""
     _tracks.clear()
@@ -62,8 +66,35 @@ def _give(items, name, count=1):
         _quantities.pop(name, None)
 
 
+# Keep original row numbers for profiling. Do not retain the previous room.
+_indexed_rows = None
+_by_trigger = {}
+_zone_rows = []
+
+
+def _index_rules(rows):
+    global _indexed_rows
+    _indexed_rows = None
+    _by_trigger.clear()
+    _zone_rows.clear()
+    if len(rows)<24:
+        return
+    _indexed_rows = rows
+    for i,row in enumerate(rows):
+        event = row[0]
+        if event not in _by_trigger:
+            _by_trigger[event] = []
+        _by_trigger[event].append(i)
+        if event.startswith(("enter:","leave:")):
+            _zone_rows.append(row)
+
+
 def _zone_events(rows, x, z):
     global _zones
+    if rows is _indexed_rows:
+        rows = _zone_rows
+        if not rows:
+            return ()
     events, inside = [], set()
     for row in rows:
         event = row[0]
@@ -119,7 +150,7 @@ def _notice(text):
 
 def _write_save(path, data):
     import os
-    value = json.dumps(data).encode()
+    value = json.dumps(data,separators=(",",":")).encode()
     if len(value)>65536:
         raise ValueError()
     with open(path+".tmp", "wb") as file:
@@ -157,15 +188,18 @@ def _read_save(path):
 
 
 def _progress(vm, action, slot, items):
-    global _checkpoint, _restored, _hp, _max_hp, _music
+    global _checkpoint, _restored, _hp, _max_hp, _music, _remember
+    from gc import collect
+    collect()
     try:
         if slot:
             path = __file__+"."+slot+".sav"
         if action in ("checkpoint", "save"):
             now = ticks_ms()
             timers = {k:[max(1,ticks_diff(v[0],now)),v[1]] for k,v in _timers.items()}
-            data = dict(version=1, bindings=dict(_bindings), hp=_hp, maximum=_max_hp, hud=dict(_hud), music=_music, game=_game_id(), level=_capture(), seed=_random, timers=timers,
-                        counters=dict(_counters), flags=list(_flags), zones=list(_zones),
+            data = dict(version=1, visits=dict(_visits), remember=_remember, bindings=dict(_bindings), hp=_hp, maximum=_max_hp, hud=dict(_hud), music=_music, game=_game_id(), level=_capture(), seed=_random, timers=timers,
+                        counters=dict(_counters) if action=="checkpoint" else _counters,
+                        flags=list(_flags), zones=list(_zones),
                         bag={k:_quantity(items,k) for k in items}, hidden=list(_invisible),
                         disabled=list(_disabled), solid=list(_solid.items()))
             if action=="checkpoint":
@@ -179,7 +213,13 @@ def _progress(vm, action, slot, items):
         if not data or data["version"]!=1 or data["game"]!=_game_id():
             raise ValueError()
         seed = int(data["seed"]) & 65535
-        counts = {k:int(v) for k,v in data["counters"].items()}
+        # A disk load owns its decoded dictionary. Keep checkpoints independent
+        # so live changes cannot alter the next respawn.
+        counts = data["counters"]
+        if action=="respawn":
+            counts = dict(counts)
+        for k,v in counts.items():
+            counts[k] = int(v)
         bag = {k:int(v) for k,v in data["bag"].items()}
         solid = {int(k):bool(v) for k,v in data["solid"]}
         values = [set(data[k]) for k in ("flags","zones","hidden","disabled")]
@@ -197,6 +237,9 @@ def _progress(vm, action, slot, items):
         if music:
             _track_data(music)
         _restore(data["level"],vm)
+        _visits.clear()
+        _visits.update(data.get("visits",{}))
+        _remember = data.get("remember",False)
         _bindings.clear()
         _bindings.update(data.get("bindings",{}))
         _hp, _max_hp, _music = hp,maximum,music
@@ -211,20 +254,21 @@ def _progress(vm, action, slot, items):
             _timers[k] = (ticks_add(now, remaining),interval)
         _restored = True
         _notice("Respawned" if action=="respawn" else "Game loaded")
-    except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError, MemoryError, OverflowError):
+    except MemoryError:
+        _notice("Out of memory")
+    except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError, OverflowError):
         _notice("Save failed" if action=="save" else
                 "No checkpoint" if action=="respawn" else "No compatible save")
 
 
 def _reset_after_load(items, seed, counts, bag, solid, values):
-    global _random, _flags, _zones, _invisible, _disabled
+    global _random, _flags, _zones, _invisible, _disabled, _counters
     _random = seed
     _timers.clear()
     _flags, _zones, _invisible, _disabled = values
     _solid.clear()
     _solid.update(solid)
-    _counters.clear()
-    _counters.update(counts)
+    _counters = counts
     items.clear()
     _quantities.clear()
     for name in bag:
@@ -235,11 +279,15 @@ def _tick_timers(vm):
     if not _timers:
         return False
     now = ticks_ms()
-    due = []
+    due = None
     for name in _timers:
         delta = ticks_diff(_timers[name][0], now)
         if delta <= 0:
+            if due is None:
+                due = []
             due.append((delta, name))
+    if due is None:
+        return False
     due.sort()
     for _, name in due:
         if name not in _timers:
@@ -262,11 +310,14 @@ def _scoped(key,i):
     return "@%d."%i+key[5:] if i is not None and key.startswith("self.") else key
 
 
-def _matches(test, value, score, items, arena, instance=None):
+def _matches(test, value, score, items, arena, instance=None, args=None):
+    if test=="stage":
+        key,stage = value.split("=")
+        return _counters.get("$"+key,0)==int(stage)
     if test=="inState":
         return bool(_rt and instance in _rt.machines and _rt.machines[instance][1]==value)
     if test=="compare":
-        return _expression(value,True,instance)
+        return _expression(value,True,instance,args)
     if test=="cooldown":
         name,ms = value.split("=")
         if name in _timers:
@@ -297,7 +348,7 @@ def _matches(test, value, score, items, arena, instance=None):
     if test=="chain":
         passed = None
         for join, op, arg in value:
-            result = _matches(op, arg, score, items, arena,instance)
+            result = _matches(op, arg, score, items, arena,instance,args)
             if join.endswith("NOT"):
                 result = not result
             if passed is None:
@@ -340,14 +391,39 @@ def _rules(vm, trigger, rows, score, items, arena=None, instance=None):
     return allowed
 
 
-def _dispatch(vm, trigger, rows, score, items, arena, events, instance, budget):
-    global _hp, _max_hp, _music, _profile
+def _call(vm,arg,rows,score,items,arena,events,instance,budget,args):
+    budget[0] -= 1
+    if not budget[0]:
+        return False
+    if "|" not in arg:
+        if _dispatch(vm,"function:"+arg,rows,score,items,arena,events,instance,budget) is False:
+            return False
+    else:
+        name,values,target = arg.split("|")
+        head = "function:"+name+"|"
+        signature = next(r[0] for r in rows if r[0].startswith(head))
+        params = {}
+        for spec,expr in zip(signature.split("|")[1].split(","),values.split(",")):
+            key,kind = spec.split(":")
+            value = _expression(expr,False,instance,args)
+            params[key] = int(value!=0) if kind=="bool" else value
+        result = _dispatch(vm,signature,rows,score,items,arena,events,instance,budget,params)
+        if result is False:
+            return False
+        _counters[target] = int(result!=0) if signature.endswith("|bool") else result
+    return True
+
+
+def _dispatch(vm, trigger, rows, score, items, arena, events, instance, budget, args=None):
+    global _hp, _max_hp, _music, _profile, _remember
     global _ending, _failed, _random, _dialogue, _asked, _answer
     allowed = True
-    for index,row in enumerate(rows):
+    indices = _by_trigger.get(trigger,()) if rows is _indexed_rows else range(len(rows))
+    for index in indices:
+        row = rows[index]
         if trigger != row[0]:
             continue
-        if _matches(row[1], row[2], score, items, arena,instance):
+        if _matches(row[1], row[2], score, items, arena,instance,args):
             action, arg = row[3], row[4]
         else:
             if trigger.startswith("object:"):
@@ -370,6 +446,21 @@ def _dispatch(vm, trigger, rows, score, items, arena, events, instance, budget):
                     budget[0] -= 1
                     if not budget[0] or _dispatch(vm,"function:"+fn,rows,score,items,arena,events,i,budget) is False:
                         return False
+            elif action=="quest":
+                name,previous,stage,label,item = arg.split("|")
+                key = "$"+name
+                if _counters.get(key,0)==int(previous):
+                    _counters[key] = int(stage)
+                    if label=="-":
+                        _hud.pop("Objective",None)
+                    else:
+                        _hud["Objective"] = "Objective|text|"+label+"|4|28"
+                    if item!="-":
+                        _give(items,item)
+            elif action=="remember":
+                _remember = True
+            elif action=="cameraPath":
+                _rt.start_camera(arg)
             elif action=="profile":
                 _profile = _Profile() if arg=="on" else None
             elif action in ("body","leap","rig","particles","panel"):
@@ -382,15 +473,14 @@ def _dispatch(vm, trigger, rows, score, items, arena, events, instance, budget):
                     if _bindings[k]==name:
                         del _bindings[k]
                 _bindings[key] = name
+            elif action=="return":
+                return _expression(arg,False,instance,args)
             elif action=="call":
-                budget[0] -= 1
-                if not budget[0]:
-                    return False
-                if _dispatch(vm,"function:"+arg,rows,score,items,arena,events,instance,budget) is False:
+                if not _call(vm,arg,rows,score,items,arena,events,instance,budget,args):
                     return False
             elif action=="calc":
                 name,expression = arg.split("=")
-                _counters[_scoped(name,instance)] = _expression(expression,False,instance)
+                _counters[_scoped(name,instance)] = _expression(expression,False,instance,args)
             elif action in ("gravity","velocity","acceleration","friction","jump","zoom","pan","shake","cameraFollow","animation","pose"):
                 _motion_command(action,arg)
             elif action=="health":
@@ -412,7 +502,7 @@ def _dispatch(vm, trigger, rows, score, items, arena, events, instance, budget):
             elif action=="stopMusic":
                 _music = ""
                 _tracks.pop("music",None)
-            elif action in ("navigate","route","move","rotate","patrol","follow","idle","wander","chase","flee","spawn","duplicate","destroy"):
+            elif action in ("guard","timeline","navigate","route","move","rotate","patrol","follow","idle","wander","chase","flee","spawn","duplicate","destroy"):
                 i,params = arg
                 if instance is not None and _copies.get(instance,instance)==i:
                     i = instance
@@ -555,7 +645,7 @@ def _advance_track(channel,track,now):
 
 # Expressions have already passed the editor's bounded integer grammar.
 # Parse the operators directly. No source code is evaluated.
-def _expression(text, compare=False,instance=None):
+def _expression(text, compare=False,instance=None,args=None):
     pos = 0
 
     def parse(priority):
@@ -572,7 +662,10 @@ def _expression(text, compare=False,instance=None):
             while pos<len(text) and text[pos] not in "()+-*/%<>=!":
                 pos += 1
             key = text[start:pos]
-            a = int(key) if "0"<=key[0]<="9" else _counters.get(_scoped(key,instance),0)
+            if key.startswith("arg."):
+                a = args[key[4:]]
+            else:
+                a = int(key) if "0"<=key[0]<="9" else _counters.get(_scoped(key,instance),0)
         while pos<len(text):
             op = text[pos]
             level = 2 if op in "*/%" else 1 if op in "+-" else 0

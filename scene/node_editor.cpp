@@ -2,6 +2,7 @@
 #include "settings_nodes.hpp"
 #include "event_dialog.hpp"
 #include "node_graph.hpp"
+#include "graph_checks.hpp"
 #include "object_nodes.hpp"
 #include <QStackedWidget>
 #include <QTabBar>
@@ -34,6 +35,9 @@
 #include "node_design.hpp"
 #include "route_editor.hpp"
 #include "room_design.hpp"
+#include "interface_designer.hpp"
+#include "function_design.hpp"
+#include "adventure_design.hpp"
 
 namespace {
 using namespace studio_nodes;
@@ -48,9 +52,23 @@ QPushButton *button(QString label, QBoxLayout *row, std::function<void()> fn) {
 
 class NodeWorkspace final : public NodeEditor {
     const Scene &scene;
+    const Library &assets;
     int picking=-1;
     bool pickSecond=false;
-    void trace(int row) override {
+    void trace(int row,const PlayState *state,int breakpoint) override {
+        QHash<int,QString> live;
+        if(row && state && !dirty) for(int i=0;i<canvas->graph.size();++i) {
+            const auto &node=canvas->graph[i];
+            QString key;
+            if(QStringList{"set","add","calc","equals","below","atleast"}.contains(node.op))
+                key=node.value.section('=',0,0);
+            if(node.op=="call") key=node.value.section('|',2);
+            if(!key.isEmpty() && state->counters.contains(key))
+                live[i]=key.left(12)+" = "+QString::number(state->counters[key]);
+        }
+        if(canvas->breakpoint!=breakpoint || canvas->live!=live) {
+            canvas->breakpoint=breakpoint;canvas->live=live;canvas->update();
+        }
         QSet<int> path;
         const auto &graph=canvas->graph;
         int n=0;
@@ -299,6 +317,39 @@ class NodeWorkspace final : public NodeEditor {
         return issue.isEmpty() ? QString("Rules checked · %1").arg(rows.size()) : issue;
     }
 
+    void diagnostics() {
+        QJsonArray rows;
+        const auto error=compile(canvas->graph,kind,rows);
+        const auto findings=error.isEmpty() ? inspectGraph(rows,scene) : QList<Finding>();
+        if(findings.isEmpty()) {
+            status->setText(checkRules());status->setToolTip(status->text());
+            return;
+        }
+        QDialog dialog(this);
+        dialog.setWindowTitle("Graph diagnostics");
+        QVBoxLayout layout(&dialog);
+        layout.addWidget(new QLabel("Select a finding to locate its action. Conditional paths may be intentional."));
+        QListWidget list;
+        list.setWordWrap(true);
+        for(const auto &item:findings) list.addItem(QString("#%1    %2").arg(item.row).arg(item.message));
+        layout.addWidget(&list);
+        list.setCurrentRow(0);
+        QDialogButtonBox buttons(QDialogButtonBox::Cancel);
+        buttons.addButton("Show node",QDialogButtonBox::AcceptRole);
+        connect(&buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+        connect(&buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+        connect(&list,&QListWidget::itemDoubleClicked,&dialog,&QDialog::accept);
+        layout.addWidget(&buttons);
+        dialog.resize(540,320);
+        if(dialog.exec()!=QDialog::Accepted || list.currentRow()<0) return;
+        auto issue=findings.at(list.currentRow());
+        int row=0;
+        for(int i=0;i<canvas->graph.size();++i) if(canvas->graph[i].type==Action && ++row==issue.row) {
+            canvas->selected={i};canvas->refresh();canvas->focusNode(i);
+            status->setText(issue.message);break;
+        }
+    }
+
     void describeRules() {
         const auto &graph=canvas->graph;
         QJsonArray rows;
@@ -398,7 +449,7 @@ class NodeWorkspace final : public NodeEditor {
     }
 
   public:
-    explicit NodeWorkspace(const Scene &source,const Library &library) : scene(source) {
+    explicit NodeWorkspace(const Scene &source,const Library &library) : scene(source),assets(library) {
         // The scroll area must let us shrink before the compact layout can take over.
         setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Ignored);
         setMinimumSize(310,242);
@@ -527,6 +578,13 @@ class NodeWorkspace final : public NodeEditor {
         auto *undo=command("Undo",[this]{canvas->history(true);});
         auto *redo=command("Redo",[this]{canvas->history(false);});
         command("Frame All",[this]{canvas->frame();});
+        command("UI Designer…",[this]{
+            auto draft=canvas->graph;
+            int selected=canvas->current();
+            if(!designInterface(this,draft,kind,selected)) return;
+            canvas->checkpoint();canvas->graph=draft;canvas->selected={selected};
+            canvas->refresh();canvas->focusNode(selected);
+        });
         bar->addWidget(more);
         bar->addStretch();
         outer->addLayout(body,1);
@@ -624,7 +682,10 @@ class NodeWorkspace final : public NodeEditor {
                 status->setText("Each prop owns its self. counters. Connect more nodes to this function.");
                 return;
             }
-            const auto value=node.op=="route" ? editRoute(this,scene,node.value) :
+            const auto value=(node.op=="function" || node.op=="call") ? functionDialog(this,canvas->graph,i) :
+                node.op=="box" ? boxDialog(this,scene,assets,node.value) :
+                node.op=="timeline" || node.op=="cameraPath" ? timelineDialog(this,node.op,node.value) :
+                (node.op=="route" || node.op=="guard") ? editRoute(this,scene,node.value,node.op=="guard") :
                 node.op=="machine" ? machineDialog(this,node.value) :
                 node.op=="panel" ? panelDialog(this,node.value) : designValue(this,canvas->graph,i);
             if (value.isEmpty() || value==canvas->graph[i].value) return;
@@ -636,7 +697,7 @@ class NodeWorkspace final : public NodeEditor {
         auto *earlier=button("Earlier",order,[this]{canvas->reorder(-1);});
         auto *later=button("Later",order,[this]{canvas->reorder(1);});
         panel->addStretch();
-        canvas->setToolTip("Click a field to edit. Double-click a header to zoom in. Home frames all.\n"
+        canvas->setToolTip("Click an action number to toggle a breakpoint. Double-click a header to zoom in. Home frames all.\n"
                            "Click + to add a node or drag to connect. Right-click a node or empty space for a pie. Right-click an input to disconnect.");
         status->setTextFormat(Qt::PlainText);
         status->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
@@ -648,10 +709,14 @@ class NodeWorkspace final : public NodeEditor {
         auto *actions=new QHBoxLayout;
         bottom->addLayout(actions);
         actions->addStretch();
-        auto *check=button("Check rules",actions,[this]{
-            status->setText(checkRules());
-            status->setToolTip(status->text());
-        });
+        auto *check=button("Check rules",actions,[this]{diagnostics();});
+        canvas->toggleBreakpoint=[this](int row){
+            if(row && dirty) {status->setText("Apply node changes before setting a breakpoint.");return;}
+            if(setBreakpoint) setBreakpoint(row);
+            canvas->breakpoint=row;
+            canvas->update();
+            status->setText(row ? QString("Break before rule #%1 · Press Play").arg(row) : "Breakpoint off");
+        };
         revertButton=button("Revert",actions,[this]{reloadGraph();});
         applyButton=button("Apply",actions,[this]{apply();});
         applyButton->setEnabled(false);
@@ -707,14 +772,15 @@ class NodeWorkspace final : public NodeEditor {
             if (propReference(n.op)) {
                 form->setRowVisible(props,true);
                 form->setRowVisible(pick,true);
-                if(n.op=="route" || n.op=="machine" || n.op=="invoke") {
-                    design->setText(n.op=="machine" ? "Edit states…" : n.op=="invoke" ? "Edit function…" : "Edit waypoints…");
+                if(n.op=="box" || n.op=="timeline" || n.op=="guard" || n.op=="route" || n.op=="machine" || n.op=="invoke") {
+                    design->setText(n.op=="guard" ? "Guard patrol…" : n.op=="box" ? "Edit collision box…" : n.op=="timeline" ? "Edit timeline…" : n.op=="machine" ? "Edit states…" : n.op=="invoke" ? "Edit function…" : "Edit waypoints…");
                     form->setRowVisible(design,true);
                 }
                 const auto param=actorDefault(n.op);
                 form->setRowVisible(argument,!param.isEmpty());
                 if (!param.isEmpty()) {
-                    auto hint=n.op=="machine" ? "Initial state and transitions" : n.op=="invoke" ? "Function name" :
+                    auto hint=n.op=="guard" ? "Distance, cone, facing, speed, seen signal, lost signal" :
+                        n.op=="timeline" ? "Time, X, Z, height, yaw, scale, signal" : n.op=="machine" ? "Initial state and transitions" : n.op=="invoke" ? "Function name" :
                         n.op=="box" ? "Layer, mask, width, height, depth, Y offset, type" : n.op=="notify" ? "Event name" :
                         n.op=="rotate" ? "Degrees" : n.op=="patrol" ? "Delta X, Z, speed" :
                         n.op=="route" ? "Speed;x,z;x,z" : n.op=="follow" || n.op=="navigate" ? "Speed" : n.op=="spawn" ? "World X, Z" :
@@ -736,11 +802,16 @@ class NodeWorkspace final : public NodeEditor {
                 props->setPlaceholderText(props->count() ? "Select prop" : "No matching prop");
                 return;
             }
-            if (n.op=="hud" || n.op=="sound" || n.op=="music" || n.op=="panel") {
+            if (n.op=="function" || n.op=="call" || n.op=="cameraPath" || n.op=="hud" || n.op=="sound" || n.op=="music" || n.op=="panel") {
                 form->setRowVisible(design,true);
-                design->setText(n.op=="panel" ? "Design panel…" : n.op=="hud" ? "Design HUD…" : "Track manager…");
+                design->setText(n.op=="function" ? "Function parameters…" : n.op=="call" ? "Call arguments…" : n.op=="cameraPath" ? "Edit timeline…" : n.op=="panel" ? "Design panel…" : n.op=="hud" ? "Design HUD…" : "Track manager…");
             }
             const QMap<QString,QString> tips{
+                {"function","Name or reward|amount:int,bonus:bool|int"},
+                {"call","Name or reward|5,1|points"},
+                {"return","Use a parameter expression such as arg.amount*(1+arg.bonus)"},
+                {"quest","Name | required stage | next stage | objective | reward item or -"},
+                {"stage","Quest name=stage (starts at 0)"},{"cameraPath","Edit timeline to set camera positions and cue signals."},
                 {"particles","rain, snow, dust, sparks or off · Count, duration in ms (0 loops), X, Y"},
                 {"body","Gravity, speed, acceleration, friction"},{"leap","Upward speed in units per second"},
                 {"profile","on or off · Desktop Play Inspector and device overlay"},

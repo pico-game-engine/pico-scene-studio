@@ -97,6 +97,9 @@ QList<Preset> scenePresets(GameKind kind) {
     subgraph("Input cooldown","Press Center to call boost at most twice a second.",
         {QJsonArray{"start","always","","bind","use=Center"},QJsonArray{"pressed:use","cooldown","boost=500","call","boost"},
          QJsonArray{"function:boost","always","","chime",""}});
+    subgraph("Typed reward","Double a reward when the bonus input is true. Read the result in points.",
+        {QJsonArray{"start","always","","call","reward|5,1|points"},
+         QJsonArray{"function:reward|amount:int,bonus:bool|int","always","","return","arg.amount*(1+arg.bonus)"}});
     if(kind==GameKind::Room)
         subgraph("Delayed interaction","After interacting, wait 300 ms to call response. Accept another interaction after one second.",
             {QJsonArray{"interact","cooldown","busy=1000","after","respond=300"},

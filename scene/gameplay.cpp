@@ -14,6 +14,8 @@
 
 static const QStringList controls{"show","hide","toggleVisible","solid","passable","toggleSolid","enable","disable","toggleEnabled"};
 static const QMap<QString,QString> actors{
+    {"guard","8,100,0,2,seen,lost"},
+    {"timeline","0,0,0,0,0,1,-;1000,1,0,0,90,1,arrived"},
     {"box","2,255,1,1,1,0,solid"},{"machine","idle;idle,use,active,react,0;active,use,idle,-,0"},
     {"notify","use"},{"invoke","react"},{"avatar",""},
     {"route","2;0,0;3,0"},{"navigate","2"},{"move","1,0"},{"rotate","90"},{"patrol","3,0,1"},{"follow","1"},
@@ -26,13 +28,13 @@ bool namedTrigger(const QString &op) {
     return op=="pressed" || op=="held" || op=="released" || op=="function" || op=="contact" || op=="collision" || op=="timer" || op=="signal" || op=="choice" || op=="object" || op=="enter" || op=="leave";
 }
 bool needsValue(const QString &op) {
-    return op!="cameraFollow" && op!="stopMusic" && op!="always" && op!="chime" && op!="empty" && op!="allow" && op!="checkpoint" && op!="respawn";
+    return op!="remember" && op!="cameraFollow" && op!="stopMusic" && op!="always" && op!="chime" && op!="empty" && op!="allow" && op!="checkpoint" && op!="respawn";
 }
 
 RuleVocabulary::RuleVocabulary(GameKind kind) {
     triggers<<"pressed"<<"held"<<"released"<<"function";
     tests<<"compare"<<"cooldown";
-    actions<<"bind"<<"calc"<<"call";
+    actions<<"bind"<<"calc"<<"call"<<"return";
     triggers<<"timer"<<"signal"<<"choice"<<"enter"<<"leave";
     tests<<"running"<<"flag"<<"count"<<"chance";
     actions<<"after"<<"every"<<"cancel"<<"setFlag"<<"clearFlag"<<"emit"<<"grant"<<"consume"<<"trade"
@@ -44,9 +46,11 @@ RuleVocabulary::RuleVocabulary(GameKind kind) {
         actions<<"health"<<"hurtPlayer"<<"recover";
     }
     if (kind==GameKind::Room) {
+        actions<<"quest"<<"remember"<<"guard"<<"timeline"<<"cameraPath";
+        tests<<"stage";
         actions<<"box"<<"machine"<<"notify"<<"invoke"<<"avatar"<<"body"<<"leap"<<"rig"<<"panel"<<"particles"<<"profile";
         tests<<"inState";
-        triggers<<"object"<<"contact"<<"collision";
+        triggers<<"revisit"<<"object"<<"contact"<<"collision";
         actions<<"navigate"<<"route"<<"move"<<"rotate"<<"patrol"<<"follow"<<"idle"<<"wander"<<"chase"<<"flee"
                <<"spawn"<<"duplicate"<<"destroy"<<"stream"<<"budget";
         actions<<"allow";
@@ -120,6 +124,34 @@ QString checkOperand(const QString &op,const QString &value) {
         return {};
     }
     if(op=="leap") return numeric(value,.1,20) ? QString() : "Jump speed must be above 0 and at most 20.";
+    if(op=="stage") {
+        auto parts=value.split('=');
+        return parts.size()==2 && identifier(parts[0]) && number(parts[1],0,9999) ? QString() : "Use quest=stage.";
+    }
+    if(op=="quest") {
+        const auto f=value.split('|');
+        if(f.size()!=5 || !identifier(f[0]) || !number(f[1],0,9998) || !number(f[2],f[1].toInt()+1,9999) ||
+           f[3].trimmed().isEmpty() || f[3].size()>22 || f[4].trimmed().isEmpty() || f[4].size()>28)
+            return "Use name|required stage|higher stage|objective (22 characters)|reward item or -.";
+        return {};
+    }
+    if(op=="timeline" || op=="cameraPath") {
+        if(op=="timeline" && (value.count('|')!=1 || !checkOperand("contact",value.section('|',0,0)).isEmpty()))
+            return "Pick a prop for the timeline.";
+        auto keys=value.section('|',-1).split(';');
+        if(keys.size()<2 || keys.size()>32) return "Add 2 to 32 keyframes.";
+        int last=-1;
+        for(auto key:keys) {
+            auto f=key.split(',');
+            if(f.size()!=7 || !number(f[0],last+1,60000) || (last<0 && f[0]!="0") ||
+               !numeric(f[1],-420,420) || !numeric(f[2],-420,420) || !numeric(f[3],-100,100) ||
+               !numeric(f[4],-3600,3600) || !numeric(f[5],.05,10) || (op=="cameraPath" && f[5].toDouble()!=1) ||
+               (f[6]!="-" && !identifier(f[6])) || (last<0 && f[6]!="-"))
+                return "Start at 0 ms without a cue. Increase time up to 60000 ms. Use a signal name or -.";
+            last=f[0].toInt();
+        }
+        return {};
+    }
     if(op=="rig") {
         auto f=value.split(',');
         if(!number(f.last(),0,60000)) return "Enter transition time in milliseconds.";
@@ -140,6 +172,32 @@ QString checkOperand(const QString &op,const QString &value) {
     }
     if(op=="bind") return identifier(value.section('=',0,0)) &&
         QStringList{"Up","Down","Left","Right","Center"}.contains(value.section('=',1)) ? QString() : "Use action=Up, Down, Left, Right or Center.";
+    if(op=="return") {
+        int result;
+        return CounterExpression(value,{}).evaluate(false,result) ? QString() : "Use a bounded integer expression.";
+    }
+    if((op=="function" || op=="call") && value.contains('|')) {
+        const auto parts=value.split('|');
+        if(parts.size()!=3 || !identifier(parts[0])) return "Use name|parameters|result.";
+        auto args=parts[1].split(',');
+        if(args.size()>4) return "Use at most four parameters.";
+        if(op=="function") {
+            QSet<QString> names;
+            for(const auto &item:args) {
+                const auto name=item.section(':',0,0),type=item.section(':',1);
+                if(!identifier(name) || names.contains(name) || (type!="int" && type!="bool"))
+                    return "Use distinct typed names, for example reward|amount:int,bonus:bool|int.";
+                names.insert(name);
+            }
+            if(parts[2]!="int" && parts[2]!="bool") return "Choose int or bool as the result type.";
+        } else {
+            int result;
+            for(const auto &arg:args) if(!CounterExpression(arg,{}).evaluate(false,result))
+                return "Use comma-separated expressions for arguments.";
+            if(!identifier(parts[2])) return "Enter the counter that receives the result.";
+        }
+        return {};
+    }
     if(op=="pressed" || op=="held" || op=="released" || op=="function" || op=="call")
         return identifier(value) ? QString() : "Enter a name with up to 20 letters, digits or underscores.";
     if(op=="animation" || op=="pose") {
@@ -198,6 +256,16 @@ QString checkOperand(const QString &op,const QString &value) {
     if (actorAction(op) && !actorDefault(op).isEmpty()) {
         const auto parts=value.split('|');
         if (parts.size()!=2 || !checkOperand("contact",parts.first()).isEmpty()) return "Pick a target and set its motion.";
+        if(op=="guard") {
+            auto path=parts[1].split(';');
+            auto f=path.takeFirst().split(',');
+            if((f.size()!=6 && f.size()!=7) || !numeric(f[0],.1,100) || !numeric(f[1],1,360) || !numeric(f[2],-360,360) ||
+               !numeric(f[3],.1,20) || !identifier(f[4]) || !identifier(f[5]))
+                return "Use distance,cone degrees,facing degrees,speed,seen signal,lost signal.";
+            if(f.size()==7 && !numeric(f[6],0,60)) return "Investigate for 0 to 60 seconds.";
+            if(!path.isEmpty()) return checkOperand("route",parts[0]+"|"+f[3]+";"+path.join(';'));
+            return {};
+        }
         if(op=="box") {
             auto f=parts[1].split(',');
             if(f.size()!=7 || !number(f[0],1,255) || !number(f[1],0,255) || !numeric(f[2],.01,100) ||
@@ -319,6 +387,8 @@ QString checkRow(const QJsonArray &row, const RuleVocabulary &v) {
         const auto error=checkOperand(event,r[0].section(':',1));
         if (!error.isEmpty()) return error;
     } else if (event!=r[0]) return "Unexpected trigger value.";
+    if (usesAction(row,"remember") && (event!="start" || r[1]!="always"))
+        return "Remember room requires Game starts → Always.";
     if ((usesAction(row,"stream") || usesAction(row,"budget")) && (event!="start" || r[1]!="always"))
         return "Streaming and budget nodes require Game starts → Always.";
     if (r.size()==7 && r[1]=="always") return "Else requires a condition.";
@@ -355,10 +425,59 @@ bool usesAction(const QJsonArray &rule,const QString &action) {
 
 QString validateRules(const QJsonArray &rules, GameKind kind) {
     const RuleVocabulary v(kind);
+    QHash<QString,QString> signatures;
+    QSet<QString> returns;
     for (int i=0;i<rules.size();++i) {
         const auto row=rules.at(i).toArray();
         const auto error=checkRow(row,v);
         if (!error.isEmpty()) return QString("Rule %1 — %2").arg(i+1).arg(error);
+        const auto event=row[0].toString();
+        const auto spec=event.section(':',1);
+        if(event.startsWith("function:")) {
+            auto name=spec.section('|',0,0);
+            if(signatures.contains(name) && signatures[name]!=spec)
+                return "Conflicting function signatures for "+name;
+            signatures[name]=spec;
+        }
+        if(usesAction(row,"return")) {
+            if(!event.startsWith("function:") || !spec.contains('|'))
+                return "Connect Return value to a typed Function entry.";
+            if(row[1]=="always" || (row[3]=="return" && row[5]=="return")) returns.insert(spec);
+        }
+    }
+    for(auto spec:signatures) if(spec.contains('|') && !returns.contains(spec))
+        return "Add an unconditional Return value to "+spec.section('|',0,0);
+    for(auto v:rules) {
+        auto row=v.toArray();
+        const auto event=row[0].toString();
+        const auto params=event.startsWith("function:") ? event.section('|',1,1).split(',') : QStringList{};
+        auto checkArgs=[&](const QString &expression)->QString {
+            static const QRegularExpression arg(R"(\barg\.([A-Za-z_][A-Za-z_0-9]*))");
+            auto it=arg.globalMatch(expression);
+            while(it.hasNext()) {
+                auto name=it.next().captured(1);
+                if(!params.contains(name+":int") && !params.contains(name+":bool")) return "Unknown parameter arg."+name;
+            }
+            return {};
+        };
+        auto tests=row[1]=="chain" ? row[2].toArray() : QJsonArray{QJsonArray{"AND",row[1],row[2]}};
+        for(auto test:tests) if(test.toArray()[1]=="compare") {
+            auto error=checkArgs(test.toArray()[2].toString());
+            if(!error.isEmpty()) return error;
+        }
+        for(int i=3;i<row.size();i+=2) {
+            const auto op=row[i].toString(),value=row[i+1].toString();
+            if(op=="calc" || op=="return" || op=="call") {
+                auto error=checkArgs(value);
+                if(!error.isEmpty()) return error;
+            }
+            if(op!="call" && op!="invoke") continue;
+            const auto call=op=="invoke" ? value.section('|',1) : value;
+            const auto name=call.section('|',0,0),spec=signatures.value(name);
+            if(call.contains('|')!=spec.contains('|') ||
+               (call.contains('|') && call.section('|',1,1).count(',')!=spec.section('|',1,1).count(',')))
+                return "Check argument count and result counter for "+name;
+        }
     }
     return {};
 }
@@ -408,7 +527,7 @@ QString PlayState::describe(const QSet<QString> &items) const {
     return lines.join('\n');
 }
 
-bool RuleContext::run(const QJsonArray &rules, const QString &trigger, PlayState &state) {
+bool RuleContext::run(const QJsonArray &rules, const QString &trigger, PlayState &state, const QMap<QString,int> *parameters,int *output) {
     if(++calls>32) {state.record("Function limit reached");return false;}
     auto &counters=state.counters;
     auto prefix=[&](){return instance.isNull()?QString("self.") : "@"+instance.toString(QUuid::WithoutBraces)+".";};
@@ -426,10 +545,11 @@ bool RuleContext::run(const QJsonArray &rules, const QString &trigger, PlayState
         const auto r=row.toArray();
         if (r[0]!=events[n]) continue;
         auto matches=[&](const QString &test,const QString &value) -> bool {
+            if(test=="stage") return counters.value("$"+value.section('=',0,0))==value.section('=',1).toInt();
             if(test=="inState") return state.room.machines.value(instance).state==value;
             if(test=="compare") {
                 int result;
-                return CounterExpression(value,counters,prefix()).evaluate(true,result) && result;
+                return CounterExpression(value,counters,prefix(),parameters).evaluate(true,result) && result;
             }
             if(test=="cooldown") {
                 const auto k=value.section('=',0,0);
@@ -480,20 +600,57 @@ bool RuleContext::run(const QJsonArray &rules, const QString &trigger, PlayState
                 entry.first+=cost.nsecsElapsed();++entry.second;
             }
         });
-        if(action=="profile") {state.profiler={};state.profiler.enabled=arg=="on";}
+        if(action=="quest") {
+            auto f=arg.split('|');
+            const auto key="$"+f[0];
+            if(counters.value(key)==f[1].toInt()) {
+                counters[key]=f[2].toInt();
+                if(f[3]=="-") state.hud.remove("Objective");
+                else state.hud["Objective"]="Objective|text|"+f[3]+"|4|28";
+                if(f[4]!="-") state.give(items,f[4]);
+            }
+        }
+        else if(action=="remember") state.remember=true;
+        else if(action=="cameraPath") state.room.startCamera(arg);
+        else if(action=="profile") {state.profiler={};state.profiler.enabled=arg=="on";}
         else if(action=="body" || action=="leap" || action=="rig" || action=="particles" || action=="panel") {
-            if(action=="rig") state.room.from=state.room.view(state.playerPose);
+            if(action=="rig") {state.room.from=state.room.view(state.playerPose);state.room.cameraKeys.clear();}
             state.room.command(action,arg);
             if(action=="panel") return false;
         }
         else if(action=="bind") state.controls.bind(arg);
         else if(action=="calc") {
             int result;
-            if(CounterExpression(arg.section('=',1),counters,prefix()).evaluate(false,result))
+            if(CounterExpression(arg.section('=',1),counters,prefix(),parameters).evaluate(false,result))
                 counters[scoped(arg.section('=',0,0))]=result;
         }
+        else if(action=="return") {
+            if(output) CounterExpression(arg,counters,prefix(),parameters).evaluate(false,*output);
+            return true;
+        }
         else if(action=="call") {
-            if(!run(rules,"function:"+arg,state)) return false;
+            if(!arg.contains('|')) {
+                if(!run(rules,"function:"+arg,state)) return false;
+            } else {
+                const auto head="function:"+arg.section('|',0,0)+"|";
+                QString signature;
+                for(auto candidate:rules) {
+                    const auto name=candidate.toArray()[0].toString();
+                    if(name.startsWith(head)) {signature=name;break;}
+                }
+                const auto names=signature.section('|',1,1).split(',');
+                const auto expressions=arg.section('|',1,1).split(',');
+                if(signature.isEmpty() || names.size()!=expressions.size()) return false;
+                QMap<QString,int> locals;
+                for(int j=0;j<names.size();++j) {
+                    int value;
+                    if(!CounterExpression(expressions[j],counters,prefix(),parameters).evaluate(false,value)) return false;
+                    locals[names[j].section(':',0,0)]=names[j].endsWith(":bool") ? int(value!=0) : value;
+                }
+                int result=0;
+                if(!run(rules,signature,state,&locals,&result)) return false;
+                counters[arg.section('|',2)]=signature.endsWith("|bool") ? int(result!=0) : result;
+            }
         }
         else if (action=="after" || action=="every") {
             const int ms=arg.section('=',1).toInt();
@@ -612,7 +769,7 @@ int PlayState::roll(int range) {
 }
 
 void PlayState::leaveRoom() {
-    controls={};room={};profiler={}; timers.clear(); zones.clear(); hidden.clear(); disabled.clear(); solidity.clear();
+    remember=false;controls={};room={};profiler={}; timers.clear(); zones.clear(); hidden.clear(); disabled.clear(); solidity.clear();
     counters.removeIf([](auto it){return it.key().startsWith("local.") || it.key().startsWith("@");});
     flags.removeIf([](const QString &name){return name.startsWith("local.");});
 }
@@ -656,7 +813,7 @@ QJsonObject PlayState::snapshot(const QSet<QString> &items) const {
     for (auto it=hud.cbegin();it!=hud.cend();++it) widgets[it.key()]=it.value();
     QJsonObject keys;
     for(auto i=controls.bindings.begin();i!=controls.bindings.end();++i) keys[i.key()]=i.value();
-    return {{"roomTools",room.save()},{"profile",profiler.enabled},{"keys",keys},{"motion",motion.save()},{"hp",hp},{"maxHp",maxHp},{"hud",widgets},{"music",music},{"version",1},{"counters",counts},{"bag",bag},{"flags",QJsonArray::fromStringList(flags.values())},
+    return {{"visits",visits},{"remember",remember},{"roomTools",room.save()},{"profile",profiler.enabled},{"keys",keys},{"motion",motion.save()},{"hp",hp},{"maxHp",maxHp},{"hud",widgets},{"music",music},{"version",1},{"counters",counts},{"bag",bag},{"flags",QJsonArray::fromStringList(flags.values())},
             {"zones",QJsonArray::fromStringList(zones.values())},{"seed",int(random)},
             {"timers",deadlines},{"hidden",ids(hidden)},{"disabled",ids(disabled)},{"solid",collision}};
 }
@@ -666,6 +823,7 @@ bool PlayState::restore(const QJsonObject &data,QSet<QString> &items) {
         !data["flags"].isArray() || !data["seed"].isDouble()) return false;
     PlayState fresh;
     fresh.checkpoint=checkpoint;
+    fresh.visits=data["visits"].toObject();fresh.remember=data["remember"].toBool();
     fresh.room.load(data["roomTools"].toObject());fresh.profiler.enabled=data["profile"].toBool();
     fresh.motion.restore(data["motion"].toObject());
     const auto keys=data["keys"].toObject();

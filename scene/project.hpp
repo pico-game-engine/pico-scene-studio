@@ -15,6 +15,7 @@ struct PlayWorld {
     ItemIndicator hud;
     QJsonObject flow;
 };
+QByteArray saveSchema(const PlayWorld &world,const Library &library);
 QString checkPlayerStarts(const PlayWorld &world, const Library &library, bool includeEntry);
 PlayWorld starterWorld(Starter starter);
 QString createProject(const QString &folder, const PlayWorld &world, const Library &library, QString &manifest);

@@ -4,11 +4,17 @@
 
 ![Pico Scene Studio with a sample project](help/images/new-game.png)
 
+## Build a connected 3D adventure
+
+Open [Beacon Run – Harbor](examples/Beacon%20Run%20-%20Harbor/Beacon%20Run%20-%20Harbor.picoproject) and follow the [three-room walkthrough](help/39-beacon-run.html). Use **Project → World Map…** for doors and entrance points. The Node Editor includes room memory, quests, sight cones, a collision box editor and keyframe tracks for props and cameras. **Check PicoCalc Compatibility** lists each room’s largest assets.
+
 ## First game
 
 1. Open Studio. Choose **New Game… → 2D Collection Game** or **3D Exploration Game**.
 2. Click **Next**, choose a new project folder and click **Create Project**. Press **F5** to play. Press **Stop** to return to the editor.
 3. Choose **Build → Check PicoCalc Compatibility**. Then use **Package Game…** for a player ZIP, **Install on PicoCalc…** for USB, or **Project → Archive Project…** for an editable copy.
+
+Choose **Help → First game walkthrough…** for a guided 3D project. The [node and UI walkthrough](help/40-studio-workflows.html) covers typed function calls, graph diagnostics, action breakpoints, patrol routes and HUD and panel layers.
 
 Press **F1** for the [offline guide](help/00-start.html). See [recovery and recent projects](help/28-project-tools.html), [project tools](help/29-project-browser.html), [release notes](CHANGELOG.md) and [roadmap](ROADMAP.md).
 
@@ -140,6 +146,8 @@ The importer reads 40-byte triangle records, six little-endian float32 UV coordi
 The layout covers PicoGTA’s 840 × 840 world (X/Z from −420 to +420). Major grid lines mark 84-unit road blocks. Search **road-flat** to place a straight, bend or hill at scale 1. A straight follows Z at 0° and X at 90°. When all four hill section files are together, importing a section also adds the complete **road-flat-hill**. Play mode follows the placed road surface and hill banks.
 
 Use **City → Import PicoGTA models…** to select PicoGTA’s `src/assets` directory once. **Generate PicoGTA block…** adds the four bordering streets and up to 20 building lots at the given grid column and row (−5 through 4). Neighboring blocks share their border street. Building sizes and street-facing doors follow PicoGTA’s coordinate rules, and the generator leaves hill banks clear. Choose **City → Open full PicoGTA map…** to create an editable scene covering all 100 blocks. The static layout contains 220 roads and 1,719 buildings. A desktop scene holds up to 4,096 objects. C++ export constructs every placed object at startup; device memory depends on the assets and target.
+
+For desktop Play and the Picoware SD player, connect **Game starts → Always → Stream scenery** to load nearby City roads and lots. Use the [block walkthrough](help/07-city.html#stream) and check the estimated startup peak. The full city has no measured PicoCalc budget yet.
 
 **Add road segment…** and **Add building lot…** place individual grid elements. Right-click one and choose **Placement** to change its address, road profile or building model. A road starts at the given intersection and runs 84 units along positive X or Z. Its dashed line on the layout map shows the path center. Ordinary library props retain free transforms. C++ exports include the authored `gridObjects` addresses and `pico_studio::sampleRoad(placement, progress, laneOffset, sample)` for querying road position, elevation and grade. Grid placements are saved in version 6 scenes.
 

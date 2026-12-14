@@ -1,0 +1,277 @@
+#include "world_editor.hpp"
+#include "studio_tools.hpp"
+#include "gameplay.hpp"
+#include "play_collision.hpp"
+#include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QVBoxLayout>
+#include <QDoubleSpinBox>
+#include <QLabel>
+#include <QPainter>
+#include <QMouseEvent>
+#include <QScrollArea>
+#include <QPushButton>
+#include <QFileInfo>
+#include <QDir>
+#include <QJsonDocument>
+#include <QFile>
+#include <QMessageBox>
+
+QStringList resourceBudget(const Scene &room,const Library &assets,qint64 *peak) {
+    // Triangle records are nine floats and one RGB565 color. Static copies
+    // also enter the render batches. Count shared actor buffers only once.
+    QSet<QUuid> pinned,moving;
+    QSet<QByteArray> shapes,grids;
+    QSet<QString> sprites,timers;
+    int radius=0;
+    QSet<QString> triggers,counts;
+    qint64 scratch=0;
+    for(auto v:room.rules) {
+        auto r=v.toArray();
+        triggers.insert(r[0].toString());
+        for(auto id:r[0].toString().section(':',1).split('|')) pinned.insert(QUuid(id));
+        for(int i=3;i<r.size();i+=2) {
+            auto op=r[i].toString(),arg=r[i+1].toString();
+            if(op=="set" || op=="add" || op=="calc") counts.insert(arg.section('=',0,0));
+            if(op=="call" && arg.contains('|')) counts.insert(arg.section('|',2));
+            if(op=="stream") radius=arg.toInt();
+            if(op=="after" || op=="every") timers.insert(arg.section('=',0,0));
+            QUuid id(arg.section('|',0,0));
+            if(objectAction(op)) pinned.insert(id);
+            if(actorAction(op)) moving.insert(id);
+        }
+    }
+    for(const auto &o:room.objects) pinned.insert(o.event.openTarget);
+    QMap<QString,qint64> costs;
+    int paged=0,active=0,roads=0;
+    QHash<QString,int> directions;
+    QSet<QPair<int,int>> columns;
+    QSet<QPair<int,QPair<int,int>>> cells;
+    for(const auto &o:room.objects) {
+        const auto asset=assets.constFind(o.asset);
+        if(o.terrain) {
+            auto key=o.terrainGridKey();
+            if(!grids.contains(key)) {
+                const auto cells=o.terrain->cells;
+                costs["Terrain"]+=o.terrain->packed().size()+cells*cells*76;
+            }
+            grids.insert(key);
+        } else if(asset!=assets.end()) {
+            if(!asset->billboard.isEmpty()) {
+                const qint64 frame=asset->resolution*asset->resolution*9/8;
+                if(++directions[o.asset]<=asset->directions) costs[asset->name]+=frame;
+                scratch=qMax(scratch,frame*2);
+                if(!sprites.contains(o.asset)) costs[asset->name]+=asset->directions*asset->poses*4;
+                sprites.insert(o.asset);
+                continue;
+            }
+            bool page=radius && o.event.trigger.isEmpty() && !pinned.contains(o.id);
+            if(page) {
+                ++paged;
+                const bool road=asset->cityRoad(o);
+                roads+=road;
+                const int pitch=road ? 84 : room.objects.size()>=1000 ? 32 : 8;
+                const int x=qFloor(o.position.x()/pitch),z=qFloor(o.position.y()/pitch);
+                columns.insert({pitch,x});
+                cells.insert({pitch,{x,z}});
+                if(QLineF(o.position,room.spawn).length()>radius+(road?46:0)) continue;
+                ++active;
+            }
+            if(page || moving.contains(o.id)) {
+                auto k=QJsonDocument(QJsonArray{o.asset,o.angle,o.rotationX,o.rotationZ,o.scale[0],o.scale[1],o.scale[2]}).toJson();
+                if(shapes.contains(k)) continue;
+                shapes.insert(k);
+            }
+            const qint64 bytes=asset->faces.size()*38;
+            // Colliders and native render triangles coexist even for shared pages.
+            costs[asset->name]+=bytes*2;
+            scratch=qMax(scratch,bytes*2);
+        }
+    }
+    qint64 size=0;
+    QStringList names=costs.keys();
+    for(auto n:names) size+=costs[n];
+    std::sort(names.begin(),names.end(),[&](auto a,auto b){return costs.value(a)>costs.value(b);});
+    auto kib=[](qint64 bytes){return QString::number(bytes/1024.,'f',1)+" KiB";};
+    const auto rules=QJsonDocument(room.rules).toJson(QJsonDocument::Compact).size();
+    // 32-bit MicroPython planning allowances. Keep estimates separate from
+    // measurements: allocator slack and compressed sizes vary with the build.
+    const qint64 logic=rules+room.rules.size()*64+timers.size()*64+counts.size()*48+
+                       (room.rules.size()>=24 ? triggers.size()*64+room.rules.size()*4 : 0);
+    const qint64 objects=room.objects.size()*4+paged*16+(room.objects.size()-paged+active)*112+
+                         shapes.size()*24+columns.size()*80+cells.size()*48;
+    scratch=qMax<qint64>(scratch,rules*2);
+    const auto estimate=size+logic+objects+scratch;
+    if(peak) *peak=estimate;
+    QStringList lines{QString("    Estimated at start · assets %1 · %2 streamed props · %3 actions · %4 timer names")
+        .arg(kib(size)).arg(paged).arg(room.rules.size()).arg(timers.size()),
+        "    Logic JSON before ID packing "+kib(rules)+" · 64 KiB per save",
+        "    Node execution "+kib(logic)+" · object records "+kib(objects)+" · loading workspace "+kib(scratch),
+        QString("    Estimated startup peak %1 · %2 of %3 pages active · %4 road segments").arg(kib(estimate)).arg(active).arg(paged).arg(roads),
+        "    Planning estimate only. Excludes VM, dynamic spawns and save snapshots. Verify with Device budget."};
+    for(auto name:names.mid(0,3)) lines<<"    "+name+"   "+kib(costs[name]);
+    return lines;
+}
+
+namespace {
+class DoorMap : public QWidget {
+public:
+    QMap<QString,QStringList> links;
+    QSet<QString> reachable,entries;
+    QString source;
+    std::function<void(QString)> choose;
+    QRect card(int i) const {return {24+i%3*244,40+i/3*126,192,60};}
+    void mousePressEvent(QMouseEvent *e) override {
+        int i=0;
+        for(auto path:links.keys()) if(card(i++).contains(e->pos())) {choose(path);return;}
+    }
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.fillRect(rect(),QColor("#14242e"));
+        auto names=links.keys();
+        for(auto path:names) for(auto dest:links.value(path)) {
+            if(!links.contains(dest) || path==dest) continue;
+            auto a=card(names.indexOf(path)),b=card(names.indexOf(dest));
+            const bool right=a.center().x()<b.center().x();
+            const auto ink=QColor(path==source?"#65dac2":"#84aabf");
+            p.setPen(QPen(ink,2));
+            if(a.y()==b.y() && qAbs(a.x()-b.x())==244) {
+                int y=a.center().y()+(right?-8:8);
+                int x=right?b.left():b.right();
+                p.drawLine(right?a.right():a.left(),y,x,y);
+                for(int sign:{-1,1}) p.drawLine(x,y,x+(right?-8:8),y+5*sign);
+            } else {
+                int s=a.y()<=b.y()?1:-1;
+                int x=a.center().x()+s*16,y=s>0?a.bottom():a.top();
+                int u=b.center().x()+s*16,v=s>0?b.top():b.bottom();
+                int mid=y+s*21;
+                if(a.y()==b.y()) v=b.bottom();
+                p.drawLine(x,y,x,mid);p.drawLine(x,mid,u,mid);p.drawLine(u,mid,u,v);
+                for(int sign:{-1,1}) p.drawLine(u,v,u+sign*5,v+(v>mid?-8:8));
+            }
+        }
+        int i=0;
+        for(auto name:names) {
+            auto r=card(i++);
+            auto color=QColor(!reachable.contains(name)?"#ffc16b":name==source?"#63dfc5":"#a8c6d6");
+            p.setPen(QPen(color,name==source?2:1));p.setBrush(QColor(name==source?"#204c4c":"#203844"));
+            p.drawRoundedRect(r,7,7);
+            p.drawText(r.adjusted(6,5,-6,-27),Qt::AlignCenter,fontMetrics().elidedText(QFileInfo(name).completeBaseName(),Qt::ElideMiddle,176));
+            const auto count=links.value(name).size();
+            p.drawText(r.adjusted(4,27,-4,-3),Qt::AlignCenter,!reachable.contains(name)?"Unreachable":
+                (entries.contains(name)?"Entry · ":"")+QString::number(count)+(count==1?" door":" doors"));
+        }
+    }
+};
+}
+
+bool editWorld(QWidget *parent,const QString &manifest,const QString &file,Scene &current,Library assets,int selected) {
+    QDialog d(parent);d.setWindowTitle("World map");
+    QVBoxLayout layout(&d);
+    auto map=new DoorMap;
+    QScrollArea area;
+    area.setWidget(map);area.setWidgetResizable(true);area.setMinimumSize(520,175);d.resize(776,400);
+    map->source=relativeProjectScene(manifest,file);
+    QFile header(manifest);
+    if(!header.open(QIODevice::ReadOnly)) return false;
+    auto root=QJsonDocument::fromJson(header.readAll()).object();
+    const auto flow=root["flow"].toObject();
+    if(flow.isEmpty()) map->entries.insert(root["openingScene"].toString());
+    else {
+        QStringList pending{"start"};QSet<QString> seen;
+        while(!pending.isEmpty()) {
+            auto id=pending.takeLast();
+            if(seen.contains(id)) continue;
+            seen.insert(id);
+            auto node=flow[id].toObject();
+            if(node["kind"]=="level") map->entries.insert(node["scene"].toString());
+            for(auto path:node["to"].toArray()) pending<<path.toString();
+        }
+    }
+    const auto dir=QFileInfo(manifest).dir();
+    QStringList skipped;
+    for(auto path:projectScenes(manifest)) {
+        Scene room;
+        if(path==map->source) room=current;
+        else if(!readSceneFile(dir.filePath(path),assets,room).isEmpty()) {skipped<<path;continue;}
+        if(room.tiles || room.arena) continue;
+        auto &links=map->links[path];
+        for(auto &o:room.objects) if(!o.event.destination.isEmpty()) links<<o.event.destination;
+    }
+    if(!map->links.contains(map->source)) {
+        QMessageBox::information(parent,"World map","Open a 3D room in the project first.");return false;
+    }
+    map->setMinimumSize(728,126*((map->links.size()+2)/3)+16);map->setCursor(Qt::PointingHandCursor);
+    auto headerLabel=new QLabel("Editing "+map->source+"   ·   Select a door prop, then click its destination room.");
+    headerLabel->setTextFormat(Qt::PlainText);headerLabel->setWordWrap(true);layout.addWidget(headerLabel);
+    layout.addWidget(&area);
+    QHBoxLayout row,spawn;
+    QComboBox door,dest;
+    QPushButton link("Set destination");
+    row.addWidget(&door,1);row.addWidget(new QLabel("→"));row.addWidget(&dest,2);row.addWidget(&link);
+    layout.addLayout(&row);
+    dest.addItem("Stay here",QString());
+    for(auto n:map->links.keys()) if(n!=map->source) dest.addItem(n,n);
+    for(int i=0;i<current.objects.size();++i) {
+        const auto &o=current.objects[i];
+        if(current.canOpen(-1,i) && !o.event.finish && o.event.openTarget.isNull())
+            door.addItem(QString("%1 · %2").arg(i+1).arg(o.asset),i);
+    }
+    link.setEnabled(door.count()>0);
+    auto field=[&](QString label,double n,double limit){
+        auto spin=new QDoubleSpinBox;
+        spin->setRange(-limit,limit);spin->setDecimals(3);spin->setValue(n);
+        spawn.addWidget(new QLabel(label));spawn.addWidget(spin);
+        return spin;
+    };
+    auto x=field("Player start X",current.spawn.x(),worldRadius),z=field("Z",current.spawn.y(),worldRadius),yaw=field("Heading",current.heading,360);
+    layout.addLayout(&spawn);
+    QLabel status;status.setWordWrap(true);status.setTextFormat(Qt::PlainText);layout.addWidget(&status);
+    auto refresh=[&]{
+        auto &links=map->links[map->source];links.clear();
+        for(auto &o:current.objects) if(!o.event.destination.isEmpty()) links<<o.event.destination;
+        QStringList todo=map->entries.values(),warnings;
+        map->reachable.clear();
+        while(!todo.isEmpty()) {
+            auto key=todo.takeLast();
+            if(map->reachable.contains(key)) continue;
+            map->reachable.insert(key);
+            todo+=map->links.value(key);
+        }
+        for(auto n:map->links.keys()) {
+            if(!map->reachable.contains(n)) warnings<<"Unreachable: "+n;
+            for(auto dest:map->links.value(n)) if(!map->links.contains(dest)) warnings<<"Missing: "+dest;
+        }
+        if(!skipped.isEmpty()) warnings<<"Unreadable: "+skipped.join(", ");
+        status.setText(warnings.isEmpty()?"All rooms reachable":warnings.join("   ·   "));
+        map->update();
+    };
+    auto chooseDoor=[&]{
+        if(door.count()) dest.setCurrentIndex(dest.findData(current.objects[door.currentData().toInt()].event.destination));
+    };
+    QObject::connect(&door,&QComboBox::currentIndexChanged,&d,chooseDoor);
+    door.setCurrentIndex(qMax(0,door.findData(selected)));chooseDoor();
+    auto connectDoor=[&]{
+        if(!door.count() || dest.currentIndex()<0) return;
+        auto &e=current.objects[door.currentData().toInt()].event;
+        e.destination=dest.currentData().toString();
+        if(e.trigger.isEmpty() && !e.destination.isEmpty()) {
+            e.trigger="interact";e.prompt="Travel";e.id=QUuid::createUuid().toString(QUuid::WithoutBraces);
+        }
+        refresh();
+    };
+    map->choose=[&](QString path){if(path!=map->source) {dest.setCurrentIndex(dest.findData(path));connectDoor();}};
+    QObject::connect(&link,&QPushButton::clicked,&d,connectDoor);
+    refresh();
+    QDialogButtonBox buttons(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
+    layout.addWidget(&buttons);
+    QObject::connect(&buttons,&QDialogButtonBox::accepted,&d,[&]{
+        current.spawn={x->value(),z->value()};current.heading=yaw->value();
+        auto error=playerStartError(current,assets);
+        if(!error.isEmpty()) status.setText(error);else d.accept();
+    });
+    QObject::connect(&buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);
+    return d.exec()==QDialog::Accepted;
+}

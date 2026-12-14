@@ -11,17 +11,20 @@ class _RoomTools:
         self.origin = (0,0,0,0)
         self.effect,self.panel = None,None
         self.age = 0
+        self.keys,self.time = None,0
 
     def snapshot(self):
         return [list(self.boxes.items()),[[i]+m for i,m in self.machines.items()],
                 self.avatar,self.ride,self.gravity,self.vx,self.vz,self.vy,self.feet,self.grounded,
                 self.speed,self.accel,self.drag,self.camera,self.remaining,self.duration,self.origin,
-                self.effect,self.age]
+                self.effect,self.age,self.keys,self.time]
 
     def restore(self,data):
         (boxes,machines,self.avatar,self.ride,self.gravity,self.vx,self.vz,self.vy,self.feet,self.grounded,
          self.speed,self.accel,self.drag,self.camera,self.remaining,self.duration,self.origin,
-         self.effect,self.age) = data
+         self.effect,self.age) = data[:19]
+        if len(data)>19:
+            self.keys,self.time = data[19:]
         self.boxes = dict(boxes)
         self.machines = {row[0]:row[1:] for row in machines}
         self.last = ticks_ms()
@@ -68,6 +71,7 @@ class _RoomTools:
             self.vy,self.grounded,self.ride = float(arg),False,-1
         elif op=="rig":
             self.origin = self.view()
+            self.keys = None
             self.camera = arg.split(",")
             self.remaining = self.duration = int(self.camera[-1])
         elif op=="particles":
@@ -77,7 +81,14 @@ class _RoomTools:
             self.panel = arg.split("|")
             self.selected,self.opened,self.button = 0,ticks_ms(),-1
 
+    def start_camera(self,arg):
+        self.keys,self.time = _keys(arg),0
+        self.remaining = 0
+
     def view(self):
+        if self.keys:
+            x,z,y,yaw,_ = _sample(self.keys,self.time,self.time)
+            return x,z,y,radians(yaw)
         x,z,h,yaw = _x,_z,_eye_height,_heading
         f = self.camera
         if f[0]=="follow":
@@ -110,6 +121,10 @@ class _RoomTools:
         self.last = now
         dt = ms*.001
         dirty = bool(self.effect or self.remaining)
+        if self.keys and self.time<self.keys[-1][0]:
+            _sample(self.keys,self.time,self.time+ms)
+            self.time += ms
+            dirty = True
         self.remaining = max(0,self.remaining-ms)
         if self.effect:
             self.age += ms

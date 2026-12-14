@@ -88,6 +88,7 @@ QByteArray serialize(const Scene &s, const Library &library) {
         json["rotationX"] = obj.rotationX;
         json["rotationZ"] = obj.rotationZ;
         json["asset"] = obj.asset;
+        if(!obj.prefab.isEmpty()) json["prefab"]=obj.prefab;
         if (!obj.terrain) json["objectId"]=obj.id.toString(QUuid::WithoutBraces);
         if (obj.terrain) {
             const auto base=library.constFind(obj.asset);
@@ -228,6 +229,10 @@ bool deserialize(const QByteArray &bytes, Library &library, Scene &scene, QStrin
         Object obj;
         const auto stored = j["asset"].toString();
         obj.asset = importedKeys.value(stored, stored);
+        obj.prefab=j["prefab"].toObject();
+        if(!obj.prefab.isEmpty() && QUuid(obj.prefab["source"].toString()).isNull()) {
+            error="Invalid linked prefab source.";return false;
+        }
         if (!library.contains(obj.asset) && !embedded.contains(obj.asset)) {
             error = QString("Object %1 references missing asset '%2'. Restore or replace the asset.")
                 .arg(result.objects.size()+1).arg(obj.asset);

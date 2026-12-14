@@ -30,7 +30,9 @@ inline QString valueHint(const Node &n) {
     static const QMap<QString,QString> examples{
         {"inState","active"},{"body","18,4,18,16"},{"leap","7"},{"rig","follow,3,0.3,800"},
         {"particles","sparks,32,1200,160,210"},{"panel","menu|Paused|28|51|-|Resume=-|Inventory=bag"},
-        {"profile","on"},{"function","reward"},{"call","reward"},{"cooldown","boost=500"},{"bind","leap=Up"},
+        {"quest","courier|0|1|Find the parcel|-"},{"stage","courier=1"},
+        {"cameraPath","0,-6,0,1.4,0,1,-;1500,-3,0,2,0,1,arrived"},
+        {"return","arg.amount*(1+arg.bonus)"},{"profile","on"},{"function","reward"},{"call","reward"},{"cooldown","boost=500"},{"bind","leap=Up"},
         {"pressed","leap"},{"held","leap"},{"released","leap"},{"compare","points >= goal+2"},{"calc","points=points+2*bonus"},
         {"gravity","24"},{"jump","10"},{"velocity","5,*"},{"acceleration","12,*"},{"friction","15"},
         {"zoom","150"},{"shake","1,350"},{"pan","12,4,1500"},{"animation","walk=12,160"},{"pose","interact,400"}};
@@ -82,6 +84,9 @@ class Canvas final : public QWidget {
   public:
     std::function<QString(const QString &)> propName;
     QSet<int> executing;
+    int breakpoint=0;
+    QHash<int,QString> live;
+    std::function<void(int)> toggleBreakpoint;
     Graph graph;
     QSet<int> selected;
     std::function<void()> changed;
@@ -497,7 +502,21 @@ class Canvas final : public QWidget {
                 else if (n.join.endsWith("NOT")) heading="NOT "+heading;
             }
             p.setPen(color);p.drawText(13,19,heading);
-            if (n.type==Action && !eventTools) p.drawText(QRect(90,0,63,28),Qt::AlignRight|Qt::AlignVCenter,QString("#%1").arg(++order));
+            if (n.type==Action && !eventTools) {
+                ++order;
+                if(toggleBreakpoint) {
+                    const bool armed=order==breakpoint;
+                    p.setPen(QPen(armed ? QColor("#ff7066") : QColor("#91a3b4"),1.4));
+                    p.setBrush(armed ? QColor("#ff7066") : QColor(Qt::transparent));
+                    p.drawEllipse(QPointF(105,14),5,5);
+                    p.setPen(color);
+                }
+                p.drawText(QRect(116,0,38,28),Qt::AlignRight|Qt::AlignVCenter,QString("#%1").arg(order));
+            }
+            if(live.contains(i)) {
+                p.setPen(QColor("#49f7b2"));
+                p.drawText(QRectF(8,89,150,18),Qt::AlignCenter,live.value(i));
+            }
             auto field=[&](QRectF r,QString text,bool dropdown) {
                 const bool hot=i==hover && r.contains(pt-n.pos);
                 p.setPen(hot ? color : QColor("#3c4b5a"));
@@ -676,6 +695,13 @@ class Canvas final : public QWidget {
             update();return;
         }
         const int index=hit(pt);
+        if(index>=0 && toggleBreakpoint && graph[index].type==Action &&
+           QRectF(93,1,71,26).contains(pt-graph[index].pos)) {
+            int row=0;
+            for(int j=0;j<=index;++j) if(graph[j].type==Action) ++row;
+            toggleBreakpoint(row==breakpoint ? 0 : row);
+            return;
+        }
         if (index<0) {
             selected.clear();
             const auto frames=groupFrames();

@@ -6,6 +6,7 @@
 #include <functional>
 
 struct Scene;
+struct PlayState;
 struct ObjectEvent;
 
 // The panel owns its working graph. Only validated edits enter scene history.
@@ -17,7 +18,8 @@ class NodeEditor : public QWidget {
     FlowEditor *flowEditor = nullptr;
     virtual void showFlow() = 0;
     virtual bool pickTarget(int index) = 0;
-    virtual void trace(int row) = 0;
+    virtual void trace(int row,const PlayState *state=nullptr,int breakpoint=0) = 0;
+    std::function<void(int)> setBreakpoint;
     virtual void showSettings() = 0;
     virtual void showSceneRules() = 0;
     virtual void refreshObjects() = 0;

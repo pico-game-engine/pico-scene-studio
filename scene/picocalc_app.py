@@ -88,7 +88,7 @@ def _ground_at(x, z):
         v = ((cs*dz-sn*dx)/depth+.5)*n
         if 0 <= u <= n and 0 <= v <= n:
             top = max(top, base+sy*_sample_grid(n, heights, u, v))
-    return top
+    return _road_height(x,z,top) if _pages and _pages.roads else top
 
 
 def _sample_grid(n, heights, x, z):
@@ -212,6 +212,45 @@ def _resume(elapsed):
         _arena.last = ticks_ms()
 
 
+def _remember_room():
+    now = ticks_ms()
+    dynamic = _actor_snapshot()
+    dynamic[1] = []
+    _visits[_room] = dict(dynamic=dynamic, tools=_rt.snapshot() if _rt else None,
+        counts={k:v for k,v in _counters.items() if k.startswith(("@","local."))},
+        flags=[f for f in _flags if f.startswith("local.")], bindings=dict(_bindings),
+        timers={k:[max(1,ticks_diff(v[0],now)),v[1]] for k,v in _timers.items()},
+        gates=[[i,max(0,ticks_diff(t,now))] for i,t in _open_targets.items()],
+        hidden=list(_invisible), disabled=list(_disabled), solid=list(_solid.items()),
+        profile=_profile is not None)
+
+
+def _revisit(data):
+    global _remember, _profile
+    _remember = True
+    _restore_actors(data["dynamic"])
+    _counters.update(data["counts"])
+    _flags.update(data["flags"])
+    _bindings.update(data["bindings"])
+    _invisible.update(data["hidden"])
+    _disabled.update(data["disabled"])
+    _solid.update(dict(data["solid"]))
+    if _rt and data["tools"]:
+        _rt.restore(data["tools"])
+        _rt.feet = _ground_at(_x,_z)
+        _rt.vx = _rt.vz = _rt.vy = 0
+        _rt.grounded = True
+        _rt.ride = -1
+    now = ticks_ms()
+    for k,(remaining,interval) in data["timers"].items():
+        _timers[k] = (ticks_add(now,remaining),interval)
+    for i,t in data["gates"]:
+        _hidden.add(i)
+        _open_targets[i] = ticks_add(now,t)
+    if data["profile"]:
+        _profile = _Profile()
+
+
 def _load_room(name, vm=None, restoring=False):
     global _room, _ground, _x, _z, _heading, _hidden, _inside, _radius, _budget
     _clear_actors()
@@ -219,6 +258,7 @@ def _load_room(name, vm=None, restoring=False):
         _rt.__init__()
     global _terrain, _eye_offset, _eye_height, _room_time, _batches, _arena, _logic, _objects
     _logic = ()
+    _index_rules(())
     _arena = None
     _sprites.clear()
     _billboards.clear()
@@ -257,6 +297,8 @@ def _load_room(name, vm=None, restoring=False):
                 # Reserve the exact object index before any grids or meshes
                 # fragment the heap. Terrain, rivals and unloaded props keep slots.
                 _objects = [None] * count
+                # Wider cells limit the number of small bytearrays in cities.
+                _pages.pitch = 32 if count>=1000 else 8
                 next_object = 0
                 _heading = radians(degrees)
             elif tag == b"obstacle":
@@ -310,6 +352,7 @@ def _load_room(name, vm=None, restoring=False):
                 node_index += 1
             elif tag == b"ground":
                 _ground = _mesh_batches(row)
+    _index_rules(_logic)
     seen = set()
     for rule in _logic:
         trigger = rule[0]
@@ -344,7 +387,11 @@ def _load_room(name, vm=None, restoring=False):
     _inside = set()
     collect()
     if not restoring:
-        _trigger(vm, "start")
+        if name in _visits:
+            _revisit(_visits.pop(name))
+            _trigger(vm,"revisit")
+        else:
+            _trigger(vm, "start")
 
 
 def _trigger(vm, event):
@@ -423,6 +470,11 @@ def _feedback(interact, vm):
             dirty = True
             if _restored or _ending or _dialogue or (_rt and _rt.panel):
                 return True
+    if not _events:
+        if _message and ticks_diff(ticks_ms(),_deadline)>=0:
+            _message = ""
+            return True
+        return dirty or bool(previous)
     nearby = set()
     closest = None
     best = float("inf")
@@ -483,6 +535,8 @@ def _feedback(interact, vm):
                 _ending = _message or "Level complete"
                 _prompt = ""
             elif rule["destination"]:
+                if _remember:
+                    _remember_room()
                 _load_room(rule["destination"],vm)
                 _prompt = ""
         dirty = True
@@ -548,7 +602,7 @@ def _blocked(x, z, only=None):
         ground = _rt.feet
     for i in (_active_indices() if _pages else range(len(_objects))):
         collider = _objects[i]
-        if collider is None or (only is not None and i != only):
+        if collider is None or (_pages and i in _pages.roads) or (only is not None and i != only):
             continue
         cx, cz, low, high, height, data = collider
         if i in _hidden or not _solid.get(i, i not in _events or _events[i]["trigger"] != "touch"):
@@ -570,6 +624,8 @@ def _blocked(x, z, only=None):
             if (lx/(sx/2+.22))**2 + (lz/(sz/2+.22))**2 <= 1:
                 return True
             continue
+        if i in _scale:
+            px,pz = px/_scale[i],pz/_scale[i]
         if i in _yaw:
             c,s = cos(_yaw[i]),sin(_yaw[i])
             px,pz = c*px+s*pz,-s*px+c*pz
@@ -859,7 +915,8 @@ def run(vm):
     if _rt and _rt.panel:
         _draw(vm.draw)
         return
-    if _motions or _pages:
+    moving = bool(_motions)
+    if moving or _pages:
         ride = _rt.ride if _rt else -1
         if ride>=0:
             old = _objects[ride]
@@ -870,7 +927,15 @@ def run(vm):
                 _x,_z = x,z
     if _rt:
         timed = _rt.tick(button) or timed
-    dirty = _feedback(interact, vm) or timed or bool(_motions)
+    if _cues:
+        pending = list(_cues)
+        _cues.clear()
+        for cue in pending:
+            _trigger(vm,"signal:"+cue)
+            if _restored or _ending or _dialogue or (_rt and _rt.panel):
+                _draw(vm.draw)
+                return
+    dirty = _feedback(interact, vm) or timed or moving
     if _arena and not _ending and not _dialogue:
         if interact or button in (BUTTON_UP,BUTTON_DOWN,BUTTON_LEFT,BUTTON_RIGHT) or ticks_diff(ticks_ms(),_last_draw)>=65:
             _arena.update(interact,vm)
@@ -896,6 +961,7 @@ def stop(vm):
     _done.clear()
     _inventory.clear()
     _reset_logic()
+    _index_rules(())
     _level = None
     _game = None
     _clear_actors()

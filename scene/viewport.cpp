@@ -739,7 +739,17 @@ void Preview::step() {
         camera.eye.rx() += delta.x();
     if (delta.y() != 0 && walkable({camera.eye.x(), camera.eye.y() + delta.y()}))
         camera.eye.ry() += delta.y();
-    if (actors) stepActors(dt);
+    if (actors) {
+        stepActors(dt);
+        tools.cues.append(actors->cues);
+        actors->cues.clear();
+    }
+    const auto cues=tools.cues;
+    tools.cues.clear();
+    for(const auto &cue:cues) {
+        runRules("signal:"+cue);
+        if(restored || !ending.isEmpty() || !state.dialogue.isEmpty() || !tools.panel.isEmpty()) {render();return;}
+    }
     if(tools.gravity) {
         const double previous=tools.feet;
         double floor=qMax<double>(room.ground(camera.eye),editorLevel()->roadHeight(camera.eye.x(),camera.eye.y()));
@@ -1689,6 +1699,23 @@ void Preview::updateFeedback(bool interact) {
         return;
     }
     if (!rule.destination.isEmpty()) {
+        if(state.remember) {
+            // Keep room-local values only. Carry current global progress through
+            // the door and freeze local timers until the next visit.
+            const auto snapshot=state.snapshot(inventory);
+            QJsonObject visit,local,gates;
+            for(auto key:{"roomTools","keys","profile","timers","hidden","disabled","solid"})
+                visit[key]=snapshot[key];
+            for(auto i=state.counters.cbegin();i!=state.counters.cend();++i)
+                if(i.key().startsWith("@") || i.key().startsWith("local.")) local[i.key()]=i.value();
+            QJsonArray flags;
+            for(auto f:state.flags) if(f.startsWith("local.")) flags.append(f);
+            visit["counts"]=local;visit["localFlags"]=flags;
+            for(auto i=openTargets.cbegin();i!=openTargets.cend();++i) gates[i.key().toString()]=i.value();
+            visit["gates"]=gates;
+            if(actors) visit["dynamic"]=actors->save();
+            state.visits[currentRoom]=visit;
+        }
         openTargets.clear();
         state.leaveRoom();
         currentRoom=rule.destination;
@@ -1698,7 +1725,27 @@ void Preview::updateFeedback(bool interact) {
         camera={room.spawn,room.heading,room.eyeHeight};
         startActors();
         if (!actors) buildLevel(room);
-        runRules("start");
+        const auto visit=state.visits.take(currentRoom).toObject();
+        if(visit.isEmpty()) runRules("start");
+        else {
+            auto data=state.snapshot(inventory);
+            for(auto key:{"roomTools","keys","profile","timers","hidden","disabled","solid"}) data[key]=visit[key];
+            data["remember"]=true;
+            const auto local=visit["counts"].toObject(),gates=visit["gates"].toObject();
+            auto counts=data["counters"].toObject();
+            for(auto i=local.begin();i!=local.end();++i) counts[i.key()]=i.value();
+            data["counters"]=counts;
+            if(!state.restore(data,inventory) || (actors && !actors->restore(visit["dynamic"].toObject()))) {
+                message="Invalid room snapshot";return;
+            }
+            for(auto f:visit["localFlags"].toArray()) state.flags.insert(f.toString());
+            for(auto i=gates.begin();i!=gates.end();++i) openTargets[QUuid(i.key())]=i.value().toInt();
+            state.room.feet=visibleScene().ground(camera.eye);
+            state.room.velocity={};state.room.vertical=0;state.room.grounded=true;state.room.ride={};
+            if(actors) {actors->contacts.clear();buildLevel(actors->level);}
+            restoreHidden();
+            runRules("revisit");
+        }
     }
 }
 
@@ -1754,21 +1801,11 @@ void Preview::progress() {
     const auto request=state.request;
     state.request.clear();
     auto notify=[&](QString text){message=text;messageTime.start();state.record(text);};
-    QByteArray identity=world.entry.toUtf8();
-    if (request=="save" || request=="load") {
-        auto addRoom=[&](const Scene &room) {
-            for (const auto &obj:room.objects) {
-                identity+=obj.id.toRfc4122();
-                if (!obj.event.trigger.isEmpty()) identity+=QJsonDocument(obj.event.json()).toJson(QJsonDocument::Compact);
-            }
-            identity+=QJsonDocument(room.rules).toJson(QJsonDocument::Compact);
-        };
-        addRoom(scene);
-        for (auto it=world.rooms.cbegin();it!=world.rooms.cend();++it) {
-            if (it.key()==world.entry) continue;
-            identity+=it.key().toUtf8();
-            addRoom(it.value());
-        }
+    QByteArray identity;
+    if(request=="save" || request=="load") {
+        auto current=world;
+        current.rooms[current.entry]=scene;
+        identity=saveSchema(current,library);
     }
     if (request=="checkpoint" || request=="save") {
         auto data=state.snapshot(inventory);
@@ -1847,12 +1884,20 @@ void Preview::stepActors(double dt) {
         const auto next=camera.eye+actors->level.objects[riding].position-old;
         if(walkable(next)) camera.eye=next;
     }
-    if (actors->stream(camera.eye)) {buildLevel(actors->level); return;}
+    QList<QUuid> finished;
+    for(auto i=actors->motion.cbegin();i!=actors->motion.cend();++i)
+        if(i->mode=="timeline" && i->phase>=i->track.section(';',-1).section(',',0,0).toInt()) finished<<i.key();
+    if (actors->stream(camera.eye)) {
+        buildLevel(actors->level);
+        for(auto id:finished) actors->motion.remove(id);
+        return;
+    }
     for (auto it=actors->motion.cbegin();it!=actors->motion.cend();++it) {
         const int i=actors->level.objectIndex(it.key());
         if (i>=0) syncObject(i,actors->level.objects[i]);
     }
     if (!actors->motion.isEmpty()) editorLevel()->invalidateShadows();
+    for(auto id:finished) actors->motion.remove(id);
 }
 
 void Preview::collisions() {

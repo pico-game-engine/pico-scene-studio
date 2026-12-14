@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Beacon Run – Harbor — World Map, linked prefabs, quest stages, room memory, perception and 3D timelines</title></head>
+<body>
+<h1>Guide a keeper through Beacon Run – Harbor</h1>
+<p>Open <code>examples/Beacon Run - Harbor/Beacon Run - Harbor.picoproject</code> from the Studio source folder. The New Game starter has a separate two-room story. In this example the three rooms form a loop. Use <b>Play</b> from Harbor.</p>
+<ol>
+<li>Press <b>E</b> at the crate to sail to Lookout. On PicoCalc use <b>Center</b> for interactions.</li>
+<li>Walk straight ahead with <b>Up</b> until the key disappears and the objective changes to <b>Enter the tower</b>. Stop at the crate.</li>
+<li>Press <b>Down</b> to open the menu. Choose <b>Save game</b> with Enter or Center. Wait for <b>Game saved</b>. Stop and play again from Harbor, then press Down, Down, Enter or Center to choose <b>Load game</b>. You should be back in Lookout with the key.</li>
+<li>Use the crate. Watch the beacon rise and turn. Once the view settles, interact again to sail home. You should earn one Medal. Use the Harbor crate once more to finish.</li>
+</ol>
+<h2 id="map">Connect rooms in World Map</h2>
+<ol>
+<li>Open Harbor. Choose <b>Project → World Map…</b>. Select the first crate in the door list.</li>
+<li>Click the Lookout card. You can also select its path and click <b>Set destination</b>. The arrow now points to Lookout. <b>Stay here</b> removes the travel link and keeps the prop event.</li>
+<li>Set <b>Player start X</b>, <b>Z</b> and <b>Heading</b> for the current room. Click <b>OK</b> and save. To change the arrival point in Lookout, open it in <a href="29-project-browser.html">Project Browser</a> and edit its start.</li>
+</ol>
+<p><img src="images/world-map.png" width="650" alt="Harbor connects to Lookout, Tower and back to Harbor"></p>
+<p>The map checks reachability from the opening scene or reachable Game Flow levels. Unreachable rooms appear in amber. A new door uses the Interact event. Edit its prompt and requirements in the Node Editor under <b>Object</b>. Save the current room before editing the other end of a route.</p>
+<h2 id="quest">Keep quest progress between rooms</h2>
+<ol>
+<li>In the Node Editor, open Harbor’s <b>Scene rules</b>. Connect <b>Game starts → Always → Remember room</b> in each room whose state you want to keep. On return, <b>Room revisited</b> runs in place of Game starts. Local timers resume. Moved props, switches, local counters, hidden objects and machine states persist.</li>
+<li>Inspect <b>Advance quest</b>. In <code>beacon|0|1|Find the key|-</code> the fields are the name, required stage, new stage, objective and reward item. Quests start at zero and advance only from the required stage. Use a dash to clear the objective or skip a reward. The most recent objective uses the <b>Objective</b> HUD label.</li>
+<li>Open Lookout. The key’s function advances the quest from 1 to 2 and gives Key. Tower advances it to 3. Harbor uses <b>Room revisited</b> to advance from 3 to 4 and give Medal. Use <b>Quest stage is</b> with <code>beacon=4</code> to check completion. A second visit cannot repeat that reward.</li>
+</ol>
+<p>Save slots include remembered rooms and have a 64 KiB limit. Keep the same app name and entry room for updates. Try editing the Harbor door prompt, rebuilding and loading the slot. The new prompt and previous progress should coexist. Changes to room membership, prop order, transforms or gameplay logic may require a new game. Saves from the earlier build-specific format cannot be migrated automatically.</p>
+<h2 id="box">Resize a sensor and give the keeper sight</h2>
+<ol>
+<li>In Lookout select the key’s <b>Collision box</b> node. Pick the brass key and click <b>Edit collision box…</b>. Drag the gold Width, Height, Depth and Offset handles in the 3D detail view. Select <b>sensor</b> to allow passage. Click <b>OK</b>.</li>
+<li>Inspect <b>Watch for player</b> on the keeper. The value <code>4,110,90,0.65,spotted,escaped</code> sets distance, cone width in degrees, facing in degrees, speed and two signal names. Zero faces +X and 90 faces +Z.</li>
+<li>Connect <b>Signal received</b> for <code>spotted</code> and <code>escaped</code> to messages. Walk into the cone, then out. The keeper approaches while it sees you and heads home on losing sight. Static navigation obstacles block sight.</li>
+</ol>
+<p><img src="images/box-view.png" width="540" alt="Gold handles on a sensor surrounding the brass key"></p>
+<h2 id="prefab">Change linked props together</h2>
+<ol>
+<li>Use <a href="36-live-props.html#prefab">Save Prop Prefab…</a> and choose <b>Project → Insert Linked Prefab…</b> twice with the same file. Alternatively, select Harbor’s crates numbered 4 and 5, one at a time.</li>
+<li>Rotate object 5. Select object 4, change its scale and choose <b>Project → Apply to Linked Props</b>. Both crates change size, and object 5 keeps its rotation.</li>
+<li>Select object 5 and choose <b>Project → Revert Linked Prop</b>. Its rotation should return to the shared value.</li>
+</ol>
+<p>Each part shares scale, rotation, height, event text, item requirements, grants and sound settings in the current room. X and Z placement, destinations and node graphs stay independent. The original prefab file stays unchanged.</p>
+<h2 id="timeline">Animate a prop, a camera and a sound cue</h2>
+<ol>
+<li>In Tower select <b>Animate prop</b> and click <b>Edit timeline…</b>. Start at 0 ms. Use <b>Add keyframe</b> to add poses up to 60 seconds. X, Z, height and yaw are relative to the starting pose. Scale is a multiplier. Drag the slider to read interpolated values.</li>
+<li>At 750 ms enter <code>lit</code> in <b>Signal</b>. Connect <b>Signal received</b> to <b>Play sound</b> to play the bell. Each crossed cue fires once. Use a dash for silent keys.</li>
+<li>Open <b>Camera timeline</b>. Camera keys use world coordinates. The final signal <code>release</code> starts a <b>3D camera</b> node with <code>eye,0</code> to give the player their view back. Press Play to see the key rise as the camera moves.</li>
+</ol>
+<p><img src="images/keyframes.png" width="610" alt="Three beacon keyframes and the lit signal at 750 milliseconds"></p>
+<p>Use <a href="30-compatibility.html">Check PicoCalc Compatibility</a> to compare each room’s assets and node activity before installing.</p>
+<p><a href="40-studio-workflows.html#patrol">Edit a guard’s investigation time and patrol route</a></p>
+</body></html>

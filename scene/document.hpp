@@ -33,6 +33,7 @@ struct Object {
     // Edits replace this immutable snapshot. Copies and Undo share untouched grids.
     std::shared_ptr<const Terrain> terrain;
     QUuid id = QUuid::createUuid();
+    QJsonObject prefab; // Editor-only template ID and inherited values.
     QTransform terrainTransform() const;
     QJsonArray terrainGrid() const;
     QByteArray terrainGridKey() const;
@@ -84,6 +85,9 @@ struct Asset {
     std::shared_ptr<const Terrain> terrain;
     bool depthSort() const { return !mesh.isEmpty() && name != "road-flat-straight"; }
     bool roadSurface() const { return billboard.isEmpty() && name.startsWith("road-flat-"); }
+    bool cityRoad(const Object &o) const {
+        return roadSurface() && !faces.isEmpty() && o.placement && o.placement->kind==pico_studio::GridKind::Road;
+    }
     bool picoCalcMesh() const { return !terrain && !faces.isEmpty() && billboard.isEmpty() && !roadSurface(); }
     bool roomMesh() const { return picoCalcMesh() && texture.isEmpty(); }
     bool imported() const { return terrain || !mesh.isEmpty() || !billboard.isEmpty(); }

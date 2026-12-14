@@ -26,7 +26,7 @@ foreach(src IN LISTS engine_files)
     endif()
 endforeach()
 configure_file(scene/engine_config.hpp "${port}/engine_config.hpp" COPYONLY)
-add_library(studio-core OBJECT scene/save_path.cpp scene/studio_tools.cpp scene/appearance.cpp scene/canvas_panel.cpp scene/pie_menu.cpp scene/pie_layout.cpp scene/pie_editor.cpp scene/room_tools.cpp scene/mechanics.cpp scene/tile_game.cpp scene/tile_workspace.cpp scene/events.cpp scene/event_dialog.cpp scene/project.cpp scene/starters.cpp scene/new_game.cpp scene/game_package.cpp scene/device_install.cpp scene/gameplay.cpp scene/actors.cpp scene/play_media.cpp scene/arena.cpp scene/play_collision.cpp scene/play_geometry.cpp scene/help_reader.cpp scene/city.cpp scene/terrain.cpp scene/terrain_panel.cpp scene/assets.cpp scene/asset_document.cpp scene/asset_geometry.cpp scene/asset_boolean.cpp
+add_library(studio-core OBJECT scene/save_path.cpp scene/studio_tools.cpp scene/appearance.cpp scene/canvas_panel.cpp scene/pie_menu.cpp scene/pie_layout.cpp scene/pie_editor.cpp scene/room_tools.cpp scene/world_editor.cpp scene/mechanics.cpp scene/tile_game.cpp scene/tile_workspace.cpp scene/events.cpp scene/event_dialog.cpp scene/project.cpp scene/starters.cpp scene/new_game.cpp scene/game_package.cpp scene/device_install.cpp scene/gameplay.cpp scene/actors.cpp scene/play_media.cpp scene/arena.cpp scene/play_collision.cpp scene/play_geometry.cpp scene/help_reader.cpp scene/city.cpp scene/terrain.cpp scene/terrain_panel.cpp scene/assets.cpp scene/asset_document.cpp scene/asset_geometry.cpp scene/asset_boolean.cpp
     scene/asset_catalog.cpp scene/asset_generator.cpp scene/asset_workspace.cpp scene/asset_canvas.cpp scene/blender.cpp scene/studio_log.cpp scene/document.cpp scene/viewport.cpp scene/selection_view.cpp
     scene/game_flow.cpp scene/flow_editor.cpp scene/flow_player.cpp scene/flow_screen.cpp scene/node_editor.cpp scene/node_presets.cpp scene/object_nodes.cpp scene/editor_view.cpp scene/gpu_raster.cpp scene/gpu_device.cpp scene/display.cpp scene/gizmo.cpp ${engine_sources})
 target_include_directories(studio-core PUBLIC scene "${port}")
@@ -45,7 +45,7 @@ if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${bridge}")
     set(bridge "${CMAKE_CURRENT_SOURCE_DIR}/../tools/blender_picoware_ai/picoware-blender-1.6.0.zip")
 endif()
 set_source_files_properties("${bridge}" PROPERTIES QT_RESOURCE_ALIAS "scene/bridge.zip")
-qt_add_resources(studio-core studio_assets PREFIX "/" FILES "${bridge}" scene/blender_session.py packaging/studio.png ${assets} ${previews} scene/raster.comp library/exit-beacon.bin scene/install_app.py scene/game_chime.py scene/tile_app.py scene/gem.wav scene/picocalc_app.py scene/arena.py scene/gameplay.py scene/actors.py scene/room_tools.py scene/frame_profile.py scene/flow_app.py scene/city_grid.hpp scene/scene_mesh.hpp scene/scene_billboard.hpp scene/scene_shadows.hpp)
+qt_add_resources(studio-core studio_assets PREFIX "/" FILES "${bridge}" scene/blender_session.py packaging/studio.png ${assets} ${previews} scene/raster.comp library/exit-beacon.bin scene/install_app.py scene/game_chime.py scene/tile_app.py scene/gem.wav scene/picocalc_app.py scene/arena.py scene/gameplay.py scene/actors.py scene/adventure.py scene/room_tools.py scene/frame_profile.py scene/flow_app.py scene/city_grid.hpp scene/scene_mesh.hpp scene/scene_billboard.hpp scene/scene_shadows.hpp)
 
 file(GLOB help_pages RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/help/*.html" "${CMAKE_CURRENT_SOURCE_DIR}/help/images/*.png")
@@ -98,6 +98,10 @@ if(BUILD_TESTING)
     add_executable(studio-tests tests/studio_tests.cpp)
     target_link_libraries(studio-tests PRIVATE studio-core Qt6::Test)
     add_test(NAME studio COMMAND studio-tests)
+    add_executable(world-tests tests/world_tests.cpp)
+    target_link_libraries(world-tests PRIVATE studio-core Qt6::Test)
+    add_test(NAME world COMMAND world-tests)
+    set_tests_properties(world PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 35)
     set_tests_properties(studio PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
     find_package(Python3 QUIET COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)

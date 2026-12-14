@@ -15,6 +15,7 @@
 #include <QPushButton>
 #include <QSaveFile>
 #include <QSettings>
+#include "world_editor.hpp"
 #include <QStandardPaths>
 #include <QUuid>
 #include <QVBoxLayout>
@@ -276,7 +277,7 @@ static qint64 roomBuffers(const Scene &room, const Library &library) {
         }
         if (room.arena && obj.asset == "humanoid") continue;
         const auto asset = library.constFind(obj.asset);
-        if (asset == library.cend() || (!asset->picoCalcMesh() && asset->billboard.isEmpty()))
+        if (asset == library.cend() || (!asset->picoCalcMesh() && !asset->cityRoad(obj) && asset->billboard.isEmpty()))
             return -1; // Let the builder report the unsupported object.
         if (asset->billboard.isEmpty()) bytes += asset->faces.size() * 38;
         else if (++instances[obj.asset] <= asset->directions)
@@ -287,14 +288,19 @@ static qint64 roomBuffers(const Scene &room, const Library &library) {
 
 QString largeRoomWarning(const PlayWorld &world, const Library &library) {
     for (auto room = world.rooms.cbegin(); room != world.rooms.cend(); ++room) {
-        const auto bytes = roomBuffers(room.value(), library);
+        const bool streaming=std::any_of(room->rules.cbegin(),room->rules.cend(),[](const auto &v){return usesAction(v.toArray(),"stream");});
+        qint64 peak=0;
+        if(!room->tiles) resourceBudget(*room,library,&peak);
+        const auto bytes=streaming ? peak : roomBuffers(room.value(), library);
+        if(peak>=176*1024 && (streaming || bytes<176*1024))
+            return QString("%1 may need %2 KiB at startup including nodes, active assets and loading workspace. "
+                           "Reduce active scenery, mesh detail or rule count and verify with Device budget.")
+                   .arg(room.key()).arg((peak+1023)/1024);
         if (bytes >= 176 * 1024)
             return QString("%1 may need %2 KiB for SD buffers and terrain meshes. The reference "
                 "PicoCalc had about 176 KiB free before loading a room. Reduce billboard resolution "
                 "or mesh detail, or split the room.")
-                .arg(room.key()).arg((bytes + 1023) / 1024) +
-                (std::any_of(room->rules.cbegin(),room->rules.cend(),[](const auto &v){return usesAction(v.toArray(),"stream");}) ?
-                    " This estimate counts all scenery before streaming. Check free heap during Play." : "");
+                .arg(room.key()).arg((bytes + 1023) / 1024);
     }
     return {};
 }

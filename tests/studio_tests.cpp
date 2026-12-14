@@ -1390,6 +1390,34 @@ struct StudioTest {
             w.stop->click();
             w.buildApp(Editor::BuildTarget::Check);
             CHECK(w.buildLog.contains("Build check passed"));
+            const QDir screenshots(qEnvironmentVariable("STUDIO_TEST_SCREENSHOTS"));
+            const bool capture=qEnvironmentVariableIsSet("STUDIO_TEST_SCREENSHOTS");
+            if(starter==Starter::Exploration) {
+                CHECK(w.buildLog.contains("Estimated startup peak"));
+                if(capture) {
+                    const auto old=w.buildWindow->size();
+                    w.buildWindow->resize(760,665);
+                    QTest::qWait(70);
+                    CHECK(w.buildWindow->grab().save(screenshots.filePath("check-build.png")));
+                    w.buildWindow->resize(old);
+                }
+                w.buildWindow->hide();
+                for(auto action:w.findChildren<QAction*>()) if(action->text()=="First game walkthrough…") action->trigger();
+                auto *tour=w.findChild<QDialog*>("FirstGameTour");
+                CHECK(tour && tour->isVisible());
+                auto *progress=tour->findChild<QProgressBar*>();
+                CHECK(progress && progress->value()==1);
+                for(int i=1;i<6;++i) {
+                    for(auto *b:tour->findChildren<QPushButton*>()) if(b->text()=="Next") {b->click();break;}
+                    CHECK(progress->value()==i+1);
+                    if(i==3 && capture) {
+                        QTest::qWait(60);
+                        CHECK(tour->grab().save(screenshots.filePath("first-game.png")));
+                    }
+                }
+                tour->close();
+                CHECK(serialize(w.scene,w.library)==expected);
+            }
             w.buildWindow->hide();
             auto library=readLibrary();
             PlayWorld world;
@@ -1437,7 +1465,7 @@ struct StudioTest {
         auto *search = reader->findChild<QLineEdit*>();
         auto *topics = reader->findChild<QListWidget*>();
         CHECK(topics->count()>=28);
-        for (auto term : {"Sky Ferry","Run prop function","Collision box","State machine","Performance profiler","Design panel","Cloud Run","Round Trip","Edit waypoints","Bind control","Input cooldown","Calculate variable","Camera pan","Animation state","Breakpoint","Switchyard","Track manager","Design HUD","Stream scenery","Props collide","Save Prop Prefab","Pick in view","Trade items","Answer chosen","Set checkpoint","Market Day","Random item","Game Settings","HUD item indicator","AND NOT","Timer expires","Repeat timer","Beat the Clock","Open target","Play Inspector","Set counter","Game Flow","Title Menu Setup","Fail level","Back Up and Install","Applications → Games","Logo Editor","Edit Logo","Game Flow canvas","Project Browser","Recover scene","Check PicoCalc Compatibility","Archive Project",
+        for (auto term : {"Guard patrol","Graph diagnostics","Typed reward","UI Designer","First game walkthrough","Estimated startup peak","Beacon Run","World Map","Advance quest","Remember room","Watch for player","Edit collision box","Camera timeline","Insert Linked Prefab","Sky Ferry","Run prop function","Collision box","State machine","Performance profiler","Design panel","Cloud Run","Round Trip","Edit waypoints","Bind control","Input cooldown","Calculate variable","Camera pan","Animation state","Breakpoint","Switchyard","Track manager","Design HUD","Stream scenery","Props collide","Save Prop Prefab","Pick in view","Trade items","Answer chosen","Set checkpoint","Market Day","Random item","Game Settings","HUD item indicator","AND NOT","Timer expires","Repeat timer","Beat the Clock","Open target","Play Inspector","Set counter","Game Flow","Title Menu Setup","Fail level","Back Up and Install","Applications → Games","Logo Editor","Edit Logo","Game Flow canvas","Project Browser","Recover scene","Check PicoCalc Compatibility","Archive Project",
                           "Set category", "Blender executable", "Send to Studio", "Cancel a Blender edit", "Bake in Blender",
                           "Save to Library and Return to Scene", "compact library", "Quad View", "Review bake",
                           "Delete from Library", "Rename in Library", "Select in Scene",

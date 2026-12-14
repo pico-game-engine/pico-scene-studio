@@ -19,7 +19,18 @@ struct HitBox {
     static HitBox parse(QString value);
     QString text() const;
 };
+struct KeyPose {
+    int ms=0;
+    QPointF point;
+    double height=0, yaw=0, scale=1;
+    QString cue;
+    static KeyPose sample(const QString &keys,int before,int now,QStringList &events);
+};
 struct RoomTools {
+    QString cameraKeys;
+    int cameraTime=0;
+    QStringList cues;
+    void startCamera(QString keys) {cameraKeys=keys;cameraTime=0;remaining=0;}
     struct Pose {QPointF eye; double y=0,yaw=0;};
     struct Machine {QString graph,state; int pose=0;};
     QMap<QUuid,Machine> machines;

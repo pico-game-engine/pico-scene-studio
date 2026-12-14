@@ -15,6 +15,9 @@ struct ActorRoom {
         int waypoint=0;
         QPointF leg;
         double retry=0;
+        QString track;
+        double height=0,yaw=0;
+        std::array<double,3> scale{1,1,1};
     };
     QVector<QRectF> obstacles;
     Scene level;
@@ -23,7 +26,7 @@ struct ActorRoom {
     QMap<QUuid,QUuid> prototypes;
     QSet<QUuid> destroyed, changed;
     QSet<QString> contacts;
-    QStringList triggers;
+    QStringList triggers, cues;
     int fixed=0, radius=0, fps=0, minKB=0;
     QPointF last{-10000,-10000};
 

@@ -6,7 +6,7 @@ A creator should be able to start a project, build its scenes, give objects beha
 
 The editor already places and transforms objects, imports meshes, textures and billboards, generates the full static PicoGTA map or individual blocks, previews a scene in a separate window, and exports a C++ level. The offline guide covers these workflows. The original Python studio also has asset creation tools worth reusing. The C++ header export needs a host game. The one-room project can also build a self-contained Picoware SD app with walking and collision for face-colored mesh scenes on flat ground.
 
-The desktop editor supports 4,096 objects per scene. PicoGTA’s 100-block street and building layout uses 1,939. A creator can already open, edit and save that map. The C++ exporter still creates every placed object at level startup. The studio player can stream free scenery meshes. City roads and the C++ header exporter still need a separate streaming path.
+The desktop editor supports 4,096 objects per scene. PicoGTA’s 100-block street and building layout uses 1,939. A creator can already open, edit and save that map. The C++ exporter still creates every placed object at level startup. Desktop Play and the SD player can stream free meshes, City roads and lots. The C++ header exporter still loads the whole scene.
 
 ## Milestones
 
@@ -32,7 +32,7 @@ The design reference is Fusion’s large canvas, compact browser and tools that 
 | 8. Bring testing and delivery within reach | Keep Play visible. Its adjacent menu offers a separate play window. A single labeled **Build** menu holds Install on PicoCalc, Package Game and exports. Play shows Pause and Stop. Build Output opens for results and can be reopened later. | Move a prop, press Play, stop, and install the edited game from the same scene. Package it from the same menu. Return to the same selection and view after each task. |
 | 9. Verify the everyday workflows | Walk through both starter games on a fresh layout and a customized layout. Refine controls that are hard to find at laptop size or depend on an unexplained icon. Update the searchable offline walkthroughs and their screenshots as each milestone lands. | Have someone unfamiliar with the layout place a prop, add a pickup rule, paint a gem, find Quad View and install a game using the UI. Record where they hesitate and retest those steps. Check keyboard navigation and reopening a saved layout. |
 
-Milestones 6–8 are implemented. On a fresh layout at 1280 × 720, Beacon Run’s 3D canvas grew from 422 × 490 to 1077 × 611 at the same camera framing. With Scene Objects, Asset Library and Transform now floating over the canvas, Beacon Run uses the full 1280 × 611 viewport even with all three panels open. Gem Trail opens directly in a 1280 × 630 tile painter. Desktop checks covered selection and camera retention across all four layouts, detaching a view, restoring a saved layout, editing a prop from its overlay, brush and object pies, undo, both Play modes and ZIP packaging. The new Build menu’s install route was exercised with a simulated USB transfer. Physical USB installation was verified in milestone 5. The next milestone is the first-time creator walkthrough. [Use canvas overlays and pie menus](help/15-workspace.html)
+Milestones 6–8 are implemented. On a fresh layout at 1280 × 720, Beacon Run’s 3D canvas grew from 422 × 490 to 1077 × 611 at the same camera framing. With Scene Objects, Asset Library and Transform now floating over the canvas, Beacon Run uses the full 1280 × 611 viewport even with all three panels open. Gem Trail opens directly in a 1280 × 630 tile painter. Desktop checks covered selection and camera retention across all four layouts, detaching a view, restoring a saved layout, editing a prop from its overlay, brush and object pies, undo, both Play modes and ZIP packaging. The new Build menu’s install route was exercised with a simulated USB transfer. Physical USB installation was verified in milestone 5. The six-step [first game walkthrough](help/40-studio-workflows.html#tour) is available under Help. Independent first-time creator observation remains open. [Use canvas overlays and pie menus](help/15-workspace.html)
 
 ## Player feedback in milestone 3
 
@@ -72,9 +72,21 @@ The [current presets](help/23-node-editor.html#presets) expand into existing obj
 
 [Sky Ferry](examples/Sky%20Ferry.picoscene) combines per-instance functions, state transitions, collision masks, moving platforms, 3D cameras, weather, shops and profiling in one [3D walkthrough](help/38-sky-ferry.html). The SD runtime groups streamed scenery in cells and shares active mesh buffers. Dedicated 2D actors and enemy authoring remain a future milestone.
 
-### Follow-up runtime work
+[Beacon Run – Harbor](examples/Beacon%20Run%20-%20Harbor/Beacon%20Run%20-%20Harbor.picoproject) is a three-room quest. Use the [walkthrough](help/39-beacon-run.html) to connect doors, edit linked props and collision boxes, test sight cones, trigger animation cues and reload progress after a compatible rebuild.
 
-- Measure heap use and frame time with many links, active timers and large saves on PicoCalc.
+### Studio and runtime follow-up
+
+- Use [Check rules](help/40-studio-workflows.html#checks) to find unreachable handlers, missing references, conflicting writes and possible immediate cycles. Set a desktop breakpoint on an action number. Typed functions support up to four integer or Boolean parameters and one return value.
+- Use [Guard patrol](help/40-studio-workflows.html#patrol) for last-known-position pursuit followed by patrol or return home. The UI Designer arranges HUD actions and menu, inventory, dialogue and shop panels in a shared preview.
+- Startup estimates include active meshes, node data, object records and loading workspace. A large graph uses a trigger index. The SD player writes compact JSON saves. Streamed City roads have a separate activation margin and walkable height triangles.
+- The physical Back stall remains deferred. Keep the new performance results separate from device measurements. Full city capacity on hardware and a first-time creator study remain unverified. Dedicated 2D actor and enemy tooling stays on the later roadmap.
+
+### Runtime stress test
+
+1. Build with testing enabled. Run `build/world-tests <empty-output-folder>` with an existing temporary directory to export Beacon, BeaconPatch, LoadProbe and RoadProbe. The test also drives desktop Play, exports guide screenshots and checks that reordering props invalidates the slot.
+2. Run `tests/beacon_sim.py` from that directory with the Picoware simulator's MicroPython executable and pass the simulator root as the script argument. Include the output folder, simulator hardware and MicroPython source directories in MICROPYPATH.
+3. LoadProbe uses 136 actions, 272 graph connections and 12 simultaneous timers. The simulator adds 400 counters to increase the save size, then saves and restores them. On PicoCalc measure the free heap and frame time separately using the SD app. Down saves and Left loads the dedicated probe slot.
+4. Between PicoCalc runs, press Back and check that the desktop stays active for 30 updates spaced 100 ms apart. Close the serial session and allow 15 seconds for background work before opening the next one. Check that the same board is still connected and its serial port is free. Stop the batch if any check fails.
 
 ### Compatibility checks before exposing new nodes
 

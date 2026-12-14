@@ -39,7 +39,29 @@ void RoomTools::command(const QString &op,const QString &arg) {
         effect=arg.startsWith("off,") ? QString() : arg;age=0;
     } else if(op=="panel") {panel=arg;selected=0;}
 }
+// Absolute camera poses and relative prop poses share the same key format.
+KeyPose KeyPose::sample(const QString &keys,int before,int now,QStringList &events) {
+    KeyPose a;
+    for(const auto &row:keys.split(';')) {
+        auto f=row.split(',');
+        if(f.size()!=7) break;
+        KeyPose b{f[0].toInt(),{f[1].toDouble(),f[2].toDouble()},f[3].toDouble(),f[4].toDouble(),f[5].toDouble(),f[6]};
+        if(now<b.ms && b.ms>a.ms) {
+            double t=double(now-a.ms)/(b.ms-a.ms);
+            return {now,a.point+(b.point-a.point)*t,a.height+(b.height-a.height)*t,
+                    a.yaw+(b.yaw-a.yaw)*t,a.scale+(b.scale-a.scale)*t,{}};
+        }
+        if(b.ms>before && b.ms<=now && b.cue!="-") events<<b.cue;
+        a=b;
+    }
+    return a;
+}
 RoomTools::Pose RoomTools::view(Pose player) const {
+    if(!cameraKeys.isEmpty()) {
+        QStringList unused;
+        auto key=KeyPose::sample(cameraKeys,cameraTime,cameraTime,unused);
+        return {key.point,key.height,key.yaw};
+    }
     Pose target=player;
     if(camera.startsWith("follow,")) {
         double a=qDegreesToRadians(player.yaw);
@@ -56,6 +78,11 @@ RoomTools::Pose RoomTools::view(Pose player) const {
             from.yaw+std::remainder(target.yaw-from.yaw,360.)*t};
 }
 void RoomTools::tick(int ms) {
+    if(!cameraKeys.isEmpty() && cameraTime<60000) {
+        int next=qMin(60000,cameraTime+ms);
+        KeyPose::sample(cameraKeys,cameraTime,next,cues);
+        cameraTime=next;
+    }
     remaining=qMax(0,remaining-ms);
     if(!effect.isEmpty()) {
         int limit=effect.section(',',2,2).toInt();
@@ -69,11 +96,12 @@ QJsonObject RoomTools::save() const {
     for(auto i=boxes.begin();i!=boxes.end();++i) bounds[i.key().toString()]=i->text();
     for(auto i=machines.begin();i!=machines.end();++i)
         graphs[i.key().toString()]=QJsonArray{i->graph,i->state,i->pose};
-    return {{"boxes",bounds},{"graphs",graphs},{"avatar",avatar.toString()},{"ride",ride.toString()},
+    return {{"cameraKeys",cameraKeys},{"cameraTime",cameraTime},{"boxes",bounds},{"graphs",graphs},{"avatar",avatar.toString()},{"ride",ride.toString()},
         {"body",QJsonArray{gravity,speed,acceleration,drag,feet,vertical,grounded,velocity.x(),velocity.y()}},
         {"view",QJsonArray{camera,from.eye.x(),from.eye.y(),from.y,from.yaw,duration,remaining,effect,age}}};
 }
 void RoomTools::load(const QJsonObject &data) {
+    cameraKeys=data["cameraKeys"].toString();cameraTime=data["cameraTime"].toInt();
     auto bounds=data["boxes"].toObject(),graphs=data["graphs"].toObject();
     for(auto i=bounds.begin();i!=bounds.end();++i) boxes[QUuid(i.key())]=HitBox::parse(i.value().toString());
     for(auto i=graphs.begin();i!=graphs.end();++i) {

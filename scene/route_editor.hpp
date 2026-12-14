@@ -1,6 +1,8 @@
 #pragma once
 #include "document.hpp"
 #include <QDialog>
+#include <QFormLayout>
+#include <QLineEdit>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QLabel>
@@ -23,6 +25,7 @@ class RouteMap : public QWidget {
     }
 public:
     QVector<QPointF> path;
+    double sight=0,cone=0,facing=0;
     std::function<void()> changed;
     RouteMap(const Scene &room,QUuid id):room(room),actor(id) {
         setFixedSize(480,380);
@@ -55,6 +58,13 @@ public:
                 p.drawEllipse(screen(o.position),15,15);
             }
         }
+        const int index=room.objectIndex(actor);
+        if(sight>0 && index>=0) {
+            QPointF origin=screen(room.objects[index].position);
+            const double r=sight*scale;
+            p.setPen(QPen(QColor("#efbc5a"),1));p.setBrush(QColor(239,188,90,45));
+            p.drawPie(QRectF(origin-QPointF(r,r),QSizeF(2*r,2*r)),qRound((-facing-cone/2)*16),qRound(cone*16));
+        }
         p.setPen(QPen(QColor("#63ddbd"),2,Qt::DashLine));
         for(int i=0;i<path.size();i++) p.drawLine(screen(path[i]),screen(path[(i+1)%path.size()]));
         for(int i=0;i<path.size();i++) {
@@ -80,33 +90,56 @@ public:
         }
     }
 };
-inline QString editRoute(QWidget *parent,const Scene &room,const QString &arg) {
-    QDialog d(parent);d.setWindowTitle("Edit waypoints");
+inline QString editRoute(QWidget *parent,const Scene &room,const QString &arg,bool guard=false) {
+    QDialog d(parent);d.setWindowTitle(guard ? "Guard patrol" : "Edit waypoints");
     QVBoxLayout layout(&d);
     QDoubleSpinBox speed;
     speed.setPrefix("Speed   ");speed.setSuffix(" units/s");speed.setRange(.01,40);
     QStringList fields=arg.section('|',1).split(';');
-    speed.setValue(fields.takeFirst().toDouble());
+    const auto config=fields.takeFirst().split(',');
+    speed.setValue(config.value(guard ? 3 : 0).toDouble());
+    QDoubleSpinBox distance,cone,facing,search;
+    QLineEdit seen(config.value(4)),lost(config.value(5));
+    QHBoxLayout body;
+    QFormLayout options;
+    if(guard) {
+        speed.setRange(.1,20);
+        auto spin=[&](QString label,QDoubleSpinBox &s,int k,double low,double high) {
+            s.setRange(low,high);s.setValue(config.value(k).toDouble());options.addRow(label,&s);
+        };
+        spin("Sight distance",distance,0,.1,100);
+        spin("Cone (°)",cone,1,1,360);
+        spin("Facing (°)",facing,2,-360,360);
+        spin("Investigate (s)",search,6,0,60);
+        options.addRow("Seen signal",&seen);options.addRow("Lost signal",&lost);
+    }
     const auto id=arg.section('|',0,0);
     RouteMap map(room,QUuid(id));
     for(auto field:fields) map.path<<QPointF(field.section(',',0,0).toDouble(),field.section(',',1).toDouble());
     QLabel hint;
     hint.setWordWrap(true);hint.setFixedWidth(480);
     QDialogButtonBox buttons(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
-    layout.addWidget(&speed);layout.addWidget(&map);
+    layout.addWidget(&speed);layout.addLayout(&body);body.addWidget(&map);
+    if(guard) body.addLayout(&options);
     layout.addWidget(new QLabel("Gold marks the prop. Click to add, drag to move, right-click to remove."));
     layout.addWidget(&hint);layout.addWidget(&buttons);
     auto clear=buttons.addButton("Clear route",QDialogButtonBox::ResetRole);
     QString value;
     map.changed=[&] {
         value=id+"|"+QString::number(speed.value());
+        if(guard) {
+            map.sight=distance.value();map.cone=cone.value();map.facing=facing.value();
+            value=id+"|"+QStringList{QString::number(map.sight),QString::number(map.cone),QString::number(map.facing),
+                QString::number(speed.value()),seen.text(),lost.text(),QString::number(search.value())}.join(',');
+        }
         for(auto point:map.path) value+=";"+QString::number(point.x())+","+QString::number(point.y());
-        auto error=validateRules(QJsonArray{QJsonArray{"start","always","","route",value}},GameKind::Room);
+        auto error=validateRules(QJsonArray{QJsonArray{"start","always","",guard ? "guard" : "route",value}},GameKind::Room);
         buttons.button(QDialogButtonBox::Ok)->setEnabled(error.isEmpty());
-        hint.setText(error.isEmpty() ? QString("%1 stops   ·   %2").arg(map.path.size()).arg(value.section(';',1).replace(";","   →   ")) : error);
+        hint.setText(error.isEmpty() ? (map.path.isEmpty() ? QString("After losing sight, return home.") : QString(guard ? "%1 stops · Resume patrol after investigation." : "%1 stops · Loop through the waypoints.").arg(map.path.size())) : error);
         map.update();
     };
-    QObject::connect(&speed,&QDoubleSpinBox::valueChanged,&d,map.changed);
+    for(auto *s:{&speed,&distance,&cone,&facing,&search}) QObject::connect(s,&QDoubleSpinBox::valueChanged,&d,map.changed);
+    for(auto *s:{&seen,&lost}) QObject::connect(s,&QLineEdit::textChanged,&d,map.changed);
     QObject::connect(clear,&QPushButton::clicked,&d,[&]{map.path.clear();map.changed();});
     QObject::connect(&buttons,&QDialogButtonBox::accepted,&d,&QDialog::accept);
     QObject::connect(&buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);

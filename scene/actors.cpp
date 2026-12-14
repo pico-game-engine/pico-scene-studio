@@ -32,8 +32,9 @@ bool ActorRoom::start(const Scene &room,const Library &library) {
         for (const auto &obj:room.objects) pinned.insert(obj.event.openTarget);
         level.objects.clear();
         for (const auto &obj:room.objects) {
-            if (!obj.terrain && !obj.placement && obj.event.trigger.isEmpty() && !pinned.contains(obj.id)
-                && library.constFind(obj.asset)->picoCalcMesh()) scenery<<obj;
+            if (!obj.terrain && obj.event.trigger.isEmpty() && !pinned.contains(obj.id)
+                && library.contains(obj.asset) && (library.constFind(obj.asset)->picoCalcMesh()
+                    || library.constFind(obj.asset)->cityRoad(obj))) scenery<<obj;
             else level.objects<<obj;
         }
     }
@@ -46,7 +47,8 @@ bool ActorRoom::stream(QPointF eye) {
     last=eye;
     QVector<Object> near;
     for (const auto &obj:scenery)
-        if (QLineF(obj.position,eye).length()<=radius) near<<obj;
+        if (QLineF(obj.position,eye).length()<=radius+
+            (obj.placement && obj.placement->kind==pico_studio::GridKind::Road ? 46 : 0)) near<<obj;
     bool same=level.objects.size()==fixed+near.size();
     for (int i=0;same && i<near.size();++i) same=near[i].id==level.objects[fixed+i].id;
     if (same) return false;
@@ -104,6 +106,17 @@ bool ActorRoom::command(const QString &action,const QString &arg,PlayState &stat
     } else if (action=="move") obj.position+=delta;
     else if (action=="rotate") obj.angle=std::remainder(obj.angle+delta.x(),360.);
     else if (action=="idle") motion.remove(id);
+    else if(action=="timeline" || action=="guard") {
+        Motion m;
+        m.mode=action;m.home=obj.position;m.height=obj.height;m.yaw=obj.angle;m.scale=obj.scale;
+        m.track=arg.section('|',1);
+        if(action=="guard") {
+            m.radius=args[0].toDouble();m.speed=args[3].toDouble();
+            for(auto point:m.track.split(';').mid(1))
+                m.route<<QPointF(point.section(',',0,0).toDouble(),point.section(',',1).toDouble());
+        }
+        motion[id]=m;
+    }
     else if(action=="route") {
         auto parts=arg.section('|',1).split(';');
         Motion m;
@@ -123,7 +136,50 @@ void ActorRoom::advance(double dt,QPointF player) {
         auto &m=it.value();
         QPointF goal=player;
         const double distance=QLineF(obj.position,player).length();
-        if(m.mode=="route" || m.mode=="navigate") {
+        if(m.mode=="timeline") {
+            if(m.phase>=m.track.section(';',-1).section(',',0,0).toInt()) continue;
+            const int next=qMin(60000,int(m.phase)+qRound(dt*1000));
+            auto key=KeyPose::sample(m.track,int(m.phase),next,cues);
+            m.phase=next;
+            obj.position=m.home+key.point;
+            obj.angle=m.yaw+key.yaw;
+            obj.height=m.height+key.height;
+            for(int j=0;j<3;++j) obj.scale[j]=m.scale[j]*key.scale;
+            continue;
+        }
+        if(m.mode=="guard") {
+            const auto fields=m.track.section(';',0,0).split(',');
+            if(fields.size()<6) continue;
+            const auto yaw=qDegreesToRadians(fields[2].toDouble());
+            const bool seen=distance<=m.radius &&
+                QPointF::dotProduct(player-obj.position,{cos(yaw),sin(yaw)})>=distance*cos(qDegreesToRadians(fields[1].toDouble()/2))-1e-7 &&
+                navigation::clear(obj.position,player,obstacles);
+            if(seen!=m.returning) {cues<<fields[seen?4:5];m.returning=seen;m.retry=0;}
+            bool expires=false;
+            if(seen) {
+                m.end=player;
+                m.phase=fields.value(6).toDouble();
+                if(distance<=.45) continue;
+            } else if(m.phase>0) {
+                goal=m.end;
+                m.phase=qMax(0.,m.phase-dt);
+                expires=m.phase==0;
+            } else if(!m.route.isEmpty()) {
+                goal=m.route[m.waypoint];
+                if(QLineF(obj.position,goal).length()<.001) {
+                    m.waypoint=(m.waypoint+1)%m.route.size();
+                    goal=m.route[m.waypoint];m.retry=0;
+                }
+            } else goal=m.home;
+            if(QLineF(obj.position,goal).length()<.001) continue;
+            m.retry-=dt;
+            if(m.retry<=0 || QLineF(obj.position,m.leg).length()<.001) {
+                m.leg=navigation::next(obj.position,goal,obstacles);
+                m.retry=.5;
+            }
+            if(expires) m.retry=0;
+            goal=m.leg;
+        } else if(m.mode=="route" || m.mode=="navigate") {
             if(m.mode=="route") {
                 if(m.route.isEmpty()) continue;
                 goal=m.route[m.waypoint];
@@ -160,14 +216,15 @@ QJsonObject ActorRoom::save() const {
         QJsonArray path;
         for(auto p:m.route) path.append(QJsonArray{p.x(),p.y()});
         rows.append(QJsonArray{o.id.toString(),prototypes.value(o.id).toString(),o.position.x(),o.position.y(),
-            o.angle,destroyed.contains(o.id),m.mode,m.home.x(),m.home.y(),m.end.x(),m.end.y(),m.radius,m.speed,m.phase,m.returning,path,m.waypoint});
+            o.angle,destroyed.contains(o.id),m.mode,m.home.x(),m.home.y(),m.end.x(),m.end.y(),m.radius,m.speed,m.phase,m.returning,path,m.waypoint,
+            m.track,m.height,m.yaw,m.scale[0],m.scale[1],m.scale[2],o.height,o.scale[0],o.scale[1],o.scale[2]});
     }
     return {{"actors",rows},{"contacts",QJsonArray::fromStringList(contacts.values())}};
 }
 bool ActorRoom::restore(const QJsonObject &data) {
     for (auto v:data["actors"].toArray()) {
         const auto r=v.toArray();
-        if (r.size()!=15 && r.size()!=17) return false;
+        if (r.size()!=15 && r.size()!=17 && r.size()!=27) return false;
         const QUuid id(r[0].toString()),proto(r[1].toString());
         int i=level.objectIndex(proto.isNull()?id:proto);
         if (i<0 || id.isNull()) return false;
@@ -184,7 +241,15 @@ bool ActorRoom::restore(const QJsonObject &data) {
         if (r[5].toBool()) destroyed.insert(id);
         else if (!r[6].toString().isEmpty()) motion[id]={r[6].toString(),{r[7].toDouble(),r[8].toDouble()},
             {r[9].toDouble(),r[10].toDouble()},r[11].toDouble(),r[12].toDouble(),r[13].toDouble(),r[14].toBool()};
-        if(r.size()==17 && r[6]=="route" && !destroyed.contains(id)) {
+        if(r.size()==27) {
+            o.height=r[23].toDouble();o.scale={r[24].toDouble(),r[25].toDouble(),r[26].toDouble()};
+            if(motion.contains(id)) {
+                auto &m=motion[id];
+                m.track=r[17].toString();m.height=r[18].toDouble();m.yaw=r[19].toDouble();
+                m.scale={r[20].toDouble(),r[21].toDouble(),r[22].toDouble()};
+            }
+        }
+        if(r.size()>=17 && (r[6]=="route" || (r[6]=="guard" && !r[15].toArray().isEmpty())) && !destroyed.contains(id)) {
             auto &m=motion[id];
             for(auto p:r[15].toArray()) m.route<<QPointF(p.toArray().at(0).toDouble(),p.toArray().at(1).toDouble());
             m.waypoint=r[16].toInt();
