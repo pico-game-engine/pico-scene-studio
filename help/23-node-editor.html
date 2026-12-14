@@ -3,6 +3,16 @@
 <body>
 <p><a href="38-sky-ferry.html#functions">Give props separate counters and state machines</a> or <a href="38-sky-ferry.html#panel">design an interactive panel</a> from Scene rules.</p>
 <h1>Build a gameplay rule and reuse it in another project</h1>
+<h2 id="live">Live node updates</h2>
+<p>Manual <b>Apply</b> is the default. Choose <b>Options → Live node updates</b> to make each valid Scene rules edit active as soon as you finish it. Studio remembers this choice. <b>File → Save</b> writes the scene to disk.</p>
+<ol>
+<li>Open <b>Project → Node Editor</b>, choose <b>Scene rules</b> and click <b>Add Rule</b>. With live updates enabled, the new rule is active without clicking <b>Apply</b>.</li>
+<li>Right-click the input on <b>Show message</b> to disconnect it. A banner explains the broken connection. The last valid rules stay active during a running test. A new Play, save or build waits for a valid graph.</li>
+<li>Drag from the output on <b>Always</b> back to the input on <b>Show message</b>. The warning clears. Start <b>Play</b> to see “Ready!”</li>
+</ol>
+<p><img src="images/live-nodes.png" width="640" alt="Rule changes blocked banner above a disconnected Add to counter action. Both loose sockets show a red plus."></p>
+<p>Finish a value with <b>Enter</b> or click away. Use <b>Revert</b> to abandon an unfinished draft. After a successful live edit, use <b>Edit → Undo</b>. Turn off <b>Live node updates</b> to stage several edits before applying them together. Object events keep their existing immediate editing behavior. <b>Game Settings</b> has its own <b>Apply</b>.</p>
+<p>For project screens see <a href="34-game-flow.html#preview">preview a draft Game Flow</a>. For events in a running scene see <a href="05-play.html#live">test a live rule</a>.</p>
 <p>Choose <b>Gameplay → Node Editor</b> or <b>Project → Node Editor</b>. The panel first opens below the scene or tile map. You can keep editing the game while it stays open. Choose <b>Scene rules</b> for logic shared by the scene. Tile games open directly on that graph. Follow a wire from a green <b>Trigger</b> through an optional gold <b>Condition</b> to a purple <b>Action</b>. The number on each action sets the order in which the game checks its rule.</p>
 <p>In a project, choose <a href="34-game-flow.html">Game Flow</a> to connect a title menu, levels and endings. <b>End game</b> takes the Completed output and <b>Fail level</b> takes Failed.</p>
 <p>Follow <a href="37-game-mechanics.html#input">Bind control</a> to remap buttons. Try <a href="37-game-mechanics.html#functions">Call function and Calculate variable</a> to reuse a subgraph, guard it with a cooldown and compare expressions.</p>
@@ -159,4 +169,9 @@
 <p>See <a href="22-gameplay.html">Gameplay nodes</a> for examples with counters, timers, AND, OR and NOT. For a door or another single prop, switch to <a href="#objects">object logic</a>.</p>
 <p><a href="39-beacon-run.html#timeline">Animate props and cameras with keyframes and signal cues</a></p>
 <p><a href="40-studio-workflows.html#checks">Find missing handlers and stop at a node</a></p>
+<h2>Check which edits are active</h2>
+<ol>
+<li>Edit a scene rule and look for the draft state. Press F5 to validate and test. To apply valid changes as you edit, enable <b>Options → Live node updates</b>.</li>
+<li>Use <b>Edit → Undo history…</b> to see scene changes. Use local Undo for pending graph edits. See <a href='41-problems.html#repair'>repair a disconnected rule</a>.</li>
+</ol>
 </body></html>

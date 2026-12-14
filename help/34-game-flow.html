@@ -41,5 +41,16 @@
 <h2>Navigate and test</h2>
 <p>Drag nodes to move them. Drag empty space to pan, roll the wheel to zoom and press Home or click <b>Frame All</b> to see the graph. Use the Inspector dropdowns to connect outputs, or right-click an output pin to disconnect it. <b>Edit → Delete Node</b> removes the node and its wires. It keeps the scene file. Use <b>Undo</b> or <b>Redo</b> for flow changes. <b>Edit → Revert Flow</b> reloads the project graph.</p>
 <p>Connect every screen to the path from <b>Game Start</b>. Every menu button needs a destination. Cycles must include a menu or level. Hover over the message after <b>Check</b> for the full diagnostic.</p>
-<p><b>Play Scene</b> in the Play dropdown or <b>F5</b> tests the current scene directly. <b>Project → Play Game</b> and <a href="30-compatibility.html">PicoCalc builds</a> follow the saved flow, applying pending edits first. Without a saved flow, the project uses its opening scene. On PicoCalc use Up and Down to choose, Center to confirm or skip, and Back to exit.</p>
+<h2 id="preview">Preview a draft Game Flow</h2>
+<ol>
+<li>Open a project and enable <a href="23-node-editor.html#live"><b>Options → Live node updates</b></a>. In <b>Project → Game Flow</b>, move a node. Studio checks the links and player starts after you finish editing. You can also click <b>Check</b> at any time.</li>
+<li>Choose <b>Play Game</b> to test the draft from <b>Game Start</b>. If a connection or player start blocks Play, correct the reported problem and try again. <b>F5</b> tests the current scene directly and skips this sequence.</li>
+<li>Close the game. The asterisk beside <b>Game Flow</b> remains until you save. Choose <b>Save Flow</b> to keep the graph or <b>Edit → Revert Flow</b> in the panel to discard it.</li>
+</ol>
+<p>In either mode, <b>Play Game</b> and <a href="30-compatibility.html">PicoCalc builds</a> use a valid pending flow without saving it to the project. Without a configured flow, the project uses its opening scene. On PicoCalc use Up and Down to choose, Center to confirm or skip, and Back to exit.</p>
+<h2>Check a new opening sequence</h2>
+<ol>
+<li>Choose <b>Title Menu Setup</b>. Inspect the check result before <b>Save Flow</b>.</li>
+<li>Open <b>View → Check project</b> to find disconnected screens or automatic loops. Choose <b>Show issue</b> to frame the affected branch. Repair the link and press F9 to play the project.</li>
+</ol>
 </body></html>

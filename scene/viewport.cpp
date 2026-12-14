@@ -201,6 +201,10 @@ void LayoutView::paintEvent(QPaintEvent *) {
         double r=terrainCursor->radius*t.m11();
         p.drawEllipse(t.map(terrainCursor->center),r,r);
     }
+    if(blocker>=0 && blocker<scene.objects.size()) {
+        p.save();p.setPen(QPen(QColor("#ff7868"),3));p.setBrush(QColor(245,80,50,80));
+        p.drawPath(t.map(footprint(scene.objects[blocker])));p.restore();
+    }
     drawSelectionRegion(p);
 }
 void LayoutView::fit() {
@@ -747,6 +751,7 @@ void Preview::step() {
     const auto cues=tools.cues;
     tools.cues.clear();
     for(const auto &cue:cues) {
+        state.record("Animation cue · "+cue);
         runRules("signal:"+cue);
         if(restored || !ending.isEmpty() || !state.dialogue.isEmpty() || !tools.panel.isEmpty()) {render();return;}
     }
@@ -1353,6 +1358,10 @@ void Preview::paintEvent(QPaintEvent *) {
     if (const auto frame = gizmoFrame())
         gizmo.paint(p, *frame);
     paintStart(p);
+    if(blocker>=0 && blocker<scene.objects.size()) if(auto pos=startPixel()) {
+        p.save();p.setPen(QPen(QColor("#ff7868"),3));p.setBrush(Qt::NoBrush);
+        p.drawEllipse(*pos,21,21);p.drawText(*pos+QPointF(18,-21),QString("Start overlaps #%1").arg(blocker));p.restore();
+    }
     if (terrainCursor && !isPlaying()) {
         auto view=viewCamera();
         QPolygonF ring;
@@ -1496,6 +1505,17 @@ QString Preview::inspectPlay() const {
     if (actors) {
         lines<<QString("Active props   %1 / %2   Render %3 ms").arg(actors->level.objects.size()-actors->destroyed.size())
             .arg(actors->fixed+actors->scenery.size()).arg(lastRenderMs,0,'f',2);
+        for(auto it=actors->motion.cbegin();it!=actors->motion.cend();++it) {
+            const auto prefix=QString("Prop #%1 · ").arg(actors->level.objectIndex(it.key())+1);
+            if(it->track.isEmpty()) lines<<prefix+it->mode+QString(" · waypoint %1").arg(it->waypoint+1);
+            else {
+                const auto frames=it->track.split(';');
+                int frame=0;
+                for(auto &key:frames) if(key.section(',',0,0).toInt()<=it->phase) ++frame;
+                lines<<prefix+QString("keyframe %1/%2 · %3 ms · %4").arg(frame).arg(frames.size()).arg(int(it->phase))
+                    .arg(frame==frames.size()?"finished":mode==Paused?"paused":"playing");
+            }
+        }
         if (actors->fps) lines<<QString("Budget   %1 ms · device free heap ≥ %2 KB").arg(1000./actors->fps,0,'f',1).arg(actors->minKB);
     }
     if(state.profiler.enabled) lines<<state.profiler.summary();
@@ -1661,7 +1681,7 @@ void Preview::updateFeedback(bool interact) {
     if (!passed || !rule.message.isEmpty()) message=passed ? rule.message : rule.otherwise;
     messageTime.start();
     state.record(QString("%1 #%2  %3%4").arg(library.constFind(objects[chosen].asset)->name).arg(chosen+1)
-                 .arg(rule.trigger,passed ? QString() : " · needs "+rule.required));
+                 .arg(rule.trigger,passed ? QString() : " · needs "+rule.required+" × 1 · actual "+QString::number(state.quantity(inventory,rule.required))));
     if (!passed) return;
     // A live edit can obstruct the return door after Play's initial checks.
     // Reject the transition before granting items or consuming a one-shot event.
@@ -1718,6 +1738,7 @@ void Preview::updateFeedback(bool interact) {
         }
         openTargets.clear();
         state.leaveRoom();
+        state.record(currentRoom+" → "+rule.destination+" · "+state.describe(inventory).section('\n',0,0));
         currentRoom=rule.destination;
         inside.clear(); prompt.clear();
         actors.reset();
@@ -1826,7 +1847,7 @@ void Preview::progress() {
             data["hp"]=hp; data["shield"]=arena->shield; data["score"]=arena->score;
         }
         if (request=="checkpoint") {state.checkpoint=data;notify("Checkpoint set");}
-        else notify(state.writeSlot(identity,data) ? "Game saved" : "Save failed");
+        else notify(state.writeSlot(identity,data) ? "Game saved" : state.slotError);
         return;
     }
     const auto data=request=="respawn" ? state.checkpoint : state.readSlot(identity);
@@ -1836,12 +1857,12 @@ void Preview::progress() {
     if (room==world.entry || world.rooms.contains(room)) {
         const auto &base=room==world.entry ? scene : world.rooms.constFind(room).value();
         if (loaded.emplace().start(base,library)) {
-            if (!loaded->restore(data["dynamic"].toObject())) {notify("No compatible save");return;}
+            if (!loaded->restore(data["dynamic"].toObject())) {notify("Incompatible actor data in save");return;}
         } else loaded.reset();
     }
     if (pose.size()!=4 || (room!=world.entry && !world.rooms.contains(room)) ||
         (arena && hp.size()!=arena->rivals.size()) || !state.restore(data,inventory)) {
-        notify(request=="respawn" ? "No checkpoint" : "No compatible save");return;
+        notify(request=="respawn" ? "No checkpoint" : state.slotError.isEmpty() ? "Incompatible save for this game" : state.slotError);return;
     }
     completed.clear(); inside.clear(); openTargets.clear();
     const auto openings=data["open"].toObject();
@@ -1866,6 +1887,13 @@ void Preview::progress() {
     buildLevel(level);restoreHidden();
     restored=true;
     notify(request=="respawn" ? "Respawned" : "Game loaded");
+}
+
+void Preview::updateRules() {
+    if (mode==Editing) return;
+    // The working actor level is a copy. Keep the player and in-flight events intact.
+    if (actors && currentRoom==world.entry) actors->level.rules=scene.rules;
+    if (world.rooms.contains(world.entry)) world.rooms[world.entry].rules=scene.rules;
 }
 
 void Preview::startActors() {

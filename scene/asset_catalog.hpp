@@ -117,7 +117,10 @@ class AssetList final : public QListWidget {
 
     QMimeData *mimeData(const QList<QListWidgetItem *> &items) const override {
         auto *data = new QMimeData;
-        if (!items.isEmpty()) data->setData(sceneAssetMime, items.first()->data(Qt::UserRole).toString().toUtf8());
+        if (!items.isEmpty()) {
+            data->setData(sceneAssetMime, items.first()->data(Qt::UserRole).toString().toUtf8());
+            data->setImageData(items.first()->icon().pixmap(64,64).toImage());
+        }
         return data;
     }
 
@@ -269,6 +272,10 @@ class AssetCatalog final : public QWidget {
         assetFilter->setPlaceholderText("Search assets");
         assetFilter->setAccessibleName("Search assets");
         assetFilter->setClearButtonEnabled(true);
+        assetFilter->setText(QSettings("PicoGameEngine","SceneStudio").value("library/lastSearch").toString());
+        connect(assetFilter,&QLineEdit::textEdited,this,[](const QString &text) {
+            QSettings("PicoGameEngine","SceneStudio").setValue("library/lastSearch",text);
+        });
         auto *search = new QHBoxLayout;
         search->addWidget(assetFilter, 1);
         assetCount = new QLabel;
@@ -327,6 +334,7 @@ class AssetCatalog final : public QWidget {
             assetType->setCurrentIndex(AssetList::All);
             category->setCurrentIndex(0);
             assetFilter->clear();
+            QSettings("PicoGameEngine","SceneStudio").remove("library/lastSearch");
             assetFilter->setFocus();
         });
 
@@ -363,6 +371,18 @@ class AssetCatalog final : public QWidget {
         connect(assetFilter, &QLineEdit::returnPressed, this, [this] {
             if (assets->currentItem()) assets->setFocus();
         });
+    }
+    void favoriteAssets() {
+        category->setCurrentIndex(0);
+        assetFilter->clear();
+        assetType->setCurrentIndex(AssetList::Favorites);
+        focusSearch();
+    }
+    void findAsset(const QString &key) {
+        assetType->setCurrentIndex(AssetList::All);
+        category->setCurrentIndex(0);
+        assetFilter->setText(key);
+        focusSearch();
     }
     void focusSearch() {
         assetFilter->setFocus();

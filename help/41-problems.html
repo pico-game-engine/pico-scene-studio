@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Problems, draft recovery, Debug Scene and command palette</title></head>
+<body>
+<h1>Find a problem and test the fix</h1>
+<p>Click the state beside <b>Problems</b> at the bottom of the editor, or use <b>View → Check project</b> (Ctrl+Shift+F7). Use the severity and room or node name to decide where to start. Warnings can remain after a successful check. Right-click the list and choose <b>Dismiss last failure</b> to clear the retry prompt. Current project errors stay visible.</p>
+<h2 id="repair">Repair a disconnected rule</h2>
+<ol>
+<li>Open <b>Project → Node Editor</b> and edit a connection in <b>Scene rules</b>. Leave an action input disconnected. Press F5.</li>
+<li>In <b>Problems</b>, select the error and choose <b>Show issue</b>. The editor selects the node. Reconnect its red input or undo the wire edit. A Game Flow error instead takes you to the affected screen or branch. A blocked start frames the player and obstacle.</li>
+<li>Check the error count. Click <b>Retry Play Scene</b> to run the repaired scene. If you had tried to build, use <b>Retry Build</b>. Build Output keeps the failed report in its history.</li>
+</ol>
+<p><img src="images/problems.png" width="600" alt="Problems showing the broken input and output and the command to retry"></p>
+<p><b>Options → Automatically check project</b> schedules another check when you edit. Turn it off to run project checks manually. Play and Build still check their inputs. <b>Options → Live node updates</b> controls when valid scene rules take effect. An invalid edit stays in the graph and the last working rules remain active. Use <b>Apply</b> in manual mode. Restart Play to test startup events again.</p>
+<h2 id="recover">Keep a draft through an interruption</h2>
+<ol>
+<li>Observe the state by <b>Problems</b>. <b>Draft</b> means pending edits. <b>Unsaved</b> means changes are in the scene. The recovery timer runs once a minute. Look for <b>recoverable</b> after it copies the scene and pending scene rules or Game Flow.</li>
+<li>After an interrupted session choose the recovery copy on the welcome screen. Check the restored graph, including unfinished connections.</li>
+<li>Fix any errors. Save the scene to a chosen file and use <b>Save Flow</b> for project flow edits. A deliberate discard clears the recovery copy.</li>
+</ol>
+<h2 id="debug">Trace a pickup or door</h2>
+<ol>
+<li>Press <b>F7</b> for <b>Debug Scene</b>. The Play Inspector opens. Enter counter names such as <code>coins, points</code> in the pin field. An unset counter has no recorded value yet.</li>
+<li>Try a locked door, pick up its key and try again. Inspect the required and actual quantities, room changes and inventory. The history shows the newest events first and retains up to 120 entries. Consecutive identical entries share a line.</li>
+<li>Open <b>Scene rules</b> to follow the highlighted execution path. Use the existing breakpoint and Step controls to pause before an action. Press F11 for <b>Focus game</b> in the main 3D view. Press F11 again, pause or stop to recover the panels.</li>
+</ol>
+<p>The inspector reports the renderer in use, including a reason when OpenGL falls back to CPU. To retry GPU rendering after a fallback, choose <b>Options → 3D Renderer → GPU (OpenGL)</b> again. Audio status changes after a sound plays. Check the system output and replay the sound if the device could not start. Save and load messages distinguish a missing slot, damaged data and the 64 KiB size limit.</p>
+<h2 id="commands">Choose your shortcuts</h2>
+<ol>
+<li>Press Ctrl+Shift+P or choose <b>Edit → Command palette…</b>. Type part of a command or shortcut. Select a row to see its availability.</li>
+<li>Choose <b>Pin</b> to put it first. To change its shortcut, record the keys and choose <b>Assign</b>. If a control already uses the keys, choose another combination. <b>Reset</b> restores the default.</li>
+<li>Press Enter in the search field or choose <b>Run</b>. <b>Edit → Repeat last action</b> repeats the most recent eligible Debug Scene, Check project or compatibility check.</li>
+</ol>
+<p><img src="images/commands.png" width="580" alt="Command palette filtered to project commands with shortcut assignment and pin controls"></p>
+<p>See <a href="40-studio-workflows.html">Build and debug a small 3D game</a> and <a href="30-compatibility.html">Check PicoCalc compatibility</a>.</p>
+</body></html>

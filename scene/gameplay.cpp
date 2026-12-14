@@ -501,6 +501,10 @@ void PlayState::advance(int ms,const std::function<void(const QString &)> &fire)
 }
 
 void PlayState::record(const QString &line) {
+    if(executionLog.isEmpty() || executionLog.first()!=line) {
+        executionLog.prepend(line);
+        if(executionLog.size()>120) executionLog.removeLast();
+    }
     recent.prepend(line);
     if (recent.size()>8) recent.removeLast();
 }
@@ -544,7 +548,8 @@ bool RuleContext::run(const QJsonArray &rules, const QString &trigger, PlayState
         ++index;
         const auto r=row.toArray();
         if (r[0]!=events[n]) continue;
-        auto matches=[&](const QString &test,const QString &value) -> bool {
+        QStringList failures;
+        auto evaluate=[&](const QString &test,const QString &value) -> bool {
             if(test=="stage") return counters.value("$"+value.section('=',0,0))==value.section('=',1).toInt();
             if(test=="inState") return state.room.machines.value(instance).state==value;
             if(test=="compare") {
@@ -570,20 +575,38 @@ bool RuleContext::run(const QJsonArray &rules, const QString &trigger, PlayState
             const int count=counters.value(scoped(value.section('=',0,0))), limit=value.section('=',1).toInt();
             return test=="equals" ? count==limit : test=="atleast" ? count>=limit : count<limit;
         };
+        auto matches=[&](const QString &test,const QString &value,bool invert=false) {
+            const bool result=evaluate(test,value)!=invert;
+            if(result) return true;
+            const auto name=value.section('=',0,0);
+            QString actual;
+            if(test=="count" || test=="has" || test=="lacks")actual=QString::number(state.quantity(items,name));
+            else if(test=="healthBelow")actual=QString::number(state.hp);
+            else if(test=="flag")actual=state.flags.contains(name)?"on":"off";
+            else if(test=="stage")actual=QString::number(counters.value("$"+name));
+            else if(test=="inState")actual=state.room.machines.value(instance).state;
+            else if(test=="running" || test=="cooldown")actual=state.timers.contains(name)?"running":"stopped";
+            else if(test=="score")actual=QString::number(score);
+            else if(test=="shield" && shield)actual=QString::number(*shield);
+            else if(test=="equals" || test=="atleast" || test=="below")actual=QString::number(counters.value(scoped(name)));
+            else actual=invert?"true":"false";
+            failures<<(invert?"NOT "+test:test)+" "+value+" · actual "+actual;
+            return false;
+        };
         bool passed=false;
         if (r[1]=="chain") {
             const auto chain=r[2].toArray();
             for (int i=0;i<chain.size();++i) {
                 const auto part=chain[i].toArray();
                 const auto join=part[0].toString();
-                bool result=matches(part[1].toString(),part[2].toString());
-                if (join.endsWith("NOT")) result=!result;
+                bool result=matches(part[1].toString(),part[2].toString(),join.endsWith("NOT"));
                 if (!i) passed=result;
                 else if (join.startsWith("OR")) passed=passed || result;
                 else passed=passed && result;
             }
         } else passed=matches(r[1].toString(),r[2].toString());
         if (!passed && events[n].startsWith("object:")) allowed=false;
+        if(!passed) state.record(QString("#%1 %2 · expected %3").arg(index).arg(events[n],failures.join(", ")));
         if (!passed && r.size()<7) continue;
         const int branch=passed ? 3 : 5;
         const auto action=r[branch].toString(), arg=r[branch+1].toString();
@@ -851,6 +874,7 @@ bool PlayState::restore(const QJsonObject &data,QSet<QString> &items) {
     for (auto v:data["disabled"].toArray()) fresh.disabled.insert(QUuid(v.toString()));
     items.clear();
     for (auto i=bag.begin();i!=bag.end();++i) fresh.give(items,i.key(),i.value().toInt());
+    fresh.executionLog=executionLog;
     *this=std::move(fresh);
     return true;
 }
@@ -864,13 +888,29 @@ static QString savePath(const QByteArray &identity,const QString &slot) {
 bool PlayState::writeSlot(const QByteArray &identity,const QJsonObject &data) const {
     QSaveFile file(savePath(identity,slot));
     const auto bytes=QJsonDocument(data).toJson(QJsonDocument::Compact);
-    return bytes.size()<=65536 && file.open(QIODevice::WriteOnly) && file.write(bytes)==bytes.size() && file.commit();
+    slotError.clear();
+    if(bytes.size()>65536) slotError="Save exceeds 64 KiB. Reduce the saved game state.";
+    else if(!file.open(QIODevice::WriteOnly) || file.write(bytes)!=bytes.size() || !file.commit())
+        slotError="Cannot write slot "+slot+" · "+file.errorString();
+    return slotError.isEmpty();
 }
 
 QJsonObject PlayState::readSlot(const QByteArray &identity) const {
     QFile file(savePath(identity,slot));
-    if (!file.open(QIODevice::ReadOnly) || file.size()>65536) return {};
-    return QJsonDocument::fromJson(file.readAll()).object();
+    slotError.clear();
+    if(file.fileName().isEmpty()) slotError="Invalid slot or unavailable save directory";
+    else if(!file.exists()) slotError="No save in slot "+slot+". Save a game first.";
+    else if(!file.open(QIODevice::ReadOnly)) slotError="Cannot read save · "+file.errorString();
+    else if(file.size()>65536)slotError="Save exceeds 64 KiB";
+    else {
+        QJsonParseError error;
+        auto doc=QJsonDocument::fromJson(file.readAll(),&error);
+        if(file.error()!=QFile::NoError)slotError=file.errorString();
+        else if(!doc.isObject()) slotError="Corrupt save in slot "+slot;
+        else if(doc.object().isEmpty()) slotError="Empty save in slot "+slot;
+        else return doc.object();
+    }
+    return {};
 }
 
 void drawDialogue(QPainter &p,const QRect &area,const PlayState &state) {

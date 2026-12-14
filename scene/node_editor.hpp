@@ -25,11 +25,17 @@ class NodeEditor : public QWidget {
     virtual void refreshObjects() = 0;
     virtual void reload() = 0;
     virtual void sync() = 0;
+    virtual QJsonObject draftData() const=0;
+    virtual void restoreDraft(const QJsonObject &data)=0;
+    virtual void locateNode(int index)=0;
     virtual bool pending() const = 0;
     virtual bool apply() = 0;
+    virtual void setLiveUpdates(bool enabled) = 0;
+    virtual QString blockingIssue() const = 0;
+    std::function<void(const QJsonArray &, const QJsonArray &)> publishRules;
     std::function<bool(const ItemIndicator &)> commitHud;
     std::function<void(const QJsonArray &, const QJsonArray &,const std::optional<ArenaRules> &)> commit;
-    std::function<void()> pendingChanged;
+    std::function<void()> pendingChanged,graphChanged;
     std::function<void(int,const ObjectEvent &,bool,bool)> commitObject;
     std::function<void()> frameTarget;
     std::function<void(int)> selectObject;

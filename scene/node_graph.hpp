@@ -76,11 +76,12 @@ inline QString caption(const QString &op) {
     return labels.value(op,op);
 }
 
-inline QString compile(const Graph &graph, GameKind kind, QJsonArray &rows) {
+inline QString compile(const Graph &graph, GameKind kind, QJsonArray &rows, int *problemNode=nullptr) {
     rows = {};
     QSet<int> used;
     QHash<int,int> alternatives,actions;
     for (int i = 0; i < graph.size(); ++i) {
+        if (problemNode) *problemNode=i;
         const auto &node = graph[i];
         if (node.type == Trigger) continue;
         if (node.input < 0 || node.input >= graph.size() || !accepts(graph[node.input].type, node.type))
@@ -98,6 +99,7 @@ inline QString compile(const Graph &graph, GameKind kind, QJsonArray &rows) {
         }
     }
     for (int i = 0; i < graph.size(); ++i) {
+        if (problemNode) *problemNode=i;
         const auto &node = graph[i];
         if (node.type==Else) {
             if (actions.value(node.input)!=1) return "Else needs one Action on the same condition.";
@@ -133,6 +135,7 @@ inline QString compile(const Graph &graph, GameKind kind, QJsonArray &rows) {
         }
         rows.append(row);
     }
+    if (problemNode) *problemNode=-1;
     return validateRules(rows, kind);
 }
 
@@ -175,7 +178,7 @@ inline QJsonArray encode(const Graph &graph) {
 
 // Layouts and local presets can come from older editors. Never execute them
 // directly or let a stale layout replace a scene's actual rules.
-inline Graph decode(const QJsonArray &nodes) {
+inline Graph decode(const QJsonArray &nodes, bool allowDisconnected=false) {
     Graph graph;
     for (const auto &value : nodes) {
         const auto r = value.toArray();
@@ -183,7 +186,7 @@ inline Graph decode(const QJsonArray &nodes) {
         if ((r.size()!=8 && r.size()!=9) || type<Trigger || type>Else || !r[1].isString() || !r[2].isString() ||
             !r[3].isDouble() || !r[4].isDouble() || std::abs(r[3].toDouble())>1e7 ||
             std::abs(r[4].toDouble())>1e7 || group<0 || group>nodes.size() || !r[7].isString() ||
-            (type==Trigger ? input!=-1 : input<0 || input>=nodes.size())) return {};
+            (type==Trigger ? input!=-1 : input<(allowDisconnected ? -1 : 0) || input>=nodes.size())) return {};
         graph << Node{Type(type), r[1].toString(), r[2].toString(),
                       {r[3].toDouble(),r[4].toDouble()}, input, group, r[7].toString()};
         if (r.size()==9) graph.last().join=r[8].toString();

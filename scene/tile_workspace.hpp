@@ -13,6 +13,7 @@ class TileWorkspace : public QWidget {
     TileWorkspace(TileGame &game, std::function<void()> beforeEdit, QWidget *parent, QWidget *commandHost);
     void refresh();
     void togglePlay();
+    void updateRules();
     bool paused() const;
     void debugWith(PlayDebugger *debug);
     PlayState *liveState();

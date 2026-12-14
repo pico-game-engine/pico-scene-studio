@@ -26,6 +26,7 @@
 #include <QSettings>
 #include <QShortcut>
 #include <QToolButton>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <algorithm>
 #include <functional>
@@ -80,6 +81,7 @@ class NodeWorkspace final : public NodeEditor {
             for (int k=leaf;k>=0 && k<graph.size() && !path.contains(k);k=graph[k].input) path.insert(k);
             break;
         }
+        if(!path.isEmpty()) {canvas->pulse=(canvas->pulse+1)%8;canvas->update();}
         if (path!=canvas->executing) {canvas->executing=path;canvas->update();}
     }
     QString propName(const QString &value) const {
@@ -141,6 +143,33 @@ class NodeWorkspace final : public NodeEditor {
     }
     QPushButton *frameObject;
     bool dirty = false;
+    bool live=false;
+    QLabel *feedback=new QLabel;
+    QString sceneIssue,flowIssue;
+    QTimer flowDelay;
+    void showFeedback() {
+        const bool flow=scope->currentIndex()==2;
+        const auto issue=flow ? flowIssue : sceneIssue;
+        const bool blocked=!issue.isEmpty();
+        const bool visible=(flow || scope->currentIndex()==0) && (live || blocked);
+        feedback->setVisible(visible);
+        if (!visible) return;
+        const auto message=blocked ? (flow ? "Game Flow · " : "Rule changes blocked · ")+issue :
+            flow ? (flowEditor->pending() ? (flowDelay.isActive() ? "Checking Game Flow…" :
+                "Live preview · Play Game uses this draft. Save Flow to keep it.") : "Live updates · Game Flow") :
+            dirty ? "Live updates · Finish editing to validate." :
+                "Live rules · New events use these rules. Restart Play for startup changes.";
+        if (feedback->text()==message) return;
+        feedback->setText(message);
+        feedback->setToolTip(message);
+        feedback->setStyleSheet(blocked ? "background:#502d25;color:#ffe1c1;padding:4px;" :
+                                           "background:#183c37;color:#c0f7df;padding:4px;");
+    }
+
+    QString validateDraft(QJsonArray &rows,int *node=nullptr) const {
+        const auto issue=compile(canvas->graph,kind,rows,node);
+        return issue.isEmpty() && kind==GameKind::Room ? scene.checkTargets(rows) : issue;
+    }
     bool editingArgument=false;
     bool standalone=true;
     Canvas *canvas = new Canvas;
@@ -399,16 +428,37 @@ class NodeWorkspace final : public NodeEditor {
         if (issue.isEmpty()) {
             const auto warning=itemWarning(scene,rows,standalone);
             if (!warning.isEmpty()) text=warning;
-            if (dirty) text+="   ·   Unapplied changes";
+            if (dirty && !live) text+="   ·   Unapplied changes";
         }
         status->setText(text);
         status->setToolTip(text);
     }
 
     void updatePending() {
-        const bool edited = encode(canvas->graph)!=initial;
-        if (dirty==edited) return;
-        dirty=edited;
+        const auto layout=encode(canvas->graph);
+        const bool previous=dirty;
+        dirty=layout!=initial;
+        if (!dirty) sceneIssue.clear();
+        else if (live || !sceneIssue.isEmpty()) {
+            QJsonArray rows;
+            sceneIssue=validateDraft(rows);
+            if (live && sceneIssue.isEmpty() && !editingArgument && !canvas->editingValue() && publishRules) {
+                if (sourceRules!=rules() || sourceLayout!=scene.nodeLayout) {
+                    sceneIssue="Scene changed. Use Revert to reload or Apply to review replacing it.";
+                } else {
+                    publishRules(rows,layout);
+                    sourceRules=rows;
+                    sourceLayout=initial=layout;
+                    dirty=false;
+                    // Valid edits now belong to the scene undo stack. Keep local undo for unfinished drafts.
+                    canvas->undo.clear();
+                    canvas->redo.clear();
+                }
+            }
+        }
+        showFeedback();
+        if (graphChanged && (dirty || previous)) graphChanged();
+        if (previous==dirty) return;
         scope->setTabText(0,dirty ? "Scene rules *" : "Scene rules");
         applyButton->setEnabled(dirty);
         revertButton->setEnabled(dirty);
@@ -475,6 +525,12 @@ class NodeWorkspace final : public NodeEditor {
         frameObject->setToolTip("Frame this object in the editor views");
         frameObject->hide();
         layout->addWidget(switcher);
+        feedback->setObjectName("NodeFeedback");
+        feedback->setTextFormat(Qt::PlainText);
+        feedback->setWordWrap(true);
+        feedback->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
+        feedback->hide();
+        layout->addWidget(feedback);
         layout->addWidget(pages,1);
         auto *scenePage=new QWidget;
         scenePage->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Ignored);
@@ -527,14 +583,30 @@ class NodeWorkspace final : public NodeEditor {
             if (pendingChanged) pendingChanged();
         };
         pages->addWidget(settingsPage);
+        flowDelay.setSingleShot(true);
+        flowDelay.setInterval(180);
+        connect(&flowDelay,&QTimer::timeout,this,[this]{
+            if (live && flowEditor->pending()) flowEditor->checkFlow();
+        });
+        flowEditor->checked=[this](const QString &issue){
+            flowDelay.stop();
+            flowIssue=issue;
+            showFeedback();
+        };
         flowEditor->changed=[this]{
+            if(graphChanged)graphChanged();
+            flowDelay.stop();
+            flowIssue.clear();
+            if (live && flowEditor->pending()) flowDelay.start();
             scope->setTabText(2,flowEditor->pending()?"Game Flow *":"Game Flow");
+            showFeedback();
             if (pendingChanged) pendingChanged();
         };
         connect(scope,&QTabBar::currentChanged,this,[this](int i){
             picking=-1;
             object->pickOpenTarget(-1);
             pages->setCurrentIndex(i);
+            showFeedback();
             if (i==0) { describeRules(); refreshLibrary(); }
             frameObject->setVisible(i==1);
             if (i==2) flowEditor->refresh();
@@ -844,7 +916,14 @@ class NodeWorkspace final : public NodeEditor {
             describeRules();
             canvas->update();
         });
-        connect(argument,&QLineEdit::editingFinished,this,[this]{editingArgument=false;});
+        connect(argument,&QLineEdit::editingFinished,this,[=]{
+            if (!editingArgument) return;
+            editingArgument=false;
+            updatePending();
+            undo->setEnabled(!canvas->undo.isEmpty());
+            redo->setEnabled(!canvas->redo.isEmpty());
+            describeRules();
+        });
         auto shortcut=[this](QKeySequence seq,auto fn) {
             auto *key=new QShortcut(seq,canvas);
             key->setContext(Qt::WidgetShortcut);
@@ -897,7 +976,40 @@ class NodeWorkspace final : public NodeEditor {
         if (object->isVisible()) object->updateLinks();
     }
 
+    QJsonObject draftData() const override {
+        QJsonObject data;
+        if (dirty) data["graph"]=encode(canvas->graph);
+        if (const auto *flow=flowEditor->draft()) data["flow"]=*flow;
+        return data;
+    }
+    void restoreDraft(const QJsonObject &data) override {
+        if (data.contains("flow") && !manifestPath.isEmpty())
+            flowEditor->restoreDraft(data["flow"].toObject());
+        if (data.contains("graph")) {
+            showSceneRules();
+            const auto draft=data["graph"].toArray();
+            auto graph=decode(draft,true);
+            if(graph.size()!=draft.size()) {status->setText("Unable to read the recovered graph.");return;}
+            canvas->graph=graph;
+            canvas->selected.clear();
+            canvas->refresh();
+            canvas->frame();
+        } else if (flowEditor->pending()) showFlow();
+    }
+    void locateNode(int index) override {
+        showSceneRules();
+        if (index<0 || index>=canvas->graph.size()) {canvas->frame();return;}
+        canvas->selected={index};canvas->refresh();canvas->focusNode(index);
+    }
     bool pending() const override { return dirty || gameSettings->pending() || flowEditor->pending(); }
+    void setLiveUpdates(bool enabled) override {
+        canvas->finishEdit();
+        live=enabled;
+        flowDelay.stop();
+        if (live && flowEditor->pending()) flowDelay.start();
+        canvas->refresh();
+    }
+    QString blockingIssue() const override { return scope->currentIndex()==2 ? flowIssue : sceneIssue; }
 
     void reload() override {
         loadSettings();
@@ -948,10 +1060,17 @@ class NodeWorkspace final : public NodeEditor {
         canvas->finishEdit();
         if (!dirty && !gameSettings->pending()) return true;
         QJsonArray rows;
-        auto issue=compile(canvas->graph,kind,rows);
-        if (issue.isEmpty() && kind==GameKind::Room) issue=scene.checkTargets(rows);
+        int problem=-1;
+        auto issue=validateDraft(rows,&problem);
         if (!issue.isEmpty()) {
             scope->setCurrentIndex(0);
+            sceneIssue=issue;
+            if (problem>=0) {
+                canvas->selected={problem};
+                canvas->refresh();
+                canvas->focusNode(problem);
+            }
+            showFeedback();
             status->setText(issue);
             return false;
         }

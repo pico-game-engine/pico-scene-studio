@@ -26,7 +26,7 @@ public:
 };
 
 struct CommandResult {
-    QString output, error;
+    QString output, error, stage;
 };
 
 CommandResult run(QWidget *parent, const QString &exe, const QStringList &args, const QString &message) {
@@ -38,6 +38,11 @@ CommandResult run(QWidget *parent, const QString &exe, const QStringList &args, 
     QLabel detail(message);
     QProgressBar progress;
     progress.setRange(0,0);
+    QLabel elapsed;
+    QTimer clock;int seconds=0;
+    QObject::connect(&clock,&QTimer::timeout,&dialog,[&]{elapsed.setText(QString("%1 s elapsed · keep the board connected").arg(++seconds));});
+    clock.start(1000);
+    layout.addWidget(&elapsed);
     layout.addWidget(&detail);
     layout.addWidget(&progress);
 
@@ -57,7 +62,14 @@ CommandResult run(QWidget *parent, const QString &exe, const QStringList &args, 
         qsizetype end;
         while ((end = output.indexOf('\n', consumed)) >= 0) {
             const QByteArray line = output.mid(consumed,end-consumed).trimmed();
-            if (line.startsWith("STUDIO: ")) detail.setText(QString::fromUtf8(line.mid(8)));
+            if (line.startsWith("STUDIO: ")) {
+                detail.setText(QString::fromUtf8(line.mid(8)));
+                progress.setRange(0,4);
+                progress.setValue(line.contains("Verifying")?3:line.contains("Copied")?2:1);
+                progress.setFormat("Stage %v of %m");
+            } else if(line.startsWith("STUDIO_VERIFIED ")) {
+                progress.setValue(4);detail.setText("Checksum verified · restarting Picoware");
+            }
             consumed = end+1;
         }
     };
@@ -80,6 +92,7 @@ CommandResult run(QWidget *parent, const QString &exe, const QStringList &args, 
     });
     QTimer::singleShot(0,&dialog,[&] { watchdog.start(); process.start(exe,args); });
     dialog.exec();
+    result.stage=detail.text();
     result.output = QString::fromUtf8(output).trimmed();
     return result;
 }
@@ -90,7 +103,7 @@ bool store(const QString &path, const QByteArray &bytes) {
 }
 
 QString commandError(const CommandResult &cmd) {
-    return cmd.output.isEmpty() ? cmd.error : cmd.error + "\n" + cmd.output.right(2000);
+    return "Last stage · "+cmd.stage+"\n"+cmd.error+"\n"+cmd.output.right(2000)+"\nCheck USB and close other serial tools before retrying.";
 }
 }
 

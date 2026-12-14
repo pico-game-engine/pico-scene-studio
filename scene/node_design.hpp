@@ -118,7 +118,12 @@ inline QString designValue(QWidget *parent,const Graph &graph,int index) {
         auto *listen=new QPushButton("Preview");
         auto *save=new QPushButton("Save track");
         row->addWidget(listen);row->addWidget(save);
-        QObject::connect(listen,&QPushButton::clicked,&d,[&]{if (valid()) player.preview(value());});
+        QObject::connect(listen,&QPushButton::clicked,&d,[&]{
+            if (!valid()) return;
+            player.preview(value());
+            hint->setTextFormat(Qt::PlainText);
+            hint->setText(TrackPlayer::status());
+        });
         QObject::connect(save,&QPushButton::clicked,&d,[&,library,hint,name]{
             if (!valid()) return;
             settings.setValue(name->text(),value());

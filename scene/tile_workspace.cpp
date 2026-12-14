@@ -163,6 +163,7 @@ class TileBoard : public QWidget {
         timer.start(); update(); setFocus();
     }
     void finish() { tracks.stop(); mode=Editing; paused=false; logicTimer.stop(); timer.stop(); update(); }
+    void updateRules() { if (mode!=Editing) session.rules=source.rules; }
     void pause() {
         // Keep the live map, inventory and score. Only future events see new rules.
         if (paused) session.rules=source.rules;
@@ -443,7 +444,7 @@ class TileBoard : public QWidget {
             data["x"]=player.x(); data["y"]=player.y(); data["score"]=score;
             data["field"]=QJsonArray::fromStringList(field);
             if (request=="checkpoint") {state.checkpoint=data;notice="Checkpoint set";}
-            else notice=state.writeSlot(identity,data) ? "Game saved" : "Save failed";
+            else notice=state.writeSlot(identity,data) ? "Game saved" : state.slotError;
         } else {
             const auto data=request=="respawn" ? state.checkpoint : state.readSlot(identity);
             QStringList saved;
@@ -456,7 +457,7 @@ class TileBoard : public QWidget {
                 player=position;field=saved;score=data["score"].toInt();failed=false;
                 notice=request=="respawn" ? "Respawned" : "Game loaded";
                 restored=true;
-            } else notice=request=="respawn" ? "No checkpoint" : "No compatible save";
+            } else notice=request=="respawn" ? "No checkpoint" : state.slotError.isEmpty() ? "Incompatible save for this game" : state.slotError;
         }
         state.record(notice);noticeTime.start();
     }
@@ -595,6 +596,9 @@ QString TileWorkspace::inspectPlay() const {
 }
 bool TileWorkspace::paused() const {
     return (separate ? separate : board)->paused;
+}
+void TileWorkspace::updateRules() {
+    (separate ? separate : board)->updateRules();
 }
 void TileWorkspace::togglePlay() {
     auto *active=separate ? separate : board;

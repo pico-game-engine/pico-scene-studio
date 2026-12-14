@@ -37,7 +37,9 @@ QJsonObject readJson(const QString &path, qint64 limit) {
 }
 }
 
-bool SceneRecovery::snapshot(const QString &file, const QString &project, const QByteArray &scene) {
+bool SceneRecovery::snapshot(const QString &file, const QString &project, const QByteArray &scene,const QJsonObject &draft) {
+    const auto extra=draft.isEmpty()?QByteArray():QJsonDocument(draft).toJson(QJsonDocument::Compact);
+    if(extra.size()>16*1024*1024) return false;
     if (scene.isEmpty() || scene.size()>32*1024*1024) return false;
     if (!lock) {
         auto dir = recoveryDir();
@@ -48,10 +50,10 @@ bool SceneRecovery::snapshot(const QString &file, const QString &project, const 
         if (!guard->tryLock()) return false;
         lock = std::move(guard);
     }
-    const auto header = QJsonDocument(QJsonObject{{"file",file},{"project",project}}).toJson(QJsonDocument::Compact)+'\n';
+    const auto header = QJsonDocument(QJsonObject{{"file",file},{"project",project},{"draftBytes",extra.size()}}).toJson(QJsonDocument::Compact)+'\n';
     QSaveFile out(path);
     return out.open(QIODevice::WriteOnly) && out.write(header)==header.size() &&
-           out.write(scene)==scene.size() && out.commit();
+           out.write(extra)==extra.size() && out.write(scene)==scene.size() && out.commit();
 }
 
 void SceneRecovery::clear() {
@@ -71,7 +73,7 @@ QStringList SceneRecovery::available() {
 }
 
 bool SceneRecovery::claim(const QString &record, QString &file, QString &project, Library &library,
-                          Scene &scene, QString &error) {
+                          Scene &scene, QString &error,QJsonObject *draft) {
     auto guard = std::make_unique<QLockFile>(record+".lock");
     guard->setStaleLockTime(0);
     QFile f(record);
@@ -80,11 +82,15 @@ bool SceneRecovery::claim(const QString &record, QString &file, QString &project
         return false;
     }
     const auto header = QJsonDocument::fromJson(f.readLine(65536)).object();
-    if (!header.contains("file") || f.size()-f.pos()>32*1024*1024) {
+    const int size=header["draftBytes"].toInt();
+    if (!header.contains("file") || size<0 || size>16*1024*1024 || f.size()-f.pos()-size>32*1024*1024) {
         error = "Invalid recovery copy.";
         return false;
     }
+    const auto edits=QJsonDocument::fromJson(f.read(size)).object();
+    if (size && edits.isEmpty()) {error="The recovery draft is damaged.";return false;}
     if (!deserialize(f.readAll(),library,scene,error)) return false;
+    if (draft) *draft=edits;
     file = header["file"].toString();
     project = header["project"].toString();
     if (!QFileInfo(project).isFile() || relativeProjectScene(project,file).isEmpty()) project.clear();

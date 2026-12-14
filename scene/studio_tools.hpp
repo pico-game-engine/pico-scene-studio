@@ -9,10 +9,10 @@ class SceneRecovery {
     QString path;
     std::unique_ptr<QLockFile> lock;
 public:
-    bool snapshot(const QString &file, const QString &project, const QByteArray &scene);
+    bool snapshot(const QString &file, const QString &project, const QByteArray &scene,const QJsonObject &draft={});
     void clear();
     static QStringList available();
-    bool claim(const QString &record, QString &file, QString &project, Library &library, Scene &scene, QString &error);
+    bool claim(const QString &record, QString &file, QString &project, Library &library, Scene &scene, QString &error,QJsonObject *draft=nullptr);
 };
 
 void rememberDocument(const QString &path);

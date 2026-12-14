@@ -66,6 +66,7 @@ inline bool designInterface(QWidget *parent,Graph &graph,GameKind kind,int &sele
     x.setPrefix("X   ");y.setPrefix("Y   ");
     position.addWidget(&x);position.addWidget(&y);sidebar.addLayout(&position);
     QCheckBox snap("Snap to 8 px");sidebar.addWidget(&snap);
+    QCheckBox isolate("Solo selected layer");sidebar.addWidget(&isolate);
     QLabel hint;hint.setWordWrap(true);hint.setMaximumWidth(620);hint.setMinimumHeight(40);layout.addWidget(&hint);
     QDialogButtonBox buttons(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
     layout.addWidget(&buttons);
@@ -75,9 +76,16 @@ inline bool designInterface(QWidget *parent,Graph &graph,GameKind kind,int &sele
         edit.setEnabled(i>=0);x.setEnabled(i>=0);y.setEnabled(i>=0);
         auto &state=preview.sample;
         state.hp=72;state.hud.clear();state.room.panel.clear();preview.items={"Coin","Key","Pass"};
-        for(auto &node:draft) if(node.op=="hud") {
+        QStringList warnings;
+        QMap<int,QRect> boxes;
+        for(int j=0;j<draft.size();++j) {
+            const auto &node=draft[j];
+            if(node.op!="hud")continue;
             const auto fields=node.value.split('|');
             if(fields.size()!=5) continue;
+            const auto width=fields[1]=="icon"?18:fields[1]=="bar"?104:qMax(20,8*int(fields[2].size()));
+            boxes[j]=QRect(fields[3].toInt(),fields[4].toInt(),width,20);
+            if(isolate.isChecked() && j!=i) continue;
             state.hud[fields[0]]=node.value;state.counters[fields[2]]=3;
             if(fields[1]=="icon" || fields[1]=="item") preview.items.insert(fields[2]);
         }
@@ -92,12 +100,22 @@ inline bool designInterface(QWidget *parent,Graph &graph,GameKind kind,int &sele
             x.setRange(0,panel ? 56 : f.value(1)=="bar" ? 216 : 300);
             y.setRange(0,panel ? 102 : 300);
             x.setValue(f.value(panel?2:3).toInt());y.setValue(f.value(panel?3:4).toInt());
-            preview.handle=QRect(x.value(),y.value(),panel?264:f.value(1)=="icon"?18:104,panel?218:20);
+            preview.handle=boxes.value(i,QRect(x.value(),y.value(),264,218));
+            if(!QRect(0,0,320,320).contains(preview.handle))warnings<<"May clip at screen edge";
+            for(auto it=boxes.cbegin();it!=boxes.cend();++it) if(it.key()!=i && it.value().intersects(preview.handle))
+                warnings<<"Possible overlap with "+draft[it.key()].value.section('|',0,0);
+            QSet<int> seen;
+            for(int j=node.input;j>=0 && j<draft.size() && !seen.contains(j);j=draft[j].input) {
+                seen<<j;
+                warnings<<draft[j].op+" "+draft[j].value;
+            }
         }
         hint.setText(i<0 ? "Choose an element and trigger, then add a layer." :
-            "Drag the selected layer. The preview combines all HUD actions with one panel and sample values. Play follows the graph.");
+            "Drag to move. Play follows the connected conditions. "+warnings.join(" · "));
+        hint.setTextFormat(Qt::PlainText);
         preview.update();
     };
+    QObject::connect(&isolate,&QCheckBox::toggled,&d,refresh);
     auto populate=[&](int chosen) {
         QSignalBlocker block(layers);
         layers.clear();

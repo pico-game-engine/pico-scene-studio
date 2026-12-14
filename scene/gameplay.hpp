@@ -60,7 +60,8 @@ struct PlayState {
     bool restore(const QJsonObject &data,QSet<QString> &items);
     bool writeSlot(const QByteArray &identity,const QJsonObject &data) const;
     QJsonObject readSlot(const QByteArray &identity) const;
-    QStringList recent;
+    QStringList recent,executionLog;
+    mutable QString slotError;
     void record(const QString &line);
     QString describe(const QSet<QString> &items) const;
 };

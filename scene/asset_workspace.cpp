@@ -822,6 +822,9 @@ void Workspace::leave() {
     if (discard()) loop.quit();
 }
 void Workspace::message(const QString &s) {
+    status->setTextFormat(Qt::PlainText);
+    status->setStyleSheet(s.startsWith("Blocked") || s.startsWith("Could not") ?
+        "color:#ffe0cc;background:#672e2a;padding:4px" : "");
     status->setText(s);
     status->setToolTip(s);
 }
@@ -839,6 +842,7 @@ void Workspace::record(State before, bool generated) {
     future.clear();
     revision++;
     updateUi();
+    message(QString("Edited · %1 faces · %2 undo steps · Save to Library to keep changes").arg(state.doc.mesh.size()).arg(past.size()));
 }
 void Workspace::change(const std::function<void()> &fn) {
     playback.stop();
@@ -850,7 +854,7 @@ void Workspace::change(const std::function<void()> &fn) {
         state = old;
         qWarning().noquote() << "Asset edit cancelled:" << error;
         updateUi();
-        message(error);
+        message("Blocked · "+error+" · Correct the input and retry.");
     }
 }
 void Workspace::history(bool forward) {
@@ -1865,7 +1869,7 @@ void Workspace::saveAsset() {
         loop.quit();
     } catch (const QString &error) {
         qWarning().noquote() << "Save to Library failed:" << error;
-        message(error);
+        message("Blocked · "+error+" · Correct the input and retry.");
     }
 }
 void Workspace::exportFile(bool source) {
@@ -1908,7 +1912,7 @@ void Workspace::exportFile(bool source) {
         message("Saved " + path);
     } catch (const QString &error) {
         qWarning().noquote() << "Asset export failed:" << error;
-        message(error);
+        message("Blocked · "+error+" · Correct the input and retry.");
     }
 }
 void Workspace::imageFile(bool write) {

@@ -127,6 +127,7 @@ class Preview : public SelectionView {
     void syncVisibility();
     double lastRenderMs = 0;
     void refreshFrame() { render(); }
+    void updateRules();
     void updateObjects(const QSet<int> &indices);
     enum Mode { Editing, Playing, Paused };
     struct ViewPose {

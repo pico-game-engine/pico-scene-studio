@@ -55,7 +55,12 @@
 <li>Click <b>+ Add Rule</b>, change <b>Game starts</b> to <b>Item picked up</b> and set <b>Show message</b> to <b>Found it!</b></li>
 <li>Click <b>Resume</b>. You continue from the paused position and the new rule runs when you pick up the key. Incomplete wiring keeps the game paused until you fix it or click <b>Revert</b>.</li>
 </ol>
-<p>Resume applies pending scene rules in 3D and tile games. To test <b>Game starts</b>, click <b>Stop</b> and start Play again.</p>
+<h2 id="live">Test a live rule</h2>
+<ol>
+<li>Enable <a href="23-node-editor.html#live"><b>Options → Live node updates</b></a> and start <b>Play</b> in a scene with a repeatable rule.</li>
+<li>In <b>Scene rules</b>, change a <b>Show message</b> value and press <b>Enter</b>. Trigger the event again. The new text appears while the player keeps their progress.</li>
+<li>Use <b>Stop</b> and start Play again for <b>Game starts</b>, actor setup or streaming changes. In manual mode, Resume applies pending scene rules in 3D and tile games.</li>
+</ol>
 <h2>Test a scene in Quad View</h2>
 <ol>
 <li>Choose <b>Quad View</b> and press <b>F5</b>. The game expands across the scene area.</li>
@@ -77,4 +82,9 @@
 <li>For a hill test, place the start on a road and walk along it. The player follows the road surface and banks. See <a href="07-city.html">Build a PicoGTA block</a> for road placement.</li>
 </ol>
 <p><a href="40-studio-workflows.html#checks">Set a breakpoint on the graph</a></p>
+<h2>Choose the test scope</h2>
+<ol>
+<li>Use <b>Play Scene</b> (F5) for the current scene or <b>Debug Scene</b> (F7) to open the inspector with it. F6 opens a separate window.</li>
+<li>Use <b>Play Game</b> (F9) for the project opening sequence. If startup fails, open <a href='41-problems.html'>Problems</a> and choose <b>Show issue</b>.</li>
+</ol>
 </body></html>

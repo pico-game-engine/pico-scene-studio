@@ -40,5 +40,10 @@
 <li>On <b>Sculpt</b>, choose <b>Column</b> 0 and <b>Row</b> 0, then <b>Bake Chunk to Library…</b>. Enter a name. The top-left section of the unrotated landscape becomes a 128-triangle model in the <b>Terrain</b> category. You can edit it in the <a href="24-asset-editor.html">Asset Editor</a> or Blender. The original ground stays walkable. A placed copy behaves like a regular solid prop.</li>
 </ol>
 <p>For a <a href="09-projects.html">PicoCalc app</a>, start with 8 × 8 or 16 × 16. A 32 × 32 grid needs 2,178 bytes for heights alone, plus 2,048 rendered triangles. Copies at the same scale share mesh and grid memory until their heights or colors differ. The SD player draws the ground before props, so a ridge may fail to hide a distant prop. Check <a href="30-compatibility.html">compatibility and memory</a> and test on the target device. The C++ export includes <code>terrainHeight(x,z)</code> for your movement code.</p>
+<h2>Read scatter results</h2>
+<ol>
+<li>Run <b>Scatter Assets</b> and compare the placed count with the requested count.</li>
+<li>Read the rejected attempt counts. If slope or height dominates, adjust that setting and retry after Undo. A single prop can take several attempts.</li>
+</ol>
 </body>
 </html>

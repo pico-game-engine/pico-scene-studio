@@ -51,6 +51,8 @@ class FlowCanvas final : public QWidget {
     QJsonObject graph;
     QMap<QString,QStringList> doors;
     QString current="start";
+    QStringList highlighted;
+    int markedPort=-1;
     std::function<void()> inspect,erase,open;
     std::function<void(int,QString)> edit;
     std::function<void(QPoint,QPointF)> menu;
@@ -127,7 +129,8 @@ class FlowCanvas final : public QWidget {
             for (int i=0;i<outputs(n).size();++i) {
                 auto to=destination(n,i);
                 if (it.key()==current && wire==i) drawWire(output(n,i),mouse,gold);
-                else if (shown.contains(to)) drawWire(output(n,i),input(shown[to].toObject()),mint);
+                else if (shown.contains(to)) drawWire(output(n,i),input(shown[to].toObject()),
+                    highlighted.contains(it.key()) && highlighted.contains(to) ? QColor("#ff7969") : mint);
             }
             for (const auto &path:doors.value(n["scene"].toString())) {
                 auto to=levelId(shown,path);
@@ -163,7 +166,9 @@ class FlowCanvas final : public QWidget {
                 p.setPen(QColor("#edf4f6"));
                 p.drawText(QRectF(8,y-11,155,22),Qt::AlignVCenter|Qt::AlignRight,
                            p.fontMetrics().elidedText(ports[i],Qt::ElideRight,151));
-                p.setPen(QPen(mint,2));p.setBrush(destination(n,i).isEmpty()?QColor("#132027"):mint);
+                const bool bad=(it.key()==current && i==markedPort) ||
+                    (kind!="level" && !shown.contains(destination(n,i)));
+                p.setPen(QPen(bad ? QColor("#ff7969") : mint,bad ? 4 : 2));p.setBrush(destination(n,i).isEmpty()?QColor("#132027"):mint);
                 p.drawEllipse(QPointF(widthNode,y),5,5);
             }
             p.restore();
@@ -267,6 +272,8 @@ class FlowPanel final : public FlowEditor {
         status->setText(s);status->setToolTip(s);
     }
     void sync() {
+        canvas->highlighted.clear();
+        canvas->markedPort=-1;
         canvas->update();
         undo->setEnabled(!past.isEmpty()); redo->setEnabled(!future.isEmpty());
         save->setEnabled(pending());
@@ -354,7 +361,7 @@ class FlowPanel final : public FlowEditor {
         auto to=[&](QString id,QJsonArray links){auto n=g[id].toObject();n["to"]=links;g[id]=n;};
         to("start",{logo});to(logo,{menu});to(menu,{first,credits,exit});to(credits,{menu});
         canvas->current=menu;
-        change(g);canvas->frame();
+        change(g);canvas->frame();checkFlow();
     }
     void addNode(QString kind,QPointF pos,QString path={}) {
         auto g=canvas->graph;
@@ -439,9 +446,10 @@ class FlowPanel final : public FlowEditor {
         }
         showPieMenu(canvas,at,id.isEmpty()?PieContext::FlowGraph:PieContext::FlowNode,actions);
     }
-    void checkFlow() {
+    void checkFlow() override {
         const auto issue=check(canvas->graph,false);
-        message(issue.isEmpty()?"Game Flow is valid":issue);
+        message(issue.isEmpty()?"Game Flow links and player starts checked":issue);
+        if (checked) checked(issue);
     }
     void inspect() {
         tabs->setCurrentIndex(0);
@@ -669,10 +677,29 @@ class FlowPanel final : public FlowEditor {
         canvas->graph=initial;
         updateDoors();inspect();sync();canvas->frame();
     }
+    void restoreDraft(const QJsonObject &graph) override {
+        refresh();
+        if (loaded && graph.contains("start")) change(graph);
+    }
+    void locate(const QString &id,int port,const QStringList &cycle) override {
+        refresh();
+        if(!canvas->graph.contains(id)) return;
+        canvas->current=id;
+        canvas->markedPort=port;
+        canvas->highlighted=cycle;
+        inspect();
+        if (cycle.isEmpty()) {
+            canvas->zoom=1;
+            canvas->offset=QPointF(canvas->rect().center())-bounds(canvas->graph[id].toObject()).center();
+        } else canvas->frame();
+        canvas->update();
+    }
     bool pending() const override { return loaded && canvas->graph!=initial; }
+    const QJsonObject *draft() const override { return pending() ? &canvas->graph : nullptr; }
     bool apply() override {
         if (!pending()) return true;
         const auto issue=check(canvas->graph,true);
+        if (checked) checked(issue);
         if (!issue.isEmpty()) {message(issue);return false;}
         initial=canvas->graph;sync();message("Saved to project");return true;
     }

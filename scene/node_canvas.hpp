@@ -84,6 +84,7 @@ class Canvas final : public QWidget {
   public:
     std::function<QString(const QString &)> propName;
     QSet<int> executing;
+    int pulse=0;
     int breakpoint=0;
     QHash<int,QString> live;
     std::function<void(int)> toggleBreakpoint;
@@ -128,6 +129,7 @@ class Canvas final : public QWidget {
         });
     }
     // Keep the draft live for Save and Play, but record a whole edit as one undo.
+    bool editingValue() const { return editing>=0; }
     void finishEdit(bool cancel=false) {
         if (editing<0) return;
         const int i=editing;
@@ -454,10 +456,15 @@ class Canvas final : public QWidget {
             p.drawText(int(r.left()+14),int(r.top()+23),
                        p.fontMetrics().elidedText(labels[it.key()],Qt::ElideRight,int(r.width()-24)));
         }
-        auto link=[&](QPointF a,QPointF b,QColor color) {
+        auto link=[&](QPointF a,QPointF b,QColor color,bool active=false) {
             const QPointF tangent(std::max(35.,std::abs(a.x()-b.x())*.5),0);
             QPainterPath path(a);path.cubicTo(a+tangent,b-tangent,b);
             p.setBrush(Qt::NoBrush);p.setPen(QPen(color,2.4));p.drawPath(path);
+            if(active) {
+                QPen pen(QColor("#74ffb6"),3.5);
+                pen.setDashPattern({3,5});pen.setDashOffset(-pulse);
+                p.setPen(pen);p.drawPath(path);
+            }
         };
         const auto pt=world(last);
         const int dest=wiring ? target(pt) : -1;
@@ -470,7 +477,7 @@ class Canvas final : public QWidget {
             connected.insert(from);
             auto color=colors[graph[i].type==Else ? Else : graph[from].type];
             if (wiring && (fromInput ? wire : dest)==i) color.setAlpha(70);
-            link(socket(from,false),socket(i,true),color);
+            link(socket(from,false),socket(i,true),color,executing.contains(from) && executing.contains(i));
         }
         if (wiring) {
             const auto startPoint=socket(wire,fromInput);

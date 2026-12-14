@@ -13,11 +13,18 @@ enum class SelectOperation { Replace, Add, Subtract };
 
 class SelectionView : public QWidget {
   public:
+    void markBlocker(int index) { blocker=index;update(); }
     struct BrushCursor { QPointF center; double radius; };
     std::optional<BrushCursor> terrainCursor;
     std::function<int()> duplicate;
     std::function<void(bool)> editingGesture;
     std::function<bool(const QString &, QVector3D)> place;
+    std::function<QString(const QString &)> placementIssue;
+    int blocker=-1;
+    std::optional<QPointF> dropPoint;
+    QString dropKey,dropError;
+    QImage dropGhost;
+    void dragLeaveEvent(QDragLeaveEvent *) override {dropPoint.reset();update();}
     virtual std::optional<QVector3D> groundAt(QPointF pixel) const { return placementAt(pixel); }
     SelectTool selectTool() const { return tool; }
     void setSelectTool(SelectTool tool);

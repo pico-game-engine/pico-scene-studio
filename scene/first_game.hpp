@@ -1,5 +1,6 @@
 #pragma once
 #include <QDialog>
+#include <QTimer>
 #include <QLabel>
 #include <QProgressBar>
 #include <QPushButton>
@@ -19,9 +20,13 @@ class FirstGame final : public QDialog {
     QLabel *title=new QLabel,*instructions=new QLabel;
     QPushButton *launch=new QPushButton,*next=new QPushButton,*previous=new QPushButton("Back");
     QProgressBar *progress=new QProgressBar;
+    QLabel *feedback=new QLabel;
+    void check() {
+        if(complete)feedback->setText(complete(index)?"✓ Step detected. Continue when ready.":"In progress · Next skips this step.");
+    }
     void showStep() {
         const auto &step=steps[index];
-        progress->setValue(index+1);
+        check();progress->setValue(index+1);
         title->setText(QString("%1 / %2    ").arg(index+1).arg(steps.size())+step.title);
         instructions->setText(step.instruction);
         launch->setText(step.button);
@@ -29,6 +34,7 @@ class FirstGame final : public QDialog {
         next->setText(index+1==steps.size()?"Finish":"Next");
     }
 public:
+    std::function<bool(int)> complete;
     FirstGame(QWidget *parent,QVector<TourStep> steps):QDialog(parent,Qt::Tool),steps(std::move(steps)) {
         setWindowTitle("First game walkthrough");
         setObjectName("FirstGameTour");
@@ -40,6 +46,8 @@ public:
         progress->setRange(0,this->steps.size());progress->setTextVisible(false);progress->setFixedHeight(5);
         instructions->setWordWrap(true);instructions->setMinimumHeight(85);
         layout->addWidget(title);layout->addWidget(progress);layout->addWidget(instructions);
+        layout->addWidget(feedback);
+        auto *poll=new QTimer(this);connect(poll,&QTimer::timeout,this,[this]{check();});poll->start(300);
         layout->addWidget(launch);
         auto *nav=new QHBoxLayout;layout->addLayout(nav);
         nav->addWidget(previous);nav->addStretch();nav->addWidget(next);

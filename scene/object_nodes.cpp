@@ -284,6 +284,10 @@ void ObjectNodes::updateLinks() {
         menu->addAction(label,this,[this,i]{if (selectObject) selectObject(i);});
         linkedIndex=i;
     }
+    QStringList references;
+    for(auto *action:menu->actions()) references<<action->text();
+    give->setToolTip(references.isEmpty()?"Give an item to the player.":
+        "Review existing links before renaming. Options → Update item references on rename controls automatic updates.\n"+references.join("\n"));
     const int count=menu->actions().size();
     related->setVisible(count>0);
     if (count>1) {

@@ -4,6 +4,8 @@
 #include <QMediaDevices>
 #include <QAudioDevice>
 #include <cmath>
+namespace {QString audioStatus="Audio · waiting for a sound";}
+QString TrackPlayer::status() {return audioStatus;}
 
 void TrackPlayer::Channel::play(QString value,int version,bool loop) {
     if (serial==version && value==track) return;
@@ -12,13 +14,13 @@ void TrackPlayer::Channel::play(QString value,int version,bool loop) {
     track=value;serial=version;
     if (value.isEmpty() || QGuiApplication::platformName()=="offscreen") return;
     const auto device=QMediaDevices::defaultAudioOutput();
-    if (device.isNull()) return;
+    if (device.isNull()) {audioStatus="Audio blocked · choose an output device, then replay.";return;}
     QAudioFormat format;
     format.setSampleRate(44100); format.setChannelCount(1); format.setSampleFormat(QAudioFormat::Int16);
     if (!device.isFormatSupported(format)) {
         format=device.preferredFormat();
         format.setSampleFormat(QAudioFormat::Int16);
-        if (!device.isFormatSupported(format)) return;
+        if (!device.isFormatSupported(format)) {audioStatus="Audio blocked · "+device.description()+" needs 16-bit PCM support.";return;}
     }
     const auto notes=value.section('|',2).split(',');
     const int ms=value.section('|',1,1).toInt(), samples=ms*format.sampleRate()/1000;
@@ -32,7 +34,14 @@ void TrackPlayer::Channel::play(QString value,int version,bool loop) {
     }
     pcm.setData(data);pcm.open(QIODevice::ReadOnly);
     output=std::make_unique<QAudioSink>(device,format);
+    audioStatus="Audio · "+device.description()+QString(" · %1 Hz · %2 ch").arg(format.sampleRate()).arg(format.channelCount());
+    QObject::connect(output.get(),&QAudioSink::stateChanged,&repeat,[this](auto) {
+        if(output && (output->error()==QAudio::OpenError || output->error()==QAudio::IOError || output->error()==QAudio::FatalError)) {
+            repeat.stop();audioStatus="Audio blocked · cannot play on this device. Check output settings and replay.";
+        }
+    });
     output->start(&pcm);
+    if(output->error()!=QAudio::NoError) {audioStatus="Audio blocked · cannot start the output. Check your sound device.";return;}
     if (loop) {
         repeat.disconnect();
         QObject::connect(&repeat,&QTimer::timeout,&repeat,[this]{pcm.seek(0);output->start(&pcm);});
