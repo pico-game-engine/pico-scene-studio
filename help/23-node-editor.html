@@ -1,9 +1,12 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Dock the Node Editor, edit object logic and reuse scene rules in the Node Library</title></head>
 <body>
+<p><a href="38-sky-ferry.html#functions">Give props separate counters and state machines</a> or <a href="38-sky-ferry.html#panel">design an interactive panel</a> from Scene rules.</p>
 <h1>Build a gameplay rule and reuse it in another project</h1>
 <p>Choose <b>Gameplay → Node Editor</b> or <b>Project → Node Editor</b>. The panel first opens below the scene or tile map. You can keep editing the game while it stays open. Choose <b>Scene rules</b> for logic shared by the scene. Tile games open directly on that graph. Follow a wire from a green <b>Trigger</b> through an optional gold <b>Condition</b> to a purple <b>Action</b>. The number on each action sets the order in which the game checks its rule.</p>
 <p>In a project, choose <a href="34-game-flow.html">Game Flow</a> to connect a title menu, levels and endings. <b>End game</b> takes the Completed output and <b>Fail level</b> takes Failed.</p>
+<p>Follow <a href="37-game-mechanics.html#input">Bind control</a> to remap buttons. Try <a href="37-game-mechanics.html#functions">Call function and Calculate variable</a> to reuse a subgraph, guard it with a cooldown and compare expressions.</p>
+<p><a href="36-live-props.html#prefab">Save Prop Prefab…</a> keeps linked props and their local rules together. Use <a href="36-live-props.html#debug">live tracing and variable watches</a> to follow the selected action during Play.</p>
 <h2 id="pies">Use the Node Editor pies</h2>
 <ol>
 <li>Open <a href="12-exploration.html">Beacon Run</a>. Right-click the brass key in the 3D view and choose <b>Nodes</b>. The dock opens on <b>Object · brass-key #7</b>.</li>
@@ -18,6 +21,7 @@
 <p><img src="images/scene-node-pie.png" alt="Scene node wheel with Add Connected highlighted above the message action"></p>
 <p>Use <b>Edit</b> to change a value or choose an operation. <b>Duplicate</b> copies selected scene nodes together, keeping their input connections. Check the red sockets before applying a rule. On empty graph space, choose <b>Trigger</b>, <b>Condition</b> or <b>Action</b> for a single node.</p>
 <p>With the canvas focused, press <b>Shift+F10</b> or the <b>Menu</b> key for the selection. Use arrows and <b>Enter</b> to choose a slice, or <b>Esc</b> to cancel. Right-click an input socket to disconnect a scene wire or open the object node’s options. <a href="17-pie-menus.html">Customize the wheels</a> separately.</p>
+<p>Try <a href="35-gameplay-nodes.html">Twin Locks and Market Day</a> for <b>Object event</b>, <b>Pick in view</b>, signals, shop dialogue and named saves.</p>
 <h2 id="objects">Follow object logic from a key to its door</h2>
 <ol>
 <li>Open <a href="12-exploration.html">Beacon Run</a>. Double-click <b>brass-key #7</b> in <b>Scene Objects</b>. The node icon marks objects that already have an event. You can also select a prop and choose <b>Nodes</b> from the selection menu at the upper left of the view.</li>
@@ -38,8 +42,16 @@
 <li>Select a free prop without an event. Click <b>+ Add event</b>. Open <b>Interact</b> and choose <b>Touch object</b>. Click the gold <b>+</b> beside <b>Always</b> and choose <b>Give item</b>. A new branch appears beside <b>Show message</b>. Click the item name to change it.</li>
 <li>Click <b>Save Group</b>, enter <b>Coin pickup</b> and click <b>OK</b>. Select a second prop and click <b>Start from…</b>. Choose <b>My Presets</b>, select <b>Coin pickup</b> and click <b>Use preset</b>. Edit its <b>Message</b> and return to the first prop. The first message stays the same.</li>
 </ol>
-<p>Saved object groups live on this computer and require <b>Stay here</b> for the destination. Select one in <b>My Presets</b> and click <b>Remove</b> to delete it from the library. Existing copies stay on their props. For a quick copy, use <b>Copy logic</b> and <b>Paste logic</b>. An event with a scene destination can only be pasted within the same project.</p>
-<p>Each free prop has one event. All branches share its trigger and condition. Drag from <b>+</b> to empty space to add an action, or open an action and choose <b>Remove action</b>. Press <b>Home</b> to frame the graph. The layout resets when you switch objects. The graph and <a href="10-events.html">Edit event…</a> change the same event immediately. Choose <b>No event</b> to clear it. Player start, grid placements, groups and arena rivals use <b>Scene rules</b>.</p>
+<p>Saved object groups live on this computer and require <b>Stay here</b> with no linked target prop. Select one in <b>My Presets</b> and click <b>Remove</b> to delete it from the library. Existing copies stay on their props. For a quick copy, use <b>Copy logic</b> and <b>Paste logic</b>. An event with a scene destination can only be pasted within the same project.</p>
+<h3>Connect a switch to another prop</h3>
+<ol>
+<li>Double-click a free prop in a 3D room. Click <b>Add event</b> if needed and choose <b>Interact</b>. Keep <b>Go to scene</b> at <b>Stay here</b> and clear <b>Finish game</b>.</li>
+<li>Drag from <b>+</b> to empty space. Choose <b>Open target…</b>, choose a different <b>Target prop</b>, set <b>Open for</b> and click <b>OK</b>. The new branch shows the target number and time.</li>
+<li>Press <b>F5</b> and interact with the switch. The target disappears until the timer runs out. See <a href="10-events.html#switch">the timed gate example</a>.</li>
+</ol>
+<p><img src="images/gate-nodes.png" width="610" alt="Timed Gate with crate #1 linked to the wooden door by an Open target branch"></p>
+<p>Click the target value and choose <b>Open target…</b> to change it. Select <b>None</b> to clear the link. You can paste linked logic onto a different switch in the same room.</p>
+<p>Each free prop has one event. All branches share its trigger and condition. Drag from <b>+</b> to empty space to add an action, or open an action and choose <b>Remove action</b>. Press <b>Home</b> to frame the graph. The layout resets when you switch objects. The graph and its properties update the <a href="10-events.html">object event</a> immediately. Choose <b>No event</b> to clear it. Player start, grid placements, groups and arena rivals use <b>Scene rules</b>.</p>
 <h2 id="presets">Find and configure node presets</h2>
 <p>Choose <b>Gameplay → Node Library</b> or <b>Project → Node Library</b> to open the dock with <b>Search groups</b> focused. Click a category name to expand or collapse it. The number beside it counts the presets inside. Search includes names, categories and descriptions. Clear the search to return to your folders.</p>
 <h3>Choose a prop from the library</h3>
@@ -48,11 +60,11 @@
 <li>Click <b>Use on prop…</b>, choose <b>crate #6</b> and click <b>OK</b>. The object graph opens on the crate with <b>Parcel</b> required and <b>Reward</b> given. Pending scene rules stay in the scene graph. Use <b>Edit → Undo</b> to restore the crate.</li>
 <li>Open <b>Node Library</b> again. Expand <b>Recently Used</b> to find the preset. The list keeps up to ten recent choices. Click <b>★</b> on a starred preset to remove it from Favorites.</li>
 </ol>
-<p><img src="images/node-library.png" alt="Node Library in Beacon Run with the eleven folders and Quest giver selected in Quests and Dialogue"></p>
+<p><img src="images/node-library.png" alt="Node Library in Beacon Run with the Functions folder and Quest giver selected in Quests and Dialogue"></p>
 <ul>
 <li><b>Prop</b> changes one free object immediately after you confirm the target. An object marked <b>(replace event)</b> already has a behavior. Choose <b>Cancel</b> to leave it alone. For just the current object, open <b>Start from…</b> on its graph or pie and use <b>Search behaviors</b>.</li>
 <li><b>Rule</b> adds a group to <b>Scene rules</b>. Use <b>Apply</b> to keep the graph edits. Tile games show only scene groups. In 3D, <b>My Presets</b> includes both kinds of saved groups.</li>
-<li>Look for <b>Welcome</b> in <b>Timers &amp; Triggers</b>. It runs when the game starts. Delays and countdowns are not available. <b>Player &amp; Health</b> contains shield presets in arena games.</li>
+<li>Look for <b>Welcome</b> in <b>Timers &amp; Triggers</b>. It runs when the game starts. Open <b>Functions</b> for reusable <a href="37-game-mechanics.html#functions">function and cooldown groups</a>. <b>Player &amp; Health</b> contains shield presets in arena games.</li>
 </ul>
 <h3>Connect a note to a clue in Beacon Run</h3>
 <ol>
@@ -91,6 +103,15 @@
 </ol>
 <p><img src="images/node-branch.png" width="610" alt="The Missing item condition branches to Show message and Play chime in Beacon Run"></p>
 <p>When an item is picked up while the player lacks a Coin, the game shows “Ready!” and plays a chime. Use <b>Apply</b> to keep this rule or <b>Revert</b> to discard the example before continuing.</p>
+<h2 id="else">Connect an Else branch</h2>
+<ol>
+<li>Open <b>examples/Beat the Clock.picoscene</b> and choose <b>Gameplay → Node Editor</b>. Zoom in on the last <b>Timer expires</b> node. Follow its wire through <b>Score equals</b> to <b>Counter below</b>. Under <b>Properties</b>, <b>Combine</b> reads <b>AND</b>.</li>
+<li>Select the orange <b>Else</b> node and click <b>Delete</b>. Select <b>Counter below</b>, then choose <b>Add Node → Else → Fail level</b>. Enter <b>Time up</b> as its value. Both <b>End game</b> and <b>Fail level</b> should now connect to the same condition.</li>
+<li>Click <b>Check rules</b>, then <b>Apply</b>. Press <b>F5</b> and <b>Enter</b>. Wait five seconds without moving. You should see <b>Time up</b>. Restart and move right three times. This time the numbered action ends the game with <b>You made it</b>.</li>
+</ol>
+<p><img src="images/clock-nodes.png" width="620" alt="Score equals and Counter below lead to End game or Else Fail level"></p>
+<p>Use one numbered <b>Action</b> and one <b>Else</b> on a condition other than <b>Always</b>. The condition is checked once for the pair. Save either branch with <b>Save Group</b> to keep the whole decision. Other conditions can still have multiple independent numbered actions.</p>
+<p>Use <b>Start timer</b> or <b>Repeat timer</b> with <code>bell=1000</code>. Set <b>Timer expires</b>, <b>Timer running</b> or <b>Cancel timer</b> to <code>bell</code>. See <a href="22-gameplay.html#clock">Beat the Clock</a> for timer behavior.</p>
 <h2 id="dock">Dock the Node Editor beside the scene</h2>
 <ol>
 <li>Open <a href="12-exploration.html">Beacon Run</a> and choose <b>Gameplay → Node Editor</b>. Choose <b>Scene rules</b>. In <b>Node Library</b>, expand <b>Timers &amp; Triggers</b> and double-click <b>Welcome</b>. A connected rule appears below the 3D view.</li>
@@ -99,7 +120,7 @@
 </ol>
 <p><img src="images/node-dock.png" width="610" alt="Node Editor docked under Beacon Run with the message node selected and its Value in Properties"></p>
 <p>The <b>Dock</b> menu also offers <b>Dock Left</b> and <b>Dock Top</b>. On a narrow dock, open <b>More</b> for commands such as <b>Frame All</b>. Click <b>Return to canvas</b> to float the panel, then <b>Detach window</b> to move it to another monitor. See <a href="15-workspace.html">Arrange the floating panels</a>.</p>
-<p><b>Close panel</b> hides the graph and keeps pending changes. Reopen it with <b>View → Node Editor</b>. <b>Revert</b> discards pending edits and reloads the scene rules. Saving, starting or resuming Play, building, or opening Visual Rules or Script applies valid edits first. If a rule is incomplete, fix the indicated connection or value, or click <b>Revert</b>. The editor remembers the panel position when you quit.</p>
+<p><b>Close panel</b> hides the graph and keeps pending changes. Reopen it with <b>View → Node Editor</b>. <b>Revert</b> discards pending edits and reloads the scene rules. Saving, starting or resuming Play, and building apply valid edits first. If a rule is incomplete, fix the indicated connection or value, or click <b>Revert</b>. The editor remembers the panel position when you quit.</p>
 <h2>Show a welcome message and finish on the second gem</h2>
 <ol>
 <li>Open a fresh <a href="11-tile-games.html">2D Collection Game</a>. Open the <b>Node Editor</b> and double-click <b>Welcome</b> in <b>Node Library → Timers &amp; Triggers</b>. You should see <b>Game starts → Always → Show message</b>.</li>
@@ -108,6 +129,11 @@
 <li>Click <b>Apply</b>, save the scene and press <b>F5</b>, then <b>Enter</b>. You should see the welcome message. Collect two gems to end the round with “Two gems found”.</li>
 </ol>
 <p><img src="images/node-editor.png" width="610" alt="Docked Node Editor with Welcome and Two gems connected and score set to 2 in Properties"></p>
+<h3>Count pickups in Scene rules</h3>
+<ol>
+<li>In a tile game connect <b>Item picked up</b> to <b>Add to counter</b>. Enter <code>coins=1</code> as the value and click <b>Apply</b>.</li>
+<li>Open <b>View → Play Inspector</b>. Press <b>F5</b> and <b>Enter</b>, then collect a gem. The inspector shows <code>coins = 1</code>. See <a href="22-gameplay.html#counters">counter comparisons</a> for the next step.</li>
+</ol>
 <h2>Use the saved group in a 3D game</h2>
 <ol>
 <li>Open <a href="12-exploration.html">Beacon Run</a>. Choose <b>Gameplay → Node Editor</b> and choose <b>Scene rules</b> then <b>Node Library</b>. Type <b>Arrival</b> in <b>Search groups</b>.</li>
@@ -130,5 +156,5 @@
 <li>Double-click a node header or select one node and press <b>F</b> to zoom in. Scroll to zoom around the pointer. Middle-drag to pan. <b>Frame All</b> or <b>Home</b> brings all nodes back into view. <b>Shift+A</b> opens <b>Add Node</b>.</li>
 <li>Use <b>Delete</b> to remove selected nodes. Reconnect loose ends or delete unused nodes before clicking <b>Apply</b>. <b>Undo</b> and <b>Redo</b> work on pending node edits. After <b>Apply</b>, <b>Edit → Undo</b> reverses the whole scene edit.</li>
 </ul>
-<p><a href="22-gameplay.html">Visual Rules and Script</a> edit the same ordered rules. If a change adds or removes rules or requires different connections, the Node Editor lays the rules out again. The game build uses only the rules. For a door or another single prop, switch to <a href="#objects">object logic</a>.</p>
+<p>See <a href="22-gameplay.html">Gameplay nodes</a> for examples with counters, timers, AND, OR and NOT. For a door or another single prop, switch to <a href="#objects">object logic</a>.</p>
 </body></html>

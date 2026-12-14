@@ -1,41 +1,53 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Gameplay and Logic — Visual Rules, scripts and arena settings</title></head>
+<html lang="en"><head><meta charset="utf-8"><title>Gameplay nodes — conditions, timers, counters and arena settings</title></head>
 <body>
-<h1>Edit gameplay with Visual Rules or Script</h1>
-<p>On the <a href="15-workspace.html">Gameplay toolbar tab</a>, choose <b>Visual Rules</b> for the table or <b>Script</b> for the text editor. <b>Project → Gameplay and Logic…</b> also opens the table. Both tabs edit the same rules for the current scene. They run from top to bottom in desktop Play and in the built PicoCalc app. Stop Play before changing a match.</p>
-<p>Choose <a href="23-node-editor.html">Gameplay → Node Editor</a> to connect triggers, conditions and actions and save reusable groups.</p>
-<h2>Change a shield bonus</h2>
+<h1>Build gameplay with nodes</h1>
+<p>Choose <b>Gameplay → Node Editor</b>. In 3D, choose <b>Scene rules</b> for the level or double-click a free prop in <b>Scene Objects</b> for <a href="10-events.html">its own logic</a>. A standalone tile map opens directly to the rule graph. <b>Add Rule</b> creates three connected nodes. Click an operation to change it, or click a value and press <b>Enter</b> after editing it.</p>
+<h2 id="clock">Beat the Clock</h2>
 <ol>
-<li>Create <a href="21-new-game.html#arena">3D Arena Shooter</a>. Choose <b>Gameplay → Visual Rules</b>. Set <b>Enemy HP</b> to 4, <b>Player shield</b> to 12 and <b>Attack interval (ms)</b> to 3000. That gives each rival four health points and a three-second attack delay.</li>
-<li>In <b>Visual Rules</b>, find the first row. Its <b>When</b> is <b>out</b>, its <b>Condition</b> is <b>score</b> and its <b>Test value</b> is 2. Double-click <b>Action value</b> and change it to 3. Leave <b>Action</b> set to <b>heal</b>.</li>
-<li>Click <b>Check rules</b>, then <b>OK</b>. Choose <b>File → Save</b> and press <b>F5</b>. After the second rival is out, the player recovers up to three shield points. The shield cannot exceed 12.</li>
+<li>Choose <b>File → Open…</b> and open <b>examples/Beat the Clock.picoscene</b>. Open <b>Gameplay → Node Editor</b>. Zoom in on the last <b>Timer expires</b> node. At the five-second limit, <b>Score equals</b> checks for one gem and <b>Counter below</b> checks for fewer than six moves.</li>
+<li>Choose <a href="05-play.html#inspector">View → Play Inspector</a>, click the map and press <b>F5</b>, then <b>Enter</b>. Move right three times and wait. You should see <b>Two seconds left</b>, then <b>You made it</b>.</li>
+<li>Press <b>Enter</b> to try again. Stand still. This time you should see <b>Time up</b>. The inspector records <b>Else fail</b>.</li>
+<li>Stop Play. Change the <b>Start timer</b> value from <code>limit=5000</code> to <code>limit=8000</code>. Change <b>Counter equals</b> to <code>seconds=6</code> so the warning still appears with two seconds left. Choose <b>Check rules</b> and <b>Apply</b>. The next round lasts eight seconds.</li>
 </ol>
-<p><img src="images/gameplay-rules.png" width="620" alt="Visual Rules in Pulse Circuit showing the original shield bonus and arena settings"></p>
-<h2>Add a rule and edit its script</h2>
+<p><img src="images/clock-nodes.png" width="620" alt="Timer expires feeds Score equals and Counter below. End game and Else Fail level share the final condition."></p>
+<h2>Combine conditions with AND, OR and NOT</h2>
 <ol>
-<li>In <b>Visual Rules</b>, click <b>Add rule</b>. Keep <b>start</b>, <b>always</b> and <b>message</b>. Double-click <b>Action value</b> and enter <b>Go now</b>. Use <b>Move up</b> or <b>Move down</b> to change the order.</li>
-<li>Open <b>Script</b>. You should see <code>on start -&gt; message "Go now"</code>. In an arena, add the following line to try a short practice round.</li>
+<li>In a fresh <b>2D Collection Game</b>, click <b>Add Rule</b>. Change <b>Game starts</b> to <b>Item picked up</b>, then change <b>Always</b> to <b>Score equals</b> and set its value to <b>1</b>.</li>
+<li>Click the left socket on <b>Show message</b>. Under <b>Add Condition</b>, choose <b>Has item</b>. Enter <b>Pass</b>. The new condition sits between the score and the message.</li>
+<li>Select <b>Has item</b>. In <b>Properties → Combine</b>, choose <b>AND NOT</b>. Set <b>Show message</b> to <b>First gem</b>. Click <b>Apply</b> and play. The message appears on the first gem if the player has no Pass.</li>
 </ol>
-<pre>on hit -&gt; finish "First contact"</pre>
-<ol start="3">
-<li>Click <b>Check rules</b>. Fix any indicated line before switching tabs. Return to <b>Visual Rules</b> to see the new row. Click <b>OK</b> and press <b>F5</b>. The message appears at the start and the first hit ends this practice round.</li>
-<li>To restore the match, select the <b>hit</b> row and click <b>Remove rule</b>. Click <b>OK</b>. Use <b>File → Save</b> to keep the result. <b>Cancel</b> discards the dialog changes. You can also undo a completed edit.</li>
-</ol>
-<p><img src="images/gameplay-script.png" width="620" alt="Script tab showing five checked rules including the First contact practice round"></p>
-<h2>Gameplay language</h2>
-<p>Write one rule per line in the built-in language. Use lowercase command names and double quotes around values with spaces. Omit the condition to run every time. Each rule has one action. Repeat a trigger for multiple actions.</p>
-<pre>on TRIGGER if TEST VALUE -&gt; ACTION VALUE</pre>
-<ul>
-<li><b>start</b> runs when play begins, on restart and on room entry. <b>pickup</b> runs after collecting a gem or receiving an item from a 3D object event.</li>
-<li>In tile games, <b>step</b> runs after a successful move, before a gem is collected. In 3D, <b>touch</b> and <b>interact</b> run after the corresponding <a href="10-events.html">object event</a> succeeds.</li>
-<li>In an arena, <b>hit</b> runs when you hit a rival, <b>out</b> when a rival runs out of HP, and <b>damage</b> when your shield takes a hit.</li>
-<li><b>has</b> and <b>lacks</b> test a named inventory item. <b>score</b> tests the exact number of gems collected or rivals out. <b>shield</b> tests the exact remaining shield in an arena.</li>
-<li><b>message</b> shows text. <b>give</b> and <b>take</b> add and remove named items. <b>heal</b> restores shield in an arena. <b>chime</b> plays a sound and takes no value. <b>finish</b> ends the round with your text and stops further rules for that trigger.</li>
-</ul>
-<p>In <a href="34-game-flow.html#levels">Game Flow</a>, <code>finish</code> uses Completed and <code>fail</code> uses Failed. Both take an ending message. Try <code>on step -&gt; fail "Try again"</code> on a tile map.</p>
-<h2 id="tiles">Try a short tile game</h2>
+<p>Read a chain from the trigger toward the action. Each condition combines its result with the result so far. <b>AND</b> requires both, <b>OR</b> accepts either, and <b>AND NOT</b> or <b>OR NOT</b> reverses the new test before combining. On the first condition, choose <b>Is true</b> or <b>NOT</b>. Use <b>Always</b> on its own for an unconditional action.</p>
+<p>Connect an <a href="23-node-editor.html#else">Else branch</a> to the final condition for a second outcome. Only one branch runs, even if it changes the item or counter used by the condition. Separate numbered actions run in order and see earlier changes. Select an action and choose <b>Earlier</b> or <b>Later</b> to reorder it.</p>
+<h2 id="timers">Start, repeat and cancel timers</h2>
 <ol>
-<li>Open <b>2D Collection Game</b>. In <b>Gameplay → Script</b>, enter <code>on pickup if score 2 -&gt; finish "Two gems found"</code>.</li>
-<li>Click <b>OK</b> and press <b>F5</b>, then <b>Enter</b>. Collect two gems. The round ends with <b>Two gems found</b>. Press <b>Enter</b> to restart with an empty inventory.</li>
+<li>Choose <b>Add Rule</b>. Keep <b>Game starts</b> and <b>Always</b>. Change <b>Show message</b> to <b>Start timer</b> and enter <code>bell=1000</code>.</li>
+<li>Add a second rule. Change its trigger to <b>Timer expires</b> and set the name to <code>bell</code>. Leave <b>Always</b> and set <b>Show message</b> to <b>Go!</b>.</li>
+<li>Click <b>Apply</b> and start Play. In a tile game press <b>Enter</b>. After one second the message appears, even when you stand still.</li>
 </ol>
+<p><b>Start timer</b> fires once. <b>Repeat timer</b> repeats. Use a name and a duration from 1 to 3600000 milliseconds. Starting the same name replaces its schedule. <b>Cancel timer</b>, <b>Timer running</b> and <b>Timer expires</b> take just the name. For a cooldown, set a <b>Timer running</b> condition to <b>NOT</b> before starting that timer.</p>
+<p>A one-shot timer is inactive inside its own event. A repeating timer stays active until cancelled. Desktop pause freezes both. Leaving a room or restarting clears them. If a frame is late, each timer fires at most once that frame, in deadline order and then by name.</p>
+<p>Try <a href="36-live-props.html#collision">player health and collision events</a>. Add <a href="36-live-props.html#hud">a health bar or item count</a> and <a href="36-live-props.html#audio">a sound effect or music loop</a> with action nodes.</p>
+<h2 id="counters">Count player steps</h2>
+<ol>
+<li>Open a <b>2D Collection Game</b>. In <b>Gameplay → Node Editor</b>, use <b>Add Rule</b>. Connect <b>Player steps → Always → Add to counter</b> and enter <code>steps=1</code>.</li>
+<li>Add <b>Player steps → Counter equals → Show message</b>. Enter <code>steps=3</code> and <b>Three steps</b>. Click <b>Check rules</b> and <b>Apply</b>.</li>
+<li>Open <b>View → Play Inspector</b>, click the map and press <b>F5</b>, then <b>Enter</b>. Move right three times. You should see <b>Three steps</b> in the game and <code>steps = 3</code> in the inspector.</li>
+</ol>
+<p><b>Set counter</b> replaces the value. <b>Add to counter</b> changes it. Use <code>coins=-1</code> to subtract one. Test with <b>Counter equals</b>, <b>Counter at least</b> or <b>Counter below</b>. Counters start at zero and carry through 3D doors by default. Use <code>local.steps=1</code> for a counter that resets on room changes. See <a href="35-gameplay-nodes.html#save">flags, checkpoints and saved games</a>. <b>Game starts</b> runs again on room entry. Restarting or starting another Game Flow level resets all counters.</p>
+<p>Timer and counter names are case-sensitive. Use up to 20 letters A–Z or a–z, digits or underscores, starting with a letter or underscore. Use whole counter values from −999999 to 999999. Addition stops at those limits.</p>
+<h2 id="arena">Change arena settings and a shield bonus</h2>
+<ol>
+<li>In <a href="21-new-game.html#arena">3D Arena Shooter</a>, stop Play and choose <b>Gameplay → Game Settings</b>. Follow the wires from <b>Game starts</b>. Set <b>Enemy HP</b> to 4, <b>Player shield</b> to 12 and <b>Attack interval (ms)</b> to 3000. Click <b>Apply</b>.</li>
+<li>Choose <b>Scene rules</b>. Find <b>Rival out → Score equals → Restore shield</b>. Keep the score at 2. Change <b>Restore shield</b> to 3 and click <b>Apply</b>.</li>
+<li>Choose <b>File → Save</b> and press <b>F5</b>. The player starts with 12 shield points. After the second rival leaves, the player recovers up to three points without exceeding 12.</li>
+</ol>
+<p><img src="images/arena-nodes.png" width="620" alt="Game Settings showing the three arena nodes at their original values and the connected HUD nodes"></p>
+<h2 id="tiles">Finish after two gems</h2>
+<ol>
+<li>In a tile game, open <b>Gameplay → Node Library</b>. Expand <b>Objectives &amp; Scoring</b> and double-click <b>Two gems</b>.</li>
+<li>Click <b>Apply</b>. Press <b>F5</b> and <b>Enter</b>. Collect two gems. The round ends with <b>Two gems found</b>. Press <b>Enter</b> to restart.</li>
+</ol>
+<p><b>Player steps</b> runs after a successful move, before a gem is collected. <b>Item picked up</b> follows a gem or a 3D object giving an item. In 3D, <a href="35-gameplay-nodes.html#guards">Object event</a> runs first and can block the prop. <b>Touch object</b> and <b>Interact</b> run after the corresponding object event succeeds. Arena games also support <b>Hit rival</b>, <b>Rival out</b> and <b>Take damage</b>.</p>
+<p>In <a href="34-game-flow.html#levels">Game Flow</a>, <b>End game</b> uses Completed and <b>Fail level</b> uses Failed. An explicit outcome on the last shield point takes priority over automatic defeat.</p>
 </body></html>

@@ -11,24 +11,36 @@
 </ol>
 <p><img src="images/key-hud.png" alt="Desktop Play showing the Brass Key indicator, pickup confirmation and E: Open prompt"></p>
 <h2>Give an object a rule</h2>
-<p>To edit the event alongside your scene, double-click a free prop in <b>Scene Objects</b>. The <a href="23-node-editor.html#objects">Node Editor</a> follows your selection. Use <b>Save Group</b> to reuse a pickup from <a href="23-node-editor.html#presets">Start from…</a> under <b>My Presets</b> or <b>Copy logic</b> and <b>Paste logic</b> for a quick copy. Renaming a unique pickup in <b>Give item</b> updates the objects that require it in this scene. Check the HUD and other rooms separately. The following steps show the same settings in the dialog.</p>
+<p>For multiple requirements, choose <b>Edit event conditions…</b> from the condition node. Follow the <a href="35-gameplay-nodes.html#guards">Twin Locks example</a> to check two conditions and add an Else action.</p>
+<p>To edit the event alongside your scene, double-click a free prop in <b>Scene Objects</b>. The <a href="23-node-editor.html#objects">Node Editor</a> follows your selection. Use <b>Save Group</b> to reuse a pickup from <a href="23-node-editor.html#presets">Start from…</a> under <b>My Presets</b> or <b>Copy logic</b> and <b>Paste logic</b> for a quick copy. Renaming a unique pickup in <b>Give item</b> updates the objects that require it in this scene. Check the HUD and other rooms separately.</p>
 <ol>
-<li>Select a free object in the map, scene list or 3D view. Choose <b>Gameplay → Add event…</b> or click <b>Add event…</b> in the Transform inspector. You can also open the selection overlay in the upper-left of the canvas or right-click the object and choose <b>More…</b>. Choose <b>Pickup</b> under <b>Start from</b> for a working example, or set <b>When</b> yourself.</li>
-<li>For a pickup, choose <b>Player touches object</b>. Enter an item name in <b>Give item</b> and a confirmation in <b>Show message</b>. Check <b>Remove this object</b> and click <b>OK</b>. During Play the pickup disappears and its item enters inventory.</li>
-<li>For a door, select another object and choose <b>Add event… → Start from → Locked door</b>. Set <b>If player has item</b> to the exact pickup name. Choose a saved project scene in <b>Go to scene</b> and type the hint in <b>Otherwise show</b>. <b>Interaction prompt</b> takes the verb, such as “Open”; the game supplies the button label.</li>
-<li>For a sign, choose <b>Player interacts</b>, enter “Read” in <b>Interaction prompt</b> and enter your text in <b>Show message</b>. Leave the item fields empty and the destination at <b>Stay here</b>. This works in a standalone scene too.</li>
+<li>Select a free object in the map, scene list or 3D view. Choose <b>Gameplay → Node Editor</b>. Click <b>Start from…</b>, choose <b>Pickup</b> and click <b>Use preset</b>.</li>
+<li>Set <b>Trigger</b> to <b>Touch object</b>. Enter an item name in <b>Give item</b> and a confirmation in <b>Message</b>. Check <b>Remove object</b>. During Play the pickup disappears and its item enters inventory.</li>
+<li>For a door, select another prop. Use <b>Start from… → Locked door</b>. Set <b>Has item</b> to the pickup name. Choose a saved room under <b>Go to scene</b> and type the hint in <b>Otherwise</b>. Set <b>Prompt</b> to a verb such as Open. The game supplies the button label.</li>
+<li>For a sign, select a new prop and click <b>+ Add event</b>. Choose <b>Interact</b>, set <b>Prompt</b> to Read and enter your text in <b>Message</b>. Leave the item fields empty and the destination at <b>Stay here</b>.</li>
 </ol>
-<p><img src="images/door-event.png" alt="Object event dialog with the Brass Key condition, second scene destination and locked-door message"></p>
-<p>If <b>Add event…</b> is dimmed, select a single free prop. Player start, grid placements and arena rivals cannot take object events. For rival settings, choose <a href="22-gameplay.html">Gameplay → Visual Rules</a>.</p>
-<p>Each free object can have one event. A touch event fires on entering the object's contact area. Interact targets the nearest eligible object within reach. <b>Run once</b> remembers a successful event when the player returns to the room. To delete a rule, choose <b>Edit event…</b>, set <b>When</b> to <b>No event</b>, and click <b>OK</b>. Save the scene to keep your changes.</p>
+<p><img src="images/door-event.png" width="620" alt="Door nodes connecting Interact through Has item to Go to scene in Beacon Run"></p>
+<p>Player start, grid placements and arena rivals cannot take object events. For rival settings, choose <a href="22-gameplay.html#arena">Gameplay → Game Settings</a>.</p>
+<p>Each free prop has one event. <b>Touch object</b> fires on entering its contact area. <b>Interact</b> targets the nearest eligible object within reach. <b>Run once</b> remembers a successful event when the player returns to the room. To delete the event, change <b>Trigger</b> to <b>No event</b>. Save the scene to keep your changes.</p>
 <p>Use <b>Play chime</b> for audible feedback when a rule succeeds. Choose the <b>Level exit</b> preset for a finish trigger and a replay prompt. See <a href="12-exploration.html">Build a first-person 3D exploration game</a> for a playable example.</p>
+<h2 id="switch">Open a timed gate with a switch</h2>
+<ol>
+<li>Choose <b>Project → New Key and Door Project…</b>. Double-click <b>brass-key #7</b> in <b>Scene Objects</b>. Change <b>Trigger</b> to <b>Interact</b> and set <b>Prompt</b> to Open gate. Clear <b>Give item</b> and <b>Message</b>, then clear <b>Remove object</b> and <b>Run once</b>.</li>
+<li>Click the gold <b>+</b> on the condition. Choose <b>Open target…</b>. Select <b>wooden-door #8</b> under <b>Target prop</b>, leave <b>Open for</b> at <b>5 s</b> and click <b>OK</b>. An <b>Open target</b> node shows the link.</li>
+<li>Press <b>F5</b>. Approach the key to your left. At the Open gate prompt press <b>E</b> (<b>Center</b> on PicoCalc). The door disappears. You can walk through its space. It returns after five seconds, or when you step clear if you are still in the doorway.</li>
+</ol>
+<p><img src="images/open-target.png" alt="Open target in the Timed Gate sample with wooden-door #2 selected for five seconds"></p>
+<p>To pick the gate directly, choose <b>Pick open target in view</b> from the same action menu and click the door in the 3D view. The <b>Open target</b> node shows its name and duration. For independent visibility, collision and interaction controls, follow <a href="35-gameplay-nodes.html#props">Pick a prop in the 3D view</a>.</p>
+<p>The screenshot uses the separate Timed Gate sample. Match the number in your own <b>Scene Objects</b> list. Choose another free prop in the same 3D room. Grid objects, terrain and arenas are excluded. The switch needs <b>Stay here</b> with <b>Finish game</b> clear. Choose <b>None</b> to unlink the target.</p>
+<p>While open, the prop is invisible and its collision and event are disabled. Using the switch again resets the timer. Pause freezes it. Leaving the room or restarting cancels it. A prop already collected stays collected. Use <a href="05-play.html#inspector">Play Inspector</a> to see the countdown.</p>
+<p>Duplicate the switch alone to control the same gate. Duplicate both together for an independent pair. If you delete the gate, <b>Check rules</b>, Play and the PicoCalc build report the missing target. Use Undo or choose a replacement.</p>
 <h2>Travel to another room with a Portal</h2>
 <ol>
-<li>In the first room of a Key and Door project, select a free prop. Choose <b>Add event…</b> or <b>Edit event…</b> and select <b>Portal</b> under <b>Start from</b>.</li>
-<li>In <b>Go to scene</b>, choose <b>scenes/second.picoscene</b> and click <b>OK</b>. Check that the prompt reads <b>Travel</b>, then click <b>OK</b> to save the event. Canceling the scene picker leaves the previous event in place.</li>
+<li>In the first room of a Key and Door project, double-click a free prop in <b>Scene Objects</b>. Click <b>Start from…</b>, expand <b>Doors &amp; Travel</b>, select <b>Portal</b> and click <b>Use preset</b>.</li>
+<li>In <b>Go to scene</b>, choose <b>scenes/second.picoscene</b> and click <b>OK</b>. Check that the <b>Interact</b> node reads <b>Travel</b>. Canceling the scene picker leaves the previous event in place.</li>
 <li>Press <b>F5</b>, approach the prop and press <b>E</b> at <b>E: Travel</b>. The second room opens without a key. Press <b>Esc</b> and choose <b>Edit → Undo</b> to restore the previous event.</li>
 </ol>
-<p>You can also choose <b>Portal</b> in the Node Editor by opening <b>Start from…</b> and expanding <b>Doors &amp; Travel</b>. Click <b>Use preset</b> and choose the destination. Portals need a saved scene in a game project.</p>
+<p>Portals need a saved scene in a game project.</p>
 <h2>Check event audio on PicoCalc</h2>
 <ol>
 <li>If an older app stops with “Failed to initialize audio”, open the project in Studio and rebuild it with <b>Build → Install on PicoCalc…</b>. You can leave <b>Play chime</b> checked.</li>
@@ -36,8 +48,9 @@
 </ol>
 <h2>Choose what the HUD shows</h2>
 <ol>
-<li>Choose <b>Gameplay → HUD Item Indicator…</b> or <b>Project → HUD Item Indicator…</b>. Under <b>Show when carrying</b>, choose or type the item name used by the pickup. Pick a <b>Screen corner</b> and click <b>OK</b>.</li>
+<li>Choose <b>Gameplay → Game Settings</b>. In <b>Has item</b>, choose or type the item name used by the pickup. Pick a corner on the connected <b>HUD item indicator</b> node and click <b>Apply</b>.</li>
 <li>Play and collect the item. The indicator appears automatically in the selected corner in both rooms. Clear the item field to turn the indicator off. The project saves this setting for all its scenes. For a standalone scene, use <b>File → Save</b>.</li>
 <li>Build with <b>Build → Build PicoCalc App…</b>. The SD app includes the opening scene and the scenes its events lead to. The C++ header export contains level geometry; gameplay events run in desktop Play and the SD app.</li>
 </ol>
+<p><img src="images/hud-nodes.png" width="620" alt="Has item set to Brass Key and HUD item indicator set to Top left"></p>
 </body></html>

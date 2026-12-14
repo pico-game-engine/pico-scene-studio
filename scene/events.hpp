@@ -1,5 +1,6 @@
 #pragma once
 #include <QString>
+#include <QUuid>
 #include <QJsonObject>
 
 struct ObjectEvent {
@@ -7,6 +8,8 @@ struct ObjectEvent {
     QString prompt, required, give, message, otherwise, destination;
     QString id;
     bool once = false, remove = false, finish = false, sound = false;
+    QUuid openTarget;
+    int openSeconds = 5;
     QJsonObject json() const;
     static bool read(const QJsonObject &json, ObjectEvent &event);
 };

@@ -12,6 +12,25 @@
 </ol>
 <p><img src="images/play.png" alt="Player view of the starter village with a crate and two houses at walking height"></p>
 <p><small>The square Play view shows the scene at game resolution. Walk past the crate to check its size and clearance.</small></p>
+<h2 id="inspector">Watch a game in Play Inspector</h2>
+<p>Enable <b>Performance profiler</b> to see frame timing and the busiest action. <a href="38-sky-ferry.html#profile">Compare Play Inspector with the PicoCalc overlay</a>.</p>
+<p>To pause at a specific rule, change a counter and run one action at a time, try the <a href="37-game-mechanics.html#debug">Cloud Run breakpoint example</a>.</p>
+<ol>
+<li>Choose <b>View → Play Inspector</b>. Move the window beside Studio and click the canvas. Start <b>Play Scene</b> with <b>F5</b> or use <b>F6</b> for a separate window.</li>
+<li>Try a <a href="10-events.html#switch">timed switch</a>. When you interact, the inspector shows which prop opened and how long it has left. Pause to freeze the countdown. Resume and stand in the opening until you see <b>Waiting for player</b>.</li>
+<li>Step clear. The timer disappears and the prop returns. <b>Recent events</b> lists up to eight object events and matching scene rules, newest first. The inspector also shows inventory and <a href="22-gameplay.html#counters">counters</a>. Stop to clear the display.</li>
+</ol>
+<p><img src="images/play-inspector.png" alt="Play Inspector showing a five-second door timer, one use and the recent switch event"></p>
+<p>Play Inspector also shows item quantities, active flags, questions and the current checkpoint. Follow <a href="35-gameplay-nodes.html#market">Market Day</a> to compare inventory before and after a trade.</p>
+<p>Type part of an item, counter, flag or event name into the watch field to keep matching lines visible. Try <a href="36-live-props.html#debug">Switchyard</a> for live branch highlighting and prop counts.</p>
+<h3>Watch a repeating timer</h3>
+<ol>
+<li>Open <a href="22-gameplay.html#clock">Beat the Clock</a>. Choose <b>View → Play Inspector</b>. Click the map and press <b>F5</b>, then <b>Enter</b>.</li>
+<li>Move right three times. Under <b>Timers</b>, <code>beat</code> repeats each second and <code>limit</code> counts down. Under <b>Counters</b>, <code>moves</code> reads 3 and <code>seconds</code> increases.</li>
+<li>Press <b>F5</b> to pause. Both remaining times should hold steady. Resume with <b>F5</b>. When the round ends, the timers disappear.</li>
+</ol>
+<p><img src="images/clock-inspector.png" alt="Play Inspector showing three moves, the beat interval and time left on the limit timer"></p>
+<p>Play Inspector follows desktop scene tests in 2D and 3D. The separate <b>Play Game</b> project window and installed games run independently.</p>
 <h2>Clear a blocked start</h2>
 <ol>
 <li>If the <b>Cannot start Play</b> dialog appears, note the blocking object and click <b>OK</b>. The editor selects Player start and keeps your current layout.</li>

@@ -1,0 +1,192 @@
+{
+    "objects": [
+        {
+            "angle": 0,
+            "asset": "crate",
+            "event": {
+                "destination": "",
+                "finish": false,
+                "give": "",
+                "id": "switch",
+                "message": "Gate open for five seconds",
+                "once": false,
+                "openSeconds": 5,
+                "openTarget": "75e83482-6e89-4ac5-aa98-a128bc78fdde",
+                "otherwise": "",
+                "prompt": "Open gate",
+                "remove": false,
+                "required": "",
+                "sound": false,
+                "trigger": "interact"
+            },
+            "objectId": "82747af7-87ad-4d93-b211-3e1ea9d4d1b6",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                0.65,
+                0.85,
+                0.65
+            ],
+            "x": -1,
+            "y": 0,
+            "z": -0.92
+        },
+        {
+            "angle": 0,
+            "asset": "wooden-door",
+            "objectId": "75e83482-6e89-4ac5-aa98-a128bc78fdde",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                1,
+                1,
+                1
+            ],
+            "x": 0,
+            "y": 0,
+            "z": 0
+        },
+        {
+            "angle": 90,
+            "asset": "wall-segment",
+            "objectId": "8334da4c-1b86-4d12-b4f4-fbc717fdd8e2",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                0.61,
+                1.6,
+                1
+            ],
+            "x": 0,
+            "y": 1.2,
+            "z": -1.78
+        },
+        {
+            "angle": 90,
+            "asset": "wall-segment",
+            "objectId": "618bc962-1da8-4769-a446-318ea41f6274",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                0.61,
+                1.6,
+                1
+            ],
+            "x": 0,
+            "y": 1.2,
+            "z": 1.78
+        },
+        {
+            "angle": 0,
+            "asset": "wall-segment",
+            "objectId": "ea75abee-29fa-49f4-ac55-6735624e85c6",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                2,
+                1.6,
+                1
+            ],
+            "x": 0,
+            "y": 1.2,
+            "z": -3
+        },
+        {
+            "angle": 0,
+            "asset": "wall-segment",
+            "objectId": "d1292b43-1a4b-4517-85c8-9874781fd72d",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                2,
+                1.6,
+                1
+            ],
+            "x": 0,
+            "y": 1.2,
+            "z": 3
+        },
+        {
+            "angle": 90,
+            "asset": "wall-segment",
+            "objectId": "f4d60a59-c46b-499d-a86d-bcad893b3d09",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                1.5,
+                1.6,
+                1
+            ],
+            "x": -4,
+            "y": 1.2,
+            "z": 0
+        },
+        {
+            "angle": 90,
+            "asset": "wall-segment",
+            "objectId": "7f0921b1-284e-453e-888a-f9b33db9d15b",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                1.5,
+                1.6,
+                1
+            ],
+            "x": 4,
+            "y": 1.2,
+            "z": 0
+        },
+        {
+            "angle": 0,
+            "asset": "brass-key",
+            "event": {
+                "destination": "",
+                "finish": true,
+                "give": "Key",
+                "id": "key",
+                "message": "You made it!",
+                "once": true,
+                "otherwise": "",
+                "prompt": "",
+                "remove": true,
+                "required": "",
+                "sound": false,
+                "trigger": "touch"
+            },
+            "objectId": "a3009143-bae8-49a8-b8c6-2dfa8683fe56",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                1,
+                1,
+                1
+            ],
+            "x": 2,
+            "y": 1,
+            "z": 0
+        }
+    ],
+    "rules": [
+        [
+            "interact",
+            "always",
+            "",
+            "add",
+            "uses=1"
+        ],
+        [
+            "interact",
+            "atleast",
+            "uses=2",
+            "message",
+            "Timer restarted"
+        ]
+    ],
+    "shadows": true,
+    "spawn": {
+        "angle": 0,
+        "x": -2,
+        "z": 0
+    },
+    "version": 7
+}

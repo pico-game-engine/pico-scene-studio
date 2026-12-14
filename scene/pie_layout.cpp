@@ -15,7 +15,7 @@ constexpr CommandInfo commands[] = {
     {"more","More…"}, {"properties","Properties"}, {"placement","Placement"}, {"frame","Frame"},
     {"add-asset","Add Asset"}, {"frame-scene","Frame Scene"}, {"select","Select"}, {"floor","Floor"},
     {"wall","Wall"}, {"gem","Gem"}, {"player-start","Player start"}, {"remove","Remove"},
-    {"event","Edit event…"}, {"reset-rotation","Reset rotation"}, {"quad","Quad View"}, {"sprites","Game and sprites…"},
+    {"reset-rotation","Reset rotation"}, {"quad","Quad View"}, {"sprites","Game and sprites…"},
     {"nodes","Nodes"}, {"transform-group","Transform Group…"}, {"align","Align"}, {"distribute","Distribute"},
     {"hide","Hide"}, {"isolate","Isolate"}, {"lock","Lock"}, {"show-all","Show All"}, {"unlock-all","Unlock All"},
     {"reset-direction","Reset Direction"}, {"scene-nodes","Scene Nodes"}, {"view","View"},
@@ -35,7 +35,7 @@ PieDefinition definition(const char *key, const char *name, QList<C> defaults, Q
 
 const std::array<PieDefinition, int(PieContext::Count)> menus{{
     definition("object", "Scene object", {C::Move,C::Rotate,C::Scale,C::Duplicate,C::Nodes,C::Properties,C::Frame,C::More},
-               {C::EditAsset,C::EditEvent,C::ResetRotation,C::Remove,C::Hide,C::Isolate,C::Lock}),
+               {C::EditAsset,C::ResetRotation,C::Remove,C::Hide,C::Isolate,C::Lock}),
     definition("placement", "City placement", {C::Placement,C::Frame,C::More}, {C::Remove,C::Properties}),
     definition("canvas", "Empty canvas", {C::AddAsset,C::FrameScene,C::Select,C::SceneNodes,C::View,C::More},
                {C::Frame,C::Quad,C::ShowAll,C::UnlockAll}),
@@ -73,7 +73,7 @@ QList<PieCommand> loadPie(PieContext context) {
     QList<C> layout;
     for (const auto &key : keys) {
         for (auto cmd : menu.available) {
-            if (key == commands[int(cmd)].key && !layout.contains(cmd)) layout.append(cmd);
+            if ((key == commands[int(cmd)].key || (key=="event" && cmd==C::Nodes)) && !layout.contains(cmd)) layout.append(cmd);
         }
         if (layout.size() == 8) break;
     }

@@ -1,5 +1,8 @@
 #pragma once
 #include "gizmo.hpp"
+#include "gameplay.hpp"
+#include "actors.hpp"
+#include "play_media.hpp"
 #include "arena.hpp"
 #include "project.hpp"
 #include "selection_view.hpp"
@@ -132,6 +135,10 @@ class Preview : public SelectionView {
     };
     // Returns the blocking scene object if Play cannot start or resume.
     std::optional<int> setMode(Mode next);
+    PlayDebugger *debugger=nullptr;
+    PlayState *liveState() {return isPlaying() || isPaused() ? &state : nullptr;}
+    QString inspectPlay() const;
+    int traceRow() const { return mode==Editing || currentRoom!=world.entry ? 0 : (state.traceElse?-1:1)*state.traceRow; }
     bool isPaused() const { return mode == Paused; }
     bool isPlaying() const { return mode == Playing; }
     const ViewPose &view() const { return camera; }
@@ -139,6 +146,7 @@ class Preview : public SelectionView {
     std::function<void(int)> select;
     std::function<void(QPointF)> moveStart;
     std::function<void(int, QPointF, double)> moveObject;
+    std::function<bool(int)> pickRuleTarget;
     std::function<void(int, QPoint)> assetMenu;
     std::function<void()> changed;
 
@@ -213,13 +221,24 @@ class Preview : public SelectionView {
     void restoreHidden();
     void paintHud(QPainter &p, QRect target) const;
     QSet<QString> inventory;
+    QMap<QUuid,int> openTargets; // Remaining play time in milliseconds, scoped to this room.
+    PlayState state;
+    TrackPlayer tracks;
+    std::optional<ActorRoom> actors;
+    void startActors();
+    void stepActors(double dt);
+    void collisions();
+    QUuid instance;
+    void advanceTargets(int ms);
     QMap<QString,QSet<QString>> completed;
     QSet<QString> inside;
     QString prompt, message, ending;
     QSoundEffect *chime = nullptr;
     std::optional<ArenaRound> arena;
     void tickArena(double dt, bool fire);
-    void runRules(const QString &trigger);
+    bool runRules(const QString &trigger);
+    void progress();
+    bool restored=false;
     void restartGame();
     QElapsedTimer messageTime;
     QVector<int> eventObjects;

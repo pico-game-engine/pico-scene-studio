@@ -1,0 +1,138 @@
+{
+    "tiles": {
+        "frames": [
+            "0022220002222220021111200213112000222200003333000030030002200000",
+            "0022220002222220021111200213112000222200003333000030030000000220",
+            "0002000000212000021112002111112002333200002320000002000000000000",
+            "0002000000012000002112000021120000233200000320000002000000000000"
+        ],
+        "rows": [
+            "############",
+            "#P..*......#",
+            "#.###..##..#",
+            "#...#..*...#",
+            "#.*.#.###..#",
+            "#...#......#",
+            "#.###.###..#",
+            "#.....*....#",
+            "#..........#",
+            "############"
+        ],
+        "rules": [
+            [
+                "start",
+                "always",
+                "",
+                "seed",
+                "7"
+            ],
+            [
+                "start",
+                "always",
+                "",
+                "grant",
+                "Coin=3"
+            ],
+            [
+                "start",
+                "always",
+                "",
+                "checkpoint",
+                ""
+            ],
+            [
+                "enter:2,1,1,1",
+                "always",
+                "",
+                "setFlag",
+                "local.market"
+            ],
+            [
+                "enter:2,1,1,1",
+                "lacks",
+                "Pass",
+                "ask",
+                "shop|Trade two coins?|Trade|Leave",
+                "message",
+                "Already traded"
+            ],
+            [
+                "choice:shop=1",
+                "count",
+                "Coin=2",
+                "trade",
+                "Coin=2|Pass=1",
+                "message",
+                "Need two coins"
+            ],
+            [
+                "choice:shop=1",
+                "has",
+                "Pass",
+                "emit",
+                "bought"
+            ],
+            [
+                "choice:shop=2",
+                "always",
+                "",
+                "respawn",
+                ""
+            ],
+            [
+                "signal:bought",
+                "always",
+                "",
+                "setFlag",
+                "paid"
+            ],
+            [
+                "signal:bought",
+                "chance",
+                "100",
+                "loot",
+                "Apple|Berry"
+            ],
+            [
+                "signal:bought",
+                "flag",
+                "paid",
+                "save",
+                "market"
+            ],
+            [
+                "leave:2,1,1,1",
+                "always",
+                "",
+                "clearFlag",
+                "local.market"
+            ],
+            [
+                "enter:1,2,1,1",
+                "always",
+                "",
+                "load",
+                "market"
+            ],
+            [
+                "pickup",
+                "flag",
+                "paid",
+                "consume",
+                "Pass=1"
+            ],
+            [
+                "pickup",
+                "flag",
+                "paid",
+                "finish",
+                "Market complete",
+                "message",
+                "Visit the market first"
+            ]
+        ],
+        "sound": false,
+        "title": "Market Day"
+    },
+    "version": 8
+}

@@ -9,6 +9,48 @@
 #include <QTextStream>
 #include <algorithm>
 
+int Scene::objectIndex(const QUuid &id) const {
+    if (!id.isNull())
+        for (int i=0;i<objects.size();++i)
+            if (objects[i].id==id) return i;
+    return -1;
+}
+
+bool Scene::canOpen(int source, int target) const {
+    // Arena cover is baked into the opponent simulation.
+    return !arena && source!=target && target>=0 && target<objects.size() &&
+           !objects[target].placement && !objects[target].terrain;
+}
+
+QString Scene::checkTargets(const QJsonArray &rows) const {
+    for (int n=0;n<rows.size();++n) {
+        const auto row=rows[n].toArray();
+        const auto trigger=row.at(0).toString();
+        if (trigger.startsWith("collision:") || trigger.startsWith("contact:"))
+            for (const auto &id:trigger.section(':',1).split('|'))
+                if (!canOpen(-1,objectIndex(QUuid(id))))
+                    return QString("Rule %1 needs a valid collision target.").arg(n+1);
+        if (trigger.startsWith("object:")) {
+            int i=objectIndex(QUuid(trigger.mid(7)));
+            if (!canOpen(-1,i) || objects[i].event.trigger.isEmpty())
+                return QString("Rule %1 needs a prop with a touch or interact event. Pick it again.").arg(n+1);
+        }
+        for (int i=3;i<row.size();i+=2)
+            if (objectAction(row[i].toString()) && !canOpen(-1,objectIndex(QUuid(row[i+1].toString().section('|',0,0)))))
+                return QString("Rule %1 has a missing target. Pick a free prop.").arg(n+1);
+    }
+    for (int i=0;i<objects.size();++i) {
+        const auto &ev=objects[i].event;
+        if (ev.openTarget.isNull()) continue;
+        if (!canOpen(i,objectIndex(ev.openTarget)))
+            return QString("Object %1 (%2): missing or invalid Open target. Choose another prop or clear the link.")
+                .arg(i+1).arg(objects[i].asset);
+        if (ev.finish || !ev.destination.isEmpty())
+            return QString("Object %1: Open target needs Stay here without Finish game.").arg(i+1);
+    }
+    return {};
+}
+
 Scene starterScene() {
     Scene s;
     s.objects = {{"house", {0, -2.4}, 0, {1.3,1.3,1.3}},
@@ -46,6 +88,7 @@ QByteArray serialize(const Scene &s, const Library &library) {
         json["rotationX"] = obj.rotationX;
         json["rotationZ"] = obj.rotationZ;
         json["asset"] = obj.asset;
+        if (!obj.terrain) json["objectId"]=obj.id.toString(QUuid::WithoutBraces);
         if (obj.terrain) {
             const auto base=library.constFind(obj.asset);
             if (base==library.cend() || base->terrain!=obj.terrain) json["terrain"]=obj.terrain->json();
@@ -155,6 +198,7 @@ bool deserialize(const QByteArray &bytes, Library &library, Scene &scene, QStrin
         return false;
     }
     QSet<QString> eventIds;
+    QSet<QUuid> objectIds;
     Library embedded;
     QMap<QString, QString> importedKeys;
     if (imported || (axisScale && root.contains("imports"))) {
@@ -205,6 +249,14 @@ bool deserialize(const QByteArray &bytes, Library &library, Scene &scene, QStrin
                 }
                 obj.terrain=std::make_shared<Terrain>(std::move(grid));
             }
+        }
+        if (j.contains("objectId")) {
+            obj.id=QUuid(j["objectId"].toString());
+            if (obj.id.isNull() || objectIds.contains(obj.id)) {
+                error=QString("Invalid or duplicate ID on object %1.").arg(result.objects.size()+1);
+                return false;
+            }
+            objectIds.insert(obj.id);
         }
         if (j.contains("event")) {
             if (j.contains("grid") || !ObjectEvent::read(j["event"].toObject(), obj.event) || eventIds.contains(obj.event.id)) {

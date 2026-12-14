@@ -7,6 +7,11 @@
 <p><b>Design → Asset Editor</b> opens a <a href="24-asset-editor.html">separate set of task tabs</a> in the same window. Drag, collapse and dock its <b>Tools</b> and <b>Inspector</b> panels the same way. Choose <b>Return to Scene</b> to see your scene layout again.</p>
 <h2>Use the task toolbar</h2>
 <ol>
+<li>Click anywhere on <b>Build</b> to see the build and installation commands. Press Esc to close the menu.</li>
+<li>Click <b>Dock</b> in the Scene Objects header. The panel placement menu opens. Press Esc to leave the panel floating.</li>
+<li>Use the small arrow beside <b>Play</b> for playback options. Clicking the main part of <b>Play</b> starts the scene.</li>
+</ol>
+<ol>
 <li>Choose <b>Design → Add Asset</b> to open the library. Drag a crate into the scene, then click <b>Rotate</b> in the Modify group. Drag a ring to turn the crate.</li>
 <li>Choose <b>Split</b> in the view selector. Click the <b>View</b> toolbar tab. In the <b>2D Layout</b> group open <b>Display → Wireframe</b>. In <b>3D View</b> choose <b>Frame → Frame Selection</b>. The map shows mesh edges while the camera frames your crate.</li>
 <li>Choose <b>Panels → Transform</b> to inspect the rotation. Return to <b>Design</b> to edit. Play and Build stay at the right on every tab. The <b>Build</b> menu on the menu bar offers the same commands as the toolbar button.</li>
@@ -19,12 +24,12 @@
 </ol>
 <h2>Switch from design to gameplay</h2>
 <ol>
-<li>Open <a href="12-exploration.html">Beacon Run</a>. Select the brass key in <b>Scene Objects</b> and click the <b>Gameplay</b> tab. The key stays selected and the Scene group shows <b>Edit event…</b>.</li>
-<li>Click <b>Edit event…</b> to inspect the pickup. Click <b>Cancel</b>, then choose <b>HUD Item Indicator…</b> to see where the key appears during Play.</li>
-<li>Close the dialog. In the <b>Nodes</b> group, open the <a href="23-node-editor.html">Node Editor</a> to connect and reuse rules. Double-click a prop in <b>Scene Objects</b> for its <a href="23-node-editor.html#objects">object logic</a>. In the <b>Rules</b> group, <a href="22-gameplay.html">Visual Rules and Script</a> edit the <b>Scene rules</b> tab.</li>
+<li>Open <a href="12-exploration.html">Beacon Run</a>. Select the brass key in <b>Scene Objects</b> and click the <b>Gameplay</b> tab. The key stays selected.</li>
+<li>Click <b>Node Editor</b> to inspect the pickup. Choose <b>Game Settings</b> to see which corner displays the key during Play.</li>
+<li>Choose <a href="22-gameplay.html">Scene rules</a> to connect game logic. Double-click a prop in <b>Scene Objects</b> for its <a href="23-node-editor.html#objects">object nodes</a>.</li>
 <li>Use <a href="34-game-flow.html">Game Flow</a> for project screens and levels. Click <a href="23-node-editor.html#presets">Node Library</a> for presets. Type <b>door</b> in <b>Search groups</b>. The <b>Doors &amp; Travel</b> folder expands to show matching presets. Return to <b>Design</b> to move the key.</li>
 </ol>
-<p><img src="images/gameplay-toolbar.png" width="590" alt="Gameplay tab in Beacon Run with the brass key selected and Node Editor, Node Library, Visual Rules, Script, Edit event and HUD Item Indicator available"></p>
+<p><img src="images/gameplay-toolbar.png" width="590" alt="Gameplay tab in Beacon Run with Node Editor, Game Flow, Node Library and Game Settings"></p>
 <h2>Place an asset in a compact Split view</h2>
 <ol>
 <li>Choose <b>Split</b> to open the map and 3D canvas side by side. Drag the divider to give either view more room.</li>
@@ -74,7 +79,7 @@
 </ol>
 <h2>Paint a gem with the brush pie</h2>
 <ol>
-<li>Open a Gem Trail project. The <b>Tile Map</b> tab shows the brushes. <b>Gameplay</b> offers Node Editor, Node Library, Visual Rules and Script. Hold <b>Shift</b> and right-click a floor tile, then choose <b>Gem</b>.</li>
+<li>Open a Gem Trail project. The <b>Tile Map</b> tab shows the brushes. <b>Gameplay</b> offers Node Editor, Game Flow and Node Library. Hold <b>Shift</b> and right-click a floor tile, then choose <b>Gem</b>.</li>
 <li>Left-click a floor tile to paint. The gem count increases. A plain right-click erases the tile. Choose <b>Edit → Undo</b> to restore it.</li>
 <li>Click <b>Play</b>, then press <b>Enter</b> at the title screen. Click <b>Stop</b> to return to the painter.</li>
 </ol>

@@ -1,13 +1,13 @@
 #include "event_dialog.hpp"
-#include "node_presets.hpp"
 #include "project.hpp"
-#include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDirIterator>
 #include <QFormLayout>
 #include <QLineEdit>
+#include <QSpinBox>
+#include <QLabel>
 #include <QUuid>
 
 void itemChoices(QComboBox &box, const Scene &scene, const QString &value) {
@@ -42,82 +42,34 @@ void buttons(QDialog &dialog, QFormLayout &form) {
     form.addRow(bar);
 }
 }
-bool editObjectEvent(QWidget *parent, ObjectEvent &event, const Scene &scene, const QString &manifest, bool &fromPreset) {
-    fromPreset=false;
-    QDialog dialog(parent); dialog.setWindowTitle("Object event");
-    QFormLayout form(&dialog);
-    QComboBox preset, when, need, give, dest;
-    QLineEdit prompt, message, otherwise;
-    QCheckBox once("Run once"), remove("Remove this object"), finish("Finish game"), sound("Play chime");
-    const auto examples=studio_nodes::objectPresets();
-    preset.addItem("Custom rule");
-    for (int i=0;i<examples.size();++i) {
-        const auto &example=examples[i];
-        if (example.destination && manifest.isEmpty()) continue;
-        preset.addItem(example.name,i);
-    }
-    when.addItems({"No event","Player touches object","Player interacts"});
-    form.addRow("Start from", &preset); form.addRow("When",&when);
-    form.addRow("Interaction prompt",&prompt);
-    itemChoices(need,scene,event.required); itemChoices(give,scene,event.give);
-    form.addRow("If player has item",&need); form.addRow("Give item",&give);
-    form.addRow("Show message",&message); form.addRow("Go to scene",&dest);
-    form.addRow("Otherwise show",&otherwise); form.addRow(&remove); form.addRow(&once); form.addRow(&sound); form.addRow(&finish);
-    sceneChoices(dest,manifest,event.destination);
-    when.setCurrentIndex(event.trigger=="touch" ? 1 : event.trigger=="interact" ? 2 : 0);
-    prompt.setMaxLength(24); message.setMaxLength(80); otherwise.setMaxLength(80);
-    prompt.setText(event.prompt); message.setText(event.message); otherwise.setText(event.otherwise);
-    finish.setChecked(event.finish); sound.setChecked(event.sound);
-    once.setChecked(event.once); remove.setChecked(event.remove);
-    QObject::connect(&preset,&QComboBox::activated,&dialog,[&](int i) {
-        if (!i) return;
-        ObjectEvent example;
-        if (!studio_nodes::chooseEvent(&dialog,examples.at(preset.itemData(i).toInt()),manifest,example)) {
-            preset.setCurrentIndex(0);
-            return;
-        }
-        fromPreset=true;
-        when.setCurrentIndex(example.trigger=="touch" ? 1 : 2);
-        give.setCurrentText(example.give); need.setCurrentText(example.required);
-        message.setText(example.message); otherwise.setText(example.otherwise);
-        prompt.setText(example.prompt); once.setChecked(example.once); remove.setChecked(example.remove);
-        finish.setChecked(example.finish); sound.setChecked(example.sound);
-        sceneChoices(dest,manifest,example.destination);
-    });
-    auto refresh = [&] {
-        bool enabled = when.currentIndex()!=0;
-        prompt.setEnabled(when.currentIndex()==2); need.setEnabled(enabled); give.setEnabled(enabled);
-        message.setEnabled(enabled); dest.setEnabled(enabled && !manifest.isEmpty() && !finish.isChecked());
-        finish.setEnabled(enabled); sound.setEnabled(enabled);
-        otherwise.setEnabled(enabled && !need.currentText().trimmed().isEmpty());
-        once.setEnabled(enabled); remove.setEnabled(enabled);
-    };
-    QObject::connect(&when,&QComboBox::currentIndexChanged,&dialog,refresh);
-    QObject::connect(&need,&QComboBox::currentTextChanged,&dialog,refresh);
-    QObject::connect(&finish,&QCheckBox::toggled,&dialog,refresh);
-    refresh(); buttons(dialog,form);
-    if (dialog.exec()!=QDialog::Accepted) return false;
-    ObjectEvent result;
-    if (when.currentIndex()) {
-        result = {when.currentIndex()==1 ? "touch" : "interact", prompt.text().trimmed(),need.currentText().trimmed(),
-                  give.currentText().trimmed(),message.text().trimmed(),otherwise.text().trimmed(),
-                  finish.isChecked() ? QString() : dest.currentData().toString(),event.id.isEmpty() ? QUuid::createUuid().toString(QUuid::WithoutBraces) : event.id,
-                  once.isChecked(),remove.isChecked(),finish.isChecked(),sound.isChecked()};
-    }
-    if (result.json()==event.json()) return false;
-    event=result; return true;
-}
 
-bool editIndicator(QWidget *parent, ItemIndicator &hud, const Scene &scene) {
-    QDialog dialog(parent); dialog.setWindowTitle("HUD item indicator");
+bool editOpenTarget(QWidget *parent,ObjectEvent &event,const Scene &scene,const Library &library,int source) {
+    QDialog dialog(parent);
+    dialog.setWindowTitle("Open target");
     QFormLayout form(&dialog);
-    QComboBox item, corner;
-    itemChoices(item,scene,hud.item); item.lineEdit()->setPlaceholderText("Choose or type an item");
-    corner.addItems({"Top left","Top right","Bottom left","Bottom right"}); corner.setCurrentText(hud.corner);
-    form.addRow("Show when carrying",&item); form.addRow("Screen corner",&corner);
+    QComboBox target;
+    target.setObjectName("openTarget");
+    target.addItem("None",QUuid());
+    for (int i=0;i<scene.objects.size();++i) {
+        if (!scene.canOpen(source,i)) continue;
+        const auto &obj=scene.objects[i];
+        target.addItem(QString("%1 #%2").arg(library.constFind(obj.asset)->name).arg(i+1),obj.id);
+    }
+    target.setCurrentIndex(qMax(0,target.findData(event.openTarget)));
+    QSpinBox duration;
+    duration.setRange(1,300);
+    duration.setSuffix(" s");
+    duration.setValue(event.openSeconds);
+    duration.setEnabled(target.currentIndex()>0);
+    QObject::connect(&target,&QComboBox::currentIndexChanged,&duration,[&](int i){duration.setEnabled(i>0);});
+    form.addRow("Target prop",&target);
+    form.addRow("Open for",&duration);
+    auto *hint=new QLabel(target.count()==1 ? "Add another free prop to this room first." :
+        "The prop disappears and you can walk through it.\nUse the switch again to restart the timer.");
+    form.addRow(hint);
     buttons(dialog,form);
     if (dialog.exec()!=QDialog::Accepted) return false;
-    ItemIndicator result{item.currentText().trimmed(),corner.currentText()};
-    if (result.json()==hud.json()) return false;
-    hud=result; return true;
+    event.openTarget=target.currentData().toUuid();
+    event.openSeconds=duration.value();
+    return true;
 }

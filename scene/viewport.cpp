@@ -4,6 +4,8 @@
 #include "viewport.hpp"
 #include "pickup_sound.hpp"
 #include <QApplication>
+#include <QRandomGenerator>
+#include <QJsonDocument>
 #include <QContextMenuEvent>
 #include <QVector3D>
 #include <QWheelEvent>
@@ -382,6 +384,7 @@ void Preview::syncFixedPane() {
 }
 
 const Scene &Preview::visibleScene() const {
+    if (isPlaying() && actors) return actors->level;
     return visiting() ? world.rooms.constFind(currentRoom).value() : scene;
 }
 void Preview::rebuild(const Scene &) { buildLevel(visibleScene()); }
@@ -609,17 +612,20 @@ std::optional<int> Preview::setMode(Mode next) {
     if (next == mode) return {};
     if (next == Playing) {
         if (mode == Editing) {
-            failed=false; inventory.clear(); completed.clear(); inside.clear(); prompt.clear(); message.clear(); ending.clear();
+            failed=false; state={}; openTargets.clear(); inventory.clear(); completed.clear(); inside.clear(); prompt.clear(); message.clear(); ending.clear();
             currentRoom=world.entry;
-        } else if (currentRoom!=world.entry) {
+        } else if (currentRoom!=world.entry || actors) {
             mode=Playing;
+            if (actors && currentRoom==world.entry) actors->level.rules=scene.rules;
             buildLevel(visibleScene());
             mode=Paused;
         }
-        const auto &candidate = currentRoom==world.entry ? scene : world.rooms.constFind(currentRoom).value();
-        const auto blocker = blockerAt(mode == Editing ? scene.spawn : pausedPlayer.eye, &candidate);
+        const auto &candidate = actors ? actors->level : currentRoom==world.entry ? scene : world.rooms.constFind(currentRoom).value();
+        auto blocker = blockerAt(mode == Editing ? scene.spawn : pausedPlayer.eye, &candidate);
+        if(mode==Editing && !candidate.rules.isEmpty())
+            blocker=startBlocker(candidate,library,*editorLevel(),completed.value(currentRoom));
         if (blocker) {
-            if (currentRoom!=world.entry) buildLevel(scene);
+            if (currentRoom!=world.entry || actors) buildLevel(scene);
             return blocker;
         }
         inspectionCamera = camera;
@@ -643,8 +649,14 @@ std::optional<int> Preview::setMode(Mode next) {
     }
     const bool starting = next==Playing && mode==Editing;
     mode = next;
-    if (starting) runRules("start");
-    if (next!=Playing && currentRoom!=world.entry) buildLevel(scene);
+    if (starting) {
+        startActors();
+        state.random=QRandomGenerator::global()->bounded(65536);
+        runRules("start");
+    }
+    if (next!=Playing && (currentRoom!=world.entry || actors)) buildLevel(scene);
+    if (next==Editing) actors.reset();
+    if (next!=Playing) tracks.stop(); else tracks.sync(state);
     if (next==Playing) { restoreHidden(); updateFeedback(false); tickArena(0,false); }
     else {
         syncVisibility();
@@ -657,7 +669,7 @@ std::optional<int> Preview::setMode(Mode next) {
 
 std::optional<int> Preview::blockerAt(QPointF p, const Scene *candidate) const {
     return playerBlocker(candidate ? *candidate : visibleScene(), library, *editorLevel(), p,
-                         completed.value(currentRoom));
+                         completed.value(currentRoom), openTargets,-1,state.solidity,&state.room);
 }
 bool Preview::walkable(QPointF p) const {
     const auto &room = visibleScene();
@@ -666,8 +678,13 @@ bool Preview::walkable(QPointF p) const {
     return std::abs(p.x()) <= worldRadius && std::abs(p.y()) <= worldRadius && !(arena && arena->occupied(p)) && !blockerAt(p);
 }
 void Preview::step() {
-    const double dt = std::min<qint64>(elapsed.restart(), 50) / 1000.;
-    if (isPlaying() && !ending.isEmpty()) return;
+    if(debugger && debugger->paused) return;
+    const auto frameMs=elapsed.restart();
+    const double dt = std::min<qint64>(frameMs, 50) / 1000.;
+    if (isPlaying() && (!ending.isEmpty() || !state.dialogue.isEmpty() || !state.room.panel.isEmpty())) {
+        state.profiler.clock.invalidate();
+        return;
+    }
     if (drawingRegion() || startDrag || drag || gizmo.active() || liftY || orbitMouse)
         return; // Hold the view steady while positioning an instance.
     const int turn = int(keys.contains(Qt::Key_Right)) - int(keys.contains(Qt::Key_Left));
@@ -692,10 +709,27 @@ void Preview::step() {
             changed();
         return;
     }
-    const double speed = 3.0 * dt / std::max(1.0, std::hypot(forward, side));
+    state.profiler.frame();
+    auto &tools=state.room;
+    tools.tick(int(frameMs));
+    const auto held=state.controls.held.values();
+    for(const auto &name:held) runRules("held:"+name);
+    if(!ending.isEmpty() || !state.dialogue.isEmpty()) {render();return;}
+    if (!state.timers.isEmpty()) {
+        state.advance(int(qMin<qint64>(frameMs,3600000)),[this](const QString &event){runRules(event);});
+        if (!ending.isEmpty() || !state.dialogue.isEmpty() || !state.room.panel.isEmpty()) { render(); if (changed) changed(); return; }
+    }
+    if(!tools.panel.isEmpty()) {render();return;}
+    const double speed = tools.speed * dt / std::max(1.0, std::hypot(forward, side));
     QPointF delta((forward * std::cos(a) - side * std::sin(a)) * speed,
                         (forward * std::sin(a) + side * std::cos(a)) * speed);
     const auto &room = visibleScene();
+    if(tools.gravity && dt>0) {
+        QPointF diff=delta/dt-tools.velocity;
+        const double change=dt*(delta.isNull()?tools.drag:tools.acceleration);
+        tools.velocity+=diff*qMin(1.,change/qMax(.0001,std::hypot(diff.x(),diff.y())));
+        delta=tools.velocity*dt;
+    }
     const double length = std::hypot(delta.x(),delta.y());
     if (room.hasTerrain() && length > .00001) {
         const double grade = (room.ground(camera.eye+delta)-room.ground(camera.eye))/length;
@@ -705,6 +739,40 @@ void Preview::step() {
         camera.eye.rx() += delta.x();
     if (delta.y() != 0 && walkable({camera.eye.x(), camera.eye.y() + delta.y()}))
         camera.eye.ry() += delta.y();
+    if (actors) stepActors(dt);
+    if(tools.gravity) {
+        const double previous=tools.feet;
+        double floor=qMax<double>(room.ground(camera.eye),editorLevel()->roadHeight(camera.eye.x(),camera.eye.y()));
+        tools.vertical-=tools.gravity*dt;
+        tools.feet+=tools.vertical*dt;
+        tools.ride={};
+        for(auto it=tools.boxes.cbegin();it!=tools.boxes.cend();++it) {
+            const int i=room.objectIndex(it.key());
+            if(i<0 || it->kind=="sensor" || !(it->mask&1) || !state.solidity.value(it.key(),true) || openTargets.contains(it.key())) continue;
+            const auto &o=room.objects[i];
+            if(!it->contains(camera.eye-o.position,.2)) continue;
+            double bottom=o.height+it->offset,top=bottom+it->height;
+            if(it->kind=="solid" && previous+1.4<=bottom && tools.feet+1.4>=bottom) {
+                tools.vertical=0;tools.feet=bottom-1.4;
+            }
+            if(top>floor && previous>=top-.001 && tools.feet<=top) {
+                floor=top;tools.ride=it.key();
+            }
+        }
+        tools.grounded=tools.feet<=floor && tools.vertical<=0;
+        if(tools.grounded) {tools.feet=floor;tools.vertical=0;}
+    }
+    if(actors && !tools.avatar.isNull()) {
+        int i=actors->level.objectIndex(tools.avatar);
+        if(i>=0) {
+            auto &o=actors->level.objects[i];o.position=camera.eye;
+            const auto &base=currentRoom==world.entry ? scene : world.rooms.constFind(currentRoom).value();
+            int original=base.objectIndex(o.id);
+            o.angle=camera.heading+(original>=0?base.objects[original].angle:0);
+            o.height=tools.gravity?tools.feet:room.ground(camera.eye);syncObject(i,o);
+        }
+    }
+    if (!openTargets.isEmpty()) advanceTargets(int(qMin<qint64>(frameMs,300000)));
     updateFeedback(false);
     tickArena(dt, false);
     for (auto it = billboardData.cbegin(); it != billboardData.cend(); ++it)
@@ -717,14 +785,20 @@ void Preview::step() {
 void Preview::render() {
     if (!game || game->current_level->getEntityCount() != visibleScene().objects.size() || imageRect().isEmpty())
         return;
-    if (isPlaying()) {
-        Camera &cam = *game->getCamera();
-        pico_studio::v3::setView(cam, camera.eye.x(), camera.eye.y(), camera.heading, visibleScene().eyeHeight);
-        cam.height += std::max<double>(visibleScene().ground(camera.eye), editorLevel()->roadHeight(camera.eye.x(), camera.eye.y()));
-        camera.height = cam.height;
-    }
     auto view = viewCamera();
     if (isPlaying()) {
+        for(auto it=state.room.machines.cbegin();it!=state.room.machines.cend();++it) {
+            int i=visibleScene().objectIndex(it.key());
+            if(it->pose>0 && billboardData.contains(i))
+                static_cast<pico_studio::SceneBillboard *>(editorLevel()->getEntity(i))->selectPose(it->pose-1);
+        }
+        double floor=state.room.gravity?state.room.feet:std::max<double>(visibleScene().ground(camera.eye),editorLevel()->roadHeight(camera.eye.x(),camera.eye.y()));
+        camera.height=visibleScene().eyeHeight+floor;
+        const auto pose=state.room.view({camera.eye,camera.height,camera.heading});
+        pico_studio::v3::setView(*game->getCamera(),pose.eye.x(),pose.eye.y(),pose.yaw,pose.y);
+        auto a=qDegreesToRadians(pose.yaw);
+        view.eye={float(pose.eye.x()),float(pose.y),float(pose.eye.y())};
+        view.forward={float(cos(a)),0,float(sin(a))};view.right={float(-sin(a)),0,float(cos(a))};
         const Vector screen = game->draw->getDisplaySize();
         view.size = QSize(int(screen.x), int(screen.y));
         view.nearDepth = .1f;
@@ -912,6 +986,10 @@ void Preview::mouseDoubleClickEvent(QMouseEvent *e) {
 }
 
 void Preview::mousePressEvent(QMouseEvent *e) {
+    if (!isPlaying() && pickRuleTarget && e->button()==Qt::LeftButton && pickRuleTarget(objectAt(e->position()))) {
+        e->accept();return;
+    }
+    if (isPlaying() && (!state.dialogue.isEmpty() || !state.room.panel.isEmpty())) {e->accept();return;}
     if (isPlaying() && !ending.isEmpty()) { e->accept(); return; }
     if (isPlaying() && arena && e->button()==Qt::LeftButton) {
         setFocus(); tickArena(0,true); render(); e->accept(); return;
@@ -1287,6 +1365,22 @@ void Preview::paintEvent(QPaintEvent *) {
     if (isPlaying()) paintHud(p,target);
 }
 void Preview::keyPressEvent(QKeyEvent *e) {
+    if(isPlaying() && !state.room.panel.isEmpty()) {
+        if(!e->isAutoRepeat()) {
+            auto signal=state.room.choose(e->key(),inventory.size());
+            if(!signal.isEmpty()) runRules(signal);
+            elapsed.restart();render();
+        }
+        e->accept();return;
+    }
+    if (!isPlaying() && e->key()==Qt::Key_Escape && pickRuleTarget && pickRuleTarget(-1)) { e->accept();return; }
+    if (isPlaying() && !state.dialogue.isEmpty()) {
+        const int count=state.dialogue.size()-2;
+        if (e->key()==Qt::Key_Up || e->key()==Qt::Key_Left) state.choice=(state.choice+count-1)%count;
+        if (e->key()==Qt::Key_Down || e->key()==Qt::Key_Right) state.choice=(state.choice+1)%count;
+        if (!e->isAutoRepeat() && (e->key()==Qt::Key_Return || e->key()==Qt::Key_Enter)) runRules(state.answer());
+        render(); e->accept();return;
+    }
     if (isPlaying() && !ending.isEmpty()) {
         if (!e->isAutoRepeat() && (e->key()==Qt::Key_Return || e->key()==Qt::Key_Enter))
         {
@@ -1295,6 +1389,13 @@ void Preview::keyPressEvent(QKeyEvent *e) {
         }
         e->accept();
         return;
+    }
+    if(isPlaying()) {
+        const auto name=state.controls.press(e->key());
+        if(!name.isEmpty()) {
+            if(!e->isAutoRepeat()) runRules("pressed:"+name);
+            e->accept();render();return;
+        }
     }
     if (isPlaying() && arena && e->key()==Qt::Key_Space) {
         if (!e->isAutoRepeat()) { tickArena(0,true); render(); }
@@ -1329,10 +1430,15 @@ void Preview::keyPressEvent(QKeyEvent *e) {
         QWidget::keyPressEvent(e);
 }
 void Preview::keyReleaseEvent(QKeyEvent *e) {
+    if(isPlaying() && !e->isAutoRepeat()) {
+        const auto name=state.controls.release(e->key());
+        if(!name.isEmpty()) {runRules("released:"+name);render();}
+    }
     if (!e->isAutoRepeat())
         keys.remove(e->key());
 }
 void Preview::focusOutEvent(QFocusEvent *e) {
+    state.controls.held.clear();
     endDrag();
     keys.clear();
     liftY.reset();
@@ -1346,28 +1452,121 @@ void Preview::restoreHidden() {
     auto *level=editorLevel();
     level->hiddenObjects.clear();
     const auto &objects=visibleScene().objects;
+    if (actors) for (auto id:actors->destroyed) {
+        const int i=visibleScene().objectIndex(id);
+        if (i>=0) level->hiddenObjects.insert(i);
+    }
+    for (auto id:state.hidden) {
+        const int index=visibleScene().objectIndex(id);
+        if (index>=0) level->hiddenObjects.insert(index);
+    }
     if (visibleScene().arena)
         for (int i=0;i<objects.size();++i)
             if (objects[i].asset=="humanoid") level->hiddenObjects.insert(i);
+    for (auto it=openTargets.cbegin();it!=openTargets.cend();++it) {
+        const int i=visibleScene().objectIndex(it.key());
+        if (i>=0) level->hiddenObjects.insert(i);
+    }
     for (int i : eventObjects)
         if (objects[i].event.remove && completed.value(currentRoom).contains(objects[i].event.id))
             level->hiddenObjects.insert(i);
     level->invalidateShadows();
 }
 
-void Preview::runRules(const QString &trigger) {
-    if (!ending.isEmpty() || visibleScene().rules.isEmpty()) return;
+QString Preview::inspectPlay() const {
+    if (mode==Editing) return {};
+    QStringList lines{mode==Paused ? "Paused" : "Playing", currentRoom};
+    const auto &room=currentRoom==world.entry ? scene : world.rooms.constFind(currentRoom).value();
+    if (arena) lines<<QString("Score %1    Shield %2").arg(arena->score).arg(arena->shield);
+    for (auto it=openTargets.cbegin();it!=openTargets.cend();++it) {
+        const int i=room.objectIndex(it.key());
+        if (i>=0) lines<<QString("Open   %1 #%2   %3").arg(library.constFind(room.objects[i].asset)->name).arg(i+1)
+            .arg(it.value() ? QString::number(it.value()/1000.,'f',1)+" s" : "Waiting for player");
+    }
+    if (actors) {
+        lines<<QString("Active props   %1 / %2   Render %3 ms").arg(actors->level.objects.size()-actors->destroyed.size())
+            .arg(actors->fixed+actors->scenery.size()).arg(lastRenderMs,0,'f',2);
+        if (actors->fps) lines<<QString("Budget   %1 ms · device free heap ≥ %2 KB").arg(1000./actors->fps,0,'f',1).arg(actors->minKB);
+    }
+    if(state.profiler.enabled) lines<<state.profiler.summary();
+    if(state.room.gravity) lines<<QString("Feet %1 · %2").arg(state.room.feet,0,'f',2).arg(state.room.grounded?"grounded":"airborne");
+    for(auto i=state.room.machines.begin();i!=state.room.machines.end();++i)
+        lines<<QString("Prop #%1 · %2").arg(visibleScene().objectIndex(i.key())+1).arg(i->state);
+    auto detail=state.describe(inventory);
+    if (detail.contains('-')) for (int i=0;i<room.objects.size();++i) {
+        const auto &obj=room.objects[i];
+        detail.replace(obj.id.toString(QUuid::WithoutBraces),QString("%1 #%2").arg(obj.asset).arg(i+1));
+    }
+    lines<<detail;
+    return lines.join('\n');
+}
+
+void Preview::advanceTargets(int ms) {
+    // Defer closing under the player. A fresh activation replaces the deadline.
+    bool changed=false;
+    for (auto it=openTargets.begin();it!=openTargets.end();) {
+        it.value()=qMax(0,it.value()-ms);
+        if (it.value()>0) { ++it; continue; }
+        const int i=visibleScene().objectIndex(it.key());
+        if (i>=0 && playerBlocker(visibleScene(),library,*editorLevel(),camera.eye,
+                                  completed.value(currentRoom),{},i,state.solidity)) {
+            ++it;
+            continue;
+        }
+        it=openTargets.erase(it);
+        changed=true;
+    }
+    if (changed) restoreHidden();
+}
+
+bool Preview::runRules(const QString &trigger) {
+    restored=false;
+    if (!ending.isEmpty() || !state.dialogue.isEmpty() || !state.room.panel.isEmpty()) return false;
+    if (visibleScene().rules.isEmpty()) return true;
+    // A touch prop is passable by default. Toggle its effective value, not
+    // the default for an ordinary wall.
+    state.playerPose={camera.eye,camera.height,camera.heading};
+    if (trigger=="start") {
+        state.room.feet=visibleScene().ground(camera.eye);
+        for (const auto &obj:visibleScene().objects)
+            if (obj.event.trigger=="touch") state.solidity.insert(obj.id,false);
+    }
+    const auto hidden=state.hidden;
     RuleContext ctx{inventory,message,ending,arena ? arena->score : 0,
                     arena ? &arena->shield : nullptr,arena ? arena->rules.shield : 0};
-    ctx.run(visibleScene().rules,trigger);
+    ctx.beforeAction=[this](int row,const QString &line){
+        if(debugger && debugger->stop(state,row,line)) elapsed.restart();
+    };
+    ctx.instance=instance;
+    if (actors && !instance.isNull()) ctx.source=actors->prototypes.value(instance,instance);
+    const bool allowed=ctx.run(visibleScene().rules,trigger,state);
+    if (actors && !ctx.commands.isEmpty()) {
+        bool rebuild=false;
+        for (const auto &cmd:ctx.commands) rebuild|=actors->command(cmd.first,cmd.second,state);
+        if (rebuild) buildLevel(actors->level);
+        else {
+            for (auto id:actors->changed) {
+                int i=actors->level.objectIndex(id);
+                if (i>=0) syncObject(i,actors->level.objects[i]);
+            }
+            restoreHidden();
+        }
+    }
+    if (actors) for (auto id:actors->destroyed) {state.solidity[id]=false;state.disabled.insert(id);}
+    if (hidden!=state.hidden) restoreHidden();
+    if (!state.request.isEmpty()) progress();
+    if (ending.isEmpty()) tracks.sync(state); else tracks.stop();
     if (ctx.failed) failed=true;
     if (ctx.chime) playChime(chime,this);
     if (ctx.notified) messageTime.start();
-    if (!ending.isEmpty()) keys.clear();
+    if (!ending.isEmpty() || !state.dialogue.isEmpty() || !state.room.panel.isEmpty()) {
+        keys.clear();state.controls.held.clear();state.profiler.clock.invalidate();
+    }
+    return allowed;
 }
 
 void Preview::tickArena(double dt, bool fire) {
-    if (!arena || !ending.isEmpty()) return;
+    if (!arena || !ending.isEmpty() || !state.dialogue.isEmpty()) return;
     const int score=arena->score, shield=arena->shield;
     if (arena->advance(dt,camera.eye,qDegreesToRadians(camera.heading),fire)) {
         playChime(chime,this);
@@ -1378,34 +1577,46 @@ void Preview::tickArena(double dt, bool fire) {
     if (!ending.isEmpty()) return;
     if (arena->score==arena->rivals.size()) ending="Arena cleared!";
     else if (arena->shield<=0) { failed=true; ending="Shield depleted"; }
-    if (!ending.isEmpty()) keys.clear();
+    if (!ending.isEmpty()) { state.timers.clear(); keys.clear(); }
 }
 
 void Preview::restartGame() {
+    failed=false; state={}; openTargets.clear();
+    state.random=QRandomGenerator::global()->bounded(65536);
     inventory.clear(); completed.clear(); inside.clear();
     keys.clear(); ending.clear(); message.clear(); prompt.clear();
     currentRoom = world.entry;
     camera = {scene.spawn, scene.heading, scene.eyeHeight};
     if (scene.arena) arena.emplace(scene,library);
     tickArena(0,false);
-    buildLevel(scene);
+    startActors();
+    if (!actors) buildLevel(scene);
     runRules("start");
     updateFeedback(false);
     render();
 }
 
 void Preview::updateFeedback(bool interact) {
-    if (!ending.isEmpty()) return;
+    if (!ending.isEmpty() || !state.dialogue.isEmpty()) return;
+    if (!state.room.panel.isEmpty()) return;
+    if (actors && !actors->triggers.isEmpty()) {
+        collisions();
+        if (!ending.isEmpty() || !state.dialogue.isEmpty()) return;
+    }
+    for (const auto &event:state.zoneEvents(visibleScene().rules,camera.eye)) {
+        runRules(event);
+        if (restored || !ending.isEmpty() || !state.dialogue.isEmpty()) return;
+    }
     if (!message.isEmpty() && messageTime.elapsed()>=2500) message.clear();
     const auto &objects=visibleScene().objects;
     auto *level=editorLevel();
     int nearest=-1, touched=-1;
-    const double ground = std::max<double>(visibleScene().ground(camera.eye), editorLevel()->roadHeight(camera.eye.x(), camera.eye.y()));
+    const double ground = state.room.gravity?state.room.feet:std::max<double>(visibleScene().ground(camera.eye), editorLevel()->roadHeight(camera.eye.x(), camera.eye.y()));
     double best=1.4*1.4;
     QSet<QString> nearby;
     for (int i : eventObjects) {
         const auto &rule=objects[i].event;
-        if (completed.value(currentRoom).contains(rule.id)) continue;
+        if (state.disabled.contains(objects[i].id) || openTargets.contains(objects[i].id) || completed.value(currentRoom).contains(rule.id)) continue;
         auto *ent=level->getEntity(i);
         if (ent->aabb_max.y < ground || ent->aabb_min.y > ground+1.4) continue;
         const auto p=camera.eye;
@@ -1430,9 +1641,17 @@ void Preview::updateFeedback(bool interact) {
     if (chosen<0) return;
     const auto rule=objects[chosen].event;
     if (chosen==touched) inside.insert(rule.id);
+    instance=objects[chosen].id;
+    const auto source=actors ? actors->prototypes.value(instance,instance) : instance;
+    const bool allowed=runRules("object:"+source.toString(QUuid::WithoutBraces));
+    instance={};
+    if (!allowed) return;
+    level=editorLevel();
     bool passed=rule.required.isEmpty() || inventory.contains(rule.required);
-    message=passed ? rule.message : rule.otherwise;
+    if (!passed || !rule.message.isEmpty()) message=passed ? rule.message : rule.otherwise;
     messageTime.start();
+    state.record(QString("%1 #%2  %3%4").arg(library.constFind(objects[chosen].asset)->name).arg(chosen+1)
+                 .arg(rule.trigger,passed ? QString() : " · needs "+rule.required));
     if (!passed) return;
     // A live edit can obstruct the return door after Play's initial checks.
     // Reject the transition before granting items or consuming a one-shot event.
@@ -1449,25 +1668,37 @@ void Preview::updateFeedback(bool interact) {
         }
     }
     if (rule.sound) playChime(chime, this);
-    if (!rule.give.isEmpty()) inventory.insert(rule.give);
+    if (!rule.give.isEmpty()) state.give(inventory,rule.give);
     if (rule.once || rule.remove) {
         completed[currentRoom].insert(rule.id);
         if (chosen==nearest) prompt.clear();
     }
     if (rule.remove) { level->hiddenObjects.insert(chosen); level->invalidateShadows(); }
+    if (!rule.openTarget.isNull()) {
+        openTargets[rule.openTarget]=rule.openSeconds*1000;
+        restoreHidden();
+    }
     runRules(rule.trigger);
+    if (restored || !state.dialogue.isEmpty()) return;
     if (!rule.give.isEmpty()) runRules("pickup");
-    if (!ending.isEmpty()) return;
+    if (restored || !state.dialogue.isEmpty() || !ending.isEmpty()) return;
     if (rule.finish) {
+        state.timers.clear();
         ending = message.isEmpty() ? QStringLiteral("Level complete") : message;
         keys.clear();
         return;
     }
     if (!rule.destination.isEmpty()) {
+        openTargets.clear();
+        state.leaveRoom();
         currentRoom=rule.destination;
         inside.clear(); prompt.clear();
+        actors.reset();
         const auto &room=visibleScene();
-        camera={room.spawn,room.heading,room.eyeHeight}; buildLevel(room); runRules("start");
+        camera={room.spawn,room.heading,room.eyeHeight};
+        startActors();
+        if (!actors) buildLevel(room);
+        runRules("start");
     }
 }
 
@@ -1485,7 +1716,14 @@ void Preview::paintHud(QPainter &p, QRect target) const {
         p.restore();
         return;
     }
+    if (!state.dialogue.isEmpty()) {
+        drawDialogue(p,QRect(0,0,320,320),state);
+        p.restore();return;
+    }
+    state.room.draw(p,state,inventory);
+    if(!state.room.panel.isEmpty()) {p.restore();return;}
     if (arena) arena->paint(p,camera.eye,qDegreesToRadians(camera.heading));
+    drawWidgets(p,QRect(0,0,320,320),state,inventory);
     const QFontMetrics metrics(font);
     const auto &hud=world.hud;
     int bottom=316;
@@ -1510,4 +1748,165 @@ void Preview::paintHud(QPainter &p, QRect target) const {
         bottom=r.top()-2;
     }
     p.restore();
+}
+
+void Preview::progress() {
+    const auto request=state.request;
+    state.request.clear();
+    auto notify=[&](QString text){message=text;messageTime.start();state.record(text);};
+    QByteArray identity=world.entry.toUtf8();
+    if (request=="save" || request=="load") {
+        auto addRoom=[&](const Scene &room) {
+            for (const auto &obj:room.objects) {
+                identity+=obj.id.toRfc4122();
+                if (!obj.event.trigger.isEmpty()) identity+=QJsonDocument(obj.event.json()).toJson(QJsonDocument::Compact);
+            }
+            identity+=QJsonDocument(room.rules).toJson(QJsonDocument::Compact);
+        };
+        addRoom(scene);
+        for (auto it=world.rooms.cbegin();it!=world.rooms.cend();++it) {
+            if (it.key()==world.entry) continue;
+            identity+=it.key().toUtf8();
+            addRoom(it.value());
+        }
+    }
+    if (request=="checkpoint" || request=="save") {
+        auto data=state.snapshot(inventory);
+        data["room"]=currentRoom;
+        if (actors) data["dynamic"]=actors->save();
+        QJsonObject openings;
+        for (auto it=openTargets.cbegin();it!=openTargets.cend();++it)
+            openings[it.key().toString()]=it.value();
+        data["open"]=openings;
+        data["pose"]=QJsonArray{camera.eye.x(),camera.eye.y(),camera.heading,camera.height};
+        QJsonObject done;
+        for (auto i=completed.cbegin();i!=completed.cend();++i) done[i.key()]=QJsonArray::fromStringList(i.value().values());
+        data["done"]=done;
+        data["inside"]=QJsonArray::fromStringList(inside.values());
+        if (arena) {
+            QJsonArray hp;
+            for (const auto &r:arena->rivals) hp.append(r.hp);
+            data["hp"]=hp; data["shield"]=arena->shield; data["score"]=arena->score;
+        }
+        if (request=="checkpoint") {state.checkpoint=data;notify("Checkpoint set");}
+        else notify(state.writeSlot(identity,data) ? "Game saved" : "Save failed");
+        return;
+    }
+    const auto data=request=="respawn" ? state.checkpoint : state.readSlot(identity);
+    const auto room=data["room"].toString();
+    const auto pose=data["pose"].toArray(),hp=data["hp"].toArray();
+    std::optional<ActorRoom> loaded;
+    if (room==world.entry || world.rooms.contains(room)) {
+        const auto &base=room==world.entry ? scene : world.rooms.constFind(room).value();
+        if (loaded.emplace().start(base,library)) {
+            if (!loaded->restore(data["dynamic"].toObject())) {notify("No compatible save");return;}
+        } else loaded.reset();
+    }
+    if (pose.size()!=4 || (room!=world.entry && !world.rooms.contains(room)) ||
+        (arena && hp.size()!=arena->rivals.size()) || !state.restore(data,inventory)) {
+        notify(request=="respawn" ? "No checkpoint" : "No compatible save");return;
+    }
+    completed.clear(); inside.clear(); openTargets.clear();
+    const auto openings=data["open"].toObject();
+    for (auto it=openings.begin();it!=openings.end();++it)
+        openTargets[QUuid(it.key())]=std::clamp(it.value().toInt(),0,300000);
+    const auto done=data["done"].toObject();
+    for (auto i=done.begin();i!=done.end();++i)
+        for (auto id:i.value().toArray()) completed[i.key()].insert(id.toString());
+    for (auto id:data["inside"].toArray()) inside.insert(id.toString());
+    currentRoom=room;
+    actors=std::move(loaded);
+    const auto &level=visibleScene();
+    camera={{pose[0].toDouble(),pose[1].toDouble()},pose[2].toDouble(),pose[3].toDouble()};
+    if (arena) {
+        arena.emplace(level,library);
+        arena->shield=data["shield"].toInt();
+        arena->score=data["score"].toInt();
+        for (int i=0;i<hp.size();++i) arena->rivals[i].hp=hp[i].toInt();
+    }
+    keys.clear();prompt.clear();failed=false;
+    if (actors) actors->stream(camera.eye);
+    buildLevel(level);restoreHidden();
+    restored=true;
+    notify(request=="respawn" ? "Respawned" : "Game loaded");
+}
+
+void Preview::startActors() {
+    actors.reset();
+    const auto &base=visibleScene();
+    if (!actors.emplace().start(base,library)) { actors.reset(); return; }
+    actors->stream(camera.eye);
+    buildLevel(actors->level);
+}
+
+void Preview::stepActors(double dt) {
+    const int riding=actors->level.objectIndex(state.room.ride);
+    const auto old=riding>=0 ? actors->level.objects[riding].position : QPointF();
+    actors->advance(dt,camera.eye);
+    if(riding>=0) {
+        const auto next=camera.eye+actors->level.objects[riding].position-old;
+        if(walkable(next)) camera.eye=next;
+    }
+    if (actors->stream(camera.eye)) {buildLevel(actors->level); return;}
+    for (auto it=actors->motion.cbegin();it!=actors->motion.cend();++it) {
+        const int i=actors->level.objectIndex(it.key());
+        if (i>=0) syncObject(i,actors->level.objects[i]);
+    }
+    if (!actors->motion.isEmpty()) editorLevel()->invalidateShadows();
+}
+
+void Preview::collisions() {
+    auto &room=*actors;
+    QSet<QString> now;
+    QList<QPair<QString,QUuid>> events;
+    auto matches=[&](QUuid id) {
+        QList<int> indices;
+        auto add=[&](QUuid key) {
+            const int i=room.level.objectIndex(key);
+            if (i<0 || room.destroyed.contains(key) || openTargets.contains(key)) return;
+            const auto &e=room.level.objects[i].event;
+            if (!e.remove || !completed.value(currentRoom).contains(e.id)) indices<<i;
+        };
+        add(id);
+        for (auto key:room.prototypes.keys(id)) add(key);
+        return indices;
+    };
+    for (const auto &event:room.triggers) {
+        const auto ids=event.section(':',1).split('|');
+        const auto others=ids.size()==1 ? QList<int>{-1} : matches(QUuid(ids[1]));
+        for (auto i:matches(QUuid(ids[0]))) for (auto j:others) {
+            auto bounds=[&](int k,Vector &low,Vector &high) {
+                if(k<0) {
+                    const auto ground=state.room.gravity?state.room.feet:room.level.ground(camera.eye);
+                    low={float(camera.eye.x()-.25),float(ground),float(camera.eye.y()-.25)};
+                    high={float(camera.eye.x()+.25),float(ground+1.4),float(camera.eye.y()+.25)};
+                    return HitBox{1,255};
+                }
+                const auto &obj=room.level.objects[k];
+                if(state.room.boxes.contains(obj.id)) {
+                    const auto box=state.room.boxes.value(obj.id);
+                    low={float(obj.position.x()-box.width/2),float(obj.height+box.offset),float(obj.position.y()-box.depth/2)};
+                    high={float(low.x+box.width),float(low.y+box.height),float(low.z+box.depth)};
+                    return box;
+                }
+                auto ent=editorLevel()->getEntity(k);
+                low=ent->aabb_min;high=ent->aabb_max;
+                return HitBox{};
+            };
+            Vector a,b,c,d;
+            auto left=bounds(i,a,b),right=bounds(j,c,d);
+            if(!left.meets(right) || a.x>d.x || a.y>d.y || a.z>d.z || b.x<c.x || b.y<c.y || b.z<c.z) continue;
+            const auto id=room.level.objects[i].id;
+            const auto key=event+id.toString()+(j>=0 ? room.level.objects[j].id.toString() : QString());
+            now.insert(key);
+            if (!room.contacts.contains(key)) events.append({event,id});
+        }
+    }
+    room.contacts=now;
+    for (const auto &event:events) {
+        instance=event.second;
+        runRules(event.first);
+        instance={};
+        if (restored || !ending.isEmpty() || !state.dialogue.isEmpty()) break;
+    }
 }

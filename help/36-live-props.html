@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Switchyard — moving props, NPC behaviour, collisions, player health, prefabs, HUD designer, audio and live debugging</title></head>
+<body>
+<p><a href="38-sky-ferry.html#physics">Add collision layers, sensors and moving platforms</a> or <a href="38-sky-ferry.html#states">connect prop states to functions</a>.</p>
+<h1>Build a moving gate puzzle in Switchyard</h1>
+<ol>
+<li>Choose <b>File → Open…</b> and open <b>examples/Switchyard.picoscene</b>. Open <b>Gameplay → Node Editor</b> and choose <b>Scene rules</b>.</li>
+<li>Press <b>F5</b> and wait for the moving crate to reach the door. The gate opens, the hits counter reaches 1 and the health bar loses one third.</li>
+<li>Press <b>E</b> near the small crate at the start, or Center on PicoCalc. The crate rotates and a brass key appears beyond the doorway. Walk forward to collect it. The game ends with <b>You made it!</b></li>
+</ol>
+<p>Changes during Play belong to the run. Stop Play to return to the original scene. All the movement examples below use free props in a 3D room. For each new row use <b>Add Rule</b>, choose the trigger, condition and action, then click <b>Check rules</b> and <b>Apply</b>.</p>
+
+<h2 id="movement">Move a prop or give it NPC behaviour</h2>
+<ol>
+<li>Select the <b>Patrol</b> action in Switchyard. In <b>Properties</b>, check that <b>Target</b> is the tenth prop, a crate. You can also use <a href="35-gameplay-nodes.html#props">Pick in view</a>.</li>
+<li>Change <b>Value</b> from <code>0,4.6,1.2</code> to <code>0,4.6,0.6</code>. Apply and play again. The crate travels along the same route at half speed.</li>
+<li>Find the <b>Props collide → Always → Idle</b> row. It stops the patrol when the crate reaches the gate. <b>Move prop</b> then shifts it out of the doorway.</li>
+</ol>
+<p>Motion uses world X and Z. Speeds are world units per second, up to 40. Only one continuous behaviour runs per prop. Choose another behaviour to replace it. These behaviours move directly. For obstacle avoidance use <a href="37-game-mechanics.html#route">Waypoint patrol or Find path to player</a>.</p>
+<ul>
+<li><b>Move prop</b> uses an offset such as <code>1,-2</code>. <b>Rotate prop</b> adds a yaw in degrees, for example <code>90</code>.</li>
+<li><b>Patrol</b> uses X offset, Z offset and speed. It goes to the offset and back repeatedly. <b>Idle</b> cancels motion.</li>
+<li><b>Follow player</b> takes a speed such as <code>1</code> and stops about one unit away.</li>
+<li><b>Wander</b>, <b>Chase player</b> and <b>Flee player</b> use radius and speed, for example <code>5,1.5</code>. Wander stays near its starting position. Chase and flee react inside the radius.</li>
+</ul>
+
+<h2 id="spawn">Spawn and remove copies</h2>
+<ol>
+<li>Find <b>Object event → Always → Spawn prop</b>. The trigger targets the switch and the action targets the brass key. The key starts hidden with interaction turned off.</li>
+<li>Set the action’s <b>Value</b> to <code>1,0</code> and play. Press E at the switch. The new key appears one unit beyond the gate and has its own pickup event.</li>
+</ol>
+<p><b>Spawn prop</b> takes an absolute position. <b>Duplicate prop</b> uses an offset from the target. Each copy inherits the source event and motion. Self-targeted actions on an object event apply to the copy that fired it. <b>Destroy prop</b> removes the target from play, including collision and interaction. The room allows 32 runtime copies. Destroying a copy frees its slot for reuse. Saving stores transforms, motion and copies.</p>
+
+<h2 id="prefab">Reuse props and their node logic</h2>
+<ol>
+<li>In Switchyard select the switch and brass key together. Choose <b>Project → Save Prop Prefab…</b> and save a <code>.picoprefab</code> file. A ready-made copy is in <b>examples/Courier.picoprefab</b>.</li>
+<li>Open another 3D room. Choose <b>Project → Insert Prop Prefab…</b> and open the file. The group appears two units along X from the current selection or player start. Move the selected props together.</li>
+<li>Open <b>Scene rules</b>. The inserted switch points to its own key. You can insert another group without reusing the first group’s object IDs. <b>Edit → Undo</b> removes the insertion.</li>
+</ol>
+<p>Include all linked targets. The prefab stores assets, prop events, object and contact rules, targeted start actions, and the signal, timer and answer rules they call. Internal callback names are remapped on insertion. Item names, flags and counters stay shared. Project doors stay in their original project. Absolute spawn coordinates stay fixed when you move a group. Use Duplicate prop for relative placement.</p>
+
+<h2 id="collision">Detect a collision and change health</h2>
+<ol>
+<li>Choose <b>Props collide</b>. Set <b>Target</b> to the moving crate and <b>Other</b> to the door. To select the second prop on the canvas choose <b>Pick second in view</b>.</li>
+<li>Connect <b>Damage player</b> with a value of 10. Switchyard uses <b>Set max health</b> with 30 on <b>Game starts</b>. After the collision, <b>View → Play Inspector</b> shows 20 / 30.</li>
+<li>To test the loss path, change the damage to 30. Add <b>Player dies → Always → Fail level</b> with a message. The next collision ends the run with that message.</li>
+</ol>
+<p><b>Props collide</b> checks the two bounding boxes. <b>Player contact</b> checks a single prop against the player. A contact fires once per overlap, then rearms when the objects separate. The check is independent of blocking movement.</p>
+<p>Tile games and normal rooms start at 100 health. <b>Set max health</b> also refills health. Use <b>Health below</b>, <b>Heal player</b>, <b>Player hurt</b> and <b>Player healed</b> for feedback. At zero health, <b>Player dies</b> can <a href="35-gameplay-nodes.html#save">Respawn</a> from a checkpoint. Without a recovery or custom outcome the game ends in defeat. Arena games use their own shield rules.</p>
+
+<h2 id="hud">Design a HUD element</h2>
+<ol>
+<li>Select a <b>HUD element</b> action. Click <b>Design HUD…</b> in Properties. Enter a unique <b>Label</b> and choose a <b>Display</b>.</li>
+<li>Choose <b>Counter</b> and enter <code>hits</code> under <b>Text or variable</b>. Drag across the 320 × 320 preview or set <b>X / Y</b>. The preview shows sample values.</li>
+<li>Click <b>OK</b>, then <b>Apply</b>. During Play the counter follows live changes. Reusing the label replaces the element. <b>Remove HUD element</b> takes that label.</li>
+</ol>
+<p><img src="images/design-hud.png" alt="HUD designer with a health bar and a hits counter on a 320 pixel grid"></p>
+<p>Use <b>Health bar</b> or <b>Health value</b> for player health. <b>Text</b> displays a fixed caption. <b>Item count</b> shows the number held. <b>Item icon</b> displays a gold marker while the player has the named item.</p>
+
+<h2 id="audio">Compose an effect or a music loop</h2>
+<ol>
+<li>Select <b>Play sound</b> or <b>Loop music</b>. Click <b>Track manager…</b>. Choose <b>Meadow</b> under <b>Library</b> or enter a name and a list of frequencies.</li>
+<li>Try <code>392,494,587,0</code> with a note length of 180 ms. Click <b>Preview</b> to hear three notes and a rest. <b>Save track</b> adds it to the local library.</li>
+<li>Click <b>OK</b>, then <b>Apply</b>. Trigger the node during Play. <b>Play sound</b> runs once. <b>Loop music</b> repeats until replaced or stopped with <b>Stop music</b>.</li>
+</ol>
+<p><img src="images/track-manager.png" alt="Track manager showing the Meadow melody and its note length"></p>
+<p>Each node stores a copy of the sequence. Use up to 32 tones from 40 to 5000 Hz, or 0 for a rest. A note lasts 40 to 2000 ms. PicoCalc gives short effects priority over the music.</p>
+
+<h2 id="debug">Debug nodes and watch variables</h2>
+<ol>
+<li>Keep <b>Scene rules</b> open during Play. Zoom in around action 14 in Switchyard. The last action and its incoming path turn green as the gate opens. A failed test with an Else branch highlights that branch instead.</li>
+<li>Choose <b>View → Play Inspector</b> and type <code>hits</code> into the watch field. The counter changes from missing to 1. Clear the field to see health, active props, music and recent events. Try a <a href="37-game-mechanics.html#debug">breakpoint and live counter edit</a> to step through actions.</li>
+</ol>
+<p><img src="images/live-debug.png" width="820" alt="The live node debugger highlights the crate collision path to Collision off"></p>
+<p>Apply draft changes before tracing. The highlight tracks the last matching action in the edited room. For several actions in the same frame, use the numbered event history.</p>
+
+<h2 id="stream">Stream scenery and check device budgets</h2>
+<ol>
+<li>In Switchyard inspect <b>Game starts → Always → Stream scenery</b>. The radius is 5 world units. Walk through the doorway and watch the active count change in Play Inspector.</li>
+<li>Choose <b>Build → Check PicoCalc Compatibility</b>. The report lists the initial active count and the <a href="30-compatibility.html">full-room memory estimate</a>.</li>
+<li>Use <b>Game starts → Always → Device budget</b> with <code>15,48</code>. The exported player displays active and total props, the last draw time in milliseconds and free heap in KiB. Amber warns when drawing takes more than 66.7 ms or free heap falls below 48 KiB.</li>
+</ol>
+<p><img src="images/yard-watch.png" alt="Play Inspector showing active props, desktop render time, the device budget, health and music"></p>
+<p>Choose a radius from 4 to 420. The player loads free scenery meshes by distance from their origins. Repeated shapes share buffers. Terrain, billboards, event props and linked targets stay resident. Keep the origins of large walls close enough to the player’s route. The budget is a warning. Draw time excludes other game logic and desktop times do not predict hardware performance.</p>
+</body></html>

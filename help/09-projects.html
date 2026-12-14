@@ -34,6 +34,11 @@
 <p><a href="29-project-browser.html">Project Browser</a> lists saved rooms. Use <a href="30-compatibility.html">Check PicoCalc Compatibility</a> to test your build before installation.</p>
 <h2>Install the game on a PicoCalc</h2>
 <p>Direct exports use the same <b>Game_</b> prefix as USB and ZIP builds. For example, entering <b>math.py</b> creates <b>Game_math.py</b> so Picoware can load your game separately from its math module. Check <b>Build Output</b> for the final filename.</p>
+<p>If a large 3D game previously ran out of memory while opening, rebuild it from the original project with this version of Studio. The build still produces one Python file.</p>
+<ol>
+<li>Open <b>examples/Sky Ferry.picoscene</b>. Choose <b>Build → Build PicoCalc App…</b> and save <b>SkyFerry.py</b>.</li>
+<li>Install the new build and open it under <b>Applications → Games</b>. The camera should settle behind the player. Press Down to open the ferry menu.</li>
+</ol>
 <p>With the PicoCalc connected by USB, choose <b>Build → Install on PicoCalc…</b>. See <a href="14-usb-install.html">Install a game on PicoCalc over USB</a> for a complete example. To copy an app to a mounted SD card, use the steps below.</p>
 <p>For a shareable ZIP with installation instructions, follow <a href="13-packaging.html">Package and share a game for PicoCalc</a>.</p>
 <ol>

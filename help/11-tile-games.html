@@ -11,7 +11,13 @@
 <li>Press <b>F5</b> to pause or resume. Click <b>Stop</b> to return to the map. The brush instructions return and all four gems are ready for the next run.</li>
 </ol>
 <p><img src="images/gem-trail-editor.png" width="600" alt="Gem Trail in the editor with Tile Map and Gameplay tabs, tile brushes, player start, walls and four gems"></p>
-<p>To change the win condition, choose <a href="22-gameplay.html#tiles">Gameplay → Script</a>. Click <b>Tile Map</b> to return to the same brush. During embedded Play, click <b>Stop</b> to bring the tabs back.</p>
+<p>To change the win condition, choose <a href="22-gameplay.html#tiles">Gameplay → Node Library</a>. Click <b>Tile Map</b> to return to the same brush. During embedded Play, click <b>Stop</b> to bring the tabs back.</p>
+<h2>Paint layers and change map size</h2>
+<ol>
+<li>Choose <b>Game and sprites…</b>. Set <b>Columns</b> to 24 and click <b>OK</b>. The new columns appear on the right.</li>
+<li>Change the <b>Gameplay</b> list to <b>Background</b> and paint with <b>Tile 1</b>. Choose <b>Collision</b> and paint the same tile. Red hatching marks the blocked cell.</li>
+<li>Return to <b>Gameplay</b>. Play to see the map scroll and the collision stop movement. For jumps, camera moves and animated player states try <a href="37-game-mechanics.html#platform">Cloud Run</a>.</li>
+</ol>
 <h2>See the tile boundaries</h2>
 <ol>
 <li>Open <b>Display</b> next to <b>Game and sprites…</b> in the Tile Map toolbar. Choose <b>Wireframe</b>. Wall borders stand out, a circle marks the player and diamonds mark gems.</li>
@@ -27,7 +33,7 @@
 <h2>Draw a two-frame sprite and change the title</h2>
 <ol>
 <li>Click <b>Game and sprites…</b>. Enter your game title. Under <b>Sprite</b>, choose <b>Gem · frame 1</b>. Pick <b>Cream</b> under <b>Paint color</b> and click a pixel to add a highlight.</li>
-<li>Switch to <b>Gem · frame 2</b> and put the highlight one pixel lower. Each frame has an 8 × 8 grid. Drag to paint several pixels or right-click to erase. The two player frames can be edited the same way.</li>
+<li>Switch to <b>Gem · frame 2</b> and put the highlight one pixel lower. Each frame has an 8 × 8 grid. Drag to paint several pixels or right-click to erase. Edit player frames the same way. The default alternates frames 1 and 2. Use <a href="37-game-mechanics.html#animation">Animation state</a> to use frames 3 through 8.</li>
 <li>Leave <b>Play pickup sound</b> checked for a chime, or clear it for a silent pickup. Click <b>OK</b> and press <b>F5</b>. The title screen shows your new name. During play the gem alternates between the two frames.</li>
 </ol>
 <h2>Finish a run and replay it</h2>

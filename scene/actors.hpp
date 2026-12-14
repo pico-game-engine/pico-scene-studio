@@ -1,0 +1,36 @@
+#pragma once
+#include "document.hpp"
+#include <QRectF>
+#include "gameplay.hpp"
+
+// The working copy only exists during Play. Props referenced by gameplay
+// stay resident. Scenery can leave the render and collision level together.
+struct ActorRoom {
+    struct Motion {
+        QString mode;
+        QPointF home, end;
+        double radius=0, speed=0, phase=0;
+        bool returning=false;
+        QVector<QPointF> route;
+        int waypoint=0;
+        QPointF leg;
+        double retry=0;
+    };
+    QVector<QRectF> obstacles;
+    Scene level;
+    QVector<Object> scenery;
+    QMap<QUuid,Motion> motion;
+    QMap<QUuid,QUuid> prototypes;
+    QSet<QUuid> destroyed, changed;
+    QSet<QString> contacts;
+    QStringList triggers;
+    int fixed=0, radius=0, fps=0, minKB=0;
+    QPointF last{-10000,-10000};
+
+    bool start(const Scene &room,const Library &library);
+    bool stream(QPointF eye);
+    bool command(const QString &action,const QString &arg,PlayState &state);
+    void advance(double dt,QPointF player);
+    QJsonObject save() const;
+    bool restore(const QJsonObject &data);
+};

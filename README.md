@@ -12,6 +12,29 @@
 
 Press **F1** for the [offline guide](help/00-start.html). See [recovery and recent projects](help/28-project-tools.html), [project tools](help/29-project-browser.html), [release notes](CHANGELOG.md) and [roadmap](ROADMAP.md).
 
+### Try moving props and collisions
+
+Open [Sky Ferry](examples/Sky%20Ferry.picoscene) to ride a moving platform and collect a key. Press **Down** to open the shop menu, or **E** then **Up** to jump forward. The [walkthrough](help/38-sky-ferry.html) covers prop functions, collision masks, state transitions, third-person cameras, particles, panels and profiling.
+
+Open [Cloud Run](examples/Cloud%20Run.picoscene) for layered maps, remappable inputs, gravity, jumping, animation states, camera moves and reusable reward nodes. Try [Round Trip](examples/Round%20Trip.picoscene) for obstacle avoidance and waypoint patrols. The [walkthrough](help/37-game-mechanics.html) includes a live breakpoint and single-step example.
+
+Open [Switchyard](examples/Switchyard.picoscene) and press **F5**. A moving crate trips the gate and changes the health bar. Press **E** to send a key, then walk forward to collect it. The [Switchyard guide](help/36-live-props.html) covers NPC movement, [prop prefabs](examples/Courier.picoprefab), HUD design, audio tracks, live node tracing and streaming budgets.
+
+### Try object and inventory nodes
+
+- In [Twin Locks](examples/Twin%20Locks.picoscene), press **F5** and use **E** twice. A flag and an item unlock the gate. Click **Hide prop → Pick in view** in Scene rules to retarget it.
+- In [Market Day](examples/Market%20Day.picoscene), press **F5**, **Enter**, then Right. Choose **Trade** to spend two coins and save, or **Leave** to respawn. Restart and step down to load the trade. [Walk through both games](help/35-gameplay-nodes.html).
+
+### Try the timed gate
+
+1. Open [Timed Gate](examples/Timed%20Gate.picoscene) with **File → Open…**. Choose **View → Play Inspector** and return focus to the canvas.
+2. Press **F5**, then **E**. The crate opens the gate for five seconds. Press **E** again to reset the countdown and watch the `uses` counter increase.
+3. Walk straight through the gate to the key. The game displays “You made it!” Press **Enter** to restart.
+
+For a 2D challenge, open [Beat the Clock](examples/Beat%20the%20Clock.picoscene), press **F5**, then **Enter**. Move right three times and wait for the five-second timer. Restart and stand still to see the Else branch. [Edit the rules](help/22-gameplay.html#clock) to change the deadline or move limit.
+
+See [Open target](help/10-events.html#switch) and [counter rules](help/22-gameplay.html#counters) to build your own.
+
 ## Desktop packages
 
 The desktop workflow builds Linux x86-64 AppImage, macOS app ZIP and Windows x64 ZIP candidates. A package is ready for its platform after its native checks succeed. The beta packages are unsigned for public distribution.
@@ -70,13 +93,13 @@ Use **Start from…** on a free prop to link **Readable note**, **Hidden clue** 
 
 Open **Gameplay → Node Editor** and choose **Scene rules** in 3D to connect triggers, conditions and actions in a panel below the scene or tile map. Click a dropdown or value on a node to edit it. Click **+** or drag a wire to empty space to add a compatible node. Double-click a header to zoom in and press **Home** to frame all nodes. Use **Dock** to move it to another edge, or **Return to canvas** to float it. **Apply** updates the scene without closing the panel. **Resume** applies pending scene rules before continuing Play. **Revert** reloads its rules. Reopen a hidden graph with **View → Node Editor**. **Save Group…** stores selected rules in the local **Node Library**. Insert a group in another project to customize an independent copy. The desktop editor saves scene rule node positions with the scene and exports the same ordered rules to PicoCalc. [Node Editor walkthrough](help/23-node-editor.html)
 
-Choose **Gameplay → Visual Rules** to add and reorder rules or **Gameplay → Script** to edit the same rules as text. **Project → Gameplay and Logic…** also opens this editor. Rules travel with the scene into Play and the PicoCalc build. [Gameplay language and examples](help/22-gameplay.html)
+Chain conditions in **Scene rules** with **Properties → Combine**. Connect an **Else** node for the other outcome. Use **Gameplay → Game Settings** for the item HUD and arena values. [Gameplay node examples](help/22-gameplay.html)
 
 Open a project and choose **Gameplay → Game Flow → Add Node → Title Menu Setup** to [connect a logo, menus, levels and credits](help/34-game-flow.html). Right-click a node and choose **Edit Logo**, **Edit Menu** or **Open Level**. Double-click to open it directly. **Play Game** follows the project graph. **F5** tests just the current scene. PicoCalc builds stream the current screen’s artwork from the app on SD.
 
 Choose **Project → New One-Room Project…** to start a playable room. **Build → Build PicoCalc App…** produces a self-contained Picoware SD app for flat or terrain scenes with meshes and animated PWBB billboards. Studio automatically [bakes textured props to face colors](help/25-textures.html#picocalc) for PicoCalc and lists them in **Build Output**. The scene and library retain the textures. Copy the generated Python file to `picoware/apps/games/` and launch it under **Applications → Games**. Projects reopen their selected opening scene through **File → Open…**. [Project walkthrough](help/09-projects.html)
 
-**Project → New Key and Door Project…** creates a playable two-room example. Select an object and open **Add event…** or **Edit event…** to author touch triggers, interaction prompts, item conditions, messages and room transitions. **Project → HUD Item Indicator…** displays an inventory item in a chosen corner. Desktop Play and the PicoCalc SD app remember pickups while travelling between scenes. [Events and HUD walkthrough](help/10-events.html)
+**Project → New Key and Door Project…** creates a playable two-room example. Double-click a free prop in **Scene Objects** to author touch triggers, interaction prompts, item conditions, messages and room transitions. **Game Settings → HUD item indicator** displays an inventory item in a chosen corner. Desktop Play and the PicoCalc SD app remember pickups while travelling between scenes. [Events and HUD walkthrough](help/10-events.html)
 
 **Project → New 3D Exploration Game…** creates Beacon Run. Set the first-person eye height on Player Start, pick up the key, unlock the second room and reach its animated exit beacon. Use the **Level exit** preset on any free prop to add your own completion message and restart. [3D exploration walkthrough](help/12-exploration.html)
 

@@ -89,6 +89,25 @@ QList<Preset> scenePresets(GameKind kind) {
         result.append({name,category,description,encode(graph)});
     };
     const QString flow="Game Flow", score="Objectives & Scoring", health="Player & Health";
+    auto subgraph=[&](QString label,QString hint,QJsonArray rows) {
+        result.append({label,"Functions",hint,encode(fromRules(rows))});
+    };
+    subgraph("Reward function","A reusable reward subgraph. Call reward from any trigger in this scene.",
+        {QJsonArray{"pickup","always","","call","reward"},QJsonArray{"function:reward","always","","calc","points=points+10"}});
+    subgraph("Input cooldown","Press Center to call boost at most twice a second.",
+        {QJsonArray{"start","always","","bind","use=Center"},QJsonArray{"pressed:use","cooldown","boost=500","call","boost"},
+         QJsonArray{"function:boost","always","","chime",""}});
+    if(kind==GameKind::Room)
+        subgraph("Delayed interaction","After interacting, wait 300 ms to call response. Accept another interaction after one second.",
+            {QJsonArray{"interact","cooldown","busy=1000","after","respond=300"},
+             QJsonArray{"timer:respond","always","","call","response"},
+             QJsonArray{"function:response","always","","message","Ready!"}});
+    if(kind==GameKind::Tiles)
+        subgraph("Platform controls","Left and Right to run, Up to jump. Add solid ground below the player.",
+            {QJsonArray{"start","always","","gravity","24"},QJsonArray{"start","always","","friction","18"},
+             QJsonArray{"start","always","","bind","leap=Up"},QJsonArray{"pressed:leap","always","","jump","10"},
+             QJsonArray{"start","always","","bind","east=Right"},QJsonArray{"held:east","always","","velocity","6,*"},
+             QJsonArray{"start","always","","bind","west=Left"},QJsonArray{"held:west","always","","velocity","-6,*"}});
     add("Welcome","Timers & Triggers","Game starts. Display a message at the start.",{"start","always","","message","Ready!"});
     add("Pickup sound","Inventory","Play a chime on each pickup.",{"pickup","always","","chime",""});
     if (kind==GameKind::Tiles)
@@ -258,7 +277,7 @@ void PresetBrowser::refresh() {
     const QSignalBlocker guard(list);
     list->clear();
     const QStringList categories={"Favorites","Recently Used","Interaction","Inventory","Doors & Travel",
-        "Quests & Dialogue","Objectives & Scoring","Timers & Triggers","Player & Health","Game Flow","My Presets"};
+        "Quests & Dialogue","Objectives & Scoring","Timers & Triggers","Functions","Player & Health","Game Flow","My Presets"};
     const bool props=std::any_of(entries.cbegin(),entries.cend(),[](const auto &p){return p.object();});
     const bool rules=std::any_of(entries.cbegin(),entries.cend(),[](const auto &p){return !p.object();});
     QTreeWidgetItem *selected=nullptr;

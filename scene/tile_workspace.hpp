@@ -4,6 +4,8 @@
 #include <QWidget>
 #include <functional>
 class TileBoard;
+struct PlayState;
+struct PlayDebugger;
 class QLabel;
 
 class TileWorkspace : public QWidget {
@@ -12,6 +14,10 @@ class TileWorkspace : public QWidget {
     void refresh();
     void togglePlay();
     bool paused() const;
+    void debugWith(PlayDebugger *debug);
+    PlayState *liveState();
+    QString inspectPlay() const;
+    int traceRow() const;
     std::function<bool()> applyNodes;
     void separatePlay();
     void stop();

@@ -9,6 +9,7 @@
 #include "save_path.hpp"
 #include "gameplay.hpp"
 #include "node_editor.hpp"
+#include "prefabs.hpp"
 #include "gpu_raster.hpp"
 #include "viewport.hpp"
 #include "arrange.hpp"
@@ -119,13 +120,13 @@ class Editor : public QMainWindow {
     Scene scene = starterScene();
     QString file, project;
     void newProject(bool useCurrent, Starter starter = Starter::Room, QString folder = {});
+    PlayDebugger debugger;
     TileWorkspace *tileWorkspace = nullptr;
     QByteArray meshLayout;
     QList<QAction *> meshCommands;
     QList<QAction *> hiddenCommands;
     void setUpWorkspace();
     bool canAddRivals(int count);
-    void editEvent();
     void openNodes();
     void playGame();
     enum class AssetTool { Edit, Blender, Generate };
@@ -134,9 +135,8 @@ class Editor : public QMainWindow {
     QVector<int> itemConsumers;
     QString originalItem;
     void changeObjectEvent(int index,const ObjectEvent &next,bool continuing,bool rename);
-    void editHud();
     bool updateManifest(const QString &manifest, const QString &key, QJsonValue value);
-    QPushButton *eventButton, *toolbarEvent;
+    QPushButton *objectNodes;
     enum class BuildTarget { AppFile, Package, Device, Check };
     SceneRecovery recovery;
     bool recovered = false;
@@ -383,13 +383,6 @@ Editor::Editor() {
     projects->addAction("New Key and Door Project…", this, [this] { newProject(false, Starter::KeyDoor); });
     projects->addAction("New 2D Collection Game…", this, [this] { newProject(false, Starter::Tiles); });
     projects->addAction("New 3D Exploration Game…", this, [this] { newProject(false, Starter::Exploration); });
-    auto openGameplay = [this](GameplayPage page) {
-        if (!applyNodes()) return;
-        Scene draft=scene;
-        if (!editGameplay(this,draft,page) || serialize(draft,library)==serialize(scene,library)) return;
-        commitGameplay(draft.tiles ? draft.tiles->rules : draft.rules, draft.nodeLayout, draft.arena);
-        nodeEditor->sync();
-    };
     projects->addSeparator();
     projects->addAction("Create Project from Current Scene…", this, [this] { newProject(true); });
     projectActions << projects->addAction("Project Browser…",this,[this] {
@@ -415,11 +408,46 @@ Editor::Editor() {
         nodePanel->open();
         nodeEditor->showLibrary();
     });
-    auto *gameplay = projects->addAction("Gameplay and Logic…", this, [openGameplay] {
-        openGameplay(GameplayPage::VisualRules);
+    auto *settingsNodes = projects->addAction("Game Settings", this, [this] {
+        nodePanel->open();
+        nodeEditor->showSettings();
     });
-    auto *hud = projects->addAction("HUD Item Indicator…", this, &Editor::editHud);
-    meshCommands << hud;
+    meshCommands << settingsNodes;
+    meshCommands << projects->addAction("Save Prop Prefab…",this,[this] {
+        if (!applyNodes()) return;
+        Scene part;
+        const auto issue=makePrefab(scene,selection,part);
+        if (!issue.isEmpty()) {QMessageBox::information(this,"Save Prop Prefab",issue);return;}
+        auto path=QFileDialog::getSaveFileName(this,"Save Prop Prefab",{},"Prop prefabs (*.picoprefab)");
+        if (path.isEmpty()) return;
+        if (!path.endsWith(".picoprefab",Qt::CaseInsensitive)) path+=".picoprefab";
+        QSaveFile out(path);
+        const auto bytes=serialize(part,library);
+        if (bytes.isEmpty() || !out.open(QIODevice::WriteOnly) || out.write(bytes)!=bytes.size() || !out.commit())
+            QMessageBox::warning(this,"Save Prop Prefab","Could not write the prefab. "+out.errorString());
+        else statusBar()->showMessage("Prop prefab saved",3500);
+    });
+    meshCommands << projects->addAction("Insert Prop Prefab…",this,[this] {
+        if (!applyNodes()) return;
+        const auto path=QFileDialog::getOpenFileName(this,"Insert Prop Prefab",{},"Prop prefabs (*.picoprefab)");
+        if (path.isEmpty()) return;
+        Library assets=library;
+        Scene part,next=scene;
+        auto issue=readSceneFile(path,assets,part);
+        QSet<int> added;
+        QPointF p=selected>=0 && selected<scene.objects.size() ? scene.objects[selected].position : scene.spawn;
+        p+=QPointF(2,0);
+        if (issue.isEmpty()) issue=insertPrefab(next,part,p,added);
+        if (issue.isEmpty()) issue=validateRules(next.rules,GameKind::Room);
+        if (!issue.isEmpty()) {QMessageBox::warning(this,"Insert Prop Prefab",issue);return;}
+        if (stop->isEnabled()) stop->click();
+        beforeEdit("insert prop prefab");
+        selected=scene.objects.size();
+        library=assets;
+        scene=next;
+        refreshList(added);edit(true);nodeEditor->reload();
+        statusBar()->showMessage("Prefab inserted. Move the selected props together.",4000);
+    });
     auto *buildMenu = new QMenu("Build",this);
     buildMenu->addAction("Check PicoCalc Compatibility",this,[this]{buildApp(BuildTarget::Check);});
     buildMenu->addAction("Install on PicoCalc…", this, [this] { buildApp(BuildTarget::Device); });
@@ -507,22 +535,12 @@ Editor::Editor() {
     auto *libraryButton = new CompactCommand(viewportIcon(ViewportIcon::Library),nodeLibrary->text());
     nodeGroup->addWidget(libraryButton);
     connect(libraryButton,&QPushButton::clicked,nodeLibrary,&QAction::trigger);
-    auto *logicGroup = commandGroup(gameplayPage, "Rules");
     connect(nodeButton, &QPushButton::clicked, nodes, &QAction::trigger);
-    auto *visualRules = new CompactCommand(viewportIcon(ViewportIcon::Rules), "Visual Rules");
-    auto *script = new CompactCommand(viewportIcon(ViewportIcon::Script), "Script");
-    logicGroup->addWidget(visualRules);
-    logicGroup->addWidget(script);
-    connect(visualRules, &QPushButton::clicked, gameplay, &QAction::trigger);
-    connect(script, &QPushButton::clicked, this, [openGameplay] { openGameplay(GameplayPage::Script); });
     auto *sceneGroup = commandGroup(gameplayPage, "Scene");
     sceneGameplay = sceneGroup->parentWidget();
-    toolbarEvent = new CompactCommand(viewportIcon(ViewportIcon::Event), "Add event…");
-    auto *indicator = new CompactCommand(viewportIcon(ViewportIcon::Hud), hud->text());
-    sceneGroup->addWidget(toolbarEvent);
-    sceneGroup->addWidget(indicator);
-    connect(toolbarEvent, &QPushButton::clicked, this, &Editor::editEvent);
-    connect(indicator, &QPushButton::clicked, hud, &QAction::trigger);
+    auto *settingsButton = new CompactCommand(viewportIcon(ViewportIcon::Hud), settingsNodes->text());
+    sceneGroup->addWidget(settingsButton);
+    connect(settingsButton, &QPushButton::clicked, settingsNodes, &QAction::trigger);
 
     auto *createGroup = commandGroup(designPage, "Create");
     auto *modifyGroup = commandGroup(designPage, "Modify");
@@ -738,6 +756,95 @@ Editor::Editor() {
     });
     auto *viewMenu = menuBar()->addMenu("&View");
     viewMenu->addAction(windowPlayAction);
+    auto *inspector=new QDialog(this,Qt::Tool);
+    inspector->setWindowTitle("Play Inspector");
+    inspector->resize(340,390);
+    auto *inspectLayout=new QVBoxLayout(inspector);
+    auto *report=new QPlainTextEdit;
+    report->setReadOnly(true);
+    auto *filter=new QLineEdit;
+    filter->setPlaceholderText("Watch a variable, item or event");
+    filter->setClearButtonEnabled(true);
+    auto *stopAt=new QSpinBox;
+    stopAt->setRange(0,9999);
+    stopAt->setPrefix("Break before rule #");
+    stopAt->setSpecialValueText("Breakpoint off");
+    stopAt->setAccessibleName("Breakpoint");
+    connect(stopAt,&QSpinBox::valueChanged,inspector,[this](int n){debugger.breakpoint=n;});
+    inspectLayout->addWidget(stopAt);
+    auto counterEditor=[](QVBoxLayout *layout,std::function<PlayState*()> active) {
+        auto *fields=new QHBoxLayout;
+        auto *name=new QLineEdit;
+        name->setPlaceholderText("Counter name");
+        auto *number=new QSpinBox;
+        number->setRange(-999999,999999);
+        auto *set=new QPushButton("Set value");
+        fields->addWidget(name);fields->addWidget(number);fields->addWidget(set);
+        layout->addLayout(fields);
+        auto *feedback=new QLabel;
+        layout->addWidget(feedback);
+        QObject::connect(set,&QPushButton::clicked,set,[=]{
+            auto *state=active();
+            if(!state) {feedback->setText("Start a level to edit counters.");return;}
+            auto key=name->text().trimmed();
+            const auto arg=key+"="+QString::number(number->value());
+            if(!validateRules(QJsonArray{QJsonArray{"start","always","","set",arg}},GameKind::Tiles).isEmpty()) {
+                feedback->setText("Enter a valid counter name.");return;
+            }
+            state->counters[key]=number->value();
+            state->record("Debugger   "+arg);feedback->setText("Set "+arg);
+        });
+    };
+    counterEditor(inspectLayout,[this]{return tileWorkspace ? tileWorkspace->liveState() : playView()->liveState();});
+    debugger.inspect=[this,counterEditor,stopAt](PlayState &state,int row,const QString &line) {
+        QDialog pause(this);
+        pause.setWindowTitle("Play Inspector — paused");
+        pause.resize(460,340);
+        QVBoxLayout layout(&pause);
+        auto *label=new QLabel(QString("Before rule #%1   ·   %2").arg(row).arg(line));
+        label->setTextFormat(Qt::PlainText);label->setWordWrap(true);
+        layout.addWidget(label);
+        auto *values=new QPlainTextEdit;
+        values->setReadOnly(true);
+        layout.addWidget(values);
+        auto refresh=[&]{
+            QStringList lines;
+            for(auto i=state.counters.cbegin();i!=state.counters.cend();++i)
+                lines<<i.key()+" = "+QString::number(i.value());
+            lines<<""<<"Recent events"<<state.recent;
+            if(values->toPlainText()!=lines.join('\n')) values->setPlainText(lines.join('\n'));
+        };
+        QTimer poll;
+        connect(&poll,&QTimer::timeout,&pause,refresh);poll.start(100);refresh();
+        counterEditor(&layout,[&]{return &state;});
+        QDialogButtonBox buttons;
+        auto *step=buttons.addButton("Step",QDialogButtonBox::ActionRole);
+        auto *clear=buttons.addButton("Clear breakpoint",QDialogButtonBox::ResetRole);
+        auto *resume=buttons.addButton("Resume",QDialogButtonBox::AcceptRole);
+        connect(step,&QPushButton::clicked,&pause,[&]{debugger.step=true;pause.accept();});
+        connect(clear,&QPushButton::clicked,&pause,[&]{stopAt->setValue(0);pause.accept();});
+        connect(resume,&QPushButton::clicked,&pause,&QDialog::accept);
+        layout.addWidget(&buttons);
+        pause.exec();
+    };
+    inspectLayout->addWidget(filter);
+    inspectLayout->addWidget(report);
+    auto *watch=new QTimer(inspector);
+    auto refreshState=[this,report,filter] {
+        auto text=tileWorkspace ? tileWorkspace->inspectPlay() : playView()->inspectPlay();
+        if (text.isEmpty()) text="Start Play Scene with F5 or F6 to inspect counters, inventory and recent events.";
+        if (!filter->text().isEmpty()) text=text.split('\n').filter(filter->text(),Qt::CaseInsensitive).join('\n');
+        if (text!=report->toPlainText()) report->setPlainText(text);
+    };
+    connect(filter,&QLineEdit::textChanged,inspector,refreshState);
+    connect(watch,&QTimer::timeout,inspector,refreshState);
+    connect(inspector,&QDialog::finished,watch,&QTimer::stop);
+    viewMenu->addAction("Play Inspector",this,[inspector,watch,refreshState] {
+        refreshState();
+        inspector->show();
+        inspector->raise();
+        watch->start(150);
+    });
     viewMenu->addSeparator();
     viewMenu->addAction(libraryPanel->toggleAction());
     quad = viewMenu->addAction("Quad View");
@@ -857,15 +964,20 @@ Editor::Editor() {
         form->addRow(QString("Scale %1").arg(QStringLiteral("XYZ")[axis]), scale[axis]);
     }
     tools->addLayout(form);
-    eventButton=new QPushButton("Add event…");
-    tools->addWidget(eventButton);
-    connect(eventButton,&QPushButton::clicked,this,&Editor::editEvent);
+    objectNodes=new QPushButton("Object Nodes");
+    tools->addWidget(objectNodes);
+    connect(objectNodes,&QPushButton::clicked,this,&Editor::openNodes);
     remove = new QPushButton("Remove object");
     objectsLayout->addWidget(remove);
     auto *browser = new CanvasPanel(this, "Scene Objects", "SceneObjects", objectsPanel, CanvasPanel::Position::Browser);
     inspectorPanel = new CanvasPanel(this, "Transform", "TransformInspector", side, CanvasPanel::Position::Inspector);
-    nodeEditor = NodeEditor::create(scene);
+    nodeEditor = NodeEditor::create(scene,library);
     nodePanel = new CanvasPanel(this, "Node Editor", "NodeEditor", nodeEditor, CanvasPanel::Position::Nodes);
+    auto *traceTimer=new QTimer(nodeEditor);
+    connect(traceTimer,&QTimer::timeout,nodeEditor,[this] {
+        if (nodeEditor->isVisible()) nodeEditor->trace(tileWorkspace ? tileWorkspace->traceRow() : playView()->traceRow());
+    });
+    traceTimer->start(80);
     auto *flowPanel=nodeEditor->flowEditor;
     flowPanel->playGame=[this]{playGame();};
     flowPanel->assetImage=[this](const QString &key)->QImage{
@@ -916,14 +1028,23 @@ Editor::Editor() {
         }
         return result;
     };
-    nodeEditor->commit = [this](const QJsonArray &rules, const QJsonArray &layout) {
+    nodeEditor->commitHud = [this](const ItemIndicator &hud) {
+        if (project.isEmpty()) { beforeEdit("edit HUD"); scene.hud=hud; }
+        else if (!updateManifest(project,"hud",hud.json())) return false;
+        playView()->world.hud=hud;
+        playView()->update();
+        return true;
+    };
+    nodeEditor->commit = [this](const QJsonArray &rules, const QJsonArray &layout,
+                                const std::optional<ArenaRules> &arena) {
         // Applying a draft during pause must preserve the player and current room.
-        if (tileWorkspace ? tileWorkspace->paused() : playView()->isPaused()) {
+        const bool sameArena=!arena || (scene.arena && arena->json()==scene.arena->json());
+        if (tileWorkspace ? tileWorkspace->paused() : playView()->isPaused() && sameArena) {
             beforeEdit("edit gameplay");
             scene.nodeLayout=layout;
             if (scene.tiles) scene.tiles->rules=rules;
             else scene.rules=rules;
-        } else commitGameplay(rules,layout,scene.arena);
+        } else commitGameplay(rules,layout,arena);
     };
     nodeEditor->selectObject = [this](int i) {
         if (i<0 || i>=scene.objects.size() || !scene.objects.at(i).selectable()) return;
@@ -935,7 +1056,7 @@ Editor::Editor() {
         for (auto *view:sceneViews) if (view->isVisible()) view->frameSelection();
     };
     nodeEditor->commitObject = [this](int index,const ObjectEvent &event,bool continuing,bool rename) {
-        if (index==selected && eventButton->isEnabled()) changeObjectEvent(index,event,continuing,rename);
+        if (index==selected && objectNodes->isEnabled()) changeObjectEvent(index,event,continuing,rename);
     };
     nodeEditor->pendingChanged = [this] {
         setWindowModified(!history.isClean() || nodeEditor->pending());
@@ -944,6 +1065,7 @@ Editor::Editor() {
     libraryPanel->installEventFilter(this);
     layoutView = new LayoutView(scene, library);
     preview = new Preview(scene, library);
+    preview->debugger=&debugger;
     sceneViews = {new Preview(scene, library, Preview::Pane::Top),
                   new Preview(scene, library, Preview::Pane::Left),
                   new Preview(scene, library, Preview::Pane::Front), preview};
@@ -1174,7 +1296,7 @@ Editor::Editor() {
     for (auto *d : {mapDock,previewDock})
         connect(d,&QDockWidget::visibilityChanged,this,[this] { syncViewChoice(); });
     connect(list, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem *item) {
-        if (list->row(item)==selected+1 && eventButton->isEnabled()) openNodes();
+        if (list->row(item)==selected+1 && objectNodes->isEnabled()) openNodes();
     });
     connect(list, &QListWidget::itemSelectionChanged, this, [this] {
         QSet<int> rows;
@@ -1584,6 +1706,7 @@ void Editor::setupPreview(Preview *view) {
     frame->setContext(Qt::WidgetShortcut);
     connect(frame, &QShortcut::activated, view, &Preview::frameSelection);
     view->select = layoutView->select;
+    view->pickRuleTarget = [this](int i){return nodeEditor && nodeEditor->pickTarget(i);};
     view->moveStart = layoutView->move;
     view->assetMenu = [this,view](int index,QPoint global) { showPie(index,global,view); };
     view->gizmo.apply = layoutView->gizmo.apply;
@@ -1605,6 +1728,7 @@ void Editor::openPlayWindow() {
     playWindow->resize(640, 690);
     auto *column = new QVBoxLayout(playWindow);
     windowView = new Preview(scene, library);
+    windowView->debugger=&debugger;
     windowView->setAccessibleName("Game view");
     column->addWidget(windowView, 1);
     auto *controls = new QHBoxLayout;
@@ -1788,9 +1912,8 @@ QToolButton *Editor::makeContextTool(QWidget *view) {
             }
             auto *values=new QWidgetAction(&menu);
             values->setDefaultWidget(panel); menu.addAction(values);
-            if (eventButton->isEnabled()) {
+            if (objectNodes->isEnabled()) {
                 menu.addAction("Nodes",this,&Editor::openNodes);
-                menu.addAction(eventButton->text(),this,&Editor::editEvent);
             }
         }
         menu.addAction("Show Transform panel",this,[this]{ inspectorPanel->open(); });
@@ -1886,9 +2009,7 @@ void Editor::showPie(int index, QPoint global, SelectionView *view) {
             actions[C::EditAsset] = commands.addAction(scene.objects[index].terrain ? "Terrain Editor…" : "Edit Asset…", this, [this,index] {
                 openAsset(scene.objects[index].asset, index);
             });
-            actions[C::Nodes]->setEnabled(eventButton->isEnabled());
-            actions[C::EditEvent] = commands.addAction("Edit event…", eventButton, &QPushButton::click);
-            actions[C::EditEvent]->setEnabled(eventButton->isEnabled());
+            actions[C::Nodes]->setEnabled(objectNodes->isEnabled());
             actions[C::ResetRotation] = commands.addAction("Reset rotation", this, [this] { resetTransform(ResetPart::Rotation); });
         }
         actions[C::Remove] = deleteAction;
@@ -1957,8 +2078,7 @@ void Editor::showAssetMenu(int index, QPoint global) {
     const bool terrain=bool(scene.objects[index].terrain);
     menu.addAction(terrain ? "Terrain Editor…" : "Edit Asset…",this,[this,index]{openAsset(scene.objects[index].asset,index);});
     if (terrain) menu.addAction("Save Terrain to Library…",terrainPanel,&TerrainPanel::promptSave);
-    menu.addAction("Nodes",this,&Editor::openNodes)->setEnabled(eventButton->isEnabled());
-    menu.addAction(eventButton->text(),this,&Editor::editEvent)->setEnabled(eventButton->isEnabled());
+    menu.addAction("Nodes",this,&Editor::openNodes)->setEnabled(objectNodes->isEnabled());
     menu.addMenu(resetMenu);
     menu.addMenu(visibilityMenu);
     auto *replace = menu.addMenu("Replace sprite");
@@ -2182,6 +2302,13 @@ void Editor::setupTerrain() {
             return;
         }
         QRandomGenerator random(seed);
+        // Repeating a seeded scatter after Undo should reproduce the same scene.
+        // Reserve dangling links as well, so replacing a deleted prop cannot bind them.
+        QSet<QUuid> reserved;
+        for (const auto &obj:std::as_const(scene.objects)) {
+            reserved.insert(obj.id);
+            reserved.insert(obj.event.openTarget);
+        }
         QSet<int> placed;
         const double minUp=std::cos(qDegreesToRadians(slope));
         for (int attempt=0;attempt<count*30 && placed.size()<count && scene.objects.size()<objectLimit;++attempt) {
@@ -2197,6 +2324,10 @@ void Editor::setupTerrain() {
                     return !obj.terrain && QLineF(p,obj.position).length()<1.5;
                 })) continue;
             Object obj{pool.at(random.bounded(int(pool.size()))),p};
+            const auto keyData=QByteArray::number(seed)+"/"+QByteArray::number(attempt)+"/"+obj.asset.toUtf8();
+            obj.id=QUuid::createUuidV5(surface.id,keyData);
+            while (reserved.contains(obj.id)) obj.id=QUuid::createUuidV5(obj.id,keyData);
+            reserved.insert(obj.id);
             obj.angle=random.generateDouble()*360;
             obj.height=h;
             if (placed.isEmpty()) beforeEdit("scatter terrain assets");
@@ -2291,9 +2422,13 @@ int Editor::duplicateSelection(bool dragging) {
                             worldRadius - scene.objects.at(i).position.x());
     QSet<int> copies;
     const int original = selected;
+    QHash<QUuid,QUuid> newIds;
+    for (int i : indices) newIds.insert(previous.objects[i].id,QUuid::createUuid());
     for (int i : indices) {
         Object copy = scene.objects.at(i);
         copy.editor = std::make_shared<Object::EditorState>();
+        copy.id=newIds.value(copy.id);
+        copy.event.openTarget=newIds.value(copy.event.openTarget,copy.event.openTarget);
         if (!copy.event.id.isEmpty()) copy.event.id=QUuid::createUuid().toString(QUuid::WithoutBraces);
         copy.position.rx() += offset;
         if (previous.hasTerrain()) followGround(copy,previous,scene,previous.objects.at(i).position);
@@ -2615,21 +2750,17 @@ void Editor::showSelection(int index) {
     editGrid->setEnabled(grid);
     const bool terrain = index>=0 && scene.objects.at(index).terrain;
     const bool opponent = index >= 0 && scene.arena && scene.objects[index].asset == "humanoid";
+    objectNodes->setEnabled(index >= 0 && !grid && !group && !opponent && !terrain);
+    objectNodes->setToolTip(opponent ? "Use Gameplay → Game Settings for opponent settings." :
+                            objectNodes->isEnabled() ? "Open this prop in the Node Editor." : "Select one free prop.");
     const bool hasEvent = index >= 0 && !scene.objects[index].event.trigger.isEmpty();
-    for (auto *button : {eventButton, toolbarEvent}) {
-        button->setEnabled(index >= 0 && !grid && !group && !opponent && !terrain);
-        button->setText(hasEvent ? "Edit event…" : "Add event…");
-        button->setToolTip(opponent ? "Use Gameplay → Visual Rules for opponent settings." :
-                           button->isEnabled() ? button->text()+"  Edit touch and interaction events for this object." :
-                           "Select one free object to edit its event.");
-    }
     if (index>=0) {
         auto *item=list->item(index+1);
         if (hasEvent && item->icon().isNull()) item->setIcon(viewportIcon(ViewportIcon::Nodes));
         if (!hasEvent && !item->icon().isNull()) item->setIcon(QIcon());
-        item->setToolTip(eventButton->isEnabled() ? "Double-click to edit object logic" : QString());
+        item->setToolTip(objectNodes->isEnabled() ? "Double-click to edit object logic" : QString());
     }
-    nodeEditor->target(eventButton->isEnabled() ? index : -1,
+    nodeEditor->target(objectNodes->isEnabled() ? index : -1,
                        index>=0 ? list->item(index+1)->text() : QString(),project);
     frameMapSelection->setEnabled(index != -2);
     frame3DSelection->setEnabled(index != -2);
@@ -2733,6 +2864,7 @@ void Editor::setUpWorkspace() {
         }
     }
     tileWorkspace = new TileWorkspace(*scene.tiles, [this]{ beforeEdit("edit tile game"); }, this, tileCommands);
+    tileWorkspace->debugWith(&debugger);
     tileWorkspace->applyNodes=[this]{return applyNodes(false);};
     setCentralWidget(tileWorkspace);
     // Without the 3D docks Qt can grow the guide to fill the whole workspace.
@@ -2903,7 +3035,7 @@ void Editor::playGame() {
 }
 
 void Editor::openNodes() {
-    nodeEditor->target(eventButton->isEnabled() ? selected : -1,
+    nodeEditor->target(objectNodes->isEnabled() ? selected : -1,
                        selected>=0 ? list->item(selected+1)->text() : QString(),project,true);
     nodePanel->open();
     nodeEditor->setFocus();
@@ -2929,7 +3061,8 @@ void Editor::changeObjectEvent(int index,const ObjectEvent &next,bool continuing
             }
             for (const auto &row:scene.rules) {
                 const auto rule=row.toArray();
-                if (rule.at(3)=="give" && rule.at(4)==previous.give) itemConsumers.clear();
+                for (int i=3;i<rule.size();i+=2)
+                    if (rule.at(i)=="give" && rule.at(i+1)==previous.give) itemConsumers.clear();
             }
         }
     }
@@ -2943,19 +3076,6 @@ void Editor::changeObjectEvent(int index,const ObjectEvent &next,bool continuing
     if (membershipChanged || !continuing) showSelection(index);
 }
 
-void Editor::editEvent() {
-    if (selected<0 || scene.objects[selected].placement || scene.objects[selected].terrain) return;
-    if (scene.arena && scene.objects[selected].asset=="humanoid") {
-        statusBar()->showMessage("Edit opponent settings in Project → Gameplay and Logic…",4000);
-        return;
-    }
-    auto event=scene.objects[selected].event;
-    bool fromPreset=false;
-    if (!editObjectEvent(this,event,scene,project,fromPreset)) return;
-    // Replacing a pickup with another behavior is independent of renaming its item.
-    changeObjectEvent(selected,event,false,!fromPreset);
-}
-
 bool Editor::updateManifest(const QString &manifest, const QString &key, QJsonValue value) {
     QFile f(manifest);
     if (!f.open(QIODevice::ReadOnly)) { QMessageBox::warning(this,"Project",f.errorString()); return false; }
@@ -2965,22 +3085,6 @@ bool Editor::updateManifest(const QString &manifest, const QString &key, QJsonVa
     const auto bytes = QJsonDocument(header).toJson();
     if (bytes.size()>flow::manifestLimit) { QMessageBox::warning(this,"Project","The project manifest is too large."); return false; }
     return write(manifest,bytes);
-}
-
-void Editor::editHud() {
-    auto hud=scene.hud;
-    if (!project.isEmpty()) {
-        QFile f(project);
-        if (!f.open(QIODevice::ReadOnly)) { QMessageBox::warning(this,"Project HUD",f.errorString()); return; }
-        auto header=QJsonDocument::fromJson(f.readAll()).object();
-        if (header.contains("hud") && !ItemIndicator::read(header["hud"].toObject(),hud)) {
-            QMessageBox::warning(this,"Project HUD","Invalid HUD item indicator."); return;
-        }
-    }
-    if (!editIndicator(this,hud,scene)) return;
-    if (project.isEmpty()) { beforeEdit("edit HUD"); scene.hud=hud; }
-    else if (!updateManifest(project,"hud",hud.json())) return;
-    playView()->world.hud=hud; playView()->update();
 }
 
 void Editor::newProject(bool useCurrent, Starter starter, QString folder) {

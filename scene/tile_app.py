@@ -11,7 +11,9 @@ _PALETTE = (0, 0xff99, 0xeda9, 0x5dd5)
 
 
 def _restart():
-    global _player, _gems, _total, _score, _items, _message, _ending
+    global _player, _gems, _total, _score, _items, _message, _ending, _failed
+    _failed = False
+    _reset_logic()
     _items, _message, _ending = set(), "", ""
     _gems = set()
     for y, row in enumerate(GAME["rows"]):
@@ -20,8 +22,51 @@ def _restart():
                 _player = (x, y)
             elif tile == "*":
                 _gems.add((x, y))
+    global _motion,_last_motion
+    _last_motion = ticks_ms()
+    _motion = dict(physics=False,v0=0,v1=0,r0=0,r1=0,a0=0,a1=0,gravity=0,friction=0,
+                   ground=_blocked_cell(_player[0],_player[1]+1),zoom=100,focus=None,pan=0,shake=0,stride=0,poseTime=0)
     _total = len(_gems)
     _score = 0
+
+
+def _game_id():
+    return [SAVE_ID, GAME["title"], GAME["rows"]]
+
+
+def _capture():
+    return [_player, list(_gems), _score, dict(_motion)]
+
+
+def _restore(data, vm):
+    global _player, _gems, _score
+    global _motion,_last_motion
+    player, gems, score, motion = data
+    x, y = player
+    rows = GAME["rows"]
+    left = {tuple(p) for p in gems}
+    if not (0<=y<len(rows) and 0<=x<len(rows[y])) or rows[y][x]=="#" or len(left)+score!=_total:
+        raise ValueError()
+    for a,b in left:
+        if a<0 or b<0 or rows[b][a]!="*":
+            raise ValueError()
+    if not isinstance(motion,dict) or not 50<=motion.get("zoom",0)<=300 or _blocked_cell(x,y):
+        raise ValueError()
+    _motion = dict(motion)
+    _last_motion = ticks_ms()
+    _player, _gems, _score = (x,y), left, score
+
+
+def _resume(elapsed):
+    pass
+
+
+def _check_zones(vm):
+    if not _dialogue and _mode=="walking" and not _restored:
+        for event in _zone_events(GAME.get("rules",()), *_player):
+            _trigger(vm,event)
+            if _dialogue or _ending or _restored:
+                break
 
 
 def _trigger(vm, event):
@@ -30,6 +75,8 @@ def _trigger(vm, event):
         _rules(vm,event,GAME["rules"],_score,_items)
         if _ending:
             _mode = "won"
+        elif event=="start":
+            _check_zones(vm)
 
 
 def _spans(frame):
@@ -73,24 +120,35 @@ def _draw(vm):
             _center(draw, "Center to restart", height//2+22, 0xffff)
     else:
         rows = GAME["rows"]
-        cell = min((width-8)//len(rows[0]), (height-28)//len(rows))
-        ox = (width-cell*len(rows[0]))//2
-        oy = (height+20-cell*len(rows))//2
+        sx,sy,w,h = _window(rows)
+        cell = min((width-8)//w, (height-28)//h)
+        ox = (width-cell*w)//2
+        oy = (height+20-cell*h)//2
         if _message and ticks_diff(ticks_ms(),_deadline)<0:
             _center(draw,_message,oy-18,0xffff)
         else:
             draw.text(Vector(ox, oy-18), "Score  %d / %d" % (_score, _total), 0xffff)
-        for y, row in enumerate(rows):
-            for x, tile in enumerate(row):
-                px, py = ox+x*cell, oy+y*cell
+        bg,fg = GAME.get("layer0"),GAME.get("layer1")
+        for y in range(sy,sy+h):
+            for x in range(sx,sx+w):
+                tile = rows[y][x]
+                px, py = ox+(x-sx)*cell, oy+(y-sy)*cell
                 color = 0x2348 if (x+y)%2 else 0x29e8
                 draw.fill_rectangle(Vector(px,py), Vector(cell,cell), color)
+                if bg and bg[y][x]!=".":
+                    _draw_sprite(draw,px,py,cell,9+int(bg[y][x]))
                 if tile == "#":
                     draw.fill_rectangle(Vector(px+1,py+1),Vector(cell-2,cell-2),0x432d)
                     draw.fill_rectangle(Vector(px+1,py+1),Vector(cell-2,max(1,cell//8)),0x74b3)
                 elif (x,y) in _gems:
                     _draw_sprite(draw,px,py,cell,2+_frame)
-        _draw_sprite(draw,ox+_player[0]*cell,oy+_player[1]*cell,cell,_frame)
+                if (x,y)==_player:
+                    _draw_sprite(draw,px,py,cell,_player_frame(ticks_ms()))
+                if fg and fg[y][x]!=".":
+                    _draw_sprite(draw,px,py,cell,9+int(fg[y][x]))
+    if _mode=="walking":
+        _draw_hud(draw,_items)
+    _draw_dialogue(draw)
     draw.swap()
 
 
@@ -98,9 +156,9 @@ def start(vm):
     global _mode, _frame, _last_frame, _center_held, _sprites
     _mode, _frame, _last_frame = "title", 0, ticks_ms()
     _center_held = False
-    if GAME["sound"] or any(r[3]=="chime" for r in GAME.get("rules",())):
+    if GAME["sound"] or any(r[3] in ("chime","music","sound") or (len(r)==7 and r[5] in ("chime","music","sound")) for r in GAME.get("rules",())):
         _prepare_chime(vm)
-    _sprites = [_spans(frame) for frame in GAME["frames"]]
+    _sprites = [_spans(frame) for frame in GAME["frames"]+GAME.get("art",[])]
     _restart()
     _draw(vm)
     return True
@@ -108,6 +166,7 @@ def start(vm):
 
 def run(vm):
     global _mode, _frame, _last_frame, _center_held, _score, _player
+    global _last_motion
     key = vm.button
     if key == BUTTON_BACK:
         vm.back()
@@ -122,23 +181,36 @@ def run(vm):
             _trigger(vm,"start")
             _draw(vm)
         return
-    changed = False
-    if key in _DIRECTIONS:
+    if _dialogue:
+        _last_motion = now
+        if _choose(vm,key,confirm):
+            _draw(vm)
+        return
+    _tick_audio(vm)
+    changed = _tick_timers(vm)
+    if _mode != "walking" or _dialogue or (changed and _restored):
+        _draw(vm)
+        return
+    dt = max(0,ticks_diff(now,_last_motion))
+    _last_motion = now
+    if _bindings or _down:
+        changed = bool(_down) or changed
+        if _input(vm,key):
+            changed = True
+            key = -1
+        if _ending or _dialogue or _restored:
+            _draw(vm)
+            return
+    if key in _DIRECTIONS and not _motion["physics"]:
         dx, dy = _DIRECTIONS[key]
         x, y = _player[0]+dx, _player[1]+dy
-        rows = GAME["rows"]
-        if 0 <= y < len(rows) and 0 <= x < len(rows[y]) and rows[y][x] != "#":
-            _player = (x, y)
+        if not _blocked_cell(x,y):
+            _move_cell(vm,x,y)
             changed = True
-            _trigger(vm,"step")
-            if _mode=="walking" and _player in _gems:
-                _gems.remove(_player)
-                _score += 1
-                if GAME["sound"]:
-                    _play_chime(vm)
-                _trigger(vm,"pickup")
-                if not _gems:
-                    _mode = "won"
+    if _mode=="walking" and not _dialogue:
+        changed = _motion_tick(vm,dt) or changed
+        changed = changed or _player_frame(now)!=_motion.get("last")
+        _motion["last"] = _player_frame(now)
     if ticks_diff(now, _last_frame) >= 240:
         _frame ^= 1
         _last_frame = now
@@ -149,5 +221,130 @@ def run(vm):
 
 def stop(vm):
     global _sprites, _gems
+    _timers.clear()
     _sprites = []
     _gems = set()
+
+
+def _blocked_cell(x,y):
+    rows = GAME["rows"]
+    return (x<0 or y<0 or y>=len(rows) or x>=len(rows[y]) or rows[y][x]=="#" or
+            ("layer2" in GAME and GAME["layer2"][y][x]=="#"))
+
+
+def _move_cell(vm,x,y):
+    global _player, _mode, _score
+    _player = x,y
+    _motion["stride"] = 180
+    _trigger(vm,"step")
+    if _mode=="walking" and not _restored and not _dialogue and _player in _gems:
+        _gems.remove(_player)
+        _score += 1
+        if GAME["sound"]:
+            _play_chime(vm)
+        _trigger(vm,"pickup")
+        if not _gems and not _dialogue and not _restored:
+            _timers.clear()
+            _mode = "won"
+    _check_zones(vm)
+    return _mode=="walking" and not _restored and not _dialogue
+
+
+def _motion_command(action,arg):
+    m = _motion
+    parts = arg.split(",")
+    if action=="animation":
+        name,clip = arg.split("=")
+        m[name] = clip
+    elif action=="pose":
+        m["pose"],m["poseTime"] = parts[0],int(parts[1])
+    elif action=="pan":
+        m["from"] = m["focus"] if m["focus"] is not None else _player
+        m["focus"] = m["from"]
+        m["target"] = int(parts[0]),int(parts[1])
+        m["pan"] = m["duration"] = int(parts[2])
+    elif action=="cameraFollow":
+        m["focus"],m["pan"] = None,0
+    elif action=="shake":
+        m["power"],m["shake"] = int(parts[0]),int(parts[1])
+    elif action=="zoom":
+        m["zoom"] = int(arg)
+    elif action=="jump":
+        if m["ground"]:
+            m["v1"],m["ground"] = -int(arg),False
+    else:
+        m["physics"] = True
+        if action in ("velocity","acceleration"):
+            for i in range(2):
+                if parts[i]!="*":
+                    m[action[0]+str(i)] = int(parts[i])
+        else:
+            m[action] = int(arg)
+
+
+def _motion_tick(vm,ms):
+    m = _motion
+    dirty = m["shake"] or m["pan"] or m["poseTime"] or m["stride"]
+    for k in ("shake","stride","poseTime","pan"):
+        if m[k]:
+            m[k] = max(0,m[k]-ms)
+            if k=="pan":
+                t = 1-m[k]/m["duration"]
+                t = t*t*(3-2*t)
+                m["focus"] = [a+(b-a)*t for a,b in zip(m["from"],m["target"])]
+    if not m["physics"]:
+        return dirty
+    before = _player
+    left = min(ms,200)
+    while left>0:
+        dt = min(left,10)*.001
+        left -= 10
+        for axis,vkey,rkey in ((0,"v0","r0"),(1,"v1","r1")):
+            a = m["a1"]+m["gravity"] if axis else m["a0"]
+            v = max(-30,min(30,m[vkey]+a*dt))
+            if not axis and not a:
+                drag = m["friction"]*dt
+                v -= max(-drag,min(drag,v))
+            m[vkey] = v
+            m[rkey] += v*dt
+            rem = m[rkey]
+            if axis and v:
+                m["ground"] = False
+            if abs(rem)<.5:
+                if axis and rem>=0 and v>=0 and _blocked_cell(_player[0],_player[1]+1):
+                    m[rkey] = m[vkey] = 0
+                    m["ground"] = True
+                continue
+            step = -1 if rem<0 else 1
+            x,y = _player[0]+(0 if axis else step),_player[1]+(step if axis else 0)
+            if _blocked_cell(x,y):
+                if axis and step>0:
+                    m["ground"] = True
+                m[rkey] = m[vkey] = 0
+            else:
+                m[rkey] -= step
+                if not _move_cell(vm,x,y):
+                    return True
+    return dirty or _player!=before
+
+
+def _player_frame(now):
+    m = _motion
+    name = (m["pose"] if m["poseTime"] else "run" if abs(m["v0"])>=5 else
+            "walk" if m["stride"] or abs(m["v0"])>.1 else "idle")
+    if name!=m.get("state"):
+        m["state"],m["since"] = name,now
+    if name not in m:
+        return _frame
+    seq,rate = m[name].split(",")
+    i = int(seq[ticks_diff(now,m["since"])//int(rate)%len(seq)])-1
+    return i if i<2 else i+2 if i+2<len(_sprites) else 0
+
+
+def _window(rows):
+    m = _motion
+    size = 1600//m["zoom"]
+    w,h = min(size,len(rows[0])),min(size,len(rows))
+    x,y = m["focus"] if m["focus"] is not None else _player
+    shift = (m["power"] if m["shake"]//40%2 else -m["power"]) if m["shake"] else 0
+    return max(0,min(len(rows[0])-w,int(x+.5)-w//2+shift)),max(0,min(len(rows)-h,int(y+.5)-h//2-shift)),w,h

@@ -21,10 +21,44 @@
 namespace studio_nodes {
 using namespace logic;
 inline constexpr int widthNode = 166, heightNode = 90;
-inline const QStringList titles{"Trigger", "Condition", "Action"};
-inline const QColor colors[]{"#63d6bd", "#f0bf74", "#a9afff"};
+inline const QStringList titles{"Trigger", "Condition", "Action", "Else"};
+inline const QColor colors[]{"#63d6bd", "#f0bf74", "#a9afff","#ffab91"};
+
+inline bool propReference(const QString &op) { return op=="object" || op=="contact" || op=="collision" || objectAction(op); }
 
 inline QString valueHint(const Node &n) {
+    static const QMap<QString,QString> examples{
+        {"inState","active"},{"body","18,4,18,16"},{"leap","7"},{"rig","follow,3,0.3,800"},
+        {"particles","sparks,32,1200,160,210"},{"panel","menu|Paused|28|51|-|Resume=-|Inventory=bag"},
+        {"profile","on"},{"function","reward"},{"call","reward"},{"cooldown","boost=500"},{"bind","leap=Up"},
+        {"pressed","leap"},{"held","leap"},{"released","leap"},{"compare","points >= goal+2"},{"calc","points=points+2*bonus"},
+        {"gravity","24"},{"jump","10"},{"velocity","5,*"},{"acceleration","12,*"},{"friction","15"},
+        {"zoom","150"},{"shake","1,350"},{"pan","12,4,1500"},{"animation","walk=12,160"},{"pose","interact,400"}};
+    if(examples.contains(n.op)) return examples.value(n.op);
+    if (n.op=="collision") return "Pick two props";
+    if (propReference(n.op)) return "Pick a prop";
+    if (n.op=="health") return "100";
+    if (n.op=="healthBelow" || n.op=="recover" || n.op=="hurtPlayer") return "10";
+    if (n.op=="stream") return "12";
+    if (n.op=="budget") return "15,48";
+    if (n.op=="hud") return "life|bar|HP|8|8";
+    if (n.op=="clearHud") return "life";
+    if (n.op=="sound") return "Coin|80|784,1047";
+    if (n.op=="music") return "Meadow|180|392,494,587,0,494,440,392,0";
+    if (n.op=="flag" || n.op=="setFlag" || n.op=="clearFlag") return "ready";
+    if (n.op=="signal" || n.op=="emit") return "unlock";
+    if (n.op=="save" || n.op=="load") return "slot1";
+    if (n.op=="ask") return "shop|Trade?|Yes|No";
+    if (n.op=="choice") return "shop=1";
+    if (n.op=="enter" || n.op=="leave") return "0,0,2,2";
+    if (n.op=="chance") return "50";
+    if (n.op=="seed") return "123";
+    if (n.op=="loot") return "Coin|Key";
+    if (n.op=="trade") return "Coin=2|Pass=1";
+    if (n.op=="count" || n.op=="grant" || n.op=="consume") return "Coin=2";
+    if (n.op=="set" || n.op=="add" || n.op=="equals" || n.op=="atleast" || n.op=="below") return "coins=1";
+    if (n.op=="after" || n.op=="every") return "bell=1000";
+    if (n.op=="timer" || n.op=="running" || n.op=="cancel") return "Timer name";
     if (n.op=="prompt") return "Interaction prompt";
     if (n.op=="go") return "Choose scene";
     if (n.op=="message" || n.op=="finish" || n.op=="fail") return "Message";
@@ -46,6 +80,8 @@ inline QRectF bounds(const Graph &graph) {
 
 class Canvas final : public QWidget {
   public:
+    std::function<QString(const QString &)> propName;
+    QSet<int> executing;
     Graph graph;
     QSet<int> selected;
     std::function<void()> changed;
@@ -108,9 +144,12 @@ class Canvas final : public QWidget {
         if (i<0 || graph[i].op==op) return;
         checkpoint();
         auto &n=graph[i];
+        const bool sameTarget=propReference(n.op) && propReference(op);
+        const auto id=n.value.section('|',0,0);
         const bool keep=n.takesValue() && valueHint(n)==valueHint(Node{n.type,op});
         n.op=op;
         if (!n.takesValue()) n.value.clear();
+        else if (sameTarget) n.value=id+(op=="collision" ? "|" : actorDefault(op).isEmpty() ? QString() : "|"+actorDefault(op));
         else if (!keep) n.value=defaultValue(op);
         refresh();
     }
@@ -192,11 +231,18 @@ class Canvas final : public QWidget {
         setFocus();
     }
     static QString defaultValue(const QString &op) {
+        if (op=="set" || op=="add" || op=="equals" || op=="atleast" || op=="below") return "coins=1";
+        if (op=="after" || op=="every") return "bell=1000";
+        if (op=="timer" || op=="running" || op=="cancel") return "bell";
         if (op=="score" || op=="shield" || op=="heal") return "1";
         if (op=="message") return "Ready!";
         if (op=="fail") return "Game over";
         if (op=="finish") return "You win!";
-        return "Key";
+        if (op=="collision") return "|";
+        if (!actorDefault(op).isEmpty()) return "|"+actorDefault(op);
+        if (propReference(op)) return {};
+        const auto hint=valueHint(Node{Action,op});
+        return hint=="Item name" ? "Key" : hint;
     }
     void erase() {
         if (selected.isEmpty()) return;
@@ -260,7 +306,12 @@ class Canvas final : public QWidget {
                           std::clamp(int(center.y())-h/2,0,height()-h),w,h);
     }
     void editValue(int i) {
-        if (eventTools && graph[i].op=="go") {
+        if (propName && propReference(graph[i].op)) {
+            selected={i};
+            refresh();
+            return;
+        }
+        if (eventTools && (graph[i].op=="go" || graph[i].op=="open")) {
             eventTools->menu(i,mapToGlobal(last.toPoint()));
             return;
         }
@@ -304,7 +355,7 @@ class Canvas final : public QWidget {
         const bool upstream=fromInput;
         const auto pos=freePosition(clicked ? graph[wire].pos+QPointF(upstream ? -222 : 222,0) :
                                     world(last)-QPointF(upstream ? widthNode : 0,54));
-        for (Type type : {Trigger,Condition,Action}) {
+        for (Type type : {Trigger,Condition,Action,Else}) {
             if (!compatible(type) || (actionsOnly && type!=Action)) continue;
             const bool replace=upstream && graph[source].input>=0 &&
                                !accepts(graph[graph[source].input].type,type);
@@ -361,7 +412,7 @@ class Canvas final : public QWidget {
     }
     int port(QPointF p,bool input) const {
         for (int i=graph.size()-1;i>=0;--i) {
-            if (graph[i].type==(input ? Trigger : Action)) continue;
+            if (input ? graph[i].type==Trigger : graph[i].type>=Action) continue;
             if (QLineF(p,socket(i,input)).length()<=std::max(11.,6./zoom)) return i;
         }
         return -1;
@@ -412,7 +463,7 @@ class Canvas final : public QWidget {
             int from=graph[i].input;
             if (from<0) continue;
             connected.insert(from);
-            auto color=colors[graph[from].type];
+            auto color=colors[graph[i].type==Else ? Else : graph[from].type];
             if (wiring && (fromInput ? wire : dest)==i) color.setAlpha(70);
             link(socket(from,false),socket(i,true),color);
         }
@@ -433,13 +484,19 @@ class Canvas final : public QWidget {
             if (available) outline=QColor("#83f3c1");
             else if (active && i!=wire) outline=QColor("#ff8e86");
             p.setBrush(active && snap ? QColor("#25453f") : QColor("#252f3a"));
-            p.setPen(QPen(outline,active ? 3. : available || selected.contains(i) ? 2. : 1.));
+            if (executing.contains(i)) outline=QColor("#49f7b2");
+            p.setPen(QPen(outline,executing.contains(i) ? 4. : active ? 3. : available || selected.contains(i) ? 2. : 1.));
             p.drawRoundedRect(box,7,7);
             p.save();p.translate(n.pos);
             p.setPen(Qt::NoPen);p.setBrush(QColor(color.red(),color.green(),color.blue(),38));
             p.drawRoundedRect(QRectF(1,1,widthNode-2,27),6,6);
             QFont f=font();f.setPixelSize(12);f.setBold(true);p.setFont(f);
-            p.setPen(color);p.drawText(13,19,titles[n.type].toUpper());
+            auto heading=titles[n.type].toUpper();
+            if (!eventTools && n.type==Condition) {
+                if (n.input>=0 && graph[n.input].type==Condition) heading=n.join+" "+heading;
+                else if (n.join.endsWith("NOT")) heading="NOT "+heading;
+            }
+            p.setPen(color);p.drawText(13,19,heading);
             if (n.type==Action && !eventTools) p.drawText(QRect(90,0,63,28),Qt::AlignRight|Qt::AlignVCenter,QString("#%1").arg(++order));
             auto field=[&](QRectF r,QString text,bool dropdown) {
                 const bool hot=i==hover && r.contains(pt-n.pos);
@@ -460,7 +517,8 @@ class Canvas final : public QWidget {
                 }
             };
             field(operationBox(n),caption(n.op),true);
-            if (n.takesValue()) field(valueBox,n.value.isEmpty() ? valueHint(n) : n.value,false);
+            if (n.takesValue()) field(valueBox,n.value.isEmpty() ? valueHint(n) :
+                propName && propReference(n.op) ? propName(n.value) : n.value,false);
             p.restore();
             auto drawSocket=[&](bool input,QColor fill,bool loose) {
                 const auto center=socket(i,input);
@@ -479,7 +537,7 @@ class Canvas final : public QWidget {
                 }
             };
             if (n.type!=Trigger) drawSocket(true,n.input<0 ? color : colors[graph[n.input].type],n.input<0);
-            if (n.type!=Action) drawSocket(false,color,!connected.contains(i));
+            if (n.type<Action) drawSocket(false,color,!connected.contains(i));
         }
         if (boxing) {
             p.setBrush(QColor(120,196,255,36));p.setPen(QPen(QColor("#91c8ff"),1,Qt::DashLine));
@@ -565,9 +623,9 @@ class Canvas final : public QWidget {
             actions[C::Duplicate]=commands.addAction("Duplicate",this,&Canvas::duplicateNodes);
             actions[C::AddConnected]=commands.addAction("Add Connected",this,[this,i]{
                 // An action has no output. Branch from its source or fill a missing input.
-                const bool branch=graph[i].type==Action && graph[i].input>=0;
+                const bool branch=graph[i].type>=Action && graph[i].input>=0;
                 wire=branch ? graph[i].input : i;
-                fromInput=graph[wire].type==Action;
+                fromInput=graph[wire].type>=Action;
                 extendWire(true,branch);
             });
         } else if (!eventTools) {

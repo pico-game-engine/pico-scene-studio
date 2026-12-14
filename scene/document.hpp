@@ -32,6 +32,7 @@ struct Object {
     std::shared_ptr<EditorState> editor = std::make_shared<EditorState>();
     // Edits replace this immutable snapshot. Copies and Undo share untouched grids.
     std::shared_ptr<const Terrain> terrain;
+    QUuid id = QUuid::createUuid();
     QTransform terrainTransform() const;
     QJsonArray terrainGrid() const;
     QByteArray terrainGridKey() const;
@@ -52,6 +53,10 @@ struct ArenaRules {
     QJsonObject json() const { return {{"enemyHP",enemyHP},{"shield",shield},{"interval",interval}}; }
 };
 struct Scene {
+    int objectIndex(const QUuid &id) const;
+    bool canOpen(int source, int target) const;
+    QString checkTargets() const { return checkTargets(rules); }
+    QString checkTargets(const QJsonArray &rows) const;
     bool hasTerrain() const;
     double ground(QPointF p) const;
     QVector3D normal(QPointF p) const;

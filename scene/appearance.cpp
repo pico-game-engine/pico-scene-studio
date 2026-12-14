@@ -78,6 +78,8 @@ void applyTheme(int index) {
         }
         QListWidget::item { padding:4px; }
         QPushButton,QToolButton { color:%1; background:%4; border:1px solid transparent; border-radius:4px; padding:4px 6px; }
+        /* Instant menus use the whole button. Play has its own split menu-arrow. */
+        QToolButton::menu-indicator { image:none; width:0px; height:0px; }
         QPushButton { border-color:%7; padding:6px 12px; }
         QPushButton:hover,QToolButton:hover,QPushButton:focus,QToolButton:focus,QLineEdit:focus { border-color:%5; }
         QToolButton:checked:enabled,QPushButton:checked:enabled,QToolButton#play:enabled { background:%5; color:%6; }

@@ -1,4 +1,5 @@
 #include "game_flow.hpp"
+#include "actors.hpp"
 #include "studio_tools.hpp"
 #include "game_package.hpp"
 #include <QCheckBox>
@@ -291,7 +292,9 @@ QString largeRoomWarning(const PlayWorld &world, const Library &library) {
             return QString("%1 may need %2 KiB for SD buffers and terrain meshes. The reference "
                 "PicoCalc had about 176 KiB free before loading a room. Reduce billboard resolution "
                 "or mesh detail, or split the room.")
-                .arg(room.key()).arg((bytes + 1023) / 1024);
+                .arg(room.key()).arg((bytes + 1023) / 1024) +
+                (std::any_of(room->rules.cbegin(),room->rules.cend(),[](const auto &v){return usesAction(v.toArray(),"stream");}) ?
+                    " This estimate counts all scenery before streaming. Check free heap during Play." : "");
     }
     return {};
 }
@@ -320,6 +323,15 @@ QStringList sceneStats(const Scene &scene, const Library &library, double render
     if (buffers >= 0)
         lines << QString("%1   %2 KiB estimated").arg(chunks ? "SD colliders, frames and terrain" : "SD colliders and sampled frames")
                      .arg((buffers + 1023) / 1024);
+    ActorRoom runtime;
+    if (runtime.start(scene,library) && runtime.radius) {
+        runtime.stream(scene.spawn);
+        lines << QString("Streaming · radius %1 · %2 of %3 props active at start")
+            .arg(runtime.radius).arg(runtime.level.objects.size()).arg(scene.objects.size());
+        lines << "The full-room estimate includes distant props. Use Device budget in Play to check free heap.";
+    }
+    if (runtime.fps) lines << QString("Device budget · %1 FPS · %2 KiB minimum free heap")
+                             .arg(runtime.fps).arg(runtime.minKB);
     if (renderMs>0) lines << QString("Last desktop 3D render   %1 ms").arg(renderMs,0,'f',2);
     return lines;
 }

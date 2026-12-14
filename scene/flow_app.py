@@ -110,8 +110,7 @@ def run(vm):
         elif confirm:
             level = LEVELS.get(_room) if not TILES else None
             node = _record(FLOW[level]) if level else _screen
-            failed = _failed or (not TILES and _arena and _arena.shield<=0)
-            target = node["to"][1 if failed else 0]
+            target = node["to"][1 if _failed else 0]
             _visit(vm,target or LEVELS[node["scene"]])
     elif kind in ("menu","over"):
         if confirm:

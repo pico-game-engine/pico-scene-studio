@@ -1,25 +1,627 @@
 # Execute the same validated rows as the desktop rule editor.
-def _rules(vm, trigger, rows, score, items, arena=None):
-    global _message, _ending, _deadline, _failed
-    for event, test, value, action, arg in rows:
-        if trigger != event:
+_counters, _timers, _quantities, _solid = {}, {}, {}, {}
+_flags, _zones, _invisible, _disabled = set(), set(), set(), set()
+_dialogue, _checkpoint, _restored, _random = [], None, False, 1
+_hp = _max_hp = 100
+_hud = {}
+_music = ""
+_tracks = {}
+_bindings, _down = {}, None
+_rt = _profile = None
+
+
+def _leave_room():
+    global _down, _profile
+    _profile = None
+    _down = None
+    _bindings.clear()
+    _timers.clear()
+    _zones.clear()
+    _invisible.clear()
+    _disabled.clear()
+    _solid.clear()
+    for key in list(_counters):
+        if key.startswith("local.") or key.startswith("@"):
+            del _counters[key]
+    for key in list(_flags):
+        if key.startswith("local.") or key.startswith("@"):
+            _flags.discard(key)
+
+
+def _reset_logic():
+    global _checkpoint, _restored, _random, _hp, _max_hp, _music
+    _hp = _max_hp = 100
+    _hud.clear()
+    _music = ""
+    _tracks.clear()
+    _flags.clear()
+    _counters.clear()
+    _quantities.clear()
+    _dialogue.clear()
+    _leave_room()
+    _checkpoint, _restored, _random = None, False, ticks_ms() & 65535
+
+
+def _roll(limit):
+    global _random
+    _random = (_random*25173+13849) & 65535
+    return (_random*limit) >> 16
+
+
+def _quantity(items, name):
+    return _quantities.get(name, 1) if name in items else 0
+
+
+def _give(items, name, count=1):
+    number = min(999999, _quantity(items, name)+count)
+    if number > 0:
+        items.add(name)
+        _quantities[name] = number
+    else:
+        items.discard(name)
+        _quantities.pop(name, None)
+
+
+def _zone_events(rows, x, z):
+    global _zones
+    events, inside = [], set()
+    for row in rows:
+        event = row[0]
+        if not (event.startswith("enter:") or event.startswith("leave:")):
             continue
-        if ((test=="has" and value not in items) or (test=="lacks" and value in items)
-                or (test=="score" and int(value)!=score)
-                or (test=="shield" and (not arena or int(value)!=arena.shield))):
+        name = event[6:]
+        a, b, w, h = map(float, name.split(","))
+        hit = a <= x < a+w and b <= z < b+h
+        if hit:
+            inside.add(name)
+        if hit != (name in _zones) and hit == event.startswith("enter:") and event not in events:
+            events.append(event)
+    _zones = inside
+    return events
+
+
+def _choose(vm, button, confirm):
+    global _answer
+    if button in (BUTTON_UP, BUTTON_LEFT):
+        _answer = (_answer-1) % (len(_dialogue)-2)
+    elif button in (BUTTON_DOWN, BUTTON_RIGHT):
+        _answer = (_answer+1) % (len(_dialogue)-2)
+    elif confirm:
+        event = "choice:" + _dialogue[0] + "=" + str(_answer+1)
+        _dialogue.clear()
+        elapsed = ticks_diff(ticks_ms(), _asked)
+        for name in _timers:
+            deadline, interval = _timers[name]
+            _timers[name] = (ticks_add(deadline,elapsed), interval)
+        _resume(elapsed)
+        _trigger(vm, event)
+    else:
+        return False
+    return True
+
+
+def _draw_dialogue(draw):
+    if not _dialogue:
+        return
+    draw.fill_rectangle(Vector(4,48), Vector(312,224), 0x10e4)
+    draw.text(Vector(16,66), _dialogue[1], 0xffff)
+    for i in range(len(_dialogue)-2):
+        y = 104+i*38
+        if i == _answer:
+            draw.fill_rectangle(Vector(10,y-5),Vector(300,30),0x2410)
+        draw.text(Vector(16,y), _dialogue[i+2], 0xff51 if i==_answer else 0xffff)
+
+
+def _notice(text):
+    global _message, _deadline
+    _message, _deadline = text, ticks_add(ticks_ms(),2500)
+
+
+def _write_save(path, data):
+    import os
+    value = json.dumps(data).encode()
+    if len(value)>65536:
+        raise ValueError()
+    with open(path+".tmp", "wb") as file:
+        if file.write(value)!=len(value):
+            raise OSError()
+    # FAT may refuse to replace an existing file. Keep the last complete
+    # save recoverable until the replacement has been renamed.
+    try:
+        os.remove(path+".bak")
+    except OSError:
+        pass
+    try:
+        os.rename(path, path+".bak")
+    except OSError:
+        pass
+    os.rename(path+".tmp", path)
+    try:
+        os.remove(path+".bak")
+    except OSError:
+        pass
+
+
+def _read_save(path):
+    try:
+        file = open(path, "rb")
+    except OSError:
+        file = open(path+".bak", "rb")
+    with file:
+        # Avoid allocating the full slot limit for small games.
+        file.seek(0, 2)
+        if file.tell()>65536:
+            raise ValueError()
+        file.seek(0)
+        return json.load(file)
+
+
+def _progress(vm, action, slot, items):
+    global _checkpoint, _restored, _hp, _max_hp, _music
+    try:
+        if slot:
+            path = __file__+"."+slot+".sav"
+        if action in ("checkpoint", "save"):
+            now = ticks_ms()
+            timers = {k:[max(1,ticks_diff(v[0],now)),v[1]] for k,v in _timers.items()}
+            data = dict(version=1, bindings=dict(_bindings), hp=_hp, maximum=_max_hp, hud=dict(_hud), music=_music, game=_game_id(), level=_capture(), seed=_random, timers=timers,
+                        counters=dict(_counters), flags=list(_flags), zones=list(_zones),
+                        bag={k:_quantity(items,k) for k in items}, hidden=list(_invisible),
+                        disabled=list(_disabled), solid=list(_solid.items()))
+            if action=="checkpoint":
+                _checkpoint = data
+                _notice("Checkpoint set")
+            else:
+                _write_save(path, data)
+                _notice("Game saved")
+            return
+        data = _checkpoint if action=="respawn" else _read_save(path)
+        if not data or data["version"]!=1 or data["game"]!=_game_id():
+            raise ValueError()
+        seed = int(data["seed"]) & 65535
+        counts = {k:int(v) for k,v in data["counters"].items()}
+        bag = {k:int(v) for k,v in data["bag"].items()}
+        solid = {int(k):bool(v) for k,v in data["solid"]}
+        values = [set(data[k]) for k in ("flags","zones","hidden","disabled")]
+        timers = data["timers"]
+        for k, (remaining, interval) in timers.items():
+            if not (1<=remaining<=3600000 and 0<=interval<=3600000):
+                raise ValueError()
+        maximum = max(1,min(9999,int(data.get("maximum",100))))
+        hp = max(0,min(maximum,int(data.get("hp",100))))
+        widgets = data.get("hud",{})
+        for widget in widgets.values():
+            label,kind,key,x,y = widget.split("|")
+            int(x),int(y)
+        music = data.get("music","")
+        if music:
+            _track_data(music)
+        _restore(data["level"],vm)
+        _bindings.clear()
+        _bindings.update(data.get("bindings",{}))
+        _hp, _max_hp, _music = hp,maximum,music
+        _hud.clear()
+        _hud.update(widgets)
+        _tracks.clear()
+        if music:
+            _tracks["music"] = _track_data(music)
+        _reset_after_load(items, seed, counts, bag, solid, values)
+        now = ticks_ms()
+        for k, (remaining, interval) in timers.items():
+            _timers[k] = (ticks_add(now, remaining),interval)
+        _restored = True
+        _notice("Respawned" if action=="respawn" else "Game loaded")
+    except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError, MemoryError, OverflowError):
+        _notice("Save failed" if action=="save" else
+                "No checkpoint" if action=="respawn" else "No compatible save")
+
+
+def _reset_after_load(items, seed, counts, bag, solid, values):
+    global _random, _flags, _zones, _invisible, _disabled
+    _random = seed
+    _timers.clear()
+    _flags, _zones, _invisible, _disabled = values
+    _solid.clear()
+    _solid.update(solid)
+    _counters.clear()
+    _counters.update(counts)
+    items.clear()
+    _quantities.clear()
+    for name in bag:
+        _give(items, name, bag[name])
+
+
+def _tick_timers(vm):
+    if not _timers:
+        return False
+    now = ticks_ms()
+    due = []
+    for name in _timers:
+        delta = ticks_diff(_timers[name][0], now)
+        if delta <= 0:
+            due.append((delta, name))
+    due.sort()
+    for _, name in due:
+        if name not in _timers:
             continue
-        if action=="give":
-            items.add(arg)
-        elif action=="take":
-            items.discard(arg)
-        elif action=="chime":
-            _play_chime(vm)
-        elif action=="heal" and arena:
-            arena.shield = min(arena.maximum, arena.shield+int(arg))
-        elif action=="message":
-            _message = arg
-            _deadline = ticks_add(ticks_ms(),2500)
-        elif action in ("finish","fail"):
-            _failed = action=="fail"
-            _ending = arg
+        deadline, interval = _timers[name]
+        late = ticks_diff(now, deadline)
+        if late < 0:
+            continue  # replaced by an earlier event
+        if interval:
+            _timers[name] = (ticks_add(now, interval - late % interval), interval)
+        else:
+            del _timers[name]
+        _trigger(vm, "timer:" + name)
+        if _ending or _dialogue or _restored or (_rt and _rt.panel):
             break
+    return bool(due)
+
+
+def _scoped(key,i):
+    return "@%d."%i+key[5:] if i is not None and key.startswith("self.") else key
+
+
+def _matches(test, value, score, items, arena, instance=None):
+    if test=="inState":
+        return bool(_rt and instance in _rt.machines and _rt.machines[instance][1]==value)
+    if test=="compare":
+        return _expression(value,True,instance)
+    if test=="cooldown":
+        name,ms = value.split("=")
+        if name in _timers:
+            return False
+        _timers[name] = (ticks_add(ticks_ms(),int(ms)),0)
+        return True
+    if test=="always":
+        return True
+    if test=="healthBelow":
+        return _hp<int(value)
+    if test=="flag":
+        return value in _flags
+    if test=="chance":
+        return _roll(100)<int(value)
+    if test=="count":
+        name, amount = value.split("=")
+        return _quantity(items,name)>=int(amount)
+    if test=="running":
+        return value in _timers
+    if test=="has":
+        return value in items
+    if test=="lacks":
+        return value not in items
+    if test=="score":
+        return score==int(value)
+    if test=="shield":
+        return arena is not None and arena.shield==int(value)
+    if test=="chain":
+        passed = None
+        for join, op, arg in value:
+            result = _matches(op, arg, score, items, arena,instance)
+            if join.endswith("NOT"):
+                result = not result
+            if passed is None:
+                passed = result
+            elif join.startswith("OR"):
+                passed = passed or result
+            else:
+                passed = passed and result
+        return passed
+    name, number = value.split("=")
+    count, limit = _counters.get(_scoped(name,instance), 0), int(number)
+    if test=="equals":
+        return count==limit
+    return count>=limit if test=="atleast" else count<limit
+
+
+def _rules(vm, trigger, rows, score, items, arena=None, instance=None):
+    global _restored, _ending, _failed
+    _restored = False
+    if _dialogue or (_rt and _rt.panel):
+        return False
+    events = [trigger]
+    if _rt and instance is not None and trigger.startswith(("contact:","collision:","object:")):
+        name = "touch" if trigger.startswith("contact:") else "hit" if trigger.startswith("collision:") else "use"
+        fn = _rt.transition(instance,name)
+        if fn:
+            events.insert(0,"function:"+fn)
+    allowed = True
+    budget = [32]
+    for event in events:
+        result = _dispatch(vm,event,rows,score,items,arena,events,instance,budget)
+        if result is False:
+            return False
+        if result is None:
+            allowed = False
+    if not _hp and not _ending:
+        _ending, _failed = "Game over", True
+        _timers.clear()
+        return False
+    return allowed
+
+
+def _dispatch(vm, trigger, rows, score, items, arena, events, instance, budget):
+    global _hp, _max_hp, _music, _profile
+    global _ending, _failed, _random, _dialogue, _asked, _answer
+    allowed = True
+    for index,row in enumerate(rows):
+        if trigger != row[0]:
+            continue
+        if _matches(row[1], row[2], score, items, arena,instance):
+            action, arg = row[3], row[4]
+        else:
+            if trigger.startswith("object:"):
+                allowed = None  # veto this prop's built-in event
+            if len(row)!=7:
+                continue
+            action, arg = row[5], row[6]
+        if instance is not None and type(arg)==int and arg==_copies.get(instance,instance):
+            arg = instance
+        profile = _profile
+        if profile:
+            started = ticks_us()
+        try:
+            if action in ("machine","box","avatar","notify","invoke"):
+                i,param = arg
+                if instance is not None and _copies.get(instance,instance)==i:
+                    i = instance
+                fn = _rt.attach(action,i,param)
+                if fn:
+                    budget[0] -= 1
+                    if not budget[0] or _dispatch(vm,"function:"+fn,rows,score,items,arena,events,i,budget) is False:
+                        return False
+            elif action=="profile":
+                _profile = _Profile() if arg=="on" else None
+            elif action in ("body","leap","rig","particles","panel"):
+                _rt.command(action,arg)
+                if action=="panel":
+                    return False
+            elif action=="bind":
+                name,key = arg.split("=")
+                for k in list(_bindings):
+                    if _bindings[k]==name:
+                        del _bindings[k]
+                _bindings[key] = name
+            elif action=="call":
+                budget[0] -= 1
+                if not budget[0]:
+                    return False
+                if _dispatch(vm,"function:"+arg,rows,score,items,arena,events,instance,budget) is False:
+                    return False
+            elif action=="calc":
+                name,expression = arg.split("=")
+                _counters[_scoped(name,instance)] = _expression(expression,False,instance)
+            elif action in ("gravity","velocity","acceleration","friction","jump","zoom","pan","shake","cameraFollow","animation","pose"):
+                _motion_command(action,arg)
+            elif action=="health":
+                _max_hp = _hp = int(arg)
+            elif action in ("hurtPlayer","recover"):
+                before = _hp
+                _hp = max(0,min(_max_hp,_hp+(1 if action=="recover" else -1)*int(arg)))
+                if _hp!=before and len(events)<32:
+                    events.append("death" if not _hp else "hurt" if _hp<before else "healed")
+            elif action=="hud":
+                _hud[arg.split("|")[0]] = arg
+            elif action=="clearHud":
+                _hud.pop(arg,None)
+            elif action in ("music","sound"):
+                if action=="music":
+                    _music = arg
+                _tracks[action] = _track_data(arg)
+                _tick_audio(vm)
+            elif action=="stopMusic":
+                _music = ""
+                _tracks.pop("music",None)
+            elif action in ("navigate","route","move","rotate","patrol","follow","idle","wander","chase","flee","spawn","duplicate","destroy"):
+                i,params = arg
+                if instance is not None and _copies.get(instance,instance)==i:
+                    i = instance
+                _actor(action,i,params)
+            elif action in ("after", "every"):
+                name, number = arg.split("=")
+                ms = int(number)
+                _timers[name] = (ticks_add(ticks_ms(), ms), ms if action=="every" else 0)
+            elif action=="cancel":
+                if arg in _timers:
+                    del _timers[arg]
+            elif action in ("set", "add"):
+                name, number = arg.split("=")
+                name = _scoped(name,instance)
+                count = _counters.get(name, 0) if action=="add" else 0
+                _counters[name] = max(-999999, min(999999, count + int(number)))
+            elif action=="give":
+                _give(items,arg)
+            elif action=="take":
+                _give(items,arg,-1)
+            elif action=="setFlag":
+                _flags.add(arg)
+            elif action=="clearFlag":
+                _flags.discard(arg)
+            elif action=="emit":
+                if len(events)>=32:
+                    return False
+                events.append("signal:"+arg)
+            elif action=="ask":
+                _dialogue, _answer, _asked = arg.split("|"), 0, ticks_ms()
+                return False
+            elif action=="seed":
+                _random = int(arg)
+            elif action=="loot":
+                options = arg.split("|")
+                _give(items, options[_roll(len(options))])
+            elif action in ("grant","consume","trade"):
+                parts = arg.split("|")
+                name, number = parts[0].split("=")
+                count = int(number)
+                if action=="grant":
+                    _give(items,name,count)
+                elif _quantity(items,name)<count:
+                    _notice("Need "+parts[0])
+                    return False
+                else:
+                    _give(items,name,-count)
+                    if action=="trade":
+                        name, number = parts[1].split("=")
+                        _give(items,name,int(number))
+            elif action in ("solid","passable","toggleSolid"):
+                default = arg not in _events or _events[arg]["trigger"]!="touch"
+                _solid[arg] = not _solid.get(arg,default) if action=="toggleSolid" else action=="solid"
+            elif action in ("show","hide","toggleVisible","enable","disable","toggleEnabled"):
+                group = _invisible if action in ("show","hide","toggleVisible") else _disabled
+                if action in ("hide","disable") or (action.startswith("toggle") and arg not in group):
+                    group.add(arg)
+                else:
+                    group.discard(arg)
+            elif action in ("save","load","respawn","checkpoint"):
+                _progress(vm,action,arg,items)
+                return False
+            elif action=="chime":
+                _play_chime(vm)
+            elif action=="heal" and arena:
+                arena.shield = min(arena.maximum, arena.shield+int(arg))
+            elif action=="message":
+                _notice(arg)
+            elif action in ("finish","fail"):
+                _failed = action=="fail"
+                _timers.clear()
+                _ending = arg
+                return False
+        finally:
+            if profile:
+                profile.action(index+1,started)
+    return allowed
+
+
+def _draw_hud(draw, items):
+    for label in sorted(_hud):
+        _,kind,key,x,y = _hud[label].split("|")
+        x,y = int(x),int(y)
+        if kind=="bar":
+            x = min(216,x)
+            draw.fill_rectangle(Vector(x,y),Vector(104,16),0x10e4)
+            if _hp:
+                draw.fill_rectangle(Vector(x+2,y+2),Vector(max(1,100*_hp//_max_hp),12),0x5ed5)
+        elif kind=="icon":
+            if key in items:
+                draw.fill_rectangle(Vector(x,y),Vector(18,18),0x10e4)
+                draw.fill_rectangle(Vector(x+4,y+4),Vector(10,10),0xff51)
+        else:
+            text = key
+            if kind=="health":
+                text += " %d/%d"%(_hp,_max_hp)
+            if kind=="counter":
+                text += " "+str(_counters.get(key,0))
+            if kind=="item":
+                text += " "+str(_quantity(items,key))
+            width = min(320,10+int(draw.len(text)))
+            x = min(x,320-width)
+            draw.fill_rectangle(Vector(x,y),Vector(width,19),0x10e4)
+            draw.text(Vector(x+5,y+1),text,0xffff)
+
+
+def _track_data(value):
+    name,ms,notes = value.split("|")
+    return [int(ms),list(map(int,notes.split(","))),0,ticks_ms()]
+
+
+def _tick_audio(vm):
+    if not _tracks:
+        return
+    channel = "sound" if "sound" in _tracks else "music"
+    track = _tracks[channel]
+    now = ticks_ms()
+    if ticks_diff(now,track[3])<0:
+        return
+    ms,notes,index,_ = track
+    hz = notes[index]
+    if hz and vm:
+        try:
+            if vm.audio is None:
+                return _advance_track(channel,track,now)
+            from picoware.system.audio import AudioNote
+            vm.audio.play_note(AudioNote(hz,hz,ms))
+        except (RuntimeError,MemoryError,OSError,ImportError):
+            pass
+    _advance_track(channel,track,now)
+
+
+def _advance_track(channel,track,now):
+    track[3] = ticks_add(now,track[0])
+    track[2] = (track[2]+1)%len(track[1])
+    if channel=="sound" and not track[2]:
+        if "music" in _tracks:
+            _tracks["music"][3] = track[3]
+        del _tracks[channel]
+
+# Expressions have already passed the editor's bounded integer grammar.
+# Parse the operators directly. No source code is evaluated.
+def _expression(text, compare=False,instance=None):
+    pos = 0
+
+    def parse(priority):
+        nonlocal pos
+        if text[pos]=="-":
+            pos += 1
+            a = -parse(3)
+        elif text[pos]=="(":
+            pos += 1
+            a = parse(0)
+            pos += 1
+        else:
+            start = pos
+            while pos<len(text) and text[pos] not in "()+-*/%<>=!":
+                pos += 1
+            key = text[start:pos]
+            a = int(key) if "0"<=key[0]<="9" else _counters.get(_scoped(key,instance),0)
+        while pos<len(text):
+            op = text[pos]
+            level = 2 if op in "*/%" else 1 if op in "+-" else 0
+            if level<=priority:
+                break
+            pos += 1
+            b = parse(level)
+            if op=="+":
+                a += b
+            elif op=="-":
+                a -= b
+            elif op=="*":
+                a *= b
+            elif not b:
+                a = 0
+            else:
+                q = abs(a)//abs(b)
+                if (a<0)!=(b<0):
+                    q = -q
+                a = q if op=="/" else a-q*b
+            a = max(-999999,min(999999,a))
+        return a
+
+    text = text.replace(" ","").strip()
+    a = parse(0)
+    if not compare:
+        return a
+    op = text[pos]
+    pos += 1
+    eq = text[pos]=="="
+    if eq:
+        pos += 1
+    b = parse(0)
+    return a!=b if op=="!" else (eq and a==b) or (op=="<" and a<b) or (op==">" and a>b)
+
+
+def _input(vm,button):
+    global _down,_restored
+    _restored = False
+    if not _bindings and not _down:
+        return False
+    key = {BUTTON_UP:"Up",BUTTON_DOWN:"Down",BUTTON_LEFT:"Left",BUTTON_RIGHT:"Right",BUTTON_CENTER:"Center"}.get(button)
+    name = _bindings.get(key)
+    if _down!=name:
+        old,_down = _down,name
+        if old:
+            _trigger(vm,"released:"+old)
+        if name and not _ending and not _dialogue and not _restored:
+            _trigger(vm,"pressed:"+name)
+    if name and not _ending and not _dialogue and not _restored:
+        _trigger(vm,"held:"+name)
+    return bool(name)

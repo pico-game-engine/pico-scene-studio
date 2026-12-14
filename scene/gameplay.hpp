@@ -1,21 +1,83 @@
 #pragma once
+#include "mechanics.hpp"
+#include "room_tools.hpp"
 #include <QJsonArray>
+#include <QJsonObject>
+#include <QPointF>
+#include <QUuid>
 #include <QSet>
+#include <functional>
+#include <QMap>
 #include <QStringList>
 
-class QWidget;
-struct Scene;
 enum class GameKind { Tiles, Room, Arena };
 
-// Each row is [trigger, condition, operand, action, argument]. Only validated
-// rows reach the runtimes. Scripts never run as native Python or JavaScript.
+// Each row is [trigger, condition, operand, action, argument, optional else action and argument]. Only validated
+// rows reach the runtimes. Node values are data, never executable code.
 QString validateRules(const QJsonArray &rules, GameKind kind);
+bool usesAction(const QJsonArray &rule,const QString &action);
+bool actorAction(const QString &op);
+QString actorDefault(const QString &op);
+bool objectAction(const QString &op);
+bool namedTrigger(const QString &op);
+bool needsValue(const QString &op);
 struct RuleVocabulary {
-    QStringList triggers{"start","pickup"}, tests{"always","has","lacks"}, actions{"message","give","take","chime","finish","fail"};
+    QStringList triggers{"start","pickup"}, tests{"always","has","lacks","equals","atleast","below"}, actions{"message","give","take","chime","finish","fail","set","add"};
     explicit RuleVocabulary(GameKind kind);
 };
-enum class GameplayPage { VisualRules, Script };
-bool editGameplay(QWidget *parent, Scene &draft, GameplayPage page = GameplayPage::VisualRules);
+struct PlayState {
+    RoomTools room;
+    FrameProfile profiler;
+    RoomTools::Pose playerPose;
+    Controls controls;
+    TileMotion motion;
+    QPoint tile;
+    struct Timer { int remaining, interval; };
+    QMap<QString,Timer> timers;
+    void advance(int ms,const std::function<void(const QString &)> &fire);
+    QMap<QString,int> counters, quantities;
+    QSet<QString> flags, zones;
+    QSet<QUuid> hidden, disabled;
+    QMap<QUuid,bool> solidity;
+    int hp=100, maxHp=100, traceRow=0;
+    bool traceElse=false;
+    QMap<QString,QString> hud;
+    QString music, effect;
+    int effectSerial=0, musicSerial=0;
+    QStringList dialogue;
+    int choice=0;
+    quint32 random=1;
+    QString request,slot;
+    QJsonObject checkpoint;
+    int roll(int range);
+    void leaveRoom();
+    int quantity(const QSet<QString> &items,const QString &name) const;
+    void give(QSet<QString> &items,const QString &name,int count=1);
+    QStringList zoneEvents(const QJsonArray &rules,QPointF position);
+    QString answer();
+    QJsonObject snapshot(const QSet<QString> &items) const;
+    bool restore(const QJsonObject &data,QSet<QString> &items);
+    bool writeSlot(const QByteArray &identity,const QJsonObject &data) const;
+    QJsonObject readSlot(const QByteArray &identity) const;
+    QStringList recent;
+    void record(const QString &line);
+    QString describe(const QSet<QString> &items) const;
+};
+class QPainter;
+void drawDialogue(QPainter &p,const QRect &area,const PlayState &state);
+struct PlayDebugger {
+    int breakpoint=0;
+    bool step=false,paused=false;
+    std::function<void(PlayState &,int,const QString &)> inspect;
+    bool stop(PlayState &state,int row,const QString &description) {
+        if(paused || (!step && row!=breakpoint) || !inspect) return false;
+        paused=true;
+        step=false;
+        inspect(state,row,description);
+        paused=false;
+        return true;
+    }
+};
 struct RuleContext {
     QSet<QString> &items;
     QString &message, &ending;
@@ -23,5 +85,9 @@ struct RuleContext {
     int *shield = nullptr;
     int maximum = 0;
     bool chime = false, notified = false, failed = false;
-    void run(const QJsonArray &rules, const QString &trigger);
+    QVector<QPair<QString,QString>> commands;
+    QUuid source, instance;
+    std::function<void(int,const QString &)> beforeAction;
+    int calls=0;
+    bool run(const QJsonArray &rules, const QString &trigger, PlayState &state);
 };

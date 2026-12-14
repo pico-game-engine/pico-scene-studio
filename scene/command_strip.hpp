@@ -32,7 +32,7 @@ inline QIcon zoomToSceneIcon() {
     return editorToolIcon(icon);
 }
 enum class ViewportIcon { Box, Lasso, ZoomIn, ZoomOut, Selection, Bounds, Grid, AddAsset, Move, Rotate, Scale,
-                          Nodes, Flow, Library, Rules, Script, Event, Hud };
+                          Nodes, Flow, Library, Hud };
 
 inline QIcon viewportIcon(ViewportIcon icon, bool accent = false) {
     QPixmap pixmap(48, 48);
@@ -58,20 +58,6 @@ inline QIcon viewportIcon(ViewportIcon icon, bool accent = false) {
         p.drawRect(QRectF(16,15,6,6));
         p.drawPolyline(QPolygonF{{16,6},{12,6},{12,18},{16,18}});
         p.drawLine(8,12,12,12);
-        break;
-    case ViewportIcon::Rules:
-        for (int y : {5, 12, 19}) {
-            p.drawRect(QRectF(3, y - 2, 4, 4));
-            p.drawLine(11, y, 21, y);
-        }
-        break;
-    case ViewportIcon::Script:
-        p.drawPolyline(QPolygonF{{7,7},{2,12},{7,17}});
-        p.drawPolyline(QPolygonF{{17,7},{22,12},{17,17}});
-        p.drawLine(14,4,10,20);
-        break;
-    case ViewportIcon::Event:
-        p.drawPolygon(QPolygonF{{14,2},{4,14},{11,14},{9,22},{20,10},{13,10}});
         break;
     case ViewportIcon::Hud:
         p.drawRoundedRect(QRectF(2,4,20,16), 2, 2);

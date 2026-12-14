@@ -34,7 +34,7 @@
 <p>Blue dashed links show existing <a href="10-events.html">Go to scene</a> doors. Edit those destinations on the object. Doors keep inventory and collected objects across rooms. Game Flow level changes start a fresh session. Use level outcomes for arena transitions.</p>
 <h2>Offer Retry after a failure</h2>
 <ol>
-<li>In a tile game, use <a href="22-gameplay.html">Gameplay → Script</a> and add <code>on step -&gt; fail "Try again"</code> for a quick test. Save the scene. The visual action is <b>Fail level</b>. Running out of shield in an arena also triggers <b>Failed</b>.</li>
+<li>In a tile game, open <a href="22-gameplay.html">Gameplay → Node Editor</a> and choose <b>Scene rules → Add Rule</b>. Set the nodes to <b>Player steps → Always → Fail level</b> and enter <b>Try again</b>. Click <b>Apply</b> and save. Your first step now triggers <b>Failed</b>.</li>
 <li>With a title menu in place, add <b>Game Over</b>. Wire the level’s <b>Failed</b> pin to it, <b>Retry</b> back to the level and <b>Main Menu</b> to the menu.</li>
 <li>Choose <b>Play Game</b>, start the game and move one step. Press Enter at the failure message. Choose <b>Retry</b> to restart or <b>Main Menu</b> to return. Remove the test rule when finished.</li>
 </ol>

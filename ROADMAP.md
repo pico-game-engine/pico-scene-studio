@@ -6,7 +6,7 @@ A creator should be able to start a project, build its scenes, give objects beha
 
 The editor already places and transforms objects, imports meshes, textures and billboards, generates the full static PicoGTA map or individual blocks, previews a scene in a separate window, and exports a C++ level. The offline guide covers these workflows. The original Python studio also has asset creation tools worth reusing. The C++ header export needs a host game. The one-room project can also build a self-contained Picoware SD app with walking and collision for face-colored mesh scenes on flat ground.
 
-The desktop editor supports 4,096 objects per scene. PicoGTA’s 100-block street and building layout uses 1,939. A creator can already open, edit and save that map. The C++ exporter still creates every placed object at level startup. Loading nearby objects on demand and measuring device budgets are the remaining large-world runtime work.
+The desktop editor supports 4,096 objects per scene. PicoGTA’s 100-block street and building layout uses 1,939. A creator can already open, edit and save that map. The C++ exporter still creates every placed object at level startup. The studio player can stream free scenery meshes. City roads and the C++ header exporter still need a separate streaming path.
 
 ## Milestones
 
@@ -56,27 +56,28 @@ The editor can also [install the current game over USB](help/14-usb-install.html
 
 The [current presets](help/23-node-editor.html#presets) expand into existing object events and ordered scene rules. The editor keeps the library, favorites and recent choices on the creator’s computer. A game can run without that library. Keep existing projects and saved groups readable as the runtime grows.
 
-### First engine changes
+### Playable examples
 
-| Capability | Presets it would unlock | First check |
-| --- | --- | --- |
-| Named flags and integer counters scoped to a scene or playthrough, with set, add and comparison operations | Collect three coins, multi-stage quest, score threshold, low shield crossing | Three pickups with the same name count separately. A shield drop from 3 to 1 crosses 2 once. Define when values reset. |
-| Stable object IDs, event source and item identity, named signals and target references | Switch opens door, pressure plate, specific pickup, linked puzzle | Pick the target in the 3D view. Rename and reorder objects, duplicate the switch, then delete the target. Preserve valid links and report the broken one. |
-| Independent controls for visibility, collision and interaction | Reveal bridge, disable trap, toggle barrier | A hidden bridge can be made solid and visible again. Changing one instance leaves others alone. |
-| Compound AND, OR and NOT conditions with a single decision per event | Two-key door, alternate quest paths | Either key can open one door once. A second door requires both. Existing Missing item and independent rows only cover simple cases. |
-| Delays, timers, cancellation and cooldowns | Timed door, countdown, repeating hazard, delayed message | Pause, resume, leave the room and restart while a timer is active. No stale action fires in a new room or run. Add Timers & Triggers when these operations ship. |
+[Timed Gate](examples/Timed%20Gate.picoscene) connects a crate to a door for five seconds. Free props have persistent IDs, and a switch controls one prop in its own 3D room. Opening disables visibility, interaction and collision together. [Play Inspector](help/05-play.html#inspector) displays the timer and recent events. [Integer counters](help/22-gameplay.html#counters) work in 2D and 3D, survive travel through doors and reset on restart or a new Game Flow level.
 
-Start with a **Switch** example. Let the creator pick a target in the viewport, choose an interaction prompt and a toggle action, and optionally play a chime. Add auto-close after timers exist. Event IDs currently track event completion. A target needs an identity even when it has no event of its own.
+[Beat the Clock](examples/Beat%20the%20Clock.picoscene) uses [compound conditions, Else and named timers](help/22-gameplay.html#clock) in scene rules. The challenge checks the score and move count once at the deadline. The inspector shows active timers and the chosen branch.
+
+[Twin Locks](examples/Twin%20Locks.picoscene) uses a prop-specific Object event, compound conditions, Else and a named signal. Pick targets in the 3D view to control visibility, collision and interaction independently.
+
+[Market Day](examples/Market%20Day.picoscene) combines enter and leave zones, local and shared flags, branching questions, inventory costs, seeded loot, a checkpoint and a named save. [Gameplay nodes guide](help/35-gameplay-nodes.html)
+
+[Switchyard](examples/Switchyard.picoscene) adds live prop motion, direct NPC steering, spawning and collision events. The [offline guide](help/36-live-props.html) covers reusable prop groups with embedded rules, health, HUD design, tone tracks and live node tracing. Desktop Play and the Picoware SD player can stream nearby free scenery meshes. The simulator activated 12 of 625 placed crates at the start, 10 after walking 22.8 units, and the original 12 on return. Terrain, billboards and interactive props remain resident. The earlier PicoCalc run reproduced the same active counts.
+
+[Cloud Run](examples/Cloud%20Run.picoscene) exercises the tile platform controller, animation states, layers, camera and reward functions. [Round Trip](examples/Round%20Trip.picoscene) exercises patrol routes and navigation around static obstacles. The [guide](help/37-game-mechanics.html) covers control bindings, cooldown groups, delayed interactions, expressions and desktop breakpoints. Both examples passed scripted desktop, simulator and PicoCalc checks.
+
+[Sky Ferry](examples/Sky%20Ferry.picoscene) combines per-instance functions, state transitions, collision masks, moving platforms, 3D cameras, weather, shops and profiling in one [3D walkthrough](help/38-sky-ferry.html). The SD runtime groups streamed scenery in cells and shares active mesh buffers. Dedicated 2D actors and enemy authoring remain a future milestone.
 
 ### Follow-up runtime work
 
-- Add enter and leave volumes for trigger zones. Track edge transitions so staying inside cannot repeat a one-shot action.
-- Add checkpoints and respawn with room, position and view direction. Decide which pickups, counters and completed events survive. Treat persistent saves across launches separately and version the save data.
-- Support counted inventory and atomic costs for shops and quest hand-ins. The current Quest giver lets the player keep Parcel. Scene rules can take an item, but a general interaction cannot reliably identify which prop fired.
-- Add branching dialogue with player choices and state, plus seeded random choices for loot and encounter variants. Check repeatable test runs with a fixed seed.
+- Measure heap use and frame time with many links, active timers and large saves on PicoCalc.
 
 ### Compatibility checks before exposing new nodes
 
-1. Extend the event or rule schema, validation and graph compilation together. Keep the allowed operations explicit for rooms, tiles and arenas. Check old scenes, saved groups and Visual Rules and Script round trips.
+1. Extend the event or rule schema, validation and graph compilation together. Keep the allowed operations explicit for rooms, tiles and arenas. Check existing scenes and saved groups after opening, editing and saving them in the Node Editor.
 2. Keep desktop Play and the exported PicoCalc app in sync. Exercise the same small scene in both paths and compare action order, messages, state, transitions and restart. Include failed conditions and a missing target.
 3. Export compact IDs and bounded runtime data. Measure heap and frame time with many links and concurrent timers in the simulator and on PicoCalc. Keep graph layout and library metadata out of the game.

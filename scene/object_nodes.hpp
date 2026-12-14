@@ -18,7 +18,7 @@ QString itemWarning(const Scene &scene,const QJsonArray &rules,bool standalone);
 // One prop owns one event. The graph and the inspector edit that same record.
 class ObjectNodes final : public QWidget {
   public:
-    explicit ObjectNodes(const Scene &scene);
+    explicit ObjectNodes(const Scene &scene,const Library &library);
     void updateLinks();
     QList<studio_nodes::Preset> libraryEntries() const;
     bool useOnProp(const studio_nodes::Preset &preset);
@@ -29,15 +29,18 @@ class ObjectNodes final : public QWidget {
     std::function<void(int)> selectObject;
     std::function<QString()> checkRules;
     std::function<void()> frameObject;
+    std::function<void(int)> editGate;
+    bool pickOpenTarget(int i);
 
   private:
     const Scene &scene;
+    const Library &library;
     int index=-1;
     std::weak_ptr<Object::EditorState> target;
     QString manifest;
     ObjectEvent event, copied;
     QString copiedProject;
-    bool loading=false;
+    bool loading=false, pickingOpen=false;
     QLineEdit *typing=nullptr;
     QComboBox *when, *need, *give, *dest;
     QLineEdit *prompt, *message, *otherwise;

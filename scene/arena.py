@@ -38,7 +38,7 @@ class Arena:
         return False
 
     def update(self, fire, vm):
-        global _ending
+        global _ending, _failed
         now = ticks_ms()
         dt = max(0, min(250, ticks_diff(now, self.last)))
         self.last = now
@@ -100,7 +100,10 @@ class Arena:
         if self.score==len(self.rivals):
             _ending = "Arena cleared!"
         elif self.shield<=0:
+            _failed = True
             _ending = "Shield depleted"
+        if _ending:
+            _timers.clear()
 
     def draw(self, draw, eye, direction):
         def rect(x,y,w,h,color):

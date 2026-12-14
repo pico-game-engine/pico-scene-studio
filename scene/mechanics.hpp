@@ -1,0 +1,32 @@
+#pragma once
+#include <QSize>
+#include <QPointF>
+#include <QJsonObject>
+#include <QMap>
+#include <QStringList>
+#include <functional>
+
+struct Controls {
+    QMap<QString,QString> bindings, held;
+    void bind(const QString &arg);
+    QString press(int key);
+    QString release(int key);
+};
+
+// Coordinates are tile centres, in cells. Physics is opt-in. The grid walker
+// still travels one cell per unbound keypress.
+struct TileMotion {
+    QPointF offset,velocity,acceleration,focus,from,target;
+    double gravity=0,friction=0;
+    int zoom=100,pan=0,duration=0,shake=0,power=0,poseTime=0,walk=0;
+    bool follow=true,physics=false,grounded=false;
+    QString pose;
+    QMap<QString,QString> clips;
+    void command(const QString &op,const QString &arg,QPoint player);
+    void tick(int ms,QPoint &player,const std::function<bool(QPoint)> &blocked,
+              const std::function<bool(QPoint)> &move);
+    QString animation() const;
+    QPoint origin(QPoint player,QSize map,QSize window) const;
+    QJsonObject save() const;
+    void restore(const QJsonObject &data);
+};

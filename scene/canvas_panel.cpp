@@ -51,7 +51,7 @@ CanvasPanel::CanvasPanel(QMainWindow *host, const QString &title, const QString 
     };
     collapseButton = button("▴", "Collapse panel");
     auto *dockButton = button("Dock", "Dock panel");
-    dockButton->setFixedWidth(48);
+    dockButton->setFixedWidth(qMax(48,dockButton->fontMetrics().horizontalAdvance(dockButton->text())+10));
     auto *menu = new QMenu(dockButton);
     for (auto entry : {std::pair{"Dock Left", Qt::LeftDockWidgetArea}, {"Dock Right", Qt::RightDockWidgetArea},
                        {"Dock Top", Qt::TopDockWidgetArea}, {"Dock Bottom", Qt::BottomDockWidgetArea}}) {
