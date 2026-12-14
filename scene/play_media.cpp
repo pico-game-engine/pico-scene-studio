@@ -56,17 +56,21 @@ void TrackPlayer::sync(const PlayState &state) {
 void TrackPlayer::preview(const QString &value) {effect.play(value,effect.serial+1,false);}
 void TrackPlayer::stop() {music.play({},0,false);effect.play({},0,false);}
 
-void drawWidgets(QPainter &p,const QRect &area,const PlayState &state,const QSet<QString> &items) {
+void drawWidgets(QPainter &p,const QRect &area,const PlayState &state,const QSet<QString> &items,bool native) {
     if (state.hud.isEmpty()) return;
-    p.save();p.translate(area.topLeft());p.scale(area.width()/320.,area.height()/320.);
-    auto font=p.font();font.setPixelSize(12);font.setBold(true);p.setFont(font);
+    p.save();
+    p.translate(area.topLeft());
+    if (!native) p.scale(area.width()/320.,area.height()/320.);
+    const int w=native ? area.width() : 320;
+    const int h=native ? area.height() : 320;
+    auto font=p.font();font.setPixelSize(h<100 ? 8 : 12);font.setBold(true);p.setFont(font);
     for (const auto &value:state.hud) {
         const auto f=value.split('|');
         if (f.size()!=5) continue;
-        int x=f[3].toInt(),y=f[4].toInt();
+        int x=qMin(w-18,f[3].toInt()*w/320),y=qMin(h-19,f[4].toInt()*h/320);
         const auto type=f[1],key=f[2];
         if (type=="bar") {
-            x=std::min(x,216);
+            x=std::min(x,w-104);
             p.fillRect(x,y,104,16,QColor("#14272c"));
             p.fillRect(x+2,y+2,100*state.hp/state.maxHp,12,QColor("#5ddcaa"));
             continue;
@@ -81,8 +85,9 @@ void drawWidgets(QPainter &p,const QRect &area,const PlayState &state,const QSet
         if (type=="health") label+=QString(" %1/%2").arg(state.hp).arg(state.maxHp);
         if (type=="counter") label+=" "+QString::number(state.counters.value(key));
         if (type=="item") label+=" "+QString::number(state.quantity(items,key));
-        const int width=std::min(320,p.fontMetrics().horizontalAdvance(label)+10);
-        x=std::min(x,320-width);
+        label=p.fontMetrics().elidedText(label,Qt::ElideRight,w-10);
+        const int width=p.fontMetrics().horizontalAdvance(label)+10;
+        x=std::min(x,w-width);
         p.fillRect(x,y,width,19,QColor("#14272c"));
         p.setPen(Qt::white);p.drawText(x+5,y+14,label);
     }

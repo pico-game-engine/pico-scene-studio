@@ -1,5 +1,6 @@
 #pragma once
 #include "document.hpp"
+#include "board.hpp"
 
 enum class Starter { Room, KeyDoor, Tiles, Exploration, Maze, Escape, Dungeon, Quest, Mystery, Arena };
 
@@ -14,6 +15,7 @@ struct PlayWorld {
     QMap<QString, Scene> rooms;
     ItemIndicator hud;
     QJsonObject flow;
+    GameTarget target;
 };
 QByteArray saveSchema(const PlayWorld &world,const Library &library);
 QString checkPlayerStarts(const PlayWorld &world, const Library &library, bool includeEntry);

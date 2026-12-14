@@ -173,27 +173,57 @@ class TileBoard : public QWidget {
         else { tracks.sync(state); syncTimers(); timer.start(); }
         update(); setFocus();
     }
+    GameDisplay display=gameDisplays[0];
+    int scoreHeight() const { return display.height<100 ? 12 : 20; }
     QSize visibleCells() const {
         const bool play=mode==Walking || mode==Won;
         const auto &rows=mode==Editing ? source.rows : session.rows;
-        int n=play ? 1600/state.motion.zoom : 64;
-        return {qMin(n,int(rows.first().size())),qMin(n,int(rows.size()))};
+        const QSize map(rows.first().size(),rows.size());
+        if (mode==Editing) return map;
+        const auto area=display.safeArea();
+        const int zoom=play ? state.motion.zoom : 100;
+        // Bound the visible grid so the player remains legible at low resolutions.
+        if (area.size()==QSize(320,320)) return map.boundedTo({1600/zoom,1600/zoom});
+        const int cell=qMax(8,qMin(area.width(),area.height())*zoom/1600);
+        return map.boundedTo({qMax(1,(area.width()-8)/cell),
+                              qMax(1,(area.height()-scoreHeight()-8)/cell)});
     }
     QRect mapRect() const {
         const int top = 32;
         const auto cells=visibleCells();
+        if (mode!=Editing) {
+            const QRect area=display.safeArea().adjusted(4,scoreHeight()+4,-4,-4);
+            const int cell=qMin(area.width()/cells.width(),area.height()/cells.height());
+            QRect result(QPoint(),cells*cell);
+            result.moveCenter(area.center());
+            return result;
+        }
         const int cell=std::max(1,std::min((width()-24)/cells.width(),(height()-top-16)/cells.height()));
         const QSize size=cells*cell;
         return QRect(QPoint((width()-size.width())/2,(height()-size.height()+top-16)/2),size);
     }
   protected:
     void paintEvent(QPaintEvent *) override {
-        QPainter p(this); p.fillRect(rect(),ink);
+        QPainter p(this);
+        p.fillRect(rect(),ink);
+        if (mode==Editing) { drawBoard(p); return; }
+        QImage frame(display.size(),QImage::Format_RGB32);
+        frame.fill(display.monochrome() ? Qt::black : ink);
+        QPainter game(&frame);
+        auto font=this->font();
+        font.setPixelSize(display.height<100 ? 8 : 12);
+        game.setFont(font);
+        drawBoard(game);
+        game.end();
+        display.present(p,rect(),frame);
+    }
+    void drawBoard(QPainter &p) {
         const auto &game=mode==Editing ? source : session;
         const auto &rows=mode==Walking || mode==Won ? field : game.rows;
         const auto map=mapRect();
         const QSize cells=visibleCells();
         const int cell=map.width()/cells.width();
+        const bool gray=mode!=Editing && display.levels;
         const auto start=state.motion.origin(player,{int(rows.first().size()),int(rows.size())},cells);
         for (int y=start.y();y<start.y()+cells.height();++y) for (int x=start.x();x<start.x()+cells.width();++x) {
             QRect r(map.x()+(x-start.x())*cell,map.y()+(y-start.y())*cell,cell,cell);
@@ -215,15 +245,15 @@ class TileBoard : public QWidget {
                 }
                 continue;
             }
-            p.fillRect(r,(x+y)%2 ? floorA : floorB);
+            p.fillRect(r,gray ? QColor(Qt::black) : (x+y)%2 ? floorA : floorB);
             auto art=[&](int layerIndex){
                 int tile=game.cell(layerIndex,x,y).digitValue();
                 if(tile>0) sprite(p,r,game.art[5+tile]);
             };
             art(0);
             if (tile=='#') {
-                p.fillRect(r.adjusted(1,1,-1,-1),wall);
-                p.fillRect(r.x()+1,r.y()+1,cell-2,std::max(1,cell/8),cap);
+                p.fillRect(r.adjusted(1,1,-1,-1),gray ? QColor("#aaaaaa") : wall);
+                p.fillRect(r.x()+1,r.y()+1,cell-2,std::max(1,cell/8),gray ? Qt::white : cap);
             }
             if (tile=='*') sprite(p,r,game.frames[2+frame]);
             if ((mode==Editing || mode==Title) ? tile=='P' : player==QPoint(x,y))
@@ -242,22 +272,28 @@ class TileBoard : public QWidget {
             }
         }
         p.setPen(Qt::white);
+        const auto area=display.safeArea();
         if (mode==Editing || mode==Walking)
-            p.drawText(QRect(map.x(),map.y()-30,map.width(),24),Qt::AlignVCenter,
+            p.drawText(mode==Editing ? QRect(map.x(),map.y()-30,map.width(),24) :
+                       QRect(area.x(),area.y(),area.width(),scoreHeight()),mode==Editing ? Qt::AlignVCenter : Qt::AlignCenter,
                        mode==Editing ? QString("%1  ·  %2 × %3 tiles  ·  %4 gems").arg(game.title).arg(rows.first().size()).arg(rows.size()).arg(game.gemCount()) :
                        !notice.isEmpty() && noticeTime.elapsed()<2500 ? notice : QString("Score  %1 / %2").arg(score).arg(session.gemCount()));
-        if (!paused && mode==Walking) drawWidgets(p,map,state,items);
-        if (!paused && mode==Walking && !state.dialogue.isEmpty()) drawDialogue(p,map,state);
+        if (!paused && mode==Walking) drawWidgets(p,area,state,items,true);
+        if (!paused && mode==Walking && !state.dialogue.isEmpty()) drawDialogue(p,area,state);
         if (mode==Title || mode==Won || paused) {
-            p.fillRect(map,QColor(11,26,32,220));
-            QFont large=font(); large.setPixelSize(std::clamp(map.width()/14,16,34)); large.setBold(true);
+            p.fillRect(QRect(QPoint(),display.size()),QColor(11,26,32,240));
+            QFont large=p.font(); large.setBold(true);
             p.setFont(large);
             const QString title=paused ? "Paused" : mode==Won ? (ending.isEmpty() ? QString("All gems collected") : ending) : game.title;
-            p.drawText(map.adjusted(12,0,-12,-30),Qt::AlignCenter|Qt::TextWordWrap,title);
-            p.setFont(font());
-            QString hint=paused ? "F5 to resume" : mode==Won ? QString(levelEnded ? "Score %1 · Enter to continue" : "Score %1 · Enter to restart").arg(score)
-                                                              : "Collect every gem · Enter to start";
-            p.drawText(map.translated(0,30),Qt::AlignCenter,hint);
+            const int dy=qMin(28,area.height()/4);
+            auto caption=[&](int row,const QString &text) {
+                QRect line(area.left(),area.center().y()+row*dy-dy/2,area.width(),dy);
+                p.drawText(line,Qt::AlignCenter,p.fontMetrics().elidedText(text,Qt::ElideRight,line.width()));
+            };
+            caption(-1,title);
+            large.setBold(false); p.setFont(large);
+            if (!paused) caption(0,mode==Won ? QString("Score %1 / %2").arg(score).arg(session.gemCount()) : "Collect every gem");
+            caption(1,paused ? "F5 to resume" : mode==Title ? "Enter to start" : levelEnded ? "Enter to continue" : "Enter to restart");
         }
     }
     void mousePressEvent(QMouseEvent *e) override {
@@ -609,6 +645,7 @@ void TileWorkspace::togglePlay() {
     if (active->mode==TileBoard::Editing) {
         const auto error=game.playError();
         if (!error.isEmpty()) { QMessageBox::information(this,"Play",error); return; }
+        if (screen) active->display=screen();
         active->begin();
     } else active->pause();
     syncControls();
@@ -626,6 +663,7 @@ void TileWorkspace::separatePlay() {
     separate->modeChanged = [this] { syncControls(); };
     connect(new QShortcut(QKeySequence(Qt::Key_F5),window),&QShortcut::activated,this,&TileWorkspace::togglePlay);
     connect(window,&QDialog::finished,this,[this]{ separate->finish(); window->deleteLater(); window=nullptr; separate=nullptr; separateHint=nullptr; syncControls(); });
+    if (screen) separate->display=screen();
     window->show(); separate->begin(); syncControls();
 }
 void TileWorkspace::stop() {
@@ -633,8 +671,9 @@ void TileWorkspace::stop() {
     board->finish(); syncControls();
 }
 
-QWidget *playTileLevel(TileGame &game, QWidget *parent, std::function<void(bool)> done) {
+QWidget *playTileLevel(TileGame &game, QWidget *parent, GameDisplay display, std::function<void(bool)> done) {
     auto *board=new TileBoard(game,parent);
+    board->display=display;
     board->modeChanged=[]{};
     board->levelEnded=std::move(done);
     board->begin();

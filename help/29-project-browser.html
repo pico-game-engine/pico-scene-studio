@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Project Browser, Project Settings and Archive Project</title></head>
+<html lang="en"><head><meta charset="utf-8"><title>Project Settings, target board, screen size, Project Browser and Archive Project</title></head>
 <body>
 <h1>Browse rooms and share an editable project</h1>
 <p>Open a <b>.picoproject</b> first. These commands are disabled for standalone scenes.</p>
@@ -10,9 +10,26 @@
 </ol>
 <p><img src="images/project-browser.png" width="530" alt="Project Browser listing the two BeaconRun rooms"></p>
 <p>With a saved <a href="34-game-flow.html">Game Flow</a>, the opening scene controls which document opens in Studio. The graph controls where Play Game and the SD app start.</p>
+<h2 id="board">Choose the game screen in Project Settings</h2>
+<p>Choose <b>Project → Project Settings…</b> to set the screen for this project. New projects use <b>Automatic · use device screen</b>. Projects saved before this setting was added and standalone scenes use PicoCalc (Pico 2 W), 320 × 320. To give a standalone scene its own setting, use <b>Project → Create Project from Current Scene…</b>.</p>
+<ol>
+<li>Open a 3D Exploration Game. Set <b>Target board</b> to <b>Automatic · use device screen</b> and <b>Preview board</b> to <b>M5Stack Cardputer / ADV</b>. <b>Game screen</b> shows 240 × 135 px. Leave <b>Output colors</b> at <b>Device default</b> and click <b>Save</b>.</li>
+<li>Press <b>F5</b>. The game fills a wide frame without stretching the room. Stop Play, choose <b>Flipper Zero</b> as the preview board and save. Start Play again to see the same room in black and white at 128 × 64. Use <b>Play Game</b> to check menus as well.</li>
+<li>Choose <b>Build → Package Game…</b>. With Automatic, the same app reads the device screen at launch. Changing only the preview board leaves the game export unchanged.</li>
+</ol>
+<p><img src="images/board-settings.png" alt="Project Settings with Automatic, a Cardputer preview and the 240 × 135 game screen"></p>
+<p><img src="images/board-play.png" width="590" alt="A wide Cardputer Play preview of the Beacon Run door and crate"></p>
+<h2>Build for a fixed screen or palette</h2>
+<ol>
+<li>Choose a specific <b>Target board</b>. For example, choose <b>Flipper Zero</b>. The preview selector disappears and the game uses the board’s screen size. A fixed build requires the same display dimensions at launch.</li>
+<li>Use <b>Output colors</b> on a color display to test <b>Black and white</b>, <b>Grayscale · 4 shades</b> or <b>Grayscale · 16 shades</b>. Flipper Zero and POOM always use black and white. Check that the player and collectibles stand out from the background. Your original artwork and transparency masks stay in the project.</li>
+<li>Save, stop any running preview and start Play again. Check <b>Build → Check Game Compatibility</b> for the target, then use <b>Build → Build Picoware App…</b> for a Python file or <b>Package Game…</b> for a ZIP.</li>
+</ol>
+<p><img src="images/board-fixed.png" alt="Fixed Flipper Zero display with a 128 × 64 black and white screen"></p>
+<p>Desktop Play enlarges the native frame to fit the window. Round screens keep essential controls inside the rim. Display selection leaves scene coordinates, tile maps and editor layout intact. A preview models the screen. Check memory, input, storage and firmware support on the device. Cardputer Zero is a preview option only. The Python exporter requires Picoware MicroPython and 3D games need the native engine. Direct USB installation supports PicoCalc (Pico 2 W).</p>
 <h2>Make an editable ZIP</h2>
 <ol>
-<li>Choose <b>Project → Project Settings…</b>. Enter <b>Game title</b>, <b>Author</b> and <b>Game version</b> and click <b>Save</b>. The project retains these details for the player README. The target is PicoCalc with Pico 2 W.</li>
+<li>Choose <b>Project → Project Settings…</b>. Enter <b>Game title</b>, <b>Author</b> and <b>Game version</b> and click <b>Save</b>. The project retains these details for the player README.</li>
 <li>Choose <b>Project → Archive Project…</b>. Save changes if prompted. Check the list of included scenes before sharing, then click <b>Save</b> and choose a ZIP filename.</li>
 <li>Extract that ZIP into a new folder. Open its <b>.picoproject</b> in Studio. The saved rooms and their embedded imports are available for editing.</li>
 </ol>

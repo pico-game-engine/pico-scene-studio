@@ -207,6 +207,7 @@ class _RoomTools:
                 _trigger(vm,"signal:"+name)
 
     def paint(self,draw):
+        left,top,width,height = _safe
         if self.effect:
             kind,n,_,ox,oy = self.effect
             age = self.age
@@ -224,13 +225,29 @@ class _RoomTools:
                     size = h = 2 if spark else 3
                     color = 0xfe28 if spark else 0xb555
                 if 0<=x<320 and 0<=y<320:
-                    draw.fill_rectangle(Vector(x,y),Vector(min(size,320-x),min(h,320-y)),color)
+                    px,py = x*width//320,y*height//320
+                    draw.fill_rectangle(Vector(left+px,top+py),Vector(min(size,width-px),min(h,height-py)),0xffff if _mono else color)
         if not self.panel:
             return
         f = self.panel
         bag = f[0]=="inventory"
         x,y = int(f[2]),int(f[3])
         labels = sorted(_inventory) if bag else f[5:]
+        if width<264 or height<218:
+            draw.fill_rectangle(Vector(left,top),Vector(width,height),0x1126)
+            row = min(32,height//6)
+            draw.text(Vector(left+4,top),_fit_text(draw,f[1],width-8),0xffff)
+            base = self.selected//4*4
+            for i in range(base,min(base+4,len(labels))):
+                py = top+row*(1+i-base)
+                on = i==self.selected
+                if on:
+                    draw.fill_rectangle(Vector(left,py),Vector(width,row),0xffff)
+                text = labels[i]+" x"+str(_quantity(_inventory,labels[i])) if bag else labels[i].split("=")[0]
+                draw.text(Vector(left+3,py),_fit_text(draw,text,width-6),0 if on else 0xffff)
+            draw.text(Vector(left+3,top+row*5),"Center to close" if bag else "Arrows + Center",0xffff)
+            return
+        x,y = left+x*(width-264)//56,top+y*(height-218)//102
         draw.fill_rectangle(Vector(x,y),Vector(264,218),0x1126)
         draw.fill_rectangle(Vector(x,y),Vector(264,3),0x5dd5)
         draw.text(Vector(x+14,y+18),f[1],0xff34)

@@ -90,7 +90,7 @@ def _spans(frame):
             while end < 8 and frame[y * 8 + end] == frame[y * 8 + x]:
                 end += 1
             if color:
-                spans.append((x, y, end, _PALETTE[color]))
+                spans.append((x, y, end, 0xffff if _mono else _PALETTE[color]))
             x = end
     return spans
 
@@ -102,44 +102,49 @@ def _draw_sprite(draw, x, y, cell, sprite):
 
 
 def _center(draw, text, y, color):
-    draw.text(Vector(max(0,(int(draw.size.x)-int(draw.len(text)))//2), y), text, color)
+    left,top,w,h = _safe
+    text = _fit_text(draw,text,w-4)
+    draw.text(Vector(left+(w-int(draw.len(text)))//2, y), text, 0xffff if _mono else color)
 
 
 def _draw(vm):
-    draw = vm.draw
-    width, height = int(draw.size.x), int(draw.size.y)
+    draw = _DisplayInk(vm.draw) if _levels else vm.draw
+    left,top,width,height = _safe
+    mid = top+height//2-(4 if height<100 else 7)
+    gap = min(28,height//4)
+    score_height = 12 if height<100 else 20
     draw.fill_screen(0x1146)
     if _mode != "walking":
         if _mode == "title":
-            _center(draw, GAME["title"], height//2-34, 0xffff)
-            _center(draw, "Collect every gem", height//2-9, 0xff99)
-            _center(draw, "Center to start", height//2+22, 0xffff)
+            _center(draw, GAME["title"], mid-gap, 0xffff)
+            _center(draw, "Collect every gem", mid, 0xff99)
+            _center(draw, "Center to start", mid+gap, 0xffff)
         else:
-            _center(draw, _ending or "All gems collected", height//2-34, 0xff99)
-            _center(draw, "Score %d / %d" % (_score, _total), height//2-9, 0xffff)
-            _center(draw, "Center to restart", height//2+22, 0xffff)
+            _center(draw, _ending or "All gems collected", mid-gap, 0xff99)
+            _center(draw, "Score %d / %d" % (_score, _total), mid, 0xffff)
+            _center(draw, "Center to restart", mid+gap, 0xffff)
     else:
         rows = GAME["rows"]
         sx,sy,w,h = _window(rows)
-        cell = min((width-8)//w, (height-28)//h)
-        ox = (width-cell*w)//2
-        oy = (height+20-cell*h)//2
+        cell = min((width-8)//w, (height-score_height-8)//h)
+        ox = left+(width-cell*w)//2
+        oy = top+(height+score_height-cell*h)//2
         if _message and ticks_diff(ticks_ms(),_deadline)<0:
-            _center(draw,_message,oy-18,0xffff)
+            _center(draw,_message,top+2,0xffff)
         else:
-            draw.text(Vector(ox, oy-18), "Score  %d / %d" % (_score, _total), 0xffff)
+            _center(draw, "Score  %d / %d" % (_score, _total), top+2, 0xffff)
         bg,fg = GAME.get("layer0"),GAME.get("layer1")
         for y in range(sy,sy+h):
             for x in range(sx,sx+w):
                 tile = rows[y][x]
                 px, py = ox+(x-sx)*cell, oy+(y-sy)*cell
-                color = 0x2348 if (x+y)%2 else 0x29e8
+                color = 0 if _levels else (0x2348 if (x+y)%2 else 0x29e8)
                 draw.fill_rectangle(Vector(px,py), Vector(cell,cell), color)
                 if bg and bg[y][x]!=".":
                     _draw_sprite(draw,px,py,cell,9+int(bg[y][x]))
                 if tile == "#":
-                    draw.fill_rectangle(Vector(px+1,py+1),Vector(cell-2,cell-2),0x432d)
-                    draw.fill_rectangle(Vector(px+1,py+1),Vector(cell-2,max(1,cell//8)),0x74b3)
+                    draw.fill_rectangle(Vector(px+1,py+1),Vector(cell-2,cell-2),0xffff if _mono else 0xad55 if _levels else 0x432d)
+                    draw.fill_rectangle(Vector(px+1,py+1),Vector(cell-2,max(1,cell//8)),0xffff if _levels else 0x74b3)
                 elif (x,y) in _gems:
                     _draw_sprite(draw,px,py,cell,2+_frame)
                 if (x,y)==_player:
@@ -154,6 +159,7 @@ def _draw(vm):
 
 def start(vm):
     global _mode, _frame, _last_frame, _center_held, _sprites
+    _configure_display(vm.draw)
     _mode, _frame, _last_frame = "title", 0, ticks_ms()
     _center_held = False
     if GAME["sound"] or any(r[3] in ("chime","music","sound") or (len(r)==7 and r[5] in ("chime","music","sound")) for r in GAME.get("rules",())):
@@ -343,8 +349,14 @@ def _player_frame(now):
 
 def _window(rows):
     m = _motion
-    size = 1600//m["zoom"]
-    w,h = min(size,len(rows[0])),min(size,len(rows))
+    _,_,width,height = _safe
+    cell = max(8,min(width,height)*m["zoom"]//1600)
+    if (width,height)==(320,320):
+        w = h = 1600//m["zoom"]
+    else:
+        w = max(1,(width-8)//cell)
+        h = max(1,(height-(20 if height<100 else 28))//cell)
+    w,h = min(w,len(rows[0])),min(h,len(rows))
     x,y = m["focus"] if m["focus"] is not None else _player
     shift = (m["power"] if m["shake"]//40%2 else -m["power"]) if m["shake"] else 0
     return max(0,min(len(rows[0])-w,int(x+.5)-w//2+shift)),max(0,min(len(rows)-h,int(y+.5)-h//2-shift)),w,h

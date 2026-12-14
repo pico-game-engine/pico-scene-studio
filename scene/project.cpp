@@ -33,6 +33,7 @@ QString createProject(const QString &folder, const PlayWorld &world, const Libra
     if (!stage.isValid() || !QDir(stage.path()).mkdir("scenes")) return "Could not create the project folder.";
     auto header = QJsonDocument::fromJson(projectManifest(world.entry)).object();
     header["hud"] = world.hud.json();
+    header["game"] = QJsonObject{{"board","auto"}};
     if (!world.flow.isEmpty()) header["flow"]=world.flow;
     const auto json = QJsonDocument(header).toJson();
     if (json.size()>flow::manifestLimit) return "The project manifest is too large.";
@@ -94,6 +95,7 @@ QString loadPlayWorld(const QString &manifest, const QString &entryPath, const S
         if (!f.open(QIODevice::ReadOnly)) return f.errorString();
         const auto j = QJsonDocument::fromJson(f.readAll()).object();
         if (world.entry.isEmpty() || j["version"] != 1) return "Invalid project or opening scene.";
+        world.target=GameTarget::read(j.value("game").toObject());
         if (j.contains("hud") && !ItemIndicator::read(j["hud"].toObject(), world.hud))
             return "Invalid project HUD.";
     }
@@ -390,8 +392,14 @@ QByteArray buildPicoCalcApp(const PlayWorld &world, const Library &library, QStr
     // Append after the offset tables so a save cannot address a different
     // build's prop indices, even when two exported apps have the same size.
     auto identified=[&](QByteArray bytes) {
-        if (!bytes.isEmpty())
-            bytes+="\nSAVE_ID = '"+(entry->tiles ? QCryptographicHash::hash(bytes,QCryptographicHash::Sha256).toHex() : saveSchema(world,library))+"'\n";
+        if (bytes.isEmpty()) return bytes;
+        const auto &screen=world.target.display;
+        bytes+="\n# "+world.target.label().toUtf8()+"\n";
+        bytes+="TARGET_BOARD = "+QByteArray::number(world.target.automatic ? -1 : screen.id)+"\n";
+        bytes+="TARGET_GRAYS = "+QByteArray::number(world.target.colors)+"\n";
+        bytes+="TARGET_SIZE = "+(world.target.automatic ? QByteArray("None") :
+            "("+QByteArray::number(screen.width)+", "+QByteArray::number(screen.height)+")")+"\n";
+        bytes+="\nSAVE_ID = '"+(entry->tiles ? QCryptographicHash::hash(bytes,QCryptographicHash::Sha256).toHex() : saveSchema(world,library))+"'\n";
         return bytes;
     };
     QFile chime(":/scene/game_chime.py");

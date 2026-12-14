@@ -37,7 +37,7 @@
 <ol>
 <li>Generate a block as described above. Place the player on a road. For the SD player, use <b>City → Add road segment…</b> for extra roads. Free road props lack the grid address needed for this export.</li>
 <li>In <b>Node Editor → Scene rules</b> connect <b>Game starts → Always → Stream scenery</b>. Enter <code>24</code> as the radius and click <b>Apply</b>.</li>
-<li>Choose <b>Build → Check PicoCalc Compatibility</b>. Look for road segments, active pages and the estimated startup peak. In Play, walk across an intersection. Both adjoining roads should load as you approach, with the player following their surface height.</li>
+<li>Choose <b>Build → Check Game Compatibility</b>. Look for road segments, active pages and the estimated startup peak. In Play, walk across an intersection. Both adjoining roads should load as you approach, with the player following their surface height.</li>
 </ol>
 <p>Grid roads span 84 units. They load 46 units beyond the chosen radius so the ends and shoulders can be near the player even when the center is far away. Lots use their centers. The C++ header still creates the entire level at startup. Verify large scenes on the intended device before sharing.</p>
 </body></html>

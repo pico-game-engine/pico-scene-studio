@@ -21,4 +21,4 @@ class TrackPlayer {
     void preview(const QString &value);
     void stop();
 };
-void drawWidgets(QPainter &p,const QRect &area,const PlayState &state,const QSet<QString> &items);
+void drawWidgets(QPainter &p,const QRect &area,const PlayState &state,const QSet<QString> &items,bool native=false);

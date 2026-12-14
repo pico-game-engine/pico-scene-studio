@@ -22,15 +22,17 @@
 
 namespace flow {
 namespace {
-// The preview and player share the same 320-pixel layout. Keep overlay text
+// The editable source stays square even when the device is rectangular. Keep overlay text
 // separate from the artwork, so editing a title never overwrites the image.
 class ScreenCanvas final : public QWidget {
+    GameDisplay display;
     QPoint last;
     QImage original;
     bool dragging=false;
     QRect frame() const {
-        int side=qMin(width(),height());
-        return {(width()-side)/2,(height()-side)/2,side,side};
+        auto target=display.fit(rect());
+        int side=qMin(target.width(),target.height());
+        return {target.left()+(target.width()-side)/2,target.top()+(target.height()-side)/2,side,side};
     }
     QPoint pixel(QPointF p) const {
         return ((p-frame().topLeft())*(320./frame().width())).toPoint();
@@ -72,9 +74,7 @@ class ScreenCanvas final : public QWidget {
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);
         p.fillRect(rect(),QColor("#0d151a"));
-        p.translate(frame().topLeft());
-        p.scale(frame().width()/320.,frame().width()/320.);
-        paintScreen(p,node,image,choice,progress);
+        paintScreen(p,rect(),display,node,image,choice,progress);
     }
 
   public:
@@ -87,7 +87,7 @@ class ScreenCanvas final : public QWidget {
     bool editable=false,move=false;
     std::function<void()> changed;
     std::function<void(QColor)> colorChanged;
-    explicit ScreenCanvas(const QJsonObject &screen) : node(screen),image(picture(screen)) {
+    explicit ScreenCanvas(const QJsonObject &screen,GameDisplay board) : display(board),node(screen),image(picture(screen)) {
         setMinimumSize(300,300);
         setObjectName("ScreenArtwork");
     }
@@ -105,7 +105,7 @@ class ScreenCanvas final : public QWidget {
 };
 }
 
-bool editScreen(QWidget *parent,QJsonObject &screen) {
+bool editScreen(QWidget *parent,QJsonObject &screen,GameDisplay display) {
     const auto kind=screen["kind"].toString();
     QDialog d(parent);
     d.setObjectName("FlowScreenEditor");
@@ -113,7 +113,7 @@ bool editScreen(QWidget *parent,QJsonObject &screen) {
     auto *outer=new QVBoxLayout(&d);
     auto *row=new QHBoxLayout;
     outer->addLayout(row,1);
-    auto *view=new ScreenCanvas(screen);
+    auto *view=new ScreenCanvas(screen,display);
     row->addWidget(view,1);
     auto *tools=new QWidget;
     tools->setFixedWidth(272);

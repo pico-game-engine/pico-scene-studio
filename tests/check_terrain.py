@@ -33,7 +33,7 @@ class Mesh:
 # The two triangles in a cell are intentionally not coplanar.
 samples = (0, 0, 0, 0, 400, 0, 0, 0, 0)
 tile = [2, 8, 8, 1, 1, pack("<9H", *samples), []]
-env = dict(_terrain=[[0, 0, 0, 1, 0, tile]],
+env = dict(_levels=0, _terrain=[[0, 0, 0, 1, 0, tile]],
            engine=SimpleNamespace(Sprite3D=Mesh), unpack_from=unpack_from,
            _objects=[], _events={}, _hidden=set(), _arena=None, _x=-3, _z=0,
            _heading=0, _held=False, _rt=None, _profile=None, _bindings={}, _down=None, _ending="", _eye_offset=1.4, _billboards={},

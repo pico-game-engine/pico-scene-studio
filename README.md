@@ -6,13 +6,13 @@
 
 ## Build a connected 3D adventure
 
-Open [Beacon Run – Harbor](examples/Beacon%20Run%20-%20Harbor/Beacon%20Run%20-%20Harbor.picoproject) and follow the [three-room walkthrough](help/39-beacon-run.html). Use **Project → World Map…** for doors and entrance points. The Node Editor includes room memory, quests, sight cones, a collision box editor and keyframe tracks for props and cameras. **Check PicoCalc Compatibility** lists each room’s largest assets.
+Open [Beacon Run – Harbor](examples/Beacon%20Run%20-%20Harbor/Beacon%20Run%20-%20Harbor.picoproject) and follow the [three-room walkthrough](help/39-beacon-run.html). Use **Project → World Map…** for doors and entrance points. The Node Editor includes room memory, quests, sight cones, a collision box editor and keyframe tracks for props and cameras. **Check Game Compatibility** lists each room’s largest assets.
 
 ## First game
 
 1. Open Studio. Choose **New Game… → 2D Collection Game** or **3D Exploration Game**.
 2. Click **Next**, choose a new project folder and click **Create Project**. Press **F5** to play. Press **Stop** to return to the editor.
-3. Choose **Build → Check PicoCalc Compatibility**. Then use **Package Game…** for a player ZIP, **Install on PicoCalc…** for USB, or **Project → Archive Project…** for an editable copy.
+3. Choose **Build → Check Game Compatibility**. Then use **Package Game…** for a player ZIP, **Install on PicoCalc…** for USB, or **Project → Archive Project…** for an editable copy.
 
 Choose **Help → First game walkthrough…** for a guided 3D project. The [node and UI walkthrough](help/40-studio-workflows.html) covers typed function calls, graph diagnostics, action breakpoints, patrol routes and HUD and panel layers.
 
@@ -49,7 +49,7 @@ The desktop workflow builds Linux x86-64 AppImage, macOS app ZIP and Windows x64
 - **macOS** — Extract the ZIP and open the app. CPU rendering is used on macOS.
 - **Windows** — Extract the entire ZIP and run `bin\pico-scene-studio.exe`. Keep the DLLs and plugins alongside it.
 
-Only USB installation needs [mpremote](https://pypi.org/project/mpremote/). The supported game target is Picoware MicroPython on PicoCalc with Pico 2 W. Use a firmware build with the native engine. The compatibility check builds in memory. Confirm actual memory use and playability on your device.
+Only USB installation needs [mpremote](https://pypi.org/project/mpremote/). USB installation targets PicoCalc with Pico 2 W. In [Project Settings](help/29-project-browser.html#board), choose **Automatic · use device screen** for a single Picoware MicroPython build that adapts at launch or select a fixed board. **Preview board** sets the desktop Play screen for Automatic. **Output colors** supports black and white and 4 or 16 gray levels. A 3D game requires the native engine. The compatibility check builds in memory. Confirm actual memory use and playability on your device.
 
 ## Build from source
 
@@ -103,13 +103,13 @@ Chain conditions in **Scene rules** with **Properties → Combine**. Connect an 
 
 Open a project and choose **Gameplay → Game Flow → Add Node → Title Menu Setup** to [connect a logo, menus, levels and credits](help/34-game-flow.html). Right-click a node and choose **Edit Logo**, **Edit Menu** or **Open Level**. Double-click to open it directly. **Play Game** follows the project graph. **F5** tests just the current scene. PicoCalc builds stream the current screen’s artwork from the app on SD.
 
-Choose **Project → New One-Room Project…** to start a playable room. **Build → Build PicoCalc App…** produces a self-contained Picoware SD app for flat or terrain scenes with meshes and animated PWBB billboards. Studio automatically [bakes textured props to face colors](help/25-textures.html#picocalc) for PicoCalc and lists them in **Build Output**. The scene and library retain the textures. Copy the generated Python file to `picoware/apps/games/` and launch it under **Applications → Games**. Projects reopen their selected opening scene through **File → Open…**. [Project walkthrough](help/09-projects.html)
+Choose **Project → New One-Room Project…** to start a playable room. **Build → Build Picoware App…** produces a self-contained Picoware SD app for flat or terrain scenes with meshes and animated PWBB billboards. Studio automatically [bakes textured props to face colors](help/25-textures.html#picocalc) for PicoCalc and lists them in **Build Output**. The scene and library retain the textures. Copy the generated Python file to `picoware/apps/games/` and launch it under **Applications → Games**. Projects reopen their selected opening scene through **File → Open…**. [Project walkthrough](help/09-projects.html)
 
 **Project → New Key and Door Project…** creates a playable two-room example. Double-click a free prop in **Scene Objects** to author touch triggers, interaction prompts, item conditions, messages and room transitions. **Game Settings → HUD item indicator** displays an inventory item in a chosen corner. Desktop Play and the PicoCalc SD app remember pickups while travelling between scenes. [Events and HUD walkthrough](help/10-events.html)
 
 **Project → New 3D Exploration Game…** creates Beacon Run. Set the first-person eye height on Player Start, pick up the key, unlock the second room and reach its animated exit beacon. Use the **Level exit** preset on any free prop to add your own completion message and restart. [3D exploration walkthrough](help/12-exploration.html)
 
-**Project → New 2D Collection Game…** opens Gem Trail, a playable top-down tile map. Paint walls and gems, move the player start, and edit the two animation frames for the player and each gem. Press **F5**, then **Enter**, to play. **Build → Build PicoCalc App…** packages the edited map, sprites, score and pickup sound into one SD app. [2D tile game walkthrough](help/11-tile-games.html)
+**Project → New 2D Collection Game…** opens Gem Trail, a playable top-down tile map. Paint walls and gems, move the player start, and edit the two animation frames for the player and each gem. Press **F5**, then **Enter**, to play. **Build → Build Picoware App…** packages the edited map, sprites, score and pickup sound into one SD app. [2D tile game walkthrough](help/11-tile-games.html)
 
 **Build → Install on PicoCalc…** builds the current game, transfers it over USB, verifies the file on the SD card, and restarts Picoware. If the SD file has different contents, confirm **Replace** or choose **Cancel** to keep it. If an older Apps copy could hide the new game, **Back Up and Install** keeps that copy under a backup name after verification. Open **Applications → Games** and select the name shown in **Build Output**. Names that lose characters during conversion, such as `Moon Run`, receive a stable suffix. The USB command needs `mpremote` on your computer (for example, `uv tool install mpremote`). [USB installation walkthrough](help/14-usb-install.html)
 

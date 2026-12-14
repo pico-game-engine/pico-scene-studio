@@ -1,3 +1,70 @@
+# Screen geometry comes from the live display, including custom firmware sizes.
+_mono = False
+_levels = 0
+_safe = (0, 0, 320, 320)
+
+
+def _configure_display(draw):
+    global _safe, _mono, _levels
+    import picoware_boards as boards
+    w, h = int(draw.size.x), int(draw.size.y)
+    if TARGET_SIZE and (w, h) != TARGET_SIZE:
+        raise ValueError("Game needs %dx%d. Rebuild with Automatic for this screen." % TARGET_SIZE)
+    board = boards.BOARD_ID if TARGET_BOARD < 0 else TARGET_BOARD
+    # Flipper Zero and POOM always use their one-bit displays.
+    _levels = 2 if board in (12,17) else TARGET_GRAYS
+    _mono = _levels==2
+    # CrowPanel Watch is reported as rectangular by older simulators.
+    x, y = (w*15//100, h*15//100) if board==19 or boards.is_circular(board) else (0, 0)
+    _safe = (x, y, w-2*x, h-2*y)
+
+
+def _fit_text(draw, text, width):
+    if int(draw.len(text)) <= width:
+        return text
+    left, right = 0, len(text)
+    while left < right:
+        middle = (left+right+1)//2
+        if int(draw.len(text[:middle]+"..")) <= width:
+            left = middle
+        else:
+            right = middle-1
+    return text[:left]+".."
+
+
+def _gray(rgb):
+    # qGray weights, unpacked from RGB565. Preserve black and white exactly.
+    light = ((rgb>>11)*255//31*11+((rgb>>5)&63)*255//63*16+(rgb&31)*255//31*5)//32
+    shade = (light*(_levels-1)+127)//255
+    v = shade*255//(_levels-1)
+    return ((v>>3)<<11) | ((v>>2)<<5) | (v>>3)
+
+
+class _DisplayInk:
+    # Convert generated artwork and UI without mutating assets or the system palette.
+    def __init__(self, draw):
+        self.raw = draw
+        self.size = draw.size
+        self.swap = draw.swap
+        self.len = draw.len
+        self.image_bytearray = draw.image_bytearray
+
+    def fill_screen(self, color):
+        self.raw.fill_screen(_gray(color))
+
+    def fill_rectangle(self, pos, size, color):
+        self.raw.fill_rectangle(pos,size,_gray(color))
+
+    def text(self, pos, text, color):
+        self.raw.text(pos,text,_gray(color))
+
+    def line(self, a, b, color):
+        self.raw.line(a,b,_gray(color))
+
+    def fill_triangle(self, a, b, c, color):
+        self.raw.fill_triangle(a,b,c,_gray(color))
+
+
 # Execute the same validated rows as the desktop rule editor.
 _counters, _timers, _quantities, _solid = {}, {}, {}, {}
 _flags, _zones, _invisible, _disabled = set(), set(), set(), set()
@@ -134,13 +201,18 @@ def _choose(vm, button, confirm):
 def _draw_dialogue(draw):
     if not _dialogue:
         return
-    draw.fill_rectangle(Vector(4,48), Vector(312,224), 0x10e4)
-    draw.text(Vector(16,66), _dialogue[1], 0xffff)
-    for i in range(len(_dialogue)-2):
-        y = 104+i*38
+    x, y, w, h = _safe
+    count = len(_dialogue)-2
+    row = min(38, (h-4)//(count+1))
+    top = y+(h-(count+1)*row)//2
+    draw.fill_rectangle(Vector(x,top), Vector(w,(count+1)*row), 0x10e4)
+    draw.text(Vector(x+4,top+2), _fit_text(draw,_dialogue[1],w-8), 0xffff)
+    for i in range(count):
+        line = top+(i+1)*row
         if i == _answer:
-            draw.fill_rectangle(Vector(10,y-5),Vector(300,30),0x2410)
-        draw.text(Vector(16,y), _dialogue[i+2], 0xff51 if i==_answer else 0xffff)
+            draw.fill_rectangle(Vector(x+2,line),Vector(w-4,row),0xffff if _mono else 0x2410)
+        color = (0 if _mono else 0xff51) if i==_answer else 0xffff
+        draw.text(Vector(x+4,line+2), _fit_text(draw,_dialogue[i+2],w-8), color)
 
 
 def _notice(text):
@@ -585,12 +657,14 @@ def _dispatch(vm, trigger, rows, score, items, arena, events, instance, budget, 
 def _draw_hud(draw, items):
     for label in sorted(_hud):
         _,kind,key,x,y = _hud[label].split("|")
-        x,y = int(x),int(y)
+        left,top,w,h = _safe
+        x = left+min(w-18,int(x)*w//320)
+        y = top+min(h-19,int(y)*h//320)
         if kind=="bar":
-            x = min(216,x)
+            x = min(left+w-104,x)
             draw.fill_rectangle(Vector(x,y),Vector(104,16),0x10e4)
             if _hp:
-                draw.fill_rectangle(Vector(x+2,y+2),Vector(max(1,100*_hp//_max_hp),12),0x5ed5)
+                draw.fill_rectangle(Vector(x+2,y+2),Vector(max(1,100*_hp//_max_hp),12),0xffff if _mono else 0x5ed5)
         elif kind=="icon":
             if key in items:
                 draw.fill_rectangle(Vector(x,y),Vector(18,18),0x10e4)
@@ -603,8 +677,9 @@ def _draw_hud(draw, items):
                 text += " "+str(_counters.get(key,0))
             if kind=="item":
                 text += " "+str(_quantity(items,key))
-            width = min(320,10+int(draw.len(text)))
-            x = min(x,320-width)
+            text = _fit_text(draw,text,w-10)
+            width = 10+int(draw.len(text))
+            x = min(x,left+w-width)
             draw.fill_rectangle(Vector(x,y),Vector(width,19),0x10e4)
             draw.text(Vector(x+5,y+1),text,0xffff)
 

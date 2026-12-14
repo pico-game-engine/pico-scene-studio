@@ -7,41 +7,60 @@
 #include <QVBoxLayout>
 
 namespace flow {
-void paintScreen(QPainter &p,const QJsonObject &screen,const QImage &art,int choice,double t) {
+void paintScreen(QPainter &out,QRect area,GameDisplay display,const QJsonObject &screen,
+                 const QImage &art,int choice,double progress) {
     const auto kind=screen["kind"].toString();
-    p.setClipRect(0,0,320,320);
-    p.fillRect(0,0,320,320,QColor("#101c22"));
-    if (!art.isNull()) p.drawImage(0,0,art);
-    auto font=p.font();
-    font.setPixelSize(13);
+    QImage frame(display.size(),QImage::Format_RGB32);
+    frame.fill(art.isNull() ? QColor("#101c22") : QColor(Qt::black));
+    QPainter p(&frame);
+    if (!art.isNull()) {
+        const int side=qMin(frame.width(),frame.height());
+        p.drawImage(QRect((frame.width()-side)/2,(frame.height()-side)/2,side,side),art);
+    }
+    const QRect safe=display.safeArea();
+    p.translate(safe.topLeft());
+    const int w=safe.width(),h=safe.height();
+    const int line=h<100 ? 10 : 17;
+    auto font=out.font();
+    font.setPixelSize(h<100 ? 8 : 13);
     font.setBold(true);
     p.setFont(font);
     const auto title=screen["title"].toString();
     const auto gold=QColor("#ffeb88");
     auto caption=[&](QString text,int y,QColor color=Qt::white) {
-        QRect r(0,y,320,17);
+        QRect r(0,y,w,line);
+        text=p.fontMetrics().elidedText(text,Qt::ElideRight,w-6);
         p.setPen(Qt::black);
         p.drawText(r.translated(1,1),Qt::AlignCenter,text);
         p.setPen(color);
         p.drawText(r,Qt::AlignCenter,text);
     };
     if (kind=="menu" || kind=="over") {
-        caption(title,46,gold);
         const auto labels=outputs(screen);
-        for (int i=0;i<labels.size();++i) {
-            int y=172-16*labels.size()+32*i;
-            p.fillRect(32,y,256,28,i==choice ? QColor("#208280") : QColor("#182530"));
-            caption(labels[i],y+6,i==choice ? gold : QColor(Qt::white));
+        const int count=labels.size();
+        const int row=qBound(line,qMax(0,h-line-6)/qMax(1,count),32);
+        const int visible=qMin(count,(h-line-4)/row);
+        const int start=qBound(0,choice-visible+1,count-visible);
+        const int top=(h+line-visible*row)/2;
+        caption(title,(top-line)/2,gold);
+        for (int i=start;i<start+visible;++i) {
+            int y=top+row*(i-start);
+            const bool selected=i==choice;
+            p.fillRect(2,y,w-4,row-1,display.monochrome() ? (selected ? Qt::white : Qt::black) :
+                QColor(selected ? "#208280" : "#182530"));
+            caption(labels[i],y+(row-line)/2,selected ? (display.monochrome() ? QColor(Qt::black) : gold) : QColor(Qt::white));
         }
     } else if (kind=="credits") {
         const auto lines=title.split('\n');
-        int y=314-int((306+24*lines.size())*t);
-        for (const auto &line:lines) { if (y>=0 && y<=300) caption(line,y); y+=24; }
+        int y=h-int((h+(line+6)*lines.size())*progress);
+        for (const auto &text:lines) { if (y>=0 && y<=h-line) caption(text,y); y+=line+6; }
     } else if (kind=="fade") {
-        p.fillRect(0,0,320,320,Qt::black);
-        p.setOpacity(1-qAbs(2*t-1));
-        caption(title,150);
-    } else caption(title,art.isNull()?150:268);
+        p.fillRect(0,0,w,h,Qt::black);
+        p.setOpacity(1-qAbs(2*progress-1));
+        caption(title,(h-line)/2);
+    } else caption(title,art.isNull() ? (h-line)/2 : h-line-4);
+    p.end();
+    display.present(out,area,frame);
 }
 
 namespace {
@@ -82,7 +101,7 @@ class GameWindow final : public QDialog {
             const auto path=screen["scene"].toString();
             auto &room=world.rooms[path];
             if (room.tiles) {
-                level=playTileLevel(*room.tiles,this,[this,path](bool failed){completed(path,failed);});
+                level=playTileLevel(*room.tiles,this,world.target.display,[this,path](bool failed){completed(path,failed);});
             } else {
                 auto *view=new Preview(room,library);
                 level=view;
@@ -121,11 +140,8 @@ class GameWindow final : public QDialog {
         QPainter p(this);
         p.fillRect(rect(),Qt::black);
         if (level) return;
-        const int size=qMin(width(),height());
-        p.translate((width()-size)/2,(height()-size)/2);
-        p.scale(size/320.,size/320.);
         const double t=qBound(0.,double(elapsed.elapsed())/qMax(1,screen["ms"].toInt()),1.);
-        paintScreen(p,screen,art,choice,t);
+        paintScreen(p,rect(),world.target.display,screen,art,choice,t);
     }
 
   public:

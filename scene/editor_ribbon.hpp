@@ -97,7 +97,7 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
     auto *testing=ribbon->group(R::Design,"Test");
     testing->action(cmd.game,{},icon(I::Play),true);
     testing->action(cmd.debug);
-    testing->action(cmd.checkDevice,"Check PicoCalc");
+    testing->action(cmd.checkDevice,"Check Game");
     auto *assetsGroup=ribbon->group(R::Insert,"Assets");
     assetsGroup->action(cmd.add,{}, {},true);
     assetsGroup->action(cmd.editAsset);
@@ -210,7 +210,7 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
     auto *checks=ribbon->group(R::Build,"Validate");
     checks->action(check);
     checks->action(cmd.budget);
-    checks->action(cmd.checkDevice,"Check PicoCalc",{},true);
+    checks->action(cmd.checkDevice,"Check Game",{},true);
     auto *package=ribbon->group(R::Build,"Package");
     package->action(cmd.package,{},{},true);
     package->action(cmd.profile);

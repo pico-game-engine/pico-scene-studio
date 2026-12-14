@@ -143,7 +143,7 @@ assert not rt.effect and rt.view()==(4,2,1,math.pi/2)
 assert env["_rules"](vm,"start",[["start","always","","profile","on"]],0,set())
 profile = env["_profile"]
 profile.action(2,now*1000-75)
-screen = SimpleNamespace(fill_rectangle=lambda *a:None,text=lambda *a:None)
+screen = SimpleNamespace(len=lambda text:len(text)*6,fill_rectangle=lambda *a:None,text=lambda *a:None)
 for i in range(25):
     now += 40
     profile.show(screen)

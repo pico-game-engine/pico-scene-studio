@@ -59,6 +59,109 @@ static void choose(const QString &path, int *count = nullptr) {
 }
 
 struct StudioTest {
+    static void displays(const QDir &root) {
+        const auto dir=qEnvironmentVariable("STUDIO_BOARD_CAPTURE");
+        auto capture=[&](QWidget *widget,const QString &name) {
+            if (!dir.isEmpty()) CHECK(widget->grab().save(QDir(dir).filePath(name+".png")));
+        };
+        auto sample=[&](const QString &name,const QByteArray &app) {
+            if (!dir.isEmpty()) CHECK(writeBytesToFile(QDir(dir).filePath(name+".py"),app).isEmpty());
+        };
+        Editor host;
+        host.resize(1200,750);
+        host.show();
+        host.newProject(false,Starter::Exploration,root.filePath("BeaconRun"));
+        const auto manifest=host.project;
+        CHECK(GameTarget::read({}).display.id==3 && !GameTarget::read({}).automatic);
+        CHECK(GameTarget::read(projectInfo(manifest)).automatic);
+        auto select=[&](int id,int previewId,bool save) {
+            QTimer::singleShot(40,[&] {
+                auto *dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                CHECK(dialog);
+                auto *box=dialog->findChild<QComboBox*>("TargetBoard");
+                auto *preview=dialog->findChild<QComboBox*>("PreviewBoard");
+                CHECK(box && preview && box->count()==23 && preview->count()==23);
+                box->setCurrentIndex(box->findData(id));
+                CHECK(preview->isVisible()==(id<0));
+                if (id<0) preview->setCurrentIndex(preview->findData(previewId));
+                QTest::qWait(30);
+                if (id<0 && previewId==9) capture(dialog,"board-settings");
+                if (id==12) capture(dialog,"board-fixed");
+                auto *buttons=dialog->findChild<QDialogButtonBox*>();
+                buttons->button(save ? QDialogButtonBox::Save : QDialogButtonBox::Cancel)->click();
+            });
+            for(auto *action:host.findChildren<QAction*>()) if(action->text()=="Project Settings…") {
+                action->trigger();
+                return;
+            }
+            qFatal("Missing project settings");
+        };
+        select(-1,9,true);
+        select(12,0,false);
+        host.openDocument(manifest);
+        host.changeMode(Preview::Playing);
+        auto *view=host.playView();
+        CHECK(view->isPlaying() && view->world.target.automatic);
+        CHECK(view->world.target.display.size()==QSize(240,135));
+        QTest::qWait(65);
+        capture(view,"board-play");
+        QString error;
+        auto room=buildPicoCalcApp(view->world,host.library,error);
+        CHECK(error.isEmpty() && room.contains("TARGET_SIZE = None"));
+        sample("AutoRoom",room);
+        host.changeMode(Preview::Editing);
+        select(9,0,true);
+        CHECK(GameTarget::read(projectInfo(manifest)).display.id==9);
+        host.openDocument(manifest);
+        const auto zip=root.filePath("BeaconRun.zip");
+        choose(zip);
+        host.buildApp(Editor::BuildTarget::Package);
+        const auto files=unzip(zip);
+        CHECK(files["README.txt"].contains("Cardputer"));
+        CHECK(files["picoware/apps/games/Game_BeaconRun.py"].contains("TARGET_SIZE = (240, 135)"));
+        CHECK(host.buildLog.contains("Cardputer"));
+        host.buildWindow->resize(760,620);
+        QTest::qWait(45);
+        capture(host.buildWindow,"board-package");
+        host.buildWindow->hide();
+        host.buildApp(Editor::BuildTarget::Check);
+        QTest::qWait(45);
+        capture(host.buildWindow,"board-check");
+        host.buildWindow->hide();
+        host.newProject(false,Starter::Tiles,root.filePath("Gems"));
+        select(-1,12,true);
+        host.togglePlayAction->trigger();
+        CHECK(host.tileWorkspace && host.tileWorkspace->screen().monochrome());
+        QTest::qWait(40);
+        capture(host.tileWorkspace,"board-tiles");
+        host.stop->click();
+        auto tiles=starterWorld(Starter::Tiles);
+        tiles.flow=flow::defaults(tiles);
+        tiles.flow["start"]=QJsonObject{{"kind","start"},{"to",QJsonArray{"n2"}}};
+        tiles.flow["n2"]=QJsonObject{{"kind","menu"},{"title","Gem Trail"},
+            {"art",flow::encodePicture(QImage(":/packaging/studio.png"))},
+            {"choices",QJsonArray{"Play","Exit"}},{"to",QJsonArray{"n1","n3"}}};
+        tiles.flow["n3"]=QJsonObject{{"kind","exit"},{"to",QJsonArray{}}};
+        CHECK(flow::validate(tiles.flow).isEmpty());
+        tiles.target=GameTarget::read(projectInfo(host.project));
+        const auto app=buildPicoCalcApp(tiles,host.library,error);
+        CHECK(error.isEmpty() && app.contains("TARGET_BOARD = -1"));
+        sample("AutoTiles",app);
+        tiles.target.display=gameDisplays[0];
+        CHECK(buildPicoCalcApp(tiles,host.library,error)==app);
+        tiles.target=GameTarget::read({{"board","auto"},{"grayLevels",4}});
+        CHECK(tiles.target.display.levels==4);
+        sample("GrayTiles",buildPicoCalcApp(tiles,host.library,error));
+        for (const auto &board:gameDisplays) {
+            if (board.id==22) continue;
+            tiles.target={false,board};
+            const auto fixed=buildPicoCalcApp(tiles,host.library,error);
+            CHECK(error.isEmpty() && fixed.count("#@img ")==(qMin(board.width,board.height)+3)/4);
+            CHECK(fixed.contains("TARGET_BOARD = "+QByteArray::number(board.id)+"\n"));
+            sample("Fixed"+QString::number(board.id),fixed);
+        }
+    }
+
     static void sceneRibbon() {
         using R=SceneRibbon;
         QSettings prefs("PicoGameEngine","SceneStudio");
@@ -120,7 +223,7 @@ struct StudioTest {
         CHECK(w.scene.objects.size()==count+1 && r->tabs->currentIndex()==R::Design);
         tab(R::City);CHECK(button("Add road segment…"));
         tab(R::Terrain);CHECK(button("Generate") && !button("Sculpt")->isEnabled());
-        tab(R::Build);CHECK(button("Check PicoCalc"));
+        tab(R::Build);CHECK(button("Check Game"));
         tab(R::Gameplay);CHECK(button("Game Flow") && !button("Game Flow")->isEnabled());
         auto *presets=qobject_cast<QToolButton*>(button("Presets ▾"));
         CHECK(presets && presets->menu());
@@ -424,7 +527,7 @@ struct StudioTest {
         CHECK(debug->shortcut()==QKeySequence(Qt::Key_F7));
         CHECK(action("World Map…")->shortcut()==QKeySequence("Ctrl+Shift+M"));
         CHECK(action("Play Game")->shortcut()==QKeySequence(Qt::Key_F9));
-        CHECK(action("Check PicoCalc Compatibility")->shortcut()==QKeySequence(Qt::Key_F8));
+        CHECK(action("Check Game Compatibility")->shortcut()==QKeySequence(Qt::Key_F8));
         CHECK(action("Package and Reveal")->shortcut()==QKeySequence("Ctrl+Shift+F8"));
         CHECK(!studio_commands::conflict(&host,debug,QKeySequence(Qt::Key_F9)).isEmpty());
         host.roomsDock->show();
@@ -1955,7 +2058,7 @@ struct StudioTest {
         auto *search = reader->findChild<QLineEdit*>();
         auto *topics = reader->findChild<QListWidget*>();
         CHECK(topics->count()>=28);
-        for (auto term : {"Customize ribbon","key tips","Space X","divider between them","Command palette","Debug Scene","Package and Reveal","Create and Play","Solo selected layer","Live node updates","Preview a draft Game Flow","Build did not run","Guard patrol","Graph diagnostics","Typed reward","UI Designer","First game walkthrough","Estimated startup peak","Beacon Run","World Map","Advance quest","Remember room","Watch for player","Edit collision box","Camera timeline","Insert Linked Prefab","Sky Ferry","Run prop function","Collision box","State machine","Performance profiler","Design panel","Cloud Run","Round Trip","Edit waypoints","Bind control","Input cooldown","Calculate variable","Camera pan","Animation state","Breakpoint","Switchyard","Track manager","Design HUD","Stream scenery","Props collide","Save Prop Prefab","Pick in view","Trade items","Answer chosen","Set checkpoint","Market Day","Random item","Game Settings","HUD item indicator","AND NOT","Timer expires","Repeat timer","Beat the Clock","Open target","Play Inspector","Set counter","Game Flow","Title Menu Setup","Fail level","Back Up and Install","Applications → Games","Logo Editor","Edit Logo","Game Flow canvas","Project Browser","Recover scene","Check PicoCalc Compatibility","Archive Project",
+        for (auto term : {"Target board","Preview board","Customize ribbon","key tips","Space X","divider between them","Command palette","Debug Scene","Package and Reveal","Create and Play","Solo selected layer","Live node updates","Preview a draft Game Flow","Build did not run","Guard patrol","Graph diagnostics","Typed reward","UI Designer","First game walkthrough","Estimated startup peak","Beacon Run","World Map","Advance quest","Remember room","Watch for player","Edit collision box","Camera timeline","Insert Linked Prefab","Sky Ferry","Run prop function","Collision box","State machine","Performance profiler","Design panel","Cloud Run","Round Trip","Edit waypoints","Bind control","Input cooldown","Calculate variable","Camera pan","Animation state","Breakpoint","Switchyard","Track manager","Design HUD","Stream scenery","Props collide","Save Prop Prefab","Pick in view","Trade items","Answer chosen","Set checkpoint","Market Day","Random item","Game Settings","HUD item indicator","AND NOT","Timer expires","Repeat timer","Beat the Clock","Open target","Play Inspector","Set counter","Game Flow","Title Menu Setup","Fail level","Back Up and Install","Applications → Games","Logo Editor","Edit Logo","Game Flow canvas","Project Browser","Recover scene","Check Game Compatibility","Archive Project",
                           "Set category", "Blender executable", "Send to Studio", "Cancel a Blender edit", "Bake in Blender",
                           "Save to Library and Return to Scene", "compact library", "Quad View", "Review bake",
                           "Delete from Library", "Rename in Library", "Select in Scene",
@@ -1984,5 +2087,6 @@ int main(int argc,char **argv) {
     QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,tmp.path());
     StudioLog::start(tmp.path());
     if(app.arguments().contains("--ribbon"))StudioTest::sceneRibbon();
+    else if(app.arguments().contains("--boards")) StudioTest::displays(QDir(tmp.path()));
     else StudioTest::run(QDir(tmp.path()));
 }

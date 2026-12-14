@@ -1,5 +1,6 @@
 #pragma once
 #include "tile_game.hpp"
+#include "board.hpp"
 #include <QDialog>
 #include <QWidget>
 #include <functional>
@@ -20,6 +21,7 @@ class TileWorkspace : public QWidget {
     QString inspectPlay() const;
     int traceRow() const;
     std::function<bool()> applyNodes;
+    std::function<GameDisplay()> screen;
     void separatePlay();
     void stop();
     std::function<void(const QString &, bool, bool, const QString &)> controlsChanged;
@@ -34,4 +36,4 @@ class TileWorkspace : public QWidget {
     QLabel *separateHint = nullptr;
 };
 
-QWidget *playTileLevel(TileGame &game, QWidget *parent, std::function<void(bool)> done);
+QWidget *playTileLevel(TileGame &game, QWidget *parent, GameDisplay display, std::function<void(bool)> done);

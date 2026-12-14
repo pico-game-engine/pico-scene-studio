@@ -182,9 +182,9 @@ QIcon commandIcon(QString text) {
         mark("Ribbon",M::Ribbon);
         mark("More",M::More);
         mark("Problems|Blocked|Show issue|Show node",M::Issues);
-        mark("Check PicoCalc|Check PicoCalc Compatibility",M::TestDevice);
+        mark("Check Game|Check Game Compatibility",M::TestDevice);
         mark("Install on PicoCalc|Back Up and Install",M::Device);
-        mark("Build|Build PicoCalc App|Package Game|Package and Reveal",M::Build);
+        mark("Build|Build Picoware App|Package Game|Package and Reveal",M::Build);
         mark("Build Output|View Log",M::Terminal);
         mark("Debug Scene|Clear breakpoint|Breakpoint",M::Debug);
         mark("Play Inspector",M::Inspector);

@@ -485,7 +485,10 @@ Editor::Editor() {
     projectActions << actions.world << actions.browser;
     projectActions << projects->addAction("Project Settings…",this,[this] {
         auto info = projectInfo(project);
-        if (editProjectInfo(this,info)) updateManifest(project,"game",info);
+        if (editProjectInfo(this,info) && updateManifest(project,"game",info)) {
+            const auto target=GameTarget::read(info);
+            statusBar()->showMessage("Game screen · "+target.display.label()+" · Applies on next Play",5000);
+        }
     });
     projectActions << projects->addAction("Archive Project…",this,&Editor::archiveProject);
     openingSceneAction = projects->addAction("Choose Opening Scene…", this, &Editor::chooseOpeningScene);
@@ -572,11 +575,11 @@ Editor::Editor() {
     actions.prefabs << projects->addAction("Revert Linked Prop",this,[=]{updatePart(true);});
     meshCommands.append(actions.prefabs);
     auto *buildMenu = new QMenu("Build",this);
-    actions.checkDevice=buildMenu->addAction("Check PicoCalc Compatibility",this,[this]{buildApp(BuildTarget::Check);});
+    actions.checkDevice=buildMenu->addAction("Check Game Compatibility",this,[this]{buildApp(BuildTarget::Check);});
     actions.install=buildMenu->addAction("Install on PicoCalc…", this, [this] { buildApp(BuildTarget::Device); });
     actions.package=buildMenu->addAction("Package Game…", this, [this] { buildApp(BuildTarget::Package); });
     buildMenu->addSeparator();
-    actions.buildApp=buildMenu->addAction("Build PicoCalc App…", this, [this] { buildApp(); });
+    actions.buildApp=buildMenu->addAction("Build Picoware App…", this, [this] { buildApp(); });
     buildMenu->addAction(exportAction);
     buildMenu->addSeparator();
     actions.output=buildMenu->addAction("Build Output", this, &Editor::showBuildOutput);
@@ -982,7 +985,7 @@ Editor::Editor() {
             {"Check the placement","Find your crate from above and from the side. Use the same command again to return to a single view.","Toggle Quad View",[this]{quad->trigger();}},
             {"Make a pickup","Search for Collectible. Click Use on prop… and choose the new crate. Check its Touch and Give item nodes.","Node Library",[nodeLibrary]{nodeLibrary->trigger();}},
             {"Try the game","Walk into the crate with Up. Look for the pickup message. Press Esc to stop before continuing.","Play / Pause",[this]{togglePlayAction->trigger();}},
-            {"Check the build","Look for Build check passed in Build Output. Resolve any warnings, then save. When ready, use Build → Install on PicoCalc… separately.","Check PicoCalc Compatibility",[this]{buildApp(BuildTarget::Check);}}
+            {"Check the build","Look for Build check passed in Build Output. Resolve any warnings, then save. When ready, use Build → Install on PicoCalc… separately.","Check Game Compatibility",[this]{buildApp(BuildTarget::Check);}}
         });
         tour->complete=[this,played=false,crate=QUuid(),hadQuad=false,priorBuild=buildReports.value(0)](int step) mutable {
             if(step==0)return !project.isEmpty();
@@ -3057,6 +3060,7 @@ void Editor::setUpWorkspace() {
     ribbon->updatePins();
     tileWorkspace = new TileWorkspace(*scene.tiles, [this]{ beforeEdit("edit tile game"); }, this, ribbon->tiles);
     tileWorkspace->debugWith(&debugger);
+    tileWorkspace->screen=[this]{return GameTarget::read(projectInfo(project)).display;};
     tileWorkspace->applyNodes=[this]{return applyNodes(false,"Play Scene");};
     setCentralWidget(tileWorkspace);
     // Without the 3D docks Qt can grow the guide to fill the whole workspace.
@@ -3491,7 +3495,8 @@ void Editor::buildApp(BuildTarget targetKind) {
     QString name = source.completeBaseName();
     if (name.isEmpty())
         name = targetKind == BuildTarget::AppFile ? QStringLiteral("OneRoom") : QStringLiteral("Untitled");
-    QStringList report{QString("Target   %1").arg(GamePackage::target),
+    const auto targetInfo=GameTarget::read(projectInfo(project));
+    QStringList report{QString("Target   %1").arg(targetInfo.label()),
                        "Source   " + (source.fileName().isEmpty() ? "Current scene" : source.fileName())};
     auto fail = [&](const QString &reason) {
         const bool quick=quickPackage;
@@ -3542,19 +3547,23 @@ void Editor::buildApp(BuildTarget targetKind) {
     const auto bytes = buildPicoCalcApp(world, assets, error, &bakedAssets);
     if (!error.isEmpty()) { fail(error); return; }
     if (!bakedAssets.isEmpty()) {
-        report << "" << "Textures baked to face colors (PicoCalc only)" << bakedAssets;
+        report << "" << "Textures baked to face colors" << bakedAssets;
         qInfo().noquote() << "PicoCalc textures baked to face colors:" << bakedAssets.join(", ");
     }
-    qInfo() << "PicoCalc app generated," << bytes.size() << "bytes";
+    qInfo() << "Picoware app generated," << bytes.size() << "bytes";
     if (targetKind == BuildTarget::Check) {
         lastOutput.clear();
         report << "" << "Build check passed" << QString("SD app size   %1 bytes").arg(bytes.size())
-               << "Device heap and frame time require testing on PicoCalc.";
+               << "Device heap and frame time require testing on hardware.";
         buildLog = report.join('\n');
         showBuildOutput();
         return;
     }
     if (targetKind == BuildTarget::Device) {
+        if (!world.target.automatic && world.target.display.id!=3) {
+            fail("Install on PicoCalc requires PicoCalc (Pico 2 W) or Automatic. Use Package Game for another board.");
+            return;
+        }
         const QString app = GamePackage::appName(name);
         const auto install = installOnPicoCalc(this,app,bytes);
         if (install.cancelled) {attempt.clear();return;}
@@ -3586,7 +3595,7 @@ void Editor::buildApp(BuildTarget targetKind) {
             report<<"Profile   "+profile;
         }
     }
-    if(output.isEmpty()) output = chooseSavePath(this, package ? "Package Game — PicoCalc (Pico 2 W)" : "Build PicoCalc app",
+    if(output.isEmpty()) output = chooseSavePath(this, (package ? "Package Game — " : "Build app — ")+world.target.label(),
         source.absoluteDir().filePath(suggested), package ? "Game packages (*.zip)" : "Picoware apps (*.py)", !package);
     if (output.isEmpty()) {attempt.clear();return;}
     const QFileInfo target(output);

@@ -433,7 +433,7 @@ void EditorView::prepareRoomShadows(const Scene &scene, const Library &library) 
 }
 
 void EditorView::drawScene(Game &game, const Scene &scene, const Library &library, const EditorCamera &view,
-                           const QSet<int> &selected, bool playing, bool gridVisible, ViewportShading display) {
+                           const QSet<int> &selected, bool playing, bool gridVisible, ViewportShading display, bool monochrome) {
     shading = playing ? ViewportShading::Textured : display;
     const bool shadows = scene.shadows && shading != ViewportShading::Wireframe;
     camera = view;
@@ -450,7 +450,7 @@ void EditorView::drawScene(Game &game, const Scene &scene, const Library &librar
         const int band = 2 * color.height() / 320;
         color.fill(rgb565(scene.arena ? 0x10c5 : 0x5D9F));
         QPainter background(&color);
-        background.fillRect(0, horizon, color.width(), color.height() - horizon, rgb565(scene.arena ? 0x31ec : 0xBDF7));
+        background.fillRect(0, horizon, color.width(), color.height() - horizon, rgb565(scene.arena || monochrome ? 0x31ec : 0xBDF7));
         background.fillRect(0, horizon - band, color.width(), band, rgb565(0x632C));
     } else {
         color.fill(QColor("#222b31"));
@@ -512,7 +512,7 @@ void EditorView::drawScene(Game &game, const Scene &scene, const Library &librar
         if (!complete) {
             wireLines.clear();
             selectedLines.clear();
-            drawScene(game, scene, library, view, selected, playing, gridVisible, display);
+            drawScene(game, scene, library, view, selected, playing, gridVisible, display, monochrome);
             return;
         }
     }

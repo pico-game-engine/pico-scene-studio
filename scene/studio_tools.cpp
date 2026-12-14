@@ -1,13 +1,13 @@
 #include "game_flow.hpp"
 #include "actors.hpp"
 #include "studio_tools.hpp"
-#include "game_package.hpp"
 #include <QCheckBox>
 #include <QDateTime>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDirIterator>
 #include <QFormLayout>
+#include <QComboBox>
 #include <QJsonDocument>
 #include <QLabel>
 #include <QLineEdit>
@@ -237,6 +237,7 @@ SceneChoice browseScenes(QWidget *parent, const QString &manifest, const QString
 }
 
 QJsonObject projectInfo(const QString &manifest) {
+    if (manifest.isEmpty()) return {};
     return readJson(manifest,flow::manifestLimit).value("game").toObject();
 }
 bool editProjectInfo(QWidget *parent, QJsonObject &info) {
@@ -252,13 +253,65 @@ bool editProjectInfo(QWidget *parent, QJsonObject &info) {
     auto *name = field("Game title","title");
     auto *author = field("Author","author");
     auto *version = field("Game version","version");
-    form->addRow("Target",new QLabel(GamePackage::target));
-    form->addRow(new QLabel("These details appear in the game ZIP. The SD filename stays the same."));
+    const auto target=GameTarget::read(info);
+    auto *board=new QComboBox;
+    auto *preview=new QComboBox;
+    board->setObjectName("TargetBoard");
+    preview->setObjectName("PreviewBoard");
+    board->addItem("Automatic · use device screen",-1);
+    for (auto screen:gameDisplays) {
+        if (screen.id!=22) board->addItem(screen.label(),screen.id);
+        preview->addItem(screen.label(),screen.id);
+    }
+    board->setCurrentIndex(board->findData(target.automatic ? -1 : target.display.id));
+    preview->setCurrentIndex(preview->findData(target.display.id));
+    form->addRow("Target board",board);
+    form->addRow("Preview board",preview);
+    auto *colors=new QComboBox;
+    colors->setObjectName("OutputColors");
+    colors->addItem("Device default",0);
+    colors->addItem("Black and white",2);
+    colors->addItem("Grayscale · 4 shades",4);
+    colors->addItem("Grayscale · 16 shades",16);
+    colors->setCurrentIndex(colors->findData(target.colors));
+    form->addRow("Output colors",colors);
+    board->setMinimumWidth(310);
+    auto *details=new QLabel;
+    details->setObjectName("GameScreen");
+    form->addRow("Game screen",details);
+    auto *hint=new QLabel;
+    hint->setWordWrap(true);
+    form->addRow(hint);
+    auto refresh=[=] {
+        const bool automatic=board->currentData().toInt()<0;
+        form->setRowVisible(preview,automatic);
+        const int id=(automatic ? preview : board)->currentData().toInt();
+        const auto screen=gameDisplays[preview->findData(id)];
+        colors->setEnabled(automatic || !screen.monochrome());
+        const int levels=screen.monochrome() ? 2 : colors->currentData().toInt();
+        const auto color=levels==0 ? QString("Color") : levels==2 ? QString("Black and white") :
+                         QString("%1 grays").arg(levels);
+        details->setText(screen.dimensions()+" px · "+(screen.round ? "Round" : "Rectangular")+" · "+color);
+        hint->setText(automatic ? "Play uses the preview board. One exported game adapts to the screen at launch."
+                               : "Play and exported games use this screen size. Choose Automatic to support other screen sizes.");
+    };
+    QObject::connect(board,&QComboBox::currentIndexChanged,&d,refresh);
+    QObject::connect(preview,&QComboBox::currentIndexChanged,&d,refresh);
+    QObject::connect(colors,&QComboBox::currentIndexChanged,&d,refresh);
+    refresh();
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Save|QDialogButtonBox::Cancel);
     QObject::connect(buttons,&QDialogButtonBox::accepted,&d,&QDialog::accept);
     QObject::connect(buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);
     form->addRow(buttons);
     if (d.exec()!=QDialog::Accepted) return false;
+    if (board->currentData().toInt()<0) {
+        info["board"]="auto";
+        info["previewBoard"]=preview->currentData().toInt();
+    } else {
+        info["board"]=board->currentData().toInt();
+        info.remove("previewBoard");
+    }
+    info["grayLevels"]=colors->currentData().toInt();
     info["title"]=name->text().trimmed();
     info["version"]=version->text().trimmed();
     info["author"]=author->text().trimmed();

@@ -103,7 +103,7 @@ void Editor::showBudget() {
         qint64 peak=0;
         auto *row=new QTreeWidgetItem(&tree,{path.isEmpty()?"Current scene":path});
         row->setData(0,Qt::UserRole,path);
-        if(!error.isEmpty() || room.tiles) new QTreeWidgetItem(row,{error.isEmpty()?"Use Check PicoCalc Compatibility for tile maps.":error});
+        if(!error.isEmpty() || room.tiles) new QTreeWidgetItem(row,{error.isEmpty()?"Use Check Game Compatibility for tile maps.":error});
         else {
             const auto report=resourceBudget(room,assets,&peak);
             row->setText(1,QString::number(peak/1024.,'f',1)+" KiB");

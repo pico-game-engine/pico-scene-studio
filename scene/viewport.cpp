@@ -814,13 +814,12 @@ void Preview::render() {
         auto a=qDegreesToRadians(pose.yaw);
         view.eye={float(pose.eye.x()),float(pose.y),float(pose.eye.y())};
         view.forward={float(cos(a)),0,float(sin(a))};view.right={float(-sin(a)),0,float(cos(a))};
-        const Vector screen = game->draw->getDisplaySize();
-        view.size = QSize(int(screen.x), int(screen.y));
+        view.size = world.target.display.size();
         view.nearDepth = .1f;
     }
     QElapsedTimer timer;
     timer.start();
-    editorLevel()->drawScene(*game, visibleScene(), library, view, visiting() ? QSet<int>{} : selectedObjects, isPlaying(), gridVisible, shading);
+    editorLevel()->drawScene(*game, visibleScene(), library, view, visiting() ? QSet<int>{} : selectedObjects, isPlaying(), gridVisible, shading, world.target.display.monochrome());
     if (isPlaying() && arena) editorLevel()->drawArena(*arena,library);
     lastRenderMs = timer.nsecsElapsed()/1e6;
     update();
@@ -841,8 +840,7 @@ void Preview::setSelected(int index, const QSet<int> &objects) {
 QRect Preview::imageRect() const {
     if (!isPlaying())
         return rect();
-    const int side = std::min(width(), height());
-    return QRect((width() - side) / 2, (height() - side) / 2, side, side);
+    return world.target.display.fit(rect());
 }
 QPoint Preview::framePixel(QPointF pixel) const {
     const QRect target = imageRect();
@@ -1347,6 +1345,16 @@ void Preview::paintEvent(QPaintEvent *) {
     p.fillRect(rect(), QColor("#152026"));
     if (!game)
         return;
+    if (isPlaying()) {
+        auto frame=editorLevel()->image();
+        if (frame.isNull()) return;
+        QPainter overlay(&frame);
+        overlay.setFont(font());
+        paintHud(overlay,world.target.display.safeArea());
+        overlay.end();
+        world.target.display.present(p,rect(),frame);
+        return;
+    }
     const auto target = imageRect();
     p.setClipRect(target);
     p.drawImage(target, editorLevel()->image());
@@ -1381,7 +1389,6 @@ void Preview::paintEvent(QPaintEvent *) {
     if (!isPlaying() && pane == Pane::Free)
         drawOrientation(p, QPointF(width() - 49, 49), viewRotation());
     drawSelectionRegion(p);
-    if (isPlaying()) paintHud(p,target);
 }
 void Preview::keyPressEvent(QKeyEvent *e) {
     if(isPlaying() && !state.room.panel.isEmpty()) {
@@ -1772,45 +1779,79 @@ void Preview::updateFeedback(bool interact) {
 
 void Preview::paintHud(QPainter &p, QRect target) const {
     if (target.isEmpty()) return;
-    p.save(); p.translate(target.topLeft()); p.scale(target.width()/320.,target.height()/320.);
-    QFont font=p.font(); font.setPixelSize(12); p.setFont(font);
+    p.save();
+    p.translate(target.topLeft());
+    const int width=target.width(),height=target.height();
+    const QRect area(0,0,width,height);
+    const int textSize=height<100 ? 8 : 12;
+    QFont font=p.font(); font.setPixelSize(textSize); p.setFont(font);
     if (!ending.isEmpty()) {
-        p.fillRect(QRect(0,0,320,320), QColor(14,32,38,218));
+        p.fillRect(area, QColor(14,32,38,218));
         p.setPen(QColor("#ffe6a4"));
-        font.setBold(true); font.setPixelSize(19); p.setFont(font);
-        p.drawText(QRect(14,32,292,142), Qt::AlignBottom|Qt::AlignHCenter|Qt::TextWordWrap|Qt::TextWrapAnywhere, ending);
-        font.setBold(false); font.setPixelSize(12); p.setFont(font); p.setPen(Qt::white);
-        p.drawText(QRect(0,190,320,24), Qt::AlignCenter, levelEnded ? "Enter to continue" : "Enter to play again");
+        font.setBold(true); font.setPixelSize(height<100 ? 10 : 19); p.setFont(font);
+        p.drawText(QRect(4,0,width-8,height/2), Qt::AlignBottom|Qt::AlignHCenter|Qt::TextWordWrap|Qt::TextWrapAnywhere, ending);
+        font.setBold(false); font.setPixelSize(textSize); p.setFont(font); p.setPen(Qt::white);
+        p.drawText(QRect(0,height/2+3,width,20), Qt::AlignCenter, levelEnded ? "Enter to continue" : "Enter to play again");
         p.restore();
         return;
     }
     if (!state.dialogue.isEmpty()) {
-        drawDialogue(p,QRect(0,0,320,320),state);
+        drawDialogue(p,area,state);
         p.restore();return;
     }
-    state.room.draw(p,state,inventory);
+    p.save();
+    if (!state.room.panel.isEmpty() && (width<264 || height<218)) {
+        const auto parts=state.room.panel.split('|');
+        const bool bag=parts.value(0)=="inventory";
+        auto labels=bag ? inventory.values() : parts.mid(5);
+        if (bag) labels.sort();
+        const int selected=state.room.selected;
+        const int row=qMin(32,height/6);
+        p.fillRect(area,QColor("#112834"));
+        auto line=[&](int n,QString text,bool active=false) {
+            const QRect r(0,n*row,width,row);
+            if (active) p.fillRect(r,Qt::white);
+            p.setPen(active ? Qt::black : Qt::white);
+            p.drawText(r.adjusted(3,0,-3,0),Qt::AlignVCenter,p.fontMetrics().elidedText(text,Qt::ElideRight,width-6));
+        };
+        line(0,parts.value(1));
+        const int start=selected/4*4;
+        for (int i=start;i<qMin(start+4,int(labels.size()));++i)
+            line(i-start+1,bag ? labels[i]+" ×"+QString::number(state.quantity(inventory,labels[i]))
+                               : labels[i].section('=',0,0),i==selected);
+        line(5,bag ? "Enter to close" : "Arrows + Enter");
+    } else {
+        p.scale(width/320.,height/320.);
+        state.room.draw(p,state,inventory);
+    }
+    p.restore();
     if(!state.room.panel.isEmpty()) {p.restore();return;}
-    if (arena) arena->paint(p,camera.eye,qDegreesToRadians(camera.heading));
-    drawWidgets(p,QRect(0,0,320,320),state,inventory);
+    if (arena) {
+        p.save();
+        p.scale(width/320.,height/320.);
+        arena->paint(p,camera.eye,qDegreesToRadians(camera.heading));
+        p.restore();
+    }
+    drawWidgets(p,area,state,inventory,true);
     const QFontMetrics metrics(font);
     const auto &hud=world.hud;
-    int bottom=316;
+    int bottom=height-4;
     const QColor panel("#18232b");
     if (!hud.item.isEmpty() && inventory.contains(hud.item)) {
-        const int w=std::min(312,metrics.horizontalAdvance(hud.item)+22);
-        int x=hud.corner.endsWith("right") ? 316-w : 4;
-        int y=hud.corner.startsWith("Bottom") ? 298 : 4;
+        const int w=std::min(width-8,metrics.horizontalAdvance(hud.item)+22);
+        int x=hud.corner.endsWith("right") ? width-4-w : 4;
+        int y=hud.corner.startsWith("Bottom") ? height-22 : 4;
         p.fillRect(x,y,w,18,panel); p.setPen(Qt::white);
         p.drawText(x+18,y+13,hud.item);
         const QColor gold("#ffcd40");
         p.fillRect(x+3,y+5,6,6,gold); p.fillRect(x+8,y+7,6,2,gold); p.fillRect(x+12,y+8,2,4,gold);
-        if (y==298) bottom=y-2;
+        if (y==height-22) bottom=y-2;
     }
     for (const auto &label : {prompt,message}) {
         if (label.isEmpty()) continue;
-        int w=std::min(312,metrics.horizontalAdvance(label)+10);
-        QRect text=metrics.boundingRect(QRect(0,0,w-8,320),Qt::TextWordWrap|Qt::TextWrapAnywhere,label);
-        int h=text.height()+4; QRect r((320-w)/2,bottom-h,w,h);
+        int w=std::min(width-8,metrics.horizontalAdvance(label)+10);
+        QRect text=metrics.boundingRect(QRect(0,0,w-8,height),Qt::TextWordWrap|Qt::TextWrapAnywhere,label);
+        int h=text.height()+4; QRect r((width-w)/2,bottom-h,w,h);
         p.fillRect(r,panel); p.setPen(Qt::white);
         p.drawText(r.adjusted(4,2,-4,-2),Qt::AlignCenter|Qt::TextWordWrap|Qt::TextWrapAnywhere,label);
         bottom=r.top()-2;

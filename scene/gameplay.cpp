@@ -917,16 +917,16 @@ void drawDialogue(QPainter &p,const QRect &area,const PlayState &state) {
     p.save();
     p.fillRect(area,QColor(11,26,32,220));
     auto font=p.font();
-    font.setPixelSize(std::clamp(area.width()/23,11,18));
+    font.setPixelSize(area.height()<100 ? 8 : std::clamp(area.width()/23,11,18));
     p.setFont(font);
-    const int row=std::min(36,area.height()/7);
+    const int row=std::min(36,area.height()/qMax(1,int(state.dialogue.size())-1));
     int y=area.center().y()-(state.dialogue.size()-1)*row/2;
     for (int i=1;i<state.dialogue.size();++i,y+=row) {
         const auto line=QRect(area.x()+12,y,area.width()-24,row-2);
         const bool current=i==state.choice+2;
         if (current) p.fillRect(line,QColor("#63d6bd"));
         p.setPen(i==1 ? QColor("#ffe6a4") : current ? QColor("#14252d") : QColor(Qt::white));
-        p.drawText(line,Qt::AlignCenter,state.dialogue[i]);
+        p.drawText(line,Qt::AlignCenter,p.fontMetrics().elidedText(state.dialogue[i],Qt::ElideRight,line.width()));
     }
     p.restore();
 }

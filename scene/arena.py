@@ -1,3 +1,28 @@
+# The existing overlay is authored on a 320-unit canvas. Keep native glyph sizes.
+class _OverlayCanvas:
+    def __init__(self, draw):
+        self.draw = draw
+        self.x, self.y, self.w, self.h = _safe
+
+    def point(self, p):
+        return Vector(self.x+int(p.x)*self.w//320,self.y+int(p.y)*self.h//320)
+
+    def fill_rectangle(self, pos, size, color):
+        self.draw.fill_rectangle(self.point(pos),Vector(max(1,int(size.x)*self.w//320),max(1,int(size.y)*self.h//320)),color)
+
+    def line(self, a, b, color):
+        self.draw.line(self.point(a),self.point(b),0xffff if _mono else color)
+
+    def len(self, text):
+        return self.draw.len(text)*320//self.w
+
+    def text(self, pos, text, color):
+        pt = self.point(pos)
+        x = max(self.x,min(int(pt.x),self.x+self.w-int(self.draw.len(text))))
+        y = max(self.y,min(int(pt.y),self.y+self.h-(8 if self.h<100 else 14)))
+        self.draw.text(Vector(x,y),_fit_text(self.draw,text,self.w),0xffff if _mono else color)
+
+
 # Pulse Circuit. Only arena projects include this code.
 class Arena:
     def __init__(self, row):
@@ -106,6 +131,7 @@ class Arena:
             _timers.clear()
 
     def draw(self, draw, eye, direction):
+        draw = _OverlayCanvas(draw)
         def rect(x,y,w,h,color):
             if w>0 and h>0:
                 draw.fill_rectangle(Vector(x,y),Vector(w,h),color)

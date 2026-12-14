@@ -56,7 +56,10 @@ def _mesh_from_data(data):
         raise MemoryError("Could not load a room mesh")
     mesh.set_depth_sort_enabled(False)
     for offset in range(0, len(data), 38):
-        if not mesh.add_triangle(*unpack_from("<9fH", data, offset), False):
+        face = unpack_from("<9fH", data, offset)
+        if _levels:
+            face = face[:9]+(_gray(face[9]),)
+        if not mesh.add_triangle(*face, False):
             raise MemoryError("Could not load a room mesh")
     return mesh
 
@@ -124,6 +127,8 @@ def _terrain_chunk(grid, colors):
             c, d = unpack_from("<HH", heights, k+2*(n+1))
             first, second = unpack_from("<HH", colors, pos)
             pos += 4
+            if _levels:
+                first, second = _gray(first), _gray(second)
             if not (mesh.add_triangle(x,a*sy,z, x,c*sy,t, r,b*sy,z, first,False)
                     and mesh.add_triangle(r,d*sy,t, r,b*sy,z, x,c*sy,t, second,False)):
                 raise MemoryError("Could not create terrain triangles")
@@ -415,6 +420,7 @@ def _restart(vm):
 
 def start(vm):
     global _game, _level, _events, _inventory, _done, _message, _prompt, _held
+    _configure_display(vm.draw)
     _events, _inventory, _done = {}, set(), set()
     _message, _prompt, _held = "", "", False
     try:
@@ -552,25 +558,26 @@ def _label(draw, text, x, y, width):
 
 
 def _overlay(draw):
-    width, height = int(draw.size.x), int(draw.size.y)
+    left, top, width, height = _safe
     item, corner = HUD["item"], HUD["corner"]
     if item and item in _inventory:
         w = min(width-8, int(draw.len(item))+19)
-        x = width-w-4 if corner.endswith("right") else 4
-        y = height-20 if corner.startswith("Bottom") else 4
+        x = left+(width-w-4 if corner.endswith("right") else 4)
+        y = top+(height-20 if corner.startswith("Bottom") else 4)
         _label(draw, "", x, y, w)
         draw.fill_rectangle(Vector(x+3,y+4),Vector(5,5),0xff40)
         draw.fill_rectangle(Vector(x+7,y+6),Vector(6,2),0xff40)
         draw.fill_rectangle(Vector(x+11,y+7),Vector(2,3),0xff40)
-        draw.text(Vector(x+16,y+1),item,0xffff)
-    y = height-20
+        draw.text(Vector(x+16,y+1),_fit_text(draw,item,w-19),0xffff)
+    y = top+height-20
     if item in _inventory and corner.startswith("Bottom"):
         y -= 18
     if _ending:
-        y = height//2+34
-        _label(draw, "Center to play again", (width-int(draw.len("Center to play again"))-6)//2, y,
-               int(draw.len("Center to play again"))+6)
-        y -= 28
+        y = top+min(height-16,height//2+34)
+        hint = _fit_text(draw,"Center to play again",width-6)
+        w = int(draw.len(hint))+6
+        _label(draw,hint,left+(width-w)//2,y,w)
+        y -= min(28,height//3)
     for text in (_prompt, _ending if _ending else _message):
         if text:
             lines = []
@@ -586,7 +593,9 @@ def _overlay(draw):
             lines.append(text)
             for line in reversed(lines):
                 w = int(draw.len(line))+6
-                _label(draw, line, (width-w)//2, y, w)
+                if y<top:
+                    break
+                _label(draw, line, left+(width-w)//2, y, w)
                 y -= 18
 
 
@@ -808,12 +817,14 @@ def _draw(draw):
 def _draw_scene(draw):
     global _last_draw, _frame_cost
     _last_draw = ticks_ms()
+    if _levels:
+        draw = _DisplayInk(draw)
     direction = Vector(cos(_heading), sin(_heading))
     eye = Vector(_x, _z)
     size = draw.size
     draw.fill_screen(0x10c5 if _arena else 0x5D9F)
     horizon = int(size.y * .52)
-    draw.fill_rectangle(Vector(0, horizon), Vector(size.x, size.y-horizon), 0x31ec if _arena else 0xBDF7)
+    draw.fill_rectangle(Vector(0, horizon), Vector(size.x, size.y-horizon), 0x31ec if _arena or _mono else 0xBDF7)
     def render_batches(groups):
         for owner, caster, mesh in groups:
             if owner not in _hidden and caster not in _hidden and owner not in _invisible and caster not in _invisible:

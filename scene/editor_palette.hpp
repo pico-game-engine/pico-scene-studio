@@ -156,7 +156,7 @@ void Editor::setupCommands(QMenu *files,QMenu *projects,QMenu *editMenu,QMenu *v
     });package->setShortcut(QKeySequence("Ctrl+Shift+F8"));
     auto *repeat=editMenu->addAction("Repeat last action",this,[this] {
         if(repeatCommand && repeatCommand->isEnabled())repeatCommand->trigger();
-        else statusBar()->showMessage("Run Check project, Check PicoCalc Compatibility or Debug Scene first.",6000);
+        else statusBar()->showMessage("Run Check project, Check Game Compatibility or Debug Scene first.",6000);
     });repeat->setShortcut(QKeySequence("Ctrl+Shift+R"));
     auto *favorites=viewMenu->addAction("Favorite assets",this,[this] {
         if(tileWorkspace) {statusBar()->showMessage("Open a 3D scene to place model assets.",5000);return;}

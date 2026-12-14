@@ -434,8 +434,9 @@ def _draw_budget(draw):
     warn = free<kb or _frame_cost*fps>1000
     count = sum(1 for i in _active_indices() if _objects[i] is not None and i not in _destroyed)
     text = "%d/%d  %dms  %dKB free"%(count,len(_objects),_frame_cost,free)
-    draw.fill_rectangle(Vector(0,296),Vector(320,24),0x10e4)
-    draw.text(Vector(4,300),text,0xfac0 if warn else 0xffff)
+    x,y,w,h = _safe
+    draw.fill_rectangle(Vector(x,y+h-18),Vector(w,18),0x10e4)
+    draw.text(Vector(x+2,y+h-16),_fit_text(draw,text,w-4),0xfac0 if warn and not _mono else 0xffff)
 
 
 def _clear_segment(a,b):

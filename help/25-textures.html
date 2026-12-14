@@ -29,8 +29,8 @@
 <h2 id="picocalc">Build a textured model for PicoCalc</h2>
 <ol>
 <li>Save the textured box to the library as <b>Painted Box</b> and place it in a 3D room.</li>
-<li>Choose <b>Build → Check PicoCalc Compatibility</b>. In <b>Build Output</b>, look for <b>Painted Box</b> under <b>Textures baked to face colors (PicoCalc only)</b> and confirm that the build check passed.</li>
-<li>Choose <b>Build → Build PicoCalc App…</b> and save the app. Each triangle on PicoCalc gets one RGB565 color averaged from its mapped texture area and adjusted by its face tint. Small details such as stripes may blend into the surrounding color.</li>
+<li>Choose <b>Build → Check Game Compatibility</b>. In <b>Build Output</b>, look for <b>Painted Box</b> under <b>Textures baked to face colors</b> and confirm that the build check passed.</li>
+<li>Choose <b>Build → Build Picoware App…</b> and save the app. Each triangle on PicoCalc gets one RGB565 color averaged from its mapped texture area and adjusted by its face tint. Small details such as stripes may blend into the surrounding color.</li>
 </ol>
 <p><img src="images/texture-build.png" width="560" alt="Build Output lists Painted Box under Textures baked to face colors and reports Build check passed"></p>
 <p>The scene and library keep the texture for Desktop Play and C++ export. The same automatic conversion applies to <b>Package Game…</b> and <b>Install on PicoCalc…</b>. Use <b>Bake to face colors</b> only if you want to replace the texture in the Asset Editor draft. To retain more pixel detail on PicoCalc, <a href="27-billboards.html">bake a billboard</a>.</p>

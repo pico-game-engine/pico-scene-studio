@@ -60,7 +60,7 @@
 <ol>
 <li>Keep <b>Performance profiler</b> set to <code>on</code> on <b>Game starts</b>. Play the scene and open <b>View → Play Inspector</b>. Read the desktop FPS and slowest frame across the last 24 samples.</li>
 <li>Match the <b>Most time</b> row number to the numbered event history. The total includes calls made inside a function. Repeating an inexpensive action often can put it first.</li>
-<li>Use <b>Build → Build PicoCalc App…</b> and <a href="14-usb-install.html">run the app on PicoCalc</a>. Walk the same route. Orange bars track frame intervals and green bars track free heap. The header shows FPS, free KB, draw time, the busiest row and its average microseconds per call.</li>
+<li>Use <b>Build → Build Picoware App…</b> and <a href="14-usb-install.html">run the app on PicoCalc</a>. Walk the same route. Orange bars track frame intervals and green bars track free heap. The header shows FPS, free KB, draw time, the busiest row and its average microseconds per call.</li>
 </ol>
 <p><img src="images/ferry-profile.png" alt="Play Inspector showing FPS, the busiest action, prop states, counters and recent events"></p>
 <p>Desktop and hardware timings differ. Profiling adds work. Remove the profiler node before a release build if you do not need the overlay. For larger rooms, try <a href="36-live-props.html">Stream scenery</a> and watch active props as you move.</p>

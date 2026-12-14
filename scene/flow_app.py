@@ -14,43 +14,92 @@ def _record(offset):
 def _caption(draw, text, y, color=0xffff):
     if not text:
         return
-    x = max(0, (320-int(draw.len(text)))//2)
-    draw.text(Vector(x+1, y+1), text, 0)
-    draw.text(Vector(x, y), text, color)
+    left,top,w,h = _safe
+    text = _fit_text(draw,text,w-6)
+    x = left+(w-int(draw.len(text)))//2
+    draw.text(Vector(x+1,y+1),text,0)
+    draw.text(Vector(x,y),text,color)
+
+
+def _artwork(draw):
+    # Automatic packages carry one source image. Keep only a strip and one resized row.
+    source_side = _screen["side"]
+    width,height = int(draw.size.x),int(draw.size.y)
+    side = min(width,height)
+    x,y = (width-side)//2,(height-side)//2
+    draw.fill_screen(0)
+    with open(__file__,"rb") as source:
+        source.seek(_screen["image"])
+        if source_side==side and not _levels:
+            for row in range(0,side,4):
+                draw.image_bytearray(Vector(x,y+row),Vector(side,min(4,side-row)),a2b_base64(source.readline()[6:]))
+            return
+        pixels = bytearray(side*2 if _levels else side)
+        if _levels:
+            from array import array
+            palette = array("H")
+            for c in range(256):
+                palette.append(_gray(((c>>5)*31//7<<11) | (((c>>2)&7)*9<<5) | ((c&3)*31//3)))
+        strip = -1
+        for row in range(side):
+            sy = (2*row+1)*source_side//(2*side)
+            while strip<sy//4:
+                data = source.readline()
+                strip += 1
+                if strip==sy//4:
+                    data = a2b_base64(data[6:])
+            offset = sy%4*source_side
+            for i in range(side):
+                c = data[offset+(2*i+1)*source_side//(2*side)]
+                if _levels:
+                    value = palette[c]
+                    pixels[i*2],pixels[i*2+1] = value&255,value>>8
+                else:
+                    pixels[i] = c
+            draw.image_bytearray(Vector(x,y+row),Vector(side,1),pixels)
 
 
 def _screen_draw(draw, elapsed=0, buttons_only=False):
+    if _levels:
+        draw = _DisplayInk(draw)
     kind = _screen["kind"]
+    left,top,w,h = _safe
+    line = 10 if h<100 else 17
     if not buttons_only:
-        draw.fill_screen(0x10e4)
         if "image" in _screen:
-            with open(__file__, "rb") as source:
-                source.seek(_screen["image"])
-                for y in range(0, 320, 4):
-                    draw.image_bytearray(Vector(0,y), Vector(320,4), a2b_base64(source.readline()[6:]))
+            _artwork(draw)
+        else:
+            draw.fill_screen(0x10e4)
     title = _screen.get("title","")
     if kind in ("menu","over"):
-        if not buttons_only:
-            _caption(draw,title,46,0xff51)
         choices = _screen["choices"]
-        for i, label in enumerate(choices):
-            y = 172 - 16*len(choices) + 32*i
-            draw.fill_rectangle(Vector(32,y),Vector(256,28),0x2410 if i==_choice else 0x1926)
-            _caption(draw,label,y+6,0xff51 if i==_choice else 0xffff)
+        count = len(choices)
+        row = max(line,min(32,(h-line-6)//count))
+        visible = min(count,(h-line-4)//row)
+        start = max(0,_choice-visible+1)
+        first = (h+line-visible*row)//2
+        if not buttons_only:
+            _caption(draw,title,top+(first-line)//2,0xffff if _mono else 0xff51)
+        for i in range(start,start+visible):
+            y = top+first+row*(i-start)
+            selected = i==_choice
+            bg = (0xffff if _mono else 0x2410) if selected else 0x1926
+            draw.fill_rectangle(Vector(left+2,y),Vector(w-4,row-1),bg)
+            _caption(draw,choices[i],y+(row-line)//2,(0 if _mono else 0xff51) if selected else 0xffff)
     elif kind=="credits":
         lines = title.split("\n")
-        y = 314-(306+len(lines)*24)*elapsed//_screen["ms"]
-        for line in lines:
-            if 0<=y<=300:
-                _caption(draw,line,y)
-            y += 24
+        y = h-(h+len(lines)*(line+6))*elapsed//_screen["ms"]
+        for text in lines:
+            if 0<=y<=h-line:
+                _caption(draw,text,top+y)
+            y += line+6
     elif kind=="fade":
         t = min(31,62*elapsed//_screen["ms"])
         t = min(t,62-62*elapsed//_screen["ms"])
         draw.fill_screen(0)
-        _caption(draw,title,150,t*0x0841)
+        _caption(draw,title,top+(h-line)//2,t*0x0841)
     else:
-        _caption(draw,title,268 if "image" in _screen else 150)
+        _caption(draw,title,top+(h-line-4 if "image" in _screen else (h-line)//2))
     draw.swap()
 
 
@@ -88,6 +137,7 @@ def _visit(vm, target):
 
 def start(vm):
     global _screen
+    _configure_display(vm.draw)
     _screen = None
     _visit(vm, _record(FLOW["start"])["to"][0])
     return True

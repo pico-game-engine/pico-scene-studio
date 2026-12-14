@@ -76,6 +76,7 @@ The [current presets](help/23-node-editor.html#presets) expand into existing obj
 
 ### Studio and runtime follow-up
 
+- **Monochrome and grayscale displays.** [Project Settings](help/29-project-browser.html#board) supports fixed boards, an adaptive export and black and white or 4- and 16-shade output. Verify contrast, input and memory on physical Flipper Zero and POOM devices. Follow up with Flipper One and e-paper profiles when their display and runtime details are available.
 - Use [Check rules](help/40-studio-workflows.html#checks) to find unreachable handlers, missing references, conflicting writes and possible immediate cycles. Set a desktop breakpoint on an action number. Typed functions support up to four integer or Boolean parameters and one return value.
 - Use [Guard patrol](help/40-studio-workflows.html#patrol) for last-known-position pursuit followed by patrol or return home. The UI Designer arranges HUD actions and menu, inventory, dialogue and shop panels in a shared preview.
 - Startup estimates include active meshes, node data, object records and loading workspace. A large graph uses a trigger index. The SD player writes compact JSON saves. Streamed City roads have a separate activation margin and walkable height triangles.

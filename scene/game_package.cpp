@@ -1,4 +1,5 @@
 #include "game_package.hpp"
+#include "board.hpp"
 #include <QCryptographicHash>
 #include <QRegularExpression>
 #include <QSaveFile>
@@ -102,12 +103,12 @@ QString write(const QString &path, const QString &name, const QByteArray &app, b
     }
     const auto readme = QString("%1\n%2\n\n"
         "1. Unzip the package on your computer.\n"
-        "2. Copy %3 to the same path on your PicoCalc SD card. Create the games folder if needed. "
+        "2. Copy %3 to the same path on your Picoware device storage. Create the games folder if needed. "
         "Check before replacing an existing game. If picoware/apps/%1.py exists, back it up off the card "
         "and move it out of Apps so Picoware loads the new version.\n"
-        "3. Insert the card, start Picoware and open %1 under Applications > Games.\n\n"
+        "3. Start Picoware and open %1 under Applications > Games.\n\n"
         "%4 Press Back to exit. If updating an installed game, restart Picoware before opening it.\n")
-        .arg(name, target, QString::fromLatin1(inside), controls).toUtf8();
+        .arg(name, GameTarget::read(info).label(), QString::fromLatin1(inside), controls).toUtf8();
 
     QString credits;
     for (const auto &key : {"title","author","version"}) {

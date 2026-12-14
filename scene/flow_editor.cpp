@@ -619,7 +619,7 @@ class FlowPanel final : public FlowEditor {
             if (kind=="level") {
                 if (openLevel) openLevel(n["scene"].toString());
             } else if (kind=="start" || kind=="exit") inspect();
-            else if (editScreen(this,n)) {
+            else if (editScreen(this,n,GameTarget::read(projectInfo(manifest)).display)) {
                 auto g=canvas->graph;g[id]=n;change(g);
             }
         };
