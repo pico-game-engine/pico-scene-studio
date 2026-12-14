@@ -212,6 +212,7 @@ void project(Mesh &m, const QSet<int> &faces, int axis) {
     }
 }
 QString checkUVs(const Mesh &mesh) {
+    if (mesh.isEmpty()) return "Create a mesh first.";
     // Strict interior intersection: touching at a shared seam is not overlap.
     auto side = [](UV a, UV b, UV p) {
         return (double(b.x()) - a.x()) * (double(p.y()) - a.y()) -

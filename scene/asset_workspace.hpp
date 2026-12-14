@@ -82,7 +82,7 @@ class Workspace : public QMainWindow {
     QAction *orbit, *panView, *orientation, *vertexInfo, *undo, *redo, *frameSelection, *grid, *normals, *lengths,
         *culling, *uvOverlay, *strip;
     QComboBox *selection, *camera, *direction, *primitiveType, *operation, *axis, *part, *parentPart, *motion,
-        *motionAxis, *textureSize, *resolution, *views, *front, *sheetSize, *sheetViews, *apply;
+        *motionAxis, *textureSize, *projection, *resolution, *views, *front, *sheetSize, *sheetViews, *apply;
     QCheckBox *linked, *xray, *outline, *limited, *animated, *clipLoop, *sheetLoop, *invert;
     QDoubleSpinBox *primitiveSize, *amount, *brushSize, *uvAngle, *uvScale, *elevation, *fps, *worldHeight, *facing,
         *sheetSpeed, *strength, *phase, *bendLength;
@@ -122,7 +122,8 @@ class Workspace : public QMainWindow {
     void newSheet();
     void syncSheetControls();
     void syncTextureSize();
-    void ensureMapping();
+    QSet<int> uvFaces();
+    void editUVs(const std::function<bool(Mesh &, const QSet<int> &)> &edit);
     void reportUVs();
     void bakeBillboard(bool blender);
     bool keepStaleBake();
@@ -136,6 +137,7 @@ class Workspace : public QMainWindow {
 };
 class Canvas : public QWidget {
     friend class Workspace;
+    friend struct ::StudioTest;
 
   public:
     explicit Canvas(Workspace *workspace);

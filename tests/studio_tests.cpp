@@ -662,7 +662,46 @@ struct StudioTest {
             qFatal("Missing command %s", qPrintable(label));
         };
         auto &doc = w.state.doc;
+        w.startGenerator();
+        w.tabs->setCurrentIndex(author::TextureMode);
+        const auto recipe = doc.generator;
+        CHECK(!recipe.isEmpty() && doc.mapped);
+        const auto originalUVs = doc.compile("Tree", false).uv;
+        const auto generatedRevision = w.revision;
+        w.uvMove[0]->setValue(.125);
+        click("Apply UV transform");
+        CHECK(doc.generator.isEmpty());
+        w.undo->trigger();
+        w.uvMove[0]->setValue(0);
+        click("Apply UV transform");
         click("Project UVs");
+        CHECK(doc.generator == recipe && w.revision == generatedRevision && w.redo->isEnabled());
+        CHECK(doc.compile("Tree", false).uv == originalUVs);
+        w.redo->trigger();
+        CHECK(doc.generator.isEmpty() && doc.compile("Tree", false).uv != originalUVs);
+
+        w.uvMove[0]->setValue(.125);
+        w.uvMove[1]->setValue(.25);
+        w.uvScale->setValue(.5);
+        w.uvAngle->setValue(90);
+        w.projection->setCurrentIndex(2);
+        w.load(nullptr);
+        CHECK(w.uvMove[0]->value() == 0 && w.uvMove[1]->value() == 0 && w.uvScale->value() == 1 &&
+              w.uvAngle->value() == 0 && w.projection->currentIndex() == 0);
+        w.useTool("Delete");
+        w.tabs->setCurrentIndex(author::TextureMode);
+        const auto emptyRevision = w.revision;
+        CHECK(doc.mesh.isEmpty());
+        for (auto command : {"Project UVs", "Apply UV transform", "Check UVs"}) {
+            click(command);
+            CHECK(w.status->text().contains("Create a mesh") && !doc.mapped && w.revision == emptyRevision);
+        }
+        w.load(nullptr);
+        w.tabs->setCurrentIndex(author::TextureMode);
+        click("Apply UV transform");
+        CHECK(doc.mapped && w.revision == 1);
+        click("Project UVs");
+        CHECK(w.revision == 1);
         CHECK(author::checkUVs(doc.mesh).contains("overlap"));
         CHECK(author::checkUVs(doc.mesh.mid(0, 2)).contains("passed")); // shared diagonal
         w.uvMove[0]->setValue(.125);
@@ -680,6 +719,45 @@ struct StudioTest {
         click("New Texture");
         CHECK(doc.compile("Mapped", false).uv == flat.uv);
         CHECK(doc.texture == author::readTexture(author::textureBytes(doc.texture)));
+        const auto unpainted = doc.texture;
+        w.inspector->toggleAction()->setChecked(false);
+        w.toolsPanel->restore({{"visible", true}, {"placed", true}, {"size", QSize(325, 752)},
+                               {"anchor", QPointF(.37, .65)}});
+        auto *canvas = w.canvas;
+        QTest::qWait(40);
+        const QRect tools(canvas->mapFromGlobal(w.toolsPanel->mapToGlobal(QPoint())), w.toolsPanel->size());
+        CHECK(w.toolsPanel->isVisible() && !canvas->pixels.isEmpty() && !canvas->imageArea.intersects(tools));
+        click("Show UV Inspector");
+        CHECK(w.inspector->isVisible());
+        w.resize(900, 650);
+        w.toolsPanel->fitToCanvas();
+        w.inspector->fitToCanvas();
+        QTest::qWait(40);
+        const auto texturePane = canvas->imageArea;
+        CHECK(texturePane.height() > 150 && texturePane.bottom() < canvas->height() / 2);
+        const auto modelCenter = QPoint(texturePane.center().x(), texturePane.bottom() + texturePane.height() / 2);
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, modelCenter);
+        CHECK(w.currentPick().items.size() == 1 && doc.texture == unpainted);
+        w.currentPick().items.clear();
+        w.resize(host.size());
+        w.resetPanels();
+        QTest::qWait(40);
+        const auto point = [canvas](int x, int y) {
+            const auto &r = canvas->pixels;
+            return (r.topLeft() + QPointF((x + .5) * r.width() / 64, (y + .5) * r.height() / 64)).toPoint();
+        };
+        w.chooseColor(qRgb(255, 0, 0));
+        for (QString tool : {"Line", "Rectangle", "Pencil", "Brush"}) {
+            for (auto *action : w.brush->actions())
+                if (action->text() == tool) action->trigger();
+            CHECK(w.paintTool() == tool);
+            QTest::mousePress(canvas, Qt::LeftButton, {}, point(10, 8));
+            QTest::mouseMove(canvas, point(30, 30));
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, point(55, 52));
+            CHECK(doc.texture.pixel(55, 52) == qRgb(255, 0, 0));
+            w.undo->trigger();
+            CHECK(doc.texture == unpainted);
+        }
         const auto raw = root.filePath("square.rgb565");
         QFile pixels(raw);
         CHECK(pixels.open(QIODevice::WriteOnly) && pixels.write(QByteArray(32768, 'x')) == 32768);

@@ -39,9 +39,19 @@
 #include <QTabWidget>
 #include <QVBoxLayout>
 #include <QtMath>
+#include <cmath>
+#include <utility>
 
 namespace author {
 namespace {
+void ensureMapping(Document &doc) {
+    if (doc.mesh.isEmpty() || doc.mapped || !doc.texture.isNull()) return;
+    Pick all;
+    all.all(doc.mesh);
+    project(doc.mesh, all.items);
+    doc.mapped = true;
+}
+
 QHBoxLayout *row(QBoxLayout *parent) {
     auto *r = new QHBoxLayout;
     r->setSpacing(4);
@@ -543,7 +553,7 @@ void Workspace::updateContext() {
     context->setText(tool + "  ·  " + fontMetrics().elidedText(name->text(), Qt::ElideRight, 140) + "  ▾");
 }
 void Workspace::sizePanels() {
-    static constexpr int toolHeights[] = {486, 224, 532, 382};
+    static constexpr int toolHeights[] = {486, 264, 532, 382};
     static constexpr int inspectorHeights[] = {368, 524, 504, 390};
     toolsPanel->setDefaultSize({244, toolHeights[mode()]});
     inspector->setDefaultSize({248, inspectorHeights[mode()]});
@@ -819,6 +829,10 @@ void Workspace::load(const Asset *asset, QString key) {
     tools->button(0)->setChecked(true);
     for (auto *value : values)
         value->setValue(0);
+    projection->setCurrentIndex(0);
+    for (auto *value : uvMove) value->setValue(0);
+    uvAngle->setValue(0);
+    uvScale->setValue(1);
     syncTextureSize();
     syncSheetControls();
     if (state.doc.generator.isEmpty()) state.pick.all(state.doc.mesh);
@@ -1169,6 +1183,7 @@ void Workspace::pixelsUi(QHBoxLayout *page, QVBoxLayout *l, QVBoxLayout *r, bool
     page->addStretch();
     if (!billboard) {
         brushSize = size;
+        button(l, "Show UV Inspector", [this] { inspector->open(); });
         title(l, "RGB565 texture");
         textureSize = combo(create, {"64 × 64", "128 × 64", "128 × 128"}, "Texture size");
         textureSize->setItemData(0, QSize(64, 64));
@@ -1180,7 +1195,7 @@ void Workspace::pixelsUi(QHBoxLayout *page, QVBoxLayout *l, QVBoxLayout *r, bool
             if (!state.doc.texture.isNull() && !confirm(this, "Replace this texture?")) return;
             change([&] {
                 auto &d = state.doc;
-                ensureMapping();
+                ensureMapping(d);
                 d.texture = QImage(textureSize->currentData().toSize(), QImage::Format_ARGB32);
                 d.texture.fill(unpack565(pack565(ink)));
             });
@@ -1189,50 +1204,46 @@ void Workspace::pixelsUi(QHBoxLayout *page, QVBoxLayout *l, QVBoxLayout *r, bool
 
         title(r, "UV mapping");
         label(r, "Pick faces on the model. Shift-click to add. An empty selection maps the whole mesh.");
-        auto ids = [this] {
-            auto pick = currentPick();
-            if (pick.items.isEmpty()) pick.all(state.doc.mesh);
-            return pick.faces(state.doc.mesh);
-        };
-        auto *projection = combo(r, {"Box", "Planar X", "Planar Y", "Planar Z"}, "Projection");
-        panelCommand(more, r, "Project UVs", [this, ids, projection] {
-            change([&] {
-                ensureMapping();
-                project(state.doc.mesh, ids(), projection->currentIndex() - 1);
+        projection = combo(r, {"Box", "Planar X", "Planar Y", "Planar Z"}, "Projection");
+        panelCommand(more, r, "Project UVs", [this] {
+            editUVs([this](Mesh &mesh, const QSet<int> &selected) {
+                project(mesh, selected, projection->currentIndex() - 1);
+                return true;
             });
-            reportUVs();
         });
         uvMove[0] = number(r, "Move U", 0, -100, 100);
         uvMove[1] = number(r, "Move V", 0, -100, 100);
         uvAngle = number(r, "Rotate °", 0, -360, 360);
         uvScale = number(r, "Scale", 1, .001, 100);
-        panelCommand(more, r, "Apply UV transform", [this, ids] {
-            const auto before = revision;
-            change([&] {
-                auto selected = ids();
-                require(!selected.isEmpty(), "Create a mesh first.");
-                ensureMapping();
+        panelCommand(more, r, "Apply UV transform", [this] {
+            editUVs([this](Mesh &mesh, const QSet<int> &selected) {
+                // Even subtracting and adding the center can round a float UV.
+                const double degrees = std::remainder(uvAngle->value(), 360.);
+                if (uvScale->value() == 1 && degrees == 0 &&
+                    uvMove[0]->value() == 0 && uvMove[1]->value() == 0) return true;
                 UV center;
                 for (int i : selected)
-                    for (auto &v : state.doc.mesh[i].v)
+                    for (auto &v : mesh[i].v)
                         center += v.uv;
                 center /= 3 * selected.size();
-                double a = qDegreesToRadians(uvAngle->value());
+                double a = qDegreesToRadians(degrees);
                 for (int i : selected)
-                    for (auto &v : state.doc.mesh[i].v) {
+                    for (auto &v : mesh[i].v) {
                         UV p = (v.uv - center) * uvScale->value();
                         v.uv = center + UV(cos(a) * p.x() - sin(a) * p.y() + uvMove[0]->value(),
                                            sin(a) * p.x() + cos(a) * p.y() + uvMove[1]->value());
-                        require(qAbs(v.uv.x()) <= 1e6f && qAbs(v.uv.y()) <= 1e6f,
-                                "UV transform cancelled. Reduce Scale or Move to keep coordinates within ±1,000,000.");
+                        if (!(qAbs(v.uv.x()) <= 1e6f && qAbs(v.uv.y()) <= 1e6f)) {
+                            message("Blocked · UV transform cancelled. Reduce Scale or Move to keep coordinates within ±1,000,000.");
+                            return false;
+                        }
                     }
+                return true;
             });
-            if (revision != before) reportUVs();
         });
         panelCommand(more, r, "Check UVs", [this] { reportUVs(); });
-        panelCommand(more, r, "Clear face tint", [this, ids] {
+        panelCommand(more, r, "Clear face tint", [this] {
             change([&] {
-                for (int i : ids())
+                for (int i : uvFaces())
                     state.doc.mesh[i].color = 0xffff;
             });
         });
@@ -1338,16 +1349,33 @@ void Workspace::pixelsUi(QHBoxLayout *page, QVBoxLayout *l, QVBoxLayout *r, bool
     l->addStretch();
     r->addStretch();
 }
-void Workspace::ensureMapping() {
-    auto &doc = state.doc;
-    if (doc.mapped || !doc.texture.isNull()) return;
-    Pick all;
-    all.all(doc.mesh);
-    project(doc.mesh, all.items);
-    doc.mapped = true;
+QSet<int> Workspace::uvFaces() {
+    auto pick = currentPick();
+    if (pick.items.isEmpty()) pick.all(state.doc.mesh);
+    return pick.faces(state.doc.mesh);
+}
+void Workspace::editUVs(const std::function<bool(Mesh &, const QSet<int> &)> &edit) {
+    const auto &doc = state.doc;
+    const auto selected = uvFaces();
+    if (selected.isEmpty()) {
+        message("Create a mesh first.");
+        return;
+    }
+    // Stage edits so a rejected transform or unchanged projection keeps the
+    // generator recipe, undo history and any pending redo intact.
+    auto draft = doc;
+    ensureMapping(draft);
+    if (!edit(draft.mesh, selected)) return;
+    bool changed = draft.mapped != doc.mapped;
+    for (int i : selected)
+        for (int j = 0; j < 3; ++j)
+            changed |= draft.mesh.at(i).v[j].uv != doc.mesh[i].v[j].uv;
+    if (changed) change([&] { state.doc = std::move(draft); });
+    reportUVs();
 }
 void Workspace::reportUVs() {
-    message(state.doc.mapped ? checkUVs(state.doc.mesh) : "Choose Project UVs or create a texture first.");
+    const auto &doc = state.doc;
+    message(doc.mapped || doc.mesh.isEmpty() ? checkUVs(doc.mesh) : "Choose Project UVs or create a texture first.");
 }
 void Workspace::syncTextureSize() {
     textureSize->setCurrentIndex(qMax(0, textureSize->findData(state.doc.texture.size())));
@@ -1979,7 +2007,7 @@ void Workspace::imageFile(bool write) {
             d.sheet.views = sheetViews->currentText().toInt();
             d.sheet.frames.fill(blank(sheetSize->currentText().toInt()), d.sheet.views);
         }
-        if (!bb) ensureMapping();
+        if (!bb) ensureMapping(d);
         QSize target = bb ? QSize(d.sheet.side(), d.sheet.side())
                        : path.endsWith(".rgb565", Qt::CaseInsensitive)
                            ? img.size()
