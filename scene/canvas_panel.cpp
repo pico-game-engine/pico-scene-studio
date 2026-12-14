@@ -89,11 +89,12 @@ CanvasPanel::CanvasPanel(QMainWindow *host, const QString &title, const QString 
             firstOpen = false;
             dockAt(this->position == Position::Help ? Qt::RightDockWidgetArea : Qt::BottomDockWidgetArea);
         } else {
-            // The other views can take the panel's space while it is closed.
-            if (visible && dock && (this->position==Position::Nodes ||
-                                    (this->host->centralWidget() && this->position==Position::Help))) {
-                const QSize previous=dock->size();
-                QTimer::singleShot(0,dock,[this,previous]{restoreDockExtent(previous);});
+            // A hidden dock has no reliable QWidget size after restoreState.
+            if (dock && !visible && !dock->isHidden()) hiddenDockSize = dock->size();
+            if (dock && visible && !hiddenDockSize.isEmpty()) {
+                const QSize previous = hiddenDockSize;
+                hiddenDockSize = {};
+                QTimer::singleShot(0, dock, [this, previous] { restoreDockExtent(previous); });
             }
             syncVisibility();
         }
@@ -236,9 +237,21 @@ void CanvasPanel::dockAt(Qt::DockWidgetArea area, bool restoreLayout) {
 }
 
 void CanvasPanel::restoreDockExtent(QSize size) {
-    if (!dock || dock->isHidden()) return;
-    const bool side=requestedArea==Qt::LeftDockWidgetArea || requestedArea==Qt::RightDockWidgetArea;
-    host->resizeDocks({dock},{side ? size.width() : size.height()},side ? Qt::Horizontal : Qt::Vertical);
+    if (!dock || dock->isHidden() || size.isEmpty()) return;
+    const bool side = requestedArea == Qt::LeftDockWidgetArea || requestedArea == Qt::RightDockWidgetArea;
+    const auto minimum = dock->minimumSize();
+    const auto maximum = dock->maximumSize();
+    const auto required = minimum.expandedTo(dock->minimumSizeHint());
+    const auto spare = (host->size() - host->minimumSizeHint()).expandedTo(QSize(0, 0));
+    const auto target = size.expandedTo(required).boundedTo(required + spare).boundedTo(maximum);
+    // Both scene views are also docks. resizeDocks alone can distribute
+    // the requested change across them and restore only half the distance.
+    // Constrain the splitter for one layout pass, then let it move freely.
+    if (side) dock->setFixedWidth(target.width());
+    else dock->setFixedHeight(target.height());
+    host->layout()->activate();
+    dock->setMinimumSize(minimum);
+    dock->setMaximumSize(maximum);
 }
 
 void CanvasPanel::syncDock() {
@@ -254,6 +267,7 @@ void CanvasPanel::leaveDock() {
     dock->setObjectName({});
     dock->deleteLater();
     dock = nullptr;
+    hiddenDockSize = {};
     requestedArea = Qt::NoDockWidgetArea;
     collapseButton->show();
 }
@@ -445,6 +459,7 @@ QVariantMap CanvasPanel::state() const {
                        {"dockArea", int(dock ? host->dockWidgetArea(dock) : Qt::NoDockWidgetArea)},
                        {"collapsed", collapsed && !autoCollapsed}, {"window", isWindow() ? saveGeometry() : QByteArray()}};
     if (firstOpen) values.insert("firstOpen",true);
+    if (dock && !hiddenDockSize.isEmpty()) values.insert("hiddenDockSize", hiddenDockSize);
     return values;
 }
 
@@ -462,6 +477,7 @@ void CanvasPanel::restore(const QVariantMap &values) {
         area == Qt::TopDockWidgetArea || area == Qt::BottomDockWidgetArea) {
         toggle->setChecked(values.value("visible").toBool());
         dockAt(Qt::DockWidgetArea(area), true);
+        hiddenDockSize = values.value("hiddenDockSize").toSize();
     } else {
         restoreDock(values.value("visible").toBool(), values.value("window").toByteArray());
     }

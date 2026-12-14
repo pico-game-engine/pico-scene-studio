@@ -37,6 +37,8 @@
 #include "command_strip.hpp"
 #include "pie_menu.hpp"
 #include <QWidgetAction>
+#include <QWindow>
+#include <utility>
 #include "help_reader.hpp"
 #include "first_game.hpp"
 #include "project.hpp"
@@ -128,6 +130,7 @@ class Editor : public QMainWindow {
             for (auto *panel : panels)
                 settings.setValue("panels/" + panel->objectName(), panel->state());
             settings.setValue("canvas/docks", tileWorkspace ? meshLayout : saveState(1));
+            settings.setValue("canvas/size", tileWorkspace ? meshSize : size());
             settings.setValue("canvas/quad", quad->isChecked());
             settings.setValue("canvas/restoreMap", restoreMapAfterQuad);
             event->accept();
@@ -143,6 +146,9 @@ class Editor : public QMainWindow {
     PlayDebugger debugger;
     TileWorkspace *tileWorkspace = nullptr;
     QByteArray meshLayout;
+    QSize meshSize;
+    QByteArray startupLayout;
+    QSize startupSize;
     QList<QAction *> meshCommands;
     QList<QAction *> hiddenCommands;
     void setUpWorkspace();
@@ -237,6 +243,7 @@ class Editor : public QMainWindow {
     QList<CanvasPanel *> panels;
     void arrangePanels();
     bool eventFilter(QObject *watched, QEvent *event) override;
+    void showEvent(QShowEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
     QWidget *sceneTools, *designTools, *tileCommands, *sceneGameplay;
     QTabBar *taskTabs;
@@ -1607,7 +1614,11 @@ Editor::Editor() {
     setupTerrain();
     resetScene();
     title();
-    resize(1320, 700);
+    // Both scene views are docks. Qt redistributes a resize across tool
+    // panels too, so restore at the size where the splitters were saved.
+    QSettings settings("PicoGameEngine", "SceneStudio");
+    const auto savedSize = settings.value("canvas/size").toSize();
+    resize(savedSize.isEmpty() ? QSize(1320, 700) : savedSize);
     mapDock->hide();
     previewDock->installEventFilter(this);
     mapDock->installEventFilter(this);
@@ -1621,7 +1632,6 @@ Editor::Editor() {
         for (auto *panel : panels) panel->resetPanel();
         arrangePanels();
     });
-    QSettings settings("PicoGameEngine", "SceneStudio");
     auto restoreWorkspace = [this](const QByteArray &state, bool four, bool restoreMap, bool migratePanels) {
         quad->setChecked(false);
         if (!restoreState(state, 1)) return;
@@ -1658,9 +1668,12 @@ Editor::Editor() {
     setupCommands(files,projects,editMenu,viewMenu,options,buildMenu,playGameAction);
     for (auto *panel : panels)
         panel->restore(settings.value("panels/" + panel->objectName()).toMap());
-    if (settings.contains("canvas/docks"))
-        restoreWorkspace(settings.value("canvas/docks").toByteArray(),settings.value("canvas/quad").toBool(),
+    if (settings.contains("canvas/docks")) {
+        startupLayout = settings.value("canvas/docks").toByteArray();
+        startupSize = size();
+        restoreWorkspace(startupLayout,settings.value("canvas/quad").toBool(),
                          settings.value("canvas/restoreMap").toBool(), !settings.contains("panels/SceneObjects"));
+    }
     nodePanel->syncDock();
     helpPanel->syncDock();
     syncViewChoice();
@@ -1685,7 +1698,25 @@ void Editor::arrangePanels() {
     }
 }
 
+void Editor::showEvent(QShowEvent *event) {
+    QMainWindow::showEvent(event);
+    if (!startupLayout.isEmpty() && windowHandle())
+        windowHandle()->installEventFilter(this);
+}
+
 bool Editor::eventFilter(QObject *watched, QEvent *event) {
+    // A tiling window manager can assign a different size between show()
+    // and the first frame. Replay the original split once, before painting.
+    if (event->type() == QEvent::Expose && watched == windowHandle() && windowHandle()->isExposed()) {
+        watched->removeEventFilter(this);
+        const auto saved = std::exchange(startupLayout, {});
+        if (size() != startupSize && !tileWorkspace && !editLayout && restoreState(saved, 1)) {
+            nodePanel->syncDock();
+            helpPanel->syncDock();
+            syncViewChoice();
+            arrangePanels();
+        }
+    }
     // Let Escape dismiss the guide without stopping a tile playtest behind it.
     if (watched==helpPanel && (event->type()==QEvent::ShortcutOverride || event->type()==QEvent::KeyPress)
         && static_cast<QKeyEvent *>(event)->key()==Qt::Key_Escape) {
@@ -3031,6 +3062,7 @@ void Editor::setUpWorkspace() {
     }
     if (!wasTiles) {
         meshLayout = saveState(1);
+        meshSize = size();
         for (auto *panel : panels) if (panel != nodePanel && panel != helpPanel) panel->setWorkspaceActive(false);
         for (auto *dock : findChildren<QDockWidget *>(QString(), Qt::FindDirectChildrenOnly))
             if (!nodePanel->ownsDock(dock) && !helpPanel->ownsDock(dock)) dock->hide();

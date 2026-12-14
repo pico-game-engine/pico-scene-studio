@@ -59,6 +59,97 @@ static void choose(const QString &path, int *count = nullptr) {
 }
 
 struct StudioTest {
+    static void dockRestart() {
+        QSettings prefs("PicoGameEngine","SceneStudio");
+        // Tests run with an isolated settings directory. Exercise real closeEvent
+        // and constructor serialization, including the native Qt splitter state.
+        const QSize desktop(2110,1398);
+        using Layout = QMap<QString,QRect>;
+        auto layout=[](Editor &w) {
+            Layout result;
+            for (auto *dock : w.findChildren<QDockWidget *>(QString(),Qt::FindDirectChildrenOnly))
+                if (dock->isVisible() && !dock->isFloating()) result[dock->objectName()]=dock->geometry();
+            return result;
+        };
+        auto dock=[](CanvasPanel *panel,QString command) {
+            panel->open();
+            for(auto *action:panel->findChildren<QAction*>()) if(action->text()==command) {
+                action->trigger();
+                auto *parent=qobject_cast<QDockWidget*>(panel->parentWidget());
+                CHECK(parent);
+                return parent;
+            }
+            qFatal("Missing panel action %s",qPrintable(command));
+        };
+        Layout saved;
+        {
+            Editor w;
+            w.resize(desktop);
+            w.show();
+            QTest::qWait(50);
+            auto *objects=dock(w.panels.first(),"Dock Left");
+            auto *library=dock(w.libraryPanel,"Dock Left");
+            auto *inspector=dock(w.inspectorPanel,"Dock Right");
+            auto *nodes=dock(w.nodePanel,"Dock Bottom");
+            QTest::qWait(250);
+            w.resizeDocks({library,w.previewDock,inspector},{323,1413,362},Qt::Horizontal);
+            w.resizeDocks({nodes,w.previewDock},{437,822},Qt::Vertical);
+            w.resizeDocks({objects,library},{299,509},Qt::Vertical);
+            QTest::qWait(250);
+            saved=layout(w);
+            CHECK(saved.size()==5 && library->width()>300 && nodes->height()>390);
+            CHECK(w.close());
+        }
+        {
+            Editor w;
+            w.show();
+            QTest::qWait(80);
+            CHECK(w.size()==desktop && layout(w)==saved);
+            CHECK(w.close());
+        }
+        {
+            // Existing installations have the splitters but no window size.
+            // Simulate a tiling window manager assigning the size on first show.
+            prefs.remove("canvas/size");
+            Editor w;
+            w.show();
+            w.resize(desktop);
+            QTest::qWait(100);
+            CHECK(layout(w)==saved);
+            w.nodePanel->toggleAction()->setChecked(false);
+            QTest::qWait(250);
+            CHECK(w.close());
+        }
+        {
+            Editor w;
+            w.show();
+            QTest::qWait(60);
+            CHECK(!w.nodePanel->toggleAction()->isChecked());
+            w.nodePanel->open();
+            QTest::qWait(250);
+            auto *nodes=qobject_cast<QDockWidget*>(w.nodePanel->parentWidget());
+            CHECK(nodes && nodes->height()==saved.value("Dock_NodeEditor").height());
+            CHECK(nodes->maximumHeight()>nodes->height() && nodes->minimumHeight()<nodes->height());
+        }
+        prefs.remove("canvas");
+        prefs.remove("panels");
+        const auto screenshots=qEnvironmentVariable("STUDIO_TEST_SCREENSHOTS");
+        if(!screenshots.isEmpty()) {
+            Editor w;
+            const auto world=starterWorld(Starter::Exploration);
+            w.setDocument(world.rooms.value(world.entry),{},{});
+            w.resize(1540,930);
+            w.show();
+            w.select(2);
+            auto *library=dock(w.libraryPanel,"Dock Left");
+            auto *inspector=dock(w.inspectorPanel,"Dock Right");
+            QTest::qWait(250);
+            w.resizeDocks({library,w.previewDock,inspector},{308,930,290},Qt::Horizontal);
+            QTest::qWait(250);
+            CHECK(w.grab().save(QDir(screenshots).filePath("docked-panels.png")));
+        }
+    }
+
     static void liveNodes(Editor &host) {
         host.setDocument(starterScene(),{},{});
         host.nodePanel->open();
@@ -1491,6 +1582,7 @@ struct StudioTest {
     }
 
     static void run(const QDir &root) {
+        dockRestart();
         counterRules();
         timerRules();
         {
@@ -1696,7 +1788,7 @@ struct StudioTest {
         auto *search = reader->findChild<QLineEdit*>();
         auto *topics = reader->findChild<QListWidget*>();
         CHECK(topics->count()>=28);
-        for (auto term : {"Command palette","Debug Scene","Package and Reveal","Create and Play","Solo selected layer","Live node updates","Preview a draft Game Flow","Build did not run","Guard patrol","Graph diagnostics","Typed reward","UI Designer","First game walkthrough","Estimated startup peak","Beacon Run","World Map","Advance quest","Remember room","Watch for player","Edit collision box","Camera timeline","Insert Linked Prefab","Sky Ferry","Run prop function","Collision box","State machine","Performance profiler","Design panel","Cloud Run","Round Trip","Edit waypoints","Bind control","Input cooldown","Calculate variable","Camera pan","Animation state","Breakpoint","Switchyard","Track manager","Design HUD","Stream scenery","Props collide","Save Prop Prefab","Pick in view","Trade items","Answer chosen","Set checkpoint","Market Day","Random item","Game Settings","HUD item indicator","AND NOT","Timer expires","Repeat timer","Beat the Clock","Open target","Play Inspector","Set counter","Game Flow","Title Menu Setup","Fail level","Back Up and Install","Applications → Games","Logo Editor","Edit Logo","Game Flow canvas","Project Browser","Recover scene","Check PicoCalc Compatibility","Archive Project",
+        for (auto term : {"divider between them","Command palette","Debug Scene","Package and Reveal","Create and Play","Solo selected layer","Live node updates","Preview a draft Game Flow","Build did not run","Guard patrol","Graph diagnostics","Typed reward","UI Designer","First game walkthrough","Estimated startup peak","Beacon Run","World Map","Advance quest","Remember room","Watch for player","Edit collision box","Camera timeline","Insert Linked Prefab","Sky Ferry","Run prop function","Collision box","State machine","Performance profiler","Design panel","Cloud Run","Round Trip","Edit waypoints","Bind control","Input cooldown","Calculate variable","Camera pan","Animation state","Breakpoint","Switchyard","Track manager","Design HUD","Stream scenery","Props collide","Save Prop Prefab","Pick in view","Trade items","Answer chosen","Set checkpoint","Market Day","Random item","Game Settings","HUD item indicator","AND NOT","Timer expires","Repeat timer","Beat the Clock","Open target","Play Inspector","Set counter","Game Flow","Title Menu Setup","Fail level","Back Up and Install","Applications → Games","Logo Editor","Edit Logo","Game Flow canvas","Project Browser","Recover scene","Check PicoCalc Compatibility","Archive Project",
                           "Set category", "Blender executable", "Send to Studio", "Cancel a Blender edit", "Bake in Blender",
                           "Save to Library and Return to Scene", "compact library", "Quad View", "Review bake",
                           "Delete from Library", "Rename in Library", "Select in Scene",

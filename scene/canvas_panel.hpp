@@ -59,6 +59,7 @@ class CanvasPanel : public QFrame {
     QWidget *footer;
     QToolButton *collapseButton, *detachButton;
     QSize panelSize;
+    QSize hiddenDockSize;
     QPointF anchor;
     QPoint dragStart;
     QRect dragGeometry;
