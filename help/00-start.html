@@ -36,8 +36,11 @@
 <p>On macOS, install the Xcode Command Line Tools and run <code>brew install cmake qt libarchive</code> before the first build. The launcher looks for the full Qt installation, including Multimedia.</p>
 <ol>
 <li>On Linux or macOS, open a terminal in the Studio repository and run <code>./start-editor.sh</code>. On Windows, run <code>start-editor.cmd</code>. Choose <b>Continue to editor</b> on the Welcome screen to see the starter village.</li>
+<li>On Linux with Python 3 and Tk, watch the <b>Starting Pico Scene Studio</b> window during a longer build. It shows the current step, elapsed time and the percentage when available. Choose <b>Hide</b> to keep building in the background. The editor opens automatically. A quick launch skips this window.</li>
+<li>If you see <b>Build failed</b>, read the error details, choose <b>Close</b> and run the launcher again after correcting the problem. Without Tk, the terminal shows the build output.</li>
 <li>To reopen your own game directly, pass its project or scene path. For example, run <code>./start-editor.sh "My Game/My Game.picoproject"</code> to open that project's starting scene.</li>
 </ol>
+<p><img src="images/launcher-progress.png" alt="Starting Pico Scene Studio showing the editor build at 25 percent and the Hide button"></p>
 <h2>Place the first crate</h2>
 <ol>
 <li>Click <b>Add Asset</b> to open the searchable Asset Library.</li>
