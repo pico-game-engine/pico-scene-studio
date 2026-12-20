@@ -46,7 +46,7 @@ void sprite(QPainter &p, QRect area, const QString &frame) {
 
 class PixelGrid : public QWidget {
   public:
-    explicit PixelGrid(TileGame &draft) : draft(draft) { setFixedSize(200,200); }
+    explicit PixelGrid(TileGame &draft) : draft(draft) { setFixedSize(200,200);setToolTip("Drag to paint pixels on the current sprite frame."); }
     int frame=0, color=2;
   protected:
     void paintEvent(QPaintEvent *) override {
@@ -637,6 +637,7 @@ void TileWorkspace::refresh() {
 void TileWorkspace::syncControls() {
     const auto *active=separate ? separate : board;
     tools->setVisible(board->mode==TileBoard::Editing);
+    board->setToolTip(board->mode==TileBoard::Editing ? board->controlHint() : QString());
     if (separate) separateHint->setText(separate->controlHint());
     if (controlsChanged)
         controlsChanged(active->mode==TileBoard::Editing ? "Play" : active->paused ? "Resume" : "Pause",

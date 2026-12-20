@@ -20,7 +20,7 @@ class Diagram final : public QWidget {
 public:
     QStringList rows;
     int current=0;
-    Diagram() {setMinimumSize(550,154);}
+    Diagram() {setToolTip("Follow the arrows to see which events change the prop’s state.");setMinimumSize(550,154);}
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);p.fillRect(rect(),QColor("#122632"));p.setRenderHint(QPainter::Antialiasing);
         if(rows.isEmpty()) return;
@@ -103,7 +103,7 @@ public:
     QString pixels=QString(64,'0');
     int color=2;
     std::function<void()> changed;
-    Portrait(){setFixedSize(136,136);setCursor(Qt::CrossCursor);}
+    Portrait(){setToolTip("Drag on the portrait grid to paint with the selected color.");setFixedSize(136,136);setCursor(Qt::CrossCursor);}
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);
         QColor colors[]={"#203947","#fff2c9","#edb44e","#59bba8"};

@@ -1,4 +1,5 @@
 #include "pie_layout.hpp"
+#include "studio_hints.hpp"
 #include <QAction>
 #include <QApplication>
 #include <QEventLoop>
@@ -39,6 +40,7 @@ class CanvasPie final : public QWidget {
                 label += QString(" %1 objects").arg(selectionCount);
             labels << label;
             auto *button = new SliceButton(label, this);
+            button->setToolTip(studio_hints::command(actions.value(cmd)));
             button->setAutoDefault(false);
             button->setMouseTracking(true);
             button->setEnabled(!disabled.contains(cmd));

@@ -1156,6 +1156,15 @@ Editor::Editor() {
         scale[axis] = field(0.1, 8, 0.1);
         form->addRow(QString("Scale %1").arg(QStringLiteral("XYZ")[axis]), scale[axis]);
     }
+    for(int i=0;i<3;++i) {
+        const auto axis=QString("XYZ").at(i);
+        scale[i]->setToolTip(QString("Scale %1 · Resize the active prop on its local %1 axis. Right-click to copy, paste or reset.").arg(axis));
+    }
+    x->setToolTip("X · Move across the ground on the X axis. Selected objects move together.");
+    z->setToolTip("Z · Move across the ground on the Z axis. Selected objects move together.");
+    rotationX->setToolTip("Rotation X · Tilt the active mesh forward or back in degrees.");
+    angle->setToolTip("Rotation Y · Turn the selected prop or set the player’s starting heading in degrees.");
+    rotationZ->setToolTip("Rotation Z · Roll the active mesh around its local Z axis in degrees.");
     tools->addLayout(form);
     objectNodes=new QPushButton("Object Nodes");
 
@@ -2004,6 +2013,12 @@ void Editor::setVisibility(Visibility command) {
 }
 
 void Editor::setupSelection(SelectionView *view) {
+    view->editingScene=[this]{return !stop->isEnabled();};
+    view->selectionHint=[this](int index)->QString{
+        if(index < -1 || index>=scene.objects.size())return {};
+        auto *item=list->item(index+1);
+        return item?item->text():QString();
+    };
     view->addAction(deleteAction);
     view->setAcceptDrops(true);
     view->placementIssue=[this](const QString &key)->QString {

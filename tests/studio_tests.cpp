@@ -10,6 +10,7 @@
 #include <QTemporaryDir>
 #include <QStandardPaths>
 #include <QTest>
+#include <QToolTip>
 #include <QWizard>
 #include <QContextMenuEvent>
 #include <QTabBar>
@@ -1152,6 +1153,99 @@ struct StudioTest {
             roundTrip(w.nodePanel);
             const auto edge=QString(command)=="Dock Top" ? Qt::TopDockWidgetArea : Qt::RightDockWidgetArea;
             CHECK(w.dockWidgetArea(qobject_cast<QDockWidget*>(w.nodePanel->parentWidget()))==edge);
+        }
+    }
+
+    static void hoverHelp(const QDir &root) {
+        loadEditorAppearance();
+        const auto example=QFileInfo(__FILE__).dir().filePath("../examples/Gem Audio.picoscene");
+        auto path=root.filePath("Gem Audio.picoscene");
+        CHECK(QFile::copy(example,path));
+        Editor w;
+        w.resize(1220,760);
+        w.show();
+        CHECK(studio_hints::describe(w.x,{}).contains("X axis"));
+        w.openScene(path);
+        w.ribbon->tabs->setCurrentIndex(SceneRibbon::Gameplay);
+        w.nodePanel->open();
+        w.nodeEditor->showSceneRules();
+        QTest::qWait(100);
+        studio_nodes::Canvas *canvas=nullptr;
+        for(auto *child:w.nodeEditor->findChildren<QWidget*>())
+            if(auto *c=dynamic_cast<studio_nodes::Canvas*>(child);c && !c->eventTools)canvas=c;
+        CHECK(canvas && canvas->isVisible());
+        auto hover=[](QWidget *widget,QPoint pos) {
+            CHECK(widget->rect().contains(pos));
+            QHelpEvent help(QEvent::ToolTip,pos,widget->mapToGlobal(pos));
+            QApplication::sendEvent(widget,&help);
+            QTest::qWait(50);
+            return QToolTip::text();
+        };
+        auto it=std::find_if(canvas->graph.begin(),canvas->graph.end(),[](auto &n){return n.op=="sound";});
+        CHECK(it!=canvas->graph.end());
+        const int sound=it-canvas->graph.begin();
+        canvas->openBranch(sound);
+        QTest::qWait(70);
+        const auto center=canvas->rect().center();
+        constexpr double zoom=.8;
+        const auto origin=canvas->graph[sound].pos;
+        canvas->restore(studio_nodes::Canvas::Camera{zoom,origin+QPointF(-72,38)});
+        const auto input=center+QPointF(72*zoom,16*zoom).toPoint();
+        const auto hint=hover(canvas,input+QPoint(46,-32));
+        auto output=qEnvironmentVariable("HINT_SHOTS");
+        if(!output.isEmpty()) {
+            QWidget *tip=nullptr;
+            for(auto *top:QApplication::topLevelWidgets())
+                if(top->windowType()==Qt::ToolTip && top->isVisible())tip=top;
+            CHECK(tip);
+            // The offscreen backend keeps the tooltip in its own top-level window.
+            auto screenshot=w.grab();
+            QPainter painter(&screenshot);
+            painter.drawPixmap(w.mapFromGlobal(tip->mapToGlobal(QPoint())),tip->grab());
+            painter.end();
+            CHECK(screenshot.save(QDir(output).filePath("node-hints.png")));
+        }
+        CHECK(hint.contains("Play a sound effect"));
+        CHECK(hover(canvas,input+QPoint(46,8)).contains("Current value"));
+        CHECK(hover(canvas,input).contains("Input"));
+        CHECK(hover(canvas,input+QPoint(88,-32)).contains("breakpoint"));
+        QMenu *actions=nullptr;
+        for(auto *button:w.nodeEditor->findChildren<QToolButton*>()) {
+            if(button->text()!="Add Node" || !button->menu())continue;
+            CHECK(hover(button,button->rect().center()).contains("trigger"));
+            for(auto *entry:button->menu()->actions())
+                if(entry->text()=="Action")actions=entry->menu();
+        }
+        CHECK(actions);
+        bool hasSound=false;
+        for(auto *entry:actions->actions()) {
+            if(entry->text()!="Play sound")continue;
+            actions->popup(w.mapToGlobal(QPoint(15,15)));
+            QTest::qWait(50);
+            CHECK(hover(actions,actions->actionGeometry(entry).center()).contains("sound effect"));
+            actions->hide();
+            hasSound=true;
+        }
+        CHECK(hasSound);
+        w.audioPanel->open();
+        QTest::qWait(90);
+        auto *roll=w.findChild<QWidget*>("PianoRoll");
+        CHECK(roll && roll->isVisible());
+        CHECK(hover(roll,roll->rect().center()).contains("Step "));
+        for(auto kind:{"start","level","menu","splash","credits","over","fade","exit"})
+            CHECK(!studio_hints::flow(kind).isEmpty());
+        QFile article(":/help/48-node-reference.html");
+        CHECK(article.open(QIODevice::ReadOnly));
+        const auto html=article.readAll();
+        for(auto kind:{GameKind::Room,GameKind::Tiles,GameKind::Arena}) {
+            RuleVocabulary v(kind);
+            const auto operations=v.triggers+v.tests+v.actions;
+            for(const auto &op:operations) {
+                auto text=studio_hints::operation(op);
+                CHECK(!text.isEmpty());
+                CHECK(html.contains(text.toHtmlEscaped().toUtf8()));
+                CHECK(html.contains(logic::caption(op).toHtmlEscaped().toUtf8()));
+            }
         }
     }
 
@@ -3332,7 +3426,7 @@ struct StudioTest {
         auto *search = reader->findChild<QLineEdit*>();
         auto *topics = reader->findChild<QListWidget*>();
         CHECK(topics->count()>=28);
-        for (auto term : {"Object Properties","Add components","Link scale axes","Fit box to model","Project Dashboard","Duplicate level","Save, check and package","Project Assets","Upgrade Project","Project tracks","Rule Explorer","object tabs","Use layers","Tools dock","Audio Studio","piano roll","Sound FX","music loop","pickup sound","Target board","Preview board","Customize ribbon","key tips","Space X","divider between them","Resize the Node Editor","Command palette","Debug Scene","Package and Reveal","Create and Play","Solo selected layer","Live node updates","Preview a draft Game Flow","Build did not run","Guard patrol","Graph diagnostics","Typed reward","UI Designer","First game walkthrough","Estimated startup peak","Beacon Run","World Map","Advance quest","Remember room","Watch for player","Edit collision box","Camera timeline","Insert Linked Prefab","Sky Ferry","Run prop function","Collision box","State machine","Performance profiler","Design panel","Cloud Run","Round Trip","Edit waypoints","Bind control","Input cooldown","Calculate variable","Camera pan","Animation state","Breakpoint","Switchyard","Track manager","Design HUD","Stream scenery","Props collide","Save Prop Prefab","Pick in view","Trade items","Answer chosen","Set checkpoint","Market Day","Random item","Game Settings","HUD item indicator","AND NOT","Timer expires","Repeat timer","Beat the Clock","Open target","Play Inspector","Set counter","Game Flow","Title Menu Setup","Fail level","Back Up and Install","Applications → Games","Logo Editor","Edit Logo","Game Flow canvas","Project Browser","Recover scene","Check Game Compatibility","Archive Project",
+        for (auto term : {"Hover help","Scene node reference","Play sound","Object Properties","Add components","Link scale axes","Fit box to model","Project Dashboard","Duplicate level","Save, check and package","Project Assets","Upgrade Project","Project tracks","Rule Explorer","object tabs","Use layers","Tools dock","Audio Studio","piano roll","Sound FX","music loop","pickup sound","Target board","Preview board","Customize ribbon","key tips","Space X","divider between them","Resize the Node Editor","Command palette","Debug Scene","Package and Reveal","Create and Play","Solo selected layer","Live node updates","Preview a draft Game Flow","Build did not run","Guard patrol","Graph diagnostics","Typed reward","UI Designer","First game walkthrough","Estimated startup peak","Beacon Run","World Map","Advance quest","Remember room","Watch for player","Edit collision box","Camera timeline","Insert Linked Prefab","Sky Ferry","Run prop function","Collision box","State machine","Performance profiler","Design panel","Cloud Run","Round Trip","Edit waypoints","Bind control","Input cooldown","Calculate variable","Camera pan","Animation state","Breakpoint","Switchyard","Track manager","Design HUD","Stream scenery","Props collide","Save Prop Prefab","Pick in view","Trade items","Answer chosen","Set checkpoint","Market Day","Random item","Game Settings","HUD item indicator","AND NOT","Timer expires","Repeat timer","Beat the Clock","Open target","Play Inspector","Set counter","Game Flow","Title Menu Setup","Fail level","Back Up and Install","Applications → Games","Logo Editor","Edit Logo","Game Flow canvas","Project Browser","Recover scene","Check Game Compatibility","Archive Project",
                           "Set category", "Blender executable", "Send to Studio", "Cancel a Blender edit", "Bake in Blender",
                           "Save to Library and Return to Scene", "compact library", "Quad View", "Review bake",
                           "Delete from Library", "Rename in Library", "Select in Scene",
@@ -3361,6 +3455,7 @@ int main(int argc,char **argv) {
     QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,tmp.path());
     StudioLog::start(tmp.path());
     if(app.arguments().contains("--ribbon"))StudioTest::sceneRibbon();
+    else if(app.arguments().contains("--hints")) StudioTest::hoverHelp(QDir(tmp.path()));
     else if(app.arguments().contains("--properties")) StudioTest::properties(QDir(tmp.path()));
     else if(app.arguments().contains("--dashboard")) StudioTest::workflow(QDir(tmp.path()));
     else if(app.arguments().contains("--docks")) {

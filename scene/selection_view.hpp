@@ -29,6 +29,8 @@ class SelectionView : public QWidget {
     SelectTool selectTool() const { return tool; }
     void setSelectTool(SelectTool tool);
     QSet<int> selectedObjects;
+    std::function<bool()> editingScene;
+    std::function<QString(int)> selectionHint;
     std::function<void(const QSet<int> &, SelectOperation)> selectRegion;
 
   protected:

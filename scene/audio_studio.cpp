@@ -1,3 +1,4 @@
+#include "studio_hints.hpp"
 #include "project_assets.hpp"
 #include "audio_studio.hpp"
 #include "play_media.hpp"
@@ -153,6 +154,17 @@ class Roll final : public QWidget {
         rows=count;
     }
     bool event(QEvent *event) override {
+        if(event->type()==QEvent::ToolTip && !notes.isEmpty() && width()>gutter && height()>header) {
+            auto *help=static_cast<QHelpEvent*>(event);
+            auto pt=help->pos();
+            const auto n=index(pt.x());
+            const auto hz=pitch(pt.y());
+            auto title=QString("Step %1 · ").arg(n+1)+(notes[n]?QString("%1 Hz").arg(notes[n]):"Rest");
+            if(pt.y()<header)return studio_hints::show(this,help,title,"Click to select this step. Shift-click to extend the selection.");
+            const auto pitchName=fx?QString("%1 Hz").arg(hz):noteName(midi(hz))+QString(" · %1 Hz").arg(hz);
+            if(pt.x()<gutter)return studio_hints::show(this,help,pitchName,"Click to audition this pitch without changing the pattern.");
+            return studio_hints::show(this,help,title,pitchName+" here. "+(fx?"Drag to draw a pitch curve. Right-click to erase.":"Click to place or hear a note. Drag to move it. Right-click for a rest."));
+        }
         if(event->type()==QEvent::ShortcutOverride) {
             auto *key=static_cast<QKeyEvent*>(event);
             if(key->matches(QKeySequence::Copy) || key->matches(QKeySequence::Paste) ||
@@ -292,6 +304,7 @@ public:
     std::function<void()> checkpoint;
     std::function<void(int)> changed,audition;
     Roll() {
+        setProperty("customHoverHelp",true);
         setMinimumSize(320,160);
         setObjectName("PianoRoll");
         setAccessibleName("Note and pitch grid");

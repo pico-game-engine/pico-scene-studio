@@ -1,3 +1,4 @@
+#include "studio_hints.hpp"
 #include "studio_icons.hpp"
 #include "viewport_shading.hpp"
 #include <QActionGroup>
@@ -71,7 +72,7 @@ void applyTheme(int index) {
     const QString sheet = QStringLiteral(R"(
         QWidget { color:%1; }
         QMainWindow,QDialog,QMenuBar,QMenu,QStatusBar,QToolBar { background:%2; }
-        QToolTip { color:%1; background:%3; border:1px solid %7; }
+        QToolTip { color:%1; background:%3; border:1px solid %7; padding:5px 7px; }
         QMenu::item:selected,QMenuBar::item:selected,QListWidget::item:selected { background:%5; color:%6; }
         QLineEdit,QComboBox,QSpinBox,QDoubleSpinBox,QListWidget,QPlainTextEdit,QTextBrowser {
             color:%1; background:%3; selection-background-color:%5; selection-color:%6;
@@ -141,6 +142,7 @@ QIcon editorToolIcon(const QPixmap &mask, bool accent) {
 
 void loadEditorAppearance() {
     studio_icons::installButtonIcons();
+    studio_hints::install();
     applyTheme(savedTheme());
 }
 

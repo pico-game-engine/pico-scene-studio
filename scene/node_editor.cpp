@@ -1137,7 +1137,7 @@ class NodeWorkspace final : public NodeEditor {
                 auto pos=source>=0 ? canvas->graph[source].pos+QPointF(222,0) :
                     canvas->world(canvas->rect().center())-QPointF(widthNode/2,heightNode/2);
                 canvas->addNode(Type(i),op,canvas->freePosition(pos),source);
-            });
+            })->setToolTip(studio_hints::operation(op));
         }
         sourceRules=rules();
         sourceLayout=scene.nodeLayout;
