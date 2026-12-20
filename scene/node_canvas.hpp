@@ -1,4 +1,5 @@
 #pragma once
+#include "studio_hints.hpp"
 #include "node_graph.hpp"
 #include "node_presets.hpp"
 #include "pie_menu.hpp"
@@ -130,6 +131,7 @@ class Canvas final : public QWidget {
     QPushButton *start = new QPushButton("Add Rule",this);
 
     Canvas() {
+        setProperty("customHoverHelp",true);
         setMinimumSize(180,96);
         setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Expanding);
         setAccessibleName("Gameplay nodes");
@@ -389,6 +391,7 @@ class Canvas final : public QWidget {
         const auto &n=graph[i];
         for (const auto &op:choices[n.type]) {
             auto *action=picker->addAction(caption(op),this,[this,i,op]{changeOperation(i,op);});
+            action->setToolTip(studio_hints::operation(op));
             action->setCheckable(true);
             action->setChecked(n.op==op);
         }
@@ -406,7 +409,7 @@ class Canvas final : public QWidget {
                                !accepts(graph[graph[source].input].type,type);
             picker->addSection((replace ? "Replace input with " : "Add ")+titles[type]);
             for (const auto &op:choices[type])
-                picker->addAction(caption(op),this,[=]{addNode(type,op,pos,source,upstream);});
+                picker->addAction(caption(op),this,[=]{addNode(type,op,pos,source,upstream);})->setToolTip(studio_hints::operation(op));
         }
         picker->popup(mapToGlobal(last.toPoint()));
     }
@@ -713,7 +716,7 @@ class Canvas final : public QWidget {
         picker->clear();
         const auto pos=freePosition(world(point)-QPointF(widthNode/2,heightNode/2));
         for (const auto &op:choices[type])
-            picker->addAction(caption(op),this,[=]{addNode(type,op,pos,-1);});
+            picker->addAction(caption(op),this,[=]{addNode(type,op,pos,-1);})->setToolTip(studio_hints::operation(op));
         picker->popup(mapToGlobal(point.toPoint()));
     }
     void addRuleAt(QPointF point) {
@@ -883,6 +886,28 @@ class Canvas final : public QWidget {
         update();
     }
     bool event(QEvent *event) override {
+        if(event->type()==QEvent::ToolTip) {
+            auto *help=static_cast<QHelpEvent*>(event);
+            const auto pt=world(help->pos());
+            const int in=port(pt,true),out=port(pt,false);
+            const int i=in>=0?in:out>=0?out:hit(pt);
+            if(i<0) return studio_hints::show(this,help,eventTools?"Object Nodes":"Scene rules",
+                eventTools?"Right-click to choose an interaction or add an action.":"Use Add Node to create a rule. Drag a connection to empty space for compatible nodes.");
+            const auto &n=graph[i];
+            QString detail=studio_hints::operation(n.op);
+            if(in>=0) detail=eventTools?"Right-click this input for object event options.":"Input · Drag from a compatible output to connect this node. Right-click to disconnect.";
+            else if(out>=0) detail=eventTools?"Click or drag this output to add another action.":
+                "Output · Drag to another node or drop on empty space to add a compatible step.";
+            else if(miniature())detail+="\nClick to focus this node.";
+            else if(toggleBreakpoint && n.type==Action && QRectF(93,1,71,26).contains(pt-n.pos))
+                detail="Click to set or clear a breakpoint on this rule for Debug Scene.";
+            else if(n.takesValue() && valueBox.contains(pt-n.pos)) {
+                if(!n.value.isEmpty())detail+="\nCurrent value · "+n.value.left(150);
+                detail+="\nClick to edit this value.";
+            } else if(operationBox(n).contains(pt-n.pos))detail+="\nClick to change the operation.";
+            if(n.type==Else)detail.prepend("Runs if the condition fails. ");
+            return studio_hints::show(this,help,titles.at(n.type)+" · "+caption(n.op),detail);
+        }
         if (event->type()==QEvent::ShortcutOverride) {
             auto *key=static_cast<QKeyEvent*>(event);
             if ((wiring && key->key()==Qt::Key_Escape) ||

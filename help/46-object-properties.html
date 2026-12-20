@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Object Properties · Add components, interactions, collision and motion</title></head>
+<body>
+<h1>Edit an object beside the scene</h1>
+<p>Choose <b>View → Object Properties</b> or select a free prop and click <b>Design → Properties ↗</b>. Click a section to fold it. Search properties to reveal matching sections. Clear the search to restore your folds. Drag the title to a highlighted edge to <a href="15-workspace.html">dock the panel</a>.</p>
+<h2 id="pie">Open Object Properties from the pie menu</h2>
+<ol>
+<li>Open a <b>3D Exploration Game</b>. Right-click the crate in <b>3D View</b> or <b>2D Layout</b>.</li>
+<li>Choose <b>Properties</b>. The <b>Object Properties</b> panel shows the crate’s name and available sections. The search is clear and the sections are folded so you can see the choices.</li>
+<li>Click <b>Interaction</b> to see the crate’s trigger and reward. Expand <b>Transform</b> when you want to edit position, rotation or scale.</li>
+</ol>
+<p>Opening this overview keeps your saved section choices. On <b>Player start</b>, only <b>Transform</b> applies, so it opens directly.</p>
+<p><img src="images/pie-properties.png" width="340" alt="Object Properties overview for the crate after choosing Properties from the pie menu"></p>
+<h2>Turn a crate into a pickup</h2>
+<ol>
+<li>Open a <b>3D Exploration Game</b> and select the crate in <b>Scene Objects</b>. Enter <b>Coin crate</b> in the name field and press Enter. The scene list shows your name. The original model stays available as <b>crate</b>.</li>
+<li>Click <b>Add → Collectible</b>. Under <b>Interaction</b>, set <b>Give item</b> to <b>Silver Coin</b>. The preset selects <b>Touch</b>, <b>Activate once</b>, <b>Remove after activation</b> and a chime.</li>
+<li>Click <b>Object Nodes</b>. Check that the touch event gives the Silver Coin. Press <b>F5</b> and walk into the crate. It disappears and the inventory gains the coin. Stop Play and save the scene.</li>
+</ol>
+<p>For a door, choose <b>Interact</b> and enter a prompt, required item and failure message. Choose <b>Go to</b> for a room change, <b>Open target</b> for a timed opening, or <b>Finish game</b> for an ending. Clear the current destination or target before switching between them.</p>
+<p><img src="images/object-properties.png" width="680" alt="Vault entrance selected in Beacon Run with the door interaction and its matching Object Nodes graph"></p>
+<h2>Set up collision and patrol</h2>
+<ol>
+<li>Select a free prop in a 3D room. Choose <b>Add → Collision box</b>. Under <b>Collision</b>, choose <b>Shape → Sensor</b> to detect contact without blocking the player. For a solid obstacle, choose <b>Solid box</b> and set <b>Blocking</b> to <b>Solid</b>.</li>
+<li>Choose <b>Fit box to model</b> to recalculate the box after rotating or scaling the prop. Enable <b>Show box in 2D Layout</b> and switch to <b>2D Layout</b>. A dashed outline shows the selected box on the ground. <b>Model</b> removes the custom box.</li>
+<li>Choose <b>Add → Patrol</b>. Adjust the offsets and speed under <b>Movement and AI</b>. Use <b>Edit in Scene rules</b> for paths and signals. Play to see the prop move. Set <b>On start</b> to <b>None</b> to remove this starting motion.</li>
+</ol>
+<p>These controls edit the same <a href="36-live-props.html">scene rules</a> as the Node Editor. Apply or revert pending graph edits first. For multiple or conditional startup actions, edit the graph directly. A startup timeline and continuous motion compete for control of the same prop.</p>
+<h2>Connect a switch to sound and state</h2>
+<ol>
+<li>Select a free prop with no interaction in a 3D room and choose <b>Add → Interact</b>, then <b>Add → State machine</b>. Under <b>Behaviour</b>, choose an <b>Initial state</b>. The starter switches between idle and active with each use.</li>
+<li>Choose <b>Add → Sound effect</b> and click <b>Interaction FX…</b>. Edit the pattern in Audio Studio, keep the same prop selected and click <b>Use track</b>.</li>
+<li>Start Play and use the switch. Expand <b>Debug</b> to see the current state. Stop Play and use <b>Clear</b> next to the interaction effect to remove the sound rule before removing its trigger.</li>
+</ol>
+<h2>Find related settings</h2>
+<ul>
+<li><b>Identity</b> stores editor tags and layer names. Multi-select to edit shared labels. Hide, Lock and Solo affect the editor session. Use <b>Appearance</b> to change starting visibility or swap a model.</li>
+<li><b>Transform</b> offers linked scale fields, dimensions and pose copying. <b>Ground</b> places the origin on the surface. <b>Align</b> tilts a mesh to the slope. Right-click a numeric transform field to copy, paste or reset its value.</li>
+<li><b>Behaviour</b> lists rule references. <b>Animation</b> opens prop timelines. <b>Audio</b> links interaction or contact effects to <a href="43-audio-studio.html">Audio Studio</a>. Keep the prop selected while editing its sound.</li>
+<li><b>Prefab</b> shows linked overrides. <b>Make unique</b> detaches the selected prop from linked edits. <b>Performance</b> estimates geometry or frame storage. Use <b>Resource budget</b> for the whole scene.</li>
+<li><b>Debug</b> shows live state during Play. Player starts, groups, grid pieces, terrain and arena rivals expose different controls. Tile games use the tile painter.</li>
+</ul>
+</body></html>

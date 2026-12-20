@@ -3,6 +3,7 @@
 <body>
 <p><a href="38-sky-ferry.html#functions">Give props separate counters and state machines</a> or <a href="38-sky-ferry.html#panel">design an interactive panel</a> from Scene rules.</p>
 <h1>Build a gameplay rule and reuse it in another project</h1>
+<p>Pause over a node to see what it does or over a connection point to see how to wire it. Check the <a href="48-node-reference.html">Scene node reference</a> for the operations available in each game type, or <a href="47-hover-help.html">try hover help on a sound rule</a>.</p>
 <p><a href="43-audio-studio.html">Compose music and sound effects in Audio Studio</a> and add them to the scene. To revise a node, select <b>Loop music</b> or <b>Play sound</b> and click <b>Audio Studio…</b>. The audio panel takes the place of the graph. <b>Use track</b> or <b>Cancel</b> brings you back.</p>
 <h2 id="explorer">Find a scene rule with the Rule Explorer and object tabs</h2>
 <p>Choose <b>Gameplay → Node Editor → Scene rules</b>. The Rule Explorer on the left groups rules by trigger. Click a group to expand or collapse it. The number beside the group counts matching rules. Click a numbered action to see its connected nodes, including any shared branches. On a narrow dock, click <b>Rules</b> to open the list.</p>
@@ -175,6 +176,13 @@
 <li>Click <b>Apply</b> and press <b>F5</b>. The room opens with the new hint. The tile game and the saved Arrival group still say “Welcome back!”</li>
 </ol>
 <p>For Scene rules, <b>Save Group</b> adds a reusable copy to <b>Project groups</b> under <a href="44-project-assets.html">Project Assets</a> in new and upgraded projects. Studio also keeps a local copy in <b>My Presets</b> so you can insert it in other projects. Standalone scenes and older projects use the local library. Saving a group takes effect immediately, even if you later click <b>Revert</b>. <b>−</b> (<b>Remove saved group</b>) removes the local copy. Project groups and existing scenes keep their copies. Groups marked <b>(unavailable)</b> use operations the open game cannot run.</p>
+<h2>Share a mechanic between two objects</h2>
+<ol>
+<li>Open <b>Sky Ferry.picoscene</b>. Under <b>Gameplay → Node Editor → Scene rules</b>, find <b>Run prop function</b> on <b>Game starts</b>.</li>
+<li>Pause over the node to read how <code>self.calls</code> works. Click <b>Edit function…</b> to inspect the <code>count</code> function.</li>
+<li>Follow the second <b>Run prop function</b> to the same entry. The key and crate share the logic. Each keeps its own counter.</li>
+</ol>
+<p>For a shared behavior in one scene, edit the function once. Use <b>Save Group</b> for an independent copy. For functions with inputs, see <a href="40-studio-workflows.html#functions">typed functions</a>. <b>Reward function</b> and <b>Typed reward</b> both define <code>reward</code> with different parameters. Use one or give the second definition and its calls a different name.</p>
 <h2>Drag a wire to connect or add a node</h2>
 <ol>
 <li>Click <b>Add Rule</b>. Drag from the <b>+</b> on <b>Always</b> to empty canvas. Choose <b>Play chime</b>. A new action appears with its wire already connected.</li>

@@ -180,7 +180,7 @@ void Editor::setupCommands(QMenu *files,QMenu *projects,QMenu *editMenu,QMenu *v
     for(auto *a:menuBar()->actions()) if(a->menu()) collect(a->menu(),a->text().remove('&'));
     connect(ribbon->search,&QToolButton::clicked,palette,&QAction::trigger);
     auto searchHint=[this,palette]{
-        ribbon->search->setToolTip("Command palette · "+palette->shortcut().toString(QKeySequence::NativeText));
+        ribbon->search->setToolTip("Find and run commands by name or keyboard shortcut · "+palette->shortcut().toString(QKeySequence::NativeText));
     };
     connect(palette,&QAction::changed,ribbon,searchHint);
     searchHint();

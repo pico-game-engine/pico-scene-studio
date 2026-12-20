@@ -1,4 +1,5 @@
 #include "studio_icons.hpp"
+#include "studio_hints.hpp"
 #include "ribbon.hpp"
 #include "command_strip.hpp"
 #include <QApplication>
@@ -55,7 +56,7 @@ SceneRibbon::SceneRibbon(QWidget *parent):QWidget(parent) {
     tabMenu->setIcon(studio_icons::glyph(studio_icons::Mark::List));
     tabMenu->hide();
     tabMenu->setAccessibleName("Ribbon tabs");
-    tabMenu->setToolTip("Change ribbon tab");
+    tabMenu->setToolTip("Choose a task to reveal its tools in the ribbon.");
     quick->addWidget(tabMenu);
     for(int i=0;i<tabs->count();++i) {
         auto *action=tabMenu->menu()->addAction(tabs->tabText(i),this,[this,i] {
@@ -79,7 +80,7 @@ SceneRibbon::SceneRibbon(QWidget *parent):QWidget(parent) {
     favorites=popup(header,"★");
     favorites->setIcon(studio_icons::glyph(studio_icons::Mark::Star));
     favorites->setToolButtonStyle(Qt::ToolButtonIconOnly);
-    favorites->setToolTip("Pinned commands");
+    favorites->setToolTip("Run a pinned command. Right-click a ribbon command to pin it here.");
     quick->addWidget(favorites);
     quick->addStretch();
     search=new QToolButton;
@@ -169,11 +170,7 @@ QToolButton *SceneRibbon::Group::action(QAction *source,QString label,QIcon icon
     auto sync=[=] {
         b->setText(label.isEmpty()?source->text().remove('&'):label);
 
-        auto tip=source->text().remove('&');
-        if(!source->shortcut().isEmpty())tip+=" ("+source->shortcut().toString(QKeySequence::NativeText)+")";
-        if(!source->isEnabled())tip+="\n"+(source->statusTip().isEmpty()?QString("Check the active selection and workspace."):source->statusTip());
-        else if(source->toolTip()!=source->text().remove('&'))tip+="\n"+source->toolTip();
-        b->setToolTip(tip);
+        b->setToolTip(studio_hints::command(source));
         ribbon->updateLayout();
     };
     QObject::connect(source,&QAction::changed,b,sync);

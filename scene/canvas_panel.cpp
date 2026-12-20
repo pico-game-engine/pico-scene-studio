@@ -21,6 +21,22 @@
 #include <algorithm>
 
 namespace {
+// Older Transform panels can be narrower than the new Object Properties title.
+// Let the Dock icon stand alone when the full label would clip the title.
+class PanelHeader final : public QWidget {
+  public:
+    QToolButton *compactDock = nullptr;
+    void resizeEvent(QResizeEvent *event) override {
+        QWidget::resizeEvent(event);
+        if (!compactDock) return;
+        const int full = compactDock->fontMetrics().horizontalAdvance(compactDock->text()) + 28;
+        const int room = width() - layout()->sizeHint().width() + compactDock->width();
+        const bool compact = room < full;
+        compactDock->setToolButtonStyle(compact ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon);
+        compactDock->setFixedWidth(compact ? 22 : full);
+    }
+};
+
 // The Qt splitter stops at the panel border. Give the visible edge its
 // own grab area, separate from the title used for moving the panel.
 class DockGrip final : public QWidget {
@@ -101,7 +117,7 @@ CanvasPanel::CanvasPanel(QMainWindow *host, const QString &title, const QString 
     auto *outer = new QVBoxLayout(this);
     outer->setContentsMargins(2, 2, 2, 2);
     outer->setSpacing(0);
-    auto *header = new QWidget;
+    auto *header = new PanelHeader;
     header->setObjectName("PanelHeader");
     auto *row = new QHBoxLayout(header);
     row->setContentsMargins(3, 2, 3, 2);
@@ -127,6 +143,7 @@ CanvasPanel::CanvasPanel(QMainWindow *host, const QString &title, const QString 
     };
     collapseButton = button("▴", "Collapse panel",M::Up);
     auto *dockButton = button("Dock", "Dock panel",M::Dock);
+    if (id=="TransformInspector") header->compactDock = dockButton;
     dockButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     dockButton->setFixedWidth(dockButton->fontMetrics().horizontalAdvance(dockButton->text())+28);
     auto *menu = new QMenu(dockButton);
@@ -410,7 +427,7 @@ void CanvasPanel::resetPanel() {
                 position == Position::Nodes ? QSize(990, 510) :
                 position == Position::Studio ? QSize(1100, 420) :
                 (position == Position::Help || position == Position::Tools) ? QSize(880, 630) :
-                position == Position::Library ? QSize(296, 486) : QSize(242, 442);
+                position == Position::Library ? QSize(296, 486) : QSize(320, 680);
     setCollapsed(false);
     toggle->setChecked(position == Position::Browser);
     syncVisibility();

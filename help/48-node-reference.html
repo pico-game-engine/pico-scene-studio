@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Scene node reference — triggers, conditions and actions by game type</title></head>
+<body>
+<h1>Scene node reference</h1>
+<p>Choose <b>Gameplay → Node Editor → Scene rules → Add Node</b>. The menu follows the current game type. Room means a 3D room, Tiles means a tile game, and Arena means an arena game. <b>Else</b> uses the same actions when a condition fails.</p>
+<p><a href="#triggers">24 triggers</a> · <a href="#conditions">17 conditions</a> · <a href="#actions">89 actions</a></p>
+<h2>Find the audio actions</h2>
+<ol>
+<li>Open <b>Gem Audio.picoscene</b> and choose <b>Gameplay → Node Editor → Scene rules</b>.</li>
+<li>Open <b>Add Node → Action</b>. Hover over <b>Play sound</b> and then <b>Loop music</b>.</li>
+<li>Press <b>Esc</b> to close the menus. Select the existing <b>Play sound</b> node and click <b>Audio Studio…</b>.</li>
+</ol>
+<p>The pickup effect opens in <a href="43-audio-studio.html">Audio Studio</a>. You can inspect the notes without adding another rule. See <a href="47-hover-help.html">Hover help</a> for the graph example.</p>
+<h2 id="triggers">Triggers</h2>
+<p><b>Answer chosen</b> · All three<br>Run when the player picks this answer to a named question.</p>
+<p><b>Enter zone</b> · All three<br>Run when the player crosses into the rectangular zone.</p>
+<p><b>Function entry</b> · All three<br>Define a named set of actions in this scene. All entries with the same name must agree on parameters and return type.</p>
+<p><b>Game starts</b> · All three<br>Run when the scene starts. Use this to set initial values or start background music.</p>
+<p><b>Hit rival</b> · Arena<br>Run when a shot hits a rival in the arena.</p>
+<p><b>Input held</b> · All three<br>Run while the bound control stays down. Use a cooldown to limit repeated actions.</p>
+<p><b>Input pressed</b> · All three<br>Run once when the player presses the bound control.</p>
+<p><b>Input released</b> · All three<br>Run when the player releases the bound control.</p>
+<p><b>Interact</b> · Room, Arena<br>React when the player uses a nearby object. In Scene rules this follows the object’s item check.</p>
+<p><b>Item picked up</b> · All three<br>Run after a gem is collected or an object event gives an item.</p>
+<p><b>Leave zone</b> · All three<br>Run when the player crosses out of the rectangular zone.</p>
+<p><b>Object event</b> · Room<br>Run for this prop before its item requirement is checked. A failed gate can block its interaction.</p>
+<p><b>Player contact</b> · Room<br>Run when the player makes contact with the selected prop.</p>
+<p><b>Player dies</b> · Room, Tiles<br>Run when player health reaches zero. Choose how to handle defeat.</p>
+<p><b>Player healed</b> · Room, Tiles<br>Run when the player regains health.</p>
+<p><b>Player hurt</b> · Room, Tiles<br>Run when player health decreases without reaching zero.</p>
+<p><b>Player steps</b> · Tiles<br>Run after the player moves to another walkable tile, before collecting a gem there.</p>
+<p><b>Props collide</b> · Room<br>Run when the two selected props make contact. Check their collision layers and masks.</p>
+<p><b>Rival out</b> · Arena<br>Run when a rival is defeated and the arena score changes.</p>
+<p><b>Room revisited</b> · Room<br>Run when a remembered room is restored on a return visit.</p>
+<p><b>Signal received</b> · All three<br>Run when a matching signal arrives from a rule, button or cue.</p>
+<p><b>Take damage</b> · Arena<br>Run when an arena hit reduces the player’s shield.</p>
+<p><b>Timer expires</b> · All three<br>Run when a named countdown reaches zero. Use the same name as Start timer or Repeat timer.</p>
+<p><b>Touch object</b> · Room, Arena<br>React to an automatic touch interaction. In Scene rules this follows the object’s item check.</p>
+<h2 id="conditions">Conditions</h2>
+<p><b>Always</b> · All three<br>Pass every time the trigger fires. Connect directly to an action for the same result.</p>
+<p><b>Chance (%)</b> · All three<br>Roll a percentage for each rule evaluation. To share one roll across several actions, call a function when the test passes.</p>
+<p><b>Compare expressions</b> · All three<br>Evaluate a comparison between integer expressions, counters or parameters.</p>
+<p><b>Cooldown ready</b> · All three<br>Let the first action through, then block the same cooldown name for the specified milliseconds. Use a distinct name for each independent ability.</p>
+<p><b>Counter at least</b> · All three<br>Pass when the counter reaches or exceeds the given number.</p>
+<p><b>Counter below</b> · All three<br>Pass when the counter is smaller than the given number.</p>
+<p><b>Counter equals</b> · All three<br>Compare a named counter with an exact number.</p>
+<p><b>Flag set</b> · All three<br>Check whether the named flag is set.</p>
+<p><b>Has item</b> · All three<br>Pass if the player carries the named item.</p>
+<p><b>Health below</b> · Room, Tiles<br>Pass when current player health falls below the threshold.</p>
+<p><b>Item count ≥</b> · All three<br>Check that the inventory contains at least the specified quantity of an item.</p>
+<p><b>Missing item</b> · All three<br>Pass if the player does not carry the named item.</p>
+<p><b>Prop state is</b> · Room<br>Check the current state of the prop that triggered the rule.</p>
+<p><b>Quest stage is</b> · Room<br>Check the current stage of the named quest.</p>
+<p><b>Score equals</b> · Tiles, Arena<br>Pass when the number of gems collected or rivals defeated matches the value.</p>
+<p><b>Shield equals</b> · Arena<br>Check the exact amount of shield left in the arena.</p>
+<p><b>Timer running</b> · All three<br>Check whether a named timer is active.</p>
+<h2 id="actions">Actions</h2>
+<p><b>3D camera</b> · Room<br>Switch the camera view and choose how long the transition takes.</p>
+<p><b>Add to counter</b> · All three<br>Change a counter by a signed amount. For example, coins=1 adds one coin.</p>
+<p><b>Advance quest</b> · Room<br>Move a quest from the expected stage to the next specified stage.</p>
+<p><b>Allow event</b> · Room<br>Let the object event continue when its condition passes.</p>
+<p><b>Animate prop</b> · Room<br>Animate the prop relative to its starting pose. Timeline cues can send signals.</p>
+<p><b>Animation state</b> · Tiles<br>Assign frames and timing to a named tile animation state.</p>
+<p><b>Ask question</b> · All three<br>Display a question and choices. Use Answer chosen to react to the selection.</p>
+<p><b>Bind control</b> · All three<br>Map a named input to a device control. Use that name with the input triggers.</p>
+<p><b>Calculate variable</b> · All three<br>Calculate an integer expression and store the result in a variable.</p>
+<p><b>Call function</b> · All three<br>Run the named function before continuing this rule. Set arguments and the result counter in Properties.</p>
+<p><b>Camera follow</b> · Tiles<br>Return the tile camera to following the player.</p>
+<p><b>Camera pan</b> · Tiles<br>Move the tile camera toward a point over a specified time.</p>
+<p><b>Camera shake</b> · Tiles<br>Shake the tile camera for a short impact effect.</p>
+<p><b>Camera timeline</b> · Room<br>Move the camera through timed poses. Add cues to synchronize other actions.</p>
+<p><b>Camera zoom</b> · Tiles<br>Set the tile camera magnification as a percentage.</p>
+<p><b>Cancel timer</b> · All three<br>Stop a named timer so it will no longer fire.</p>
+<p><b>Chase player</b> · Room<br>Approach the player when they are within the chase radius.</p>
+<p><b>Clear flag</b> · All three<br>Unset a flag so Flag set will fail until it is set again.</p>
+<p><b>Collision box</b> · Room<br>Set the prop’s box dimensions, offset, collision layer and mask. Choose solid, sensor or platform.</p>
+<p><b>Collision off</b> · Room<br>Let the player walk through the prop.</p>
+<p><b>Collision on</b> · Room<br>Turn on blocking for the prop. Its collision box and mask still apply.</p>
+<p><b>Damage player</b> · Room, Tiles<br>Subtract health from the player. Reaching zero triggers Player dies.</p>
+<p><b>Destroy prop</b> · Room<br>Remove the prop from the running game.</p>
+<p><b>Device budget</b> · Room<br>Set frame-rate and free-memory targets for the room. Use Game starts with Always.</p>
+<p><b>Duplicate prop</b> · Room<br>Create a copy at an offset from the target prop.</p>
+<p><b>End game</b> · All three<br>Complete the level and show the ending message. Game Flow follows Completed.</p>
+<p><b>Fail level</b> · All three<br>End the level as a failure. Game Flow follows Failed.</p>
+<p><b>Find path to player</b> · Room<br>Move a prop toward the player while finding a path around obstacles.</p>
+<p><b>Flee player</b> · Room<br>Move away when the player is inside the specified radius.</p>
+<p><b>Follow player</b> · Room<br>Move the prop directly toward the player at the selected speed.</p>
+<p><b>Give item</b> · All three<br>Add the named item to the player’s inventory.</p>
+<p><b>Give quantity</b> · All three<br>Add a quantity of an item to the inventory.</p>
+<p><b>Heal player</b> · Room, Tiles<br>Restore player health up to the maximum.</p>
+<p><b>Hide prop</b> · Room<br>Hide the prop during play. Collision and interaction have separate controls.</p>
+<p><b>HUD element</b> · All three<br>Place a named on-screen indicator. Use UI Designer to position and style it.</p>
+<p><b>Idle</b> · Room<br>Stop the prop’s current continuous movement.</p>
+<p><b>Interaction off</b> · Room<br>Prevent the prop’s interaction from firing.</p>
+<p><b>Interaction on</b> · Room<br>Allow the player to interact with this prop again.</p>
+<p><b>Jump</b> · Tiles<br>Make the tile character jump with the specified strength.</p>
+<p><b>Jump in 3D</b> · Room<br>Give the grounded player an upward impulse. Configure Player physics first.</p>
+<p><b>Load game</b> · All three<br>Restore progress from the named save slot.</p>
+<p><b>Loop music</b> · All three<br>Repeat a melody until replaced or stopped. Select Audio Studio to edit its steps.</p>
+<p><b>Move prop</b> · Room<br>Move the selected prop by an X and Z offset.</p>
+<p><b>Open panel</b> · Room<br>Display a UI panel. Its buttons can send named signals to scene rules.</p>
+<p><b>Particles</b> · Room<br>Start or stop a particle effect with a limited count and lifetime.</p>
+<p><b>Patrol</b> · Room<br>Move back and forth from the starting point to the specified offset at the given speed.</p>
+<p><b>Performance profiler</b> · Room<br>Turn performance measurements on or off during play.</p>
+<p><b>Play chime</b> · All three<br>Play the built-in short tone. Choose Play sound in Scene rules for a custom effect.</p>
+<p><b>Play sound</b> · All three<br>Play a sound effect once. Select Audio Studio to edit it. The SD player gives effects priority over music.</p>
+<p><b>Play state</b> · Tiles<br>Play a temporary tile animation state before returning to normal movement.</p>
+<p><b>Player model</b> · Room<br>Use the selected prop as the player’s model.</p>
+<p><b>Player physics</b> · Room<br>Configure 3D player movement, gravity and jumping.</p>
+<p><b>Random item</b> · All three<br>Choose an item at random from the list and grant it to the player.</p>
+<p><b>Random seed</b> · All three<br>Set the random sequence for repeatable outcomes during testing.</p>
+<p><b>Remember room</b> · Room<br>Restore this room on a later visit. Connect to Game starts with Always.</p>
+<p><b>Remove HUD element</b> · All three<br>Remove a HUD element by its name.</p>
+<p><b>Repeat timer</b> · All three<br>Start a repeating timer in milliseconds. Cancel it by name when finished.</p>
+<p><b>Respawn</b> · All three<br>Return to the saved checkpoint.</p>
+<p><b>Restore shield</b> · Arena<br>Restore arena shield points up to the maximum.</p>
+<p><b>Return value</b> · All three<br>Supply the result of a function call using an expression.</p>
+<p><b>Rotate prop</b> · Room<br>Turn a prop by a relative angle in degrees.</p>
+<p><b>Run prop function</b> · Room<br>Run a function for this prop. Use self.calls for a separate counter on each instance. Nested calls keep the same owner.</p>
+<p><b>Save game</b> · All three<br>Save game progress to a named slot for later use.</p>
+<p><b>Send signal</b> · All three<br>Send a named signal to matching Signal received rules.</p>
+<p><b>Send state event</b> · Room<br>Send an event to the target prop’s state machine.</p>
+<p><b>Set acceleration</b> · Tiles<br>Change the tile character’s acceleration. Use * to leave one axis alone.</p>
+<p><b>Set checkpoint</b> · All three<br>Remember the current game state for Respawn.</p>
+<p><b>Set counter</b> · All three<br>Replace a counter’s value. For example, coins=0 resets the coin count.</p>
+<p><b>Set flag</b> · All three<br>Remember a yes or no condition by setting a named flag.</p>
+<p><b>Set friction</b> · Tiles<br>Adjust how quickly the tile character slows down.</p>
+<p><b>Set gravity</b> · Tiles<br>Set downward acceleration for tile platform movement.</p>
+<p><b>Set max health</b> · Room, Tiles<br>Set the maximum health and refill the player’s health.</p>
+<p><b>Set velocity</b> · Tiles<br>Set the tile character’s horizontal and vertical speeds. Use * to keep one axis unchanged.</p>
+<p><b>Show message</b> · All three<br>Display a short message during play.</p>
+<p><b>Show prop</b> · Room<br>Make the selected prop visible in play.</p>
+<p><b>Spawn prop</b> · Room<br>Create a copy of the prop at an absolute X and Z position.</p>
+<p><b>Start timer</b> · All three<br>Start a one-shot countdown in milliseconds. Starting the same timer again resets it. Match its name in Timer expires.</p>
+<p><b>State machine</b> · Room<br>Define the initial state and transitions for a prop. Events can change its state and pose.</p>
+<p><b>Stop music</b> · All three<br>Stop the current melody without cancelling the sound effect.</p>
+<p><b>Stream scenery</b> · Room<br>Load nearby scenery within a radius. Gameplay targets stay resident. Use Game starts with Always.</p>
+<p><b>Take item</b> · All three<br>Take the named item from the player’s inventory.</p>
+<p><b>Toggle collision</b> · Room<br>Switch the prop’s blocking state.</p>
+<p><b>Toggle interaction</b> · Room<br>Switch interaction with the prop on or off.</p>
+<p><b>Toggle visibility</b> · Room<br>Switch the prop between hidden and visible.</p>
+<p><b>Trade items</b> · All three<br>Exchange the specified inventory cost for a reward.</p>
+<p><b>Use quantity</b> · All three<br>Spend a quantity of an item. Use Item count to check availability first.</p>
+<p><b>Wander</b> · Room<br>Move around the starting position within the specified radius.</p>
+<p><b>Watch for player</b> · Room<br>Watch a cone in front of a prop and send signals when the player is spotted or lost.</p>
+<p><b>Waypoint patrol</b> · Room<br>Move a prop along a loop of waypoints. Choose Edit waypoints to draw the route.</p>
+</body></html>

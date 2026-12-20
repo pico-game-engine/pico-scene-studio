@@ -1,3 +1,4 @@
+#include "studio_hints.hpp"
 #include "project_assets.hpp"
 #include <cmath>
 #include "flow_editor.hpp"
@@ -66,6 +67,7 @@ class FlowCanvas final : public QWidget {
     int wire=-1;
     FlowCanvas() {
         setObjectName("GameFlowCanvas");
+        setProperty("customHoverHelp",true);
         setFocusPolicy(Qt::StrongFocus);
         setAcceptDrops(true);
         setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Ignored);
@@ -86,6 +88,28 @@ class FlowCanvas final : public QWidget {
         for (auto i=graph.begin();i!=graph.end();++i)
             if (bounds(i.value().toObject()).adjusted(-10,-5,10,5).contains(point)) return i.key();
         return {};
+    }
+    bool event(QEvent *event) override {
+        if(event->type()!=QEvent::ToolTip)return QWidget::event(event);
+        auto *help=static_cast<QHelpEvent*>(event);
+        const auto point=world(help->pos());
+        auto id=hit(point);
+        if(id.isEmpty())return studio_hints::show(this,help,"Game Flow",toolTip());
+        auto n=graph.value(id).toObject();
+        auto kind=n["kind"].toString();
+        QString detail=studio_hints::flow(kind);
+        if(kind!="start" && QLineF(point,input(n)).length()<=12)detail="Input · Drop a connection here to enter this screen or level.";
+        if(kind=="level" && !doors.value(n["scene"].toString()).isEmpty() &&
+           QLineF(point,position(n)+QPointF(widthNode,36)).length()<=9)
+            detail="Doors · "+doors.value(n["scene"].toString()).join(", ");
+        const auto ports=outputs(n);
+        for(int i=0;i<ports.size();++i) if(qAbs(point.y()-output(n,i).y())<=11.5) {
+            const auto target=destination(n,i);
+            const auto next=graph.value(target).toObject();
+            detail=ports[i]+" → "+(next.isEmpty()?QString("Unconnected"):name(next["kind"].toString())+" "+subtitle(next));
+            detail+="\nDrag the output to a node. Right-click the pin to disconnect.";
+        }
+        return studio_hints::show(this,help,name(kind)+"  "+subtitle(n),detail);
     }
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);
@@ -391,7 +415,7 @@ class FlowPanel final : public FlowEditor {
         menu->addAction("Title Menu Setup",this,[this]{titleMenu();});
         menu->addSeparator();
         for (QString kind:{"splash","menu","level","fade","over","credits","exit"})
-            menu->addAction(name(kind),this,[=]{addNode(kind,pos);});
+            menu->addAction(name(kind),this,[=]{addNode(kind,pos);})->setToolTip(studio_hints::flow(kind));
     }
     QString editLabel(const QString &kind) const {
         if (kind=="level") return "Open Level";
@@ -566,6 +590,7 @@ class FlowPanel final : public FlowEditor {
         };
         auto *popup=new QMenu(add);
         add->setMenu(popup);add->setText("Add Node");add->setPopupMode(QToolButton::InstantPopup);
+        add->setToolTip("Add a screen, transition or level. Connect an output to enter it during play.");
         bar->addWidget(add);
         connect(popup,&QMenu::aboutToShow,this,[this,popup]{
             popup->clear();
@@ -573,6 +598,7 @@ class FlowPanel final : public FlowEditor {
         });
         auto *tools=new QToolButton;auto *commands=new QMenu(tools);
         tools->setText("Edit");tools->setMenu(commands);tools->setPopupMode(QToolButton::InstantPopup);
+        tools->setToolTip("Delete the selected node or restore the last saved Game Flow.");
         bar->addWidget(tools);
         commands->addAction("Delete Node",this,[this]{erase();});
         commands->addAction("Revert Flow",this,[this]{reset(manifest);refresh();});
@@ -608,7 +634,7 @@ class FlowPanel final : public FlowEditor {
         status->setTextFormat(Qt::PlainText);
         status->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
         bottom->addWidget(status,1);
-        button(bottom,"Check",[this]{checkFlow();});
+        button(bottom,"Check",[this]{checkFlow();})->setToolTip("Check Game Flow connections and player starts before saving.");
         save=button(bottom,"Save Flow",[this]{apply();});
         button(bottom,"Play Game",[this]{if (playGame) playGame();});
         canvas->inspect=[this]{inspect();};

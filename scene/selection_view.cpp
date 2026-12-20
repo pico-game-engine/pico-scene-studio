@@ -1,3 +1,4 @@
+#include "studio_hints.hpp"
 #include "selection_view.hpp"
 #include <QApplication>
 #include <QContextMenuEvent>
@@ -67,6 +68,14 @@ void SelectionView::drawSelectionRegion(QPainter &p) const {
 }
 
 bool SelectionView::event(QEvent *event) {
+    if(event->type()==QEvent::ToolTip && selectionHint && editingScene && editingScene() && !drawingRegion()) {
+        auto *help=static_cast<QHelpEvent*>(event);
+        const int index=hitAt(help->pos());
+        const auto label=selectionHint(index);
+        if(!label.isEmpty()) return studio_hints::show(this,help,label,
+            index<0?"Select to change the starting position, heading and eye height.":
+            "Select to inspect this object and its logic. Right-click for commands.");
+    }
     if (editingGesture && event->type() == QEvent::MouseButtonPress &&
         static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton) editingGesture(true);
     if (editingGesture && event->type() == QEvent::MouseButtonRelease &&

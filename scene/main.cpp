@@ -115,8 +115,11 @@ class SceneEdit : public QUndoCommand {
     bool first = true;
 };
 
+class ObjectInspector;
 class Editor : public QMainWindow {
     friend struct StudioTest;
+    friend class ObjectInspector;
+    ObjectInspector *propertiesPanel=nullptr;
   public:
     Editor();
     ~Editor() override {
@@ -371,6 +374,7 @@ class Editor : public QMainWindow {
     void exportHeader();
     void title();
 };
+#include "object_inspector.hpp"
 #include "editor_diagnostics.hpp"
 #include "editor_commands.hpp"
 #include "editor_ribbon.hpp"
@@ -1097,8 +1101,10 @@ Editor::Editor() {
         auto *action = resetMenu->addAction(resetIcon(part), label);
         const QString command = "Reset " + label.toLower();
         action->setIconText(command);
-        action->setToolTip(shortcut.isEmpty() ? command :
-                           QString("%1 (%2)").arg(command, shortcut.toString(QKeySequence::NativeText)));
+        action->setToolTip(part==ResetPart::Position ? "Move the selection back to the origin." :
+                           part==ResetPart::Rotation ? "Clear the selected rotation angles." :
+                           part==ResetPart::Scale ? "Return the local scale factors to 1." :
+                           "Reset position, rotation and scale together.");
         action->setShortcut(shortcut);
         addAction(action);
         connect(action, &QAction::triggered, this, [this, part] { resetTransform(part); });
@@ -1134,14 +1140,25 @@ Editor::Editor() {
         scale[axis] = field(0.1, 8, 0.1);
         form->addRow(QString("Scale %1").arg(QStringLiteral("XYZ")[axis]), scale[axis]);
     }
+    for(int i=0;i<3;++i) {
+        const auto axis=QString("XYZ").at(i);
+        scale[i]->setToolTip(QString("Scale %1 · Resize the active prop on its local %1 axis. Right-click to copy, paste or reset.").arg(axis));
+    }
+    x->setToolTip("X · Move across the ground on the X axis. Selected objects move together.");
+    z->setToolTip("Z · Move across the ground on the Z axis. Selected objects move together.");
+    rotationX->setToolTip("Rotation X · Tilt the active mesh forward or back in degrees.");
+    angle->setToolTip("Rotation Y · Turn the selected prop or set the player’s starting heading in degrees.");
+    rotationZ->setToolTip("Rotation Z · Roll the active mesh around its local Z axis in degrees.");
     tools->addLayout(form);
     objectNodes=new QPushButton("Object Nodes");
-    tools->addWidget(objectNodes);
+
     connect(objectNodes,&QPushButton::clicked,this,&Editor::openNodes);
     remove = new QPushButton("Remove object");
+    remove->setToolTip("Delete the selection from the scene. The source assets stay in the library.");
     objectsLayout->addWidget(remove);
     auto *browser = new CanvasPanel(this, "Scene Objects", "SceneObjects", objectsPanel, CanvasPanel::Position::Browser);
-    inspectorPanel = new CanvasPanel(this, "Transform", "TransformInspector", side, CanvasPanel::Position::Inspector);
+    propertiesPanel=new ObjectInspector(*this,side);
+    inspectorPanel = new CanvasPanel(this, "Object Properties", "TransformInspector", propertiesPanel, CanvasPanel::Position::Inspector);
     nodeEditor = NodeEditor::create(scene,library);
     auto *liveNodes=options->addAction("Live node updates");
     liveNodes->setCheckable(true);
@@ -1660,7 +1677,16 @@ Editor::Editor() {
         connect(scale[axis], &QDoubleSpinBox::valueChanged, this, [this,axis](double v) {
             beforeEdit("edit transform");
             const Scene old=scene;
-            scene.objects[selected].scale[axis] = v;
+            auto &values=scene.objects[selected].scale;
+            if(propertiesPanel->linkScale) {
+                double ratio=v/values[axis];
+                for(double n:values) ratio=std::clamp(ratio,.1/n,8./n);
+                for(int i=0;i<3;++i) {
+                    const QSignalBlocker guard(scale[i]);
+                    values[i]=qBound(.1,values[i]*ratio,8.);
+                    scale[i]->setValue(values[i]);
+                }
+            } else values[axis]=v;
             const bool terrain=bool(scene.objects.at(selected).terrain);
             if (terrain) resnap(old);
             edit(terrain);
@@ -1971,6 +1997,12 @@ void Editor::setVisibility(Visibility command) {
 }
 
 void Editor::setupSelection(SelectionView *view) {
+    view->editingScene=[this]{return !stop->isEnabled();};
+    view->selectionHint=[this](int index)->QString{
+        if(index < -1 || index>=scene.objects.size())return {};
+        auto *item=list->item(index+1);
+        return item?item->text():QString();
+    };
     view->addAction(deleteAction);
     view->setAcceptDrops(true);
     view->placementIssue=[this](const QString &key)->QString {
@@ -2224,7 +2256,7 @@ QToolButton *Editor::makeContextTool(QWidget *view) {
                 menu.addAction("Nodes",this,&Editor::openNodes);
             }
         }
-        menu.addAction("Show Transform panel",this,[this]{ inspectorPanel->open(); });
+        menu.addAction("Show Object Properties",this,[this]{ inspectorPanel->open(); });
         menu.exec(button->mapToGlobal(QPoint(0,button->height())));
     });
     return button;
@@ -2248,7 +2280,7 @@ void Editor::updateContextTools() {
         if (selected >= 0) {
             const auto &active = scene.objects[selected];
             tool = active.placement ? "Placement" : lastTransformTool->text();
-            item = library.constFind(active.asset)->name;
+            item = active.instanceName.isEmpty()?library.constFind(active.asset)->name:active.instanceName;
             if (selection.size() > 1 && !active.placement && preview->gizmo.currentTool() == TransformTool::Move)
                 item = QString("%1 selected").arg(selection.size());
         }
@@ -2280,7 +2312,7 @@ void Editor::showPie(int index, QPoint global, SelectionView *view) {
     frame->setEnabled(canFrame && (camera ? camera->hasFrameSelection() : selected != -2));
     actions[C::Frame] = frame;
     if (context!=PieContext::Canvas) {
-        actions[C::Properties] = commands.addAction("Properties", this, [this] { inspectorPanel->open(); });
+        actions[C::Properties] = commands.addAction("Properties", propertiesPanel, &ObjectInspector::openFromPie);
         const std::array tools{C::Move, C::Rotate, C::Scale};
         for (size_t i = 0; i < tools.size(); ++i) {
             auto *button = gizmoButtons.at(i);
@@ -2982,7 +3014,7 @@ void Editor::refreshList(QSet<int> objects) {
             Terrain::presets().at(obj.terrain->preset)+" terrain" : library.constFind(obj.asset)->name;
         const auto label = obj.placement ? cityLabel(*obj.placement) + " · " + name :
                            scene.arena && obj.asset=="humanoid" ? name+" · Rival" : name;
-        QString text = QString("%1  #%2").arg(label).arg(list->count());
+        QString text = QString("%1  #%2").arg(obj.instanceName.isEmpty()?label:obj.instanceName).arg(list->count());
         if (obj.editor->hidden) text += " · Hidden";
         if (obj.editor->locked) text += " · Locked";
         auto *item = new QListWidgetItem(text, list);
@@ -3054,6 +3086,7 @@ void Editor::moveSelection(int active, QPointF position, double height, bool use
     layoutView->invalidateSurface();
 }
 void Editor::showSelection(int index, bool followGraph) {
+    propertiesPanel->schedule();
     if (layoutView->selected != index || layoutView->selectedObjects != selection)
         pickedInPlayWindow = false;
     if (layoutView->selected != index)
@@ -3482,6 +3515,7 @@ void Editor::changeObjectEvent(int index,const ObjectEvent &next,bool continuing
         for (int i:itemConsumers) scene.objects[i].event.required=item;
     }
     scene.objects[index].event=next;
+    propertiesPanel->schedule();
     if (membershipChanged) edit(true);
     if (membershipChanged || !continuing) showSelection(index);
 }

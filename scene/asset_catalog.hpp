@@ -125,6 +125,7 @@ class AssetList final : public QListWidget {
         return data;
     }
 
+  public:
     static QImage render(const Asset &asset) {
         if (!asset.billboard.isEmpty()) {
             const auto frames = asset.frames();
@@ -170,6 +171,7 @@ class AssetList final : public QListWidget {
         view.layoutMesh(0, Object{}, asset, false);
         return view.image();
     }
+  private:
 
     class Entry final : public QListWidgetItem {
       public:
@@ -451,7 +453,7 @@ class AssetCatalog final : public QWidget {
     void updateFavorite() {
         assign->setEnabled(assets->currentItem() != nullptr);
         const auto group = assets->categories.get(assets->currentKey());
-        assign->setToolTip("Set category… · " + (group.isEmpty() ? QString("Uncategorized") : group));
+        assign->setToolTip("Group this asset in the library. Current category · " + (group.isEmpty() ? QString("Uncategorized") : group));
         favorite->setEnabled(assets->currentItem() != nullptr);
         favorite->setChecked(assets->favorite());
         favorite->setToolTip(assets->favorite() ? "Remove from Favorites" : "Add to Favorites");

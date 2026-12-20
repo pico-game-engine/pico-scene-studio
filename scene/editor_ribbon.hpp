@@ -1,5 +1,6 @@
 #pragma once
 #include "studio_icons.hpp"
+#include "studio_hints.hpp"
 #include "audio_studio.hpp"
 #include <QTabWidget>
 
@@ -41,7 +42,7 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
         b->setIcon(ico);
         ribbon->quick->insertWidget(pos,b);
         auto sync=[=] {
-            b->setToolTip(a->text().remove('&')+" · "+a->shortcut().toString(QKeySequence::NativeText));
+            b->setToolTip(studio_hints::command(a));
             b->setIcon(ico);
         };
         sync();connect(a,&QAction::changed,b,sync);
@@ -51,8 +52,8 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
     quick(redo,icon(I::Redo),2);
     auto *check=cmd.check;
     connect(ribbon->problems,&QToolButton::clicked,check,&QAction::trigger);
-    auto *inspector=mesh("Transform ↗",[this]{inspectorPanel->open();});
-    inspector->setToolTip("Open Transform for exact position, rotation and scale.");
+    auto *inspector=mesh("Properties ↗",[this]{inspectorPanel->open();});
+    inspector->setToolTip("Open Object Properties for exact position, rotation and scale.");
     auto *logic=mesh("Object Nodes",[this]{objectNodes->click();});
     auto *resetHeading=mesh("Reset Direction",[this]{angle->setValue(0);});
     auto *player=ribbon->group(R::Design,"Player start");

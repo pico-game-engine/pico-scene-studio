@@ -1708,8 +1708,8 @@ void Workspace::updateUi() {
     blenderAction->setToolTip(bb || d.mesh.isEmpty() ? "Edit in Blender… · Select a model."
                               : c.active() ? Blender::staticMeshHint : "Edit in Blender…");
     projectAction->setToolTip(bb ? "Use Export… for PWBB or Save Billboard for the library"
-                                 : "Save Project… (" + projectAction->shortcut().toString(QKeySequence::NativeText)
-                                   + ") · Model, texture and poses");
+                                 : "Save the model, texture and poses as an editable asset project ("
+                                   + projectAction->shortcut().toString(QKeySequence::NativeText) + ")");
     uvOverlay->setVisible(mode() == TextureMode);
     for (auto *action : {orientation, vertexInfo, normals, lengths, culling})
         action->setVisible(!bb);
@@ -1796,7 +1796,9 @@ void Workspace::updateUi() {
                 : "Right-drag orbits. Middle-drag pans. F frames the selection.");
     const QString label = bb ? "Save Billboard" : "Save to Library";
     libraryAction->setText(label + " and Return to Scene");
-    libraryAction->setToolTip(libraryAction->text() + " (" + libraryAction->shortcut().toString(QKeySequence::NativeText) + ")");
+    const QString target = bb ? "Store these billboard frames in the library and return to the scene."
+                              : "Store the edited model in the library and return to the scene.";
+    libraryAction->setToolTip(target + " (" + libraryAction->shortcut().toString(QKeySequence::NativeText) + ")");
     save->setText(label);
     save->setAccessibleName(label);
     save->setToolTip(libraryAction->toolTip());

@@ -220,7 +220,7 @@ QIcon commandIcon(QString text) {
         mark("Paste|Paste logic",M::Paste);
         mark("Pin|Unpin",M::Pin);
         mark("Favorite assets",M::Star);
-        mark("Object|Settings|Game and sprites|Transform|Configure|Package profile|Editor Settings|Title Menu Setup",M::Settings);
+        mark("Object|Properties|Object Properties|Settings|Game and sprites|Transform|Configure|Package profile|Editor Settings|Title Menu Setup",M::Settings);
         mark("World Map|Open full PicoGTA map",M::Map);
         mark("Generate PicoGTA block",M::City);
         mark("Add road segment",M::Road);

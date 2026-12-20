@@ -305,7 +305,7 @@ public:
             button->setObjectName("Rule"+title);
             button->setAccessibleName(title);
             button->setIcon(studio_icons::commandIcon(title));
-            button->setToolTip(title+(button==back ? " (Alt+Left)" : " (Alt+Right)"));
+            button->setToolTip(button==back ? "Return to the previous rule view (Alt+Left)." : "Reopen the next rule view after going back (Alt+Right).");
             row->addWidget(button);
         }
         browse->setText("Rules");
