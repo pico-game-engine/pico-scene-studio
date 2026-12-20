@@ -125,6 +125,7 @@ class AssetList final : public QListWidget {
         return data;
     }
 
+  public:
     static QImage render(const Asset &asset) {
         if (!asset.billboard.isEmpty()) {
             const auto frames = asset.frames();
@@ -170,6 +171,7 @@ class AssetList final : public QListWidget {
         view.layoutMesh(0, Object{}, asset, false);
         return view.image();
     }
+  private:
 
     class Entry final : public QListWidgetItem {
       public:

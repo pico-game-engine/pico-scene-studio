@@ -410,7 +410,7 @@ void CanvasPanel::resetPanel() {
                 position == Position::Nodes ? QSize(990, 510) :
                 position == Position::Studio ? QSize(1100, 420) :
                 (position == Position::Help || position == Position::Tools) ? QSize(880, 630) :
-                position == Position::Library ? QSize(296, 486) : QSize(242, 442);
+                position == Position::Library ? QSize(296, 486) : QSize(320, 680);
     setCollapsed(false);
     toggle->setChecked(position == Position::Browser);
     syncVisibility();

@@ -34,6 +34,8 @@ struct Object {
     std::shared_ptr<const Terrain> terrain;
     QUuid id = QUuid::createUuid();
     QJsonObject prefab; // Editor-only template ID and inherited values.
+    // Inspector labels are editor metadata, never part of a runtime rule or asset key.
+    QString instanceName, tags, layer;
     QTransform terrainTransform() const;
     QJsonArray terrainGrid() const;
     QByteArray terrainGridKey() const;

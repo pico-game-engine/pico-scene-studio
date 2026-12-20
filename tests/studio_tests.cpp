@@ -1155,6 +1155,155 @@ struct StudioTest {
         }
     }
 
+    static void properties(const QDir &root) {
+        Editor w;
+        w.resize(1540,1020);
+        w.show();
+        QTest::qWait(100);
+        w.newProject(false,Starter::Exploration,root.filePath("Beacon Run"));
+        auto dock=[](CanvasPanel *panel,QString command) {
+            panel->open();
+            for(auto *action:panel->findChildren<QAction*>()) if(action->text()==command) {
+                action->trigger();return qobject_cast<QDockWidget*>(panel->parentWidget());
+            }
+            qFatal("Missing panel action");
+        };
+        auto *ins=dock(w.inspectorPanel,"Dock Right");
+        auto *items=dock(w.panels.first(),"Dock Left");
+        auto *nodes=dock(w.nodePanel,"Dock Bottom");
+        CHECK(ins && nodes && items);
+        auto *panel=w.propertiesPanel;
+        auto button=[&](QString label)->QAbstractButton*{
+            for(auto *b:panel->findChildren<QAbstractButton*>()) if(b->text()==label || b->accessibleName()==label)return b;
+            qFatal("Missing property button %s",qPrintable(label));
+        };
+        auto input=[&](QString id,QString value){
+            auto *field=panel->findChild<QLineEdit*>(id);
+            CHECK(field && field->isEnabled());
+            field->setText(value);field->setModified(true);
+            field->editingFinished();QTest::qWait(40);
+        };
+        auto choose=[&](QString id,QString value){
+            auto *combo=panel->findChild<QComboBox*>("Property"+id);
+            CHECK(combo && combo->isEnabled() && combo->findData(value)>=0);
+            combo->setCurrentIndex(combo->findData(value));combo->activated(combo->currentIndex());QTest::qWait(50);
+        };
+        auto capture=[&](QString key,QWidget *widget){
+            QTest::qWait(120);
+            auto dir=qEnvironmentVariable("PROPERTY_SHOTS");
+            if(!dir.isEmpty())CHECK(widget->grab().save(QDir(dir).filePath(key+".png")));
+        };
+        int door=-1,crate=-1;
+        for(int i=0;i<w.scene.objects.size();++i) {
+            if(w.scene.objects[i].asset=="wooden-door")door=i;
+            if(w.scene.objects[i].asset=="crate")crate=i;
+        }
+        CHECK(door>=0 && crate>=0);
+        w.select(door);QTest::qWait(160);
+        w.resizeDocks({items,w.previewDock,ins},{245,934,361},Qt::Horizontal);
+        w.resizeDocks({nodes,w.previewDock},{315,540},Qt::Vertical);
+        input("InstanceName","Vault entrance");
+        CHECK(w.list->item(door+1)->text().contains("Vault entrance"));
+        CHECK(panel->findChild<QLineEdit*>("PropertyRequired")->text()=="Brass Key");
+        button("Transform")->setChecked(false);
+        w.frame3DSelection->trigger();
+        capture("object-properties",&w);
+        capture("door-properties",ins);
+        auto *searchBox=panel->findChild<QLineEdit*>("PropertySearch");
+        searchBox->setText("Trigger");capture("interaction-properties",ins);searchBox->clear();
+        w.select(crate);QTest::qWait(60);
+        input("PropertyTags","loot, kitchen");
+        input("PropertyLayer","Pickups");
+        auto *link=panel->findChild<QCheckBox*>("PropertyLinkScale");
+        CHECK(link);
+        link->click();w.scale[0]->setValue(1.5);
+        CHECK(w.scene.objects[crate].scale[1]==1.5 && w.scene.objects[crate].scale[2]==1.5);
+        w.history.undo();QTest::qWait(40);
+        CHECK(w.scene.objects[crate].scale[0]==1);
+        for(auto *a:panel->findChildren<QAction*>())if(a->text()=="Collectible")a->trigger();
+        QTest::qWait(40);
+        CHECK(w.scene.objects[crate].event.trigger=="touch" && w.scene.objects[crate].event.sound);
+        input("PropertyGive","Silver Coin");
+        CHECK(w.scene.objects[crate].event.give=="Silver Coin");
+        button("Object Nodes")->click();
+        CHECK(w.nodePanel->isVisible());
+        choose("Blocking","passable");
+        button("Fit box to model")->click();QTest::qWait(50);
+        choose("Shape","sensor");
+        auto *search=panel->findChild<QLineEdit*>("PropertySearch");
+        search->setText("collision");
+        CHECK(button("Collision")->isVisible() && !button("Transform")->isVisible());
+        panel->findChild<QCheckBox*>("PropertyShowBox")->click();
+        capture("collision-properties",ins);
+        CHECK(w.layoutView->inspectorBox && w.layoutView->inspectorBox->kind=="sensor");
+        search->clear();
+        choose("Motion","patrol");
+        auto *speed=panel->findChild<QDoubleSpinBox*>("MotionField2");
+        CHECK(speed);speed->setValue(2.5);
+        QTest::qWait(90);
+        const auto id=properties::key(w.scene.objects[crate]);
+        CHECK(properties::binding(w.scene.rules,id,{"patrol"}).value=="3,0,2.5");
+        CHECK(w.nodeEditor->ruleForProp(w.scene.objects[crate].id)>=0);
+        QJsonArray rows;
+        CHECK(logic::compile(logic::decode(w.scene.nodeLayout),GameKind::Room,rows).isEmpty() && rows==w.scene.rules);
+        w.history.undo();QTest::qWait(40);
+        CHECK(properties::binding(w.scene.rules,id,{"patrol"}).value=="3,0,1");
+        w.history.redo();QTest::qWait(40);
+        choose("Motion","");
+        CHECK(properties::binding(w.scene.rules,id,{"patrol"}).index<0 && w.scene.rules.size()==rows.size()-1);
+        CHECK(w.save(false));
+        Scene saved;
+        CHECK(readSceneFile(w.file,w.library,saved).isEmpty());
+        CHECK(saved.objects[door].instanceName=="Vault entrance" && saved.objects[crate].layer=="Pickups" &&
+              saved.objects[crate].tags=="loot, kitchen" && saved.objects[crate].event.give=="Silver Coin");
+        CHECK(saved.rules==w.scene.rules && saved.nodeLayout==w.scene.nodeLayout);
+        w.buildApp(Editor::BuildTarget::Check);
+        CHECK(w.buildLog.contains("Build check passed"));
+        w.buildWindow->reject();
+        w.select(-1);QTest::qWait(60);
+        CHECK(!button("Interaction")->isVisible() && !w.layoutView->inspectorBox);
+        w.changeSelection({crate,door},SelectOperation::Replace);QTest::qWait(50);
+        CHECK(button("Identity")->isVisible() && !button("Interaction")->isVisible());
+        input("PropertyLayer","Test group");
+        CHECK(w.scene.objects[crate].layer=="Test group" && w.scene.objects[door].layer=="Test group");
+        w.history.undo();
+        button("Transform")->setChecked(true);
+        search->setText("Transform");
+        w.nodePanel->toggleAction()->setChecked(false);
+        capture("group-transform",ins);
+        search->clear();
+        w.select(crate);QTest::qWait(60);
+        link->click();w.rotationX->setValue(45);w.scale[2]->setValue(2);
+        w.nodePanel->toggleAction()->setChecked(false);
+        w.changeView(1);w.gizmoButtons.at(2)->click();
+        QTest::qWait(50);w.frameMapSelection->trigger();
+        search->setText("scale");capture("scale-tilted",&w);search->clear();
+        choose("Motion","guard");search->setText("guard");capture("motion-properties",ins);
+        search->clear();
+        choose("Motion","");
+        for(auto *a:panel->findChildren<QAction*>())if(a->text()=="State machine")a->trigger();
+        QTest::qWait(60);
+        choose("InitialState","active");
+        CHECK(properties::binding(w.scene.rules,id,{"machine"}).value.startsWith("active;"));
+        button("Interaction FX…")->click();
+        QTest::qWait(100);
+        auto *use=w.audio->findChild<QPushButton*>("Main");
+        CHECK(w.audioPanel->isVisible() && use && use->text()=="Use track");
+        use->click();QTest::qWait(100);
+        CHECK(properties::binding(w.scene.rules,id,{"sound"},"object:"+id).index>=0);
+        choose("Trigger","");
+        CHECK(w.scene.objects[crate].event.trigger=="touch");
+        w.select(door);QTest::qWait(60);
+        CHECK(panel->findChild<QLineEdit*>("PropertyRequired")->text()=="Brass Key");
+        CHECK(!panel->findChild<QComboBox*>("PropertyTrigger")->currentData().toString().isEmpty());
+        auto existing=w.scene.rules;
+        auto conflict=properties::binding(QJsonArray{QJsonArray{"start","always","","follow",id+"|2"},
+            QJsonArray{"start","always","","patrol",id+"|1,1,1"}},id,properties::motions);
+        CHECK(conflict.ambiguous);
+        QJsonArray edited,layout;
+        CHECK(!properties::patch(w.scene,conflict,{},edited,layout).isEmpty() && existing==w.scene.rules);
+    }
+
     static void workflow(const QDir &root) {
         Editor w;
         w.resize(1320,875);
@@ -3183,7 +3332,7 @@ struct StudioTest {
         auto *search = reader->findChild<QLineEdit*>();
         auto *topics = reader->findChild<QListWidget*>();
         CHECK(topics->count()>=28);
-        for (auto term : {"Project Dashboard","Duplicate level","Save, check and package","Project Assets","Upgrade Project","Project tracks","Rule Explorer","object tabs","Use layers","Tools dock","Audio Studio","piano roll","Sound FX","music loop","pickup sound","Target board","Preview board","Customize ribbon","key tips","Space X","divider between them","Resize the Node Editor","Command palette","Debug Scene","Package and Reveal","Create and Play","Solo selected layer","Live node updates","Preview a draft Game Flow","Build did not run","Guard patrol","Graph diagnostics","Typed reward","UI Designer","First game walkthrough","Estimated startup peak","Beacon Run","World Map","Advance quest","Remember room","Watch for player","Edit collision box","Camera timeline","Insert Linked Prefab","Sky Ferry","Run prop function","Collision box","State machine","Performance profiler","Design panel","Cloud Run","Round Trip","Edit waypoints","Bind control","Input cooldown","Calculate variable","Camera pan","Animation state","Breakpoint","Switchyard","Track manager","Design HUD","Stream scenery","Props collide","Save Prop Prefab","Pick in view","Trade items","Answer chosen","Set checkpoint","Market Day","Random item","Game Settings","HUD item indicator","AND NOT","Timer expires","Repeat timer","Beat the Clock","Open target","Play Inspector","Set counter","Game Flow","Title Menu Setup","Fail level","Back Up and Install","Applications → Games","Logo Editor","Edit Logo","Game Flow canvas","Project Browser","Recover scene","Check Game Compatibility","Archive Project",
+        for (auto term : {"Object Properties","Add components","Link scale axes","Fit box to model","Project Dashboard","Duplicate level","Save, check and package","Project Assets","Upgrade Project","Project tracks","Rule Explorer","object tabs","Use layers","Tools dock","Audio Studio","piano roll","Sound FX","music loop","pickup sound","Target board","Preview board","Customize ribbon","key tips","Space X","divider between them","Resize the Node Editor","Command palette","Debug Scene","Package and Reveal","Create and Play","Solo selected layer","Live node updates","Preview a draft Game Flow","Build did not run","Guard patrol","Graph diagnostics","Typed reward","UI Designer","First game walkthrough","Estimated startup peak","Beacon Run","World Map","Advance quest","Remember room","Watch for player","Edit collision box","Camera timeline","Insert Linked Prefab","Sky Ferry","Run prop function","Collision box","State machine","Performance profiler","Design panel","Cloud Run","Round Trip","Edit waypoints","Bind control","Input cooldown","Calculate variable","Camera pan","Animation state","Breakpoint","Switchyard","Track manager","Design HUD","Stream scenery","Props collide","Save Prop Prefab","Pick in view","Trade items","Answer chosen","Set checkpoint","Market Day","Random item","Game Settings","HUD item indicator","AND NOT","Timer expires","Repeat timer","Beat the Clock","Open target","Play Inspector","Set counter","Game Flow","Title Menu Setup","Fail level","Back Up and Install","Applications → Games","Logo Editor","Edit Logo","Game Flow canvas","Project Browser","Recover scene","Check Game Compatibility","Archive Project",
                           "Set category", "Blender executable", "Send to Studio", "Cancel a Blender edit", "Bake in Blender",
                           "Save to Library and Return to Scene", "compact library", "Quad View", "Review bake",
                           "Delete from Library", "Rename in Library", "Select in Scene",
@@ -3212,6 +3361,7 @@ int main(int argc,char **argv) {
     QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,tmp.path());
     StudioLog::start(tmp.path());
     if(app.arguments().contains("--ribbon"))StudioTest::sceneRibbon();
+    else if(app.arguments().contains("--properties")) StudioTest::properties(QDir(tmp.path()));
     else if(app.arguments().contains("--dashboard")) StudioTest::workflow(QDir(tmp.path()));
     else if(app.arguments().contains("--docks")) {
         StudioTest::dockDividers(QDir(tmp.path()));

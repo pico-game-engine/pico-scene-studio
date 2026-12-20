@@ -52,8 +52,8 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
     quick(dashboardAction,studio_icons::glyph(studio_icons::Mark::Home),0);
     auto *check=cmd.check;
     connect(ribbon->problems,&QToolButton::clicked,check,&QAction::trigger);
-    auto *inspector=mesh("Transform ↗",[this]{inspectorPanel->open();});
-    inspector->setToolTip("Open Transform for exact position, rotation and scale.");
+    auto *inspector=mesh("Properties ↗",[this]{inspectorPanel->open();});
+    inspector->setToolTip("Open Object Properties for exact position, rotation and scale.");
     auto *logic=mesh("Object Nodes",[this]{objectNodes->click();});
     auto *resetHeading=mesh("Reset Direction",[this]{angle->setValue(0);});
     auto *player=ribbon->group(R::Design,"Player start");

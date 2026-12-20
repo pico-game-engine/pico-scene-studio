@@ -23,7 +23,7 @@
 <ol>
 <li>Choose <b>Design → Add Asset</b> to open the library. Drag a crate into the scene, then click <b>Rotate</b> in the Modify group. Drag a ring to turn the crate.</li>
 <li>Choose <b>Split</b> in the view selector. Click the <b>View</b> toolbar tab. In the <b>2D Layout</b> group open <b>Display → Wireframe</b>. In <b>3D View</b> choose <b>Frame → Frame Selection</b>. The map shows mesh edges while the camera frames your crate.</li>
-<li>Choose <b>Panels → Transform</b> to inspect the rotation. Return to <b>Design</b> to edit. Play and Build stay at the right on every tab. The <b>Build</b> menu on the menu bar offers the same commands as the toolbar button.</li>
+<li>Choose <b>Panels → Object Properties</b> to inspect the rotation. Return to <b>Design</b> to edit. Play and Build stay at the right on every tab. The <b>Build</b> menu on the menu bar offers the same commands as the toolbar button.</li>
 </ol>
 <h2>Edit a placed mesh in Blender</h2>
 <ol>
@@ -48,11 +48,11 @@
 <p><img src="images/compact-split.png" width="590" alt="Compact Split layout with equal-width canvases and the floating Scene Objects list collapsed while placing a crate"></p>
 <h2>Arrange the floating panels</h2>
 <ol>
-<li>Click <b>Add Asset</b> to open the library. Choose <b>View → Transform</b> to open the inspector. Click a prop to see its values. Both panels sit over the scene.</li>
+<li>Click <b>Add Asset</b> to open the library. Choose <b>View → Object Properties</b> to open the inspector. Click a prop to see its values. Both panels sit over the scene.</li>
 <li>Drag a panel by its name to move it. Drag the lower-right corner to resize it. Click <b>Collapse panel</b> to leave only its title showing, or <b>Expand panel</b> to see its contents again.</li>
 <li>Click <b>Detach window</b> beside the close button and drag the window’s title to another monitor. Click <b>Return to canvas</b> in its header to bring it back. A closed panel can be reopened from <b>View</b>.</li>
 </ol>
-<p><img src="images/floating-panels.png" width="590" alt="Scene Objects, a crate search in Asset Library, and the Transform inspector floating over the same Beacon Run canvas"></p>
+<p><img src="images/floating-panels.png" width="590" alt="Scene Objects, a crate search in Asset Library, and the Object Properties panel floating over the same Beacon Run canvas"></p>
 <p>The editor remembers each panel’s visibility, position, size, and collapsed or detached state when you quit. <b>View → Restore Default Layout</b> brings Scene Objects back to its starting position and closes the library, inspector, Node Editor and Help.</p>
 <p>The <a href="23-node-editor.html#dock">Node Editor</a> opens docked at the bottom in both scene and tile projects. Choose <b>Dock → Dock Right</b> to keep the graph beside the game. Use <b>View → Node Editor</b> to reopen it.</p>
 <p>Choose <b>Gameplay → Audio Studio</b> to switch from the graph to the <a href="43-audio-studio.html">audio panel</a>. It opens below the scene and uses the same <b>Dock</b> menu. Choose <b>Node Editor</b> to return to the graph. Your music and sound effect drafts stay available when you reopen Audio Studio.</p>
@@ -63,7 +63,7 @@
 <li>Quit Studio and reopen it at the same window size. The panel should keep its width and the bar should work immediately.</li>
 </ol>
 <p><img src="images/node-tools.png" width="680" alt="Sky Ferry with a width grip on the right edge of Tools and a height grip above the Node Editor"></p>
-<p>The same bar appears on docked <b>Scene Objects</b>, <b>Asset Library</b>, <b>Transform</b>, <b>Node Editor</b>, <b>UI Designer</b>, <b>Play Inspector</b>, <b>Tools</b> and <b>Help</b>. You can also drag the divider between panels, including stacked panels. For <b>Rooms</b>, <b>Problems</b> and <b>Terrain</b>, use the divider next to the scene.</p>
+<p>The same bar appears on docked <b>Scene Objects</b>, <b>Asset Library</b>, <b>Object Properties</b>, <b>Node Editor</b>, <b>UI Designer</b>, <b>Play Inspector</b>, <b>Tools</b> and <b>Help</b>. You can also drag the divider between panels, including stacked panels. For <b>Rooms</b>, <b>Problems</b> and <b>Terrain</b>, use the divider next to the scene.</p>
 <h2 id="dock-help">Dock Help beside your scene</h2>
 <ol>
 <li>Open <a href="12-exploration.html">Beacon Run</a>. Press <b>F1</b> or choose <b>Help → Scene Studio Guide</b>. The first time you open <b>Help</b>, it docks on the right.</li>
@@ -75,11 +75,11 @@
 <h2>Dock the library beside your scene</h2>
 <ol>
 <li>Click <b>Add Asset</b>. Drag the library by its title to the left edge of the editor. Release when the docking outline appears. The canvas makes room for the library.</li>
-<li>Open <b>View → Transform</b>. In its header, choose <b>Dock → Dock Right</b>. The same menu offers the top, bottom and left edges, including when a panel is in a separate window. Drag the divider to adjust the dock’s size.</li>
+<li>Open <b>View → Object Properties</b>. In its header, choose <b>Dock → Dock Right</b>. The same menu offers the top, bottom and left edges, including when a panel is in a separate window. Drag the divider to adjust the dock’s size.</li>
 <li>Quit Studio and reopen it. With the same window size, the library and inspector should keep their widths. Panels stacked along one edge should keep the divider between them.</li>
 <li>Click <b>Return to canvas</b> in a docked panel’s header, or drag its title into the middle of the canvas. The panel becomes an overlay again. To move it to another monitor, click <b>Detach window</b>.</li>
 </ol>
-<p><img src="images/docked-panels.png" width="590" alt="Asset Library docked left of the Beacon Run canvas and Transform docked on the right, with Scene Objects floating inside the view"></p>
+<p><img src="images/docked-panels.png" width="590" alt="Asset Library docked left of the Beacon Run canvas and Object Properties docked on the right, with Scene Objects floating inside the view"></p>
 <p>Studio saves the layout when you quit. If your desktop assigns a smaller window, the panels may shrink to fit. If a previous session already saved the wrong widths, adjust the dividers once and quit again. For the editor colors in this example, see <a href="16-appearance.html">Choose an editor theme</a>.</p>
 <h2>Place a crate and change its height</h2>
 <ol>
@@ -89,7 +89,7 @@
 </ol>
 <p><img src="images/canvas-pie.png" width="404" alt="Right-click pie over the selected crate with Rotate highlighted. Move, Scale, Duplicate, Nodes, Properties, Frame and More are also available."></p>
 <p>To rearrange these slices or add commands to the wheel, open <b>Options → Pie Menu Editor…</b>. Follow <a href="17-pie-menus.html">Customize pie menus</a> for an example.</p>
-<p><b>Nodes</b> opens the selected prop’s <a href="23-node-editor.html#pies">object graph</a>. <b>Properties</b> opens the detachable Transform inspector. <b>More…</b> opens commands such as resetting transforms or replacing the sprite. A city road has a <b>Placement</b> sector for its grid address. Right-click empty space for <b>Add Asset</b>, <b>Frame Scene</b> or <b>Scene Nodes</b>. Choose <b>View</b> to switch layouts. The selection slice shows the last tool used, <b>Box Select</b> or <b>Lasso Select</b>. In 3D, right-drag still turns the camera.</p>
+<p><b>Nodes</b> opens the selected prop’s <a href="23-node-editor.html#pies">object graph</a>. <b>Properties</b> opens the detachable Object Properties panel. <b>More…</b> opens commands such as resetting transforms or replacing the sprite. A city road has a <b>Placement</b> sector for its grid address. Right-click empty space for <b>Add Asset</b>, <b>Frame Scene</b> or <b>Scene Nodes</b>. Choose <b>View</b> to switch layouts. The selection slice shows the last tool used, <b>Box Select</b> or <b>Lasso Select</b>. In 3D, right-drag still turns the camera.</p>
 <h2>Compare the same prop from two angles</h2>
 <ol>
 <li>Select the crate. Open the selector labeled <b>3D View</b> and choose <b>Split</b> for the map and free camera, or <b>Quad View</b> for Top, Left, Front and 3D.</li>

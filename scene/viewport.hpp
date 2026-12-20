@@ -33,6 +33,7 @@ class LayoutView : public SelectionView {
     }
     void invalidateSurface() { surface.dirty = true; update(); }
     TransformGizmo gizmo;
+    std::optional<HitBox> inspectorBox;
     int selected = -1; // -1 is the player start.
     QPointF eye;
     double heading = 0;
@@ -137,6 +138,7 @@ class Preview : public SelectionView {
     // Returns the blocking scene object if Play cannot start or resume.
     std::optional<int> setMode(Mode next);
     PlayDebugger *debugger=nullptr;
+    const ActorRoom *liveActors() const { return actors ? &*actors : nullptr; }
     PlayState *liveState() {return isPlaying() || isPaused() ? &state : nullptr;}
     QString inspectPlay() const;
     int traceRow() const { return mode==Editing || currentRoom!=world.entry ? 0 : (state.traceElse?-1:1)*state.traceRow; }

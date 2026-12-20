@@ -76,12 +76,18 @@ QByteArray serialize(const Scene &s, const Library &library) {
         return obj.scale[0] != obj.scale[1] || obj.scale[1] != obj.scale[2];
     });
     QJsonArray objects;
+    auto storeLabels=[&](QJsonObject json,const Object &obj) {
+        if(!obj.instanceName.isEmpty()) json["instanceName"]=obj.instanceName;
+        if(!obj.tags.isEmpty()) json["tags"]=obj.tags;
+        if(!obj.layer.isEmpty()) json["layer"]=obj.layer;
+        objects.append(json);
+    };
     for (const auto &obj : s.objects) {
         if (obj.placement) {
             const auto &p = *obj.placement;
-            objects.append(QJsonObject{{"asset", obj.asset}, {"grid", QJsonObject{
+            storeLabels(QJsonObject{{"asset", obj.asset}, {"grid", QJsonObject{
                 {"kind", p.kind == pico_studio::GridKind::Road ? "road" : "lot"},
-                {"col", p.col}, {"row", p.row}, {"index", p.index}, {"choice", p.choice}}}});
+                {"col", p.col}, {"row", p.row}, {"index", p.index}, {"choice", p.choice}}}},obj);
             continue;
         }
         auto json = pose(obj.position, obj.angle);
@@ -100,7 +106,7 @@ QByteArray serialize(const Scene &s, const Library &library) {
             json["scale"] = obj.scale[0];
         json["y"] = obj.height;
         if (!obj.event.trigger.isEmpty()) json["event"] = obj.event.json();
-        objects.append(json);
+        storeLabels(json,obj);
     }
     QJsonObject imports;
     for (const Object &obj : s.objects) {
@@ -229,6 +235,9 @@ bool deserialize(const QByteArray &bytes, Library &library, Scene &scene, QStrin
         Object obj;
         const auto stored = j["asset"].toString();
         obj.asset = importedKeys.value(stored, stored);
+        obj.instanceName=j["instanceName"].toString();
+        obj.tags=j["tags"].toString();
+        obj.layer=j["layer"].toString();
         obj.prefab=j["prefab"].toObject();
         if(!obj.prefab.isEmpty() && QUuid(obj.prefab["source"].toString()).isNull()) {
             error="Invalid linked prefab source.";return false;

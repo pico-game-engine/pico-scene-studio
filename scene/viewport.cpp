@@ -182,6 +182,14 @@ void LayoutView::paintEvent(QPaintEvent *) {
             p.drawLine(origin, origin + QPointF(std::cos(yaw), std::sin(yaw)) * 16);
         }
     }
+    if(inspectorBox && selected>=0 && selected<scene.objects.size()) {
+        const auto &b=*inspectorBox;
+        const auto origin=scene.objects.at(selected).position-QPointF(b.width/2,b.depth/2);
+        p.setPen(QPen(palette().highlight().color(),2,Qt::DashLine));
+        auto fill=palette().highlight().color();fill.setAlpha(40);
+        p.setBrush(fill);
+        p.drawRect(t.mapRect(QRectF(origin,QSizeF(b.width,b.depth))));
+    }
     const auto spawn = t.map(scene.spawn);
     if (selected == -1) {
         if (showHandles() && gizmo.currentTool()==TransformTool::Rotate)
