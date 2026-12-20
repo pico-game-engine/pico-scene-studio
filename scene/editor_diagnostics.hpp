@@ -58,6 +58,21 @@ void Editor::setupProblems(QMenu *viewMenu) {
     health->setIcon(studio_icons::glyph(studio_icons::Mark::Issues));
     health->setObjectName("ProjectHealth");
     health->setToolTip("Show project problems and recovery status");
+    budgetIndicator=new QPushButton(studio_icons::glyph(studio_icons::Mark::Gauge),"Budget");
+    budgetIndicator->setObjectName("SceneBudget");
+    budgetIndicator->setToolTip("Estimated scene startup memory against the PicoCalc reference. Open Resource budget for details.");
+    statusBar()->addPermanentWidget(budgetIndicator);
+    connect(budgetIndicator,&QPushButton::clicked,this,[this]{showBudget();});
+    budgetDelay.setSingleShot(true);
+    connect(&budgetDelay,&QTimer::timeout,this,[this]{
+        if(scene.tiles) {
+            budgetIndicator->setText(QString("%1 × %2 tiles").arg(scene.tiles->rows.value(0).size()).arg(scene.tiles->rows.size()));
+        } else {
+            qint64 peak=0;
+            resourceBudget(scene,library,&peak);
+            budgetIndicator->setText(QString("%1%2 / 176 KiB").arg(peak>=176*1024?"Over · ":"").arg(peak/1024.,0,'f',1));
+        }
+    });
     statusBar()->addPermanentWidget(health);
     connect(health,&QPushButton::clicked,show,&QAction::trigger);
     connect(check,&QPushButton::clicked,this,&Editor::scanProblems);
@@ -101,6 +116,7 @@ void Editor::setupProblems(QMenu *viewMenu) {
 
 void Editor::refreshHealth() {
     if(!health) return;
+    budgetDelay.start(350);
     QString state;
     if(tileWorkspace ? tileWorkspace->liveState()!=nullptr : playView()->liveState()!=nullptr)
         state=(tileWorkspace ? tileWorkspace->paused() : playView()->isPaused()) ? "Paused" :

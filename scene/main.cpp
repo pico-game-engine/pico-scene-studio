@@ -1,4 +1,6 @@
 #include "project_assets.hpp"
+#include "project_dashboard.hpp"
+#include <QRegularExpression>
 #include "tool_form.hpp"
 #include "studio_icons.hpp"
 #include <QScopedValueRollback>
@@ -150,7 +152,8 @@ class Editor : public QMainWindow {
     Library library = readLibrary();
     Scene scene = starterScene();
     QString file, project;
-    void newProject(bool useCurrent, Starter starter = Starter::Room, QString folder = {});
+    void newProject(bool useCurrent, Starter starter = Starter::Room, QString folder = {},
+                    const QJsonObject &metadata = {{"board","auto"}});
     PlayDebugger debugger;
     TileWorkspace *tileWorkspace = nullptr;
     QByteArray meshLayout;
@@ -193,6 +196,14 @@ class Editor : public QMainWindow {
     void batchProps();
     void updateFocus(bool on);
     void showBudget();
+    void openDashboard();
+    void createLevel(bool duplicate);
+    QPointer<dashboard::Workspace> dashboardView;
+    QAction *projectSettings = nullptr, *dashboardAction = nullptr;
+    QPushButton *budgetIndicator = nullptr;
+    QTimer budgetDelay;
+    int checkRevision = -1, packageRevision = -1;
+    QString packagePath;
     void setupDebug(QWidget *inspector,QVBoxLayout *layout);
     QListWidget *roomList=nullptr;
     QSet<QDockWidget*> folded;
@@ -374,6 +385,7 @@ class Editor : public QMainWindow {
 #include "editor_diagnostics.hpp"
 #include "editor_commands.hpp"
 #include "editor_ribbon.hpp"
+#include "editor_dashboard.hpp"
 static QLabel *heading(const QString &s) {
     auto *label = new QLabel(s);
     label->setObjectName("PanelHeading");
@@ -467,10 +479,13 @@ Editor::Editor() {
     files->addAction("&Quit", QKeySequence(Qt::CTRL | Qt::Key_Q), this, &QWidget::close);
 
     auto *projects = menuBar()->addMenu("&Project");
+    dashboardAction=projects->addAction("Project Dashboard",this,&Editor::openDashboard);
+    dashboardAction->setObjectName("DashboardAction");
+    dashboardAction->setShortcut(QKeySequence("Ctrl+Shift+Home"));
     startGame = projects->addAction("New Game…", this, [this] {
         if (const auto game = chooseNewGame(this)) {
             const auto prior=project;
-            newProject(false,game->starter,game->folder);
+            newProject(false,game->starter,game->folder,game->metadata);
             if(game->play && !project.isEmpty() && project!=prior) togglePlayAction->trigger();
         }
     });
@@ -501,10 +516,12 @@ Editor::Editor() {
         });
     });
     projectActions << actions.world << actions.browser;
+    projectActions << projects->addAction("New level…",this,[this]{createLevel(false);});
+    projectActions << projects->addAction("Duplicate level…",this,[this]{createLevel(true);});
     projectAssetsAction=projects->addAction("Project Assets…",this,&Editor::showProjectAssets);
     upgradeAction=projects->addAction("Upgrade Project…",this,&Editor::upgradeProject);
     projectActions << projectAssetsAction << upgradeAction;
-    projectActions << projects->addAction("Project Settings…",this,[this] {
+    projectSettings=projects->addAction("Project Settings…",this,[this] {
         editProjectInfo(this,projectInfo(project),[this,path=project](QJsonObject info){
             if(path==project && updateManifest(project,"game",info)) {
                 const auto target=GameTarget::read(info);
@@ -512,6 +529,7 @@ Editor::Editor() {
             }
         });
     });
+    projectActions << projectSettings;
     projectActions << projects->addAction("Archive Project…",this,&Editor::archiveProject);
     openingSceneAction = projects->addAction("Choose Opening Scene…", this, &Editor::chooseOpeningScene);
     projects->addSeparator();
@@ -1768,6 +1786,7 @@ Editor::Editor() {
     arrangePanels();
 }
 void Editor::arrangePanels() {
+    if(dashboardView && dashboardView->isVisible()) return;
     if (auto *workspace = findChild<QWidget *>("AssetWorkspace", Qt::FindDirectChildrenOnly);
         workspace && workspace->isVisible()) return;
     // Raising a child changes QObject child order. Preserve the stacking order chosen by the user.
@@ -3501,10 +3520,12 @@ bool Editor::updateManifest(const QString &manifest, const QString &key, QJsonVa
     header[key]=value;
     const auto bytes = QJsonDocument(header).toJson();
     if (bytes.size()>flow::manifestLimit) { QMessageBox::warning(this,"Project","The project manifest is too large."); return false; }
-    return write(manifest,bytes);
+    if(!write(manifest,bytes)) return false;
+    ++revision;
+    return true;
 }
 
-void Editor::newProject(bool useCurrent, Starter starter, QString folder) {
+void Editor::newProject(bool useCurrent, Starter starter, QString folder, const QJsonObject &metadata) {
     if (folder.isEmpty()) folder = QFileDialog::getSaveFileName(this, "Name the new project folder");
     if (folder.isEmpty() || !(useCurrent ? applyNodes() : canReplace())) return;
     QString manifest, error;
@@ -3516,7 +3537,7 @@ void Editor::newProject(bool useCurrent, Starter starter, QString folder) {
         source.hud = scene.hud;
         source.rooms.insert(source.entry, scene);
     }
-    if (error.isEmpty()) error = createProject(folder, source, library, manifest);
+    if (error.isEmpty()) error = createProject(folder, source, library, manifest, metadata);
     if (!error.isEmpty()) {
         QMessageBox::warning(this, "Create project", error);
         return;
@@ -3698,6 +3719,7 @@ void Editor::showBuildOutput() {
 }
 
 void Editor::buildApp(BuildTarget targetKind) {
+    if(targetKind==BuildTarget::Check) checkRevision=-1;
     recordBuild(targetKind==BuildTarget::Check ? "Check" : targetKind==BuildTarget::Device ? "Install" :
         targetKind==BuildTarget::Package ? "Package" : "App");
     if (!applyNodes(false,"Build")) {
@@ -3772,6 +3794,7 @@ void Editor::buildApp(BuildTarget targetKind) {
     qInfo() << "Picoware app generated," << bytes.size() << "bytes";
     if (targetKind == BuildTarget::Check) {
         lastOutput.clear();
+        checkRevision=revision;
         report << "" << "Build check passed" << QString("SD app size   %1 bytes").arg(bytes.size())
                << "Device heap and frame time require testing on hardware.";
         buildLog = report.join('\n');
@@ -3827,6 +3850,7 @@ void Editor::buildApp(BuildTarget targetKind) {
     if (package) report << "Install instructions   README.txt";
     report << "Saved to   " + QDir::toNativeSeparators(output);
     lastOutput = output;
+    if(package) {packageRevision=revision;packagePath=output;}
     if(package && quickPackage && !QDesktopServices::openUrl(QUrl::fromLocalFile(target.absolutePath())))
         report<<"Could not open the folder. Use the saved path above.";
     buildLog = report.join('\n');

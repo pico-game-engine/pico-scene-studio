@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Project Dashboard · Create levels, test and package a game</title></head>
+<body>
+<h1>Take a game from setup to a player ZIP</h1>
+<p>Choose <b>Project → Project Dashboard</b>, click the home icon or press <b>Ctrl+Shift+Home</b> while Play is stopped. Choose <b>Back to editor</b> or press <b>Esc</b> to return to the same dock layout. In a narrow window, use the list above the tasks to switch stages.</p>
+<h2>Try it with a starter game</h2>
+<ol>
+<li>Choose <b>Project → New Game…</b>. Select a <a href="21-new-game.html">preset</a>, click <b>Next</b>, choose the folder and <b>Target board</b>, then click <b>Create Project</b>. If you already built a single scene, choose <b>Create Project from Current Scene…</b> instead.</li>
+<li>Open <b>Project Dashboard</b>. Under <b>Overview</b>, select <b>Target screen</b> to review the project settings. Open the dashboard again to see updated counts.</li>
+<li>Choose <b>World → Duplicate level…</b>. Enter <b>Cave</b>. Studio opens the copy in <b>scenes/Cave.picoscene</b>. To start with a fresh room or tile map, choose <b>New level…</b>. Connect the new level in <a href="34-game-flow.html">Game Flow</a> or use a door between 3D rooms. Until connected, a saved level can appear outside the game path.</li>
+<li>Choose <b>Test → Play Scene</b> (<b>F5</b>) to try individual edits. Stop, then use <b>Play Game</b> (<b>F9</b>) to check the route from the start of the game.</li>
+<li>Save or apply any open tool drafts. Choose <b>Publish → Save, check and package…</b>. Studio saves the scene and Game Flow, checks compatibility and asks where to write the ZIP if the check passes. If it fails, review <b>Build Output</b> and fix the reported issue first.</li>
+</ol>
+<p>Return to <b>Overview</b>. After a successful export, <b>Compatibility check</b> shows a pass and <b>Player package</b> shows the ZIP name. These results belong to the current editing session. After edits, run the check and package again. For an editable backup, use <b>Archive Project…</b>.</p>
+<p><img src="images/project-dashboard.png" width="680" alt="Project Dashboard for Beacon Run with two connected levels, project progress and scene memory estimate"></p>
+<h2>Read the progress and scene details</h2>
+<p>Choose <b>Project</b> to manage settings, <b>Assets</b> to find art or compose <a href="43-audio-studio.html">music and sound effects</a>, <b>Gameplay</b> to edit rules, and <b>Interface</b> to open UI Designer or Game Flow. Select any progress row to open its tool.</p>
+<p>Progress is a guide. Optional features such as a menu and music do not affect the score. A detected victory condition still needs a playthrough. Counts use the connected levels and their applied rules. If Studio cannot load the game path, it shows the current scene and an issue to investigate.</p>
+<p>For a 3D scene, the memory estimate uses the PicoCalc reference budget regardless of the target board. It does not measure free memory on a device. Tile games show map size and gems. Use <b>Test → Check Game Compatibility</b> (<b>F8</b>) for a build report.</p>
+</body>
+</html>

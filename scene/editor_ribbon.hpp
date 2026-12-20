@@ -49,6 +49,7 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
     quick(cmd.save,icon(I::Save),0);
     quick(undo,icon(I::Undo),1);
     quick(redo,icon(I::Redo),2);
+    quick(dashboardAction,studio_icons::glyph(studio_icons::Mark::Home),0);
     auto *check=cmd.check;
     connect(ribbon->problems,&QToolButton::clicked,check,&QAction::trigger);
     auto *inspector=mesh("Transform ↗",[this]{inspectorPanel->open();});

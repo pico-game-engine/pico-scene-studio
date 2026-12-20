@@ -1155,6 +1155,120 @@ struct StudioTest {
         }
     }
 
+    static void workflow(const QDir &root) {
+        Editor w;
+        w.resize(1320,875);
+        w.show();
+        QTest::qWait(100);
+        auto open=[&] {
+            w.dashboardAction->trigger();
+            QTest::qWait(90);
+            CHECK(w.dashboardView && w.dashboardView->isVisible());
+            CHECK(!QApplication::activeModalWidget());
+        };
+        auto capture=[&](QString name) {
+            const auto dir=qEnvironmentVariable("DASH_CAPTURE");
+            if(!dir.isEmpty()) CHECK(w.grab().save(QDir(dir).filePath(name+".png")));
+        };
+        auto button=[&](QString name) -> QAbstractButton* {
+            for(auto *b:w.dashboardView->findChildren<QAbstractButton*>())
+                if (b->isVisible() && (b->accessibleName()==name || b->text()==name)) return b;
+            qFatal("Missing dashboard action %s",qPrintable(name));
+        };
+        auto click=[&](QString name) {
+            auto *b=button(name);
+            CHECK(b->isEnabled());
+            QTest::mouseClick(b,Qt::LeftButton);
+            QTest::qWait(80);
+        };
+        open();
+        capture("dashboard-start");
+        CHECK(button("New Game…"));
+        click("Back to editor");
+        w.newProject(false,Starter::Exploration,root.filePath("Beacon Run"));
+        w.select(-1);
+        QTest::qWait(100);
+        const auto initial=w.saveState(1);
+        open();
+        capture("project-dashboard");
+        CHECK(button("Levels and player start")->accessibleDescription().contains("2 of 2"));
+        CHECK(button("Victory condition")->accessibleDescription().contains("Finish"));
+        for(auto name:{"Project","Assets","World","Gameplay","Interface","Test","Publish"}) click(name);
+        capture("dashboard-publish");
+        click("Overview");
+        w.activateWindow();
+        QTest::qWait(50);
+        QTest::keyClick(w.dashboardView,Qt::Key_Escape);
+        QTest::qWait(70);
+        CHECK((!w.dashboardView || !w.dashboardView->isVisible()) && w.saveState(1)==initial);
+        CHECK(w.budgetIndicator->text().contains("KiB"));
+        open();
+        w.resize(960,720);
+        QTest::qWait(120);
+        capture("dashboard-medium");
+        w.resize(640,720);
+        QTest::qWait(120);
+        capture("dashboard-small");
+        w.resize(1320,875);
+        QTest::qWait(90);
+        click("Compatibility check");
+        CHECK(w.buildLog.contains("Build check passed"));
+        CHECK(!w.dashboardView || !w.dashboardView->isVisible());
+        w.buildWindow->reject();
+        QTest::qWait(80);
+        open();
+        CHECK(button("Compatibility check")->accessibleDescription().contains("Passed"));
+        capture("dashboard-checked");
+        auto zip=root.filePath("BeaconRun.zip");
+        click("Publish");
+        choose(zip);
+        click("Save, check and package…");
+        CHECK(w.checkRevision==w.revision && w.packageRevision==w.revision);
+        CHECK(w.buildLog.contains("Package ready") && QFileInfo(zip).isFile());
+        w.buildWindow->reject();
+        QTest::qWait(70);
+        open();
+        CHECK(button("Player package")->accessibleDescription()=="BeaconRun.zip");
+        click("Music and sound");
+        CHECK(w.audioPanel->isVisible());
+        w.audioPanel->toggleAction()->setChecked(false);
+        w.beforeEdit("Move player");
+        w.scene.spawn+=QPointF(.1,0);
+        w.edit(true);
+        open();
+        CHECK(!button("Compatibility check")->accessibleDescription().contains("Passed"));
+        CHECK(!button("Player package")->accessibleDescription().contains(".zip"));
+        click("Save");
+        CHECK(!w.isWindowModified());
+        open();
+        click("World");
+        QTimer::singleShot(60,[]{
+            auto *dialog=qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+            CHECK(dialog);
+            dialog->setTextValue("Cave");
+            dialog->accept();
+        });
+        click("Duplicate level…");
+        CHECK(w.file.endsWith("/scenes/Cave.picoscene"));
+        open();
+        click("World");
+        QTimer::singleShot(60,[]{
+            auto *dialog=qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+            CHECK(dialog);
+            dialog->setTextValue("Pier");
+            dialog->accept();
+        });
+        click("New level…");
+        CHECK(w.file.endsWith("/scenes/Pier.picoscene"));
+        w.newProject(false,Starter::Tiles,root.filePath("Gem Trail"));
+        QTest::qWait(150);
+        open();
+        capture("dashboard-tiles");
+        click("Assets");
+        click("Game and sprites…");
+        CHECK(w.toolShelf->panel->isVisible());
+    }
+
     static void otherDocks() {
         QSettings prefs("PicoGameEngine","SceneStudio");
         for (auto tool : {&Editor::audioPanel,&Editor::designerPanel,&Editor::helpPanel,&Editor::playInspector}) {
@@ -1485,8 +1599,12 @@ struct StudioTest {
             wizard->findChild<QListWidget*>()->setCurrentRow(3);
             wizard->next();
             const auto fields=wizard->currentPage()->findChildren<QLineEdit*>();
-            CHECK(fields.size()==2);
-            fields.last()->setText(sandbox.path());fields.first()->setText("Quick Start");
+            CHECK(fields.size()==4);
+            fields.at(1)->setText(sandbox.path());fields.first()->setText("Quick Start");
+            fields.at(2)->setText("Harbor Studio");fields.at(3)->setText("1.0");
+            auto *target=wizard->findChild<QComboBox*>("TargetBoard");
+            CHECK(target && target->currentData().toInt()==-1 && target->findData(22)<0);
+            target->setCurrentIndex(target->findData(3));
             auto *quick=wizard->button(QWizard::CustomButton1);
             CHECK(quick && quick->isVisible() && quick->isEnabled());
             for(auto which:{QWizard::CustomButton1,QWizard::BackButton,QWizard::FinishButton,QWizard::CancelButton})
@@ -1497,6 +1615,9 @@ struct StudioTest {
         });
         host.startGame->trigger();
         CHECK(host.preview->isPlaying() && host.roomList->count()>=2);
+        auto info=projectInfo(host.project);
+        CHECK(info["title"]=="Quick Start" && info["author"]=="Harbor Studio" && info["version"]=="1.0");
+        CHECK(!GameTarget::read(info).automatic && GameTarget::read(info).display.id==3);
         host.stop->click();
         auto path=host.roomList->item(host.roomList->currentRow()==0?1:0)->text();
         host.openRoom(path);
@@ -3062,7 +3183,7 @@ struct StudioTest {
         auto *search = reader->findChild<QLineEdit*>();
         auto *topics = reader->findChild<QListWidget*>();
         CHECK(topics->count()>=28);
-        for (auto term : {"Project Assets","Upgrade Project","Project tracks","Rule Explorer","object tabs","Use layers","Tools dock","Audio Studio","piano roll","Sound FX","music loop","pickup sound","Target board","Preview board","Customize ribbon","key tips","Space X","divider between them","Resize the Node Editor","Command palette","Debug Scene","Package and Reveal","Create and Play","Solo selected layer","Live node updates","Preview a draft Game Flow","Build did not run","Guard patrol","Graph diagnostics","Typed reward","UI Designer","First game walkthrough","Estimated startup peak","Beacon Run","World Map","Advance quest","Remember room","Watch for player","Edit collision box","Camera timeline","Insert Linked Prefab","Sky Ferry","Run prop function","Collision box","State machine","Performance profiler","Design panel","Cloud Run","Round Trip","Edit waypoints","Bind control","Input cooldown","Calculate variable","Camera pan","Animation state","Breakpoint","Switchyard","Track manager","Design HUD","Stream scenery","Props collide","Save Prop Prefab","Pick in view","Trade items","Answer chosen","Set checkpoint","Market Day","Random item","Game Settings","HUD item indicator","AND NOT","Timer expires","Repeat timer","Beat the Clock","Open target","Play Inspector","Set counter","Game Flow","Title Menu Setup","Fail level","Back Up and Install","Applications → Games","Logo Editor","Edit Logo","Game Flow canvas","Project Browser","Recover scene","Check Game Compatibility","Archive Project",
+        for (auto term : {"Project Dashboard","Duplicate level","Save, check and package","Project Assets","Upgrade Project","Project tracks","Rule Explorer","object tabs","Use layers","Tools dock","Audio Studio","piano roll","Sound FX","music loop","pickup sound","Target board","Preview board","Customize ribbon","key tips","Space X","divider between them","Resize the Node Editor","Command palette","Debug Scene","Package and Reveal","Create and Play","Solo selected layer","Live node updates","Preview a draft Game Flow","Build did not run","Guard patrol","Graph diagnostics","Typed reward","UI Designer","First game walkthrough","Estimated startup peak","Beacon Run","World Map","Advance quest","Remember room","Watch for player","Edit collision box","Camera timeline","Insert Linked Prefab","Sky Ferry","Run prop function","Collision box","State machine","Performance profiler","Design panel","Cloud Run","Round Trip","Edit waypoints","Bind control","Input cooldown","Calculate variable","Camera pan","Animation state","Breakpoint","Switchyard","Track manager","Design HUD","Stream scenery","Props collide","Save Prop Prefab","Pick in view","Trade items","Answer chosen","Set checkpoint","Market Day","Random item","Game Settings","HUD item indicator","AND NOT","Timer expires","Repeat timer","Beat the Clock","Open target","Play Inspector","Set counter","Game Flow","Title Menu Setup","Fail level","Back Up and Install","Applications → Games","Logo Editor","Edit Logo","Game Flow canvas","Project Browser","Recover scene","Check Game Compatibility","Archive Project",
                           "Set category", "Blender executable", "Send to Studio", "Cancel a Blender edit", "Bake in Blender",
                           "Save to Library and Return to Scene", "compact library", "Quad View", "Review bake",
                           "Delete from Library", "Rename in Library", "Select in Scene",
@@ -3091,6 +3212,7 @@ int main(int argc,char **argv) {
     QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,tmp.path());
     StudioLog::start(tmp.path());
     if(app.arguments().contains("--ribbon"))StudioTest::sceneRibbon();
+    else if(app.arguments().contains("--dashboard")) StudioTest::workflow(QDir(tmp.path()));
     else if(app.arguments().contains("--docks")) {
         StudioTest::dockDividers(QDir(tmp.path()));
         StudioTest::otherDocks();
