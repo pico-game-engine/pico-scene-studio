@@ -2,6 +2,7 @@
 #include "studio_icons.hpp"
 #include <QAbstractButton>
 #include <QDir>
+#include <QComboBox>
 #include <QFileDialog>
 #include <QFormLayout>
 #include <QLabel>
@@ -44,6 +45,16 @@ class Destination : public QWizardPage {
     QLineEdit *name = new QLineEdit;
     QLineEdit *location = new QLineEdit(QDir::homePath());
     QLabel *result = new QLabel;
+    QComboBox *board = new QComboBox;
+    QLineEdit *author = new QLineEdit;
+    QLineEdit *version = new QLineEdit;
+
+    QJsonObject metadata() const {
+        QJsonObject game{{"title",name->text().trimmed()},{"author",author->text().trimmed()},
+                         {"version",version->text().trimmed()}};
+        game["board"]=board->currentData().toInt()<0 ? QJsonValue("auto") : QJsonValue(board->currentData().toInt());
+        return game;
+    }
 
     Destination() {
         setTitle("Create your project");
@@ -59,6 +70,19 @@ class Destination : public QWizardPage {
         result->setTextFormat(Qt::PlainText);
         result->setWordWrap(true);
         form->addRow(result);
+        board->setObjectName("TargetBoard");
+        board->addItem("Automatic · use device screen",-1);
+        for(auto display:gameDisplays) if(display.id!=22) board->addItem(display.label(),display.id);
+        form->addRow("Target board",board);
+        for(auto *field:{author,version}) {
+            field->setPlaceholderText("Optional");
+            field->setMaxLength(100);
+        }
+        form->addRow("Author",author);
+        form->addRow("Game version",version);
+        auto *hint=new QLabel("Project Settings lets you change the game title, preview board and output colors later.");
+        hint->setWordWrap(true);
+        form->addRow(hint);
         connect(browse, &QPushButton::clicked, this, [this] {
             auto dir = QFileDialog::getExistingDirectory(this, "Choose parent folder", location->text());
             if (!dir.isEmpty()) location->setText(dir);
@@ -147,5 +171,5 @@ std::optional<NewGame> chooseNewGame(QWidget *parent) {
     });
     wizard.resize(700, 640);
     if (wizard.exec() != QDialog::Accepted) return {};
-    return NewGame{presets[list->currentRow()].starter, destination->folder(),play};
+    return NewGame{presets[list->currentRow()].starter, destination->folder(),play,destination->metadata()};
 }

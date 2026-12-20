@@ -17,12 +17,12 @@ struct PieDefinition {
 };
 
 const PieDefinition &pieDefinition(PieContext context);
+QString pieLabel(PieContext context, PieCommand command);
 QString pieHint(PieContext context, PieCommand command);
-QString pieLabel(PieCommand command);
 QList<PieCommand> loadPie(PieContext context);
 void savePie(PieContext context, const QList<PieCommand> &layout);
 
 QRectF pieLabelRect(QRect bounds, int index, int count);
 int pieSector(QPointF point, QRect bounds, int count);
-void paintPie(QPainter &painter, QRect bounds, const QPalette &palette, const QList<PieCommand> &layout,
+void paintPie(QPainter &painter, QRect bounds, const QPalette &palette, PieContext context, const QList<PieCommand> &layout,
               int selected, bool editing, int existing = -1);

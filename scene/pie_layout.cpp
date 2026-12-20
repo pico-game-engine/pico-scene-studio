@@ -106,7 +106,10 @@ double wheelScale(QRect bounds) { return qMin(bounds.width(), bounds.height()) /
 }
 
 const PieDefinition &pieDefinition(PieContext context) { return menus.at(int(context)); }
-QString pieLabel(PieCommand command) { return QString::fromUtf8(commands[int(command)].label); }
+QString pieLabel(PieContext context, PieCommand command) {
+    if (context==PieContext::Asset && command==C::Select) return "Select all";
+    return QString::fromUtf8(commands[int(command)].label);
+}
 
 QString pieHint(PieContext context, PieCommand command) {
     if (context==PieContext::Asset) {
@@ -167,7 +170,7 @@ int pieSector(QPointF point, QRect bounds, int count) {
     return qFloor((degrees + 360.) * count / 360. + .5) % count;
 }
 
-void paintPie(QPainter &p, QRect bounds, const QPalette &palette, const QList<C> &layout,
+void paintPie(QPainter &p, QRect bounds, const QPalette &palette, PieContext context, const QList<C> &layout,
               int selected, bool editing, int existing) {
     p.save();
     p.setRenderHint(QPainter::Antialiasing);
@@ -190,7 +193,7 @@ void paintPie(QPainter &p, QRect bounds, const QPalette &palette, const QList<C>
         if (editing) {
             p.setPen(palette.color(i == selected ? QPalette::HighlightedText : QPalette::ButtonText));
             p.drawText(pieLabelRect(QRect(-122,-122,244,244), i, layout.size()),
-                       Qt::AlignCenter | Qt::TextWordWrap, pieLabel(layout[i]));
+                       Qt::AlignCenter | Qt::TextWordWrap, pieLabel(context,layout[i]));
         }
     }
     if (!existingWedge.isEmpty()) {

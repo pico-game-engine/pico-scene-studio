@@ -243,6 +243,7 @@ public:
         position->addWidget(&x);position->addWidget(&y);sidebar->addLayout(position);
         body->addLayout(sidebar,2);
         preview.setObjectName("InterfacePreview");
+        preview.setToolTip("Drag the selected layer to place it on the target display.");
         body->addWidget(&preview,3);body->addWidget(&properties,4);
         auto *footer=new QHBoxLayout;
         hint.setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);

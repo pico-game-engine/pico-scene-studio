@@ -61,6 +61,7 @@ QString hint(const QString &key) {
         {"Project Browser","Browse saved scenes and choose the opening scene."},
         {"Project Assets","Inspect project files, dependencies and unused assets."},
         {"New Game","Choose a starter, board and folder for an editable game."},
+        {"Project Dashboard","Review progress, connected levels and the hardware budget. Open a workflow stage to continue."},
         {"New level","Create a scene in this project. Connect it in Game Flow to include it in the game."},
         {"Duplicate level","Save a separate copy of the active level in the project’s scenes folder."},
         {"Save","Write the current document and apply valid node changes."},

@@ -747,7 +747,18 @@ class Canvas final : public QWidget {
         actions[C::FrameAll]->setEnabled(!graph.isEmpty());
         if (i>=0) {
             actions[C::Edit]=commands.addAction("Edit",this,[this,i]{editNode(i);});
-            actions[C::Delete]=commands.addAction("Delete",this,&Canvas::erase);
+            auto *remove=commands.addAction("Delete",this,&Canvas::erase);
+            actions[C::Delete]=remove;
+            if(eventTools) {
+                bool removable=false;
+                for(int index:selected) {
+                    const auto &n=graph[index];
+                    if(n.type==Trigger) {remove->setText("Clear event");removable=true;break;}
+                    if(n.op!="always" && n.op!="empty")removable=true;
+                }
+                remove->setEnabled(removable);
+                if(!removable)remove->setStatusTip("This placeholder has no condition or action to remove.");
+            }
         }
         if (!eventTools && i>=0) {
             actions[C::Frame]=commands.addAction("Frame",this,[this,i]{focusNode(i);});

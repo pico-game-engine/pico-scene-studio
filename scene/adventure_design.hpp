@@ -21,7 +21,7 @@ class BoxView final:public QWidget {
     }
 public:
     QDoubleSpinBox *fields[4];
-    BoxView(const Object &o,const Asset &a):object(o),asset(a) {setMinimumSize(452,360);}
+    BoxView(const Object &o,const Asset &a):object(o),asset(a) {setToolTip("Drag a gold handle to change the collision box dimensions or vertical offset.");setMinimumSize(452,360);}
     void paintEvent(QPaintEvent *) override {
         const double w=fields[0]->value(),h=fields[1]->value(),d=fields[2]->value(),y=fields[3]->value();
         if(drag<0) {

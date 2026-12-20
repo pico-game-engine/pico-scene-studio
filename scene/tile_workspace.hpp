@@ -25,8 +25,8 @@ class TileWorkspace : public QWidget {
     void separatePlay();
     void stop();
     std::function<void(const QString &, bool, bool, const QString &)> controlsChanged;
-  private:
     void settings();
+  private:
     void syncControls();
     TileGame &game;
     std::function<void()> beforeEdit;

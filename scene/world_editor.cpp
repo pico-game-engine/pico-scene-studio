@@ -118,6 +118,7 @@ QStringList resourceBudget(const Scene &room,const Library &assets,qint64 *peak)
 namespace {
 class DoorMap : public QWidget {
 public:
+    DoorMap(){setToolTip("Click a room to inspect its doors. Arrows show travel between scenes.");}
     QMap<QString,QStringList> links;
     QSet<QString> reachable,entries;
     QString source;

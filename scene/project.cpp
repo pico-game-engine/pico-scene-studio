@@ -36,7 +36,8 @@ QString readSceneFile(const QString &path, Library &library, Scene &scene,QStrin
     return error;
 }
 
-QString createProject(const QString &folder, const PlayWorld &world, const Library &library, QString &manifest) {
+QString createProject(const QString &folder, const PlayWorld &world, const Library &library, QString &manifest,
+                      const QJsonObject &metadata) {
     const QFileInfo target(folder);
     if (target.exists()) return "Choose a new folder name for the project.";
     if (!world.rooms.contains(world.entry)) return "Missing opening scene.";
@@ -49,7 +50,7 @@ QString createProject(const QString &folder, const PlayWorld &world, const Libra
     if (!setup.isEmpty()) return setup;
     project_assets::Store assets(QDir(stage.path()));
     header["hud"] = world.hud.json();
-    header["game"] = QJsonObject{{"board","auto"}};
+    header["game"] = metadata;
     if (!world.flow.isEmpty()) {
         auto graph=world.flow;
         const auto error=assets.encodeFlow(graph);

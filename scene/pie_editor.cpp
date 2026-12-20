@@ -47,6 +47,7 @@ class EditorWheel final : public QWidget {
         setFocusPolicy(Qt::StrongFocus);
         setAcceptDrops(true);
     }
+    PieContext context=PieContext::Object;
     QList<PieCommand> slices;
     int selected = 0, existing = -1;
     std::function<void()> changed;
@@ -59,7 +60,7 @@ class EditorWheel final : public QWidget {
   protected:
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);
-        paintPie(p,rect(),palette(),slices,selected,true,existing);
+        paintPie(p,rect(),palette(),context,slices,selected,true,existing);
     }
     void mousePressEvent(QMouseEvent *e) override {
         if (e->button() != Qt::LeftButton) return;
@@ -184,8 +185,10 @@ void editPieMenus(QWidget *parent) {
     auto loadContext = [=,&draft] {
         const QSignalBlocker guard(commands);
         commands->clear();
+        wheel->context=current();
         for (auto cmd : pieDefinition(current()).available) {
-            auto *item = new QListWidgetItem(pieLabel(cmd),commands);
+            auto *item = new QListWidgetItem(pieLabel(current(),cmd),commands);
+            item->setToolTip(pieHint(current(),cmd));
             item->setData(Qt::UserRole,int(cmd));
         }
         wheel->slices = draft[int(current())];

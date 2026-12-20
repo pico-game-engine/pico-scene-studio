@@ -27,14 +27,15 @@ class SliceButton final : public QPushButton {
 class CanvasPie final : public QWidget {
   public:
     CanvasPie(QWidget *host, PieContext context, QList<PieCommand> layout, const QSet<PieCommand> &disabled, int selectionCount, const QHash<PieCommand,QAction *> &actions, QEventLoop &loop)
-        : QWidget(host), layout(std::move(layout)), loop(loop) {
+        : QWidget(host), context(context), layout(std::move(layout)), loop(loop) {
         setObjectName("CanvasPie");
         setAccessibleName("Canvas actions");
         QStringList labels;
         for (int i = 0; i < this->layout.size(); ++i) {
             const auto cmd = this->layout[i];
-            QString label = pieLabel(cmd);
-            if ((cmd==PieCommand::Select || cmd==PieCommand::AddAction || cmd==PieCommand::FlowEdit) && actions.value(cmd))
+            QString label = pieLabel(context,cmd);
+            if ((cmd==PieCommand::Select || cmd==PieCommand::AddAction || cmd==PieCommand::FlowEdit ||
+                 cmd==PieCommand::EditAsset || cmd==PieCommand::Delete) && actions.value(cmd))
                 label=actions.value(cmd)->text();
             if (selectionCount > 1 && (cmd == PieCommand::Duplicate || cmd == PieCommand::Remove))
                 label += QString(" %1 objects").arg(selectionCount);
@@ -78,7 +79,7 @@ class CanvasPie final : public QWidget {
     }
     void paintEvent(QPaintEvent *) override {
         QPainter painter(this);
-        paintPie(painter, rect(), palette(), layout, current, false);
+        paintPie(painter, rect(), palette(), context, layout, current, false);
     }
 
     bool eventFilter(QObject *watched, QEvent *event) override {
@@ -128,6 +129,7 @@ class CanvasPie final : public QWidget {
     }
 
   private:
+    PieContext context;
     QList<PieCommand> layout;
     QEventLoop &loop;
     QList<QPushButton *> buttons;

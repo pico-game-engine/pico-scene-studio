@@ -29,6 +29,7 @@ public:
     double sight=0,cone=0,facing=0;
     std::function<void()> changed;
     RouteMap(const Scene &room,QUuid id):room(room),actor(id) {
+        setToolTip("Click to add a waypoint. Drag a numbered stop to move it or right-click it to remove it.");
         setFixedSize(480,380);
         setCursor(Qt::CrossCursor);
     }

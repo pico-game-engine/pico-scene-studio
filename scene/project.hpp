@@ -20,7 +20,8 @@ struct PlayWorld {
 QByteArray saveSchema(const PlayWorld &world,const Library &library);
 QString checkPlayerStarts(const PlayWorld &world, const Library &library, bool includeEntry);
 PlayWorld starterWorld(Starter starter);
-QString createProject(const QString &folder, const PlayWorld &world, const Library &library, QString &manifest);
+QString createProject(const QString &folder, const PlayWorld &world, const Library &library, QString &manifest,
+                      const QJsonObject &metadata = {{"board","auto"}});
 QString loadPlayWorld(const QString &manifest, const QString &entryPath, const Scene &entry,
                       const QString &editedPath, const Scene &edited, Library &library, PlayWorld &world);
 QByteArray buildPicoCalcApp(const PlayWorld &world, const Library &library, QString &error,

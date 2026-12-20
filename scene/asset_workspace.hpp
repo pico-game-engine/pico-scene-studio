@@ -185,6 +185,7 @@ class Canvas : public QWidget {
     void wheelEvent(QWheelEvent *) override;
     void keyPressEvent(QKeyEvent *) override;
     void stroke(QPoint point, bool erase);
+    void contextMenuEvent(QContextMenuEvent *) override;
     void pie(QPoint point);
 };
 } // namespace author
