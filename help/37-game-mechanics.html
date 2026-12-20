@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Cloud Run and Round Trip — platform physics, input, animation states, tilesets, camera, pathfinding, functions and breakpoints</title></head>
+<body>
+<h1>Build a platformer and a waypoint patrol</h1>
+<p>Open the examples through <b>File → Open…</b>. Use <b>Gameplay → Node Editor</b> for the rules. In a 3D room choose <b>Scene rules</b>. After changing a node, click <b>Check rules</b> and <b>Apply</b>. Stop and start Play again to repeat Game starts.</p>
+
+<h2 id="platform">Try Cloud Run</h2>
+<ol>
+<li>Open <b>examples/Cloud Run.picoscene</b>. Press <b>F5</b> and then <b>Enter</b>. The camera looks ahead, then returns to the player.</li>
+<li>Hold <b>Right</b> until you reach the first gold block. Press <b>Up</b>, then hold <b>Right</b> again. You clear the block and land beside the next gem. Repeat at the second block.</li>
+<li>Press <b>Space</b> to play the teal interaction animation. Collect all four gems to win. On PicoCalc use <b>Center</b> to start and to interact. The board reads one button at a time.</li>
+</ol>
+<p><img src="images/cloud-play.png" width="640" alt="Cloud Run in desktop Play after the opening camera pan"></p>
+
+<h2 id="layers">Paint a scrolling map and its collision layer</h2>
+<ol>
+<li>Stop Play. In <b>Tile Map</b>, click <b>Game and sprites…</b>. Set <b>Columns</b> to 36. Under <b>Sprite</b> choose <b>Tile 7</b>, change a pixel with <b>Paint color</b> and click <b>OK</b>. Both blocks change together. Shrinking a map crops all layers after confirmation.</li>
+<li>Change the <b>Gameplay</b> list beside Player start to <b>Background</b>. Select <b>Tile 7</b> in the tileset and paint a third block on the path. Switch to <b>Foreground</b> to paint details over the player. Right-drag erases just the active layer.</li>
+<li>Select <b>Collision</b> and paint the new block. Red hatching marks solid cells in the editor. Play again. The new block stops the player until they jump. Erase its collision to walk through the artwork.</li>
+</ol>
+<p><img src="images/cloud-map.png" width="640" alt="Tile Map with a 32 by 10 platform course, clouds and red collision hatching"></p>
+<p><img src="images/tileset.png" alt="Game and sprites showing the map size and Tile 7 in the pixel editor"></p>
+<p>Each map has up to 64 × 64 cells, eight editable 8 × 8 tiles, two art layers, a collision mask and the Gameplay layer. Use <b>Gameplay</b> for ordinary walls, gems and the single player start. Walls always block. Keep gems and the start clear of collision. Play checks for a connected path. Test jump heights yourself.</p>
+
+<h2 id="input">Remap controls and tune a jump</h2>
+<ol>
+<li>Find <b>Game starts → Bind control</b> with <code>leap=Up</code>. Change it to <code>leap=Down</code>. Leave the <b>Input pressed</b> trigger named <code>leap</code>. Play and press Down to jump.</li>
+<li>Set <b>Jump</b> to <code>12</code>. The grounded player jumps higher. <b>Set gravity</b> adds downward acceleration. <b>Set friction</b> slows horizontal motion when acceleration is zero.</li>
+<li>Find <b>Input held</b> named <code>east</code>. Its <b>Set velocity</b> value <code>6,*</code> sets horizontal speed to six cells per second and leaves vertical speed unchanged. Release Right. <b>Input released</b> increments <code>stops</code> once.</li>
+</ol>
+<p>Bind Up, Down, Left, Right or Center to a name. A bound key takes over its normal play action. Center also accepts E, Enter or Space on desktop. Pressed fires once, Held runs each update and Released fires when the key is let go. Use a new Bind control action to reassign a name during Play.</p>
+<p>For a new tile game insert <b>Platform controls</b> from <b>Node Library</b>. Gravity, friction, acceleration or velocity switch grid movement to physics. Use <b>Set acceleration</b> with <code>12,*</code> on press and <code>0,*</code> on release for a gradual start. Acceleration and friction use cells per second squared. X increases right and Y increases down. Velocity is limited to 30 cells per second per axis.</p>
+
+<h2 id="animation">Choose animation states and move the camera</h2>
+<ol>
+<li>Draw <b>Player · frame 3</b> and <b>Player · frame 4</b> in <b>Game and sprites…</b>. Set a Game starts <b>Animation state</b> to <code>interact=34,110</code>. This alternates frames 3 and 4 every 110 ms.</li>
+<li>Connect a trigger to <b>Play state</b> with <code>interact,500</code>. It overrides movement for half a second. The player returns to <code>idle</code>, <code>walk</code> during movement or <code>run</code> at a horizontal speed of at least five. Each state accepts up to eight frame digits from 1 to 8 and an interval of 40 to 2000 ms.</li>
+<li>Change <b>Camera zoom</b> to <code>160</code> and <b>Camera pan</b> to <code>19,5,800</code>. Play again. The camera moves to column 19, row 5 over 800 ms. The timer named <code>focus</code> triggers <b>Camera follow</b> to return to the player.</li>
+</ol>
+<p>Zoom uses 50–300 percent. At 100 percent the view fits up to 16 cells on each axis. Coordinates start at zero. <b>Camera shake</b> takes cells and milliseconds, for example <code>1,250</code> on pickup. Camera motion stays within the map, so zoom in to see it on a small map.</p>
+
+<h2 id="functions">Build a reusable function with a cooldown</h2>
+<ol>
+<li>In Cloud Run find the pickup <b>Call function</b> named <code>reward</code>. Matching <b>Function entry</b> rows run in order before the calling rule continues. <b>Calculate variable</b> uses <code>points=points+2*5</code>. Each gem adds ten points.</li>
+<li>Change <b>Compare expressions</b> from <code>points == 20</code> to <code>points &gt;= 30</code>. Play to the third gem. You now see the message on the third pickup.</li>
+<li>Select the calling and function rows together. Use <a href="23-node-editor.html">Save Group…</a> to keep the subgraph in Node Library. Insert it in another scene. Give separate functions distinct names.</li>
+</ol>
+<p>Calculations read counters, including <code>local.</code> names. Missing counters start at zero. Use parentheses, +, − (typed as <code>-</code>), *, / and %. Division truncates toward zero. Division or remainder by zero returns zero. Results are limited to ±999999. Compare with <code>==</code>, <code>!=</code>, <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code> or <code>&gt;=</code>.</p>
+<p>In <b>Node Library → Functions</b>, try <b>Delayed interaction</b> in a 3D room for a response after 300 ms. All scenes include <b>Reward function</b> and <b>Input cooldown</b>. Input cooldown binds Center to a function guarded by <b>Cooldown ready</b> with <code>boost=500</code>. The first check starts a named timer. Further checks fail until 500 ms pass. Use a single guarded call for a group of actions. Avoid calling a function from itself.</p>
+
+<p><img src="images/function-presets.png" alt="Node Library showing Reward function, Input cooldown and Delayed interaction"></p>
+<h2 id="debug">Stop before an action and edit a live counter</h2>
+<ol>
+<li>Open the original Cloud Run. Choose <b>View → Play Inspector</b>. Increase <b>Breakpoint off</b> to <b>Break before rule #22</b>. Start Play and collect the first gem. The same dock switches to the paused inspector and shows the reward calculation before it runs.</li>
+<li>Under <b>Counter name</b> enter <code>points</code>, set the number to 30 and click <b>Set value</b>. Click <b>Step</b>. The calculation runs once. The next action pauses with <code>points = 40</code>.</li>
+<li>Click <b>Clear breakpoint</b> to continue without another stop. <b>Resume</b> keeps the breakpoint. You can also change a counter in the running inspector. Edits affect this run only.</li>
+</ol>
+<p><img src="images/breakpoint.png" alt="Play Inspector paused at rule 22 after editing points"></p>
+<p>Use the numbers in Recent events for your own scene. Step stops before the next matching action, even if it needs another input. Conditions on the current rule have already run. This debugger is for desktop scene Play.</p>
+
+<h2 id="route">Draw a waypoint patrol and test pathfinding</h2>
+<ol>
+<li>Open <b>examples/Round Trip.picoscene</b>. In <b>Scene rules</b> select <b>Waypoint patrol</b>. Choose <b>Edit waypoints…</b> in Properties. The patrol opens in <a href="15-workspace.html#tools">Tools</a>. The gold ring marks the target prop, dots mark prop centres and numbers show stop order.</li>
+<li>Drag a stop to move it. Click empty space to append a stop or right-click a stop to remove it. Choose a speed, click <b>OK</b> and <b>Apply</b>. The prop loops through the stops in world X and Z.</li>
+<li>Play the original route. The crate detours around the middle obstacle on the first leg. Press <b>E</b> or PicoCalc <b>Center</b>. <b>Find path to player</b> replaces the patrol and brings the crate to you.</li>
+</ol>
+<p><img src="images/waypoints.png" alt="Edit waypoints with a four-stop loop and a target prop at stop four"></p>
+<p>Use 2 to 32 stops. The value is speed followed by semicolon-separated X,Z pairs. Both navigation nodes use stationary prop bounds with 0.32 units of clearance. They consider corners of the ten nearest obstacles and check each segment against all baked bounds. Moving props, terrain and changed door states are outside this calculation. A blocked destination can leave the actor waiting. Move the stop into open space or add intermediate stops. For simple direct motion see <a href="36-live-props.html#movement">Switchyard</a>.</p>
+<p><a href="40-studio-workflows.html#functions">Pass typed parameters and return a value</a></p>
+</body></html>

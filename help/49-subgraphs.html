@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Subgraphs — share gameplay mechanics and build nested calls</title></head>
+<body>
+<h1>Share a mechanic between objects</h1>
+<p>A subgraph collects all the <b>Function entry</b> rules with one name in a scene. Edit it once and every call uses the change. The Node Editor shows the definition in the same dock as the calling rule.</p>
+<h2>Try Shield Practice</h2>
+<ol>
+<li>Open <b>examples/Shield Practice.picoscene</b>. Click <b>Play Scene</b>. At the starting position, press <b>E</b> when you see <b>Hit Scout</b>.</li>
+<li>Look for <b>Blocked!</b>. Press <b>E</b> twice more to see <b>Hit!</b> and then <b>Defeated! +1 Coin</b>. Another hit gives no extra Coin.</li>
+<li>Move to the other character until you see <b>Hit Guard</b>. The first hit should be blocked again. Both characters run <code>takeDamage</code>, each with a separate shield, two health points and a single reward.</li>
+</ol>
+<h2>Follow a nested call</h2>
+<ol>
+<li>Stop play. Open <b>Gameplay → Node Editor → Scene rules</b>. Under <b>Interaction succeeded</b> for <b>humanoid #1</b>, click the numbered <b>Call function</b> action.</li>
+<li>Double-click the header of <b>Call function</b> or choose <b>Subgraphs → Open definition</b>. The path reads <b>Scene › takeDamage</b>. The first rule initializes health. The second blocks the first strike.</li>
+<li>Double-click the <b>Else</b> header for <code>strike</code>. Select the call to <code>subtractHP</code>. In <b>Call arguments…</b>, the second input sets the damage. At 2, the first unblocked hit defeats either character. Leave it at 1 for this example. Double-click the call header to see the calculation. Use <b>Alt+Left</b> twice to return. <b>Alt+Right</b> goes forward.</li>
+<li>Select the <b>Function entry</b> for <code>takeDamage</code> and choose <b>Subgraphs → Find callers</b>. You should see both characters. Choose one to jump to its rule.</li>
+</ol>
+<p><img src="images/subgraphs.png" width="640" alt="Shield Practice in the Node Editor with humanoid number one selected and both takeDamage rules visible above a nested call to strike"></p>
+<p>Choose <b>Subgraphs → Open subgraph</b> to jump straight to a definition. You can also reach <b>Subgraphs</b> from <b>Add Node</b>. Click a numbered row in the Rule Explorer to focus on just that branch.</p>
+<h2>Build your own subgraph</h2>
+<ol>
+<li>In <b>Scene rules</b>, select an action such as <b>Show message</b>. Choose <b>Subgraphs → Extract subgraph…</b> and name it <code>greet</code>. The original action becomes a call at the same place in the rule order. You can also extract consecutive actions wired to the same trigger or <b>Always</b> output.</li>
+<li>Choose another trigger or condition, then <b>Subgraphs → Add call → greet</b>. With an action selected, <b>Call on Game starts</b> creates a separate startup rule instead.</li>
+<li>Edit the message in the definition. Click <b>Apply</b> if live updates are off. Both calls should now show the new message. Save the scene to keep it.</li>
+</ol>
+<p>To start from scratch, choose <b>New subgraph…</b> and replace the initial <b>Play chime</b> action. Use <b>Rename subgraph…</b> to update the definition and its callers together. To change only one call, select it and choose <b>Detach copy</b>. The copy still calls the same nested functions and uses the same named counters.</p>
+<h2>Inputs, results and object state</h2>
+<p>Select <b>Function entry → Function parameters…</b> for integer or Boolean inputs and a return type. In the definition, read <code>arg.hp</code> and <code>arg.damage</code> with <b>Return value</b>. Include an unconditional return for the default case. In the calling rule, use <b>Call arguments…</b> to replace the initial zeros and choose a <b>Result counter</b>. See the <a href="40-studio-workflows.html#functions">typed reward example</a>.</p>
+<p>In Shield Practice, <code>subtractHP</code> takes <code>self.hp</code> and <code>1</code> and puts the result back in <code>self.hp</code>. The <code>self.</code> prefix follows the current prop through nested calls. Use <b>Run prop function</b> to choose an owner explicitly. Use <code>local.</code> for a counter shared across the room. A timer fires later as a scene event and does not inherit the prop.</p>
+<p>The named outcomes <code>blocked</code>, <code>hurt</code> and <code>defeated</code> are ordinary calls. Open them to edit what happens on each path. Switch between the two humanoid tabs to inspect the same shared definition for either prop.</p>
+<p>Use <b>Check rules</b> to find missing handlers and cycles. The direct call estimate counts the triggering event and the larger branch of each Action and Else pair. It assumes separate conditions can all pass. Signals and state changes can trigger more work. Use <a href="40-studio-workflows.html#checks">breakpoints</a> on actions and select a prop tab to inspect its counters. Keep synchronous calls short. The player stops a chain that goes over its 32-dispatch limit.</p>
+<h2>Start with a working pattern</h2>
+<p>Choose <b>Add Node → Mechanics</b> or browse <b>Mechanics</b> in the <b>Node Library</b>. Change the trigger, names and actions to fit your game.</p>
+<ul>
+<li><b>Do Once</b> passes when its counter is zero and sets it to one. Put it last with <b>AND</b> after other requirements. Use <b>Set counter</b> with <code>local.first=0</code> to reset the default gate.</li>
+<li><b>Wait Then</b> shows Ready! 500 ms after the most recent event. <b>Wait Then · Ignore repeats</b> counts from the first event. Change the delay in <b>Start timer</b>.</li>
+<li><b>Branch</b> rolls once and calls either the winning or losing subgraph. <b>Sequence</b> adds a point before displaying a message. Use <b>Earlier</b> and <b>Later</b> to change action order.</li>
+<li><b>Collect N → Reward</b> gives a Key once. In Room, edit <b>Item count ≥</b> to change the default of three Coin items. The reward displays the Key on the HUD. In Room it also advances the <code>collection</code> quest and displays <b>Use the Key</b>. Tiles and Arena use <b>Score equals</b> on a pickup or <b>Rival out</b>.</li>
+<li><b>Take Damage</b> adds the Room definitions used in Shield Practice. Add an <b>Interaction succeeded</b> trigger for an interactive prop, select it and choose <b>Subgraphs → Add call → takeDamage</b>. Repeat for the next prop.</li>
+</ul>
+<p><b>Interaction succeeded</b> runs after the prop grants its item. <b>Interaction denied</b> runs when its required item is missing. If an earlier <b>Object event</b> blocks the attempt, neither outcome runs.</p>
+<p><a href="23-node-editor.html">Node Editor and Node Library</a> · <a href="48-node-reference.html">Scene node reference</a></p>
+</body></html>

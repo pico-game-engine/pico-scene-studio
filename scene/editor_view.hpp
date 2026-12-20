@@ -32,7 +32,7 @@ class EditorView : public pico_studio::ShadowLevel {
     void invalidateShadows() { shadowsDirty = true; }
     void drawScene(Game &game, const Scene &scene, const Library &library, const EditorCamera &camera,
                    const QSet<int> &selected, bool playing, bool gridVisible,
-                   ViewportShading shading = ViewportShading::Textured);
+                   ViewportShading shading = ViewportShading::Textured, bool monochrome = false);
     const QImage &image() const { return color; }
     void drawArena(const ArenaRound &round, const Library &library);
     // A separate raster surface for the authored X/Z layout keeps the 3D pick buffer intact.

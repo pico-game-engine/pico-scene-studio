@@ -10,6 +10,7 @@
 #include <QMouseEvent>
 #include <QAction>
 #include <QMenu>
+#include <QRegion>
 #include <QtMath>
 
 namespace author {
@@ -266,9 +267,39 @@ void Canvas::paintEvent(QPaintEvent *) {
     pixels = {};
     imageArea = {};
     QRect area = rect();
-    const bool imageMode = w.mode() == TextureMode || w.mode() == BillboardMode;
-    if (imageMode || view == Quad) {
-        // Keep image pixels and all four cameras inside the unobstructed area.
+    if (w.mode() == TextureMode) {
+        area.adjust(0, 38, 0, -56);
+        QRegion freeColumns(area);
+        for (auto *panel : {w.toolsPanel, w.inspector}) {
+            if (!panel->isExpandedOverlay()) continue;
+            const QRect bounds(mapFromGlobal(panel->mapToGlobal(QPoint())), panel->size());
+            if (area.intersects(bounds))
+                freeColumns -= QRect(bounds.left(), area.top(), bounds.width(), area.height());
+        }
+        // A floating panel can divide the canvas into separate usable columns.
+        QRect widest, next;
+        for (QRect gap : freeColumns) {
+            if (gap.width() > widest.width()) std::swap(widest, gap);
+            if (gap.width() > next.width()) next = gap;
+        }
+        if (widest.width() >= 96) area = widest;
+        if (w.state.doc.mesh.isEmpty()) {
+            drawPixels(p, area);
+            return;
+        }
+        QRect texture = area;
+        if (next.width() > area.width() / 2) {
+            texture = next;
+            if (texture.left() > area.left()) std::swap(texture, area);
+        } else if (area.height() > area.width() * 1.5) {
+            texture.setBottom(area.center().y());
+            area.setTop(texture.bottom() + 2);
+        } else {
+            texture.setRight(area.center().x());
+            area.setLeft(texture.right() + 2);
+        }
+        drawPixels(p, texture);
+    } else if (w.mode() == BillboardMode || view == Quad) {
         for (auto *panel : {w.toolsPanel, w.inspector}) {
             if (!panel->isExpandedOverlay()) continue;
             QRect bounds(mapFromGlobal(panel->mapToGlobal(QPoint())), panel->size());
@@ -276,15 +307,10 @@ void Canvas::paintEvent(QPaintEvent *) {
             if (bounds.right() > width() - 20 && bounds.left() > width() / 2) area.setRight(bounds.left() - 1);
         }
         area.adjust(0, 38, 0, -56);
-    }
-    if (imageMode) {
-        if (w.mode() == BillboardMode || w.state.doc.mesh.isEmpty()) {
+        if (w.mode() == BillboardMode) {
             drawPixels(p, area);
             return;
         }
-        int split = area.center().x();
-        drawPixels(p, QRect(area.topLeft(), QPoint(split, area.bottom())));
-        area.setLeft(split + 2);
     }
     auto &doc = w.state.doc;
     auto m = w.mode() == AnimationMode ? doc.posed(w.state.pose) : doc.mesh;
@@ -514,7 +540,15 @@ void Canvas::mouseDoubleClickEvent(QMouseEvent *e) {
 }
 void Canvas::mouseReleaseEvent(QMouseEvent *e) {
     if (gesture == Idle || dragButton != e->button()) return;
-    if (gesture != Paint && gesture != Handle) navigate(e->position());
+    if (gesture == Paint) {
+        // Qt can coalesce the final move. Do not start a second flood fill.
+        const bool erase = dragButton == Qt::RightButton;
+        if (imageArea.contains(e->pos()) && !pixels.isEmpty() && (erase || w.paintTool() != "Fill")) {
+            const auto end = pixel(e->position());
+            if (end != previous) stroke(end, erase);
+        }
+    } else if (gesture != Handle)
+        navigate(e->position());
     const bool click = gesture == PendingOrbit;
     gizmo.release();
     stopGesture();

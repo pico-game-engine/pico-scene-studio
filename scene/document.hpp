@@ -32,6 +32,10 @@ struct Object {
     std::shared_ptr<EditorState> editor = std::make_shared<EditorState>();
     // Edits replace this immutable snapshot. Copies and Undo share untouched grids.
     std::shared_ptr<const Terrain> terrain;
+    QUuid id = QUuid::createUuid();
+    QJsonObject prefab; // Editor-only template ID and inherited values.
+    // Inspector labels are editor metadata, never part of a runtime rule or asset key.
+    QString instanceName, tags, layer;
     QTransform terrainTransform() const;
     QJsonArray terrainGrid() const;
     QByteArray terrainGridKey() const;
@@ -52,6 +56,10 @@ struct ArenaRules {
     QJsonObject json() const { return {{"enemyHP",enemyHP},{"shield",shield},{"interval",interval}}; }
 };
 struct Scene {
+    int objectIndex(const QUuid &id) const;
+    bool canOpen(int source, int target) const;
+    QString checkTargets() const { return checkTargets(rules); }
+    QString checkTargets(const QJsonArray &rows) const;
     bool hasTerrain() const;
     double ground(QPointF p) const;
     QVector3D normal(QPointF p) const;
@@ -79,6 +87,9 @@ struct Asset {
     std::shared_ptr<const Terrain> terrain;
     bool depthSort() const { return !mesh.isEmpty() && name != "road-flat-straight"; }
     bool roadSurface() const { return billboard.isEmpty() && name.startsWith("road-flat-"); }
+    bool cityRoad(const Object &o) const {
+        return roadSurface() && !faces.isEmpty() && o.placement && o.placement->kind==pico_studio::GridKind::Road;
+    }
     bool picoCalcMesh() const { return !terrain && !faces.isEmpty() && billboard.isEmpty() && !roadSurface(); }
     bool roomMesh() const { return picoCalcMesh() && texture.isEmpty(); }
     bool imported() const { return terrain || !mesh.isEmpty() || !billboard.isEmpty(); }

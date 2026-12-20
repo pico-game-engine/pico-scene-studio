@@ -1,3 +1,5 @@
+#include "studio_hints.hpp"
+#include "studio_icons.hpp"
 #include "viewport_shading.hpp"
 #include <QActionGroup>
 #include <QMenu>
@@ -70,7 +72,7 @@ void applyTheme(int index) {
     const QString sheet = QStringLiteral(R"(
         QWidget { color:%1; }
         QMainWindow,QDialog,QMenuBar,QMenu,QStatusBar,QToolBar { background:%2; }
-        QToolTip { color:%1; background:%3; border:1px solid %7; }
+        QToolTip { color:%1; background:%3; border:1px solid %7; padding:5px 7px; }
         QMenu::item:selected,QMenuBar::item:selected,QListWidget::item:selected { background:%5; color:%6; }
         QLineEdit,QComboBox,QSpinBox,QDoubleSpinBox,QListWidget,QPlainTextEdit,QTextBrowser {
             color:%1; background:%3; selection-background-color:%5; selection-color:%6;
@@ -78,6 +80,8 @@ void applyTheme(int index) {
         }
         QListWidget::item { padding:4px; }
         QPushButton,QToolButton { color:%1; background:%4; border:1px solid transparent; border-radius:4px; padding:4px 6px; }
+        /* Instant menus use the whole button. Play has its own split menu-arrow. */
+        QToolButton::menu-indicator { image:none; width:0px; height:0px; }
         QPushButton { border-color:%7; padding:6px 12px; }
         QPushButton:hover,QToolButton:hover,QPushButton:focus,QToolButton:focus,QLineEdit:focus { border-color:%5; }
         QToolButton:checked:enabled,QPushButton:checked:enabled,QToolButton#play:enabled { background:%5; color:%6; }
@@ -88,10 +92,10 @@ void applyTheme(int index) {
         QTabBar#CommandTabs::tab:hover { background:%4; }
         QFrame#CommandDivider { background:%7; border:none; }
         QToolBar#TileBrushes::separator { background:%7; width:1px; margin:3px 6px; }
-        QTreeWidget#PresetTree { background:%3; border:1px solid %7; border-radius:4px; padding:2px; }
-        QTreeWidget#PresetTree::item { padding:1px; }
-        QTreeWidget#PresetTree::item:hover:!selected { background:%4; }
-        QTreeWidget#PresetTree::item:selected { background:%5; color:%6; }
+        QTreeWidget#PresetTree,QTreeWidget#RuleExplorer { background:%3; border:1px solid %7; border-radius:4px; padding:2px; }
+        QTreeWidget#PresetTree::item,QTreeWidget#RuleExplorer::item { padding:1px; }
+        QTreeWidget#PresetTree::item:hover:!selected,QTreeWidget#RuleExplorer::item:hover:!selected { background:%4; }
+        QTreeWidget#PresetTree::item:selected,QTreeWidget#RuleExplorer::item:selected { background:%5; color:%6; }
         QFrame#CommandGroup QPushButton { padding:4px 5px; }
         QWidget:disabled { color:%7; }
         QFrame[canvasPanel="true"],QToolBar#CanvasNavigation,QToolButton#CanvasContext {
@@ -137,6 +141,8 @@ QIcon editorToolIcon(const QPixmap &mask, bool accent) {
 }
 
 void loadEditorAppearance() {
+    studio_icons::installButtonIcons();
+    studio_hints::install();
     applyTheme(savedTheme());
 }
 

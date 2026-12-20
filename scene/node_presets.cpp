@@ -1,3 +1,4 @@
+#include "studio_icons.hpp"
 #include "node_presets.hpp"
 #include "event_dialog.hpp"
 #include "node_graph.hpp"
@@ -89,6 +90,75 @@ QList<Preset> scenePresets(GameKind kind) {
         result.append({name,category,description,encode(graph)});
     };
     const QString flow="Game Flow", score="Objectives & Scoring", health="Player & Health";
+    auto subgraph=[&](QString label,QString hint,QJsonArray rows) {
+        result.append({label,"Functions",hint,encode(fromRules(rows))});
+    };
+    auto mechanic=[&](QString label,QString hint,QJsonArray rows) {
+        result.append({label,"Mechanics",hint,encode(fromRules(rows))});
+    };
+    const QString event=kind==GameKind::Arena ? "hit" : "pickup";
+    mechanic("Do Once","Play a chime only on the first pickup or hit. Set local.first to 0 to reset the gate.",
+        {QJsonArray{event,"once","local.first","chime",""}});
+    mechanic("Wait Then","Wait 500 ms after the last pickup or hit. Each new event restarts the countdown.",
+        {QJsonArray{event,"always","","after","delay=500"},
+         QJsonArray{"timer:delay","always","","message","Ready!"}});
+    mechanic("Wait Then · Ignore repeats","Wait 500 ms from the first event. Ignore new events until this timer expires.",
+        {QJsonArray{event,"chain",QJsonArray{QJsonArray{"AND NOT","running","delay"}},"after","delay=500"},
+         QJsonArray{"timer:delay","always","","message","Ready!"}});
+    mechanic("Branch","Roll once on pickup or hit. Open either call to edit its sequence of actions.",
+        {QJsonArray{event,"chance","50","call","winRoll","call","loseRoll"},
+         QJsonArray{"function:winRoll","always","","add","points=5"},
+         QJsonArray{"function:winRoll","always","","chime",""},
+         QJsonArray{"function:loseRoll","always","","message","Try again"}});
+    mechanic("Sequence","Run two actions in order on one call. Use Earlier or Later to change their order.",
+        {QJsonArray{event,"always","","call","sequence"},
+         QJsonArray{"function:sequence","always","","add","points=1"},
+         QJsonArray{"function:sequence","always","","message","Point earned"}});
+    const bool inventory=kind==GameKind::Room;
+    QJsonArray collect{
+         QJsonArray{kind==GameKind::Arena ? "out" : "pickup","chain",
+            QJsonArray{QJsonArray{"AND",inventory?"count":"score",inventory?"Coin=3":"3"},
+                       QJsonArray{"AND","once","local.paid"}},"call","collectReward"},
+         QJsonArray{"function:collectReward","always","","give","Key"},
+         QJsonArray{"function:collectReward","always","","hud","Reward|item|Key|4|44"},
+         QJsonArray{"function:collectReward","always","","message","Key earned!"}};
+    if(inventory)collect.append(QJsonArray{"function:collectReward","always","","quest","collection|0|1|Use the Key|-"});
+    mechanic("Collect N → Reward",inventory ?
+        "Collect three Coin items to earn a Key, update the HUD and advance the collection quest. Reset local.paid to 0 to allow another reward." :
+        "Reach score 3 to earn a Key and update the HUD. Edit Score equals and the reward subgraph.",collect);
+    if(inventory)
+        mechanic("Take Damage","Attach takeDamage to Interaction succeeded. Each prop gets its own shield, health and one-time reward.",
+            {QJsonArray{"function:takeDamage","once","self.ready","set","self.hp=2"},
+             QJsonArray{"function:takeDamage","once","self.blocked","call","blocked","call","strike"},
+             QJsonArray{"function:strike","atleast","self.hp=1","call","subtractHP|self.hp,1|self.hp"},
+             QJsonArray{"function:strike","below","self.hp=1","call","defeated","call","hurt"},
+             QJsonArray{"function:subtractHP|hp:int,damage:int|int","compare","arg.hp<=arg.damage","return","0"},
+             QJsonArray{"function:subtractHP|hp:int,damage:int|int","always","","return","arg.hp-arg.damage"},
+             QJsonArray{"function:blocked","always","","message","Blocked!"},
+             QJsonArray{"function:hurt","always","","message","Hit!"},
+             QJsonArray{"function:defeated","once","self.paid","call","giveReward","message","Already defeated"},
+             QJsonArray{"function:giveReward","always","","give","Coin"},
+             QJsonArray{"function:giveReward","always","","chime",""},
+             QJsonArray{"function:giveReward","always","","message","Defeated! +1 Coin"}});
+    subgraph("Reward function","A reusable reward subgraph. Call reward from any trigger in this scene.",
+        {QJsonArray{"pickup","always","","call","reward"},QJsonArray{"function:reward","always","","calc","points=points+10"}});
+    subgraph("Input cooldown","Press Center to call boost at most twice a second.",
+        {QJsonArray{"start","always","","bind","use=Center"},QJsonArray{"pressed:use","cooldown","boost=500","call","boost"},
+         QJsonArray{"function:boost","always","","chime",""}});
+    subgraph("Typed reward","Double a reward when the bonus input is true. Read the result in points.",
+        {QJsonArray{"start","always","","call","reward|5,1|points"},
+         QJsonArray{"function:reward|amount:int,bonus:bool|int","always","","return","arg.amount*(1+arg.bonus)"}});
+    if(kind==GameKind::Room)
+        subgraph("Delayed interaction","After interacting, wait 300 ms to call response. Accept another interaction after one second.",
+            {QJsonArray{"interact","cooldown","busy=1000","after","respond=300"},
+             QJsonArray{"timer:respond","always","","call","response"},
+             QJsonArray{"function:response","always","","message","Ready!"}});
+    if(kind==GameKind::Tiles)
+        subgraph("Platform controls","Left and Right to run, Up to jump. Add solid ground below the player.",
+            {QJsonArray{"start","always","","gravity","24"},QJsonArray{"start","always","","friction","18"},
+             QJsonArray{"start","always","","bind","leap=Up"},QJsonArray{"pressed:leap","always","","jump","10"},
+             QJsonArray{"start","always","","bind","east=Right"},QJsonArray{"held:east","always","","velocity","6,*"},
+             QJsonArray{"start","always","","bind","west=Left"},QJsonArray{"held:west","always","","velocity","-6,*"}});
     add("Welcome","Timers & Triggers","Game starts. Display a message at the start.",{"start","always","","message","Ready!"});
     add("Pickup sound","Inventory","Play a chime on each pickup.",{"pickup","always","","chime",""});
     if (kind==GameKind::Tiles)
@@ -148,6 +218,7 @@ PresetBrowser::PresetBrowser() {
     search->setClearButtonEnabled(true);
     row->addWidget(search,1);
     star=new QToolButton;
+    star->setIcon(studio_icons::glyph(studio_icons::Mark::Star));
     star->setCheckable(true);
     row->addWidget(star);
     list->setMinimumHeight(36);
@@ -258,7 +329,7 @@ void PresetBrowser::refresh() {
     const QSignalBlocker guard(list);
     list->clear();
     const QStringList categories={"Favorites","Recently Used","Interaction","Inventory","Doors & Travel",
-        "Quests & Dialogue","Objectives & Scoring","Timers & Triggers","Player & Health","Game Flow","My Presets"};
+        "Quests & Dialogue","Objectives & Scoring","Timers & Triggers","Mechanics","Functions","Player & Health","Game Flow","Project groups","My Presets"};
     const bool props=std::any_of(entries.cbegin(),entries.cend(),[](const auto &p){return p.object();});
     const bool rules=std::any_of(entries.cbegin(),entries.cend(),[](const auto &p){return !p.object();});
     QTreeWidgetItem *selected=nullptr;

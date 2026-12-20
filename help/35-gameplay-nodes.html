@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Control props, trigger zones, trade items, ask questions and save a game with nodes</title></head>
+<body>
+<h1>Build a two-stage lock and a market</h1>
+<p>Choose <b>File → Open…</b> to try the sample scenes below. Open <b>Gameplay → Node Editor</b> to follow the wires. Use <b>Add Rule</b> to create a row, choose each operation and set its value. Use <b>Earlier</b> and <b>Later</b> to change the order. Click <b>Check rules</b> and <b>Apply</b> before testing.</p>
+<h2 id="props">Pick a prop in the 3D view</h2>
+<ol>
+<li>Open <b>examples/Twin Locks.picoscene</b>. Choose <b>Scene rules</b> and click <b>Hide prop</b> on action 3.</li>
+<li>Under <b>Properties</b>, click <b>Pick in view</b> and click the wooden door in the 3D view. <b>Target</b> should show <b>2 · wooden-door</b>. You can also choose it from the list. Press <b>Esc</b> to cancel picking.</li>
+<li>Check that <b>Collision off</b> targets the same door and <b>Interaction off</b> targets the crate. Press <b>F5</b>, then <b>E</b> twice. On PicoCalc press Center twice. The gate stays closed on the first press and disappears on the second. Walk forward to reach the finish.</li>
+</ol>
+<p><img src="images/prop-target.png" width="820" alt="Twin Locks graph with the crate condition, Else branch and Hide prop targeting the wooden door"></p>
+<p>Choose a free prop in the same 3D room. A link follows the prop when you reorder objects. If you delete it, pick another target. The following controls work independently.</p>
+<ul>
+<li><b>Show prop</b>, <b>Hide prop</b> and <b>Toggle visibility</b> change what the player sees. A hidden wall can still block movement.</li>
+<li><b>Collision on</b>, <b>Collision off</b> and <b>Toggle collision</b> change whether the player can walk through the prop.</li>
+<li><b>Interaction on</b>, <b>Interaction off</b> and <b>Toggle interaction</b> control Touch and Interact events. They do not reset a completed one-shot event.</li>
+</ul>
+<p>To move and spawn props, try <a href="36-live-props.html">Switchyard</a>. You can save the switch and its linked props as a reusable prefab.</p>
+<h2 id="guards">Check an object before it gives an item or opens a door</h2>
+<ol>
+<li>In Twin Locks, select the crate and open its <b>Object</b> tab. Open the condition's operation menu and choose <b>Edit event conditions…</b>. The editor selects its <b>Object event</b> in <b>Scene rules</b>. For a new event it adds <b>Always → Allow event</b>.</li>
+<li>Follow <b>Has item</b> with <b>Flag set</b> and choose <b>AND</b> under <b>Combine</b>. In this sample the player has Key but the ready flag starts clear. The first attempt takes <a href="23-node-editor.html#else">Else</a> and sets ready. The crate's own message waits.</li>
+<li>The next attempt runs <b>Send signal</b> with <code>open</code>. Each <b>Signal received</b> with that name runs in order. Open <a href="05-play.html#inspector">Play Inspector</a> to see the flag and recent actions.</li>
+</ol>
+<p>A failed object check blocks the prop's built-in effects. Its Else action can explain why. Use <b>Allow event</b> on success when the prop already has all the actions you need. The prop's own item requirement still applies. <b>Touch object</b> and <b>Interact</b> in Scene rules run after success. Signal processing stops after 32 events in one chain to contain loops.</p>
+<h2 id="market">Enter a zone and choose an answer</h2>
+<ol>
+<li>Open <b>examples/Market Day.picoscene</b>. Press <b>F5</b>, then <b>Enter</b>. Move one tile right. The question appears with <b>Trade</b> selected.</li>
+<li>Press Up to wrap to <b>Leave</b>. Press Enter or Center. You return to the checkpoint with three coins.</li>
+<li>Move right and confirm <b>Trade</b>. In Play Inspector look for one Coin, one Pass and a random reward. Move right twice more. The first gem uses the pass and ends the game with <b>Market complete</b>.</li>
+</ol>
+<p><img src="images/market-dialogue.png" width="660" alt="Market Day paused for a choice between Trade and Leave"></p>
+<p><b>Enter zone</b> and <b>Leave zone</b> take <code>x,z,width,depth</code>. On a tile map count column and row from zero at the top left. In 3D use world X and Z. The zone includes its starting edges and excludes its far edges. The shop at <code>2,1,1,1</code> covers one tile. Entering fires once, including a start inside the zone. Staying inside does not repeat it.</p>
+<p><b>Ask question</b> uses <code>shop|Trade two coins?|Trade|Leave</code>. Enter a name, a question and two to four answers. Each line of visible text can have up to 22 characters. Arrow keys move the highlight while play and timers pause. Connect <b>Answer chosen</b> with <code>shop=1</code> for Trade or <code>shop=2</code> for Leave. Each answer can lead to another question.</p>
+<h2 id="items">Trade items and choose random loot</h2>
+<ol>
+<li>Find <b>Give quantity</b> with <code>Coin=3</code>. Change it to <code>Coin=1</code>, apply and play again.</li>
+<li>Select Trade. <b>Item count ≥</b> checks <code>Coin=2</code>. You should see <b>Need two coins</b> and keep your coin. Restore <code>Coin=3</code> when finished.</li>
+</ol>
+<p><b>Trade items</b> with <code>Coin=2|Pass=1</code> charges two coins and gives a pass together. <b>Use quantity</b> with <code>Pass=1</code> spends one pass. Each quantity is 1–9999. Insufficient stock stops the action chain without spending anything. <b>Give item</b> adds one, <b>Take item</b> removes one and <b>Has item</b> checks for at least one.</p>
+<p><b>Chance (%)</b> accepts 0–100. Change 100 to 50 for a chance of a bonus. <b>Random item</b> chooses one of two to eight entries such as <code>Apple|Berry</code>. <b>Random seed</b> accepts 1–65535. Without a seed the sequence can vary from run to run. Use the same seed and action order to reproduce a playthrough. Market Day uses 7 and awards Apple on its first trade.</p>
+<h2 id="save">Keep progress through doors and across launches</h2>
+<p><b>Set flag</b>, <b>Clear flag</b> and <b>Flag set</b> use a name such as <code>paid</code>. Unset flags are false. Flags and <a href="22-gameplay.html#counters">counters</a> travel through doors. Prefix a name with <code>local.</code> to clear it when leaving the room, for example <code>local.market</code> or <code>local.visits=1</code>. Prop overrides and active timers belong to the current room. Restarting a run or starting a new Game Flow level clears live state.</p>
+<ol>
+<li>Start Market Day, move right and choose Trade. <b>Save game</b> writes the slot <code>market</code>. Wait for <b>Game saved</b>.</li>
+<li>Stop and start Play again, or relaunch the same PicoCalc app. Enter the game and move down once from the start. <b>Load game</b> reads <code>market</code>. You return to the shop with the pass, reward and one coin. The question stays closed.</li>
+</ol>
+<p>On PicoCalc, <b>Out of memory</b> means the game ran short of working memory. If this happens during a load, leave the slot intact, relaunch the app and try <b>Load game</b> again. Wait for <b>Game loaded</b> before saving over the slot.</p>
+<p><b>Set checkpoint</b> keeps a snapshot for the current run. <b>Respawn</b> returns there. Named saves persist in the Studio application data folder under <code>play-saves</code> or beside the exported app on SD. Use a short slot name starting with a letter or underscore, up to 20 letters, digits or underscores. A new save replaces that slot. A compatible 3D update can keep a slot when you change the door prompt or message. See <a href="39-beacon-run.html#quest">Remember room and quest stages</a> for a save and reload example. Missing or incompatible data leaves the game running.</p>
+<p>Snapshots include position, inventory, counters, flags, timers and random state. They also keep remaining gems in 2D or the room, facing direction, completed events, active gates and prop changes in 3D. A question, checkpoint, respawn, save or load ends its action chain. Put changes you want to keep before the snapshot node.</p>
+</body></html>

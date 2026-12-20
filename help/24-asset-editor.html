@@ -11,12 +11,13 @@
 </ol>
 <h2>Arrange the Asset Editor</h2>
 <ol>
-<li>Choose <b>Model</b>. The camera list sits to the left of the task tabs. Choose <b>Move</b> under <b>Modify</b>. The highlighted button and the menu above the canvas show the active tool.</li>
+<li>Choose <b>Model</b>. The camera list sits to the left of the task tabs. Choose <b>Move</b> under <b>Modify</b>. The highlighted button and the menu above the canvas show the same Move icon.</li>
 <li>Drag <b>Tools</b> by its title or choose <b>Dock → Dock Left</b>. Collapse <b>Inspector</b> to see more of the model. Click the menu above the canvas and choose <b>Inspector</b> to expand it again.</li>
 <li>Switch to <b>Texture</b>. The toolbar now shows <b>Paint</b> and <b>Image</b>. Your dock stays in place. Choose <b>Panels → Restore Default Layout</b> to return both panels to the canvas.</li>
 </ol>
 <p>Use <b>Panels</b> to reopen a closed panel. The Asset Editor remembers its layout separately from the <a href="15-workspace.html">scene workspace</a>. <b>Help → Asset Editor Guide</b> or <b>F1</b> opens this page inside the editor. Press <b>Esc</b> to close the guide and return to your draft.</p>
 <p>The seven shortcuts at the top are <b>New</b>, <b>Open Library Asset…</b>, <b>Save Project…</b>, <b>Export…</b>, <b>Edit in Blender…</b>, <b>Undo</b> and <b>Redo</b>. In a narrow window some commands show only their icons. Hover for the command name.</p>
+<p><img src="images/asset-tools.png" width="640" alt="The crate in the Model tab with the Select icon repeated on the canvas, Tools at the left and Inspector at the right"></p>
 <h2 id="orbit">Orbit around a model</h2>
 <ol>
 <li>Open a crate in <b>Model</b> and choose <b>Perspective</b>. Right-drag across the canvas or hold <b>Shift</b> and middle-drag. The crate turns in view around a green dot. Its geometry and selection stay unchanged. A right-click without dragging opens the <a href="17-pie-menus.html">model wheel</a>.</li>
@@ -43,5 +44,10 @@
 </ol>
 <p>The magnet under <b>Modify</b> opens <b>Snapping</b>. Choose a distance to move in steps when dragging an axis. Rotation rings snap to 15° increments. Choose <b>Off</b> to move freely. The neighboring <b>Mesh tools</b> menu also offers <b>Selection</b> and <b>Pivot</b> commands.</p>
 <p>For <b>Bevel</b> pick one shared edge. <b>Fill Hole</b> needs one boundary loop and <b>Bridge</b> needs two with equal edge counts. For <b>Union</b>, <b>Difference</b> or <b>Intersection</b>, select one closed solid. The remaining faces form the second solid. Difference subtracts the second from the first. <b>Decimate</b> uses Amount as the percentage to keep and stops if further collapses are unsafe. <b>Cleanup</b> removes duplicate and degenerate faces.</p>
-<p>Choose <b>File → New</b> for a fresh box or <b>File → Open Library Asset…</b> to search the same previews and Favorites as in the scene. Select an entry and click <b>Open</b> to load a copy. Right-click a result to <a href="01-assets.html#menu">manage library entries</a>. <b>Delete from Library…</b> always asks for confirmation and keeps the current draft. Use <b>Edit → Undo</b> and <b>Edit → Redo</b> while editing. <b>Return to Scene</b> leaves without applying the draft. <a href="06-files.html">File → Save Project…</a> writes editable source. Continue with <a href="25-textures.html">Texture</a> or <a href="26-animation.html">Animation</a>.</p>
+<p>Choose <b>File → New</b> for a fresh box or <b>File → Open Library Asset…</b> to open the <b>Library</b> dock. Search the same previews and Favorites as in the scene. Select an entry and click <b>Open</b> to load a copy. Right-click a result to <a href="01-assets.html#menu">manage library entries</a>. <b>Delete from Library…</b> always asks for confirmation and keeps the current draft. Use <b>Edit → Undo</b> and <b>Edit → Redo</b> while editing. <b>Return to Scene</b> leaves without applying the draft. <a href="06-files.html">File → Save Project…</a> writes editable source. Continue with <a href="25-textures.html">Texture</a> or <a href="26-animation.html">Animation</a>.</p>
+<h2>Check an edit before saving</h2>
+<ol>
+<li>Edit the model or texture. Read the status line for the face count and available undo steps. Use <b>Check UVs</b> when checking texture coordinates.</li>
+<li>If the editor reports a blocked operation, hover over the message to read the full reason. Correct the input and repeat the operation before using <b>Save to Library</b>.</li>
+</ol>
 </body></html>

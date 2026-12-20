@@ -6,6 +6,11 @@
 </head>
 <body>
 <h1>Place, import and delete library assets</h1>
+<h2>Insert a model from the ribbon</h2>
+<ol>
+<li>In a 3D room choose <a href="42-ribbon.html"><b>Insert → Gallery</b></a>. Look under <b>More…</b> if the Assets group is folded.</li>
+<li>Choose the crate thumbnail. Studio switches to Design and selects the new crate at the scene origin. Drag a Move arrow to position it.</li>
+</ol>
 <h2>Find a model and keep it in Favorites</h2>
 <ol>
 <li>Choose <b>Design → Add Asset</b>. Change <b>All assets</b> to <b>Models</b> and type <b>house</b> in <b>Search assets</b>. An exact name match is selected first. The list shows a preview and triangle count for each match. The counter shows matches out of the full library.</li>
@@ -18,7 +23,7 @@
 <ol>
 <li>Choose <b>Design → Add Asset</b>, search for <b>crate</b> and right-click its preview. Choose <b>Duplicate…</b>, enter <b>Garden crate</b> and click <b>Duplicate</b>. The new copy is selected and inherits the original category.</li>
 <li>Right-click <b>Garden crate</b> and choose <b>Add to scene</b>. Right-click it again and choose <b>Select in Scene (1)</b>. The view frames the crate. The number counts unlocked, visible copies in this scene.</li>
-<li>Choose <b>Rename in Library…</b> to change the local label. Placed objects and source files keep their names. Search by either name. <b>Copy Name</b> copies the library label and <b>Asset Details…</b> shows the original name and asset information.</li>
+<li>Choose <b>Rename in Library…</b> to change the local label. Placed objects and source files keep their names. Search by either name. <b>Copy Name</b> copies the library label and <b>Asset Details…</b> opens a tab in the <a href="15-workspace.html#tools">Tools dock</a>. It shows the preview, original name and category. Click <b>Close</b> to dismiss the tab.</li>
 </ol>
 <p><img src="images/library-menu.png" width="502" alt="Garden crate context menu with scene, edit, duplicate, rename, favorite, category and delete commands"></p>
 <p>Right-click an entry or empty space and choose <a href="32-generator.html">Generate Asset…</a> to create a tree, rock or building. Right-click empty list space for <b>New Asset…</b> and <b>Import assets…</b>. In <b>File → Open Library Asset…</b> inside the Asset Editor, right-click a result to <b>Open</b> it or manage the same library. Library changes take effect even if you cancel the Open dialog.</p>
@@ -54,7 +59,7 @@
 <li>Drag a result onto the layout to place its origin at ground height. In 3D, drop over a visible surface to place its origin there. Front and side views use the view’s editing plane over empty space.</li>
 <li>Choose <b>Move</b> to adjust it. With the toolbar library, double-click an item or click <b>Add to scene</b> to place it at the world origin. To place it at a specific ground position, use <a href="17-pie-menus.html">Add Asset from the pie menu</a>.</li>
 </ol>
-<p><img src="images/library.png" width="640" alt="Design toolbar with Asset Editor and the Asset Library filtered to house, in Buildings, with Set category and Edit in Blender"></p>
+<p><img src="images/library.png" width="640" alt="Design ribbon and Asset Library filtered to house with Set category and Edit in Blender"></p>
 <p><small>The highlighted star marks the house as a favorite. Drag its preview into the view to choose its position.</small></p>
 <h2>Import a textured mesh</h2>
 <ol>
@@ -74,9 +79,14 @@
 <ol>
 <li>Choose <b>Import assets…</b> and select a PWBB v1 <b>.bin</b> file. For a Blender export, keep its matching <b>.bin.json</b> beside it. A folder containing a single billboard can also use <b>metadata.json</b>. Older Picoware Blender exports with a <b>.colliders</b> file and no facing metadata use the default −Y front (90°). Studio flags that assumption.</li>
 <li>Search for <b>billboard</b> and drag the thumbnail into the layout. Use <b>Rotation Y</b> in the inspector to adjust its facing direction.</li>
-<li>Click <b>Play</b> and walk around it to check its directional views and animation. For a custom front on an older export, open <b>Edit Asset… → Billboard</b>, adjust <b>View zero °</b> and save the corrected copy. For example, use 0 for +X with no view angle.</li>
+<li>Click <b>Play Scene</b> and walk around it to check its directional views and animation. For a custom front on an older export, open <b>Edit Asset… → Billboard</b>, adjust <b>View zero °</b> and save the corrected copy. For example, use 0 for +X with no view angle.</li>
 <li>Choose <b>File → Save</b>. Import the same billboard with a different facing calibration in another scene. When you reopen the first scene, the billboard should still face the original direction.</li>
 </ol>
 <p>To change an existing free prop’s appearance, right-click it and choose <b>More… → Replace sprite</b>. Its transform stays in place. For grid-addressed roads and lots, see <a href="07-city.html">Build a PicoGTA block</a>.</p>
+<h2>Place the same asset again</h2>
+<ol>
+<li>Search for an asset in <b>Add Asset</b>. The library remembers the last typed search. Mark a favorite with the star. Press Ctrl+Shift+L for <b>View → Favorite assets</b> to see just those assets.</li>
+<li>Drag the asset over visible ground. A green marker shows its position. A red marker explains why the editor cannot place it. Drop on valid ground to create the prop.</li>
+</ol>
 </body>
 </html>

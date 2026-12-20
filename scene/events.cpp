@@ -2,8 +2,13 @@
 #include <QStringList>
 
 QJsonObject ObjectEvent::json() const {
-    return {{"trigger",trigger},{"prompt",prompt},{"required",required},{"give",give},{"message",message},
+    QJsonObject data{{"trigger",trigger},{"prompt",prompt},{"required",required},{"give",give},{"message",message},
             {"otherwise",otherwise},{"destination",destination},{"id",id},{"once",once},{"remove",remove},{"finish",finish},{"sound",sound}};
+    if (!openTarget.isNull()) {
+        data["openTarget"]=openTarget.toString(QUuid::WithoutBraces);
+        data["openSeconds"]=openSeconds;
+    }
+    return data;
 }
 
 bool ObjectEvent::read(const QJsonObject &j, ObjectEvent &e) {
@@ -12,6 +17,11 @@ bool ObjectEvent::read(const QJsonObject &j, ObjectEvent &e) {
     e = {j["trigger"].toString(), j["prompt"].toString(), j["required"].toString(), j["give"].toString(),
          j["message"].toString(), j["otherwise"].toString(), j["destination"].toString(), j["id"].toString(),
          j["once"].toBool(), j["remove"].toBool(), j["finish"].toBool(), j["sound"].toBool()};
+    if (j.contains("openTarget") || j.contains("openSeconds")) {
+        e.openTarget=QUuid(j["openTarget"].toString());
+        e.openSeconds=j["openSeconds"].toInt(-1);
+        if (e.openTarget.isNull() || e.openSeconds<1 || e.openSeconds>300) return false;
+    }
     return (e.trigger=="touch" || e.trigger=="interact") && !e.id.isEmpty() &&
            (!j.contains("finish") || j["finish"].isBool()) && (!j.contains("sound") || j["sound"].isBool()) &&
            (!e.finish || e.destination.isEmpty()) && j["once"].isBool() && j["remove"].isBool();

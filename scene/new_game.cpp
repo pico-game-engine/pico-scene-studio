@@ -1,4 +1,6 @@
 #include "new_game.hpp"
+#include "studio_icons.hpp"
+#include <QAbstractButton>
 #include <QDir>
 #include <QFileDialog>
 #include <QFormLayout>
@@ -86,6 +88,8 @@ std::optional<NewGame> chooseNewGame(QWidget *parent) {
     wizard.setWizardStyle(QWizard::ClassicStyle);
     wizard.setWindowTitle("New Game");
     wizard.setOption(QWizard::NoBackButtonOnStartPage);
+    wizard.setButtonText(QWizard::BackButton, "Back");
+    wizard.setButtonText(QWizard::NextButton, "Next");
     wizard.setButtonText(QWizard::FinishButton, "Create Project");
     auto *page = new QWizardPage;
     page->setTitle("Choose a game preset");
@@ -126,7 +130,22 @@ std::optional<NewGame> chooseNewGame(QWidget *parent) {
     });
     QObject::connect(list, &QListWidget::itemActivated, &wizard, &QWizard::next);
     list->setCurrentRow(0);
+    bool play=false;
+    wizard.setOption(QWizard::HaveCustomButton1,true);
+    wizard.setButtonText(QWizard::CustomButton1,"Create and Play");
+    auto *quick=wizard.button(QWizard::CustomButton1);
+    quick->setIcon(studio_icons::commandIcon("Create and Play"));
+    wizard.button(QWizard::BackButton)->setIcon(studio_icons::commandIcon("Back"));
+    wizard.button(QWizard::NextButton)->setIcon(studio_icons::commandIcon("Next"));
+    wizard.button(QWizard::FinishButton)->setIcon(studio_icons::commandIcon("Create Project"));
+    auto sync=[&]{quick->setVisible(wizard.currentPage()==destination);quick->setEnabled(destination->isComplete());};
+    QObject::connect(&wizard,&QWizard::currentIdChanged,&wizard,sync);
+    QObject::connect(destination,&QWizardPage::completeChanged,&wizard,sync);
+    QObject::connect(quick,&QAbstractButton::clicked,&wizard,[&]{
+        if(wizard.currentPage()!=destination || !destination->isComplete())return;
+        play=true;wizard.accept();
+    });
     wizard.resize(700, 640);
     if (wizard.exec() != QDialog::Accepted) return {};
-    return NewGame{presets[list->currentRow()].starter, destination->folder()};
+    return NewGame{presets[list->currentRow()].starter, destination->folder(),play};
 }

@@ -1,3 +1,4 @@
+#include "tool_form.hpp"
 #include "studio_log.hpp"
 #include <QApplication>
 #include <QDateTime>
@@ -92,7 +93,7 @@ void addMenuActions(QMenu *menu) {
         }
     };
     menu->addAction("View Log…", menu, [menu, openFolder] {
-        QDialog dialog(menu->parentWidget());
+        auto &dialog=*new ToolForm(menu->parentWidget());
         dialog.setWindowTitle("Studio Log");
         dialog.resize(820, 460);
         auto *layout = new QVBoxLayout(&dialog);
@@ -116,7 +117,7 @@ void addMenuActions(QMenu *menu) {
                          &QPushButton::clicked, &dialog, openFolder);
         QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
         QTimer::singleShot(0, &dialog, refresh);
-        dialog.exec();
+        dialog.present();
     });
     menu->addAction("Open Log Folder", menu, openFolder);
 }

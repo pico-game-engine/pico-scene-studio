@@ -1,3 +1,4 @@
+#include "tool_form.hpp"
 #include "game_flow.hpp"
 #include "asset_document.hpp"
 #include <QCheckBox>
@@ -22,15 +23,17 @@
 
 namespace flow {
 namespace {
-// The preview and player share the same 320-pixel layout. Keep overlay text
+// The editable source stays square even when the device is rectangular. Keep overlay text
 // separate from the artwork, so editing a title never overwrites the image.
 class ScreenCanvas final : public QWidget {
+    GameDisplay display;
     QPoint last;
     QImage original;
     bool dragging=false;
     QRect frame() const {
-        int side=qMin(width(),height());
-        return {(width()-side)/2,(height()-side)/2,side,side};
+        auto target=display.fit(rect());
+        int side=qMin(target.width(),target.height());
+        return {target.left()+(target.width()-side)/2,target.top()+(target.height()-side)/2,side,side};
     }
     QPoint pixel(QPointF p) const {
         return ((p-frame().topLeft())*(320./frame().width())).toPoint();
@@ -72,9 +75,7 @@ class ScreenCanvas final : public QWidget {
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);
         p.fillRect(rect(),QColor("#0d151a"));
-        p.translate(frame().topLeft());
-        p.scale(frame().width()/320.,frame().width()/320.);
-        paintScreen(p,node,image,choice,progress);
+        paintScreen(p,rect(),display,node,image,choice,progress);
     }
 
   public:
@@ -87,7 +88,7 @@ class ScreenCanvas final : public QWidget {
     bool editable=false,move=false;
     std::function<void()> changed;
     std::function<void(QColor)> colorChanged;
-    explicit ScreenCanvas(const QJsonObject &screen) : node(screen),image(picture(screen)) {
+    explicit ScreenCanvas(const QJsonObject &screen,GameDisplay board) : display(board),node(screen),image(picture(screen)) {
         setMinimumSize(300,300);
         setObjectName("ScreenArtwork");
     }
@@ -105,15 +106,15 @@ class ScreenCanvas final : public QWidget {
 };
 }
 
-bool editScreen(QWidget *parent,QJsonObject &screen) {
+void editScreen(QWidget *parent,const QJsonObject &screen,GameDisplay display,std::function<void(QJsonObject)> apply) {
     const auto kind=screen["kind"].toString();
-    QDialog d(parent);
+    auto &d=*new ToolForm(parent);
     d.setObjectName("FlowScreenEditor");
     d.setWindowTitle(kind=="splash" ? "Logo Editor" : name(kind)+" Editor");
     auto *outer=new QVBoxLayout(&d);
     auto *row=new QHBoxLayout;
     outer->addLayout(row,1);
-    auto *view=new ScreenCanvas(screen);
+    auto *view=new ScreenCanvas(screen,display);
     row->addWidget(view,1);
     auto *tools=new QWidget;
     tools->setFixedWidth(272);
@@ -223,7 +224,7 @@ bool editScreen(QWidget *parent,QJsonObject &screen) {
     buttons->button(QDialogButtonBox::Ok)->setText("Apply");
     outer->addWidget(buttons);
     QObject::connect(buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);
-    QObject::connect(buttons,&QDialogButtonBox::accepted,&d,[&]{
+    QObject::connect(buttons,&QDialogButtonBox::accepted,&d,[view,&d]{
         const auto lines=view->node["title"].toString().split('\n');
         if (lines.size()>32 || std::any_of(lines.begin(),lines.end(),[](QString s){return s.size()>32;})) {
             QMessageBox::warning(&d,"Credits","Use up to 32 lines with up to 32 characters each.");return;
@@ -234,10 +235,12 @@ bool editScreen(QWidget *parent,QJsonObject &screen) {
         d.accept();
     });
     d.resize(748,510);
-    if (d.exec()!=QDialog::Accepted) return false;
-    screen=view->node;
-    if (view->image.isNull()) screen.remove("art");
-    else screen["art"]=encodePicture(view->image);
-    return true;
+    QObject::connect(&d,&QDialog::accepted,&d,[view,apply]{
+        auto result=view->node;
+        if (view->image.isNull()) result.remove("art");
+        else result["art"]=encodePicture(view->image);
+        apply(result);
+    });
+    d.present();
 }
 }

@@ -41,6 +41,7 @@ class SceneBillboard : public Entity {
         side = b.frames.side;
         return b.frameFor(radians, b.worldFacing) + side*side;
     }
+    void selectPose(unsigned n) {pose=n%frames.poses;fraction=0;}
     void setTime(float seconds) {
         const float position = fmaxf(seconds, 0) * frames.fps;
         const float frame = floorf(position);

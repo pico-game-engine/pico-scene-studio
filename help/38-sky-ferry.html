@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Sky Ferry — 3D player physics, prop functions, collision boxes, state machines, cameras, particles, panels and profiling</title></head>
+<body>
+<h1>Ride the ferry and collect the key</h1>
+<ol>
+<li>Choose <b>File → Open…</b> and open <b>examples/Sky Ferry.picoscene</b>. Click <b>Play Scene</b>. Wait for the camera to settle behind the player.</li>
+<li>Press <b>E</b> (Center on PicoCalc) to jump, then immediately hold <b>Up</b>. Release Up when you reach the middle of the platform. You should move sideways with it.</li>
+<li>Walk forward through the key. Look for <b>Key collected!</b> and the key disappearing. Click <b>Stop</b> to reset the scene.</li>
+</ol>
+<p><img src="images/ferry-play.png" width="640" alt="Snow falling around the player in front of the ferry in desktop Play"></p>
+<p>For the examples below, open <b>Gameplay → Node Editor → Scene rules</b>. Use the <a href="23-node-editor.html#explorer">Rule Explorer</a> to find the named action and select it. After changes, click <b>Check rules</b> and <b>Apply</b>, then start Play again.</p>
+
+<h2 id="functions">Give two props the same function and separate counters</h2>
+<ol>
+<li>Select the key’s <b>Run prop function</b> node. Click <b>Edit function…</b> to go to the <b>Function entry</b> named <code>count</code>. A new name creates a function with <b>Add to counter</b> set to <code>self.calls=1</code>.</li>
+<li>Find the second <b>Run prop function</b>. It runs <code>count</code> for the crate. Keep both calls on <b>Game starts</b>.</li>
+<li>Play and open <b>View → Play Inspector</b>. Both props start at 1. Jump once without moving. Only the crate’s counter reaches 2. Collect the key to increase its counter.</li>
+</ol>
+<p>Use <code>self.</code> inside a prop function to keep a value on that instance. Nested <b>Call function</b> nodes keep the same owner. A plain name shares the value across props. A <code>local.</code> counter lasts for the room. When you <a href="36-live-props.html">save a prop prefab</a>, every insertion gets its own function names and panel signals.</p>
+
+<h2 id="states">Edit a state machine</h2>
+<ol>
+<li>Select the key’s <b>State machine</b> and click <b>Edit states…</b>. Its <b>Initial state</b> is <code>waiting</code>.</li>
+<li>Follow the <code>touch</code> arrow to <code>collected</code>. The <b>Function</b> column runs <code>reward</code> after the state changes. The <b>Prop state is</b> test in that function now passes.</li>
+<li>Use <b>Add transition</b> to add another event. For example, connect <code>waiting</code> to <code>collected</code> on <code>unlock</code> with function <code>reward</code> and pose 0. Click <b>OK</b>. Add <b>Send state event</b> for the key with value <code>unlock</code> after its setup. The key is collected remotely.</li>
+</ol>
+<p><img src="images/ferry-states.png" alt="Two arrows and the matching rows for touch and reset in the key state machine"></p>
+<p>Use one transition per state and event pair, up to 16. Use a dash to skip the function. An interaction sends <code>use</code>, player contact sends <code>touch</code> and a <b>Props collide</b> pair sends <code>hit</code> to its first prop. Custom events can call movement functions for patrol or chase. For an animated billboard, <b>Pose</b> 1 selects its first frame. Pose 0 returns to normal playback.</p>
+
+<h2 id="physics">Change a jump, a moving platform and a trigger area</h2>
+<ol>
+<li>Inspect <b>Player physics</b> on <b>Game starts</b>. The values <code>18,4,22,18</code> set gravity, maximum speed, acceleration and braking. <b>Player model</b> places a prop at the player’s feet.</li>
+<li>Change <b>Jump in 3D</b> from 7 to 8. Play again. The jump reaches higher. A second press in midair has no effect.</li>
+<li>Inspect the ferry’s <b>Collision box</b>. Its value <code>2,1,2.8,0.55,2.4,0,platform</code> gives it a one-way landing surface. The patrol moves the platform and carries a standing player.</li>
+<li>Inspect the key’s box. Its <code>sensor</code> detects a crossing without stopping the player. The far crate uses <code>solid</code> to stop movement.</li>
+</ol>
+<p>Enter layer, mask, width, height, depth, vertical offset and kind. Box sides follow the world axes. Use layer bits 1, 2, 4, 8 and so on through 128. Add the bits to allow several layers. Both masks must accept the other layer. The player uses 1 and ordinary props default to 2. Set the key’s mask to 0 and it will ignore the player.</p>
+
+<h2 id="camera">Switch cameras and add weather</h2>
+<ol>
+<li>In Play press <b>Down</b>, select <b>Lookout</b> and press <b>Enter</b>. The camera moves to a fixed viewpoint, then returns behind the player.</li>
+<li>Inspect <b>3D camera</b> on the follow timer. Change <code>follow,3,0.1,650</code> to <code>follow,4,0.4,650</code>. The camera settles farther back and higher over 650 milliseconds.</li>
+<li>Change <b>Particles</b> on <b>Game starts</b> to <code>rain,32,0,160,150</code>. Play to see rain. Jump once to replace it with a short burst of sparks.</li>
+</ol>
+<p>Camera values use <code>eye,ms</code>, <code>follow,distance,lift,ms</code> or <code>fixed,X,Z,height,yaw,ms</code>. Zero milliseconds cuts immediately. Particles use rain, snow, dust, sparks or off, followed by count (1–64), duration in milliseconds (0 loops) and screen X and Y (0–319). Dust and sparks start at those coordinates. Only one effect runs at a time.</p>
+
+<h2 id="panel">Design a pause menu, shop, dialogue and inventory</h2>
+<ol>
+<li>Select <b>Open panel</b> on the menu input and click <b>Design panel…</b>. In <b>UI Designer</b>, drag the panel within the preview to position it. Pick a <b>Portrait</b> color and click pixels to paint the 8 × 8 face.</li>
+<li>Keep <b>Shop</b> connected to <code>shop</code>. Each button sends its named signal on confirmation. Enter a dash to close and resume. Click <b>Use layers</b>, then <b>Apply</b> in the Node Editor.</li>
+<li>In Play press <b>Down</b> to pause. Confirm <b>Shop</b>, then <b>Pass for 2 coins</b> with Enter or Center. <b>Trade items</b> spends two coins before the welcome dialogue opens.</li>
+<li>Select <b>Show bag</b>. The inventory grid shows one Coin and one Pass. Use the arrows to move and Enter or Center to return to the game.</li>
+</ol>
+<p><img src="images/ferry-panel.png" width="680" alt="Panel designer with four button signals, a position preview and portrait palette"></p>
+<p><img src="images/ferry-bag.png" width="640" alt="Two inventory slots showing a coin and a pass after purchase"></p>
+<p>Menu, shop and dialogue panels take up to four buttons. Inventory displays the player’s items automatically, eight per page. Place <b>Open panel</b> last in its action sequence. Use signal nodes for the next action.</p>
+
+<h2 id="profile">Find a slow node or a memory spike</h2>
+<ol>
+<li>Keep <b>Performance profiler</b> set to <code>on</code> on <b>Game starts</b>. Play the scene and open <b>View → Play Inspector</b>. Read the desktop FPS and slowest frame across the last 24 samples.</li>
+<li>Match the <b>Most time</b> row number to the numbered event history. The total includes calls made inside a function. Repeating an inexpensive action often can put it first.</li>
+<li>Use <b>Build → Build Picoware App…</b> and <a href="14-usb-install.html">run the app on PicoCalc</a>. Walk the same route. Orange bars track frame intervals and green bars track free heap. The header shows FPS, free KB, draw time, the busiest row and its average microseconds per call.</li>
+</ol>
+<p><img src="images/ferry-profile.png" alt="Play Inspector showing FPS, the busiest action, prop states, counters and recent events"></p>
+<p>Desktop and hardware timings differ. Profiling adds work. Remove the profiler node before a release build if you do not need the overlay. For larger rooms, try <a href="36-live-props.html">Stream scenery</a> and watch active props as you move.</p>
+<p><a href="39-beacon-run.html#box">Resize collision boxes and sensors in 3D</a></p>
+<p><a href="40-studio-workflows.html#designer">Arrange HUD and panel layers in UI Designer</a></p>
+</body></html>

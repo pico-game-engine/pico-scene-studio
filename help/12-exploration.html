@@ -13,11 +13,11 @@
 <p><img src="images/exploration-beacon.png" width="360" alt="Desktop Play in the second room with the glowing exit beacon and Finish prompt"></p>
 <h2>Make another object the exit</h2>
 <ol>
-<li>Stop Play. Choose <b>File → Open…</b> and open <b>scenes/second.picoscene</b> inside your project. Select <b>exit-beacon</b> and click <b>Edit event…</b> to inspect its rule. The beacon is an animated billboard. You can move and scale it like other props.</li>
-<li>To make the player walk into the beacon, change <b>When</b> to <b>Player touches object</b>. Leave <b>Finish game</b> checked and enter “Beacon recovered!” in <b>Show message</b>. Toggle <b>Play chime</b> to choose whether successful contact makes a sound. Click <b>OK</b> and save.</li>
-<li>Press <b>F5</b> from this room and walk into the beacon. Your message appears immediately. To put the same behavior on a different prop, select it, click <b>Add event…</b> and choose <b>Level exit</b> under <b>Start from</b>. A rule can require an inventory item before it finishes the game.</li>
+<li>Stop Play. Open <b>scenes/second.picoscene</b> inside your project. Double-click <b>exit-beacon</b> in <b>Scene Objects</b>. Its <b>Interact</b> node leads to <b>End game</b>.</li>
+<li>Change <b>Trigger</b> to <b>Touch object</b>. Leave <b>Finish game</b> checked and enter “Beacon recovered!” in <b>Message</b>. Toggle <b>Play chime</b> to choose whether successful contact makes a sound. Save the scene.</li>
+<li>Press <b>F5</b> from this room and walk into the beacon. Your message appears immediately. To put the same behavior on a different prop, select it and choose <b>Start from… → Level exit</b> in the Node Editor.</li>
 </ol>
-<p><img src="images/exploration-event.png" width="360" alt="Object event dialog showing the exit's message, Finish game action and Play chime"></p>
+<p><img src="images/exploration-event.png" width="620" alt="The exit beacon before editing, with Interact connected to End game"></p>
 <h2>Position the first-person camera and obstacles</h2>
 <ol>
 <li>Select <b>Player start</b> in the scene list. Move its arrow in the layout to choose the starting position. Leave enough space between the start and nearby walls.</li>
@@ -26,7 +26,7 @@
 </ol>
 <h2>Build and restart on PicoCalc</h2>
 <ol>
-<li>Save your changes, then choose <b>Build → Build PicoCalc App…</b>. Save <b>Game_BeaconRun.py</b> and copy it to <b>picoware/apps/games/</b> on the SD card. The app includes the project's opening scene, linked room, rules and beacon frames.</li>
+<li>Save your changes, then choose <b>Build → Build Picoware App…</b>. Save <b>Game_BeaconRun.py</b> and copy it to <b>picoware/apps/games/</b> on the SD card. The app includes the project's opening scene, linked room, rules and beacon frames.</li>
 <li>Open <b>Applications → Games → Game_BeaconRun</b>. Use <b>Left/Right</b> to turn, <b>Up/Down</b> to walk, and <b>Center</b> at the door and beacon.</li>
 <li>Release and press <b>Center</b> again on the completion screen to restart. Press <b>Back</b> to leave the app.</li>
 </ol>

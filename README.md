@@ -4,13 +4,47 @@
 
 ![Pico Scene Studio with a sample project](help/images/new-game.png)
 
+## Build a connected 3D adventure
+
+Open [Beacon Run – Harbor](examples/Beacon%20Run%20-%20Harbor/Beacon%20Run%20-%20Harbor.picoproject) and follow the [three-room walkthrough](help/39-beacon-run.html). Use **Project → World Map…** for doors and entrance points. The Node Editor includes room memory, quests, sight cones, a collision box editor and keyframe tracks for props and cameras. **Check Game Compatibility** lists each room’s largest assets.
+
 ## First game
 
 1. Open Studio. Choose **New Game… → 2D Collection Game** or **3D Exploration Game**.
 2. Click **Next**, choose a new project folder and click **Create Project**. Press **F5** to play. Press **Stop** to return to the editor.
-3. Choose **Build → Check PicoCalc Compatibility**. Then use **Package Game…** for a player ZIP, **Install on PicoCalc…** for USB, or **Project → Archive Project…** for an editable copy.
+3. Choose **Build → Check Game Compatibility**. Then use **Package Game…** for a player ZIP, **Install on PicoCalc…** for USB, or **Project → Archive Project…** for an editable copy.
+
+Choose **Help → First game walkthrough…** for a guided 3D project. The [node and UI walkthrough](help/40-studio-workflows.html) covers typed function calls, graph diagnostics, action breakpoints, patrol routes and HUD and panel layers.
 
 Press **F1** for the [offline guide](help/00-start.html). See [recovery and recent projects](help/28-project-tools.html), [project tools](help/29-project-browser.html), [release notes](CHANGELOG.md) and [roadmap](ROADMAP.md).
+
+### Compose a soundtrack
+
+Open [Gem Audio](examples/Gem%20Audio.picoscene) and press **F5**, then **Enter**. Walk three steps right to hear the pickup effect. Choose **Gameplay → Audio Studio** to [write a melody, draw an effect and export a WAV](help/43-audio-studio.html). The SD game keeps compact tone sequences. Timing on physical boards still needs verification.
+
+### Try moving props and collisions
+
+Open [Sky Ferry](examples/Sky%20Ferry.picoscene) to ride a moving platform and collect a key. Press **Down** to open the shop menu, or **E** then **Up** to jump forward. The [walkthrough](help/38-sky-ferry.html) covers prop functions, collision masks, state transitions, third-person cameras, particles, panels and profiling.
+
+Open [Cloud Run](examples/Cloud%20Run.picoscene) for layered maps, remappable inputs, gravity, jumping, animation states, camera moves and reusable reward nodes. Try [Round Trip](examples/Round%20Trip.picoscene) for obstacle avoidance and waypoint patrols. The [walkthrough](help/37-game-mechanics.html) includes a live breakpoint and single-step example.
+
+Open [Switchyard](examples/Switchyard.picoscene) and press **F5**. A moving crate trips the gate and changes the health bar. Press **E** to send a key, then walk forward to collect it. The [Switchyard guide](help/36-live-props.html) covers NPC movement, [prop prefabs](examples/Courier.picoprefab), HUD design, audio tracks, live node tracing and streaming budgets.
+
+### Try object and inventory nodes
+
+- In [Shield Practice](examples/Shield%20Practice.picoscene), press **E** three times to break the Scout’s shield and earn a Coin. Open **Gameplay → Node Editor → Scene rules → Subgraphs → Open subgraph → takeDamage** to edit the [mechanic shared by both characters](help/49-subgraphs.html).
+- In [Twin Locks](examples/Twin%20Locks.picoscene), press **F5** and use **E** twice. A flag and an item unlock the gate. Click **Hide prop → Pick in view** in Scene rules to retarget it.
+- In [Market Day](examples/Market%20Day.picoscene), press **F5**, **Enter**, then Right. Choose **Trade** to spend two coins and save, or **Leave** to respawn. Restart and step down to load the trade. [Walk through both games](help/35-gameplay-nodes.html).
+
+### Try the timed gate
+
+1. Open [Timed Gate](examples/Timed%20Gate.picoscene) with **File → Open…**. Choose **View → Play Inspector** and return focus to the canvas.
+2. Press **F5**, then **E**. The crate opens the gate for five seconds. Press **E** again to reset the countdown and watch the `uses` counter increase.
+3. Walk straight through the gate to the key. The game displays “You made it!” Press **Enter** to restart.
+
+For a 2D challenge, open [Beat the Clock](examples/Beat%20the%20Clock.picoscene), press **F5**, then **Enter**. Move right three times and wait for the five-second timer. Restart and stand still to see the Else branch. [Edit the rules](help/22-gameplay.html#clock) to change the deadline or move limit.
+
+See [Open target](help/10-events.html#switch) and [counter rules](help/22-gameplay.html#counters) to build your own.
 
 ## Desktop packages
 
@@ -20,7 +54,7 @@ The desktop workflow builds Linux x86-64 AppImage, macOS app ZIP and Windows x64
 - **macOS** — Extract the ZIP and open the app. CPU rendering is used on macOS.
 - **Windows** — Extract the entire ZIP and run `bin\pico-scene-studio.exe`. Keep the DLLs and plugins alongside it.
 
-Only USB installation needs [mpremote](https://pypi.org/project/mpremote/). The supported game target is Picoware MicroPython on PicoCalc with Pico 2 W. Use a firmware build with the native engine. The compatibility check builds in memory. Confirm actual memory use and playability on your device.
+Only USB installation needs [mpremote](https://pypi.org/project/mpremote/). USB installation targets PicoCalc with Pico 2 W. In [Project Settings](help/29-project-browser.html#board), choose **Automatic · use device screen** for a single Picoware MicroPython build that adapts at launch or select a fixed board. **Preview board** sets the desktop Play screen for Automatic. **Output colors** supports black and white and 4 or 16 gray levels. A 3D game requires the native engine. The compatibility check builds in memory. Confirm actual memory use and playability on your device.
 
 ## Build from source
 
@@ -58,6 +92,8 @@ In **Asset Library**, filter by **All categories** or use **Set category…** to
 
 To edit a mesh in Blender 5.0 or newer, check **Options → Editor Settings… → Blender**, then select a model in the library and click **Edit in Blender…**. Studio includes the Picoware bridge. For a placed mesh, click the Blender icon beside **Asset Editor** on the **Design** toolbar. In Blender’s right sidebar (**N**), choose **Studio → Send to Studio**. Turn on **Close after send** to quit that session after a successful transfer. Save any .blend work first. See the [Blender guide](help/31-blender.html) for UV, texture and animation limits.
 
+New games use [Project Assets](help/44-project-assets.html). Studio stores shared models, sprites, textures, animation, music, sound effects and UI in `assets/`, with scene layouts and saved groups in `graphs/`. **Project → Project Assets…** shows saved dependencies and flags unused and duplicate files. **Project → Upgrade Project…** makes a separate copy of an older project. **Archive Project…** includes the project sources. Player packages remain self-contained.
+
 To open a saved project directly, pass its path, for example `./start-editor.sh "My Game/My Game.picoproject"`. Scene files (`.picoscene`) work the same way.
 
 **Project → New Game…** previews ten editable projects, including **2D Maze Runner**, **3D Escape Room**, **3D Dungeon Explorer**, **3D Adventure Quest**, **3D Mystery Game** and **3D Arena Shooter**. Select a preset, click **Next**, choose a project name and parent folder, then click **Create Project**. Press **F5** to play. [New Game walkthrough](help/21-new-game.html)
@@ -68,19 +104,19 @@ Double-click a free prop in **Scene Objects** to edit its **Trigger → Conditio
 
 Use **Start from…** on a free prop to link **Readable note**, **Hidden clue** and **Objective complete** through inventory items. In **Scene rules → Node Library**, choose **Configure…** to set a score, shield value or message before inserting a group. Open **Gameplay → Node Library** or **Project → Node Library** to search the category tree. In 3D, choose **Use on prop…** for an object behavior or **Insert Group** for a scene rule. Both pickers share **Favorites**, **Recently Used** and **My Presets**. [Node preset examples](help/23-node-editor.html#presets)
 
-Open **Gameplay → Node Editor** and choose **Scene rules** in 3D to connect triggers, conditions and actions in a panel below the scene or tile map. Click a dropdown or value on a node to edit it. Click **+** or drag a wire to empty space to add a compatible node. Double-click a header to zoom in and press **Home** to frame all nodes. Use **Dock** to move it to another edge, or **Return to canvas** to float it. **Apply** updates the scene without closing the panel. **Resume** applies pending scene rules before continuing Play. **Revert** reloads its rules. Reopen a hidden graph with **View → Node Editor**. **Save Group…** stores selected rules in the local **Node Library**. Insert a group in another project to customize an independent copy. The desktop editor saves scene rule node positions with the scene and exports the same ordered rules to PicoCalc. [Node Editor walkthrough](help/23-node-editor.html)
+Open **Gameplay → Node Editor** and choose **Scene rules** in 3D to connect triggers, conditions and actions in a panel below the scene or tile map. In the [Rule Explorer](help/23-node-editor.html#explorer), select an object tab or press **Ctrl+F** to find a rule by number, trigger, variable, signal or action. Click a result to focus its connected nodes. **Back** and **Forward** restore the views you visited. **Overview** shows the entire graph. Click a dropdown or value on a node to edit it. Click **+** or drag a wire to empty space to add a compatible node. Double-click a header to zoom in and press **Home** to frame all nodes. Use **Dock** to move it to another edge, or **Return to canvas** to float it. **Apply** updates the scene without closing the panel. **Resume** applies pending scene rules before continuing Play. **Revert** reloads its rules. Reopen a hidden graph with **View → Node Editor**. **Save Group…** stores selected rules under **Project groups** in the **Node Library** for new and upgraded projects. Insert a group in another project to customize an independent copy. The desktop editor saves scene rule node positions with the scene and exports the same ordered rules to PicoCalc. [Node Editor walkthrough](help/23-node-editor.html)
 
-Choose **Gameplay → Visual Rules** to add and reorder rules or **Gameplay → Script** to edit the same rules as text. **Project → Gameplay and Logic…** also opens this editor. Rules travel with the scene into Play and the PicoCalc build. [Gameplay language and examples](help/22-gameplay.html)
+Chain conditions in **Scene rules** with **Properties → Combine**. Connect an **Else** node for the other outcome. Use **Gameplay → Game Settings** for the item HUD and arena values. [Gameplay node examples](help/22-gameplay.html)
 
 Open a project and choose **Gameplay → Game Flow → Add Node → Title Menu Setup** to [connect a logo, menus, levels and credits](help/34-game-flow.html). Right-click a node and choose **Edit Logo**, **Edit Menu** or **Open Level**. Double-click to open it directly. **Play Game** follows the project graph. **F5** tests just the current scene. PicoCalc builds stream the current screen’s artwork from the app on SD.
 
-Choose **Project → New One-Room Project…** to start a playable room. **Build → Build PicoCalc App…** produces a self-contained Picoware SD app for flat or terrain scenes with meshes and animated PWBB billboards. Studio automatically [bakes textured props to face colors](help/25-textures.html#picocalc) for PicoCalc and lists them in **Build Output**. The scene and library retain the textures. Copy the generated Python file to `picoware/apps/games/` and launch it under **Applications → Games**. Projects reopen their selected opening scene through **File → Open…**. [Project walkthrough](help/09-projects.html)
+Choose **Project → New One-Room Project…** to start a playable room. **Build → Build Picoware App…** produces a self-contained Picoware SD app for flat or terrain scenes with meshes and animated PWBB billboards. Studio automatically [bakes textured props to face colors](help/25-textures.html#picocalc) for PicoCalc and lists them in **Build Output**. The scene and library retain the textures. Copy the generated Python file to `picoware/apps/games/` and launch it under **Applications → Games**. Projects reopen their selected opening scene through **File → Open…**. [Project walkthrough](help/09-projects.html)
 
-**Project → New Key and Door Project…** creates a playable two-room example. Select an object and open **Add event…** or **Edit event…** to author touch triggers, interaction prompts, item conditions, messages and room transitions. **Project → HUD Item Indicator…** displays an inventory item in a chosen corner. Desktop Play and the PicoCalc SD app remember pickups while travelling between scenes. [Events and HUD walkthrough](help/10-events.html)
+**Project → New Key and Door Project…** creates a playable two-room example. Double-click a free prop in **Scene Objects** to author touch triggers, interaction prompts, item conditions, messages and room transitions. **Game Settings → HUD item indicator** displays an inventory item in a chosen corner. Desktop Play and the PicoCalc SD app remember pickups while travelling between scenes. [Events and HUD walkthrough](help/10-events.html)
 
 **Project → New 3D Exploration Game…** creates Beacon Run. Set the first-person eye height on Player Start, pick up the key, unlock the second room and reach its animated exit beacon. Use the **Level exit** preset on any free prop to add your own completion message and restart. [3D exploration walkthrough](help/12-exploration.html)
 
-**Project → New 2D Collection Game…** opens Gem Trail, a playable top-down tile map. Paint walls and gems, move the player start, and edit the two animation frames for the player and each gem. Press **F5**, then **Enter**, to play. **Build → Build PicoCalc App…** packages the edited map, sprites, score and pickup sound into one SD app. [2D tile game walkthrough](help/11-tile-games.html)
+**Project → New 2D Collection Game…** opens Gem Trail, a playable top-down tile map. Paint walls and gems, move the player start, and edit the two animation frames for the player and each gem. Press **F5**, then **Enter**, to play. **Build → Build Picoware App…** packages the edited map, sprites, score and pickup sound into one SD app. [2D tile game walkthrough](help/11-tile-games.html)
 
 **Build → Install on PicoCalc…** builds the current game, transfers it over USB, verifies the file on the SD card, and restarts Picoware. If the SD file has different contents, confirm **Replace** or choose **Cancel** to keep it. If an older Apps copy could hide the new game, **Back Up and Install** keeps that copy under a backup name after verification. Open **Applications → Games** and select the name shown in **Build Output**. Names that lose characters during conversion, such as `Moon Run`, receive a stable suffix. The USB command needs `mpremote` on your computer (for example, `uv tool install mpremote`). [USB installation walkthrough](help/14-usb-install.html)
 
@@ -118,6 +154,8 @@ The layout covers PicoGTA’s 840 × 840 world (X/Z from −420 to +420). Major 
 
 Use **City → Import PicoGTA models…** to select PicoGTA’s `src/assets` directory once. **Generate PicoGTA block…** adds the four bordering streets and up to 20 building lots at the given grid column and row (−5 through 4). Neighboring blocks share their border street. Building sizes and street-facing doors follow PicoGTA’s coordinate rules, and the generator leaves hill banks clear. Choose **City → Open full PicoGTA map…** to create an editable scene covering all 100 blocks. The static layout contains 220 roads and 1,719 buildings. A desktop scene holds up to 4,096 objects. C++ export constructs every placed object at startup; device memory depends on the assets and target.
 
+For desktop Play and the Picoware SD player, connect **Game starts → Always → Stream scenery** to load nearby City roads and lots. Use the [block walkthrough](help/07-city.html#stream) and check the estimated startup peak. The full city has no measured PicoCalc budget yet.
+
 **Add road segment…** and **Add building lot…** place individual grid elements. Right-click one and choose **Placement** to change its address, road profile or building model. A road starts at the given intersection and runs 84 units along positive X or Z. Its dashed line on the layout map shows the path center. Ordinary library props retain free transforms. C++ exports include the authored `gridObjects` addresses and `pico_studio::sampleRoad(placement, progress, laneOffset, sample)` for querying road position, elevation and grade. Grid placements are saved in version 6 scenes.
 
 **Display → Ground Shadows** in the 3D view toggles the scene’s daylight shadows. In flat rooms made from face-colored meshes, the editor and PicoCalc SD app project the mesh silhouettes onto the floor and other props. The SD app bakes these shadows at build time. In PicoGTA scenes, meshes cast simplified bounds-based shadows and billboards cast their sun-facing animation mask onto the ground and PicoGTA roads. The switch is saved with the scene and carried into C++ export. Enable the engine’s alpha polygon callback for blended shadows on the target display.
@@ -126,7 +164,9 @@ Asset Library, Scene Objects and Transform float over the canvas. Drag a panel b
 
 Choose **Options → Pie Menu Editor…** to customize nine wheels for scene objects, multiple objects, Player start, city placements, empty canvas, tile brushes, empty graph space, scene nodes and object nodes. Right-click a prop and choose **Nodes** to edit it, or right-click empty space and choose **Scene Nodes**. Right-click a node header for its commands. Drag a command onto a slice, or drag two slices onto one another to swap their positions. [Customize pie menus](help/17-pie-menus.html)
 
-The main toolbar groups scene tools under **Design**, viewport controls under **View** and rules, object events and the HUD indicator under **Gameplay**. The **Build** menu shares its commands with the toolbar button. Tile games use **Tile Map** for brushes and **Gameplay** for rules. In each viewport, **Display** offers **Textured**, **Solid**, **Wireframe** and **Textured + Edges**. The 2D Layout also offers **Footprints**, its default. The tile painter has its own **Display** menu. Each workspace remembers its choice, and the 3D setting applies across Quad View. [Viewport shading comparison](help/18-display-modes.html)
+The [scene ribbon](help/42-ribbon.html) groups tools by task. **Design** follows the selection. **Insert** opens the asset gallery and prefabs. **Terrain**, **City**, **Gameplay**, **View** and **Build** collect the editing, testing and packaging tools. Tile games use **Tile Map** for brushes. Choose **Ribbon** for Expanded, Compact or Collapsed mode. Use **F10** for key tips and **Search commands…** to pin favorites. Named layouts remember ribbon settings.
+
+In each viewport, **Display** offers **Textured**, **Solid**, **Wireframe** and **Textured + Edges**. The 2D Layout also offers **Footprints**, its default. The tile painter has its own **Display** menu. Each workspace remembers its choice, and the 3D setting applies across Quad View. [Viewport shading comparison](help/18-display-modes.html)
 
 Choose **Options → Editor Settings…** to preview five editor themes. **OK** saves the theme for future sessions. [Appearance walkthrough](help/16-appearance.html)
 

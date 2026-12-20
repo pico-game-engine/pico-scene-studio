@@ -1,0 +1,113 @@
+{
+    "objects": [
+        {
+            "angle": 0,
+            "asset": "crate",
+            "event": {
+                "destination": "",
+                "finish": false,
+                "give": "",
+                "id": "switch",
+                "message": "Key delivered",
+                "once": true,
+                "otherwise": "",
+                "prompt": "Send key",
+                "remove": false,
+                "required": "",
+                "sound": false,
+                "trigger": "interact"
+            },
+            "objectId": "82747af7-87ad-4d93-b211-3e1ea9d4d1b6",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                0.65,
+                0.85,
+                0.65
+            ],
+            "x": -1,
+            "y": 0,
+            "z": -0.92
+        },
+        {
+            "angle": 0,
+            "asset": "brass-key",
+            "event": {
+                "destination": "",
+                "finish": true,
+                "give": "Key",
+                "id": "key",
+                "message": "You made it!",
+                "once": true,
+                "otherwise": "",
+                "prompt": "",
+                "remove": true,
+                "required": "",
+                "sound": false,
+                "trigger": "touch"
+            },
+            "objectId": "a3009143-bae8-49a8-b8c6-2dfa8683fe56",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                1,
+                1,
+                1
+            ],
+            "x": 3,
+            "y": 1,
+            "z": 2
+        }
+    ],
+    "rules": [
+        [
+            "start",
+            "always",
+            "",
+            "hide",
+            "a3009143-bae8-49a8-b8c6-2dfa8683fe56"
+        ],
+        [
+            "start",
+            "always",
+            "",
+            "disable",
+            "a3009143-bae8-49a8-b8c6-2dfa8683fe56"
+        ],
+        [
+            "object:82747af7-87ad-4d93-b211-3e1ea9d4d1b6",
+            "always",
+            "",
+            "spawn",
+            "a3009143-bae8-49a8-b8c6-2dfa8683fe56|2,0"
+        ],
+        [
+            "object:82747af7-87ad-4d93-b211-3e1ea9d4d1b6",
+            "always",
+            "",
+            "sound",
+            "Coin|80|784,1047"
+        ],
+        [
+            "object:82747af7-87ad-4d93-b211-3e1ea9d4d1b6",
+            "always",
+            "",
+            "rotate",
+            "82747af7-87ad-4d93-b211-3e1ea9d4d1b6|45"
+        ],
+        [
+            "object:82747af7-87ad-4d93-b211-3e1ea9d4d1b6",
+            "always",
+            "",
+            "music",
+            "Meadow|180|392,494,587,0,494,440,392,0"
+        ]
+    ],
+    "shadows": true,
+    "spawn": {
+        "angle": 0,
+        "x": -6,
+        "z": 0
+    },
+    "version": 7
+}

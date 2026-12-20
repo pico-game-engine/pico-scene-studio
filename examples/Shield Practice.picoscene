@@ -1,0 +1,175 @@
+{
+    "objects": [
+        {
+            "angle": 0,
+            "asset": "humanoid",
+            "event": {
+                "destination": "",
+                "finish": false,
+                "give": "",
+                "id": "scout",
+                "message": "",
+                "once": false,
+                "otherwise": "",
+                "prompt": "Hit Scout",
+                "remove": false,
+                "required": "",
+                "sound": false,
+                "trigger": "interact"
+            },
+            "objectId": "cfa8787d-fb3f-4e79-b110-443602821ac9",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                1,
+                1,
+                1
+            ],
+            "x": -1.05,
+            "y": 0,
+            "z": -1.25
+        },
+        {
+            "angle": 0,
+            "asset": "humanoid",
+            "event": {
+                "destination": "",
+                "finish": false,
+                "give": "",
+                "id": "guard",
+                "message": "",
+                "once": false,
+                "otherwise": "",
+                "prompt": "Hit Guard",
+                "remove": false,
+                "required": "",
+                "sound": false,
+                "trigger": "interact"
+            },
+            "objectId": "fe1aee19-d815-4063-a683-8dfd214ba935",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                1,
+                1,
+                1
+            ],
+            "x": 1.05,
+            "y": 0,
+            "z": -1.25
+        }
+    ],
+    "rules": [
+        [
+            "success:cfa8787d-fb3f-4e79-b110-443602821ac9",
+            "always",
+            "",
+            "call",
+            "takeDamage"
+        ],
+        [
+            "success:fe1aee19-d815-4063-a683-8dfd214ba935",
+            "always",
+            "",
+            "call",
+            "takeDamage"
+        ],
+        [
+            "function:takeDamage",
+            "once",
+            "self.ready",
+            "set",
+            "self.hp=2"
+        ],
+        [
+            "function:takeDamage",
+            "once",
+            "self.blocked",
+            "call",
+            "blocked",
+            "call",
+            "strike"
+        ],
+        [
+            "function:strike",
+            "atleast",
+            "self.hp=1",
+            "call",
+            "subtractHP|self.hp,1|self.hp"
+        ],
+        [
+            "function:strike",
+            "below",
+            "self.hp=1",
+            "call",
+            "defeated",
+            "call",
+            "hurt"
+        ],
+        [
+            "function:subtractHP|hp:int,damage:int|int",
+            "compare",
+            "arg.hp<=arg.damage",
+            "return",
+            "0"
+        ],
+        [
+            "function:subtractHP|hp:int,damage:int|int",
+            "always",
+            "",
+            "return",
+            "arg.hp-arg.damage"
+        ],
+        [
+            "function:blocked",
+            "always",
+            "",
+            "message",
+            "Blocked!"
+        ],
+        [
+            "function:hurt",
+            "always",
+            "",
+            "message",
+            "Hit!"
+        ],
+        [
+            "function:defeated",
+            "once",
+            "self.paid",
+            "call",
+            "giveReward",
+            "message",
+            "Already defeated"
+        ],
+        [
+            "function:giveReward",
+            "always",
+            "",
+            "give",
+            "Coin"
+        ],
+        [
+            "function:giveReward",
+            "always",
+            "",
+            "chime",
+            ""
+        ],
+        [
+            "function:giveReward",
+            "always",
+            "",
+            "message",
+            "Defeated! +1 Coin"
+        ]
+    ],
+    "shadows": true,
+    "spawn": {
+        "angle": 0,
+        "x": -0.5,
+        "z": 0.2
+    },
+    "version": 7
+}

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>First game walkthrough, Graph diagnostics, typed functions, breakpoints, Guard patrol and UI Designer</title></head>
+<body>
+<h1>Build and debug a small 3D game</h1>
+<h2 id="tour">Follow the first game walkthrough</h2>
+<ol>
+<li>Choose <b>Help → First game walkthrough…</b>. Click <b>New Game…</b> and choose <b>3D Exploration Game</b>. If a project is open, you can skip this step with <b>Next</b>.</li>
+<li>Open <b>Add Asset</b> and drag a crate near the player. Use <b>Toggle Quad View</b> to check its height, then toggle back. Use <b>Back</b> or <b>Next</b> to review steps without changing the scene.</li>
+<li>Open <b>Node Library</b>, search for <b>Collectible</b> and choose <b>Use on prop…</b>. Select the new crate. In Play, walk into it and look for the pickup message.</li>
+<li>Press Esc to stop. Click <b>Check Game Compatibility</b> and look for <b>Build check passed</b> in Build Output. This check runs locally. Use <a href="14-usb-install.html">Install on PicoCalc…</a> separately when ready.</li>
+</ol>
+<p><img src="images/first-game.png" alt="Step four of the first game walkthrough opens the Node Library"></p>
+<h2 id="functions">Pass values into a reusable subgraph</h2>
+<ol>
+<li>Open an empty 3D scene. Choose <b>Gameplay → Node Library</b>, search for <b>Typed reward</b> and click <b>Insert Group</b>. The group contains a call and a function definition.</li>
+<li>Select <b>Function entry</b>. In <b>Properties → Function parameters…</b> inspect the two inputs in the <a href="15-workspace.html#tools">Tools dock</a>, <code>amount</code> (int) and <code>bonus</code> (bool). The return type is int. The <b>Return value</b> node calculates <code>arg.amount*(1+arg.bonus)</code>.</li>
+<li>Select <b>Call function</b> and open <b>Call arguments…</b>. Set amount to 5, bonus to 1 and <b>Result counter</b> to <code>points</code>. Click <b>OK</b>, <b>Apply</b> and <b>Play Scene</b>. Look in <b>View → Play Inspector</b> for <code>points = 10</code>. Set bonus to 0 and replay to get 5.</li>
+<li>Use <b>Save Group…</b> with the call and definition selected to reuse both together. Another call can supply different arguments and a different result counter.</li>
+</ol>
+<p><img src="images/parameters.png" width="420" alt="Function parameters for reward with integer and Boolean inputs"></p>
+<p>Use up to four named parameters. A Boolean is 0 for false or 1 for any nonzero value. In a function, use <code>arg.name</code> in expressions. Values belong to that call. Give every typed function an unconditional return after any conditional returns. Names and parameter types must match across entries. Leave the parameter names empty for a plain function.</p>
+<h2 id="checks">Find a graph problem and stop on an action</h2>
+<ol>
+<li>In <b>Node Editor → Scene rules</b>, connect <b>Game starts</b> to <b>Send signal</b> with the value <code>ready</code>. Click <b>Check rules</b>. The missing handler appears in the <b>Graph diagnostics</b> tab in <b>Tools</b>.</li>
+<li>Select the finding and click <b>Show node</b>. The canvas centers on the action. Add <b>Signal received</b> with <code>ready</code> and connect it to <b>Show message</b>. Check again and click <b>Apply</b>.</li>
+<li>Click the circle by the action number on <b>Show message</b>. It turns red. Press Play to pause before that action. Use <b>Step</b> or <b>Resume</b>. Click the circle again or use <b>Clear breakpoint</b> to remove the stop.</li>
+</ol>
+<p>A green outline shows the latest execution path. Counter nodes and calls that store results show live values below the node. The same breakpoint is available in Play Inspector. A breakpoint uses the action number, so check it after reordering actions. The desktop debugger does not pause an exported game.</p>
+<p><img src="images/typed-reward.png" width="680" alt="Action one has a breakpoint, an active green path and a live points counter"></p>
+<p>Diagnostics also flag missing targets, handlers without a source, actions after an unconditional stop, conflicting writes and possible immediate call or signal cycles. Deferred timers and panel buttons can activate a handler later. Review conditional paths before changing them.</p>
+<h2 id="patrol">Investigate a lost target and resume patrol</h2>
+<ol>
+<li>In the <a href="39-beacon-run.html">Beacon Run – Harbor</a> Lookout room, select the keeper’s <b>Watch for player</b> node. Click <b>Guard patrol…</b>.</li>
+<li>Set <b>Investigate (s)</b> to 1. Set <b>Facing (°)</b> to 90 to look along +Z. The gold cone shows the configured distance and angle before obstacles. Click two clear spots to add stops. Drag a stop to move it or right-click to remove it.</li>
+<li>Click <b>OK</b> and <b>Apply</b>. In Play, enter the cone and move out of sight. The keeper pursues you, heads toward the last visible point for up to one second and resumes the route. With <b>Clear route</b> it returns home instead. A new sighting resumes pursuit immediately.</li>
+</ol>
+<p><img src="images/guard-patrol.png" width="600" alt="Lookout guard with two patrol stops, a gold sight cone and one second of investigation"></p>
+<h2 id="designer">Lay out a HUD, a menu and inventory</h2>
+<ol>
+<li>Open <b>examples/Switchyard.picoscene</b>. Choose <b>Gameplay → UI Designer</b> or <b>Node Editor → Scene rules → UI Designer</b>. Select a HUD layer on the left. Its properties appear beside the preview. Turn on <b>Snap to 8 px</b> and drag the counter to move it.</li>
+<li>Choose <b>Menu</b> and <b>Interact</b>, then click <b>Add layer</b>. Type Harbor in <b>Title</b>. In <b>Button label</b> enter Return to the pier and set the signal to <code>-</code>. Give the second row the label Show cargo and the signal <code>bag</code>.</li>
+<li>Choose <b>Inventory</b> and <b>Signal received</b>. Enter <code>bag</code>, click <b>Add layer</b> and set <b>Title</b> to Cargo. Click <b>Use layers</b>. The Node Editor returns with the new actions. Click <b>Apply</b> to update the scene.</li>
+<li>Use a prop with an <a href="10-events.html">Interact event</a>. In Play, interact with the prop and choose Show cargo. The inventory lists your items or shows Empty. For a conversation, use <b>Dialogue</b> and set its portrait and button signals the same way.</li>
+</ol>
+<p><img src="images/ui-designer.png" width="680" alt="UI Designer showing health and a counter behind a Harbor menu and its layers"></p>
+<p>The preview uses sample values and one panel at a time. Every layer is a node. Use the graph to change conditions, remove actions or order them. A panel stops the current action chain, so place any setup actions first. Hiding the panel keeps the current draft. Choose <b>View → UI Designer</b> to return to it. <b>Cancel</b> discards the layer draft. If the scene rules have changed, cancel and reopen the designer before editing again.</p>
+<h2>Check walkthrough progress and HUD layers</h2>
+<ol>
+<li>Open <b>Help → First game walkthrough…</b> and complete a step. Look for the step confirmation. Use <b>Next</b> to continue or skip.</li>
+<li>In <b>UI Designer</b>, select a layer. Review possible overlaps, screen clipping and upstream conditions. Select <b>Solo selected layer</b> to preview it alone. Test the actual conditions in Play.</li>
+</ol>
+</body></html>

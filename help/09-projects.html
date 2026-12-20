@@ -31,16 +31,23 @@
 <li>To make a second room in that project, use <b>File → Save as…</b> and save a copy as <b>scenes/second.picoscene</b>. Edit the copy and save it.</li>
 <li>Choose <b>Project → Choose Opening Scene…</b> and select <b>second.picoscene</b>. The project now opens and builds that room. Keep the <b>.picoproject</b> and its scene files together when moving the project.</li>
 </ol>
-<p><a href="29-project-browser.html">Project Browser</a> lists saved rooms. Use <a href="30-compatibility.html">Check PicoCalc Compatibility</a> to test your build before installation.</p>
+<p><a href="29-project-browser.html">Project Browser</a> lists saved rooms. Use <a href="30-compatibility.html">Check Game Compatibility</a> to test your build before installation.</p>
+<p>New projects use the device screen at launch. To preview a different display or export for one board, choose <a href="29-project-browser.html#board">Project Settings</a>.</p>
 <h2>Install the game on a PicoCalc</h2>
 <p>Direct exports use the same <b>Game_</b> prefix as USB and ZIP builds. For example, entering <b>math.py</b> creates <b>Game_math.py</b> so Picoware can load your game separately from its math module. Check <b>Build Output</b> for the final filename.</p>
-<p>With the PicoCalc connected by USB, choose <b>Build → Install on PicoCalc…</b>. See <a href="14-usb-install.html">Install a game on PicoCalc over USB</a> for a complete example. To copy an app to a mounted SD card, use the steps below.</p>
-<p>For a shareable ZIP with installation instructions, follow <a href="13-packaging.html">Package and share a game for PicoCalc</a>.</p>
+<p>If a large 3D game previously ran out of memory while opening, rebuild it from the original project with this version of Studio. The build still produces one Python file.</p>
 <ol>
-<li>Choose <b>Build → Build PicoCalc App…</b>. Save the file as <b>Game_OneRoom.py</b>. A project builds its <a href="34-game-flow.html">Game Flow</a> or starts at the chosen opening scene. The build includes current edits to a reachable scene. A standalone scene builds directly.</li>
+<li>Open <b>examples/Sky Ferry.picoscene</b>. Choose <b>Build → Build Picoware App…</b> and save <b>SkyFerry.py</b>.</li>
+<li>Install the new build and open it under <b>Applications → Games</b>. The camera should settle behind the player. Press Down to open the ferry menu.</li>
+</ol>
+<p>With the PicoCalc connected by USB, choose <b>Build → Install on PicoCalc…</b>. See <a href="14-usb-install.html">Install a game on PicoCalc over USB</a> for a complete example. To copy an app to a mounted SD card, use the steps below.</p>
+<p>For a shareable ZIP with installation instructions, follow <a href="13-packaging.html">Package and share a Picoware game</a>.</p>
+<ol>
+<li>Choose <b>Build → Build Picoware App…</b>. Save the file as <b>Game_OneRoom.py</b>. A project builds its <a href="34-game-flow.html">Game Flow</a> or starts at the chosen opening scene. The build includes current edits to a reachable scene. A standalone scene builds directly.</li>
 <li>Copy <b>Game_OneRoom.py</b> to <b>picoware/apps/games/</b> on the PicoCalc SD card. You can also save directly into that folder on a mounted card. The app includes its geometry in the file and uses the native engine in Picoware MicroPython.</li>
 <li>On the PicoCalc, open <b>Applications → Games</b> and launch <b>Game_OneRoom</b>. Use <b>Up/Down</b> to walk, <b>Left/Right</b> to turn and <b>Back</b> to exit. To update the game, exit it, rebuild and replace its SD app file. Restart Picoware before opening the updated app so its loader reads the new code.</li>
 </ol>
 <p><img src="images/one-room-picoware.png" alt="The exported SD app running on the PicoCalc with shadows visible under the table"></p>
-<p>The PicoCalc player supports rooms with <a href="33-terrain.html">walkable terrain</a> or flat ground, face-colored meshes and animated PWBB billboards. Studio <a href="25-textures.html#picocalc">bakes textured props to face colors</a> automatically for PicoCalc. PicoGTA roads remain unsupported. Try the <a href="12-exploration.html">3D exploration starter</a> for a billboard exit. Device memory depends on the number and complexity of your meshes. For the existing C++ level export, see <a href="06-files.html">Save or export a scene</a>.</p>
+<p>The PicoCalc player supports rooms with <a href="33-terrain.html">walkable terrain</a> or flat ground, face-colored meshes and animated PWBB billboards. Studio <a href="25-textures.html#picocalc">bakes textured props to face colors</a> automatically for PicoCalc. Use <a href="07-city.html#stream">Stream scenery</a> for City road segments. Try the <a href="12-exploration.html">3D exploration starter</a> for a billboard exit. Device memory depends on the number and complexity of your meshes. For the existing C++ level export, see <a href="06-files.html">Save or export a scene</a>.</p>
+<p><a href="39-beacon-run.html#map">Connect 3D doors and review unreachable rooms in World Map</a></p>
 </body></html>

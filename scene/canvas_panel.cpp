@@ -1,3 +1,4 @@
+#include "studio_icons.hpp"
 #include "canvas_panel.hpp"
 #include <QAction>
 #include <QApplication>
@@ -9,6 +10,7 @@
 #include <QMainWindow>
 #include <QMenuBar>
 #include <QMouseEvent>
+#include <QPainter>
 #include <QScrollArea>
 #include <QStatusBar>
 #include <QTimer>
@@ -17,6 +19,93 @@
 #include <QVBoxLayout>
 #include <QWindow>
 #include <algorithm>
+
+namespace {
+// Older Transform panels can be narrower than the new Object Properties title.
+// Let the Dock icon stand alone when the full label would clip the title.
+class PanelHeader final : public QWidget {
+  public:
+    QToolButton *compactDock = nullptr;
+    void resizeEvent(QResizeEvent *event) override {
+        QWidget::resizeEvent(event);
+        if (!compactDock) return;
+        const int full = compactDock->fontMetrics().horizontalAdvance(compactDock->text()) + 28;
+        const int room = width() - layout()->sizeHint().width() + compactDock->width();
+        const bool compact = room < full;
+        compactDock->setToolButtonStyle(compact ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon);
+        compactDock->setFixedWidth(compact ? 22 : full);
+    }
+};
+
+// The Qt splitter stops at the panel border. Give the visible edge its
+// own grab area, separate from the title used for moving the panel.
+class DockGrip final : public QWidget {
+    CanvasPanel *panel;
+    Qt::DockWidgetArea area;
+    bool side;
+    QPoint start;
+    QSize original;
+    static constexpr int thickness = 6;
+
+    void resizePanel(QPoint point) {
+        const auto delta = point - start;
+        QSize size = original;
+        if (side) size.rwidth() += area == Qt::LeftDockWidgetArea ? delta.x() : -delta.x();
+        else size.rheight() += area == Qt::TopDockWidgetArea ? delta.y() : -delta.y();
+        panel->restoreDockExtent(size.expandedTo({1, 1}));
+    }
+
+  public:
+    DockGrip(QDockWidget *dock, CanvasPanel *panel, Qt::DockWidgetArea area)
+        : QWidget(dock), panel(panel), area(area),
+          side(area == Qt::LeftDockWidgetArea || area == Qt::RightDockWidgetArea) {
+        setObjectName("DockGrip");
+        setCursor(side ? Qt::SplitHCursor : Qt::SplitVCursor);
+        setAccessibleName(side ? "Resize panel width" : "Resize panel height");
+        setToolTip(side ? "Drag left or right to resize the panel" : "Drag up or down to resize the panel");
+        panel->layout()->setContentsMargins(area == Qt::RightDockWidgetArea ? thickness : 2,
+                                            area == Qt::BottomDockWidgetArea ? thickness : 2,
+                                            area == Qt::LeftDockWidgetArea ? thickness : 2,
+                                            area == Qt::TopDockWidgetArea ? thickness : 2);
+        dock->installEventFilter(this);
+    }
+    bool eventFilter(QObject *, QEvent *event) override {
+        if (event->type() == QEvent::Resize || event->type() == QEvent::Show) {
+            const auto size = parentWidget()->size();
+            setGeometry(area == Qt::LeftDockWidgetArea ? size.width() - thickness : 0,
+                        area == Qt::TopDockWidgetArea ? size.height() - thickness : 0,
+                        side ? thickness : size.width(), side ? size.height() : thickness);
+            raise();
+        }
+        return false;
+    }
+    void paintEvent(QPaintEvent *) override {
+        QPainter painter(this);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(underMouse() || !original.isEmpty() ? palette().highlight() : palette().mid());
+        painter.translate(rect().center());
+        if (side) painter.rotate(90);
+        painter.drawRoundedRect(-30,-1,60,3,1.5,1.5);
+    }
+    void enterEvent(QEnterEvent *) override { update(); }
+    void leaveEvent(QEvent *) override { update(); }
+    void mousePressEvent(QMouseEvent *event) override {
+        if (event->button() != Qt::LeftButton) return;
+        start = event->globalPosition().toPoint();
+        original = parentWidget()->size();
+    }
+    void mouseMoveEvent(QMouseEvent *event) override {
+        if (!original.isEmpty() && event->buttons().testFlag(Qt::LeftButton))
+            resizePanel(event->globalPosition().toPoint());
+    }
+    void mouseReleaseEvent(QMouseEvent *event) override {
+        if (event->button() != Qt::LeftButton || original.isEmpty()) return;
+        resizePanel(event->globalPosition().toPoint());
+        original = {};
+        update();
+    }
+};
+}
 
 CanvasPanel::CanvasPanel(QMainWindow *host, const QString &title, const QString &id, QWidget *body, Position position,
                          QWidget *footer)
@@ -28,7 +117,7 @@ CanvasPanel::CanvasPanel(QMainWindow *host, const QString &title, const QString 
     auto *outer = new QVBoxLayout(this);
     outer->setContentsMargins(2, 2, 2, 2);
     outer->setSpacing(0);
-    auto *header = new QWidget;
+    auto *header = new PanelHeader;
     header->setObjectName("PanelHeader");
     auto *row = new QHBoxLayout(header);
     row->setContentsMargins(3, 2, 3, 2);
@@ -39,19 +128,24 @@ CanvasPanel::CanvasPanel(QMainWindow *host, const QString &title, const QString 
     handle->setToolTip("Drag to move. Release at a highlighted editor edge to dock.");
     handle->installEventFilter(this);
     row->addWidget(handle, 1);
-    auto button = [&](const QString &symbol, const QString &hint) {
+    using M=studio_icons::Mark;
+    auto button = [&](const QString &symbol, const QString &hint,M mark) {
         auto *b = new QToolButton;
         b->setObjectName("PanelButton");
         b->setText(symbol);
+        b->setIcon(studio_icons::glyph(mark));
+        b->setIconSize({14,14});
         b->setFixedSize(22, 22);
         b->setToolTip(hint);
         b->setAccessibleName(hint);
         row->addWidget(b);
         return b;
     };
-    collapseButton = button("▴", "Collapse panel");
-    auto *dockButton = button("Dock", "Dock panel");
-    dockButton->setFixedWidth(48);
+    collapseButton = button("▴", "Collapse panel",M::Up);
+    auto *dockButton = button("Dock", "Dock panel",M::Dock);
+    if (id=="TransformInspector") header->compactDock = dockButton;
+    dockButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    dockButton->setFixedWidth(dockButton->fontMetrics().horizontalAdvance(dockButton->text())+28);
     auto *menu = new QMenu(dockButton);
     for (auto entry : {std::pair{"Dock Left", Qt::LeftDockWidgetArea}, {"Dock Right", Qt::RightDockWidgetArea},
                        {"Dock Top", Qt::TopDockWidgetArea}, {"Dock Bottom", Qt::BottomDockWidgetArea}}) {
@@ -61,8 +155,8 @@ CanvasPanel::CanvasPanel(QMainWindow *host, const QString &title, const QString 
     dockButton->setPopupMode(QToolButton::InstantPopup);
     indicator = new QRubberBand(QRubberBand::Rectangle, host);
     indicator->setAttribute(Qt::WA_TransparentForMouseEvents);
-    detachButton = button("↗", "Detach window");
-    auto *close = button("×", "Close panel");
+    detachButton = button("↗", "Detach window",M::Expand);
+    auto *close = button("×", "Close panel",M::Close);
     outer->addWidget(header);
     content = new QScrollArea;
     content->setFrameShape(QFrame::NoFrame);
@@ -87,13 +181,15 @@ CanvasPanel::CanvasPanel(QMainWindow *host, const QString &title, const QString 
     connect(toggle, &QAction::toggled, this, [this](bool visible) {
         if (visible && firstOpen) {
             firstOpen = false;
-            dockAt(this->position == Position::Help ? Qt::RightDockWidgetArea : Qt::BottomDockWidgetArea);
+            dockAt(this->position == Position::Tools ? Qt::LeftDockWidgetArea :
+                   this->position == Position::Help ? Qt::RightDockWidgetArea : Qt::BottomDockWidgetArea);
         } else {
-            // The other views can take the panel's space while it is closed.
-            if (visible && dock && (this->position==Position::Nodes ||
-                                    (this->host->centralWidget() && this->position==Position::Help))) {
-                const QSize previous=dock->size();
-                QTimer::singleShot(0,dock,[this,previous]{restoreDockExtent(previous);});
+            // A hidden dock has no reliable QWidget size after restoreState.
+            if (dock && !visible && !dock->isHidden()) hiddenDockSize = dock->size();
+            if (dock && visible && !hiddenDockSize.isEmpty()) {
+                const QSize previous = hiddenDockSize;
+                hiddenDockSize = {};
+                QTimer::singleShot(0, dock, [this, previous] { restoreDockExtent(previous); });
             }
             syncVisibility();
         }
@@ -167,9 +263,10 @@ void CanvasPanel::dockAt(Qt::DockWidgetArea area, bool restoreLayout) {
     requestedArea = area;
     dock = new QDockWidget(windowTitle(), host);
     dock->setObjectName("Dock_" + objectName());
-    if (position==Position::Help) dock->setMinimumSize(264,184);
-    if (position==Position::Nodes && (area==Qt::TopDockWidgetArea || area==Qt::BottomDockWidgetArea))
-        dock->setMinimumHeight(274);
+    if (position==Position::Help || position==Position::Tools) dock->setMinimumSize(264,184);
+    // The scroll area keeps the controls reachable on short windows.
+    if ((position==Position::Nodes || position==Position::Studio) && (area==Qt::TopDockWidgetArea || area==Qt::BottomDockWidgetArea))
+        dock->setMinimumHeight(160);
     dock->setFeatures(QDockWidget::NoDockWidgetFeatures);
     dock->toggleViewAction()->setVisible(false);
     auto *emptyTitle = new QWidget;
@@ -179,6 +276,7 @@ void CanvasPanel::dockAt(Qt::DockWidgetArea area, bool restoreLayout) {
     emptyTitle->setFixedHeight(0);
     dock->setTitleBarWidget(emptyTitle);
     dock->setWidget(this);
+    new DockGrip(dock, this, area);
     // Both scene views are native right-area docks. Put the tool beside them.
     QDockWidget *neighbor = nullptr;
     if (area == Qt::RightDockWidgetArea) {
@@ -194,6 +292,7 @@ void CanvasPanel::dockAt(Qt::DockWidgetArea area, bool restoreLayout) {
         host->splitDockWidget(neighbor, dock, neighbor->objectName().startsWith("Dock_") ? Qt::Vertical : Qt::Horizontal);
     else
         host->addDockWidget(area, dock);
+    detachButton->setIcon(studio_icons::glyph(studio_icons::Mark::Return));
     detachButton->setText("↙");
     detachButton->setToolTip("Return to canvas");
     detachButton->setAccessibleName(detachButton->toolTip());
@@ -206,7 +305,9 @@ void CanvasPanel::dockAt(Qt::DockWidgetArea area, bool restoreLayout) {
         int extent = side ? qMin(panelSize.width(), bounds.width()/3) : qMin(panelSize.height(), bounds.height()/3);
         if (position == Position::Nodes)
             extent = side ? bounds.width()*2/5 : qBound(284, bounds.height()/2, 340);
-        if (position == Position::Help)
+        if (position == Position::Studio)
+            extent = side ? bounds.width()*2/5 : qBound(330, bounds.height()/2, 480);
+        if (position == Position::Help || position == Position::Tools)
             extent = side ? qBound(310, bounds.width()*3/8, 480) : qBound(220, bounds.height()/2, 350);
         // The views also live in docks. Give them the remaining space explicitly.
         QList<QDockWidget *> docks{dock};
@@ -232,13 +333,28 @@ void CanvasPanel::dockAt(Qt::DockWidgetArea area, bool restoreLayout) {
             sizes.append(qMax(1, remaining / (side ? int(views.size()) : 1)));
         }
         host->resizeDocks(docks, sizes, side ? Qt::Horizontal : Qt::Vertical);
+        // A tile canvas can claim all spare height on the first layout pass.
+        if (position == Position::Studio && !side)
+            QTimer::singleShot(0, dock, [this, extent] { restoreDockExtent({width(), extent}); });
     }
 }
 
 void CanvasPanel::restoreDockExtent(QSize size) {
-    if (!dock || dock->isHidden()) return;
-    const bool side=requestedArea==Qt::LeftDockWidgetArea || requestedArea==Qt::RightDockWidgetArea;
-    host->resizeDocks({dock},{side ? size.width() : size.height()},side ? Qt::Horizontal : Qt::Vertical);
+    if (!dock || dock->isHidden() || size.isEmpty()) return;
+    const bool side = requestedArea == Qt::LeftDockWidgetArea || requestedArea == Qt::RightDockWidgetArea;
+    const auto minimum = dock->minimumSize();
+    const auto maximum = dock->maximumSize();
+    const auto required = minimum.expandedTo(dock->minimumSizeHint());
+    const auto spare = (host->size() - host->minimumSizeHint()).expandedTo(QSize(0, 0));
+    const auto target = size.expandedTo(required).boundedTo(required + spare).boundedTo(maximum);
+    // Both scene views are also docks. resizeDocks alone can distribute
+    // the requested change across them and restore only half the distance.
+    // Constrain the splitter for one layout pass, then let it move freely.
+    if (side) dock->setFixedWidth(target.width());
+    else dock->setFixedHeight(target.height());
+    host->layout()->activate();
+    dock->setMinimumSize(minimum);
+    dock->setMaximumSize(maximum);
 }
 
 void CanvasPanel::syncDock() {
@@ -254,6 +370,8 @@ void CanvasPanel::leaveDock() {
     dock->setObjectName({});
     dock->deleteLater();
     dock = nullptr;
+    layout()->setContentsMargins(2, 2, 2, 2);
+    hiddenDockSize = {};
     requestedArea = Qt::NoDockWidgetArea;
     collapseButton->show();
 }
@@ -290,7 +408,7 @@ void CanvasPanel::fitToCanvas() {
             x = qMin(dx, qMax(238, browser ? browser->width() + 10 : 0));
         }
         y = qMin(dy, position == Position::Inspector ? 92 : 56);
-        if (position == Position::Nodes) { x = dx / 2; y = dy; }
+        if (position == Position::Nodes || position == Position::Studio) { x = dx / 2; y = dy; }
         if (position == Position::Help) { x = dx; y = dy / 2; }
         if (compactLibrary) {
             // Leave the map center available as a drop target below the browser header.
@@ -304,11 +422,12 @@ void CanvasPanel::fitToCanvas() {
 void CanvasPanel::resetPanel() {
     setDetached(false);
     placed = false;
-    firstOpen = position == Position::Nodes || position == Position::Help;
+    firstOpen = position == Position::Nodes || position == Position::Studio || position == Position::Help || position == Position::Tools;
     panelSize = position == Position::Browser ? QSize(228, 244) :
                 position == Position::Nodes ? QSize(990, 510) :
-                position == Position::Help ? QSize(880, 630) :
-                position == Position::Library ? QSize(296, 486) : QSize(242, 442);
+                position == Position::Studio ? QSize(1100, 420) :
+                (position == Position::Help || position == Position::Tools) ? QSize(880, 630) :
+                position == Position::Library ? QSize(296, 486) : QSize(320, 680);
     setCollapsed(false);
     toggle->setChecked(position == Position::Browser);
     syncVisibility();
@@ -331,6 +450,7 @@ void CanvasPanel::setCollapsed(bool value) {
     content->setVisible(!value);
     if (footer) footer->setVisible(!value);
     grip->setVisible(!value && !dock);
+    collapseButton->setIcon(studio_icons::glyph(value?studio_icons::Mark::Down:studio_icons::Mark::Up));
     collapseButton->setText(value ? "▾" : "▴");
     const QString hint = value ? "Expand panel" : "Collapse panel";
     collapseButton->setToolTip(hint);
@@ -345,6 +465,7 @@ void CanvasPanel::setDetached(bool detached) {
     leaveDock();
     setParent(host, detached ? Qt::Tool | Qt::FramelessWindowHint : Qt::Widget);
     const QString hint = detached ? "Return to canvas" : "Detach window";
+    detachButton->setIcon(studio_icons::glyph(detached?studio_icons::Mark::Return:studio_icons::Mark::Expand));
     detachButton->setText(detached ? "↙" : "↗");
     detachButton->setToolTip(hint);
     detachButton->setAccessibleName(hint);
@@ -373,9 +494,15 @@ void CanvasPanel::open() {
 
 void CanvasPanel::syncVisibility() {
     fitToCanvas();
-    if (dock) dock->setVisible(active && toggle->isChecked());
-    setVisible(active && toggle->isChecked());
-    if (!isHidden()) raise();
+    const bool visible = active && toggle->isChecked();
+    if (position == Position::Tools && visible && dock && requestedArea == Qt::LeftDockWidgetArea)
+        host->setCorner(Qt::BottomLeftCorner, Qt::LeftDockWidgetArea);
+    // Qt caches the dock's maximum size when it joins the layout. Show its
+    // contents first so switching panels doesn't pin an empty dock to its minimum.
+    if (dock && !visible) dock->hide();
+    setVisible(visible);
+    if (dock && visible) dock->show();
+    if (visible && !dock) raise();
 }
 
 bool CanvasPanel::eventFilter(QObject *watched, QEvent *event) {
@@ -445,6 +572,7 @@ QVariantMap CanvasPanel::state() const {
                        {"dockArea", int(dock ? host->dockWidgetArea(dock) : Qt::NoDockWidgetArea)},
                        {"collapsed", collapsed && !autoCollapsed}, {"window", isWindow() ? saveGeometry() : QByteArray()}};
     if (firstOpen) values.insert("firstOpen",true);
+    if (dock && !hiddenDockSize.isEmpty()) values.insert("hiddenDockSize", hiddenDockSize);
     return values;
 }
 
@@ -462,6 +590,7 @@ void CanvasPanel::restore(const QVariantMap &values) {
         area == Qt::TopDockWidgetArea || area == Qt::BottomDockWidgetArea) {
         toggle->setChecked(values.value("visible").toBool());
         dockAt(Qt::DockWidgetArea(area), true);
+        hiddenDockSize = values.value("hiddenDockSize").toSize();
     } else {
         restoreDock(values.value("visible").toBool(), values.value("window").toByteArray());
     }

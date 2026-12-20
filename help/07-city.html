@@ -15,7 +15,7 @@
 <h2>Generate a first block</h2>
 <ol>
 <li>Choose <b>City → Import PicoGTA models…</b> and select PicoGTA’s <b>src/assets</b> directory. The generator uses the named building and road models from that directory.</li>
-<li>In an empty scene, choose <b>City → Generate PicoGTA block…</b>. Set column and row to <b>0</b> and confirm. The editor frames the block.</li>
+<li>In an empty scene, choose <b>City → Generate PicoGTA block…</b>. In the <a href="15-workspace.html#tools">Tools dock</a>, set column and row to <b>0</b> and confirm. The editor frames the block.</li>
 <li>Generate a neighbor at column <b>1</b>, row <b>0</b>. The blocks share their border street. Some lots remain empty where hill banks need clearance.</li>
 <li>Choose <b>File → Save as…</b> to save the neighborhood as a <b>.picoscene</b>. Reopen it with <b>File → Open…</b> and press <b>F6</b> to walk through it.</li>
 </ol>
@@ -33,4 +33,11 @@
 </ol>
 <p>For a freely positioned road prop, search <b>road-flat</b> in the asset library. A straight follows Z at 0° and X at 90° at scale 1. Import all four hill section files together to make the combined hill available. The scene limit of 4,096 objects includes roads, buildings and free props.</p>
 <p>C++ exports preserve grid addresses in <code>gridObjects</code>. Use <code>pico_studio::sampleRoad(placement, progress, laneOffset, sample)</code> to query the position, elevation and grade along a segment. Progress runs from 0 to 1.</p>
+<h2 id="stream">Stream City roads and building lots</h2>
+<ol>
+<li>Generate a block as described above. Place the player on a road. For the SD player, use <b>City → Add road segment…</b> for extra roads. Free road props lack the grid address needed for this export.</li>
+<li>In <b>Node Editor → Scene rules</b> connect <b>Game starts → Always → Stream scenery</b>. Enter <code>24</code> as the radius and click <b>Apply</b>.</li>
+<li>Choose <b>Build → Check Game Compatibility</b>. Look for road segments, active pages and the estimated startup peak. In Play, walk across an intersection. Both adjoining roads should load as you approach, with the player following their surface height.</li>
+</ol>
+<p>Grid roads span 84 units. They load 46 units beyond the chosen radius so the ends and shoulders can be near the player even when the center is far away. Lots use their centers. The C++ header still creates the entire level at startup. Verify large scenes on the intended device before sharing.</p>
 </body></html>

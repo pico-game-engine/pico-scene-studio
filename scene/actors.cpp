@@ -1,0 +1,261 @@
+#include "actors.hpp"
+#include "navigation.hpp"
+#include <QLineF>
+#include <cmath>
+
+bool ActorRoom::start(const Scene &room,const Library &library) {
+    QSet<QUuid> pinned;
+    bool dynamic=false;
+    for (auto v:room.rules) {
+        const auto row=v.toArray();
+        const auto event=row[0].toString();
+        if (event.startsWith("contact:") || event.startsWith("collision:")) {
+            if (!triggers.contains(event)) triggers<<event;
+            for (auto id:event.section(':',1).split('|')) pinned.insert(QUuid(id));
+        }
+        for (int i=3;i<row.size();i+=2) {
+            const auto op=row[i].toString(),arg=row[i+1].toString();
+            if (op=="stream") radius=arg.toInt();
+            if (op=="budget") {fps=arg.section(',',0,0).toInt();minKB=arg.section(',',1).toInt();}
+            if (objectAction(op)) pinned.insert(QUuid(arg.section('|',0,0)));
+            if(op=="machine" && arg.contains(",touch,")) {
+                auto name="contact:"+arg.section('|',0,0);
+                if(!triggers.contains(name)) triggers<<name;
+            }
+            dynamic|=actorAction(op);
+        }
+    }
+    if (!dynamic && !radius && !fps && triggers.isEmpty()) return false;
+    obstacles=navigation::obstacles(room,library);
+    level=room;
+    if (radius) {
+        for (const auto &obj:room.objects) pinned.insert(obj.event.openTarget);
+        level.objects.clear();
+        for (const auto &obj:room.objects) {
+            if (!obj.terrain && obj.event.trigger.isEmpty() && !pinned.contains(obj.id)
+                && library.contains(obj.asset) && (library.constFind(obj.asset)->picoCalcMesh()
+                    || library.constFind(obj.asset)->cityRoad(obj))) scenery<<obj;
+            else level.objects<<obj;
+        }
+    }
+    fixed=level.objects.size();
+    return true;
+}
+
+bool ActorRoom::stream(QPointF eye) {
+    if (!radius || QLineF(last,eye).length()<.5) return false;
+    last=eye;
+    QVector<Object> near;
+    for (const auto &obj:scenery)
+        if (QLineF(obj.position,eye).length()<=radius+
+            (obj.placement && obj.placement->kind==pico_studio::GridKind::Road ? 46 : 0)) near<<obj;
+    bool same=level.objects.size()==fixed+near.size();
+    for (int i=0;same && i<near.size();++i) same=near[i].id==level.objects[fixed+i].id;
+    if (same) return false;
+    level.objects.resize(fixed);
+    level.objects+=near;
+    return true;
+}
+
+bool ActorRoom::command(const QString &action,const QString &arg,PlayState &state) {
+    const QUuid id(arg.section('|',0,0));
+    const auto index=level.objectIndex(id);
+    if (index<0) return false;
+    auto &obj=level.objects[index];
+    const auto args=arg.section('|',1).split(',');
+    const QPointF delta(args.value(0).toDouble(),args.value(1).toDouble());
+    if (action=="duplicate" || action=="spawn") {
+        Object copy=obj;
+        copy.id=QUuid::createUuid();
+        copy.position=action=="spawn" ? delta : obj.position+delta;
+        if (!copy.event.trigger.isEmpty()) copy.event.id=copy.id.toString();
+        int slot=-1;
+        for (auto old:prototypes.keys()) if (destroyed.contains(old)) {
+            slot=level.objectIndex(old);
+            destroyed.remove(old);prototypes.remove(old);changed.remove(old);
+            state.room.machines.remove(old);state.room.boxes.remove(old);
+            const auto prefix="@"+old.toString(QUuid::WithoutBraces)+".";
+            state.counters.removeIf([&](auto it){return it.key().startsWith(prefix);});
+            state.hidden.remove(old);state.disabled.remove(old);state.solidity.remove(old);
+            break;
+        }
+        if (slot<0 && prototypes.size()>=32) {state.record("Instance limit reached");return false;}
+        prototypes[copy.id]=prototypes.value(id,id);
+        changed.insert(copy.id);
+        if(state.room.boxes.contains(id)) state.room.boxes[copy.id]=state.room.boxes[id];
+        if(state.room.machines.contains(id)) {
+            auto graph=state.room.machines[id].graph;
+            state.room.machines[copy.id]={graph,graph.section(';',0,0),0};
+        }
+        if (motion.contains(id)) {
+            auto m=motion[id];
+            m.end+=copy.position-m.home;
+            m.home=copy.position;
+            motion[copy.id]=m;
+        }
+        if (slot<0) level.objects.insert(fixed++,copy);
+        else level.objects[slot]=copy;
+        return true;
+    }
+    if (destroyed.contains(id)) return false;
+    changed.insert(id);
+    if (action=="destroy") {
+        destroyed.insert(id);
+        state.hidden.insert(id); state.disabled.insert(id); state.solidity[id]=false;
+        motion.remove(id);
+    } else if (action=="move") obj.position+=delta;
+    else if (action=="rotate") obj.angle=std::remainder(obj.angle+delta.x(),360.);
+    else if (action=="idle") motion.remove(id);
+    else if(action=="timeline" || action=="guard") {
+        Motion m;
+        m.mode=action;m.home=obj.position;m.height=obj.height;m.yaw=obj.angle;m.scale=obj.scale;
+        m.track=arg.section('|',1);
+        if(action=="guard") {
+            m.radius=args[0].toDouble();m.speed=args[3].toDouble();
+            for(auto point:m.track.split(';').mid(1))
+                m.route<<QPointF(point.section(',',0,0).toDouble(),point.section(',',1).toDouble());
+        }
+        motion[id]=m;
+    }
+    else if(action=="route") {
+        auto parts=arg.section('|',1).split(';');
+        Motion m;
+        m.mode=action;m.speed=parts.takeFirst().toDouble();
+        for(auto point:parts) m.route<<QPointF(point.section(',',0,0).toDouble(),point.section(',',1).toDouble());
+        motion[id]=m;
+    }
+    else motion[id]={action,obj.position,obj.position+delta,delta.x(),args.last().toDouble()};
+    return false;
+}
+
+void ActorRoom::advance(double dt,QPointF player) {
+    for (auto it=motion.begin();it!=motion.end();++it) {
+        const int i=level.objectIndex(it.key());
+        if (i<0) continue;
+        auto &obj=level.objects[i];
+        auto &m=it.value();
+        QPointF goal=player;
+        const double distance=QLineF(obj.position,player).length();
+        if(m.mode=="timeline") {
+            if(m.phase>=m.track.section(';',-1).section(',',0,0).toInt()) continue;
+            const int next=qMin(60000,int(m.phase)+qRound(dt*1000));
+            auto key=KeyPose::sample(m.track,int(m.phase),next,cues);
+            m.phase=next;
+            obj.position=m.home+key.point;
+            obj.angle=m.yaw+key.yaw;
+            obj.height=m.height+key.height;
+            for(int j=0;j<3;++j) obj.scale[j]=m.scale[j]*key.scale;
+            continue;
+        }
+        if(m.mode=="guard") {
+            const auto fields=m.track.section(';',0,0).split(',');
+            if(fields.size()<6) continue;
+            const auto yaw=qDegreesToRadians(fields[2].toDouble());
+            const bool seen=distance<=m.radius &&
+                QPointF::dotProduct(player-obj.position,{cos(yaw),sin(yaw)})>=distance*cos(qDegreesToRadians(fields[1].toDouble()/2))-1e-7 &&
+                navigation::clear(obj.position,player,obstacles);
+            if(seen!=m.returning) {cues<<fields[seen?4:5];m.returning=seen;m.retry=0;}
+            bool expires=false;
+            if(seen) {
+                m.end=player;
+                m.phase=fields.value(6).toDouble();
+                if(distance<=.45) continue;
+            } else if(m.phase>0) {
+                goal=m.end;
+                m.phase=qMax(0.,m.phase-dt);
+                expires=m.phase==0;
+            } else if(!m.route.isEmpty()) {
+                goal=m.route[m.waypoint];
+                if(QLineF(obj.position,goal).length()<.001) {
+                    m.waypoint=(m.waypoint+1)%m.route.size();
+                    goal=m.route[m.waypoint];m.retry=0;
+                }
+            } else goal=m.home;
+            if(QLineF(obj.position,goal).length()<.001) continue;
+            m.retry-=dt;
+            if(m.retry<=0 || QLineF(obj.position,m.leg).length()<.001) {
+                m.leg=navigation::next(obj.position,goal,obstacles);
+                m.retry=.5;
+            }
+            if(expires) m.retry=0;
+            goal=m.leg;
+        } else if(m.mode=="route" || m.mode=="navigate") {
+            if(m.mode=="route") {
+                if(m.route.isEmpty()) continue;
+                goal=m.route[m.waypoint];
+                if(QLineF(obj.position,goal).length()<.001) {
+                    m.waypoint=(m.waypoint+1)%m.route.size();
+                    goal=m.route[m.waypoint];m.retry=0;
+                }
+            } else if(distance<.45) continue;
+            m.retry-=dt;
+            if(m.retry<=0 || QLineF(obj.position,m.leg).length()<.001) {
+                m.leg=navigation::next(obj.position,goal,obstacles);
+                m.retry=.5;
+            }
+            goal=m.leg;
+        } else if (m.mode=="patrol") {
+            goal=m.returning ? m.home : m.end;
+            if (QLineF(obj.position,goal).length()<=dt*m.speed) m.returning=!m.returning;
+        } else if (m.mode=="wander") {
+            m.phase+=dt*m.speed/m.radius;
+            goal=m.home+QPointF(std::sin(m.phase),std::sin(m.phase*1.73))*(.7*m.radius);
+        } else if (m.mode=="flee") {
+            if (distance>=m.radius) continue;
+            goal=obj.position+(distance<.001 ? QPointF(1,0) : obj.position-player);
+        } else if ((m.mode=="chase" && distance>m.radius) || distance<=(m.mode=="follow"?1.:.3)) continue;
+        const double d=QLineF(obj.position,goal).length();
+        if (d>.0001) obj.position+=(goal-obj.position)*std::min(1.,dt*m.speed/d);
+    }
+}
+
+QJsonObject ActorRoom::save() const {
+    QJsonArray rows;
+    for (const auto &o:level.objects) if (changed.contains(o.id)) {
+        const auto m=motion.value(o.id);
+        QJsonArray path;
+        for(auto p:m.route) path.append(QJsonArray{p.x(),p.y()});
+        rows.append(QJsonArray{o.id.toString(),prototypes.value(o.id).toString(),o.position.x(),o.position.y(),
+            o.angle,destroyed.contains(o.id),m.mode,m.home.x(),m.home.y(),m.end.x(),m.end.y(),m.radius,m.speed,m.phase,m.returning,path,m.waypoint,
+            m.track,m.height,m.yaw,m.scale[0],m.scale[1],m.scale[2],o.height,o.scale[0],o.scale[1],o.scale[2]});
+    }
+    return {{"actors",rows},{"contacts",QJsonArray::fromStringList(contacts.values())}};
+}
+bool ActorRoom::restore(const QJsonObject &data) {
+    for (auto v:data["actors"].toArray()) {
+        const auto r=v.toArray();
+        if (r.size()!=15 && r.size()!=17 && r.size()!=27) return false;
+        const QUuid id(r[0].toString()),proto(r[1].toString());
+        int i=level.objectIndex(proto.isNull()?id:proto);
+        if (i<0 || id.isNull()) return false;
+        if (!proto.isNull()) {
+            if (prototypes.size()>=32 || level.objectIndex(id)>=0) return false;
+            Object copy=level.objects[i];
+            copy.id=id;
+            if (!copy.event.trigger.isEmpty()) copy.event.id=id.toString();
+            i=fixed++;level.objects.insert(i,copy);prototypes[id]=proto;
+        }
+        auto &o=level.objects[i];
+        changed.insert(id);
+        o.position={r[2].toDouble(),r[3].toDouble()};o.angle=r[4].toDouble();
+        if (r[5].toBool()) destroyed.insert(id);
+        else if (!r[6].toString().isEmpty()) motion[id]={r[6].toString(),{r[7].toDouble(),r[8].toDouble()},
+            {r[9].toDouble(),r[10].toDouble()},r[11].toDouble(),r[12].toDouble(),r[13].toDouble(),r[14].toBool()};
+        if(r.size()==27) {
+            o.height=r[23].toDouble();o.scale={r[24].toDouble(),r[25].toDouble(),r[26].toDouble()};
+            if(motion.contains(id)) {
+                auto &m=motion[id];
+                m.track=r[17].toString();m.height=r[18].toDouble();m.yaw=r[19].toDouble();
+                m.scale={r[20].toDouble(),r[21].toDouble(),r[22].toDouble()};
+            }
+        }
+        if(r.size()>=17 && (r[6]=="route" || (r[6]=="guard" && !r[15].toArray().isEmpty())) && !destroyed.contains(id)) {
+            auto &m=motion[id];
+            for(auto p:r[15].toArray()) m.route<<QPointF(p.toArray().at(0).toDouble(),p.toArray().at(1).toDouble());
+            m.waypoint=r[16].toInt();
+            if(m.waypoint<0 || m.waypoint>=m.route.size()) return false;
+        }
+    }
+    for (auto value:data["contacts"].toArray()) contacts.insert(value.toString());
+    return true;
+}

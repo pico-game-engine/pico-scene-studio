@@ -2,11 +2,15 @@
 
 A creator should be able to start a project, build its scenes, give objects behavior, press Play, and run the same game on a Picoware device. The C++ desktop editor is the starting point. Pico Game Engine provides the game runtime. PicoGTA supplies a demanding example of a procedural 3D world, and two starter games will exercise both 2D and general-purpose 3D authoring.
 
+## Music and sound effects
+
+Open [Gem Audio](examples/Gem%20Audio.picoscene) to hear a melody and pickup effect in Gem Trail. [Audio Studio](help/43-audio-studio.html) provides a piano roll, a pitch editor and WAV export. The [audio roadmap](AUDIO_ROADMAP.md) tracks physical PicoCalc timing checks and future song arrangements.
+
 ## Where we are
 
 The editor already places and transforms objects, imports meshes, textures and billboards, generates the full static PicoGTA map or individual blocks, previews a scene in a separate window, and exports a C++ level. The offline guide covers these workflows. The original Python studio also has asset creation tools worth reusing. The C++ header export needs a host game. The one-room project can also build a self-contained Picoware SD app with walking and collision for face-colored mesh scenes on flat ground.
 
-The desktop editor supports 4,096 objects per scene. PicoGTA’s 100-block street and building layout uses 1,939. A creator can already open, edit and save that map. The C++ exporter still creates every placed object at level startup. Loading nearby objects on demand and measuring device budgets are the remaining large-world runtime work.
+The desktop editor supports 4,096 objects per scene. PicoGTA’s 100-block street and building layout uses 1,939. A creator can already open, edit and save that map. The C++ exporter still creates every placed object at level startup. Desktop Play and the SD player can stream free meshes, City roads and lots. The C++ header exporter still loads the whole scene.
 
 ## Milestones
 
@@ -32,7 +36,7 @@ The design reference is Fusion’s large canvas, compact browser and tools that 
 | 8. Bring testing and delivery within reach | Keep Play visible. Its adjacent menu offers a separate play window. A single labeled **Build** menu holds Install on PicoCalc, Package Game and exports. Play shows Pause and Stop. Build Output opens for results and can be reopened later. | Move a prop, press Play, stop, and install the edited game from the same scene. Package it from the same menu. Return to the same selection and view after each task. |
 | 9. Verify the everyday workflows | Walk through both starter games on a fresh layout and a customized layout. Refine controls that are hard to find at laptop size or depend on an unexplained icon. Update the searchable offline walkthroughs and their screenshots as each milestone lands. | Have someone unfamiliar with the layout place a prop, add a pickup rule, paint a gem, find Quad View and install a game using the UI. Record where they hesitate and retest those steps. Check keyboard navigation and reopening a saved layout. |
 
-Milestones 6–8 are implemented. On a fresh layout at 1280 × 720, Beacon Run’s 3D canvas grew from 422 × 490 to 1077 × 611 at the same camera framing. With Scene Objects, Asset Library and Transform now floating over the canvas, Beacon Run uses the full 1280 × 611 viewport even with all three panels open. Gem Trail opens directly in a 1280 × 630 tile painter. Desktop checks covered selection and camera retention across all four layouts, detaching a view, restoring a saved layout, editing a prop from its overlay, brush and object pies, undo, both Play modes and ZIP packaging. The new Build menu’s install route was exercised with a simulated USB transfer. Physical USB installation was verified in milestone 5. The next milestone is the first-time creator walkthrough. [Use canvas overlays and pie menus](help/15-workspace.html)
+Milestones 6–8 are implemented. On a fresh layout at 1280 × 720, Beacon Run’s 3D canvas grew from 422 × 490 to 1077 × 611 at the same camera framing. With Scene Objects, Asset Library and Transform now floating over the canvas, Beacon Run uses the full 1280 × 611 viewport even with all three panels open. Gem Trail opens directly in a 1280 × 630 tile painter. Desktop checks covered selection and camera retention across all four layouts, detaching a view, restoring a saved layout, editing a prop from its overlay, brush and object pies, undo, both Play modes and ZIP packaging. The new Build menu’s install route was exercised with a simulated USB transfer. Physical USB installation was verified in milestone 5. The six-step [first game walkthrough](help/40-studio-workflows.html#tour) is available under Help. Independent first-time creator observation remains open. [Use canvas overlays and pie menus](help/15-workspace.html)
 
 ## Player feedback in milestone 3
 
@@ -56,27 +60,43 @@ The editor can also [install the current game over USB](help/14-usb-install.html
 
 The [current presets](help/23-node-editor.html#presets) expand into existing object events and ordered scene rules. The editor keeps the library, favorites and recent choices on the creator’s computer. A game can run without that library. Keep existing projects and saved groups readable as the runtime grows.
 
-### First engine changes
+### Playable examples
 
-| Capability | Presets it would unlock | First check |
-| --- | --- | --- |
-| Named flags and integer counters scoped to a scene or playthrough, with set, add and comparison operations | Collect three coins, multi-stage quest, score threshold, low shield crossing | Three pickups with the same name count separately. A shield drop from 3 to 1 crosses 2 once. Define when values reset. |
-| Stable object IDs, event source and item identity, named signals and target references | Switch opens door, pressure plate, specific pickup, linked puzzle | Pick the target in the 3D view. Rename and reorder objects, duplicate the switch, then delete the target. Preserve valid links and report the broken one. |
-| Independent controls for visibility, collision and interaction | Reveal bridge, disable trap, toggle barrier | A hidden bridge can be made solid and visible again. Changing one instance leaves others alone. |
-| Compound AND, OR and NOT conditions with a single decision per event | Two-key door, alternate quest paths | Either key can open one door once. A second door requires both. Existing Missing item and independent rows only cover simple cases. |
-| Delays, timers, cancellation and cooldowns | Timed door, countdown, repeating hazard, delayed message | Pause, resume, leave the room and restart while a timer is active. No stale action fires in a new room or run. Add Timers & Triggers when these operations ship. |
+[Timed Gate](examples/Timed%20Gate.picoscene) connects a crate to a door for five seconds. Free props have persistent IDs, and a switch controls one prop in its own 3D room. Opening disables visibility, interaction and collision together. [Play Inspector](help/05-play.html#inspector) displays the timer and recent events. [Integer counters](help/22-gameplay.html#counters) work in 2D and 3D, survive travel through doors and reset on restart or a new Game Flow level.
 
-Start with a **Switch** example. Let the creator pick a target in the viewport, choose an interaction prompt and a toggle action, and optionally play a chime. Add auto-close after timers exist. Event IDs currently track event completion. A target needs an identity even when it has no event of its own.
+[Beat the Clock](examples/Beat%20the%20Clock.picoscene) uses [compound conditions, Else and named timers](help/22-gameplay.html#clock) in scene rules. The challenge checks the score and move count once at the deadline. The inspector shows active timers and the chosen branch.
 
-### Follow-up runtime work
+[Shield Practice](examples/Shield%20Practice.picoscene) uses [nested subgraphs](help/49-subgraphs.html) with per-object shields and health. The Node Editor can extract actions, find callers, rename a definition or detach a copy. Mechanics presets cover Do Once, two timer behaviors, branching, sequences and collection rewards. The desktop and SD players support separate success and denial events for interactions.
 
-- Add enter and leave volumes for trigger zones. Track edge transitions so staying inside cannot repeat a one-shot action.
-- Add checkpoints and respawn with room, position and view direction. Decide which pickups, counters and completed events survive. Treat persistent saves across launches separately and version the save data.
-- Support counted inventory and atomic costs for shops and quest hand-ins. The current Quest giver lets the player keep Parcel. Scene rules can take an item, but a general interaction cannot reliably identify which prop fired.
-- Add branching dialogue with player choices and state, plus seeded random choices for loot and encounter variants. Check repeatable test runs with a fixed seed.
+[Twin Locks](examples/Twin%20Locks.picoscene) uses a prop-specific Object event, compound conditions, Else and a named signal. Pick targets in the 3D view to control visibility, collision and interaction independently.
+
+[Market Day](examples/Market%20Day.picoscene) combines enter and leave zones, local and shared flags, branching questions, inventory costs, seeded loot, a checkpoint and a named save. [Gameplay nodes guide](help/35-gameplay-nodes.html)
+
+[Switchyard](examples/Switchyard.picoscene) adds live prop motion, direct NPC steering, spawning and collision events. The [offline guide](help/36-live-props.html) covers reusable prop groups with embedded rules, health, HUD design, tone tracks and live node tracing. Desktop Play and the Picoware SD player can stream nearby free scenery meshes. The simulator activated 12 of 625 placed crates at the start, 10 after walking 22.8 units, and the original 12 on return. Terrain, billboards and interactive props remain resident. The earlier PicoCalc run reproduced the same active counts.
+
+[Cloud Run](examples/Cloud%20Run.picoscene) exercises the tile platform controller, animation states, layers, camera and reward functions. [Round Trip](examples/Round%20Trip.picoscene) exercises patrol routes and navigation around static obstacles. The [guide](help/37-game-mechanics.html) covers control bindings, cooldown groups, delayed interactions, expressions and desktop breakpoints. Both examples passed scripted desktop, simulator and PicoCalc checks.
+
+[Sky Ferry](examples/Sky%20Ferry.picoscene) combines per-instance functions, state transitions, collision masks, moving platforms, 3D cameras, weather, shops and profiling in one [3D walkthrough](help/38-sky-ferry.html). The SD runtime groups streamed scenery in cells and shares active mesh buffers. Dedicated 2D actors and enemy authoring remain a future milestone.
+
+[Beacon Run – Harbor](examples/Beacon%20Run%20-%20Harbor/Beacon%20Run%20-%20Harbor.picoproject) is a three-room quest. Use the [walkthrough](help/39-beacon-run.html) to connect doors, edit linked props and collision boxes, test sight cones, trigger animation cues and reload progress after a compatible rebuild.
+
+### Studio and runtime follow-up
+
+- **Monochrome and grayscale displays.** [Project Settings](help/29-project-browser.html#board) supports fixed boards, an adaptive export and black and white or 4- and 16-shade output. Verify contrast, input and memory on physical Flipper Zero and POOM devices. Follow up with Flipper One and e-paper profiles when their display and runtime details are available.
+- Use [Check rules](help/40-studio-workflows.html#checks) to find unreachable handlers, missing references, conflicting writes and possible immediate cycles. Set a desktop breakpoint on an action number. Typed functions support up to four integer or Boolean parameters and one return value.
+- Use [Guard patrol](help/40-studio-workflows.html#patrol) for last-known-position pursuit followed by patrol or return home. The UI Designer arranges HUD actions and menu, inventory, dialogue and shop panels in a shared preview.
+- Startup estimates include active meshes, node data, object records and loading workspace. A large graph uses a trigger index. The SD player writes compact JSON saves. Streamed City roads have a separate activation margin and walkable height triangles.
+- The physical Back stall remains deferred. Keep the new performance results separate from device measurements. Full city capacity on hardware and a first-time creator study remain unverified. Dedicated 2D actor and enemy tooling stays on the later roadmap.
+
+### Runtime stress test
+
+1. Build with testing enabled. Run `build/world-tests <empty-output-folder>` with an existing temporary directory to export Beacon, BeaconPatch, LoadProbe and RoadProbe. The test also drives desktop Play, exports guide screenshots and checks that reordering props invalidates the slot.
+2. Run `tests/beacon_sim.py` from that directory with the Picoware simulator's MicroPython executable and pass the simulator root as the script argument. Include the output folder, simulator hardware and MicroPython source directories in MICROPYPATH.
+3. LoadProbe uses 136 actions, 272 graph connections and 12 simultaneous timers. The simulator adds 400 counters to increase the save size, then saves and restores them. On PicoCalc measure the free heap and frame time separately using the SD app. Down saves and Left loads the dedicated probe slot.
+4. Between PicoCalc runs, press Back and check that the desktop stays active for 30 updates spaced 100 ms apart. Close the serial session and allow 15 seconds for background work before opening the next one. Check that the same board is still connected and its serial port is free. Stop the batch if any check fails.
 
 ### Compatibility checks before exposing new nodes
 
-1. Extend the event or rule schema, validation and graph compilation together. Keep the allowed operations explicit for rooms, tiles and arenas. Check old scenes, saved groups and Visual Rules and Script round trips.
+1. Extend the event or rule schema, validation and graph compilation together. Keep the allowed operations explicit for rooms, tiles and arenas. Check existing scenes and saved groups after opening, editing and saving them in the Node Editor.
 2. Keep desktop Play and the exported PicoCalc app in sync. Exercise the same small scene in both paths and compare action order, messages, state, transitions and restart. Include failed conditions and a missing target.
 3. Export compact IDs and bounded runtime data. Measure heap and frame time with many links and concurrent timers in the simulator and on PicoCalc. Keep graph layout and library metadata out of the game.

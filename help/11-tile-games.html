@@ -3,20 +3,27 @@
 <head><meta charset="utf-8"><title>Paint a 2D tile map and build a collection game</title></head>
 <body>
 <h1>Paint a 2D tile map and build a collection game</h1>
+<p><a href="43-audio-studio.html">Compose music and sound effects in Audio Studio</a> and add them to the scene.</p>
 <p>In Gem Trail you move one tile at a time and win by collecting every gem. The starter gives you a complete 12 × 10 map with four gems. Try the opening move before changing the layout.</p>
 <h2>Start a project and collect the first gem</h2>
 <ol>
 <li>Choose <b>Project → New 2D Collection Game…</b>. Give the project a fresh folder such as <b>GemTrail</b>. The <b>Tile Map</b> tab shows the brushes and the player starts near the upper-left corner.</li>
-<li>Click <b>Play</b> or press <b>F5</b>. At the title screen, the status bar says <b>Enter to start</b>. Press <b>Enter</b> to see the movement controls. Walk three tiles to the right using the arrow keys or <b>D</b>. The gem disappears and the score reads <b>1 / 4</b>.</li>
+<li>Click <b>Play Scene</b> or press <b>F5</b>. At the title screen, the status bar says <b>Enter to start</b>. Press <b>Enter</b> to see the movement controls. Walk three tiles to the right using the arrow keys or <b>D</b>. The gem disappears and the score reads <b>1 / 4</b>.</li>
 <li>Press <b>F5</b> to pause or resume. Click <b>Stop</b> to return to the map. The brush instructions return and all four gems are ready for the next run.</li>
 </ol>
 <p><img src="images/gem-trail-editor.png" width="600" alt="Gem Trail in the editor with Tile Map and Gameplay tabs, tile brushes, player start, walls and four gems"></p>
-<p>To change the win condition, choose <a href="22-gameplay.html#tiles">Gameplay → Script</a>. Click <b>Tile Map</b> to return to the same brush. During embedded Play, click <b>Stop</b> to bring the tabs back.</p>
+<p>To change the win condition, choose <a href="22-gameplay.html#tiles">Gameplay → Node Library</a>. Click <b>Tile Map</b> to return to the same brush. During embedded Play, click <b>Stop</b> to bring the tabs back.</p>
+<h2>Paint layers and change map size</h2>
+<ol>
+<li>Choose <b>Game and sprites…</b>. In the <a href="15-workspace.html#tools">Tools dock</a>, set <b>Columns</b> to 24 and click <b>OK</b>. The new columns appear on the right.</li>
+<li>Change the <b>Gameplay</b> list to <b>Background</b> and paint with <b>Tile 1</b>. Choose <b>Collision</b> and paint the same tile. Red hatching marks the blocked cell.</li>
+<li>Return to <b>Gameplay</b>. Play to see the map scroll and the collision stop movement. For jumps, camera moves and animated player states try <a href="37-game-mechanics.html#platform">Cloud Run</a>.</li>
+</ol>
 <h2>See the tile boundaries</h2>
 <ol>
 <li>Open <b>Display</b> next to <b>Game and sprites…</b> in the Tile Map toolbar. Choose <b>Wireframe</b>. Wall borders stand out, a circle marks the player and diamonds mark gems.</li>
 <li>Choose <b>Gem</b> and paint a floor cell. Switch to <b>Textured + Edges</b> to see the sprite inside its grid cell. <b>Solid</b> uses filled map symbols.</li>
-<li>Press <b>Play</b> to see the game artwork. <b>Stop</b> returns to your chosen editing display.</li>
+<li>Press <b>Play Scene</b> to see the game artwork. <b>Stop</b> returns to your chosen editing display.</li>
 </ol>
 <h2>Change the route</h2>
 <ol>
@@ -27,18 +34,18 @@
 <h2>Draw a two-frame sprite and change the title</h2>
 <ol>
 <li>Click <b>Game and sprites…</b>. Enter your game title. Under <b>Sprite</b>, choose <b>Gem · frame 1</b>. Pick <b>Cream</b> under <b>Paint color</b> and click a pixel to add a highlight.</li>
-<li>Switch to <b>Gem · frame 2</b> and put the highlight one pixel lower. Each frame has an 8 × 8 grid. Drag to paint several pixels or right-click to erase. The two player frames can be edited the same way.</li>
+<li>Switch to <b>Gem · frame 2</b> and put the highlight one pixel lower. Each frame has an 8 × 8 grid. Drag to paint several pixels or right-click to erase. Edit player frames the same way. The default alternates frames 1 and 2. Use <a href="37-game-mechanics.html#animation">Animation state</a> to use frames 3 through 8.</li>
 <li>Leave <b>Play pickup sound</b> checked for a chime, or clear it for a silent pickup. Click <b>OK</b> and press <b>F5</b>. The title screen shows your new name. During play the gem alternates between the two frames.</li>
 </ol>
 <h2>Finish a run and replay it</h2>
 <ol>
-<li>From the painter, open the arrow beside <b>Play</b> and choose <b>Play in Separate Window</b> or press <b>F6</b>. If you are already playing inside the editor, click <b>Stop</b> first. The new window uses a snapshot of the current map.</li>
+<li>From the painter, open the arrow beside <b>Play Scene</b> and choose <b>Play in Separate Window</b> or press <b>F6</b>. If you are already playing inside the editor, click <b>Stop</b> first. The new window uses a snapshot of the current map.</li>
 <li>Press <b>Enter</b> and collect each gem. Each pickup adds one point. The last pickup displays <b>All gems collected</b>. Press <b>Enter</b> to restore the map and reset the score to zero.</li>
 <li>Close the play window to return to the painter. Choose <b>File → Save</b>. Use <b>File → Open…</b> and select the <b>.picoproject</b> file to continue editing later.</li>
 </ol>
 <h2>Play on PicoCalc</h2>
 <ol>
-<li>Choose <b>Build → Build PicoCalc App…</b> and save the app as <b>Game_GemTrail.py</b>. Copy it to <b>picoware/apps/games/</b> on the SD card. The file includes the map and sprites you edited.</li>
+<li>Choose <b>Build → Build Picoware App…</b> and save the app as <b>Game_GemTrail.py</b>. Copy it to <b>picoware/apps/games/</b> on the SD card. The file includes the map and sprites you edited.</li>
 <li>Launch <b>Game_GemTrail</b> under <b>Applications → Games</b>. Press <b>Center</b> on the title screen and use the arrows to collect the gems. Each gem adds one point even if <b>Play pickup sound</b> is enabled and audio is unavailable. The image below shows the starter on PicoCalc after the second pickup.</li>
 <li>After the last gem, press <b>Center</b> to restart. Press <b>Back</b> to leave the app.</li>
 </ol>

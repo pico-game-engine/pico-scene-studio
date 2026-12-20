@@ -1,12 +1,15 @@
+#include "project_assets.hpp"
+#include "tool_form.hpp"
 #include "game_flow.hpp"
+#include "actors.hpp"
 #include "studio_tools.hpp"
-#include "game_package.hpp"
 #include <QCheckBox>
 #include <QDateTime>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDirIterator>
 #include <QFormLayout>
+#include <QComboBox>
 #include <QJsonDocument>
 #include <QLabel>
 #include <QLineEdit>
@@ -14,6 +17,7 @@
 #include <QPushButton>
 #include <QSaveFile>
 #include <QSettings>
+#include "world_editor.hpp"
 #include <QStandardPaths>
 #include <QUuid>
 #include <QVBoxLayout>
@@ -35,10 +39,23 @@ QJsonObject readJson(const QString &path, qint64 limit) {
 }
 }
 
-bool SceneRecovery::snapshot(const QString &file, const QString &project, const QByteArray &scene) {
+bool SceneRecovery::snapshot(const QString &file, const QString &project, const QByteArray &scene,const QJsonObject &draft) {
+    const auto extra=draft.isEmpty()?QByteArray():QJsonDocument(draft).toJson(QJsonDocument::Compact);
+    if(extra.size()>16*1024*1024) return false;
     if (scene.isEmpty() || scene.size()>32*1024*1024) return false;
     if (!lock) {
         auto dir = recoveryDir();
+        const auto local=project_assets::directory(project,".studio/recovery");
+        if (!local.isEmpty() && QFileInfo(local).isWritable()) {
+            dir=QDir(local);
+            QSettings settings("PicoGameEngine","SceneStudio");
+            auto paths=settings.value("files/recoveryFolders").toStringList();
+            if (!paths.contains(local)) {
+                paths<<local;
+                settings.setValue("files/recoveryFolders",paths);
+                settings.sync();
+            }
+        }
         if (!dir.mkpath(".")) return false;
         path = dir.filePath(QUuid::createUuid().toString(QUuid::WithoutBraces)+".snapshot");
         auto guard = std::make_unique<QLockFile>(path+".lock");
@@ -46,10 +63,10 @@ bool SceneRecovery::snapshot(const QString &file, const QString &project, const 
         if (!guard->tryLock()) return false;
         lock = std::move(guard);
     }
-    const auto header = QJsonDocument(QJsonObject{{"file",file},{"project",project}}).toJson(QJsonDocument::Compact)+'\n';
+    const auto header = QJsonDocument(QJsonObject{{"file",file},{"project",project},{"draftBytes",extra.size()}}).toJson(QJsonDocument::Compact)+'\n';
     QSaveFile out(path);
     return out.open(QIODevice::WriteOnly) && out.write(header)==header.size() &&
-           out.write(scene)==scene.size() && out.commit();
+           out.write(extra)==extra.size() && out.write(scene)==scene.size() && out.commit();
 }
 
 void SceneRecovery::clear() {
@@ -60,16 +77,23 @@ void SceneRecovery::clear() {
 
 QStringList SceneRecovery::available() {
     QStringList result;
-    for (const auto &f : recoveryDir().entryInfoList({"*.snapshot"},QDir::Files|QDir::NoSymLinks,QDir::Time)) {
-        QLockFile guard(f.filePath()+".lock");
-        guard.setStaleLockTime(0);
-        if (guard.tryLock()) result << f.filePath();
+    QSettings settings("PicoGameEngine","SceneStudio");
+    auto folders=settings.value("files/recoveryFolders").toStringList();
+    folders.prepend(recoveryDir().absolutePath());
+    for (const auto &folder:folders) {
+        const QDir dir(folder);
+        if (!dir.exists() || QFileInfo(folder).isSymLink()) continue;
+        for (const auto &f:dir.entryInfoList({"*.snapshot"},QDir::Files|QDir::NoSymLinks,QDir::Time)) {
+            QLockFile guard(f.filePath()+".lock");
+            guard.setStaleLockTime(0);
+            if (guard.tryLock()) result << f.filePath();
+        }
     }
     return result;
 }
 
 bool SceneRecovery::claim(const QString &record, QString &file, QString &project, Library &library,
-                          Scene &scene, QString &error) {
+                          Scene &scene, QString &error,QJsonObject *draft) {
     auto guard = std::make_unique<QLockFile>(record+".lock");
     guard->setStaleLockTime(0);
     QFile f(record);
@@ -78,11 +102,15 @@ bool SceneRecovery::claim(const QString &record, QString &file, QString &project
         return false;
     }
     const auto header = QJsonDocument::fromJson(f.readLine(65536)).object();
-    if (!header.contains("file") || f.size()-f.pos()>32*1024*1024) {
+    const int size=header["draftBytes"].toInt();
+    if (!header.contains("file") || size<0 || size>16*1024*1024 || f.size()-f.pos()-size>32*1024*1024) {
         error = "Invalid recovery copy.";
         return false;
     }
+    const auto edits=QJsonDocument::fromJson(f.read(size)).object();
+    if (size && edits.isEmpty()) {error="The recovery draft is damaged.";return false;}
     if (!deserialize(f.readAll(),library,scene,error)) return false;
+    if (draft) *draft=edits;
     file = header["file"].toString();
     project = header["project"].toString();
     if (!QFileInfo(project).isFile() || relativeProjectScene(project,file).isEmpty()) project.clear();
@@ -187,8 +215,8 @@ QStringList projectScenes(const QString &manifest) {
     return result;
 }
 
-SceneChoice browseScenes(QWidget *parent, const QString &manifest, const QString &current) {
-    QDialog d(parent);
+void browseScenes(QWidget *parent, const QString &manifest, const QString &current, std::function<void(SceneChoice)> open) {
+    auto &d=*new ToolForm(parent);
     d.setWindowTitle("Project Browser");
     auto *layout = new QVBoxLayout(&d);
     const auto root = QFileInfo(manifest).absoluteDir();
@@ -212,27 +240,27 @@ SceneChoice browseScenes(QWidget *parent, const QString &manifest, const QString
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Open|QDialogButtonBox::Cancel);
     auto *set = buttons->addButton("Set as opening scene",QDialogButtonBox::ActionRole);
     layout->addWidget(buttons);
-    SceneChoice choice;
-    auto select = [&](bool change) {
+    auto select = [list,&d,open](bool change) {
         if (auto *item = list->currentItem()) {
-            choice = {item->data(Qt::UserRole).toString(),change};
+            SceneChoice choice{item->data(Qt::UserRole).toString(),change};
             d.accept();
+            open(choice);
         }
     };
-    QObject::connect(set,&QPushButton::clicked,&d,[&]{select(true);});
-    QObject::connect(list,&QListWidget::itemActivated,&d,[&]{select(false);});
-    QObject::connect(buttons,&QDialogButtonBox::accepted,&d,[&]{select(false);});
+    QObject::connect(set,&QPushButton::clicked,&d,[select]{select(true);});
+    QObject::connect(list,&QListWidget::itemActivated,&d,[select]{select(false);});
+    QObject::connect(buttons,&QDialogButtonBox::accepted,&d,[select]{select(false);});
     QObject::connect(buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);
     d.resize(530,330);
-    d.exec();
-    return choice;
+    d.present();
 }
 
 QJsonObject projectInfo(const QString &manifest) {
+    if (manifest.isEmpty()) return {};
     return readJson(manifest,flow::manifestLimit).value("game").toObject();
 }
-bool editProjectInfo(QWidget *parent, QJsonObject &info) {
-    QDialog d(parent);
+void editProjectInfo(QWidget *parent, QJsonObject info, std::function<void(QJsonObject)> apply) {
+    auto &d=*new ToolForm(parent);
     d.setWindowTitle("Project Settings");
     auto *form = new QFormLayout(&d);
     auto field = [&](const QString &label, const QString &key) {
@@ -244,17 +272,72 @@ bool editProjectInfo(QWidget *parent, QJsonObject &info) {
     auto *name = field("Game title","title");
     auto *author = field("Author","author");
     auto *version = field("Game version","version");
-    form->addRow("Target",new QLabel(GamePackage::target));
-    form->addRow(new QLabel("These details appear in the game ZIP. The SD filename stays the same."));
+    const auto target=GameTarget::read(info);
+    auto *board=new QComboBox;
+    auto *preview=new QComboBox;
+    board->setObjectName("TargetBoard");
+    preview->setObjectName("PreviewBoard");
+    board->addItem("Automatic · use device screen",-1);
+    for (auto screen:gameDisplays) {
+        if (screen.id!=22) board->addItem(screen.label(),screen.id);
+        preview->addItem(screen.label(),screen.id);
+    }
+    board->setCurrentIndex(board->findData(target.automatic ? -1 : target.display.id));
+    preview->setCurrentIndex(preview->findData(target.display.id));
+    form->addRow("Target board",board);
+    form->addRow("Preview board",preview);
+    auto *colors=new QComboBox;
+    colors->setObjectName("OutputColors");
+    colors->addItem("Device default",0);
+    colors->addItem("Black and white",2);
+    colors->addItem("Grayscale · 4 shades",4);
+    colors->addItem("Grayscale · 16 shades",16);
+    colors->setCurrentIndex(colors->findData(target.colors));
+    form->addRow("Output colors",colors);
+    board->setMinimumWidth(310);
+    auto *details=new QLabel;
+    details->setObjectName("GameScreen");
+    form->addRow("Game screen",details);
+    auto *hint=new QLabel;
+    hint->setWordWrap(true);
+    form->addRow(hint);
+    auto refresh=[=] {
+        const bool automatic=board->currentData().toInt()<0;
+        form->setRowVisible(preview,automatic);
+        const int id=(automatic ? preview : board)->currentData().toInt();
+        const auto screen=gameDisplays[preview->findData(id)];
+        colors->setEnabled(automatic || !screen.monochrome());
+        const int levels=screen.monochrome() ? 2 : colors->currentData().toInt();
+        const auto color=levels==0 ? QString("Color") : levels==2 ? QString("Black and white") :
+                         QString("%1 grays").arg(levels);
+        details->setText(screen.dimensions()+" px · "+(screen.round ? "Round" : "Rectangular")+" · "+color);
+        hint->setText(automatic ? "Play uses the preview board. One exported game adapts to the screen at launch."
+                               : "Play and exported games use this screen size. Choose Automatic to support other screen sizes.");
+    };
+    QObject::connect(board,&QComboBox::currentIndexChanged,&d,refresh);
+    QObject::connect(preview,&QComboBox::currentIndexChanged,&d,refresh);
+    QObject::connect(colors,&QComboBox::currentIndexChanged,&d,refresh);
+    refresh();
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Save|QDialogButtonBox::Cancel);
     QObject::connect(buttons,&QDialogButtonBox::accepted,&d,&QDialog::accept);
     QObject::connect(buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);
     form->addRow(buttons);
-    if (d.exec()!=QDialog::Accepted) return false;
-    info["title"]=name->text().trimmed();
-    info["version"]=version->text().trimmed();
-    info["author"]=author->text().trimmed();
-    return true;
+    QObject::connect(&d,&QDialog::accepted,&d,[=]() mutable {
+        if (board->currentData().toInt()<0) {
+            info["board"]="auto";
+            info["previewBoard"]=preview->currentData().toInt();
+        } else {
+            info["board"]=board->currentData().toInt();
+            info.remove("previewBoard");
+        }
+        info["grayLevels"]=colors->currentData().toInt();
+        info["title"]=name->text().trimmed();
+        info["version"]=version->text().trimmed();
+        info["author"]=author->text().trimmed();
+        apply(info);
+    });
+    d.present();
+
 }
 
 // The SD player retains mesh colliders and one sampled frame per asset.
@@ -275,7 +358,7 @@ static qint64 roomBuffers(const Scene &room, const Library &library) {
         }
         if (room.arena && obj.asset == "humanoid") continue;
         const auto asset = library.constFind(obj.asset);
-        if (asset == library.cend() || (!asset->picoCalcMesh() && asset->billboard.isEmpty()))
+        if (asset == library.cend() || (!asset->picoCalcMesh() && !asset->cityRoad(obj) && asset->billboard.isEmpty()))
             return -1; // Let the builder report the unsupported object.
         if (asset->billboard.isEmpty()) bytes += asset->faces.size() * 38;
         else if (++instances[obj.asset] <= asset->directions)
@@ -286,7 +369,14 @@ static qint64 roomBuffers(const Scene &room, const Library &library) {
 
 QString largeRoomWarning(const PlayWorld &world, const Library &library) {
     for (auto room = world.rooms.cbegin(); room != world.rooms.cend(); ++room) {
-        const auto bytes = roomBuffers(room.value(), library);
+        const bool streaming=std::any_of(room->rules.cbegin(),room->rules.cend(),[](const auto &v){return usesAction(v.toArray(),"stream");});
+        qint64 peak=0;
+        if(!room->tiles) resourceBudget(*room,library,&peak);
+        const auto bytes=streaming ? peak : roomBuffers(room.value(), library);
+        if(peak>=176*1024 && (streaming || bytes<176*1024))
+            return QString("%1 may need %2 KiB at startup including nodes, active assets and loading workspace. "
+                           "Reduce active scenery, mesh detail or rule count and verify with Device budget.")
+                   .arg(room.key()).arg((peak+1023)/1024);
         if (bytes >= 176 * 1024)
             return QString("%1 may need %2 KiB for SD buffers and terrain meshes. The reference "
                 "PicoCalc had about 176 KiB free before loading a room. Reduce billboard resolution "
@@ -320,6 +410,15 @@ QStringList sceneStats(const Scene &scene, const Library &library, double render
     if (buffers >= 0)
         lines << QString("%1   %2 KiB estimated").arg(chunks ? "SD colliders, frames and terrain" : "SD colliders and sampled frames")
                      .arg((buffers + 1023) / 1024);
+    ActorRoom runtime;
+    if (runtime.start(scene,library) && runtime.radius) {
+        runtime.stream(scene.spawn);
+        lines << QString("Streaming · radius %1 · %2 of %3 props active at start")
+            .arg(runtime.radius).arg(runtime.level.objects.size()).arg(scene.objects.size());
+        lines << "The full-room estimate includes distant props. Use Device budget in Play to check free heap.";
+    }
+    if (runtime.fps) lines << QString("Device budget · %1 FPS · %2 KiB minimum free heap")
+                             .arg(runtime.fps).arg(runtime.minKB);
     if (renderMs>0) lines << QString("Last desktop 3D render   %1 ms").arg(renderMs,0,'f',2);
     return lines;
 }

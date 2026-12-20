@@ -1,15 +1,28 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Check PicoCalc Compatibility, scene statistics and SD app size</title></head>
+<html lang="en"><head><meta charset="utf-8"><title>Check Game Compatibility, scene statistics and SD app size</title></head>
 <body>
 <h1>Check a game before installation</h1>
+<p>Read <b>Target</b> at the top of Build Output. It follows <a href="29-project-browser.html#board">Project Settings</a>. The memory warning uses a PicoCalc reference budget. A successful build alone cannot verify available memory or firmware features on another board.</p>
+<p>Builds use the current <a href="34-game-flow.html#preview">Game Flow draft</a>. Checking it leaves the draft unsaved. If <b>Build Output</b> says <b>Build did not run</b>, the previous successful check no longer applies.</p>
 <ol>
-<li>Open <b>BeaconRun.picoproject</b> and choose <b>Build → Check PicoCalc Compatibility</b>.</li>
-<li>Look for both rooms in <b>Build Output</b>. <b>Build check passed</b> means Studio built the app in memory. Nothing is written to the card.</li>
-<li>If an object fails, open the named room with <a href="29-project-browser.html">Project Browser</a>. For a PicoGTA road, replace it with a prop or terrain and check again.</li>
+<li>Read the reason in <b>Build Output</b>, then close its tab and inspect the highlighted connection in <b>Scene rules</b>.</li>
+<li>Reconnect the loose socket or use <b>Revert</b> to discard pending rule edits. Run <b>Build → Check Game Compatibility</b> again to see the new result.</li>
 </ol>
-<p><img src="images/check-build.png" width="560" alt="Compatibility results and desktop scene statistics for BeaconRun"></p>
-<p><b>Textures baked to face colors (PicoCalc only)</b> lists the textured models converted for the app. Each triangle gets one color. The <a href="25-textures.html#picocalc">original textures</a> stay in your library and scene.</p>
-<p><b>Device memory warning</b> means one room’s estimated collision, terrain and sampled frame buffers reach or exceed the roughly 176 KiB available after importing the 3D player on the reference PicoCalc. The check stops before compiling that room. Reduce billboard resolution, simplify the models or split the scene. The regular build lets you continue for a device with more available memory.</p>
+<p>For a streamed room, compare the initial active count in Build Output with the full-room estimate. Follow <a href="36-live-props.html#stream">Stream scenery and check device budgets</a> to display live free heap and draw time in the exported game.</p>
+<ol>
+<li>Open <b>Beacon Run - Harbor.picoproject</b> and choose <b>Build → Check Game Compatibility</b>.</li>
+<li>Look for all three rooms in <b>Build Output</b>. <b>Build check passed</b> means Studio built the app in memory. Nothing is written to the card.</li>
+<li>Compare <b>Estimated at start</b> for Harbor, Lookout and Tower. The three largest asset totals appear below each room. <b>Estimated startup peak</b> combines the initial active asset buffers with estimated node execution, object records and temporary loading workspace. Look at the active page count when tuning streaming. Logic JSON is the serialized size before ID packing. The timer count is the number of named timers in the graph. Use these estimates to choose which assets to simplify, then verify free heap with <b>Device budget</b>.</li>
+<li>If an object fails, open the named room with <a href="29-project-browser.html">Project Browser</a>. For a City road, add <a href="07-city.html#stream">Stream scenery</a> and check again.</li>
+</ol>
+<p><img src="images/board-check.png" width="560" alt="Build check and target resolution for a Cardputer export of Beacon Run"></p>
+<p><b>Textures baked to face colors</b> lists the textured models converted for the app. Each triangle gets one color. The <a href="25-textures.html#picocalc">original textures</a> stay in your library and scene.</p>
+<p><b>Device memory warning</b> means a room’s estimated startup peak or resident buffers reach or exceed the roughly 176 KiB available after importing the 3D player on the reference PicoCalc. The check stops before compiling that room. Reduce billboard resolution, simplify the models or split the scene. The regular build lets you continue for a device with more available memory.</p>
 <p>Try ten distinct 128 × 128 billboards in a room. Each sampled frame uses 18 KiB including its mask, so the estimate reaches 180 KiB. Change <b>Pixels</b> to 64 and bake again to reduce the frame total to 45 KiB.</p>
-<p>The build follows <a href="34-game-flow.html">Game Flow</a> and doors, starting at Game Start or the opening scene. The current scene statistics describe the open room. The raw size estimate counts collision triangles and unique billboard files. <b>SD colliders and sampled frames</b> counts one pose and allows for different directions visible at once. In rooms with <a href="33-terrain.html">terrain assets</a>, <b>SD colliders, frames and terrain</b> also includes estimated native terrain mesh and height grid storage. Copies with identical surface data and scale share these buffers even when moved or rotated. Copies sharing a direction share a frame. The estimates exclude decompression workspace, rendering batches and other runtime allocations. Desktop render time measures the most recent 3D draw. SD app size measures the generated file. Check memory, sound and speed on a <a href="14-usb-install.html">physical PicoCalc</a> before sharing a large game.</p>
+<p>The build follows <a href="34-game-flow.html">Game Flow</a> and doors, starting at Game Start or the opening scene. The current scene statistics describe the open room. The raw size estimate counts collision triangles and unique billboard files. <b>SD colliders and sampled frames</b> counts one pose and allows for different directions visible at once. In rooms with <a href="33-terrain.html">terrain assets</a>, <b>SD colliders, frames and terrain</b> also includes estimated native terrain mesh and height grid storage. Copies with identical surface data and scale share these buffers even when moved or rotated. Copies sharing a direction share a frame. The startup estimate allows space for decoded actions, named timers and counters, the trigger index, object slots, packed pages and temporary mesh or JSON decoding. The raw buffer count excludes that extra space. The estimate cannot predict every path, allocator fragmentation, dynamic spawns or save snapshots. A later area can load more scenery than the starting area. Desktop render time measures the most recent 3D draw. SD app size measures the generated file. Check memory, sound and speed on a <a href="14-usb-install.html">physical PicoCalc</a> before sharing a large game.</p>
+<h2>Compare build results</h2>
+<ol>
+<li>Press F8 for <b>Check Game Compatibility</b>. Open the history list in <b>Build Output</b> to compare target, source, revision and results from this session.</li>
+<li>Click <b>Budget</b>. In the <b>Resource budget</b> tab, expand a room to compare estimated startup peak, node costs and large assets. Double-click to open the room. Use <b>Problems</b> to locate an error.</li>
+</ol>
 </body></html>

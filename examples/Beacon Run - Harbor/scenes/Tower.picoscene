@@ -1,0 +1,179 @@
+{
+  "version": 7,
+  "shadows": false,
+  "spawn": {
+    "x": 0,
+    "z": 0,
+    "angle": 0
+  },
+  "objects": [
+    {
+      "asset": "crate",
+      "x": 1.5,
+      "z": 0,
+      "y": 0,
+      "scale": [
+        0.8,
+        0.8,
+        0.8
+      ],
+      "angle": 0,
+      "rotationX": 0,
+      "rotationZ": 0,
+      "objectId": "1287bb33-a092-5718-8a22-cb43738bb9fc",
+      "event": {
+        "destination": "scenes/Harbor.picoscene",
+        "trigger": "interact",
+        "id": "be4edb4c-6d04-5e05-8659-21fb8243d2ce",
+        "prompt": "Return to Harbor",
+        "message": "",
+        "otherwise": "Find the key first",
+        "required": "",
+        "give": "",
+        "once": false,
+        "remove": false,
+        "finish": false,
+        "sound": false
+      }
+    },
+    {
+      "asset": "brass-key",
+      "x": 3.4,
+      "z": 0,
+      "y": 0.9,
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "angle": 0,
+      "rotationX": 0,
+      "rotationZ": 0,
+      "objectId": "9d3f37c7-9fe5-5669-aaa5-eb3947c4c605"
+    },
+    {
+      "asset": "crate",
+      "x": 4,
+      "z": -2,
+      "y": 0,
+      "scale": [
+        1,
+        3,
+        1
+      ],
+      "angle": 0,
+      "rotationX": 0,
+      "rotationZ": 0,
+      "objectId": "5ac6bc5c-b5ec-54d7-9529-06b10c4f4225"
+    },
+    {
+      "asset": "crate",
+      "x": 4,
+      "z": 2,
+      "y": 0,
+      "scale": [
+        1,
+        3,
+        1
+      ],
+      "angle": 0,
+      "rotationX": 0,
+      "rotationZ": 0,
+      "objectId": "35d66037-b9ae-5cbb-a3ee-7ec409028da3"
+    },
+    {
+      "asset": "house",
+      "x": 9,
+      "z": 0,
+      "y": 0,
+      "scale": [
+        1.5,
+        1.5,
+        1.5
+      ],
+      "angle": 0,
+      "rotationX": 0,
+      "rotationZ": 0,
+      "objectId": "014aa632-6bbb-5aa2-91da-745419071b2e"
+    }
+  ],
+  "rules": [
+    [
+      "start",
+      "always",
+      "",
+      "remember",
+      ""
+    ],
+    [
+      "start",
+      "always",
+      "",
+      "bind",
+      "journal=Down"
+    ],
+    [
+      "pressed:journal",
+      "always",
+      "",
+      "panel",
+      "menu|Beacon Run|28|44|-|Save game=store|Load game=recall|Resume=-"
+    ],
+    [
+      "signal:store",
+      "always",
+      "",
+      "save",
+      "voyage"
+    ],
+    [
+      "signal:recall",
+      "always",
+      "",
+      "load",
+      "voyage"
+    ],
+    [
+      "start",
+      "always",
+      "",
+      "quest",
+      "beacon|2|3|Return to Harbor|-"
+    ],
+    [
+      "start",
+      "always",
+      "",
+      "timeline",
+      "9d3f37c7-9fe5-5669-aaa5-eb3947c4c605|0,0,0,0,0,1,-;750,0,0,0.8,180,1.6,lit;1500,0,0,1.1,360,1.2,-"
+    ],
+    [
+      "start",
+      "always",
+      "",
+      "cameraPath",
+      "0,-2,-1,2.4,10,1,-;750,-1,1,1.8,-12,1,-;1500,0,0,1.4,0,1,release"
+    ],
+    [
+      "signal:release",
+      "always",
+      "",
+      "rig",
+      "eye,0"
+    ],
+    [
+      "signal:lit",
+      "always",
+      "",
+      "sound",
+      "bell|120|440,660,880"
+    ],
+    [
+      "signal:lit",
+      "always",
+      "",
+      "message",
+      "Beacon lit"
+    ]
+  ]
+}

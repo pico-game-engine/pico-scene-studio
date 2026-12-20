@@ -1,3 +1,4 @@
+#include "project_assets.hpp"
 #include "game_flow.hpp"
 #include "asset_document.hpp"
 #include <QDir>
@@ -106,7 +107,11 @@ QString load(const QString &manifest, const QString &editedPath, const Scene &ed
     if (!file.open(QIODevice::ReadOnly)) return file.errorString();
     const auto header=QJsonDocument::fromJson(file.readAll()).object();
     const bool configured=draft || header.contains("flow");
-    const auto graph=draft ? *draft : header["flow"].toObject();
+    auto graph=draft ? *draft : header["flow"].toObject();
+    if (!draft && !graph.isEmpty() && header.contains("assetProject")) {
+        error=project_assets::Store(QFileInfo(manifest).absoluteDir()).decodeFlow(graph);
+        if (!error.isEmpty()) return error;
+    }
     auto loadRoom=[&](const QString &path,PlayWorld &rooms) -> QString {
         Scene first;
         if (QFileInfo(path)==QFileInfo(editedPath)) first=edited;
@@ -136,7 +141,7 @@ QString load(const QString &manifest, const QString &editedPath, const Scene &ed
         PlayWorld rooms;
         error=loadRoom(full,rooms);
         if (!error.isEmpty()) return error;
-        if (world.entry.isEmpty()) { world.entry=path; world.hud=rooms.hud; }
+        if (world.entry.isEmpty()) { world.entry=path; world.hud=rooms.hud; world.target=rooms.target; }
         else if (world.rooms.value(world.entry).tiles.has_value()!=rooms.rooms.value(path).tiles.has_value())
             return "Use either tile levels or 3D levels in one game.";
         for (auto r=rooms.rooms.cbegin();r!=rooms.rooms.cend();++r) {
@@ -155,7 +160,7 @@ QString load(const QString &manifest, const QString &editedPath, const Scene &ed
     return {};
 }
 
-// Store fixed-size RGB332 in the manifest, exactly as streamed to Picoware.
+// Preserve the original RGB332 artwork when the project changes boards.
 QString encodePicture(const QImage &source) {
     if (source.isNull()) return {};
     const auto image=source.scaled(320,320,Qt::KeepAspectRatio,Qt::SmoothTransformation);
@@ -196,9 +201,24 @@ QByteArray appendPlayer(QByteArray app,const PlayWorld &world,QString &error) {
         auto node=it.value().toObject();
         node.remove("x"); node.remove("y");
         if (node.contains("art")) {
-            auto data=QByteArray::fromBase64(node.take("art").toString().toLatin1());
+            const auto &board=world.target.display;
+            const int side=world.target.automatic ? 320 : qMin(board.width,board.height);
+            auto image=picture(node).scaled(side,side,Qt::IgnoreAspectRatio,Qt::FastTransformation);
+            if (image.isNull()) {error="Invalid Game Flow artwork."; return {};}
+            node.remove("art");
+            node["side"]=side;
             node["image"]=app.size();
-            for (int i=0;i<data.size();i+=1280) app+="#@img "+data.mid(i,1280).toBase64()+"\n";
+            // The player streams up to four rows, including a partial final strip.
+            for (int y=0;y<side;y+=4) {
+                QByteArray strip;
+                strip.reserve(side*4);
+                for (int row=y;row<qMin(y+4,side);++row) for (int x=0;x<side;++x) {
+                    const auto pixel=image.pixel(x,row);
+                    strip.append(char(!world.target.automatic && board.monochrome() ?
+                                      (qGray(pixel)>=128 ? 255 : 0) : author::pack332(pixel)));
+                }
+                app+="#@img "+strip.toBase64()+"\n";
+            }
         }
         if (node["kind"]=="level") {
             auto path=node["scene"].toString();

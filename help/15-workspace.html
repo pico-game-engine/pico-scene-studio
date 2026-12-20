@@ -2,29 +2,43 @@
 <html lang="en"><head><meta charset="utf-8"><title>Use canvas overlays and pie menus</title></head>
 <body>
 <h1>Use canvas overlays and pie menus</h1>
-<p>A 3D project opens with Scene Objects floating over the upper-left of the canvas. Opening the library or inspector keeps the camera framing and canvas size. The view selector at the upper left switches canvases. Vertical lines separate the tool groups on the three task tabs. In a narrow window, some commands show only an icon. Hover to read the command name. Use <b>Design</b> to place objects, <b>View</b> to adjust the canvas and <b>Gameplay</b> to edit rules, object events and the inventory indicator. Each canvas has its own navigation controls along the bottom edge. Hover over a navigation icon to see its name.</p>
+<p>A 3D project opens with Scene Objects floating over the upper-left of the canvas. Opening the library or inspector keeps the camera framing and canvas size. The view selector on the left of the open ribbon switches canvases. The <a href="42-ribbon.html">scene ribbon</a> groups commands by task. In a narrow window, open <b>More…</b> for extra groups. Hover over a button for hints. Use <b>Design</b> to place objects, <b>View</b> to adjust the canvas and <b>Gameplay</b> to edit rules, object events and the inventory indicator. Each canvas has its own navigation controls along the bottom edge. Hover over a navigation icon to see its name.</p>
 <p><img src="images/canvas-workspace.png" width="590" alt="Beacon Run with the scene browser floating over the left side of the full-width 3D canvas, and Play and Build at upper right"></p>
 <p><b>Design → Asset Editor</b> opens a <a href="24-asset-editor.html">separate set of task tabs</a> in the same window. Drag, collapse and dock its <b>Tools</b> and <b>Inspector</b> panels the same way. Choose <b>Return to Scene</b> to see your scene layout again.</p>
+<h2 id="tools">Keep tools beside your scene</h2>
+<ol>
+<li>Open <b>examples/Gem Audio.picoscene</b> and choose <b>Game and sprites…</b> on the <b>Tile Map</b> tab. The <b>Tools</b> dock opens beside the map. Select <b>Tile 7</b> and paint a pixel.</li>
+<li>Choose <b>Options → Pie Menu Editor…</b>. A second tab opens. Switch back to <b>Game and sprites</b> to see your unfinished sprite.</li>
+<li>Click <b>Close panel</b> in the dock header. Choose <b>View → Tools</b> to bring the tabs back. Click <b>OK</b> to keep the sprite or <b>Cancel</b> to discard it. The other tab stays open.</li>
+</ol>
+<p><img src="images/tile-tools.png" width="680" alt="Game and sprites in the Tools dock with the Gem Trail map alongside"></p>
+<p>The × on a tab closes that tool. Finish your edits before changing scenes, which closes the tabs. If a target has changed, reopen its editor to start from the current values. <b>View → Tools</b> becomes available when a tool is open.</p>
+<p>The Tools dock also holds <b>Edit → Undo history…</b>, <b>Build Output</b> and <b>Resource budget</b>. <a href="05-play.html#inspector">Play Inspector</a> has its own dock. For HUD layers and menus, open <a href="40-studio-workflows.html#designer">Gameplay → UI Designer</a>.</p>
 <h2>Use the task toolbar</h2>
+<ol>
+<li>Click <b>Build ▾</b> beside Play Scene to see the build and installation menu. The <b>Build</b> tab also displays these tools. Press Esc to close the menu.</li>
+<li>Click <b>Dock</b> in the Scene Objects header. The panel placement menu opens. Press Esc to leave the panel floating.</li>
+<li>Use the small arrow beside <b>Play Scene</b> for playback options. Clicking the main part of <b>Play Scene</b> starts the scene.</li>
+</ol>
 <ol>
 <li>Choose <b>Design → Add Asset</b> to open the library. Drag a crate into the scene, then click <b>Rotate</b> in the Modify group. Drag a ring to turn the crate.</li>
 <li>Choose <b>Split</b> in the view selector. Click the <b>View</b> toolbar tab. In the <b>2D Layout</b> group open <b>Display → Wireframe</b>. In <b>3D View</b> choose <b>Frame → Frame Selection</b>. The map shows mesh edges while the camera frames your crate.</li>
-<li>Choose <b>Panels → Transform</b> to inspect the rotation. Return to <b>Design</b> to edit. Play and Build stay at the right on every tab. The <b>Build</b> menu on the menu bar offers the same commands as the toolbar button.</li>
+<li>Choose <b>Panels → Object Properties</b> to inspect the rotation. Return to <b>Design</b> to edit. Play and Build stay at the right on every tab. The <b>Build</b> menu on the menu bar offers the same commands as the toolbar button.</li>
 </ol>
 <h2>Edit a placed mesh in Blender</h2>
 <ol>
-<li>Select one unlocked, free-standing crate. On <b>Design</b>, the orange <b>Edit in Blender…</b> icon beside <b>Asset Editor</b> becomes available. Grid objects, billboards and models with active animation cannot be edited this way.</li>
+<li>Select one unlocked, free-standing crate. On <b>Design</b>, the orange <b>Blender…</b> button beside <b>Asset Editor</b> becomes available. Grid objects, billboards and models with active animation cannot be edited this way.</li>
 <li>Click the icon. In Blender, scale the crate and use <a href="31-blender.html">Studio → Send to Studio</a> in the right sidebar.</li>
 <li>In the Asset Editor choose <b>Apply to this object</b> and <b>Save to Library</b>. The selected crate changes in place.</li>
 </ol>
 <h2>Switch from design to gameplay</h2>
 <ol>
-<li>Open <a href="12-exploration.html">Beacon Run</a>. Select the brass key in <b>Scene Objects</b> and click the <b>Gameplay</b> tab. The key stays selected and the Scene group shows <b>Edit event…</b>.</li>
-<li>Click <b>Edit event…</b> to inspect the pickup. Click <b>Cancel</b>, then choose <b>HUD Item Indicator…</b> to see where the key appears during Play.</li>
-<li>Close the dialog. In the <b>Nodes</b> group, open the <a href="23-node-editor.html">Node Editor</a> to connect and reuse rules. Double-click a prop in <b>Scene Objects</b> for its <a href="23-node-editor.html#objects">object logic</a>. In the <b>Rules</b> group, <a href="22-gameplay.html">Visual Rules and Script</a> edit the <b>Scene rules</b> tab.</li>
+<li>Open <a href="12-exploration.html">Beacon Run</a>. Select the brass key in <b>Scene Objects</b> and click the <b>Gameplay</b> tab. The key stays selected.</li>
+<li>Click <b>Node Editor</b> to inspect the pickup. Choose <b>Game Settings</b> to see which corner displays the key during Play.</li>
+<li>Choose <a href="22-gameplay.html">Scene rules</a> to connect game logic. Double-click a prop in <b>Scene Objects</b> for its <a href="23-node-editor.html#objects">object nodes</a>.</li>
 <li>Use <a href="34-game-flow.html">Game Flow</a> for project screens and levels. Click <a href="23-node-editor.html#presets">Node Library</a> for presets. Type <b>door</b> in <b>Search groups</b>. The <b>Doors &amp; Travel</b> folder expands to show matching presets. Return to <b>Design</b> to move the key.</li>
 </ol>
-<p><img src="images/gameplay-toolbar.png" width="590" alt="Gameplay tab in Beacon Run with the brass key selected and Node Editor, Node Library, Visual Rules, Script, Edit event and HUD Item Indicator available"></p>
+<p><img src="images/gameplay-toolbar.png" width="590" alt="Gameplay tab in Beacon Run with Node Editor, Game Flow, Node Library and Game Settings"></p>
 <h2>Place an asset in a compact Split view</h2>
 <ol>
 <li>Choose <b>Split</b> to open the map and 3D canvas side by side. Drag the divider to give either view more room.</li>
@@ -34,13 +48,22 @@
 <p><img src="images/compact-split.png" width="590" alt="Compact Split layout with equal-width canvases and the floating Scene Objects list collapsed while placing a crate"></p>
 <h2>Arrange the floating panels</h2>
 <ol>
-<li>Click <b>Add Asset</b> to open the library. Choose <b>View → Transform</b> to open the inspector. Click a prop to see its values. Both panels sit over the scene.</li>
+<li>Click <b>Add Asset</b> to open the library. Choose <b>View → Object Properties</b> to open the inspector. Click a prop to see its values. Both panels sit over the scene.</li>
 <li>Drag a panel by its name to move it. Drag the lower-right corner to resize it. Click <b>Collapse panel</b> to leave only its title showing, or <b>Expand panel</b> to see its contents again.</li>
 <li>Click <b>Detach window</b> beside the close button and drag the window’s title to another monitor. Click <b>Return to canvas</b> in its header to bring it back. A closed panel can be reopened from <b>View</b>.</li>
 </ol>
-<p><img src="images/floating-panels.png" width="590" alt="Scene Objects, a crate search in Asset Library, and the Transform inspector floating over the same Beacon Run canvas"></p>
+<p><img src="images/floating-panels.png" width="590" alt="Scene Objects, a crate search in Asset Library, and the Object Properties panel floating over the same Beacon Run canvas"></p>
 <p>The editor remembers each panel’s visibility, position, size, and collapsed or detached state when you quit. <b>View → Restore Default Layout</b> brings Scene Objects back to its starting position and closes the library, inspector, Node Editor and Help.</p>
 <p>The <a href="23-node-editor.html#dock">Node Editor</a> opens docked at the bottom in both scene and tile projects. Choose <b>Dock → Dock Right</b> to keep the graph beside the game. Use <b>View → Node Editor</b> to reopen it.</p>
+<p>Choose <b>Gameplay → Audio Studio</b> to switch from the graph to the <a href="43-audio-studio.html">audio panel</a>. It opens below the scene and uses the same <b>Dock</b> menu. Choose <b>Node Editor</b> to return to the graph. Your music and sound effect drafts stay available when you reopen Audio Studio.</p>
+<h2 id="resize">Resize docked panels</h2>
+<ol>
+<li>Choose <b>Gameplay → Audio Studio</b>. With the panel docked at the bottom, drag the short bar above its title down to make more room for the scene. Drag it up again to see more tracks.</li>
+<li>Choose <b>Dock → Dock Right</b>. The resize bar moves to the left edge of the panel. Drag it toward the scene to widen the panel. Drag the title to move the panel.</li>
+<li>Quit Studio and reopen it at the same window size. The panel should keep its width and the bar should work immediately.</li>
+</ol>
+<p><img src="images/node-tools.png" width="680" alt="Sky Ferry with a width grip on the right edge of Tools and a height grip above the Node Editor"></p>
+<p>The same bar appears on docked <b>Scene Objects</b>, <b>Asset Library</b>, <b>Object Properties</b>, <b>Node Editor</b>, <b>UI Designer</b>, <b>Play Inspector</b>, <b>Tools</b> and <b>Help</b>. You can also drag the divider between panels, including stacked panels. For <b>Rooms</b>, <b>Problems</b> and <b>Terrain</b>, use the divider next to the scene.</p>
 <h2 id="dock-help">Dock Help beside your scene</h2>
 <ol>
 <li>Open <a href="12-exploration.html">Beacon Run</a>. Press <b>F1</b> or choose <b>Help → Scene Studio Guide</b>. The first time you open <b>Help</b>, it docks on the right.</li>
@@ -52,11 +75,12 @@
 <h2>Dock the library beside your scene</h2>
 <ol>
 <li>Click <b>Add Asset</b>. Drag the library by its title to the left edge of the editor. Release when the docking outline appears. The canvas makes room for the library.</li>
-<li>Open <b>View → Transform</b>. In its header, choose <b>Dock → Dock Right</b>. The same menu offers the top, bottom and left edges, including when a panel is in a separate window. Drag the divider to adjust the dock’s size.</li>
+<li>Open <b>View → Object Properties</b>. In its header, choose <b>Dock → Dock Right</b>. The same menu offers the top, bottom and left edges, including when a panel is in a separate window. Drag the divider to adjust the dock’s size.</li>
+<li>Quit Studio and reopen it. With the same window size, the library and inspector should keep their widths. Panels stacked along one edge should keep the divider between them.</li>
 <li>Click <b>Return to canvas</b> in a docked panel’s header, or drag its title into the middle of the canvas. The panel becomes an overlay again. To move it to another monitor, click <b>Detach window</b>.</li>
 </ol>
-<p><img src="images/docked-panels.png" width="590" alt="Asset Library docked left of the Beacon Run canvas and Transform docked on the right, with Scene Objects floating inside the view"></p>
-<p>The editor restores dock locations and divider sizes when you reopen it. For the editor colors in this example, see <a href="16-appearance.html">Choose an editor theme</a>.</p>
+<p><img src="images/docked-panels.png" width="590" alt="Asset Library docked left of the Beacon Run canvas and Object Properties docked on the right, with Scene Objects floating inside the view"></p>
+<p>Studio saves the layout when you quit. If your desktop assigns a smaller window, the panels may shrink to fit. If a previous session already saved the wrong widths, adjust the dividers once and quit again. For the editor colors in this example, see <a href="16-appearance.html">Choose an editor theme</a>.</p>
 <h2>Place a crate and change its height</h2>
 <ol>
 <li>Click <b>Add Asset</b> and search for <b>crate</b>. Drag the crate onto open ground. Click <b>Close panel</b> in the library header to uncover the scene behind it.</li>
@@ -65,7 +89,7 @@
 </ol>
 <p><img src="images/canvas-pie.png" width="404" alt="Right-click pie over the selected crate with Rotate highlighted. Move, Scale, Duplicate, Nodes, Properties, Frame and More are also available."></p>
 <p>To rearrange these slices or add commands to the wheel, open <b>Options → Pie Menu Editor…</b>. Follow <a href="17-pie-menus.html">Customize pie menus</a> for an example.</p>
-<p><b>Nodes</b> opens the selected prop’s <a href="23-node-editor.html#pies">object graph</a>. <b>Properties</b> opens the detachable Transform inspector. <b>More…</b> opens commands such as resetting transforms or replacing the sprite. A city road has a <b>Placement</b> sector for its grid address. Right-click empty space for <b>Add Asset</b>, <b>Frame Scene</b> or <b>Scene Nodes</b>. Choose <b>View</b> to switch layouts. The selection slice shows the last tool used, <b>Box Select</b> or <b>Lasso Select</b>. In 3D, right-drag still turns the camera.</p>
+<p><b>Nodes</b> opens the selected prop’s <a href="23-node-editor.html#pies">object graph</a>. <b>Properties</b> opens the <a href="46-object-properties.html#pie">Object Properties overview</a> with the prop’s sections folded. <b>More…</b> opens commands such as resetting transforms or replacing the sprite. A city road has a <b>Placement</b> sector for its grid address. Right-click empty space for <b>Add Asset</b>, <b>Frame Scene</b> or <b>Scene Nodes</b>. Choose <b>View</b> to switch layouts. The selection slice shows the last tool used, <b>Box Select</b> or <b>Lasso Select</b>. In 3D, right-drag still turns the camera.</p>
 <h2>Compare the same prop from two angles</h2>
 <ol>
 <li>Select the crate. Open the selector labeled <b>3D View</b> and choose <b>Split</b> for the map and free camera, or <b>Quad View</b> for Top, Left, Front and 3D.</li>
@@ -74,21 +98,26 @@
 </ol>
 <h2>Paint a gem with the brush pie</h2>
 <ol>
-<li>Open a Gem Trail project. The <b>Tile Map</b> tab shows the brushes. <b>Gameplay</b> offers Node Editor, Node Library, Visual Rules and Script. Hold <b>Shift</b> and right-click a floor tile, then choose <b>Gem</b>.</li>
+<li>Open a Gem Trail project. The <b>Tile Map</b> tab shows the brushes. <b>Gameplay</b> offers Node Editor, Game Flow and Node Library. Hold <b>Shift</b> and right-click a floor tile, then choose <b>Gem</b>.</li>
 <li>Left-click a floor tile to paint. The gem count increases. A plain right-click erases the tile. Choose <b>Edit → Undo</b> to restore it.</li>
-<li>Click <b>Play</b>, then press <b>Enter</b> at the title screen. Click <b>Stop</b> to return to the painter.</li>
+<li>Click <b>Play Scene</b>, then press <b>Enter</b> at the title screen. Click <b>Stop</b> to return to the painter.</li>
 </ol>
 <h2>Test and deliver from the canvas</h2>
 <ol>
-<li>Click <b>Play</b> to start in the editor. The same button becomes <b>Pause</b>, then <b>Resume</b>. <b>Stop</b> returns to editing.</li>
-<li>For a second window, open the arrow beside <b>Play</b> and choose <b>Play in Separate Window</b>. <b>F6</b> also opens it.</li>
+<li>Click <b>Play Scene</b> to start in the editor. The same button becomes <b>Pause</b>, then <b>Resume</b>. <b>Stop</b> returns to editing.</li>
+<li>For a second window, open the arrow beside <b>Play Scene</b> and choose <b>Play in Separate Window</b>. <b>F6</b> also opens it.</li>
 <li>Open <b>Build</b>. Choose <a href="13-packaging.html">Package Game…</a> for a shareable ZIP or <a href="14-usb-install.html">Install on PicoCalc…</a> for your connected board. <b>Build Output</b> reopens the latest result.</li>
 </ol>
 <h2 id="log">View the Studio log</h2>
 <ol>
 <li>Repeat the action you want to check. For example, open a saved scene or try <a href="31-blender.html">Edit in Blender…</a> on a crate.</li>
-<li>In the scene editor or Asset Editor choose <b>Help → View Log…</b>. The newest entries are at the bottom. Each line shows the UTC time, Studio process ID, severity and message. Click <b>Refresh</b> to see new entries.</li>
+<li>In the scene editor or Asset Editor choose <b>Help → View Log…</b>. The <b>Studio Log</b> tab shows the newest entries at the bottom. Each line shows the UTC time, Studio process ID, severity and message. Click <b>Refresh</b> to see new entries.</li>
 <li>Choose <b>Open Log Folder</b> to find <b>studio.log</b>. At 1 MiB Studio moves the previous log to <b>studio.log.1</b> and starts a fresh file.</li>
 </ol>
 <p>The log records startup, scene and asset operations, builds, Blender sessions and warnings. Files stay on this computer. Check for local paths and project names before sharing an excerpt.</p>
+<h2>Keep a layout for debugging</h2>
+<ol>
+<li>Open <b>View → Rooms</b> and <b>View → Problems</b>. Arrange the panels and choose <b>View → Save layout…</b>.</li>
+<li>Enter a name. Choose <b>View → Restore layout…</b> and select that name to return to the saved arrangement after editing.</li>
+</ol>
 </body></html>

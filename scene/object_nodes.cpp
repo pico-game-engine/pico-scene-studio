@@ -1,4 +1,7 @@
+#include "project_assets.hpp"
+#include "tool_form.hpp"
 #include "object_nodes.hpp"
+#include "studio_icons.hpp"
 #include "event_dialog.hpp"
 #include "node_canvas.hpp"
 #include <QInputDialog>
@@ -21,12 +24,19 @@
 using namespace studio_nodes;
 
 QString itemWarning(const Scene &scene,const QJsonArray &rules,bool standalone) {
+    const auto issue=scene.checkTargets(rules);
+    if (!issue.isEmpty()) return issue;
     QSet<QString> sources;
     for (const auto &obj:scene.objects)
         if (!obj.event.trigger.isEmpty()) sources.insert(obj.event.give);
     for (const auto &row:rules) {
         const auto r=row.toArray();
-        if (r.at(3)=="give") sources.insert(r.at(4).toString());
+        for (int i=3;i<r.size();i+=2) {
+            const auto arg=r.at(i+1).toString();
+            if (r.at(i)=="give") sources.insert(arg);
+            if (r.at(i)=="grant" || r.at(i)=="trade") sources.insert(arg.section('|',-1).section('=',0,0));
+            if (r.at(i)=="loot") for (const auto &name:arg.split('|')) sources.insert(name);
+        }
     }
     for (int i=0;i<scene.objects.size();++i) {
         const auto &ev=scene.objects[i].event;
@@ -61,7 +71,7 @@ class DestinationBox final : public QComboBox {
 };
 }
 
-ObjectNodes::ObjectNodes(const Scene &source) : scene(source) {
+ObjectNodes::ObjectNodes(const Scene &source,const Library &assets) : scene(source), library(assets) {
     auto *outer=new QVBoxLayout(this);
     outer->setContentsMargins(5,2,5,4);
     outer->setSpacing(4);
@@ -91,7 +101,7 @@ ObjectNodes::ObjectNodes(const Scene &source) : scene(source) {
     body->addWidget(canvas,1);
     setFocusProxy(canvas);
     menu=new QMenu(this);
-    canvas->start->setText("+ Add event");
+    canvas->start->setText("Add event");
     canvas->setToolTip("Click a field to edit it. Use + to add another action. Right-click for object commands. Double-click a header to zoom in.");
     canvas->eventTools=Canvas::EventTools{
         [this](int i,QPoint where){chooseNode(i,where);},
@@ -162,6 +172,7 @@ ObjectNodes::ObjectNodes(const Scene &source) : scene(source) {
     summary->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
     footer->addWidget(summary,1);
     related=new QPushButton;
+    related->setIcon(studio_icons::glyph(studio_icons::Mark::Link));
     auto *links=new QHBoxLayout;
     footer->addLayout(links);
     links->addWidget(related);
@@ -227,6 +238,7 @@ void ObjectNodes::finishEdit() {canvas->finishEdit();}
 bool ObjectNodes::setTarget(int i,const QString &project) {
     const bool switched=i!=index || project!=manifest || i<0 || scene.objects.at(i).editor!=target.lock();
     if (switched) {
+        pickingOpen=false;
         canvas->finishEdit(true);
         menu->hide();
         canvas->graph.clear();
@@ -240,7 +252,10 @@ bool ObjectNodes::setTarget(int i,const QString &project) {
         return false;
     }
     const auto &obj=scene.objects[i];
-    if (!switched && event.json()==obj.event.json()) return false;
+    if (!switched && event.json()==obj.event.json()) {
+        if (isVisible() && !event.openTarget.isNull()) { refreshGraph(); updateState(); }
+        return false;
+    }
     target=obj.editor;
     event=obj.event;
     manifest=project;
@@ -273,6 +288,10 @@ void ObjectNodes::updateLinks() {
         menu->addAction(label,this,[this,i]{if (selectObject) selectObject(i);});
         linkedIndex=i;
     }
+    QStringList references;
+    for(auto *action:menu->actions()) references<<action->text();
+    give->setToolTip(references.isEmpty()?"Give an item to the player.":
+        "Review existing links before renaming. Options → Update item references on rename controls automatic updates.\n"+references.join("\n"));
     const int count=menu->actions().size();
     related->setVisible(count>0);
     if (count>1) {
@@ -315,16 +334,18 @@ void ObjectNodes::populate() {
 void ObjectNodes::updateState() {
     const bool active=!event.trigger.isEmpty();
     copy->setEnabled(active);
-    savePreset->setEnabled(active && event.destination.isEmpty());
-    savePreset->setToolTip("Save reusable logic without a project-specific scene destination");
-    paste->setEnabled(!copied.trigger.isEmpty() && (copied.destination.isEmpty() || copiedProject==manifest));
+    savePreset->setEnabled(active && event.destination.isEmpty() && event.openTarget.isNull());
+    savePreset->setToolTip("Save reusable logic without a scene destination or target prop");
+    const bool targetOk=copied.openTarget.isNull() || scene.canOpen(index,scene.objectIndex(copied.openTarget));
+    paste->setEnabled(targetOk && !copied.trigger.isEmpty() && (copied.destination.isEmpty() || copiedProject==manifest));
     paste->setToolTip(paste->isEnabled() ? "Replace this object's event with an independent copy" :
-                      "Copy logic first. Scene links can only be pasted in the same project.");
+                      "Copy logic first. The target must be another prop in this room.");
     form->setRowVisible(prompt,event.trigger=="interact");
     form->setRowVisible(otherwise,active && !event.required.isEmpty());
-    dest->setEnabled(active && !manifest.isEmpty() && !event.finish);
+    dest->setEnabled(active && !manifest.isEmpty() && !event.finish && event.openTarget.isNull());
     for (auto *box:{need,give}) box->setEnabled(active);
     for (auto *box:{once,remove,sound,finish}) box->setEnabled(active);
+    finish->setEnabled(active && event.openTarget.isNull());
     message->setEnabled(active);
     QString hint=itemWarning(scene,scene.rules,manifest.isEmpty());
     if (!event.destination.isEmpty() && manifest.isEmpty()) hint="Standalone scene · choose Stay here to remove the project link.";
@@ -392,6 +413,11 @@ void ObjectNodes::refreshGraph(bool reset) {
         if (event.finish) add("finish",event.message);
         else if (!event.message.isEmpty()) add("message",event.message);
         if (!event.destination.isEmpty()) add("go",event.destination);
+        if (!event.openTarget.isNull()) {
+            const int i=scene.objectIndex(event.openTarget);
+            add("open",i<0 ? "Missing target" : QString("#%1 · %2 s · %3").arg(i+1).arg(event.openSeconds)
+                .arg(library.constFind(scene.objects[i].asset)->name));
+        }
         if (next.size()==2) add("empty",{});
         const double middle=(next.size()-3)*56.;
         next[0].pos.setY(middle);
@@ -416,6 +442,24 @@ void ObjectNodes::editValue(int i,const QString &text) {
     replace(next,op=="give");
 }
 
+bool ObjectNodes::pickOpenTarget(int i) {
+    if (!pickingOpen) return false;
+    if (i==-1 || !isVisible()) {
+        pickingOpen=false;
+        updateState();
+        return i==-1;
+    }
+    if (!scene.canOpen(index,i)) {
+        summary->setText("Choose another free prop. Esc cancels.");
+        return true;
+    }
+    pickingOpen=false;
+    auto next=event;
+    next.openTarget=scene.objects[i].id;
+    replace(next);
+    return true;
+}
+
 void ObjectNodes::chooseNode(int i,QPoint where) {
     menu->clear();
     const auto op=i<0 ? QString() : canvas->graph[i].op;
@@ -430,6 +474,8 @@ void ObjectNodes::chooseNode(int i,QPoint where) {
         option("No event",{});
     } else if (i==1) {
         auto next=event;
+        if (editGate && !scene.arena)
+            menu->addAction("Edit event conditions…",this,[this]{editGate(index);});
         next.required.clear();option("Always",next);
         QComboBox items;
         itemChoices(items,scene,event.required);
@@ -443,8 +489,28 @@ void ObjectNodes::chooseNode(int i,QPoint where) {
         if (op=="give") base.give.clear();
         if (op=="message") base.message.clear();
         if (op=="go") base.destination.clear();
+        if (op=="open") base.openTarget={};
+        if (!scene.arena && base.openTarget.isNull() && event.destination.isEmpty() && !event.finish) {
+            menu->addAction("Pick open target in view",this,[this] {
+                pickingOpen=true;
+                canvas->setFocus();
+                summary->setText("Click another prop in the 3D view. Esc cancels.");
+            });
+            menu->addAction("Open target…",this,[this] {
+                if(index<0 || index>=scene.objects.size()) return;
+                editOpenTarget(this,event,scene,library,index,[this,id=scene.objects.at(index).id](QUuid target,int duration){
+                    if(index<0 || index>=scene.objects.size() || scene.objects.at(index).id!=id ||
+                       (!target.isNull() && !scene.canOpen(index,scene.objectIndex(target)))) {
+                        summary->setText("Props changed. Reopen Open target.");return;
+                    }
+                    auto next=event;
+                    next.openTarget=target;next.openSeconds=duration;
+                    replace(next);
+                });
+            });
+        }
         if (op=="finish") {base.finish=false;base.message.clear();}
-        if (op=="go" || (!manifest.isEmpty() && !base.finish && base.destination.isEmpty())) {
+        if (op=="go" || (!manifest.isEmpty() && !base.finish && base.destination.isEmpty() && base.openTarget.isNull())) {
             auto *scenes=op=="go" ? menu : menu->addMenu("Go to scene");
             QComboBox choices;
             sceneChoices(choices,manifest,base.destination);
@@ -462,7 +528,7 @@ void ObjectNodes::chooseNode(int i,QPoint where) {
             auto next=base;
             next.message="Ready!";option("Show message",next);
         }
-        if (!base.finish && base.destination.isEmpty() && op!="finish") {
+        if (!base.finish && base.destination.isEmpty() && base.openTarget.isNull() && op!="finish") {
             auto next=base;
             next.finish=true;
             if (next.message.isEmpty()) next.message=event.message.isEmpty() ? "You win!" : event.message;
@@ -491,6 +557,7 @@ void ObjectNodes::removeSelected() {
         if (node.op=="give") next.give.clear();
         if (node.op=="message") next.message.clear();
         if (node.op=="go") next.destination.clear();
+        if (node.op=="open") next.openTarget={};
         if (node.op=="finish") {next.finish=false;next.message.clear();}
     }
     replace(next);
@@ -504,10 +571,19 @@ QList<Preset> ObjectNodes::libraryEntries() const {
             p.description="Open a game project to choose a destination.";
         }
     }
+    if (!project_assets::projectId(manifest).isEmpty()) {
+        auto groups=project_assets::Store(QFileInfo(manifest).absoluteDir()).values("behavior");
+        for (const auto &group:groups) {
+            ObjectEvent next;
+            const auto data=group.second.toObject()["event"].toObject();
+            const bool valid=ObjectEvent::read(data,next) && next.destination.isEmpty() && next.openTarget.isNull();
+            entries.append({group.first,"Project groups","Insert a saved project behavior.",data,valid});
+        }
+    }
     const auto saved=savedEvents();
     for (auto it=saved.begin();it!=saved.end();++it) {
         ObjectEvent next;
-        const bool valid=ObjectEvent::read(it.value().toObject(),next) && next.destination.isEmpty();
+        const bool valid=ObjectEvent::read(it.value().toObject(),next) && next.destination.isEmpty() && next.openTarget.isNull();
         entries.append({it.key(),"My Presets","Saved object behavior. Insert an independent copy.",it.value(),valid});
     }
     return entries;
@@ -554,7 +630,8 @@ bool ObjectNodes::useOnProp(const Preset &preset) {
 }
 
 void ObjectNodes::choosePreset() {
-    QDialog dialog(this);
+    if(index<0 || index>=scene.objects.size()) return;
+    auto &dialog=*new ToolForm(this);
     dialog.setWindowTitle("Object presets");
     auto *layout=new QVBoxLayout(&dialog);
     auto *browser=new PresetBrowser;
@@ -578,7 +655,10 @@ void ObjectNodes::choosePreset() {
         removeSaved->setVisible(p && p->saved());
     };
     browser->setEntries(libraryEntries());
-    auto apply=[&] {
+    auto apply=[this,&dialog,browser,target=scene.objects.at(index).id] {
+        if(index<0 || index>=scene.objects.size() || scene.objects.at(index).id!=target) {
+            summary->setText("Select the original prop before using this preset.");return;
+        }
         const auto *selected=browser->current();
         if (!selected || !selected->available) return;
         ObjectEvent next;
@@ -590,7 +670,7 @@ void ObjectNodes::choosePreset() {
     connect(use,&QPushButton::clicked,&dialog,apply);
     connect(browser->list,&QTreeWidget::itemActivated,&dialog,apply);
     connect(cancel,&QPushButton::clicked,&dialog,&QDialog::reject);
-    connect(removeSaved,&QPushButton::clicked,&dialog,[&] {
+    connect(removeSaved,&QPushButton::clicked,&dialog,[this,&dialog,browser] {
         const auto *selected=browser->current();
         if (!selected || !selected->saved()) return;
         if (!removePreset(&dialog,selected->name)) return;
@@ -599,11 +679,11 @@ void ObjectNodes::choosePreset() {
     });
     browser->search->setFocus();
     dialog.resize(410,510);
-    dialog.exec();
+    dialog.present();
 }
 
 void ObjectNodes::saveGroup() {
-    if (event.trigger.isEmpty() || !event.destination.isEmpty()) return;
+    if (event.trigger.isEmpty() || !event.destination.isEmpty() || !event.openTarget.isNull()) return;
     const auto name=QInputDialog::getText(this,"Save Group","Name for this object behavior").trimmed();
     if (name.isEmpty()) return;
     if (name.size()>48 || builtinName(name,true) || savedEvents().keys().contains(name,Qt::CaseInsensitive)) {
@@ -613,6 +693,10 @@ void ObjectNodes::saveGroup() {
     auto groups=savedEvents();
     auto data=event.json();
     data["id"]="template";
+    if (!project_assets::projectId(manifest).isEmpty()) {
+        auto error=project_assets::Store(QFileInfo(manifest).absoluteDir()).save("behavior",name,data);
+        if (!error.isEmpty()) {summary->setText(error);return;}
+    }
     groups.insert(name,data);
     QSettings settings("PicoGameEngine","SceneStudio");
     settings.setValue(objectGroups,QJsonDocument(groups).toJson(QJsonDocument::Compact));

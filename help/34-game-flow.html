@@ -11,10 +11,10 @@
 </ol>
 <p><img src="images/flow-nodes.png" width="640" alt="Game Flow in Beacon Run showing a splash, main menu, credits, exit and two rooms linked by dashed doors"></p>
 <p><img src="images/flow-menu.png" width="320" alt="BeaconRun main menu with New Game selected above Credits and Quit"></p>
-<p>You can also drop an image file on the splash or menu. From <b>Asset Library</b>, drop a billboard to use its first frame or a textured model to use its texture. Studio fits the image to 320 × 320, fills the margins with black and stores a copy in 256 colors. Each image takes about 134 KiB of project space. The project manifest holds up to 4 MiB.</p>
+<p>You can also drop an image file on the splash or menu. From <b>Asset Library</b>, drop a billboard to use its first frame or a textured model to use its texture. Studio fits the image to 320 × 320, fills the margins with black and stores a copy in 256 colors. The editor keeps that square artwork when the <a href="29-project-browser.html#board">target board</a> changes. The game centers it without stretching. Automatic resizes it at launch and fixed exports resize it during the build. Each image takes about 134 KiB of project space. The project manifest holds up to 4 MiB.</p>
 <h2 id="pie">Open a node’s editor from its pie menu</h2>
 <ol>
-<li>Right-click the <b>Splash Screen</b> header and choose <b>Edit Logo</b> at the top. In <b>Logo Editor</b>, choose <b>Import…</b> or start painting with <b>Brush</b>. Click <b>Color…</b> to choose a color. Right-click a pixel to pick its color.</li>
+<li>Right-click the <b>Splash Screen</b> header and choose <b>Edit Logo</b> at the top. In the <b>Logo Editor</b> tab in <a href="15-workspace.html#tools">Tools</a>, choose <b>Import…</b> or start painting with <b>Brush</b>. Click <b>Color…</b> to choose a color. Right-click a pixel to pick its color.</li>
 <li>Choose <b>Move</b> and drag the image. Moving past an edge crops the image. <b>Undo</b> and <b>Redo</b> step through artwork changes. <b>Export PNG…</b> saves the artwork alone. Set a title and duration, then click <b>Apply</b>. The graph now holds your draft. <b>Cancel</b> leaves the node unchanged.</li>
 <li>Right-click <b>Main Menu</b> and choose <b>Edit Menu</b>. Change <b>Button 1</b> to “Start” and watch the preview update. Click <b>Apply</b>. In <b>Inspector</b>, use <b>Add Button</b> for another choice. Use the pie’s <b>Connect</b> command to choose the button and its destination.</li>
 <li>Right-click a <b>Level</b> and choose <b>Open Level</b>. Studio opens that room or tile map. Return through <b>Gameplay → Game Flow</b>. Your pending flow edits are still there. Choose <b>Save Flow</b> and <b>Play Game</b> to see the logo and the revised button.</li>
@@ -34,12 +34,23 @@
 <p>Blue dashed links show existing <a href="10-events.html">Go to scene</a> doors. Edit those destinations on the object. Doors keep inventory and collected objects across rooms. Game Flow level changes start a fresh session. Use level outcomes for arena transitions.</p>
 <h2>Offer Retry after a failure</h2>
 <ol>
-<li>In a tile game, use <a href="22-gameplay.html">Gameplay → Script</a> and add <code>on step -&gt; fail "Try again"</code> for a quick test. Save the scene. The visual action is <b>Fail level</b>. Running out of shield in an arena also triggers <b>Failed</b>.</li>
+<li>In a tile game, open <a href="22-gameplay.html">Gameplay → Node Editor</a> and choose <b>Scene rules → Add Rule</b>. Set the nodes to <b>Player steps → Always → Fail level</b> and enter <b>Try again</b>. Click <b>Apply</b> and save. Your first step now triggers <b>Failed</b>.</li>
 <li>With a title menu in place, add <b>Game Over</b>. Wire the level’s <b>Failed</b> pin to it, <b>Retry</b> back to the level and <b>Main Menu</b> to the menu.</li>
 <li>Choose <b>Play Game</b>, start the game and move one step. Press Enter at the failure message. Choose <b>Retry</b> to restart or <b>Main Menu</b> to return. Remove the test rule when finished.</li>
 </ol>
 <h2>Navigate and test</h2>
 <p>Drag nodes to move them. Drag empty space to pan, roll the wheel to zoom and press Home or click <b>Frame All</b> to see the graph. Use the Inspector dropdowns to connect outputs, or right-click an output pin to disconnect it. <b>Edit → Delete Node</b> removes the node and its wires. It keeps the scene file. Use <b>Undo</b> or <b>Redo</b> for flow changes. <b>Edit → Revert Flow</b> reloads the project graph.</p>
 <p>Connect every screen to the path from <b>Game Start</b>. Every menu button needs a destination. Cycles must include a menu or level. Hover over the message after <b>Check</b> for the full diagnostic.</p>
-<p><b>Play Scene</b> in the Play dropdown or <b>F5</b> tests the current scene directly. <b>Project → Play Game</b> and <a href="30-compatibility.html">PicoCalc builds</a> follow the saved flow, applying pending edits first. Without a saved flow, the project uses its opening scene. On PicoCalc use Up and Down to choose, Center to confirm or skip, and Back to exit.</p>
+<h2 id="preview">Preview a draft Game Flow</h2>
+<ol>
+<li>Open a project and enable <a href="23-node-editor.html#live"><b>Options → Live node updates</b></a>. In <b>Project → Game Flow</b>, move a node. Studio checks the links and player starts after you finish editing. You can also click <b>Check</b> at any time.</li>
+<li>Choose <b>Play Game</b> to test the draft from <b>Game Start</b>. If a connection or player start blocks Play, correct the reported problem and try again. <b>F5</b> tests the current scene directly and skips this sequence.</li>
+<li>Close the game. The asterisk beside <b>Game Flow</b> remains until you save. Choose <b>Save Flow</b> to keep the graph or <b>Edit → Revert Flow</b> in the panel to discard it.</li>
+</ol>
+<p>In either mode, <b>Play Game</b> and <a href="30-compatibility.html">PicoCalc builds</a> use a valid pending flow without saving it to the project. Without a configured flow, the project uses its opening scene. On PicoCalc use Up and Down to choose, Center to confirm or skip, and Back to exit.</p>
+<h2>Check a new opening sequence</h2>
+<ol>
+<li>Choose <b>Title Menu Setup</b>. Inspect the check result before <b>Save Flow</b>.</li>
+<li>Open <b>View → Check project</b> to find disconnected screens or automatic loops. Choose <b>Show issue</b> to frame the affected branch. Repair the link and press F9 to play the project.</li>
+</ol>
 </body></html>

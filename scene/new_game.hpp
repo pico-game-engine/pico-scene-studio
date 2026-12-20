@@ -5,6 +5,7 @@ class QWidget;
 struct NewGame {
     Starter starter;
     QString folder;
+    bool play=false;
 };
 
 std::optional<NewGame> chooseNewGame(QWidget *parent);

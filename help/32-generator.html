@@ -22,6 +22,11 @@
 <h2>Keep the settings or bake the model</h2>
 <p>Right-click a saved model and choose <b>Edit Asset…</b> to adjust the generator and save a variant. <b>File → Save Project…</b> keeps settings in the companion <code>.editor</code> file. Game exports use ordinary mesh geometry. The raw size estimate includes mesh and optional UV data before compression. See <a href="30-compatibility.html">PicoCalc compatibility</a> for runtime limits.</p>
 <p><b>Generate UVs</b> uses box projection. Some faces share image space. See <a href="25-textures.html">Texture</a> for editing the mapping.</p>
+<ol>
+<li>Generate a tree with <b>Generate UVs</b> enabled. In <b>Texture</b>, click <b>Show UV Inspector</b>.</li>
+<li>Leave all faces unselected, choose <b>Box</b> and click <b>Project UVs</b>. Return to <b>Model</b>. The generator settings remain available because the mapping stayed the same.</li>
+<li>In <b>Texture</b>, set <b>Scale</b> to 0.5 and click <b>Apply UV transform</b>. This changes the map and finishes generation. Choose <b>Edit → Undo</b> to restore the previous UVs and generator settings.</li>
+</ol>
 <p>Choose <b>Bake to Mesh</b> for the standard <a href="24-asset-editor.html">modeling tools</a>. Manual edits, including accepting an edited model from <a href="31-blender.html">Blender</a>, also finish generation. <b>Edit → Undo</b> restores the controls immediately after baking. Save the generated model or a preset first if you need the settings later.</p>
 </body>
 </html>

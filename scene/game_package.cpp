@@ -1,4 +1,6 @@
+#include "project_assets.hpp"
 #include "game_package.hpp"
+#include "board.hpp"
 #include <QCryptographicHash>
 #include <QRegularExpression>
 #include <QSaveFile>
@@ -70,14 +72,42 @@ QString archiveProject(const QString &path, const QString &manifest, const QStri
     if (!error.isEmpty()) return error;
     if (!scenes.contains(relativeProjectScene(manifest,opening))) return "The opening scene is missing from this archive.";
     const auto root = QFileInfo(manifest).absoluteDir();
+    const bool managed=!project_assets::projectId(manifest).isEmpty();
+    const auto sources=managed ? project_assets::sources(root) : QStringList{};
+    const auto destination=root.relativeFilePath(QFileInfo(path).absoluteFilePath());
+    if (destination==QFileInfo(manifest).fileName() || scenes.contains(destination) ||
+        (managed && QStringList{"assets","graphs","prefabs"}.contains(destination.section('/',0,0))))
+        return "Choose an archive outside the source folders.";
+    if (managed) {
+        project_assets::Store store(root);
+        QList<project_assets::Entry> assets;
+        error=store.inspect(scenes,assets);
+        if (!error.isEmpty()) return error;
+    }
     const auto result = writeZip(path,[&](archive *zip) {
+        // Original artwork can be much larger than an editable scene.
+        // Stream it so archiving never needs another whole copy in memory.
         auto store = [&](const QString &source, const QString &name) {
             QFile f(source);
-            if (!f.open(QIODevice::ReadOnly) || f.size()>32*1024*1024) return false;
-            const auto bytes = f.readAll();
-            return !bytes.isEmpty() && bytes.size()==f.size() && addFile(zip,name.toUtf8(),bytes);
+            if (!f.open(QIODevice::ReadOnly)) return false;
+            std::unique_ptr<archive_entry,decltype(&archive_entry_free)> entry(archive_entry_new(),archive_entry_free);
+            if (!entry) return false;
+            archive_entry_set_pathname_utf8(entry.get(),name.toUtf8().constData());
+            archive_entry_set_filetype(entry.get(),AE_IFREG);
+            archive_entry_set_perm(entry.get(),0644);
+            const auto size=f.size();
+            archive_entry_set_size(entry.get(),size);
+            if (archive_write_header(zip,entry.get())!=ARCHIVE_OK) return false;
+            while (!f.atEnd()) {
+                const auto block=f.read(256*1024);
+                if (block.isEmpty() || archive_write_data(zip,block.constData(),block.size())!=block.size()) return false;
+            }
+            return f.pos()==size && archive_write_finish_entry(zip)==ARCHIVE_OK;
         };
         if (!store(manifest,QFileInfo(manifest).fileName())) return false;
+        for (const auto &name:sources) {
+            if (!store(root.filePath(name),name)) {error="Could not archive "+name;return false;}
+        }
         for (const auto &name : scenes) {
             const auto source = root.filePath(name);
             if (name.contains('\\') || relativeProjectScene(manifest,source)!=name || !store(source,name)) {
@@ -102,12 +132,12 @@ QString write(const QString &path, const QString &name, const QByteArray &app, b
     }
     const auto readme = QString("%1\n%2\n\n"
         "1. Unzip the package on your computer.\n"
-        "2. Copy %3 to the same path on your PicoCalc SD card. Create the games folder if needed. "
+        "2. Copy %3 to the same path on your Picoware device storage. Create the games folder if needed. "
         "Check before replacing an existing game. If picoware/apps/%1.py exists, back it up off the card "
         "and move it out of Apps so Picoware loads the new version.\n"
-        "3. Insert the card, start Picoware and open %1 under Applications > Games.\n\n"
+        "3. Start Picoware and open %1 under Applications > Games.\n\n"
         "%4 Press Back to exit. If updating an installed game, restart Picoware before opening it.\n")
-        .arg(name, target, QString::fromLatin1(inside), controls).toUtf8();
+        .arg(name, GameTarget::read(info).label(), QString::fromLatin1(inside), controls).toUtf8();
 
     QString credits;
     for (const auto &key : {"title","author","version"}) {

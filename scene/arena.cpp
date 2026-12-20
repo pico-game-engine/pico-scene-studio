@@ -13,7 +13,7 @@ QString ArenaRound::validate(const Scene &scene) {
         ++count;
         if (QLineF(obj.position,scene.spawn).length()<.32+.35*obj.scale[1])
             return "Player start overlaps a humanoid opponent. Move one of them.";
-        if (!obj.event.trigger.isEmpty()) return "Remove object events from rivals. Use Gameplay and Logic… for opponent rules.";
+        if (!obj.event.trigger.isEmpty()) return "Remove object events from rivals. Use Gameplay → Game Settings for opponent rules.";
         if (obj.scale[0]!=obj.scale[1] || obj.scale[0]!=obj.scale[2] || obj.rotationX || obj.rotationZ)
             return "Arena rivals need an upright humanoid with uniform scale.";
     }

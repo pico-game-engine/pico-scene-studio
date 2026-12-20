@@ -22,6 +22,7 @@ _arena = None
 _logic = ()
 _level = None
 _objects = []
+_open_targets = {}
 _batches = []
 _ground = None
 _terrain = []
@@ -44,7 +45,10 @@ def _unpack(encoded):
 
 
 def _mesh(encoded):
-    data = _unpack(encoded)
+    return _mesh_from_data(_unpack(encoded))
+
+
+def _mesh_from_data(data):
     # Picoware drops the native wrapper without releasing PSRAM triangles.
     # Use GC-owned buffers so replacing a room can reclaim the entire mesh.
     mesh = engine.Sprite3D(False)
@@ -52,7 +56,10 @@ def _mesh(encoded):
         raise MemoryError("Could not load a room mesh")
     mesh.set_depth_sort_enabled(False)
     for offset in range(0, len(data), 38):
-        if not mesh.add_triangle(*unpack_from("<9fH", data, offset), False):
+        face = unpack_from("<9fH", data, offset)
+        if _levels:
+            face = face[:9]+(_gray(face[9]),)
+        if not mesh.add_triangle(*face, False):
             raise MemoryError("Could not load a room mesh")
     return mesh
 
@@ -84,7 +91,7 @@ def _ground_at(x, z):
         v = ((cs*dz-sn*dx)/depth+.5)*n
         if 0 <= u <= n and 0 <= v <= n:
             top = max(top, base+sy*_sample_grid(n, heights, u, v))
-    return top
+    return _road_height(x,z,top) if _pages and _pages.roads else top
 
 
 def _sample_grid(n, heights, x, z):
@@ -120,6 +127,8 @@ def _terrain_chunk(grid, colors):
             c, d = unpack_from("<HH", heights, k+2*(n+1))
             first, second = unpack_from("<HH", colors, pos)
             pos += 4
+            if _levels:
+                first, second = _gray(first), _gray(second)
             if not (mesh.add_triangle(x,a*sy,z, x,c*sy,t, r,b*sy,z, first,False)
                     and mesh.add_triangle(r,d*sy,t, r,b*sy,z, x,c*sy,t, second,False)):
                 raise MemoryError("Could not create terrain triangles")
@@ -147,10 +156,114 @@ def _draw_terrain(direction):
         _level.render_3d_sprite(mesh, eye, aim, height)
 
 
-def _load_room(name, vm=None):
-    global _room, _ground, _x, _z, _heading, _hidden, _inside
-    global _terrain, _eye_offset, _eye_height, _room_time, _batches, _arena, _logic
+def _game_id():
+    return [SAVE_ID, ENTRY]
+
+
+def _capture():
+    now = ticks_ms()
+    gates = [[i,max(0,ticks_diff(t,now))] for i,t in _open_targets.items()]
+    return dict(room=_room, profile=_profile is not None, tools=_rt.snapshot() if _rt else None, gates=gates, dynamic=_actor_snapshot(),pose=[_x,_z,_heading], done=list(_done), inside=list(_inside),
+                arena=[_arena.shield,_arena.score,[r[4] for r in _arena.rivals]] if _arena else None)
+
+
+def _restore(data, vm):
+    global _x, _z, _heading, _eye_height, _inside, _prompt, _profile
+    room = data["room"]
+    x,z,angle = map(float,data["pose"])
+    done = {tuple(p) for p in data["done"]}
+    inside = set(data["inside"])
+    gates = {int(i):max(0,min(int(t),300000)) for i,t in data["gates"]}
+    arena = data["arena"]
+    if room not in ROOMS or max(abs(x),abs(z))>100000:
+        raise ValueError()
+    if arena:
+        shield, score, hp = arena
+        if not _arena or len(hp)!=len(_arena.rivals):
+            raise ValueError()
+    _done.clear()
+    _done.update(done)
+    _load_room(room,vm,True)
+    now = ticks_ms()
+    for i, duration in gates.items():
+        _hidden.add(i)
+        _open_targets[i] = ticks_add(now,duration)
+    _x, _z, _heading, _inside, _prompt = x, z, angle, inside, ""
+    _restore_actors(data.get("dynamic",[[],[]]))
+    if data.get("profile"):
+        _profile = _Profile()
+    if _rt and data.get("tools"):
+        _rt.restore(data["tools"])
+    _done.update(done)
+    _eye_height = _eye_offset + (_rt.feet if _rt and _rt.gravity else _ground_at(_x,_z))
+    if _rt and _rt.avatar>=0:
+        _rt.sync_avatar()
+    if arena:
+        _arena.shield, _arena.score = shield, score
+        for i in range(len(hp)):
+            _arena.rivals[i][4] = hp[i]
+
+
+def _resume(elapsed):
+    global _actor_time
+    _actor_time = ticks_ms()
+    if _profile:
+        _profile.last = _actor_time
+    if _rt:
+        _rt.last = _actor_time
+    for i in _open_targets:
+        _open_targets[i] = ticks_add(_open_targets[i],elapsed)
+    if _arena:
+        _arena.last = ticks_ms()
+
+
+def _remember_room():
+    now = ticks_ms()
+    dynamic = _actor_snapshot()
+    dynamic[1] = []
+    _visits[_room] = dict(dynamic=dynamic, tools=_rt.snapshot() if _rt else None,
+        counts={k:v for k,v in _counters.items() if k.startswith(("@","local."))},
+        flags=[f for f in _flags if f.startswith("local.")], bindings=dict(_bindings),
+        timers={k:[max(1,ticks_diff(v[0],now)),v[1]] for k,v in _timers.items()},
+        gates=[[i,max(0,ticks_diff(t,now))] for i,t in _open_targets.items()],
+        hidden=list(_invisible), disabled=list(_disabled), solid=list(_solid.items()),
+        profile=_profile is not None)
+
+
+def _revisit(data):
+    global _remember, _profile
+    _remember = True
+    _restore_actors(data["dynamic"])
+    _counters.update(data["counts"])
+    _flags.update(data["flags"])
+    _bindings.update(data["bindings"])
+    _invisible.update(data["hidden"])
+    _disabled.update(data["disabled"])
+    _solid.update(dict(data["solid"]))
+    if _rt and data["tools"]:
+        _rt.restore(data["tools"])
+        _rt.feet = _ground_at(_x,_z)
+        _rt.vx = _rt.vz = _rt.vy = 0
+        _rt.grounded = True
+        _rt.ride = -1
+    now = ticks_ms()
+    for k,(remaining,interval) in data["timers"].items():
+        _timers[k] = (ticks_add(now,remaining),interval)
+    for i,t in data["gates"]:
+        _hidden.add(i)
+        _open_targets[i] = ticks_add(now,t)
+    if data["profile"]:
+        _profile = _Profile()
+
+
+def _load_room(name, vm=None, restoring=False):
+    global _room, _ground, _x, _z, _heading, _hidden, _inside, _radius, _budget
+    _clear_actors()
+    if _rt:
+        _rt.__init__()
+    global _terrain, _eye_offset, _eye_height, _room_time, _batches, _arena, _logic, _objects
     _logic = ()
+    _index_rules(())
     _arena = None
     _sprites.clear()
     _billboards.clear()
@@ -158,6 +271,8 @@ def _load_room(name, vm=None):
     _objects.clear()
     _batches = []
     _events.clear()
+    _open_targets.clear()
+    _leave_room()
     _ground = None
     _terrain.clear()
     collect()
@@ -171,14 +286,28 @@ def _load_room(name, vm=None):
             if line == b"#@end\n":
                 break
             tag, raw = line[2:].split(b" ", 1)
+            if tag == b"shape":
+                _shapes.append(offset)
+                continue
             if tag == b"frame":
                 # Frames follow their sprite record in pose/direction order.
                 _frames[sprite_id][2].append(offset)
                 continue
             row = json.loads(raw)
+            if tag in (b"terrain",b"rival",b"billboard",b"actor",b"page",b"mesh"):
+                i = next_object
+                next_object += 1
             if tag == b"start":
-                _x, _z, degrees, _eye_offset = row
+                _x, _z, degrees, _eye_offset, count = row
+                # Reserve the exact object index before any grids or meshes
+                # fragment the heap. Terrain, rivals and unloaded props keep slots.
+                _objects = [None] * count
+                # Wider cells limit the number of small bytearrays in cities.
+                _pages.pitch = 32 if count>=1000 else 8
+                next_object = 0
                 _heading = radians(degrees)
+            elif tag == b"obstacle":
+                _obstacles.append(row)
             elif tag == b"grid":
                 grid = row + [bytearray(2*(row[0]+1)**2), []]
                 grids.append(grid)
@@ -190,13 +319,10 @@ def _load_room(name, vm=None):
             elif tag == b"terrain":
                 row[5] = grids[row[5]]
                 _terrain.append(row)
-                _objects.append(None)  # Keep prop/event indices aligned.
             elif tag == b"rules":
                 _logic = row
             elif tag == b"arena":
                 _arena = Arena(row)
-            elif tag == b"rival":
-                _objects.append(None)
             elif tag == b"sprite":
                 sprite_id = row[0]
                 _sprites[sprite_id] = row[1:] + [0, 0]  # pose and fractional frame (thousandths)
@@ -205,12 +331,19 @@ def _load_room(name, vm=None):
                 sprite, x, z, bottom, yaw, sx, sy, sz = row
                 yaw = radians(yaw)
                 row[4] = yaw
-                _billboards[len(_objects)] = row
+                _billboards[i] = row
                 rx = sqrt((sx*cos(yaw))**2+(sz*sin(yaw))**2)/2
                 rz = sqrt((sx*sin(yaw))**2+(sz*cos(yaw))**2)/2
-                _objects.append((x,z,(-rx,0,-rz),(rx,sy,rz),bottom,None))
+                _objects[i] = (x,z,(-rx,0,-rz),(rx,sy,rz),bottom,None)
+            elif tag == b"actor" or tag == b"page":
+                if tag==b"page":
+                    _pages.add(i,row)
+                else:
+                    pos = source.tell()
+                    _read_model(source,i,row)
+                    source.seek(pos)
             elif tag == b"mesh":
-                _objects.append(_collider(row))
+                _objects[i] = _collider(row)
             elif tag == b"event":
                 _events[row[0]] = row[1]
             elif tag == b"nodes":
@@ -224,13 +357,46 @@ def _load_room(name, vm=None):
                 node_index += 1
             elif tag == b"ground":
                 _ground = _mesh_batches(row)
+    _index_rules(_logic)
+    seen = set()
+    for rule in _logic:
+        trigger = rule[0]
+        if rule[3]=="stream":
+            _radius = int(rule[4])
+        if rule[3]=="budget":
+            _budget = tuple(map(int,rule[4].split(",")))
+        for k in range(3,len(rule),2):
+            if rule[k]=="machine" and ",touch," in rule[k+1][1]:
+                i = rule[k+1][0]
+                name2 = "contact:"+str(i)
+                if name2 not in seen:
+                    seen.add(name2)
+                    _pairs.append((name2,i,-1))
+        if trigger not in seen and (trigger.startswith("collision:") or trigger.startswith("contact:")):
+            seen.add(trigger)
+            ids = trigger.split(":")[1].split("|")
+            _pairs.append((trigger,int(ids[0]),int(ids[1]) if len(ids)>1 else -1))
+    if _pages:
+        _pages.fixed = [i for i in range(len(_objects)) if _objects[i] is not None]
+        # Release temporary JSON rows before decoding the first visible mesh.
+        collect()
+    if not restoring:
+        _stream()
     _room_time = ticks_ms()
     _eye_height = _eye_offset + _ground_at(_x, _z)
     _room = name
+    if _rt:
+        _rt.feet = _ground_at(_x,_z)
+        _rt.last = ticks_ms()
     _hidden = {i for i, e in _events.items() if e["remove"] and (name, e["id"]) in _done}
     _inside = set()
     collect()
-    _trigger(vm, "start")
+    if not restoring:
+        if name in _visits:
+            _revisit(_visits.pop(name))
+            _trigger(vm,"revisit")
+        else:
+            _trigger(vm, "start")
 
 
 def _trigger(vm, event):
@@ -239,8 +405,10 @@ def _trigger(vm, event):
 
 
 def _restart(vm):
-    global _ending, _message, _prompt
+    global _ending, _message, _prompt, _failed
+    _failed = False
     _inventory.clear()
+    _reset_logic()
     _done.clear()
     _ending, _message, _prompt = "", "", ""
     _load_room(ENTRY, vm)
@@ -252,6 +420,7 @@ def _restart(vm):
 
 def start(vm):
     global _game, _level, _events, _inventory, _done, _message, _prompt, _held
+    _configure_display(vm.draw)
     _events, _inventory, _done = {}, set(), set()
     _message, _prompt, _held = "", "", False
     try:
@@ -268,19 +437,57 @@ def start(vm):
         raise
 
 
+def _close_targets():
+    # Keep a doorway open while the player is standing in it.
+    now = ticks_ms()
+    closed = False
+    for i in tuple(_open_targets):
+        if ticks_diff(now, _open_targets[i]) < 0:
+            continue
+        event = _events.get(i)
+        if event and event["remove"] and (_room, event["id"]) in _done:
+            del _open_targets[i]
+            continue
+        _hidden.discard(i)
+        if _blocked(_x, _z, i):
+            _hidden.add(i)
+            _open_targets[i] = now
+        else:
+            del _open_targets[i]
+            closed = True
+    return closed
+
+
 def _feedback(interact, vm):
     global _ending
     global _message, _deadline, _prompt, _inside
+    if _dialogue or _ending or (_rt and _rt.panel):
+        return False
     previous = _prompt
     _prompt = ""
-    dirty = False
+    dirty = bool(_open_targets) and _close_targets()
+    if _pairs and _collisions(vm):
+        dirty = True
+        if _restored or _ending or _dialogue or (_rt and _rt.panel):
+            return True
+    if _logic:
+        for event in _zone_events(_logic,_x,_z):
+            _trigger(vm,event)
+            dirty = True
+            if _restored or _ending or _dialogue or (_rt and _rt.panel):
+                return True
+    if not _events:
+        if _message and ticks_diff(ticks_ms(),_deadline)>=0:
+            _message = ""
+            return True
+        return dirty or bool(previous)
     nearby = set()
     closest = None
     best = float("inf")
     touched = None
-    ground = _ground_at(_x, _z)
+    ground = _rt.feet if _rt and _rt.gravity else _ground_at(_x, _z)
     for i, rule in _events.items():
-        if (_room, rule["id"]) in _done:
+        if i in _destroyed or i in _disabled or i in _open_targets or (_room, rule["id"]) in _done:
             continue
         x, z, low, high, height, _ = _objects[i]
         if high[1]+height < ground or low[1]+height > ground+1.4:
@@ -303,31 +510,47 @@ def _feedback(interact, vm):
         rule = _events[chosen]
         if chosen == touched:
             _inside.add(chosen)
+        if _logic:
+            suffix = ":"+str(_copies.get(chosen,chosen))
+        if _logic and not _rules(vm,"object"+suffix,_logic,0,_inventory,instance=chosen):
+            return True
         passed = not rule["required"] or rule["required"] in _inventory
-        _message = rule["message"] if passed else rule["otherwise"]
-        _deadline = ticks_add(ticks_ms(), 2500)
+        text = rule["message"] if passed else rule["otherwise"]
+        if text:
+            _notice(text)
         if passed:
             if rule.get("sound"):
                 _play_chime(vm)
             if rule["give"]:
-                _inventory.add(rule["give"])
+                _give(_inventory,rule["give"])
             if rule["once"] or rule["remove"]:
                 _done.add((_room, rule["id"]))
                 if chosen == closest:
                     _prompt = ""
             if rule["remove"]:
                 _hidden.add(chosen)
+            if "openTarget" in rule:
+                target = rule["openTarget"]
+                _hidden.add(target)
+                _open_targets[target] = ticks_add(ticks_ms(), rule["openSeconds"] * 1000)
+            if _logic and (not _rules(vm,"success"+suffix,_logic,0,_inventory,instance=chosen) or _restored):
+                return True
             _trigger(vm,rule["trigger"])
-            if rule["give"]:
+            if rule["give"] and not _dialogue and not _restored:
                 _trigger(vm,"pickup")
-            if _ending:
+            if _ending or _dialogue or _restored or (_rt and _rt.panel):
                 return True
             if rule.get("finish"):
+                _timers.clear()
                 _ending = _message or "Level complete"
                 _prompt = ""
             elif rule["destination"]:
+                if _remember:
+                    _remember_room()
                 _load_room(rule["destination"],vm)
                 _prompt = ""
+        elif _logic:
+            _rules(vm,"denied"+suffix,_logic,0,_inventory,instance=chosen)
         dirty = True
     elif _message and ticks_diff(ticks_ms(), _deadline) >= 0:
         _message = ""
@@ -341,25 +564,26 @@ def _label(draw, text, x, y, width):
 
 
 def _overlay(draw):
-    width, height = int(draw.size.x), int(draw.size.y)
+    left, top, width, height = _safe
     item, corner = HUD["item"], HUD["corner"]
     if item and item in _inventory:
         w = min(width-8, int(draw.len(item))+19)
-        x = width-w-4 if corner.endswith("right") else 4
-        y = height-20 if corner.startswith("Bottom") else 4
+        x = left+(width-w-4 if corner.endswith("right") else 4)
+        y = top+(height-20 if corner.startswith("Bottom") else 4)
         _label(draw, "", x, y, w)
         draw.fill_rectangle(Vector(x+3,y+4),Vector(5,5),0xff40)
         draw.fill_rectangle(Vector(x+7,y+6),Vector(6,2),0xff40)
         draw.fill_rectangle(Vector(x+11,y+7),Vector(2,3),0xff40)
-        draw.text(Vector(x+16,y+1),item,0xffff)
-    y = height-20
+        draw.text(Vector(x+16,y+1),_fit_text(draw,item,w-19),0xffff)
+    y = top+height-20
     if item in _inventory and corner.startswith("Bottom"):
         y -= 18
     if _ending:
-        y = height//2+34
-        _label(draw, "Center to play again", (width-int(draw.len("Center to play again"))-6)//2, y,
-               int(draw.len("Center to play again"))+6)
-        y -= 28
+        y = top+min(height-16,height//2+34)
+        hint = _fit_text(draw,"Center to play again",width-6)
+        w = int(draw.len(hint))+6
+        _label(draw,hint,left+(width-w)//2,y,w)
+        y -= min(28,height//3)
     for text in (_prompt, _ending if _ending else _message):
         if text:
             lines = []
@@ -375,25 +599,36 @@ def _overlay(draw):
             lines.append(text)
             for line in reversed(lines):
                 w = int(draw.len(line))+6
-                _label(draw, line, (width-w)//2, y, w)
+                if y<top:
+                    break
+                _label(draw, line, left+(width-w)//2, y, w)
                 y -= 18
 
 
-def _blocked(x, z):
+def _blocked(x, z, only=None):
     if abs(x) > 420 or abs(z) > 420:
         return True
-    if _arena and _arena.occupied(x,z):
+    if only is None and _arena and _arena.occupied(x,z):
         return True
     ground = _ground_at(x, z)
     if _terrain and ground-_ground_at(_x, _z) > sqrt((x-_x)**2+(z-_z)**2)+.00001:
         return True
-    for i, collider in enumerate(_objects):
-        if collider is None:
+    if _rt and _rt.gravity:
+        ground = _rt.feet
+    for i in (_active_indices() if _pages else range(len(_objects))):
+        collider = _objects[i]
+        if collider is None or (_pages and i in _pages.roads) or (only is not None and i != only):
             continue
         cx, cz, low, high, height, data = collider
-        if i in _hidden or (i in _events and _events[i]["trigger"] == "touch"):
+        if i in _hidden or not _solid.get(i, i not in _events or _events[i]["trigger"] != "touch"):
             continue
         px, pz = x - cx, z - cz
+        if _rt and i in _rt.boxes:
+            layer,mask,w,h,d,y,kind = _rt.boxes[i]
+            if (kind=="solid" and mask&1 and abs(px)<=w+.22 and abs(pz)<=d+.22 and
+                    height+y+h>ground+.001 and height+y<ground+1.4):
+                return True
+            continue
         if high[1]+height <= ground or low[1]+height >= ground+1.4:
             continue
         if not (low[0]-.22 <= px <= high[0]+.22 and low[2]-.22 <= pz <= high[2]+.22):
@@ -404,6 +639,11 @@ def _blocked(x, z):
             if (lx/(sx/2+.22))**2 + (lz/(sz/2+.22))**2 <= 1:
                 return True
             continue
+        if i in _scale:
+            px,pz = px/_scale[i],pz/_scale[i]
+        if i in _yaw:
+            c,s = cos(_yaw[i]),sin(_yaw[i])
+            px,pz = c*px+s*pz,-s*px+c*pz
         for offset in range(0, len(data), 38):
             f = unpack_from("<9fH", data, offset)
             positive = negative = False
@@ -464,7 +704,7 @@ def _sprite_views(draw, fx, fz):
     views = []
     sampled = {}
     for index, obj in _billboards.items():
-        if index in _hidden:
+        if index in _hidden or index in _invisible:
             continue
         sprite, x, z, bottom, yaw, sx, sy, sz = obj
         dx, dz = x - _x, z - _z
@@ -472,6 +712,8 @@ def _sprite_views(draw, fx, fz):
         if depth <= .1:
             continue
         side, directions, _, _, _, zero, pose, _ = _sprites[sprite]
+        if _rt and index in _rt.machines and _rt.machines[index][2]:
+            pose = (_rt.machines[index][2]-1)%_sprites[sprite][2]
         angle = atan2(-dz, -dx)
         scale = height / depth
         local = angle - yaw
@@ -488,7 +730,7 @@ def _sprite_views(draw, fx, fz):
         cached = _frames[sprite]
         # Repeated instances share a frame even when other directions intervene.
         # Only one frame per asset persists between draws.
-        key = sprite * 8 + direction
+        key = (sprite,frame)
         if key not in sampled:
             if cached[0] != frame:
                 with open(__file__, "rb") as source:
@@ -548,6 +790,11 @@ def _split_views(views, node, fx, fz):
     front, back = [], []
     nx, ny, nz, offset = node[:4]
     for depth, info, poly in views:
+        if poly is None:
+            x,z,a,b,h,_ = _objects[info]
+            side = nx*(x+(a[0]+b[0])/2)+ny*(h+(a[1]+b[1])/2)+nz*(z+(a[2]+b[2])/2)-offset
+            (front if side>=0 else back).append((depth,info,None))
+            continue
         ox, oy, oz, scale = info[6:]
         a, b, c = (-nx*fz+nz*fx)/scale, -ny/scale, nx*ox+ny*oy+nz*oz-offset
         distances = [a*x+b*y+c for x,y in poly]
@@ -562,30 +809,49 @@ def _split_views(views, node, fx, fz):
 
 
 def _draw(draw):
-    global _last_draw
+    global _x,_z,_eye_height,_heading
+    if not _rt:
+        return _draw_scene(draw)
+    player = _x,_z,_eye_height,_heading
+    _x,_z,_eye_height,_heading = _rt.view()
+    try:
+        _draw_scene(draw)
+    finally:
+        _x,_z,_eye_height,_heading = player
+
+
+def _draw_scene(draw):
+    global _last_draw, _frame_cost
     _last_draw = ticks_ms()
+    if _levels:
+        draw = _DisplayInk(draw)
     direction = Vector(cos(_heading), sin(_heading))
     eye = Vector(_x, _z)
     size = draw.size
     draw.fill_screen(0x10c5 if _arena else 0x5D9F)
     horizon = int(size.y * .52)
-    draw.fill_rectangle(Vector(0, horizon), Vector(size.x, size.y-horizon), 0x31ec if _arena else 0xBDF7)
+    draw.fill_rectangle(Vector(0, horizon), Vector(size.x, size.y-horizon), 0x31ec if _arena or _mono else 0xBDF7)
     def render_batches(groups):
         for owner, caster, mesh in groups:
-            if owner not in _hidden and caster not in _hidden:
+            if owner not in _hidden and caster not in _hidden and owner not in _invisible and caster not in _invisible:
                 _level.render_3d_sprite(mesh, eye, direction, _eye_height)
     if _ground:
         render_batches(_ground)
     if _terrain:
         _draw_terrain(direction)
     views = _sprite_views(draw, direction.x, direction.y) if _billboards else []
-    # Missing children are leaves containing only the clipped sprite fragments.
+    if _models:
+        _model_views(views,direction.x,direction.y)
+    # Leaves contain clipped billboard fragments and independent props.
     stack = [(0 if _batches else -1, views)]
     while stack:
         index, parts = stack.pop()
         if index == -1:
             for _, info, poly in parts:
-                _draw_sprite_part(draw, info, poly)
+                if poly is None:
+                    _draw_model(info,eye,direction)
+                else:
+                    _draw_sprite_part(draw, info, poly)
             continue
         if index < -1:
             render_batches(_batches[-index-2][6])
@@ -603,7 +869,16 @@ def _draw(draw):
     if _arena:
         _arena.draw(draw,eye,direction)
     _overlay(draw)
+    _draw_hud(draw,_inventory)
+    if _budget:
+        _draw_budget(draw)
+    if _profile:
+        _profile.show(draw)
+    if _rt:
+        _rt.paint(draw)
+    _draw_dialogue(draw)
     draw.swap()
+    _frame_cost = max(0,ticks_diff(ticks_ms(),_last_draw))
 
 
 def run(vm):
@@ -619,9 +894,30 @@ def run(vm):
             _restart(vm)
             _draw(vm.draw)
         return
+    if _rt and _rt.panel:
+        _rt.choose(vm,button,interact)
+        _draw(vm.draw)
+        return
+    if _dialogue:
+        if _choose(vm,button,interact):
+            _draw(vm.draw)
+        return
+    _tick_audio(vm)
+    timed = _tick_timers(vm)
+    if _ending or _dialogue or (_rt and _rt.panel) or (timed and _restored):
+        _draw(vm.draw)
+        return
+    if _bindings or _down:
+        timed = bool(_down) or timed
+        if _input(vm,button):
+            timed = True
+            button,interact = -1,False
+        if _ending or _dialogue or _restored or (_rt and _rt.panel):
+            _draw(vm.draw)
+            return
     if button in (BUTTON_LEFT, BUTTON_RIGHT):
         _heading += .12 if button == BUTTON_RIGHT else -.12
-    elif button in (BUTTON_UP, BUTTON_DOWN):
+    elif button in (BUTTON_UP, BUTTON_DOWN) and not (_rt and _rt.gravity):
         step = .19 if button == BUTTON_UP else -.19
         x, z = _x + step*cos(_heading), _z + step*sin(_heading)
         if _terrain:
@@ -633,13 +929,36 @@ def run(vm):
         if not _blocked(_x, z):
             _z = z
         _eye_height = _eye_offset + _ground_at(_x, _z)
-    dirty = _feedback(interact, vm)
-    if _arena and not _ending:
+    if _rt and _rt.panel:
+        _draw(vm.draw)
+        return
+    moving = bool(_motions)
+    if moving or _pages:
+        ride = _rt.ride if _rt else -1
+        if ride>=0:
+            old = _objects[ride]
+        _advance_actors()
+        if ride>=0:
+            x,z = _x+_objects[ride][0]-old[0],_z+_objects[ride][1]-old[1]
+            if not _blocked(x,z):
+                _x,_z = x,z
+    if _rt:
+        timed = _rt.tick(button) or timed
+    if _cues:
+        pending = list(_cues)
+        _cues.clear()
+        for cue in pending:
+            _trigger(vm,"signal:"+cue)
+            if _restored or _ending or _dialogue or (_rt and _rt.panel):
+                _draw(vm.draw)
+                return
+    dirty = _feedback(interact, vm) or timed or moving
+    if _arena and not _ending and not _dialogue:
         if interact or button in (BUTTON_UP,BUTTON_DOWN,BUTTON_LEFT,BUTTON_RIGHT) or ticks_diff(ticks_ms(),_last_draw)>=65:
             _arena.update(interact,vm)
             dirty = _arena.started or dirty
     animate = _billboards and _advance_sprites()
-    if dirty or animate or button in (BUTTON_UP, BUTTON_DOWN, BUTTON_LEFT, BUTTON_RIGHT):
+    if dirty or _profile or animate or button in (BUTTON_UP, BUTTON_DOWN, BUTTON_LEFT, BUTTON_RIGHT):
         _draw(vm.draw)
 
 
@@ -651,11 +970,16 @@ def stop(vm):
     _ground = None
     _terrain.clear()
     _events.clear()
+    _open_targets.clear()
+    _timers.clear()
     _sprites.clear()
     _frames.clear()
     _billboards.clear()
     _done.clear()
     _inventory.clear()
+    _reset_logic()
+    _index_rules(())
     _level = None
     _game = None
+    _clear_actors()
     collect()

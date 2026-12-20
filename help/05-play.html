@@ -8,20 +8,39 @@
 <ol>
 <li>Select <b>Player start</b> in the scene list. In the layout, the gold arrow shows where the player starts and which way they face.</li>
 <li>Choose <b>Move</b> and drag the arrow onto open ground outside the entrance. Set <b>Rotation Y</b> in the inspector to point the arrow toward the door.</li>
-<li>Click <b>Play</b> to see the entrance from the player’s viewpoint. Walk with WASD or Up/Down, strafe with A/D, and turn with Left/Right.</li>
+<li>Click <b>Play Scene</b> to see the entrance from the player’s viewpoint. Walk with WASD or Up/Down, strafe with A/D, and turn with Left/Right.</li>
 </ol>
 <p><img src="images/play.png" alt="Player view of the starter village with a crate and two houses at walking height"></p>
-<p><small>The square Play view shows the scene at game resolution. Walk past the crate to check its size and clearance.</small></p>
+<p><small>The Play view uses the <a href="29-project-browser.html#board">project screen size</a>. This PicoCalc example is square. Walk past the crate to check its size and clearance.</small></p>
+<h2 id="inspector">Watch a game in Play Inspector</h2>
+<p>Enable <b>Performance profiler</b> to see frame timing and the busiest action. <a href="38-sky-ferry.html#profile">Compare Play Inspector with the PicoCalc overlay</a>.</p>
+<p>To pause at a specific rule, change a counter and run one action at a time, try the <a href="37-game-mechanics.html#debug">Cloud Run breakpoint example</a>.</p>
+<ol>
+<li>Choose <b>View → Play Inspector</b>. The inspector opens beside the scene. Drag its divider to resize it, then click the canvas. Start <b>Play Scene</b> with <b>F5</b> or use <b>F6</b> for a separate window.</li>
+<li>Try a <a href="10-events.html#switch">timed switch</a>. When you interact, the inspector shows which prop opened and how long it has left. Pause to freeze the countdown. Resume and stand in the opening until you see <b>Waiting for player</b>.</li>
+<li>Step clear. The timer disappears and the prop returns. <b>Recent events</b> lists up to eight object events and matching scene rules, newest first. The inspector also shows inventory and <a href="22-gameplay.html#counters">counters</a>. Stop to clear the display.</li>
+</ol>
+<p><img src="images/play-inspector.png" alt="Play Inspector showing a five-second door timer, one use and the recent switch event"></p>
+<p>Play Inspector also shows item quantities, active flags, questions and the current checkpoint. Follow <a href="35-gameplay-nodes.html#market">Market Day</a> to compare inventory before and after a trade.</p>
+<p>Type part of an item, counter, flag or event name into the watch field to keep matching lines visible. Try <a href="36-live-props.html#debug">Switchyard</a> for live branch highlighting and prop counts.</p>
+<h3>Watch a repeating timer</h3>
+<ol>
+<li>Open <a href="22-gameplay.html#clock">Beat the Clock</a>. Choose <b>View → Play Inspector</b>. Click the map and press <b>F5</b>, then <b>Enter</b>.</li>
+<li>Move right three times. Under <b>Timers</b>, <code>beat</code> repeats each second and <code>limit</code> counts down. Under <b>Counters</b>, <code>moves</code> reads 3 and <code>seconds</code> increases.</li>
+<li>Press <b>F5</b> to pause. Both remaining times should hold steady. Resume with <b>F5</b>. When the round ends, the timers disappear.</li>
+</ol>
+<p><img src="images/clock-inspector.png" alt="Play Inspector showing three moves, the beat interval and time left on the limit timer"></p>
+<p>Play Inspector follows desktop scene tests in 2D and 3D. The separate <b>Play Game</b> project window and installed games run independently.</p>
 <h2>Clear a blocked start</h2>
 <ol>
 <li>If the <b>Cannot start Play</b> dialog appears, note the blocking object and click <b>OK</b>. The editor selects Player start and keeps your current layout.</li>
-<li>Choose <b>Move</b> and drag the gold start arrow onto open ground. Click <b>Play</b> to try again. The same clearance check is used while walking.</li>
+<li>Choose <b>Move</b> and drag the gold start arrow onto open ground. Click <b>Play Scene</b> to try again. The same clearance check is used while walking.</li>
 </ol>
 <h2>Clear a blocked destination</h2>
 <ol>
-<li>Open a Key and Door project and click <b>Play</b>. If a linked room has a blocked start, the message names its scene, object number and asset.</li>
+<li>Open a Key and Door project and click <b>Play Scene</b>. If a linked room has a blocked start, the message names its scene, object number and asset.</li>
 <li>Open that scene with <b>File → Open…</b>. Select <b>Player start</b>, choose <b>Move</b> and drag the gold arrow clear of the obstacle. Choose <b>File → Save</b>.</li>
-<li>Reopen the project and click <b>Play</b>. Walk through the unlocked door. You should arrive with room to move. If an edit blocks the return trip during Play, the door leaves you in the current room and keeps the event available.</li>
+<li>Reopen the project and click <b>Play Scene</b>. Walk through the unlocked door. You should arrive with room to move. If an edit blocks the return trip during Play, the door leaves you in the current room and keeps the event available.</li>
 </ol>
 <h2>Adjust an obstacle and try again</h2>
 <ol>
@@ -36,7 +55,12 @@
 <li>Click <b>+ Add Rule</b>, change <b>Game starts</b> to <b>Item picked up</b> and set <b>Show message</b> to <b>Found it!</b></li>
 <li>Click <b>Resume</b>. You continue from the paused position and the new rule runs when you pick up the key. Incomplete wiring keeps the game paused until you fix it or click <b>Revert</b>.</li>
 </ol>
-<p>Resume applies pending scene rules in 3D and tile games. To test <b>Game starts</b>, click <b>Stop</b> and start Play again.</p>
+<h2 id="live">Test a live rule</h2>
+<ol>
+<li>Enable <a href="23-node-editor.html#live"><b>Options → Live node updates</b></a> and start <b>Play Scene</b> in a scene with a repeatable rule.</li>
+<li>In <b>Scene rules</b>, change a <b>Show message</b> value and press <b>Enter</b>. Trigger the event again. The new text appears while the player keeps their progress.</li>
+<li>Use <b>Stop</b> and start Play again for <b>Game starts</b>, actor setup or streaming changes. In manual mode, Resume applies pending scene rules in 3D and tile games.</li>
+</ol>
 <h2>Test a scene in Quad View</h2>
 <ol>
 <li>Choose <b>Quad View</b> and press <b>F5</b>. The game expands across the scene area.</li>
@@ -45,7 +69,7 @@
 </ol>
 <h2>Play in a separate window</h2>
 <ol>
-<li>Open the arrow beside <b>Play</b> and choose <b>Play in Separate Window</b>, or press <b>F6</b>. Drag the new window to a second monitor if you have one.</li>
+<li>Open the arrow beside <b>Play Scene</b> and choose <b>Play in Separate Window</b>, or press <b>F6</b>. Drag the new window to a second monitor if you have one.</li>
 <li>Click the game view and walk with <b>WASD</b>. To delete a prop from the game window, first click it in that window, then press <b>Delete</b>. An editor selection alone does not activate the game window’s edit shortcuts. Click back into the editor to inspect or move an object. Both windows use the current scene, and the main 3D view keeps its editing camera.</li>
 <li>Use <b>Pause</b> or <b>F5</b> to pause and resume. To finish, click <b>Stop</b>, press <b>Esc</b> in the game window, or close that window. Your scene edits stay in the editor.</li>
 </ol>
@@ -56,5 +80,11 @@
 <li>Place a mesh or billboard above visible ground, then enable <b>Display → Ground Shadows</b> in the 3D view.</li>
 <li>Compare the base of the object with the switch on and off. Shadows can fall on the ground and on PicoGTA roads. In a room built from face-colored meshes, props also cast shadows on each other. Try the <a href="09-projects.html">tabletop example</a>. The switch is stored with the scene.</li>
 <li>For a hill test, place the start on a road and walk along it. The player follows the road surface and banks. See <a href="07-city.html">Build a PicoGTA block</a> for road placement.</li>
+</ol>
+<p><a href="40-studio-workflows.html#checks">Set a breakpoint on the graph</a></p>
+<h2>Choose the test scope</h2>
+<ol>
+<li>Use <b>Play Scene</b> (F5) for the current scene or <b>Debug Scene</b> (F7) to open the inspector with it. F6 opens a separate window.</li>
+<li>Use <b>Play Game</b> (F9) for the project opening sequence. If startup fails, open <a href='41-problems.html'>Problems</a> and choose <b>Show issue</b>.</li>
 </ol>
 </body></html>

@@ -1,0 +1,72 @@
+#pragma once
+#include <QPointer>
+#include <QSet>
+#include <QTabBar>
+#include <QToolButton>
+#include <QVariantMap>
+#include <functional>
+
+class QLabel;
+class QComboBox;
+class QHBoxLayout;
+
+// The scene ribbon owns its presentation. Menu, palette and ribbon actions
+// share the editor's enabled state, checkmarks, shortcuts and handlers.
+class SceneRibbon final : public QWidget {
+  public:
+    enum Tab { Design, Insert, Terrain, City, Gameplay, View, Build };
+    enum Mode { Expanded, Compact, Collapsed };
+    struct Group {
+        SceneRibbon *ribbon;
+        int tab;
+        QString name;
+        QLabel *caption;
+        QWidget *panel;
+        QList<QAbstractButton *> buttons;
+        QSet<QAbstractButton *> large;
+        bool available=true;
+        QToolButton *action(QAction *source,QString label={},QIcon icon={},bool primary=false);
+        void add(QAbstractButton *button,bool primary=false);
+        void showWhen(bool enabled);
+    };
+    explicit SceneRibbon(QWidget *parent);
+    Group *group(int tab,QString title);
+    QTabBar *tabs;
+    QComboBox *view;
+    QWidget *tiles;
+    QHBoxLayout *quick;
+    QToolButton *problems,*search,*modeButton;
+    void finish(const QList<QPointer<QAction>> &commands);
+    void setTiles(bool enabled);
+    void setPlayingTiles(bool playing);
+    void setMode(Mode mode);
+    void updatePins();
+    void updateLayout();
+    QVariantMap state() const;
+    void restore(const QVariantMap &state);
+    void pinMenu(QAbstractButton *button,QAction *action);
+    void persist();
+    QSize sizeHint() const override;
+    QSize minimumSizeHint() const override;
+    ~SceneRibbon() override;
+  private:
+    QWidget *header,*body,*pins;
+    QHBoxLayout *pinRow;
+    QToolButton *more,*favorites,*tabMenu;
+    QList<Group *> groups;
+    QList<QAction *> modes;
+    QMap<QString,QPointer<QAction>> index;
+    QStringList order,hidden;
+    Mode mode=Expanded;
+    bool unfolded=false,tileMode=false,playingTiles=false,ready=false,scheduled=false;
+    void customize();
+    void layoutRibbon();
+    void fillMore();
+    QList<Group *> ordered(int tab) const;
+    void resizeEvent(QResizeEvent *) override;
+    bool eventFilter(QObject *,QEvent *) override;
+    QList<QLabel *> hints;
+    QMap<int,std::function<void()>> keys;
+    void keyTips(bool commands);
+    void clearTips();
+};

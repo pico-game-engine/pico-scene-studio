@@ -5,5 +5,4 @@ class QComboBox;
 void itemChoices(QComboBox &box, const Scene &scene, const QString &value);
 void sceneChoices(QComboBox &box, const QString &manifest, const QString &current);
 
-bool editObjectEvent(QWidget *parent, ObjectEvent &event, const Scene &scene, const QString &manifest, bool &fromPreset);
-bool editIndicator(QWidget *parent, ItemIndicator &hud, const Scene &scene);
+void editOpenTarget(QWidget *parent,const ObjectEvent &event,const Scene &scene,const Library &library,int source,std::function<void(QUuid,int)> apply);

@@ -10,6 +10,11 @@ class FlowEditor : public QWidget {
     virtual void reset(const QString &manifest) = 0;
     virtual void refresh() = 0;
     virtual bool pending() const = 0;
+    virtual const QJsonObject *draft() const = 0;
+    virtual void restoreDraft(const QJsonObject &graph)=0;
+    virtual void locate(const QString &id,int port,const QStringList &cycle)=0;
+    virtual void checkFlow() = 0;
+    std::function<void(const QString &)> checked;
     virtual bool apply() = 0;
     std::function<void()> changed, playGame;
     std::function<void(QString)> openLevel;
