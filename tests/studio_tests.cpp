@@ -2,6 +2,7 @@
 #include "main.cpp"
 #include "play_collision.hpp"
 #include "node_canvas.hpp"
+#include "pie_layout.hpp"
 #include "event_dialog.hpp"
 #include <QTableWidget>
 #include "settings_nodes.hpp"
@@ -1249,6 +1250,195 @@ struct StudioTest {
         }
     }
 
+    static void pies(const QDir &root) {
+        loadEditorAppearance();
+        using C=PieCommand;
+        using P=PieContext;
+        QWidget host;
+        host.resize(640,480);
+        host.show();
+        QTest::qWait(30);
+        // Route real mouse presses through every default and optional position.
+        // Stand-in actions keep destructive commands away from project data.
+        for(int k=0;k<int(P::Count);++k) {
+            const auto context=P(k);
+            const auto &def=pieDefinition(context);
+            CHECK(loadPie(context)==def.defaults);
+            QHash<C,QAction*> actions;
+            C fired=C::Count;
+            for(auto cmd:def.available) {
+                CHECK(!actions.contains(cmd) && !pieHint(context,cmd).isEmpty());
+                auto *action=new QAction(pieLabel(context,cmd),&host);
+                QObject::connect(action,&QAction::triggered,&host,[&,cmd]{fired=cmd;});
+                actions.insert(cmd,action);
+            }
+            auto checkLayout=[&](const QList<C> &layout) {
+                CHECK(layout.size()>=2 && layout.size()<=8);
+                savePie(context,layout);
+                CHECK(loadPie(context)==layout);
+                for(int i=0;i<layout.size();++i) {
+                    fired=C::Count;
+                    QTimer::singleShot(0,&host,[&,i]{
+                        auto *wheel=host.findChild<QWidget*>("CanvasPie");
+                        CHECK(wheel);
+                        auto slices=wheel->findChildren<QPushButton*>();
+                        CHECK(slices.size()==layout.size());
+                        CHECK(slices[i]->text()==pieLabel(context,layout[i]));
+                        const auto point=pieLabelRect(wheel->rect(),i,layout.size()).center().toPoint();
+                        QTest::mouseClick(wheel,Qt::LeftButton,{},point);
+                    });
+                    showPieMenu(&host,host.mapToGlobal(host.rect().center()),context,actions);
+                    CHECK(fired==layout[i]);
+                }
+            };
+            checkLayout(def.defaults);
+            auto extra=def.available.mid(def.defaults.size());
+            if(!extra.isEmpty()) {
+                extra.append(def.defaults.first());
+                checkLayout(extra);
+            }
+            savePie(context,def.defaults);
+        }
+        host.hide();
+
+        Editor w;
+        w.resize(1350,900);
+        w.show();
+        w.newProject(false,Starter::Exploration,root.filePath("Wheels"));
+        QTest::qWait(70);
+        auto choose=[](QWidget *view,QString label,QStringList disabled=QStringList{}) {
+            QTimer::singleShot(0,view,[view,label,disabled]{
+                auto *pie=view->window()->findChild<QWidget*>("CanvasPie");
+                CHECK(pie);
+                auto buttons=pie->findChildren<QPushButton*>();
+                QAbstractButton *target=nullptr;
+                auto missing=disabled;
+                for(auto *b:buttons) {
+                    if(b->text()==label)target=b;
+                    if(missing.removeOne(b->text()))CHECK(!b->isEnabled());
+                }
+                CHECK(missing.isEmpty());
+                if(label.isEmpty())QTest::keyClick(pie,Qt::Key_Escape);
+                else { CHECK(target && target->isEnabled()); target->click(); }
+            });
+        };
+        auto keyboard=[](QWidget *view){
+            QContextMenuEvent menu(QContextMenuEvent::Keyboard,QPoint(),view->mapToGlobal(QPoint()));
+            QApplication::sendEvent(view,&menu);
+        };
+        const auto center=w.preview->mapToGlobal(w.preview->rect().center());
+        int prop=0;
+        while(prop<w.scene.objects.size() && w.scene.objects[prop].asset!="crate")++prop;
+        CHECK(prop<w.scene.objects.size());
+        w.scene.objects[prop].placement=pico_studio::CityPlacement{pico_studio::GridKind::Road,0,0,0};
+        choose(w.preview,"Placement");
+        w.showPie(prop,center,w.preview);
+        tool(w,"Road segment")->reject();
+        w.scene.objects[prop].placement.reset();
+        w.changeSelection({prop,prop==0?1:0},SelectOperation::Replace);
+        choose(w.preview,"Transform Group…",{"Distribute"});
+        w.showPie(prop,center,w.preview);
+        tool(w,"Transform Group")->reject();
+        w.select(prop);
+        w.scene.objects[prop].event.trigger="touch";
+        w.scene.objects[prop].event.required.clear();
+        choose(w.preview,"Nodes");
+        w.showPie(prop,center,w.preview);
+        studio_nodes::Canvas *events=nullptr,*rules=nullptr;
+        for(auto *child:w.nodeEditor->findChildren<QWidget*>())
+            if(auto *c=dynamic_cast<studio_nodes::Canvas*>(child)) (c->eventTools?events:rules)=c;
+        CHECK(events && rules && events->isVisible());
+        savePie(P::ObjectNode,{C::Edit,C::Delete,C::FrameObject});
+        events->selected={1};
+        CHECK(events->graph.size()>1 && events->graph[1].op=="always");
+        choose(events,{},{"Delete"});
+        keyboard(events);
+        events->selected={0};
+        choose(events,"Frame Object");
+        keyboard(events);
+        choose(w.preview,"Scene Nodes");
+        w.showPie(-2,center,w.preview);
+        CHECK(rules->isVisible());
+        choose(rules,"Node Library");
+        rules->selected.clear();
+        keyboard(rules);
+        CHECK(rules->library && rules->library->isVisible());
+
+        const int before=rules->graph.size();
+        choose(rules,"Add Rule");
+        keyboard(rules);
+        CHECK(rules->graph.size()==before+3);
+        rules->selected={before};
+        choose(rules,"Duplicate");
+        keyboard(rules);
+        CHECK(rules->graph.size()==before+4);
+        rules->history(true);
+        rules->history(true);
+
+        auto *flow=w.nodeEditor->flowEditor;
+        w.nodeEditor->showFlow();
+        QTest::qWait(60);
+        // Overlapping nodes must keep the keyboard target, even under another label.
+        flow->restoreDraft({{"start",QJsonObject{{"kind","start"},{"to",QJsonArray{"a"}}}},
+                            {"a",QJsonObject{{"kind","level"},{"scene","scenes/main.picoscene"},{"to",QJsonArray{"",""}}}},
+                            {"z",QJsonObject{{"kind","exit"}}}});
+        auto *graph=flow->findChild<QWidget*>("GameFlowCanvas");
+        CHECK(graph && graph->isVisible());
+        choose(graph,"Scenes");
+        QTest::mouseClick(graph,Qt::RightButton,{},QPoint(2,2));
+        CHECK(flow->findChild<QTabWidget*>()->currentIndex()==1);
+        flow->locate("z",-1,{});
+        choose(graph,"Inspector",{"Connect"});
+        keyboard(graph);
+        flow->locate("start",-1,{});
+        choose(graph,"Inspector",{"Delete"});
+        keyboard(graph);
+        QString level;
+        flow->openLevel=[&](QString path){level=path;};
+        flow->locate("a",-1,{});
+        choose(graph,"Open Level");
+        keyboard(graph);
+        CHECK(level=="scenes/main.picoscene");
+
+        struct Screen {QString kind,command,title;};
+        for(const auto &screen:{Screen{"splash","Edit Logo","Logo Editor"},
+                               Screen{"menu","Edit Menu","Main Menu Editor"},
+                               Screen{"over","Edit Game Over","Game Over Editor"},
+                               Screen{"fade","Edit Transition","Transition Editor"},
+                               Screen{"credits","Edit Credits","Credits Editor"}}) {
+            flow->restoreDraft({{"start",QJsonObject{{"kind","start"},{"to",QJsonArray{"screen"}}}},
+                                {"screen",QJsonObject{{"kind",screen.kind},{"choices",QJsonArray{"Continue"}},
+                                                     {"to",QJsonArray{"start"}},{"ms",1500},{"x",300}}}});
+            flow->locate("screen",-1,{});
+            choose(graph,screen.command);
+            keyboard(graph);
+            tool(w,screen.title)->reject();
+        }
+        flow->openLevel={};
+        author::Workspace asset(&w,w.library,"crate",-1);
+        asset.setGeometry(w.rect());
+        asset.show();
+        QTest::qWait(70);
+        CHECK(asset.mode()==author::ModelMode && !asset.state.doc.mesh.isEmpty());
+        asset.state.pick.items.clear();
+        asset.updateUi();
+        choose(asset.canvas,"Select all",{"Duplicate","Remove"});
+        keyboard(asset.canvas);
+        CHECK(!asset.state.pick.items.isEmpty());
+        asset.state.isolation=asset.state.pick.faces(asset.state.doc.mesh);
+        choose(asset.canvas,"Rotate",{"Duplicate","Remove"});
+        keyboard(asset.canvas);
+        CHECK(asset.canvas->gizmo.currentTool()==TransformTool::Rotate);
+        asset.hide();
+
+        w.setDocument(starterWorld(Starter::Tiles).rooms.first(),{},{});
+        savePie(P::Brushes,{C::Wall,C::Sprites});
+        auto *board=w.tileWorkspace->layout()->itemAt(0)->widget();
+        choose(board,"Game and sprites…");
+        keyboard(board);
+        tool(w,"Game and sprites")->reject();
+    }
+
     static void properties(const QDir &root) {
         Editor w;
         w.resize(1540,1020);
@@ -1299,11 +1489,47 @@ struct StudioTest {
         input("InstanceName","Vault entrance");
         CHECK(w.list->item(door+1)->text().contains("Vault entrance"));
         CHECK(panel->findChild<QLineEdit*>("PropertyRequired")->text()=="Brass Key");
+        auto propertiesPie=[&](int index,SelectionView *view) {
+            QTimer::singleShot(0,&w,[&w]{
+                auto *pie=w.findChild<QWidget*>("CanvasPie");
+                CHECK(pie);
+                for(auto *slice:pie->findChildren<QPushButton*>()) {
+                    if(slice->text()!="Properties")continue;
+                    CHECK(slice->isEnabled());
+                    slice->click();
+                    return;
+                }
+                qFatal("Missing Properties slice");
+            });
+            w.showPie(index,view->mapToGlobal(view->rect().center()),view);
+            QTest::qWait(70);
+            CHECK(panel->isVisible() && w.selected==index);
+        };
+        auto *searchBox=panel->findChild<QLineEdit*>("PropertySearch");
+        button("Transform")->setChecked(true);
+        searchBox->setText("Transform");
+        w.inspectorPanel->toggleAction()->setChecked(false);
+        propertiesPie(crate,w.preview);
+        CHECK(searchBox->text().isEmpty() && !w.x->isVisible());
+        CHECK(button("Identity")->isVisible() && button("Audio")->isVisible());
+        CHECK(!button("Transform")->isChecked() && !button("Interaction")->isChecked());
+        capture("pie-properties",ins);
+        button("Transform")->click();
+        CHECK(w.x->isVisible());
+        propertiesPie(crate,w.layoutView);
+        CHECK(!w.x->isVisible());
+        propertiesPie(-1,w.layoutView);
+        CHECK(w.x->isVisible() && !button("Identity")->isVisible());
+        propertiesPie(door,w.preview);
+        CHECK(panel->findChild<QLineEdit*>("InstanceName")->text()=="Vault entrance");
+        w.inspectorPanel->toggleAction()->setChecked(false);
+        w.inspectorPanel->open();
+        QTest::qWait(60);
+        CHECK(button("Transform")->isChecked() && button("Interaction")->isChecked());
         button("Transform")->setChecked(false);
         w.frame3DSelection->trigger();
         capture("object-properties",&w);
         capture("door-properties",ins);
-        auto *searchBox=panel->findChild<QLineEdit*>("PropertySearch");
         searchBox->setText("Trigger");capture("interaction-properties",ins);searchBox->clear();
         w.select(crate);QTest::qWait(60);
         input("PropertyTags","loot, kitchen");
@@ -3426,7 +3652,7 @@ struct StudioTest {
         auto *search = reader->findChild<QLineEdit*>();
         auto *topics = reader->findChild<QListWidget*>();
         CHECK(topics->count()>=28);
-        for (auto term : {"Hover help","Scene node reference","Play sound","Object Properties","Add components","Link scale axes","Fit box to model","Project Dashboard","Duplicate level","Save, check and package","Project Assets","Upgrade Project","Project tracks","Rule Explorer","object tabs","Use layers","Tools dock","Audio Studio","piano roll","Sound FX","music loop","pickup sound","Target board","Preview board","Customize ribbon","key tips","Space X","divider between them","Resize the Node Editor","Command palette","Debug Scene","Package and Reveal","Create and Play","Solo selected layer","Live node updates","Preview a draft Game Flow","Build did not run","Guard patrol","Graph diagnostics","Typed reward","UI Designer","First game walkthrough","Estimated startup peak","Beacon Run","World Map","Advance quest","Remember room","Watch for player","Edit collision box","Camera timeline","Insert Linked Prefab","Sky Ferry","Run prop function","Collision box","State machine","Performance profiler","Design panel","Cloud Run","Round Trip","Edit waypoints","Bind control","Input cooldown","Calculate variable","Camera pan","Animation state","Breakpoint","Switchyard","Track manager","Design HUD","Stream scenery","Props collide","Save Prop Prefab","Pick in view","Trade items","Answer chosen","Set checkpoint","Market Day","Random item","Game Settings","HUD item indicator","AND NOT","Timer expires","Repeat timer","Beat the Clock","Open target","Play Inspector","Set counter","Game Flow","Title Menu Setup","Fail level","Back Up and Install","Applications → Games","Logo Editor","Edit Logo","Game Flow canvas","Project Browser","Recover scene","Check Game Compatibility","Archive Project",
+        for (auto term : {"Open Object Properties from the pie menu","Customize pie menus","Hover help","Scene node reference","Play sound","Object Properties","Add components","Link scale axes","Fit box to model","Project Dashboard","Duplicate level","Save, check and package","Project Assets","Upgrade Project","Project tracks","Rule Explorer","object tabs","Use layers","Tools dock","Audio Studio","piano roll","Sound FX","music loop","pickup sound","Target board","Preview board","Customize ribbon","key tips","Space X","divider between them","Resize the Node Editor","Command palette","Debug Scene","Package and Reveal","Create and Play","Solo selected layer","Live node updates","Preview a draft Game Flow","Build did not run","Guard patrol","Graph diagnostics","Typed reward","UI Designer","First game walkthrough","Estimated startup peak","Beacon Run","World Map","Advance quest","Remember room","Watch for player","Edit collision box","Camera timeline","Insert Linked Prefab","Sky Ferry","Run prop function","Collision box","State machine","Performance profiler","Design panel","Cloud Run","Round Trip","Edit waypoints","Bind control","Input cooldown","Calculate variable","Camera pan","Animation state","Breakpoint","Switchyard","Track manager","Design HUD","Stream scenery","Props collide","Save Prop Prefab","Pick in view","Trade items","Answer chosen","Set checkpoint","Market Day","Random item","Game Settings","HUD item indicator","AND NOT","Timer expires","Repeat timer","Beat the Clock","Open target","Play Inspector","Set counter","Game Flow","Title Menu Setup","Fail level","Back Up and Install","Applications → Games","Logo Editor","Edit Logo","Game Flow canvas","Project Browser","Recover scene","Check Game Compatibility","Archive Project",
                           "Set category", "Blender executable", "Send to Studio", "Cancel a Blender edit", "Bake in Blender",
                           "Save to Library and Return to Scene", "compact library", "Quad View", "Review bake",
                           "Delete from Library", "Rename in Library", "Select in Scene",
@@ -3455,6 +3681,7 @@ int main(int argc,char **argv) {
     QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,tmp.path());
     StudioLog::start(tmp.path());
     if(app.arguments().contains("--ribbon"))StudioTest::sceneRibbon();
+    else if(app.arguments().contains("--pies")) StudioTest::pies(QDir(tmp.path()));
     else if(app.arguments().contains("--hints")) StudioTest::hoverHelp(QDir(tmp.path()));
     else if(app.arguments().contains("--properties")) StudioTest::properties(QDir(tmp.path()));
     else if(app.arguments().contains("--dashboard")) StudioTest::workflow(QDir(tmp.path()));

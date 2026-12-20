@@ -9,23 +9,64 @@
 
 namespace {
 using C = PieCommand;
-struct CommandInfo { const char *key, *label; };
+struct CommandInfo { const char *key, *label, *hint; };
 constexpr CommandInfo commands[] = {
-    {"move","Move"}, {"rotate","Rotate"}, {"scale","Scale"}, {"duplicate","Duplicate"},
-    {"more","More…"}, {"properties","Properties"}, {"placement","Placement"}, {"frame","Frame"},
-    {"add-asset","Add Asset"}, {"frame-scene","Frame Scene"}, {"select","Select"}, {"floor","Floor"},
-    {"wall","Wall"}, {"gem","Gem"}, {"player-start","Player start"}, {"remove","Remove"},
-    {"reset-rotation","Reset rotation"}, {"quad","Quad View"}, {"sprites","Game and sprites…"},
-    {"nodes","Nodes"}, {"transform-group","Transform Group…"}, {"align","Align"}, {"distribute","Distribute"},
-    {"hide","Hide"}, {"isolate","Isolate"}, {"lock","Lock"}, {"show-all","Show All"}, {"unlock-all","Unlock All"},
-    {"reset-direction","Reset Direction"}, {"scene-nodes","Scene Nodes"}, {"view","View"},
-    {"add-rule","Add Rule"}, {"trigger","Trigger"}, {"condition","Condition"}, {"action","Action"},
-    {"library","Node Library"}, {"frame-all","Frame All"}, {"edit","Edit"}, {"add-connected","Add Connected"},
-    {"save-group","Save Group"}, {"delete","Delete"}, {"add-action","Add Action"}, {"copy-logic","Copy logic"},
-    {"paste-logic","Paste logic"}, {"frame-object","Frame Object"}, {"check","Check rules"}, {"presets","Start from…"},
-    {"edit-asset","Edit Asset…"}, {"flow-edit","Edit Node"}, {"flow-add","Add Node"},
-    {"flow-play","Play Game"}, {"flow-check","Check"}, {"flow-save","Save Flow"},
-    {"flow-scenes","Scenes"}, {"flow-setup","Title Menu Setup"}, {"flow-links","Connect"}
+    {"move","Move","Activate the move handles for the selection."},
+    {"rotate","Rotate","Activate the rotation handles for the selection."},
+    {"scale","Scale","Activate the scale handles for the selection."},
+    {"duplicate","Duplicate","Make a copy of the selection."},
+    {"more","More…","Open additional commands for this selection."},
+    {"properties","Properties","Show the selected object’s property sections. Expand a section to edit it."},
+    {"placement","Placement","Edit this road or lot at its grid address."},
+    {"frame","Frame","Center the view on the selection."},
+    {"add-asset","Add Asset","Open the Asset Library to place an asset at the clicked ground position."},
+    {"frame-scene","Frame Scene","Fit the entire scene in this view."},
+    {"select","Select","Activate the last selection tool, Box Select or Lasso Select."},
+    {"floor","Floor","Paint walkable floor on the Gameplay layer."},
+    {"wall","Wall","Paint blocking walls on the Gameplay layer."},
+    {"gem","Gem","Place a collectible gem on the Gameplay layer."},
+    {"player-start","Player start","Set the starting tile for the player."},
+    {"remove","Remove","Remove the selected objects from the scene."},
+    {"reset-rotation","Reset rotation","Reset the selected prop’s rotation on all three axes."},
+    {"quad","Quad View","Switch between Quad View and a single view."},
+    {"sprites","Game and sprites…","Edit the tile game settings, player frames, gems and tiles."},
+    {"nodes","Nodes","Open the selected prop’s object graph in the Node Editor."},
+    {"transform-group","Transform Group…","Move, rotate or scale free props together around a pivot."},
+    {"align","Align","Choose an axis to align the selected free props to the active prop."},
+    {"distribute","Distribute","Choose an axis to space three or more free props evenly."},
+    {"hide","Hide","Hide the selection in the editor."},
+    {"isolate","Isolate","Hide unselected objects in the editor."},
+    {"lock","Lock","Protect the selection from editing."},
+    {"show-all","Show All","Restore objects hidden in the editor."},
+    {"unlock-all","Unlock All","Unlock all locked objects in the editor."},
+    {"reset-direction","Reset Direction","Reset the player’s starting heading to zero degrees."},
+    {"scene-nodes","Scene Nodes","Open Scene rules in the Node Editor."},
+    {"view","View","Choose the layout for the scene views."},
+    {"add-rule","Add Rule","Insert a starter rule near the pointer."},
+    {"trigger","Trigger","Choose the event that starts a rule."},
+    {"condition","Condition","Choose a test for a branch in the rule."},
+    {"action","Action","Choose an operation to run when the rule passes."},
+    {"library","Node Library","Open the Node Library to browse presets and saved groups."},
+    {"frame-all","Frame All","Fit the entire graph in the canvas."},
+    {"edit","Edit","Edit this node’s value or choose a different operation."},
+    {"add-connected","Add Connected","Choose a compatible node to connect to this rule."},
+    {"save-group","Save Group","Save selected nodes as a reusable group."},
+    {"delete","Delete","Remove the selected nodes and their connections."},
+    {"add-action","Add Action","Add an event to an empty prop or choose an action for its current event."},
+    {"copy-logic","Copy logic","Copy the prop’s event and actions for reuse on another prop."},
+    {"paste-logic","Paste logic","Replace this prop’s event with the copied logic."},
+    {"frame-object","Frame Object","Center the visible scene views on the prop."},
+    {"check","Check rules","Check the current rules for errors."},
+    {"presets","Start from…","Choose a preset for this prop’s interaction."},
+    {"edit-asset","Edit Asset…","Open the source model, sprite or terrain for editing."},
+    {"flow-edit","Edit Node","Open the linked level, screen editor or Game Flow inspector for this node."},
+    {"flow-add","Add Node","Choose a new screen or level to add to Game Flow."},
+    {"flow-play","Play Game","Preview the game from its starting point using the current flow."},
+    {"flow-check","Check","Check Game Flow connections and player starts."},
+    {"flow-save","Save Flow","Validate and save the current Game Flow to the project."},
+    {"flow-scenes","Scenes","Show the project scenes you can add to Game Flow."},
+    {"flow-setup","Title Menu Setup","Set up a title menu and its links to the game."},
+    {"flow-links","Connect","Choose an output, then its destination or Disconnect."},
 };
 static_assert(std::size(commands)==int(C::Count));
 
@@ -65,7 +106,30 @@ double wheelScale(QRect bounds) { return qMin(bounds.width(), bounds.height()) /
 }
 
 const PieDefinition &pieDefinition(PieContext context) { return menus.at(int(context)); }
-QString pieLabel(PieCommand command) { return QString::fromUtf8(commands[int(command)].label); }
+QString pieLabel(PieContext context, PieCommand command) {
+    if (context==PieContext::Asset && command==C::Select) return "Select all";
+    return QString::fromUtf8(commands[int(command)].label);
+}
+
+QString pieHint(PieContext context, PieCommand command) {
+    if (context==PieContext::Asset) {
+        if (command==C::Select) return "Select all visible model geometry.";
+        if (command==C::Remove) return "Delete the selected faces from the model.";
+        if (command==C::Duplicate) return "Copy the selected faces using the current axis and amount.";
+        if (command==C::Frame) return "Fit the selected geometry, or the whole model if nothing is selected.";
+    }
+    if (context==PieContext::Start && command==C::Properties)
+        return "Open the player’s starting position, eye height and heading.";
+    if (context==PieContext::Canvas && command==C::More)
+        return "Open library, framing, visibility and view commands.";
+    if (context==PieContext::ObjectNode) {
+        if (command==C::Delete) return "Clear the selected condition or action. Removing the trigger clears the entire event.";
+        if (command==C::SaveGroup) return "Save this prop’s complete event as a reusable preset.";
+    }
+    if (context==PieContext::FlowNode && command==C::Delete)
+        return "Remove this node and its connections from Game Flow. The scene file stays in the project.";
+    return QString::fromUtf8(commands[int(command)].hint);
+}
 
 QList<PieCommand> loadPie(PieContext context) {
     const auto &menu = pieDefinition(context);
@@ -106,7 +170,7 @@ int pieSector(QPointF point, QRect bounds, int count) {
     return qFloor((degrees + 360.) * count / 360. + .5) % count;
 }
 
-void paintPie(QPainter &p, QRect bounds, const QPalette &palette, const QList<C> &layout,
+void paintPie(QPainter &p, QRect bounds, const QPalette &palette, PieContext context, const QList<C> &layout,
               int selected, bool editing, int existing) {
     p.save();
     p.setRenderHint(QPainter::Antialiasing);
@@ -129,7 +193,7 @@ void paintPie(QPainter &p, QRect bounds, const QPalette &palette, const QList<C>
         if (editing) {
             p.setPen(palette.color(i == selected ? QPalette::HighlightedText : QPalette::ButtonText));
             p.drawText(pieLabelRect(QRect(-122,-122,244,244), i, layout.size()),
-                       Qt::AlignCenter | Qt::TextWordWrap, pieLabel(layout[i]));
+                       Qt::AlignCenter | Qt::TextWordWrap, pieLabel(context,layout[i]));
         }
     }
     if (!existingWedge.isEmpty()) {

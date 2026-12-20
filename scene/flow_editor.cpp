@@ -57,7 +57,7 @@ class FlowCanvas final : public QWidget {
     int markedPort=-1;
     std::function<void()> inspect,erase,open;
     std::function<void(int,QString)> edit;
-    std::function<void(QPoint,QPointF)> menu;
+    std::function<void(QPoint,QPointF,QString)> menu;
     std::function<void(QString,QPointF,bool)> drop;
     std::function<void(QJsonObject)> commit;
     QPointF offset{30,35};
@@ -209,7 +209,7 @@ class FlowCanvas final : public QWidget {
         mouse=origin=world(e->position());
         auto id=hit(mouse);
         if (id.isEmpty() || e->button()==Qt::MiddleButton) {
-            if (e->button()==Qt::RightButton) menu(e->globalPosition().toPoint(),mouse);
+            if (e->button()==Qt::RightButton) menu(e->globalPosition().toPoint(),mouse,{});
             else {panning=true;pan=e->position()-offset;}
             return;
         }
@@ -221,7 +221,7 @@ class FlowCanvas final : public QWidget {
             else wire=i;
             return;
         }
-        if (e->button()==Qt::RightButton) {menu(e->globalPosition().toPoint(),mouse);return;}
+        if (e->button()==Qt::RightButton) {menu(e->globalPosition().toPoint(),mouse,id);return;}
         start=position(n);moving=true;
     }
     void mouseMoveEvent(QMouseEvent *e) override {
@@ -252,7 +252,7 @@ class FlowCanvas final : public QWidget {
     void contextMenuEvent(QContextMenuEvent *e) override {
         if (e->reason()==QContextMenuEvent::Keyboard) {
             const auto center=bounds(graph.value(current).toObject()).center();
-            menu(mapToGlobal((offset+center*zoom).toPoint()),center);
+            menu(mapToGlobal((offset+center*zoom).toPoint()),center,current);
         }
         e->accept();
     }
@@ -420,14 +420,16 @@ class FlowPanel final : public FlowEditor {
     QString editLabel(const QString &kind) const {
         if (kind=="level") return "Open Level";
         if (kind=="splash") return "Edit Logo";
-        if (kind=="menu" || kind=="over") return "Edit Menu";
+        if (kind=="menu") return "Edit Menu";
+        if (kind=="over") return "Edit Game Over";
         if (kind=="fade") return "Edit Transition";
         if (kind=="credits") return "Edit Credits";
-        return "Properties";
+        return "Inspector";
     }
-    void pie(QPoint at,QPointF pos) {
+    void pie(QPoint at,QPointF pos,const QString &id) {
         using C=PieCommand;
-        const auto id=canvas->hit(pos);
+        // The keyboard target can be obscured by another node at the same position.
+        if (!id.isEmpty() && !canvas->graph.contains(id)) return;
         const auto node=canvas->graph.value(id).toObject();
         auto kind=node["kind"].toString();
         QMenu commands;
@@ -651,7 +653,7 @@ class FlowPanel final : public FlowEditor {
         };
         canvas->commit=[this](QJsonObject graph){change(graph,false);};
         canvas->edit=[this](int port,QString target){link(port,target);};
-        canvas->menu=[this](QPoint at,QPointF pos){pie(at,pos);};
+        canvas->menu=[this](QPoint at,QPointF pos,QString id){pie(at,pos,id);};
         canvas->drop=[this](QString path,QPointF pos,bool asset){
             if (!asset && path.endsWith(".picoscene",Qt::CaseInsensitive)) {
                 auto relative=relativeProjectScene(manifest,path);

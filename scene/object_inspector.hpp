@@ -2,6 +2,7 @@
 #include "property_rules.hpp"
 #include <QClipboard>
 #include <QScrollBar>
+#include <QSignalBlocker>
 #include <QTimer>
 #include <QMimeData>
 
@@ -15,6 +16,7 @@ class ObjectInspector final : public QWidget {
         QWidget *body;
         QVBoxLayout *box;
         QString terms;
+        bool expanded;
         bool available=true;
     };
     Editor &e;
@@ -26,7 +28,7 @@ class ObjectInspector final : public QWidget {
     QList<Section*> sections;
     QList<Run> bindings;
     QTimer pending;
-    bool loading=false;
+    bool loading=false, overview=false;
     QUuid bound;
     QString previewKey;
     properties::Bounds bounds;
@@ -50,6 +52,10 @@ class ObjectInspector final : public QWidget {
         notice->setVisible(!s.isEmpty());
         if(!s.isEmpty()) e.statusBar()->showMessage(s,7000);
     }
+    void scrollToTop() {
+        for(auto *w=parentWidget();w;w=w->parentWidget())
+            if(auto *scroll=qobject_cast<QScrollArea*>(w)) {scroll->verticalScrollBar()->setValue(0);break;}
+    }
     void filter() {
         const auto term=search->text().trimmed();
         for(auto *s:sections) {
@@ -59,6 +65,16 @@ class ObjectInspector final : public QWidget {
             s->heading->setArrowType(open ? Qt::DownArrow : Qt::RightArrow);
             s->body->setVisible(open);
         }
+    }
+    // The pie shows a compact overview without changing the saved section choices.
+    void setOverview(bool on) {
+        if(!on && !overview) return;
+        overview=on;
+        for(auto *s:sections) {
+            const QSignalBlocker block(s->heading);
+            s->heading->setChecked(on ? (e.selected==-1 && s==transform) : s->expanded);
+        }
+        filter();
     }
     Section *section(QString title,QString terms,bool expanded=false) {
         auto *h=new QToolButton;
@@ -74,11 +90,12 @@ class ObjectInspector final : public QWidget {
         auto *box=new QVBoxLayout(body);
         box->setContentsMargins(5,4,5,6);
         box->setSpacing(5);
-        auto *s=new Section{h,body,box,terms};
+        auto *s=new Section{h,body,box,terms,h->isChecked()};
         sections<<s;
         layout->addWidget(h);
         layout->addWidget(body);
-        connect(h,&QToolButton::toggled,this,[this,title](bool on){
+        connect(h,&QToolButton::toggled,this,[this,title,s](bool on){
+            s->expanded=on;
             QSettings("PicoGameEngine","SceneStudio").setValue("properties/"+title,on);
             filter();
         });
@@ -145,8 +162,8 @@ class ObjectInspector final : public QWidget {
         bound=id;
         if(changed) {
             message({});
-            for(auto *w=parentWidget();w;w=w->parentWidget())
-                if(auto *scroll=qobject_cast<QScrollArea*>(w)) {scroll->verticalScrollBar()->setValue(0);break;}
+            setOverview(false);
+            scrollToTop();
         }
         identity->available=valid();
         transform->available=e.selected!=-2;
@@ -241,6 +258,17 @@ class ObjectInspector final : public QWidget {
     void setupDetails();
     void updateRuntime();
 public:
+    void openFromPie() {
+        e.inspectorPanel->open();
+        refresh();
+        search->clear();
+        setOverview(true);
+        scrollToTop();
+    }
+    void hideEvent(QHideEvent *event) override {
+        setOverview(false);
+        QWidget::hideEvent(event);
+    }
     void showEvent(QShowEvent *event) override {
         QWidget::showEvent(event);schedule();
     }
@@ -276,8 +304,7 @@ public:
         layout->addStretch();
         connect(search,&QLineEdit::textChanged,this,[this]{
             filter();
-            for(auto *w=parentWidget();w;w=w->parentWidget())
-                if(auto *scroll=qobject_cast<QScrollArea*>(w)) {scroll->verticalScrollBar()->setValue(0);break;}
+            scrollToTop();
         });
         pending.setSingleShot(true);
         connect(&pending,&QTimer::timeout,this,[this]{refresh();});

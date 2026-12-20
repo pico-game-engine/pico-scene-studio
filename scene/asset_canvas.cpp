@@ -6,6 +6,7 @@
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QContextMenuEvent>
 #include <QDoubleSpinBox>
 #include <QMouseEvent>
 #include <QAction>
@@ -615,13 +616,24 @@ void Canvas::keyPressEvent(QKeyEvent *e) {
     else
         QWidget::keyPressEvent(e);
 }
+void Canvas::contextMenuEvent(QContextMenuEvent *e) {
+    // Mouse release already distinguishes a right click from an orbit drag.
+    if (e->reason()==QContextMenuEvent::Keyboard && w.mode()==ModelMode && gesture==Idle)
+        pie(mapToGlobal(rect().center()));
+    else if (w.mode()!=ModelMode) { QWidget::contextMenuEvent(e); return; }
+    e->accept();
+}
 void Canvas::pie(QPoint point) {
     using C = PieCommand;
     QMenu menu;
     QHash<C, QAction *> actions;
-    for (int i = 0; i < 3; i++)
-        actions[C(i)] =
-            menu.addAction(w.tools->button(i + 1)->text(), w.tools->button(i + 1), &QAbstractButton::click);
+    const std::array tools{C::Move,C::Rotate,C::Scale};
+    for (size_t i=0;i<tools.size();++i) {
+        auto *button=w.tools->button(int(i)+1);
+        auto *action=menu.addAction(button->text(),button,&QAbstractButton::click);
+        action->setEnabled(button->isEnabled());
+        actions[tools[i]]=action;
+    }
     actions[C::Duplicate] = menu.addAction("Duplicate", this, [this] { w.useTool("Duplicate"); });
     actions[C::Remove] = menu.addAction("Remove", this, [this] { w.useTool("Delete"); });
     actions[C::Frame] = menu.addAction("Frame", this, [this] { fit(true); });
@@ -631,6 +643,18 @@ void Canvas::pie(QPoint point) {
         w.state.pick.all(w.state.doc.mesh);
         w.updateUi();
     });
+    const auto &state=w.state;
+    const bool geometry=!state.doc.mesh.isEmpty();
+    actions[C::Frame]->setEnabled(geometry);
+    actions[C::Select]->setEnabled(geometry);
+    QString reason;
+    if (state.pick.faces(state.doc.mesh).isEmpty()) reason="Select geometry first.";
+    else if (!state.isolation.isEmpty()) reason="Show all faces before changing topology.";
+    else if (state.doc.clip.active()) reason="Clear parts and poses before changing topology.";
+    for (auto cmd:{C::Duplicate,C::Remove}) {
+        actions[cmd]->setEnabled(reason.isEmpty());
+        actions[cmd]->setStatusTip(reason);
+    }
     showPieMenu(this, point, PieContext::Asset, actions);
 }
 } // namespace author

@@ -2328,7 +2328,7 @@ void Editor::showPie(int index, QPoint global, SelectionView *view) {
     frame->setEnabled(canFrame && (camera ? camera->hasFrameSelection() : selected != -2));
     actions[C::Frame] = frame;
     if (context!=PieContext::Canvas) {
-        actions[C::Properties] = commands.addAction("Properties", this, [this] { inspectorPanel->open(); });
+        actions[C::Properties] = commands.addAction("Properties", propertiesPanel, &ObjectInspector::openFromPie);
         const std::array tools{C::Move, C::Rotate, C::Scale};
         for (size_t i = 0; i < tools.size(); ++i) {
             auto *button = gizmoButtons.at(i);
@@ -2351,7 +2351,7 @@ void Editor::showPie(int index, QPoint global, SelectionView *view) {
             actions[C::Move]->setEnabled(!scene.objects[index].placement);
             actions[C::TransformGroup]=groupTransform;
             auto axes=[&](C cmd,const QList<QAction *> &choices) {
-                actions[cmd]=commands.addAction("Axis",this,[this,global,choices]{
+                actions[cmd]=commands.addAction(cmd==C::Align?"Align":"Distribute",this,[this,global,choices]{
                     QMenu menu(this);
                     menu.addActions(choices);
                     menu.exec(global);
@@ -2368,6 +2368,7 @@ void Editor::showPie(int index, QPoint global, SelectionView *view) {
                 openAsset(scene.objects[index].asset, index);
             });
             actions[C::Nodes]->setEnabled(objectNodes->isEnabled());
+            actions[C::Nodes]->setStatusTip(objectNodes->toolTip());
             actions[C::ResetRotation] = commands.addAction("Reset rotation", this, [this] { resetTransform(ResetPart::Rotation); });
         }
         actions[C::Remove] = deleteAction;

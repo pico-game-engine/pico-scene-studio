@@ -26,21 +26,25 @@ class SliceButton final : public QPushButton {
 
 class CanvasPie final : public QWidget {
   public:
-    CanvasPie(QWidget *host, QList<PieCommand> layout, const QSet<PieCommand> &disabled, int selectionCount, const QHash<PieCommand,QAction *> &actions, QEventLoop &loop)
-        : QWidget(host), layout(std::move(layout)), loop(loop) {
+    CanvasPie(QWidget *host, PieContext context, QList<PieCommand> layout, const QSet<PieCommand> &disabled, int selectionCount, const QHash<PieCommand,QAction *> &actions, QEventLoop &loop)
+        : QWidget(host), context(context), layout(std::move(layout)), loop(loop) {
         setObjectName("CanvasPie");
         setAccessibleName("Canvas actions");
         QStringList labels;
         for (int i = 0; i < this->layout.size(); ++i) {
             const auto cmd = this->layout[i];
-            QString label = pieLabel(cmd);
-            if ((cmd==PieCommand::Select || cmd==PieCommand::AddAction || cmd==PieCommand::FlowEdit) && actions.value(cmd))
+            QString label = pieLabel(context,cmd);
+            if ((cmd==PieCommand::Select || cmd==PieCommand::AddAction || cmd==PieCommand::FlowEdit ||
+                 cmd==PieCommand::EditAsset || cmd==PieCommand::Delete) && actions.value(cmd))
                 label=actions.value(cmd)->text();
             if (selectionCount > 1 && (cmd == PieCommand::Duplicate || cmd == PieCommand::Remove))
                 label += QString(" %1 objects").arg(selectionCount);
             labels << label;
             auto *button = new SliceButton(label, this);
-            button->setToolTip(studio_hints::command(actions.value(cmd)));
+            auto *action=actions.value(cmd);
+            const auto tip=action && !action->isEnabled() && !action->statusTip().isEmpty()
+                ? action->statusTip() : pieHint(context,cmd);
+            button->setToolTip(tip);
             button->setAutoDefault(false);
             button->setMouseTracking(true);
             button->setEnabled(!disabled.contains(cmd));
@@ -75,13 +79,20 @@ class CanvasPie final : public QWidget {
     }
     void paintEvent(QPaintEvent *) override {
         QPainter painter(this);
-        paintPie(painter, rect(), palette(), layout, current, false);
+        paintPie(painter, rect(), palette(), context, layout, current, false);
     }
 
     bool eventFilter(QObject *watched, QEvent *event) override {
         if (watched == parentWidget() && (event->type() == QEvent::Hide || event->type() == QEvent::Resize ||
                                           event->type() == QEvent::WindowDeactivate)) {
             loop.quit();
+        }
+        // The hit region is the entire sector, not just its rectangular text label.
+        if (event->type()==QEvent::ToolTip) {
+            auto *help=static_cast<QHelpEvent*>(event);
+            int i=pieSector(mapFromGlobal(help->globalPos()),rect(),buttons.size());
+            if(i>=0)studio_hints::show(this,help,buttons[i]->text(),buttons[i]->toolTip());
+            return true;
         }
         if (event->type() == QEvent::Wheel || event->type() == QEvent::ContextMenu ||
             event->type() == QEvent::MouseButtonRelease || event->type() == QEvent::MouseButtonDblClick)
@@ -118,6 +129,7 @@ class CanvasPie final : public QWidget {
     }
 
   private:
+    PieContext context;
     QList<PieCommand> layout;
     QEventLoop &loop;
     QList<QPushButton *> buttons;
@@ -138,7 +150,7 @@ void showPieMenu(QWidget *view, QPoint global, PieContext context, const QHash<P
     auto *host = view->window();
     QPointer<QWidget> focus = QApplication::focusWidget();
     QEventLoop loop;
-    QPointer<CanvasPie> pie = new CanvasPie(host, layout, disabled, selectionCount, actions, loop);
+    QPointer<CanvasPie> pie = new CanvasPie(host, context, layout, disabled, selectionCount, actions, loop);
     QObject::connect(pie, &QObject::destroyed, &loop, &QEventLoop::quit);
     QObject::connect(view, &QObject::destroyed, &loop, &QEventLoop::quit);
     const int size = qMin(layout.size()>6 ? 284 : 244, qMin(host->width(), host->height()));
