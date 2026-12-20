@@ -133,3 +133,6 @@
 {"go","Move the player to a saved project scene when this interaction succeeds."},
 {"empty","Choose what happens when this object is activated."},
 {"prompt","Show the interaction prompt when the player is in range."},
+{"once","Pass once when all requirements match. Set the gate counter to 0 to reset it. Use self.prize per prop or local.prize per room."},
+{"denied","Run for this prop when its required item is missing. An Object event that vetoes the attempt skips this check."},
+{"success","Run for this prop after the item check and built-in reward, before the general Touch object or Interact rules."},

@@ -51,6 +51,7 @@ inline QString caption(const QString &op) {
         {"health","Set max health"},{"hurtPlayer","Damage player"},{"recover","Heal player"},{"healthBelow","Health below"},
         {"death","Player dies"},{"hurt","Player hurt"},{"healed","Player healed"},
         {"hud","HUD element"},{"clearHud","Remove HUD element"},{"sound","Play sound"},{"music","Loop music"},{"stopMusic","Stop music"},
+        {"success","Interaction succeeded"},{"denied","Interaction denied"},{"once","Do Once"},
         {"object","Object event"},{"enter","Enter zone"},{"leave","Leave zone"},
         {"show","Show prop"},{"hide","Hide prop"},{"toggleVisible","Toggle visibility"},
         {"solid","Collision on"},{"passable","Collision off"},{"toggleSolid","Toggle collision"},

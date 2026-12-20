@@ -510,7 +510,9 @@ def _feedback(interact, vm):
         rule = _events[chosen]
         if chosen == touched:
             _inside.add(chosen)
-        if _logic and not _rules(vm,"object:"+str(_copies.get(chosen,chosen)),_logic,0,_inventory,instance=chosen):
+        if _logic:
+            suffix = ":"+str(_copies.get(chosen,chosen))
+        if _logic and not _rules(vm,"object"+suffix,_logic,0,_inventory,instance=chosen):
             return True
         passed = not rule["required"] or rule["required"] in _inventory
         text = rule["message"] if passed else rule["otherwise"]
@@ -531,6 +533,8 @@ def _feedback(interact, vm):
                 target = rule["openTarget"]
                 _hidden.add(target)
                 _open_targets[target] = ticks_add(ticks_ms(), rule["openSeconds"] * 1000)
+            if _logic and (not _rules(vm,"success"+suffix,_logic,0,_inventory,instance=chosen) or _restored):
+                return True
             _trigger(vm,rule["trigger"])
             if rule["give"] and not _dialogue and not _restored:
                 _trigger(vm,"pickup")
@@ -545,6 +549,8 @@ def _feedback(interact, vm):
                     _remember_room()
                 _load_room(rule["destination"],vm)
                 _prompt = ""
+        elif _logic:
+            _rules(vm,"denied"+suffix,_logic,0,_inventory,instance=chosen)
         dirty = True
     elif _message and ticks_diff(ticks_ms(), _deadline) >= 0:
         _message = ""

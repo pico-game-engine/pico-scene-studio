@@ -14,6 +14,8 @@
 #include <QWizard>
 #include <QContextMenuEvent>
 #include <QTabBar>
+#include <QInputDialog>
+#include "graph_checks.hpp"
 #include <QScrollArea>
 #include <QScrollBar>
 #include <archive.h>
@@ -219,6 +221,181 @@ struct StudioTest {
         choose(root.filePath("Portable.picoscene"));
         CHECK(host.save(true) && host.project.isEmpty());
         CHECK(read(host.file).contains("Firefly|125|") && !read(host.file).contains("$asset"));
+    }
+
+    static void mechanics(const QDir &root) {
+        using namespace logic;
+        loadEditorAppearance();
+        const auto example=QFileInfo(__FILE__).dir().filePath("../examples/Shield Practice.picoscene");
+        const auto path=root.filePath("Shield Practice.picoscene");
+        CHECK(QFile::copy(example,path));
+        Editor w;
+        w.resize(1360,920);
+        w.show();
+        w.openScene(path);
+        CHECK(w.scene.rules.size()==14 && w.scene.checkTargets().isEmpty());
+        const auto rows=w.scene.rules;
+        QString error;
+        int peak=0;
+        CHECK(inspectGraph(rows,w.scene,&peak).isEmpty() && peak==6);
+        QJsonArray heavy{QJsonArray{"function:f","always","","message","Test"}};
+        for(int i=0;i<31;++i)heavy.append(QJsonArray{"start","chance","50","call","f","call","f"});
+        CHECK(inspectGraph(heavy,w.scene,&peak).isEmpty() && peak==32);
+        heavy.append(heavy.at(1));
+        CHECK(inspectGraph(heavy,w.scene,&peak).size()==1 && peak>32);
+        auto app=buildPicoCalcApp(w.scene,w.library,error);
+        CHECK(error.isEmpty() && app.contains("success:0") && app.contains("success:1"));
+        const auto shot=qEnvironmentVariable("MECHANIC_SHOTS");
+        if(!shot.isEmpty()) {
+            QFile f(QDir(shot).filePath("practice.py"));
+            CHECK(f.open(QIODevice::WriteOnly) && f.write(app)==app.size());
+        }
+        // Every preset must compile alone and when inserted a second time.
+        for(auto kind:{GameKind::Room,GameKind::Tiles,GameKind::Arena}) {
+            Graph definitions;
+            for(const auto &p:studio_nodes::scenePresets(kind)) {
+                auto g=decode(p.data.toArray());
+                QJsonArray compiled;
+                CHECK(compile(g,kind,compiled).isEmpty());
+                if(p.name=="Take Damage"){auto body=rows;body.removeFirst();body.removeFirst();CHECK(compiled==body);}
+                if(p.name=="Typed reward" || p.name=="Reward function") {
+                    subgraphs::isolate(g,definitions);
+                    int base=definitions.size();
+                    for(auto n:g){if(n.input>=0)n.input+=base;definitions<<n;}
+                }
+                if(p.category!="Mechanics")continue;
+                auto copy=g;
+                subgraphs::isolate(copy,g);
+                for(const auto &n:copy) {
+                    if(n.op=="function")CHECK(subgraphs::entry(g,subgraphs::name(n))<0);
+                    if(n.op=="timer")CHECK(n.value=="delay_2");
+                    if(n.op=="once" && n.value.startsWith("local."))CHECK(n.value.endsWith("_2"));
+                }
+                CHECK(compile(copy,kind,compiled).isEmpty());
+            }
+            QJsonArray result;
+            CHECK(compile(definitions,kind,result).isEmpty());
+            CHECK(result[2].toArray()[4]=="reward_2|5,1|points");
+        }
+        const auto key=w.scene.objects.first().id.toString(QUuid::WithoutBraces);
+        const auto prefix="@"+key+".";
+        // The SD export above includes the chime. Exercise gameplay without
+        // requiring a sound server on the headless test runner.
+        for(int i=0;i<w.scene.rules.size();++i) {
+            auto row=w.scene.rules[i].toArray();
+            if(row[3]=="chime") {row[3]="set";row[4]="chimed=1";w.scene.rules[i]=row;}
+        }
+        w.play->click();
+        auto *view=w.playView();
+        auto *state=view->liveState();
+        CHECK(state && view->isPlaying());
+        QTest::keyClick(view,Qt::Key_E);
+        CHECK(state->counters.value(prefix+"blocked")==1 && state->counters.value(prefix+"hp")==2);
+        QTest::keyClick(view,Qt::Key_E);
+        CHECK(state->counters.value(prefix+"hp")==1);
+        for(int i=0;i<3;++i)QTest::keyClick(view,Qt::Key_E);
+        CHECK(state->quantities.value("Coin")==1 && state->counters.value("chimed")==1);
+        w.stop->click();
+        w.scene.rules=rows;
+        w.ribbon->tabs->setCurrentIndex(SceneRibbon::Gameplay);
+        w.nodePanel->open();
+        w.nodeEditor->showSceneRules();
+        w.nodeEditor->setLiveUpdates(false);
+        QTest::qWait(90);
+        for(auto *dock:w.findChildren<QDockWidget*>())if(w.nodePanel->ownsDock(dock))
+            w.resizeDocks({dock},{460},Qt::Vertical);
+        QTest::qWait(80);
+        studio_nodes::Canvas *canvas=nullptr;
+        for(auto *widget:w.nodeEditor->findChildren<QWidget*>())
+            if(auto *c=dynamic_cast<studio_nodes::Canvas*>(widget);c && !c->eventTools)canvas=c;
+        CHECK(canvas && canvas->isVisible());
+        auto &g=canvas->graph;
+        auto *menu=w.nodeEditor->findChild<QMenu*>("Subgraphs");
+        auto *breadcrumb=w.nodeEditor->findChild<QToolButton*>("SubgraphPath");
+        CHECK(menu && breadcrumb);
+        auto action=[](QMenu *menu,QString title)->QAction* {
+            for(auto *a:menu->actions())if(a->text()==title)return a;
+            qFatal("Missing action %s",qPrintable(title));
+        };
+        auto enter=[&](int i) {
+            CHECK(canvas->shown(i));
+            const auto origin=canvas->world({});
+            const double units=canvas->world({1,0}).x()-origin.x();
+            const auto pt=((g[i].pos+QPointF(38,14)-origin)/units).toPoint();
+            CHECK(canvas->rect().contains(pt));
+            QTest::mouseDClick(canvas,Qt::LeftButton,Qt::NoModifier,pt);
+            QTest::qWait(60);
+        };
+        w.nodeEditor->locateNode(2);
+        enter(2);
+        CHECK(breadcrumb->isVisible() && breadcrumb->text().contains("takeDamage"));
+        CHECK(canvas->visibleNodes.size()==7 && !canvas->shown(2));
+        if(!shot.isEmpty())CHECK(w.grab().save(QDir(shot).filePath("subgraphs.png")));
+        QTabBar *owners=nullptr;
+        for(auto *tabs:w.nodeEditor->findChildren<QTabBar*>())
+            if(tabs->accessibleName()=="Rule objects")owners=tabs;
+        CHECK(owners && owners->currentIndex()==1);
+        owners->setCurrentIndex(2);
+        CHECK(canvas->visibleNodes.size()==7 && breadcrumb->text().contains("takeDamage"));
+        owners->setCurrentIndex(1);
+        QToolButton *button=nullptr;
+        for(auto *b:w.nodeEditor->findChildren<QToolButton*>())
+            if(b->defaultAction()==menu->menuAction() && b->isVisible())button=b;
+        CHECK(button);
+        QTimer::singleShot(40,menu,[menu]{CHECK(menu->isVisible());menu->close();});
+        QTest::mouseClick(button,Qt::LeftButton);
+        QTest::qWait(55);
+        CHECK(action(menu,"Find callers")->menu()->actions().size()==2);
+        enter(12);
+        CHECK(breadcrumb->text().contains("strike"));
+        menu->aboutToShow();
+        auto *add=action(menu,"Add call")->menu();
+        CHECK(!action(add,"takeDamage")->isEnabled() && !action(add,"strike")->isEnabled());
+        breadcrumb->click();
+        CHECK(canvas->current()==12 && breadcrumb->text().contains("takeDamage"));
+        breadcrumb->click();
+        CHECK(canvas->current()==2 && !breadcrumb->isVisible());
+        menu->aboutToShow();
+        action(menu,"Detach copy")->trigger();
+        CHECK(g[2].value=="takeDamage_2" && g[5].value=="takeDamage");
+        CHECK(w.nodeEditor->pending() && w.nodeEditor->apply());
+        w.nodeEditor->reload();
+        CHECK(subgraphs::entry(g,"takeDamage_2")>=0 && g[2].value=="takeDamage_2");
+        menu->aboutToShow();
+        QTimer::singleShot(50,&w,[]{
+            auto *dialog=qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+            CHECK(dialog);
+            dialog->setTextValue("bonus");
+            dialog->accept();
+        });
+        action(menu,"New subgraph…")->trigger();
+        CHECK(breadcrumb->text().contains("bonus") && g.last().op=="chime");
+        w.nodeEditor->locateNode(g.size()-1);
+        menu->aboutToShow();
+        action(action(menu,"Call on Game starts")->menu(),"bonus")->trigger();
+        CHECK(g.last().op=="call" && g.last().value=="bonus" && w.nodeEditor->apply());
+        // Verify the guard is only consumed after earlier conditions pass.
+        PlayState gated;
+        QSet<QString> bag;
+        QString notice,ending;
+        auto gate=QJsonArray{QJsonArray{"pickup","chain",QJsonArray{QJsonArray{"AND","count","Coin=3"},
+             QJsonArray{"AND","once","local.paid"}},"give","Key"}};
+        auto pickup=[&]{RuleContext ctx{bag,notice,ending};CHECK(ctx.run(gate,"pickup",gated));};
+        pickup();
+        CHECK(!gated.counters.contains("local.paid"));
+        gated.give(bag,"Coin",3);pickup();pickup();
+        CHECK(gated.quantity(bag,"Key")==1);
+        Graph sequence=fromRules(QJsonArray{QJsonArray{"start","always","","set","score=4"}});
+        sequence.append(Node{Action,"add","score=3",{444,130},1});
+        CHECK(subgraphs::extractionIssue(sequence,{2,3}).isEmpty());
+        int at=-1;
+        auto extracted=subgraphs::extract(sequence,{2,3},"award",at);
+        QJsonArray compiled;
+        CHECK(at==2 && compile(extracted,GameKind::Room,compiled).isEmpty());
+        RuleContext ctx{bag,notice,ending};
+        CHECK(ctx.run(compiled,"start",gated) && gated.counters.value("score")==7);
+        sequence[1].op="chance";sequence[1].value="50";
+        CHECK(!subgraphs::extractionIssue(sequence,{2,3}).isEmpty());
     }
 
     static void hoverHelp(const QDir &root) {
@@ -3380,7 +3557,7 @@ struct StudioTest {
         auto *search = reader->findChild<QLineEdit*>();
         auto *topics = reader->findChild<QListWidget*>();
         CHECK(topics->count()>=28);
-        for (auto term : {"Object Properties","Open Object Properties from the pie menu","Add components","Link scale axes","Fit box to model","Project Assets","Upgrade Project","Project tracks","Rule Explorer","object tabs","Use layers","Tools dock","Audio Studio","piano roll","Sound FX","music loop","pickup sound","Target board","Preview board","Customize ribbon","key tips","Space X","divider between them","Resize the Node Editor","Command palette","Debug Scene","Package and Reveal","Create and Play","Solo selected layer","Live node updates","Preview a draft Game Flow","Build did not run","Guard patrol","Graph diagnostics","Typed reward","UI Designer","First game walkthrough","Estimated startup peak","Beacon Run","World Map","Advance quest","Remember room","Watch for player","Edit collision box","Camera timeline","Insert Linked Prefab","Sky Ferry","Run prop function","Collision box","State machine","Performance profiler","Design panel","Cloud Run","Round Trip","Edit waypoints","Bind control","Input cooldown","Calculate variable","Camera pan","Animation state","Breakpoint","Switchyard","Track manager","Design HUD","Stream scenery","Props collide","Save Prop Prefab","Pick in view","Trade items","Answer chosen","Set checkpoint","Market Day","Random item","Game Settings","HUD item indicator","AND NOT","Timer expires","Repeat timer","Beat the Clock","Open target","Play Inspector","Set counter","Game Flow","Title Menu Setup","Fail level","Back Up and Install","Applications → Games","Logo Editor","Edit Logo","Game Flow canvas","Project Browser","Recover scene","Check Game Compatibility","Archive Project",
+        for (auto term : {"Subgraphs","Shield Practice","Interaction denied","Wait Then","Collect N","Object Properties","Open Object Properties from the pie menu","Add components","Link scale axes","Fit box to model","Project Assets","Upgrade Project","Project tracks","Rule Explorer","object tabs","Use layers","Tools dock","Audio Studio","piano roll","Sound FX","music loop","pickup sound","Target board","Preview board","Customize ribbon","key tips","Space X","divider between them","Resize the Node Editor","Command palette","Debug Scene","Package and Reveal","Create and Play","Solo selected layer","Live node updates","Preview a draft Game Flow","Build did not run","Guard patrol","Graph diagnostics","Typed reward","UI Designer","First game walkthrough","Estimated startup peak","Beacon Run","World Map","Advance quest","Remember room","Watch for player","Edit collision box","Camera timeline","Insert Linked Prefab","Sky Ferry","Run prop function","Collision box","State machine","Performance profiler","Design panel","Cloud Run","Round Trip","Edit waypoints","Bind control","Input cooldown","Calculate variable","Camera pan","Animation state","Breakpoint","Switchyard","Track manager","Design HUD","Stream scenery","Props collide","Save Prop Prefab","Pick in view","Trade items","Answer chosen","Set checkpoint","Market Day","Random item","Game Settings","HUD item indicator","AND NOT","Timer expires","Repeat timer","Beat the Clock","Open target","Play Inspector","Set counter","Game Flow","Title Menu Setup","Fail level","Back Up and Install","Applications → Games","Logo Editor","Edit Logo","Game Flow canvas","Project Browser","Recover scene","Check Game Compatibility","Archive Project",
                           "Set category", "Blender executable", "Send to Studio", "Cancel a Blender edit", "Bake in Blender",
                           "Save to Library and Return to Scene", "compact library", "Quad View", "Review bake",
                           "Delete from Library", "Rename in Library", "Select in Scene",
@@ -3415,6 +3592,7 @@ int main(int argc,char **argv) {
     }
     else if(app.arguments().contains("--properties")) StudioTest::properties(QDir(tmp.path()));
     else if(app.arguments().contains("--assets")) StudioTest::projectAssets(QDir(tmp.path()));
+    else if(app.arguments().contains("--mechanics")) StudioTest::mechanics(QDir(tmp.path()));
     else if(app.arguments().contains("--hints")) StudioTest::hoverHelp(QDir(tmp.path()));
     else if(app.arguments().contains("--tools")) StudioTest::integratedTools(QDir(tmp.path()));
     else if(app.arguments().contains("--audio")) StudioTest::audioStudio(QDir(tmp.path()));

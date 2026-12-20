@@ -19,6 +19,7 @@ bool usesAction(const QJsonArray &rule,const QString &action);
 bool actorAction(const QString &op);
 QString actorDefault(const QString &op);
 bool objectAction(const QString &op);
+inline bool interactionTrigger(const QString &op) {return op=="object" || op=="success" || op=="denied";}
 bool namedTrigger(const QString &op);
 bool needsValue(const QString &op);
 struct RuleVocabulary {

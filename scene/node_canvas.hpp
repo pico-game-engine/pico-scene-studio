@@ -1,6 +1,7 @@
 #pragma once
 #include "studio_hints.hpp"
 #include "node_graph.hpp"
+#include "subgraphs.hpp"
 #include "node_presets.hpp"
 #include "pie_menu.hpp"
 #include <QContextMenuEvent>
@@ -25,7 +26,7 @@ inline constexpr int widthNode = 166, heightNode = 90;
 inline const QStringList titles{"Trigger", "Condition", "Action", "Else"};
 inline const QColor colors[]{"#63d6bd", "#f0bf74", "#a9afff","#ffab91"};
 
-inline bool propReference(const QString &op) { return op=="object" || op=="contact" || op=="collision" || objectAction(op); }
+inline bool propReference(const QString &op) { return interactionTrigger(op) || op=="contact" || op=="collision" || objectAction(op); }
 
 inline QString valueHint(const Node &n) {
     static const QMap<QString,QString> examples{
@@ -33,7 +34,7 @@ inline QString valueHint(const Node &n) {
         {"particles","sparks,32,1200,160,210"},{"panel","menu|Paused|28|51|-|Resume=-|Inventory=bag"},
         {"quest","courier|0|1|Find the parcel|-"},{"stage","courier=1"},
         {"cameraPath","0,-6,0,1.4,0,1,-;1500,-3,0,2,0,1,arrived"},
-        {"return","arg.amount*(1+arg.bonus)"},{"profile","on"},{"function","reward"},{"call","reward"},{"cooldown","boost=500"},{"bind","leap=Up"},
+        {"once","local.prize"},{"return","arg.amount*(1+arg.bonus)"},{"profile","on"},{"function","reward"},{"call","reward"},{"cooldown","boost=500"},{"bind","leap=Up"},
         {"pressed","leap"},{"held","leap"},{"released","leap"},{"compare","points >= goal+2"},{"calc","points=points+2*bonus"},
         {"gravity","24"},{"jump","10"},{"velocity","5,*"},{"acceleration","12,*"},{"friction","15"},
         {"zoom","150"},{"shake","1,350"},{"pan","12,4,1500"},{"animation","walk=12,160"},{"pose","interact,400"}};
@@ -98,6 +99,7 @@ class Canvas final : public QWidget {
     bool shown(int i) const { return visibleNodes.isEmpty() || visibleNodes.contains(i); }
     std::function<void()> overview;
     std::function<void(int)> openBranch;
+    std::function<bool(int)> openDefinition;
     bool miniature() const { return openBranch && visibleNodes.isEmpty() && zoom<.25; }
     void frameAll() { if (overview) overview(); else frame(); }
     struct Camera { double scale; QPointF center; };
@@ -234,6 +236,7 @@ class Canvas final : public QWidget {
     }
     void append(Graph part, const QString &name = {}, std::optional<QPointF> drop = {}) {
         if (part.isEmpty()) return;
+        if(!name.isEmpty())subgraphs::isolate(part,graph);
         checkpoint();
         auto box = bounds(graph);
         const auto origin = graph.isEmpty() ? QPointF() : QPointF(box.left(),box.bottom()+74);
@@ -856,6 +859,7 @@ class Canvas final : public QWidget {
         if (e->button()==Qt::LeftButton && i>=0 && point.y()-graph[i].pos.y()<=28) {
             selected={i};
             refresh();
+            if(openDefinition && openDefinition(i))return;
             focusNode(i);
         } else QWidget::mouseDoubleClickEvent(e);
     }
@@ -905,6 +909,8 @@ class Canvas final : public QWidget {
                 if(!n.value.isEmpty())detail+="\nCurrent value · "+n.value.left(150);
                 detail+="\nClick to edit this value.";
             } else if(operationBox(n).contains(pt-n.pos))detail+="\nClick to change the operation.";
+            if((n.op=="call" || n.op=="invoke") && in<0 && out<0 && !detail.contains("breakpoint"))
+                detail+="\nDouble-click the left side of the header to open this subgraph.";
             if(n.type==Else)detail.prepend("Runs if the condition fails. ");
             return studio_hints::show(this,help,titles.at(n.type)+" · "+caption(n.op),detail);
         }

@@ -30,8 +30,8 @@ QString Scene::checkTargets(const QJsonArray &rows) const {
             for (const auto &id:trigger.section(':',1).split('|'))
                 if (!canOpen(-1,objectIndex(QUuid(id))))
                     return QString("Rule %1 needs a valid collision target.").arg(n+1);
-        if (trigger.startsWith("object:")) {
-            int i=objectIndex(QUuid(trigger.mid(7)));
+        if (interactionTrigger(trigger.section(':',0,0))) {
+            int i=objectIndex(QUuid(trigger.section(':',1)));
             if (!canOpen(-1,i) || objects[i].event.trigger.isEmpty())
                 return QString("Rule %1 needs a prop with a touch or interact event. Pick it again.").arg(n+1);
         }

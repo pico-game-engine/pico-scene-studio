@@ -32,6 +32,7 @@ Open [Switchyard](examples/Switchyard.picoscene) and press **F5**. A moving crat
 
 ### Try object and inventory nodes
 
+- In [Shield Practice](examples/Shield%20Practice.picoscene), press **E** three times to break the Scout’s shield and earn a Coin. Open **Gameplay → Node Editor → Scene rules → Subgraphs → Open subgraph → takeDamage** to edit the [mechanic shared by both characters](help/49-subgraphs.html).
 - In [Twin Locks](examples/Twin%20Locks.picoscene), press **F5** and use **E** twice. A flag and an item unlock the gate. Click **Hide prop → Pick in view** in Scene rules to retarget it.
 - In [Market Day](examples/Market%20Day.picoscene), press **F5**, **Enter**, then Right. Choose **Trade** to spend two coins and save, or **Leave** to respawn. Restart and step down to load the trade. [Walk through both games](help/35-gameplay-nodes.html).
 

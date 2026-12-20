@@ -7,24 +7,27 @@ struct Finding { int row; QString message; };
 
 // Check compiled action order. Timer, input and panel callbacks are deferred
 // edges: they can make a handler reachable, but cannot recurse in this tick.
-inline QList<Finding> inspectGraph(const QJsonArray &rows,const Scene &scene) {
+inline QList<Finding> inspectGraph(const QJsonArray &rows,const Scene &scene,int *peak=nullptr) {
     struct Edge {QString from,to;int row;bool immediate;};
     QList<Edge> edges;
     QList<Finding> issues;
     QSet<QString> events,reachable,stopped;
+    QHash<QString,int> entryRows;
+    QHash<QString,QHash<int,QStringList>> calls;
     QMap<QString,QString> writes;
     auto handler=[](QString event){return event.startsWith("function:") ? event.section('|',0,0) : event;};
     for(int n=0;n<rows.size();++n) {
         const auto row=rows[n].toArray();
         const auto event=handler(row[0].toString());
         events.insert(event);
+        if(!entryRows.contains(event))entryRows[event]=n+1;
         if(!QStringList{"function","signal","timer","choice"}.contains(event.section(':',0,0))) reachable.insert(event);
         auto warn=[&](QString message){issues.append({n+1,message});};
         if(stopped.contains(event)) {warn("Unreachable after an action that stops "+event);continue;}
         auto target=[&](QString id) {
             if(scene.objectIndex(QUuid(id))<0) warn("Missing prop · pick an existing target");
         };
-        if(event.startsWith("object:") || event.startsWith("contact:") || event.startsWith("collision:"))
+        if(interactionTrigger(event.section(':',0,0)) || event.startsWith("contact:") || event.startsWith("collision:"))
             for(const auto &id:event.section(':',1).split('|')) target(id);
         auto link=[&](QString key,bool immediate=false) {
             if(!key.endsWith(":-")) edges.append({event,key,n+1,immediate});
@@ -60,8 +63,37 @@ inline QList<Finding> inspectGraph(const QJsonArray &rows,const Scene &scene) {
     for(const auto &e:edges) {
         all[e.from]<<e.to;
         if(e.immediate) sync[e.from]<<e.to;
+        if(e.immediate && e.to.startsWith("function:"))calls[e.from][e.row]<<e.to;
         if(!events.contains(e.to) && e.immediate) issues.append({e.row,"Missing handler for "+e.to});
     }
+    // Bound direct synchronous calls without expanding shared definitions.
+    // Count the triggering dispatch once, and only the more expensive arm
+    // of an Action/Else pair. Separate conditions may all pass in one tick.
+    QHash<QString,int> costs;
+    for(int depth=0;depth<32 && !calls.isEmpty();++depth) {
+        QHash<QString,int> next;
+        for(auto it=calls.cbegin();it!=calls.cend();++it) {
+            int cost=1;
+            for(const auto &arms:it.value()) {
+                int branch=0;
+                for(const auto &target:arms)branch=qMax(branch,costs.value(target,1));
+                cost+=branch;
+                if(cost>32)break;
+            }
+            next[it.key()]=qMin(cost,33);
+        }
+        if(costs==next)break;
+        costs=std::move(next);
+    }
+    int maximum=0;
+    for(auto it=entryRows.cbegin();it!=entryRows.cend();++it) {
+        if(it.key().startsWith("function:"))continue;
+        const int cost=costs.value(it.key(),1);
+        maximum=qMax(maximum,cost);
+        if(cost>32)issues.append({it.value(),"Possible call limit exceeded · "+it.key()+
+            " may need more than 32 dispatches. Split the work across events."});
+    }
+    if(peak)*peak=maximum;
     auto queue=reachable.values();
     while(!queue.isEmpty()) {
         auto event=queue.takeLast();

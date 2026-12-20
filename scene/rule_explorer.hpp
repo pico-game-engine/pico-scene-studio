@@ -122,10 +122,11 @@ class RuleExplorer final : public QWidget {
     QTreeWidget *tree=new QTreeWidget;
     QLineEdit *search=new QLineEdit;
     QTabBar *tabs=new QTabBar;
+    QToolButton *path=new QToolButton;
     QToolButton *back=new QToolButton,*forward=new QToolButton,*overview=new QToolButton,*browse=new QToolButton;
     QGridLayout *layout=new QGridLayout(this);
     quint64 generation=0;
-    struct Location { int node=-1; QUuid prop; };
+    struct Location { int node=-1; QUuid prop; bool definition=false; };
     Location current;
     QList<Location> past,future;
     QHash<int,Canvas::Camera> views;
@@ -135,12 +136,32 @@ class RuleExplorer final : public QWidget {
     bool compact=false;
     int key(int node) const { return node<0 ? -1 : index.branch(node).first; }
 
+    int viewId() const {
+        return current.definition ? -2-subgraphs::entry(canvas.graph,activeFunction()) : key(current.node);
+    }
+    QSet<int> visibleFor(int node) const {
+        if(node<0)return {};
+        auto visible=index.branch(node).nodes;
+        const auto fn=subgraphs::owner(canvas.graph,node);
+        if(current.definition && !fn.isEmpty())for(const auto &part:index.branches)
+            if(part.trigger.section('|',0,0)=="function:"+fn)visible.unite(part.nodes);
+        return visible;
+    }
+    void updatePath() {
+        const auto fn=subgraphs::owner(canvas.graph,current.node);
+        path->setVisible(current.definition && !fn.isEmpty() && width()>=390 && !browse->isChecked());
+        if(fn.isEmpty())return;
+        const auto title="Scene › "+fn;
+        path->setText(fontMetrics().elidedText(title,Qt::ElideMiddle,155));
+        path->setToolTip(title+"\nReturn to the previous rule or subgraph. Alt+Left also goes back.");
+    }
     void showOutline(bool show) {
         const bool listOnly=compact && show;
         search->setVisible(!compact || show);
         tree->setVisible(!compact || show);
         canvas.setVisible(!listOnly);
         browse->setChecked(listOnly);
+        updatePath();
         tabs->setVisible(!listOnly);
         back->setVisible(!listOnly && width()>=320);
         forward->setVisible(!listOnly && width()>=320);
@@ -163,7 +184,7 @@ class RuleExplorer final : public QWidget {
         QWidget::resizeEvent(event);
     }
     void remember() {
-        const int id=key(current.node);
+        const int id=viewId();
         if (auto view=canvas.camera()) views[id]=*view;
         else views.remove(id);
         if (current.node>=0) lastRule[current.prop]=current.node;
@@ -229,7 +250,7 @@ class RuleExplorer final : public QWidget {
     void navigate(Location next,bool record=true,bool clearSearch=true) {
         canvas.finishEdit();
         remember();
-        if (record && (current.node!=next.node || current.prop!=next.prop)) {
+        if (record && (current.node!=next.node || current.prop!=next.prop || current.definition!=next.definition)) {
             if (past.size()>=100) past.removeFirst();
             past.append(current);
             future.clear();
@@ -242,9 +263,9 @@ class RuleExplorer final : public QWidget {
         if (filterChanged || current.prop!=next.prop) populate();
         else highlight();
         showOutline(false);
-        canvas.visibleNodes=current.node<0 ? QSet<int>{} : index.branch(current.node).nodes;
+        canvas.visibleNodes=visibleFor(current.node);
         if (current.node>=0) canvas.selected={current.node};
-        const int id=key(current.node);
+        const int id=viewId();
         if (views.contains(id)) canvas.restore(views.value(id));
         else canvas.frame();
         canvas.refresh();
@@ -308,6 +329,12 @@ public:
             button->setToolTip(button==back ? "Return to the previous rule view (Alt+Left)." : "Reopen the next rule view after going back (Alt+Right).");
             row->addWidget(button);
         }
+        path->setObjectName("SubgraphPath");
+        path->hide();
+        row->addWidget(path);
+        connect(path,&QToolButton::clicked,this,[this]{
+            if(past.isEmpty())canvas.frameAll();else travel(past,future);
+        });
         browse->setText("Rules");
         browse->setCheckable(true);
         browse->hide();
@@ -346,6 +373,11 @@ public:
         connect(tree,&QTreeWidget::itemActivated,this,[this](auto *item){activate(item);});
         connect(tabs,&QTabBar::currentChanged,this,[this](int tab){
             auto prop=tabs->tabData(tab).toUuid();
+            // Inspect the same shared definition with a different caller's state.
+            if(current.definition && (prop.isNull() || index.branch(current.node).props.contains(prop))) {
+                navigate({current.node,prop,true},false);
+                return;
+            }
             int node=lastRule.value(prop,-1);
             if (node<0 || (!prop.isNull() && !index.branch(node).props.contains(prop))) {
                 for (const auto &entry:index.entries)
@@ -357,6 +389,23 @@ public:
         connect(forward,&QToolButton::clicked,this,[this]{travel(future,past);});
         canvas.overview=[this]{navigate({});canvas.frame();};
         canvas.openBranch=[this](int node){locate(node);};
+        canvas.openDefinition=[this](int i){
+            const auto &n=canvas.graph.at(i);
+            if(n.op!="call" && n.op!="invoke")return false;
+            const auto target=subgraphs::entry(canvas.graph,subgraphs::name(n));
+            if(target<0) {
+                canvas.report("No definition yet. Use Subgraphs → New subgraph or choose another call.");
+                return true;
+            }
+            auto prop=current.prop;
+            const auto root=subgraphs::root(canvas.graph,i);
+            if(n.op=="invoke")prop=QUuid(n.value.section('|',0,0));
+            else if(root>=0 && propReference(canvas.graph[root].op))
+                prop=QUuid(canvas.graph[root].value.section('|',0,0));
+            if(current.node>=0 && canvas.shown(i))current.node=i;
+            locate(target,prop,true);
+            return true;
+        };
         connect(overview,&QToolButton::clicked,this,[this]{canvas.frameAll();});
         auto shortcut=[this](QKeySequence sequence,auto fn){
             auto *key=new QShortcut(sequence,this);
@@ -368,9 +417,11 @@ public:
         shortcut(QKeySequence("Alt+Right"),[this]{forward->click();});
     }
 
-    void locate(int node,QUuid prop={}) {
+    QUuid activeProp() const {return current.prop;}
+    QString activeFunction() const {return subgraphs::owner(canvas.graph,current.node);}
+    void locate(int node,QUuid prop={},bool definition=false) {
         if (node<0 || node>=canvas.graph.size()) {canvas.frameAll();return;}
-        navigate({node,prop});
+        navigate({node,prop,definition});
     }
     void reset() {
         expanded.clear();
@@ -418,9 +469,10 @@ public:
             }
             if (current.node<0 && !index.entries.isEmpty()) current.node=index.entries.first().node;
             if (current.node<0 || !index.branch(current.node).props.contains(current.prop)) current.prop={};
+            if(reset || activeFunction().isEmpty())current.definition=false;
             selectTab();
             canvas.visibleNodes.clear();
-            if (current.node>=0) canvas.visibleNodes=index.branch(current.node).nodes;
+            if (current.node>=0) canvas.visibleNodes=visibleFor(current.node);
             for (int node:canvas.selected) canvas.visibleNodes.unite(index.branch(node).nodes);
             canvas.frame();
             if (hidden || added) {
@@ -430,10 +482,10 @@ public:
             }
         } else if (changed && current.node>=0) {
             // Keep both ends visible when a wire is unplugged for reconnection.
-            canvas.visibleNodes.unite(index.branch(current.node).nodes);
+            canvas.visibleNodes.unite(visibleFor(current.node));
             for (int node:canvas.selected) canvas.visibleNodes.unite(index.branch(node).nodes);
         }
-        if (changed || hidden || reindexed) populate(!reset);
+        if (changed || hidden || reindexed) {updatePath();populate(!reset);}
     }
 };
 }

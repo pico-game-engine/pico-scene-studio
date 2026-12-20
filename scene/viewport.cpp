@@ -1688,16 +1688,22 @@ void Preview::updateFeedback(bool interact) {
     if (chosen==touched) inside.insert(rule.id);
     instance=objects[chosen].id;
     const auto source=actors ? actors->prototypes.value(instance,instance) : instance;
-    const bool allowed=runRules("object:"+source.toString(QUuid::WithoutBraces));
-    instance={};
-    if (!allowed) return;
+    const auto owner=instance;
+    const auto suffix=":"+source.toString(QUuid::WithoutBraces);
+    auto dispatch=[&](const QString &event) {
+        instance=owner;
+        const bool ok=runRules(event+suffix);
+        instance={};
+        return ok;
+    };
+    if (!dispatch("object")) return;
     level=editorLevel();
     bool passed=rule.required.isEmpty() || inventory.contains(rule.required);
     if (!passed || !rule.message.isEmpty()) message=passed ? rule.message : rule.otherwise;
     messageTime.start();
     state.record(QString("%1 #%2  %3%4").arg(library.constFind(objects[chosen].asset)->name).arg(chosen+1)
                  .arg(rule.trigger,passed ? QString() : " · needs "+rule.required+" × 1 · actual "+QString::number(state.quantity(inventory,rule.required))));
-    if (!passed) return;
+    if (!passed) {dispatch("denied");return;}
     // A live edit can obstruct the return door after Play's initial checks.
     // Reject the transition before granting items or consuming a one-shot event.
     if (!rule.finish && !rule.destination.isEmpty()) {
@@ -1723,6 +1729,7 @@ void Preview::updateFeedback(bool interact) {
         openTargets[rule.openTarget]=rule.openSeconds*1000;
         restoreHidden();
     }
+    if(!dispatch("success") || restored) return;
     runRules(rule.trigger);
     if (restored || !state.dialogue.isEmpty()) return;
     if (!rule.give.isEmpty()) runRules("pickup");

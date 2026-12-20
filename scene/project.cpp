@@ -195,7 +195,7 @@ static bool writeRoom(QTextStream &out, const Scene &scene, const Library &libra
     for (auto value:scene.rules) {
         auto row=value.toArray();
         const auto event=row.at(0).toString();
-        if (event.startsWith("object:") || event.startsWith("contact:") || event.startsWith("collision:")) {
+        if (interactionTrigger(event.section(':',0,0)) || event.startsWith("contact:") || event.startsWith("collision:")) {
             QStringList indices;
             for (const auto &s:event.section(':',1).split('|')) {
                 const QUuid id(s);

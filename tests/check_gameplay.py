@@ -125,6 +125,44 @@ assert not rules(vm,"signal:s",[["signal:s","always","","emit","s"]],0,items)
 assert not rules(vm,"start",[["start","always","","trade","Key=2|Coin=3"]],0,items)
 assert items=={"Key"} and env["_message"]=="Need Key=2"
 
+# Two enemies execute the same nested definitions. Only the owner of the
+# successful interaction should lose shield/HP, and a defeat only pays once.
+practice = json.loads((root / "examples/Shield Practice.picoscene").read_text())
+enemies = {obj["objectId"]: i for i,obj in enumerate(practice["objects"])}
+combat = practice["rules"]
+for row in combat:
+    if row[0].startswith("success:"):
+        row[0] = "success:"+str(enemies[row[0].split(":")[1]])
+env["_reset_logic"]()
+env.update(_events={i:obj["event"] for i,obj in enumerate(practice["objects"])},
+           _logic=combat, _inventory=set(), _ending="", _play_chime=lambda vm: None,
+           _x=0, _prompt="", _message="", _arena=None, _done=set(), _inside=set())
+assert feedback(True,vm) and env["_message"]=="Blocked!"
+assert feedback(True,vm) and env["_message"]=="Hit!"
+env["_x"]=4
+assert feedback(True,vm) and env["_message"]=="Blocked!"
+assert env["_counters"]["@0.hp"]==1 and env["_counters"]["@1.hp"]==2
+for i in (0,1):
+    env["_x"]=4*i
+    for _ in range(4):
+        assert feedback(True,vm)
+    assert env["_message"]=="Already defeated"
+    assert env["_quantity"](env["_inventory"],"Coin")==i+1
+    assert env["_counters"]["@%d.hp"%i]==0
+env["_events"][1]["required"]="Pass"
+combat.append(["denied:1","always","","set","self.locked=1"])
+assert feedback(True,vm) and env["_counters"]["@1.locked"]==1
+assert "@0.locked" not in env["_counters"]
+gate=[["pickup","chain",[["AND","count","Coin=3"],["AND","once","local.paid"]],"give","Key"]]
+items=env["_inventory"]
+assert rules(vm,"pickup",gate,0,items) and "Key" not in items
+env["_give"](items,"Coin")
+for _ in range(2):
+    assert rules(vm,"pickup",gate,0,items)
+assert env["_quantity"](items,"Key")==1
+assert rules(vm,"start",[["start","always","","set","local.paid=0"]],0,items)
+assert rules(vm,"pickup",gate,0,items) and env["_quantity"](items,"Key")==2
+
 tiles = root / "scene/tile_app.py"
 source = ast.parse(tiles.read_text())
 source.body = [f for f in source.body if isinstance(f, ast.FunctionDef)]

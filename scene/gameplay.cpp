@@ -25,7 +25,7 @@ bool actorAction(const QString &op) {return actors.contains(op);}
 QString actorDefault(const QString &op) {return actors.value(op);}
 bool objectAction(const QString &op) {return controls.contains(op) || actorAction(op);}
 bool namedTrigger(const QString &op) {
-    return op=="pressed" || op=="held" || op=="released" || op=="function" || op=="contact" || op=="collision" || op=="timer" || op=="signal" || op=="choice" || op=="object" || op=="enter" || op=="leave";
+    return op=="pressed" || op=="held" || op=="released" || op=="function" || op=="contact" || op=="collision" || op=="timer" || op=="signal" || op=="choice" || interactionTrigger(op) || op=="enter" || op=="leave";
 }
 bool needsValue(const QString &op) {
     return op!="remember" && op!="cameraFollow" && op!="stopMusic" && op!="always" && op!="chime" && op!="empty" && op!="allow" && op!="checkpoint" && op!="respawn";
@@ -33,7 +33,7 @@ bool needsValue(const QString &op) {
 
 RuleVocabulary::RuleVocabulary(GameKind kind) {
     triggers<<"pressed"<<"held"<<"released"<<"function";
-    tests<<"compare"<<"cooldown";
+    tests<<"compare"<<"cooldown"<<"once";
     actions<<"bind"<<"calc"<<"call"<<"return";
     triggers<<"timer"<<"signal"<<"choice"<<"enter"<<"leave";
     tests<<"running"<<"flag"<<"count"<<"chance";
@@ -50,7 +50,7 @@ RuleVocabulary::RuleVocabulary(GameKind kind) {
         tests<<"stage";
         actions<<"box"<<"machine"<<"notify"<<"invoke"<<"avatar"<<"body"<<"leap"<<"rig"<<"panel"<<"particles"<<"profile";
         tests<<"inState";
-        triggers<<"revisit"<<"object"<<"contact"<<"collision";
+        triggers<<"revisit"<<"object"<<"success"<<"denied"<<"contact"<<"collision";
         actions<<"navigate"<<"route"<<"move"<<"rotate"<<"patrol"<<"follow"<<"idle"<<"wander"<<"chase"<<"flee"
                <<"spawn"<<"duplicate"<<"destroy"<<"stream"<<"budget";
         actions<<"allow";
@@ -88,6 +88,10 @@ QString checkOperand(const QString &op,const QString &value) {
     if (value.trimmed().isEmpty()) return "Enter a value for "+op+".";
     if (value.contains('"') || value.contains('\n') || value.contains('\r'))
         return "Use a single line without double quotes.";
+    if(op=="once") {
+        auto key=value.startsWith("self.") ? value.mid(5) : value.startsWith("local.") ? value.mid(6) : value;
+        return identifier(key) ? QString() : "Name the gate counter, for example local.prize or self.prize.";
+    }
     if(op=="profile") return value=="on" || value=="off" ? QString() : "Use on or off.";
     if(op=="inState") return identifier(value) ? QString() : "Enter a state name.";
     if(op=="panel") {
@@ -194,7 +198,9 @@ QString checkOperand(const QString &op,const QString &value) {
             int result;
             for(const auto &arg:args) if(!CounterExpression(arg,{}).evaluate(false,result))
                 return "Use comma-separated expressions for arguments.";
-            if(!identifier(parts[2])) return "Enter the counter that receives the result.";
+            if(!identifier(parts[2].startsWith("self.") ? parts[2].mid(5) :
+                           parts[2].startsWith("local.") ? parts[2].mid(6) : parts[2]))
+                return "Enter the counter that receives the result.";
         }
         return {};
     }
@@ -311,7 +317,7 @@ QString checkOperand(const QString &op,const QString &value) {
         }
         return {};
     }
-    if (objectAction(op) || op=="object" || op=="contact") {
+    if (objectAction(op) || interactionTrigger(op) || op=="contact") {
         const auto id=QUuid(value);
         return !id.isNull() && id.toString(QUuid::WithoutBraces)==value ? QString() : "Pick a target prop.";
     }
@@ -395,12 +401,18 @@ QString checkRow(const QJsonArray &row, const RuleVocabulary &v) {
     if (r[1]=="chain") {
         const auto chain=row[2].toArray();
         if (chain.isEmpty()) return "Connect a condition.";
+        bool gated=false;
         for (const auto &value:chain) {
+            if(gated) return "Place Do Once last so a failed requirement leaves the gate open.";
             const auto part=value.toArray();
             if (part.size()!=3 || !part[2].isString() ||
                 (part[0]!="AND" && part[0]!="OR" && part[0]!="AND NOT" && part[0]!="OR NOT"))
                 return "Invalid condition connection.";
             const auto test=part[1].toString();
+            if(test=="once") {
+                gated=true;
+                if(part[0]!="AND") return "Join Do Once with AND after the other conditions.";
+            }
             if (!v.tests.contains(test) || test=="always") return "Choose a test other than Always for each linked condition.";
             const auto error=checkOperand(test,part[2].toString());
             if (!error.isEmpty()) return error;
@@ -556,6 +568,7 @@ bool RuleContext::run(const QJsonArray &rules, const QString &trigger, PlayState
                 int result;
                 return CounterExpression(value,counters,prefix(),parameters).evaluate(true,result) && result;
             }
+            if(test=="once") return counters.value(scoped(value))==0;
             if(test=="cooldown") {
                 const auto k=value.section('=',0,0);
                 if(state.timers.contains(k)) return false;
@@ -605,6 +618,14 @@ bool RuleContext::run(const QJsonArray &rules, const QString &trigger, PlayState
                 else passed=passed && result;
             }
         } else passed=matches(r[1].toString(),r[2].toString());
+        // Consume a gate only on the true path, before a nested call can re-enter it.
+        if(passed) {
+            if(r[1]=="once") counters[scoped(r[2].toString())]=1;
+            else if(r[1]=="chain") {
+                const auto last=r[2].toArray().last().toArray();
+                if(last[1]=="once") counters[scoped(last[2].toString())]=1;
+            }
+        }
         if (!passed && events[n].startsWith("object:")) allowed=false;
         if(!passed) state.record(QString("#%1 %2 · expected %3").arg(index).arg(events[n],failures.join(", ")));
         if (!passed && r.size()<7) continue;
@@ -672,7 +693,7 @@ bool RuleContext::run(const QJsonArray &rules, const QString &trigger, PlayState
                 }
                 int result=0;
                 if(!run(rules,signature,state,&locals,&result)) return false;
-                counters[arg.section('|',2)]=signature.endsWith("|bool") ? int(result!=0) : result;
+                counters[scoped(arg.section('|',2))]=signature.endsWith("|bool") ? int(result!=0) : result;
             }
         }
         else if (action=="after" || action=="every") {

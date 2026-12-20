@@ -55,7 +55,7 @@ inline QString makePrefab(const Scene &scene,const QSet<int> &selected,Scene &pa
             const auto row=scene.rules[i].toArray();
             const auto trigger=row[0].toString();
             bool belongs=callbacks.contains(trigger.section('|',0,0)) || callbacks.contains(trigger);
-            if (trigger.startsWith("object:") || trigger.startsWith("contact:") || trigger.startsWith("collision:"))
+            if (interactionTrigger(trigger.section(':',0,0)) || trigger.startsWith("contact:") || trigger.startsWith("collision:"))
                 for (auto id:trigger.section(':',1).split('|')) belongs|=members.contains(QUuid(id));
             if (trigger=="start")
                 for (int k=3;k<row.size();k+=2)
@@ -165,7 +165,7 @@ inline QString insertPrefab(Scene &scene,const Scene &part,QPointF anchor,QSet<i
     for (auto v:part.rules) {
         auto row=v.toArray();
         const auto trigger=row[0].toString(),event=trigger.section(':',0,0),arg=trigger.section(':',1);
-        if (event=="object" || event=="contact" || event=="collision") row[0]=event+":"+link(arg);
+        if (interactionTrigger(event) || event=="contact" || event=="collision") row[0]=event+":"+link(arg);
         if (event=="signal" || event=="timer" || event=="choice" || event=="function") {
             auto key=arg.section('=',0,0).section('|',0,0);
             row[0]=event+":"+names.value(key,key)+arg.mid(key.size());

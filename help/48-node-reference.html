@@ -4,7 +4,7 @@
 <body>
 <h1>Scene node reference</h1>
 <p>Choose <b>Gameplay → Node Editor → Scene rules → Add Node</b>. The menu follows the current game type. Room means a 3D room, Tiles means a tile game, and Arena means an arena game. <b>Else</b> uses the same actions when a condition fails.</p>
-<p><a href="#triggers">24 triggers</a> · <a href="#conditions">17 conditions</a> · <a href="#actions">89 actions</a></p>
+<p><a href="#triggers">26 triggers</a> · <a href="#conditions">18 conditions</a> · <a href="#actions">89 actions</a></p>
 <h2>Find the audio actions</h2>
 <ol>
 <li>Open <b>Gem Audio.picoscene</b> and choose <b>Gameplay → Node Editor → Scene rules</b>.</li>
@@ -22,6 +22,8 @@
 <p><b>Input pressed</b> · All three<br>Run once when the player presses the bound control.</p>
 <p><b>Input released</b> · All three<br>Run when the player releases the bound control.</p>
 <p><b>Interact</b> · Room, Arena<br>React when the player uses a nearby object. In Scene rules this follows the object’s item check.</p>
+<p><b>Interaction denied</b> · Room<br>Run for this prop when its required item is missing. An Object event that vetoes the attempt skips this check.</p>
+<p><b>Interaction succeeded</b> · Room<br>Run for this prop after the item check and built-in reward, before the general Touch object or Interact rules.</p>
 <p><b>Item picked up</b> · All three<br>Run after a gem is collected or an object event gives an item.</p>
 <p><b>Leave zone</b> · All three<br>Run when the player crosses out of the rectangular zone.</p>
 <p><b>Object event</b> · Room<br>Run for this prop before its item requirement is checked. A failed gate can block its interaction.</p>
@@ -45,6 +47,7 @@
 <p><b>Counter at least</b> · All three<br>Pass when the counter reaches or exceeds the given number.</p>
 <p><b>Counter below</b> · All three<br>Pass when the counter is smaller than the given number.</p>
 <p><b>Counter equals</b> · All three<br>Compare a named counter with an exact number.</p>
+<p><b>Do Once</b> · All three<br>Pass once when all requirements match. Set the gate counter to 0 to reset it. Use self.prize per prop or local.prize per room.</p>
 <p><b>Flag set</b> · All three<br>Check whether the named flag is set.</p>
 <p><b>Has item</b> · All three<br>Pass if the player carries the named item.</p>
 <p><b>Health below</b> · Room, Tiles<br>Pass when current player health falls below the threshold.</p>

@@ -66,6 +66,8 @@ The [current presets](help/23-node-editor.html#presets) expand into existing obj
 
 [Beat the Clock](examples/Beat%20the%20Clock.picoscene) uses [compound conditions, Else and named timers](help/22-gameplay.html#clock) in scene rules. The challenge checks the score and move count once at the deadline. The inspector shows active timers and the chosen branch.
 
+[Shield Practice](examples/Shield%20Practice.picoscene) uses [nested subgraphs](help/49-subgraphs.html) with per-object shields and health. The Node Editor can extract actions, find callers, rename a definition or detach a copy. Mechanics presets cover Do Once, two timer behaviors, branching, sequences and collection rewards. The desktop and SD players support separate success and denial events for interactions.
+
 [Twin Locks](examples/Twin%20Locks.picoscene) uses a prop-specific Object event, compound conditions, Else and a named signal. Pick targets in the 3D view to control visibility, collision and interaction independently.
 
 [Market Day](examples/Market%20Day.picoscene) combines enter and leave zones, local and shared flags, branching questions, inventory costs, seeded loot, a checkpoint and a named save. [Gameplay nodes guide](help/35-gameplay-nodes.html)

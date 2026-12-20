@@ -390,6 +390,8 @@ def _matches(test, value, score, items, arena, instance=None, args=None):
         return bool(_rt and instance in _rt.machines and _rt.machines[instance][1]==value)
     if test=="compare":
         return _expression(value,True,instance,args)
+    if test=="once":
+        return not _counters.get(_scoped(value,instance),0)
     if test=="cooldown":
         name,ms = value.split("=")
         if name in _timers:
@@ -482,7 +484,7 @@ def _call(vm,arg,rows,score,items,arena,events,instance,budget,args):
         result = _dispatch(vm,signature,rows,score,items,arena,events,instance,budget,params)
         if result is False:
             return False
-        _counters[target] = int(result!=0) if signature.endswith("|bool") else result
+        _counters[_scoped(target,instance)] = int(result!=0) if signature.endswith("|bool") else result
     return True
 
 
@@ -496,6 +498,10 @@ def _dispatch(vm, trigger, rows, score, items, arena, events, instance, budget, 
         if trigger != row[0]:
             continue
         if _matches(row[1], row[2], score, items, arena,instance,args):
+            if row[1]=="once":
+                _counters[_scoped(row[2],instance)] = 1
+            elif row[1]=="chain" and row[2][-1][1]=="once":
+                _counters[_scoped(row[2][-1][2],instance)] = 1
             action, arg = row[3], row[4]
         else:
             if trigger.startswith("object:"):

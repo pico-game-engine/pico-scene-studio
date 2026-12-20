@@ -36,6 +36,7 @@
 
 #include "node_canvas.hpp"
 #include "rule_explorer.hpp"
+#include "subgraph_menu.hpp"
 #include "route_editor.hpp"
 #include "room_design.hpp"
 #include "interface_designer.hpp"
@@ -66,8 +67,12 @@ class NodeWorkspace final : public NodeEditor {
             if(QStringList{"set","add","calc","equals","below","atleast"}.contains(node.op))
                 key=node.value.section('=',0,0);
             if(node.op=="call") key=node.value.section('|',2);
+            if(node.op=="once") key=node.value;
+            QString display=key;
+            if(key.startsWith("self.") && !explorer->activeProp().isNull())
+                key="@"+explorer->activeProp().toString(QUuid::WithoutBraces)+"."+key.mid(5);
             if(!key.isEmpty() && state->counters.contains(key))
-                live[i]=key.left(12)+" = "+QString::number(state->counters[key]);
+                live[i]=display.left(12)+" = "+QString::number(state->counters[key]);
         }
         if(canvas->breakpoint!=breakpoint || canvas->live!=live) {
             canvas->breakpoint=breakpoint;canvas->live=live;canvas->update();
@@ -96,7 +101,7 @@ class NodeWorkspace final : public NodeEditor {
         return i<0 ? "Missing prop" : QString("%1 · %2").arg(i+1).arg(scene.objects[i].asset);
     }
     bool eligible(int node,int i) const {
-        return scene.canOpen(-1,i) && (canvas->graph[node].op!="object" || !scene.objects[i].event.trigger.isEmpty());
+        return scene.canOpen(-1,i) && (!interactionTrigger(canvas->graph[node].op) || !scene.objects[i].event.trigger.isEmpty());
     }
     bool pickTarget(int i) override {
         if (picking<0) return object->pickOpenTarget(i);
@@ -106,7 +111,7 @@ class NodeWorkspace final : public NodeEditor {
             return i==-1;
         }
         if (!eligible(picking,i)) {
-            status->setText(canvas->graph[picking].op=="object" ?
+            status->setText(interactionTrigger(canvas->graph[picking].op) ?
                 "Pick a prop with a Touch or Interact event. Esc cancels." : "Pick a free prop. Esc cancels.");
             return true;
         }
@@ -176,6 +181,7 @@ class NodeWorkspace final : public NodeEditor {
     bool standalone=true;
     Canvas *canvas = new Canvas;
     RuleExplorer *explorer=new RuleExplorer(*canvas,scene);
+    SubgraphMenu *subgraphMenu=new SubgraphMenu(*canvas,*explorer,this);
     InterfaceDesigner *designer;
     QLabel *status = new QLabel;
     PresetBrowser *presets=new PresetBrowser;
@@ -258,7 +264,7 @@ class NodeWorkspace final : public NodeEditor {
                     targets->setPlaceholderText("Select prop");
                     for (int j=0;j<scene.objects.size();++j) {
                         const auto &obj=scene.objects[j];
-                        if (!scene.canOpen(-1,j) || (node.op=="object" && obj.event.trigger.isEmpty())) continue;
+                        if (!scene.canOpen(-1,j) || (interactionTrigger(node.op) && obj.event.trigger.isEmpty())) continue;
                         const auto id=obj.id.toString(QUuid::WithoutBraces);
                         targets->addItem(propName(id),id);
                     }
@@ -377,9 +383,13 @@ class NodeWorkspace final : public NodeEditor {
     void diagnostics() {
         QJsonArray rows;
         const auto error=compile(canvas->graph,kind,rows);
-        const auto findings=error.isEmpty() ? inspectGraph(rows,scene) : QList<Finding>();
+        int peak=0;
+        const auto findings=error.isEmpty() ? inspectGraph(rows,scene,&peak) : QList<Finding>();
         if(findings.isEmpty()) {
-            status->setText(checkRules());status->setToolTip(status->text());
+            auto summary=checkRules();
+            if(peak>1 && summary.startsWith("Rules checked"))
+                summary+=QString(" · Direct calls including trigger, up to %1/32").arg(peak);
+            status->setText(summary);status->setToolTip(summary);
             return;
         }
         auto &dialog=*new ToolForm(this);
@@ -677,6 +687,13 @@ class NodeWorkspace final : public NodeEditor {
         add->setText("Add Node");add->setPopupMode(QToolButton::InstantPopup);
         add->setMenu(menu);bar->addWidget(add);
         tools.append(add);
+        auto *subgraphs=new QToolButton;
+        subgraphs->setDefaultAction(subgraphMenu->menuAction());
+        subgraphs->setPopupMode(QToolButton::InstantPopup);
+        subgraphs->setToolButtonStyle(Qt::ToolButtonTextOnly);
+        tools.append(subgraphs);
+        bar->addWidget(subgraphs);
+        overflow->addMenu(subgraphMenu);
         auto *save=command("Save Group…",[this]{saveGroup();});
         save->setToolTip("Save the selected rules to the project or local library. Clear the selection to save all rules.");
         auto *erase=command("Delete",[this]{canvas->erase();});
@@ -812,7 +829,7 @@ class NodeWorkspace final : public NodeEditor {
                     if(canvas->graph[target].op=="function" && canvas->graph[target].value==fn) break;
                 if(target==canvas->graph.size())
                     canvas->append(fromRules(QJsonArray{QJsonArray{"function:"+fn,"always","","add","self.calls=1"}}));
-                locateNode(target);
+                if(!canvas->openDefinition(i))locateNode(target);
                 status->setText("Each prop owns its self. counters. Connect more nodes to this function.");
                 return;
             }
@@ -822,7 +839,24 @@ class NodeWorkspace final : public NodeEditor {
                     return;
                 }
                 if(value.isEmpty() || value==canvas->graph[i].value) return;
-                canvas->checkpoint();canvas->graph[i].value=value;canvas->refresh();
+                auto &g=canvas->graph;
+                if(g[i].op=="function") {
+                    const auto old=subgraphs::name(g[i]),next=value.section('|',0,0);
+                    if(next!=old && subgraphs::entry(g,next)>=0) {
+                        status->setText("This subgraph name is already in use.");
+                        return;
+                    }
+                    canvas->checkpoint();
+                    if(old.isEmpty())g[i].value=value;
+                    else {
+                        subgraphs::rename(g,old,next);
+                        for(auto &n:g)if(n.op=="function" && subgraphs::name(n)==next)n.value=value;
+                    }
+                } else {
+                    canvas->checkpoint();
+                    g[i].value=value;
+                }
+                canvas->refresh();
             };
             if(node.op=="function" || node.op=="call") functionDialog(this,canvas->graph,i,apply);
             else if(node.op=="box") boxDialog(this,scene,assets,node.value,apply);
@@ -912,7 +946,10 @@ class NodeWorkspace final : public NodeEditor {
                 }
                 form->setRowVisible(join,true);
             }
-            for (const auto &op:canvas->choices[n.type]) operation->addItem(caption(op),op);
+            for (const auto &op:canvas->choices[n.type]) {
+                operation->addItem(caption(op),op);
+                operation->setItemData(operation->count()-1,studio_hints::operation(op),Qt::ToolTipRole);
+            }
             operation->setCurrentIndex(operation->findData(n.op));
             if (propReference(n.op)) {
                 form->setRowVisible(props,true);
@@ -953,7 +990,8 @@ class NodeWorkspace final : public NodeEditor {
                 design->setText(n.op=="function" ? "Function parameters…" : n.op=="call" ? "Call arguments…" : n.op=="cameraPath" ? "Edit timeline…" : n.op=="panel" ? "Design panel…" : n.op=="hud" ? "Design HUD…" : "Audio Studio…");
             }
             const QMap<QString,QString> tips{
-                {"function","Name or reward|amount:int,bonus:bool|int"},
+                {"once","Use local.prize per room or self.prize per prop. Set the counter to 0 to reset."},
+                {"function","Use Subgraphs → Rename subgraph to update all calls."},
                 {"call","Name or reward|5,1|points"},
                 {"return","Use a parameter expression such as arg.amount*(1+arg.bonus)"},
                 {"quest","Name | required stage | next stage | objective | reward item or -"},
@@ -1139,6 +1177,14 @@ class NodeWorkspace final : public NodeEditor {
                 canvas->addNode(Type(i),op,canvas->freePosition(pos),source);
             })->setToolTip(studio_hints::operation(op));
         }
+        menu->addSeparator();
+        menu->addMenu(subgraphMenu);
+        auto *shortcuts=menu->addMenu("Mechanics");
+        shortcuts->menuAction()->setToolTip("Insert a ready-to-edit branch, sequence, timer, reward or shared damage mechanic.");
+        for(auto preset:scenePresets(kind))if(preset.category=="Mechanics")
+            shortcuts->addAction(preset.name,this,[this,preset]{
+                insertGroup(&preset);
+            })->setToolTip(preset.description);
         sourceRules=rules();
         sourceLayout=scene.nodeLayout;
         canvas->graph=decode(sourceLayout);
