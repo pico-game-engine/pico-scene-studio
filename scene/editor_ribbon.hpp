@@ -1,5 +1,6 @@
 #pragma once
 #include "studio_icons.hpp"
+#include "audio_studio.hpp"
 #include <QTabWidget>
 
 void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspace) {
@@ -161,6 +162,12 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
     nodes->action(cmd.flow,{},viewportIcon(ViewportIcon::Flow),true);
     nodes->action(cmd.library,{},viewportIcon(ViewportIcon::Library));
     nodes->action(cmd.gameSettings,{},viewportIcon(ViewportIcon::Hud));
+    auto *compose=audioPanel->toggleAction();
+    compose->setToolTip("Compose music and sound effects for this scene");
+    nodes->action(compose,{},audio_studio::icon(),true);
+    auto *designer=designerPanel->toggleAction();
+    designer->setToolTip("Arrange HUD elements and panels for this scene");
+    nodes->action(designer,{},studio_icons::commandIcon("UI Designer"),true);
     auto *presets=new QMenu("Presets",ribbon);
     presets->setToolTipsVisible(true);
     connect(presets,&QMenu::aboutToShow,this,[this,presets]{

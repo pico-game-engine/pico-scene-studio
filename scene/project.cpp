@@ -1,3 +1,4 @@
+#include "project_assets.hpp"
 #include "gameplay.hpp"
 #include "game_flow.hpp"
 #include "arena.hpp"
@@ -16,12 +17,22 @@
 #include <QTextStream>
 #include <algorithm>
 
-QString readSceneFile(const QString &path, Library &library, Scene &scene) {
+QString readSceneFile(const QString &path, Library &library, Scene &scene,QString *assetManifest) {
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) return f.errorString();
     if (f.size() > 32 * 1024 * 1024) return "Scene file exceeds 32 MiB.";
     QString error;
-    deserialize(f.readAll(), library, scene, error);
+    auto bytes=f.readAll();
+    const auto header=QJsonDocument::fromJson(bytes).object();
+    if (header["version"]==11) {
+        const auto manifest=project_assets::manifestFor(path,header.value("assetProject").toString());
+        if (manifest.isEmpty()) return "This scene needs its .picoproject and shared asset folders.";
+        if (assetManifest) *assetManifest=manifest;
+        project_assets::Store store(QFileInfo(manifest).absoluteDir());
+        error=store.decodeScene(bytes);
+        if (!error.isEmpty()) return error;
+    }
+    deserialize(bytes, library, scene, error);
     return error;
 }
 
@@ -32,9 +43,19 @@ QString createProject(const QString &folder, const PlayWorld &world, const Libra
     QTemporaryDir stage(target.dir().filePath(".studio-project-XXXXXX"));
     if (!stage.isValid() || !QDir(stage.path()).mkdir("scenes")) return "Could not create the project folder.";
     auto header = QJsonDocument::fromJson(projectManifest(world.entry)).object();
+    const auto id=QUuid::createUuid().toString(QUuid::WithoutBraces);
+    header["assetProject"]=id;
+    const auto setup=project_assets::prepare(QDir(stage.path()));
+    if (!setup.isEmpty()) return setup;
+    project_assets::Store assets(QDir(stage.path()));
     header["hud"] = world.hud.json();
     header["game"] = QJsonObject{{"board","auto"}};
-    if (!world.flow.isEmpty()) header["flow"]=world.flow;
+    if (!world.flow.isEmpty()) {
+        auto graph=world.flow;
+        const auto error=assets.encodeFlow(graph);
+        if (!error.isEmpty()) return error;
+        header["flow"]=graph;
+    }
     const auto json = QJsonDocument(header).toJson();
     if (json.size()>flow::manifestLimit) return "The project manifest is too large.";
     const QString name = target.fileName() + ".picoproject";
@@ -46,7 +67,11 @@ QString createProject(const QString &folder, const PlayWorld &world, const Libra
     for (auto it = world.rooms.cbegin(); it != world.rooms.cend(); ++it) {
         for (const auto &object : it->objects)
             if (!library.contains(object.asset)) return it.key() + ": missing asset " + object.asset;
-        const QByteArray bytes = serialize(it.value(), library);
+        if (QDir::isAbsolutePath(it.key()) || it.key().contains('\\') || it.key().startsWith("../") ||
+            QDir::cleanPath(it.key())!=it.key() || !it.key().endsWith(".picoscene",Qt::CaseInsensitive)) return "Invalid scene path.";
+        auto bytes = serialize(it.value(), library);
+        auto error=assets.encodeScene(bytes,id,QFileInfo(it.key()).completeBaseName());
+        if (!error.isEmpty()) return error;
         if (bytes.size() > 32 * 1024 * 1024) return it.key() + " exceeds 32 MiB.";
         if (!store(it.key(), bytes)) return "Could not write " + it.key();
     }

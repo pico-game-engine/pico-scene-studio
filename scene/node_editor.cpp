@@ -1,3 +1,4 @@
+#include "project_assets.hpp"
 #include "studio_icons.hpp"
 #include "node_editor.hpp"
 #include "settings_nodes.hpp"
@@ -34,7 +35,7 @@
 #include <utility>
 
 #include "node_canvas.hpp"
-#include "node_design.hpp"
+#include "rule_explorer.hpp"
 #include "route_editor.hpp"
 #include "room_design.hpp"
 #include "interface_designer.hpp"
@@ -174,10 +175,18 @@ class NodeWorkspace final : public NodeEditor {
     bool editingArgument=false;
     bool standalone=true;
     Canvas *canvas = new Canvas;
+    RuleExplorer *explorer=new RuleExplorer(*canvas,scene);
+    InterfaceDesigner *designer;
     QLabel *status = new QLabel;
     PresetBrowser *presets=new PresetBrowser;
     QSettings settings{"PicoGameEngine","SceneStudio"};
     QJsonObject groups;
+    QList<QPair<QString,QJsonValue>> projectGroups;
+    void readProjectGroups() {
+        projectGroups.clear();
+        if (!project_assets::projectId(manifestPath).isEmpty())
+            projectGroups=project_assets::Store(QFileInfo(manifestPath).absoluteDir()).values("group");
+    }
     static constexpr auto libraryKey="gameplay/nodeGroups";
 
     void refreshLibrary() {
@@ -188,6 +197,13 @@ class NodeWorkspace final : public NodeEditor {
             const bool available=!part.isEmpty() && compile(part,kind,rows).isEmpty();
             entries.append({it.key(),"My Presets",available ? "Insert an independent copy of this group." :
                             "This group cannot run in the current game.",it.value(),available});
+        }
+        for (const auto &group:projectGroups) {
+            const auto nodes=group.second.toObject()["nodes"].toArray();
+            const auto part=decode(nodes);
+            QJsonArray rows;
+            const bool valid=!part.isEmpty() && compile(part,kind,rows).isEmpty();
+            entries.append({group.first,"Project groups",valid ? "Insert a project group." : "Unavailable in this game.",nodes,valid});
         }
         if (kind!=GameKind::Tiles) entries.append(object->libraryEntries());
         presets->setEntries(entries);
@@ -204,13 +220,14 @@ class NodeWorkspace final : public NodeEditor {
             return;
         }
         auto part=decode(preset->data.toArray());
-        if (configure && !configureGroup(*preset,part)) return;
+        if (configure) {configureGroup(*preset,std::move(part));return;}
         canvas->append(part,preset->name);
         presets->used(*preset);
     }
 
-    bool configureGroup(const Preset &preset,Graph &part) {
-        QDialog dialog(this);
+    void configureGroup(const Preset &preset,Graph graph) {
+        auto &dialog=*new ToolForm(this);
+        auto &part=dialog.keep<Graph>(std::move(graph));
         dialog.setWindowTitle("Configure · "+preset.name);
         auto *layout=new QVBoxLayout(&dialog);
         auto *hint=new QLabel(preset.description);
@@ -284,14 +301,18 @@ class NodeWorkspace final : public NodeEditor {
         buttons->button(QDialogButtonBox::Ok)->setText("Insert Group");
         layout->addWidget(buttons);
         connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
-        connect(buttons,&QDialogButtonBox::accepted,&dialog,[&]{
+        connect(buttons,&QDialogButtonBox::accepted,&dialog,[this,&part,&dialog,hint]{
             QJsonArray rows;
             const auto issue=compile(part,kind,rows);
             if (issue.isEmpty()) dialog.accept();
             else hint->setText(issue);
         });
         dialog.resize(400,qBound(170,form->sizeHint().height()+120,480));
-        return dialog.exec()==QDialog::Accepted;
+        connect(&dialog,&QDialog::accepted,this,[this,&part,preset]{
+            canvas->append(part,preset.name);
+            presets->used(preset);
+        });
+        dialog.present();
     }
 
     void saveGroup() {
@@ -301,15 +322,21 @@ class NodeWorkspace final : public NodeEditor {
         auto issue=compile(part,kind,rows);
         if (!issue.isEmpty()) {status->setText(issue);return;}
         bool ok=false;
-        auto name=QInputDialog::getText(this,"Save Group","Name for this local group",QLineEdit::Normal,{},&ok).trimmed();
+        auto name=QInputDialog::getText(this,"Save Group","Name for this group",QLineEdit::Normal,{},&ok).trimmed();
         if (!ok || name.isEmpty()) return;
         if (name.size()>48 || builtinName(name,false)) {
             status->setText("Choose a unique name of up to 48 characters."); return;
         }
         if (groups.contains(name) && QMessageBox::question(this,"Save Group","Replace the saved group “"+name+"”?")!=QMessageBox::Yes) return;
+        if (!project_assets::projectId(manifestPath).isEmpty()) {
+            const auto error=project_assets::Store(QFileInfo(manifestPath).absoluteDir()).save("group",name,encode(part));
+            if (!error.isEmpty()) {status->setText(error);return;}
+            readProjectGroups();
+        }
         auto next=groups;
         next.insert(name,encode(part));
         store(next);
+        if (groups==next && !projectGroups.isEmpty()) status->setText("Saved to Project groups and My Presets");
     }
     void removeGroup() {
         const auto *item=presets->current();
@@ -355,29 +382,32 @@ class NodeWorkspace final : public NodeEditor {
             status->setText(checkRules());status->setToolTip(status->text());
             return;
         }
-        QDialog dialog(this);
+        auto &dialog=*new ToolForm(this);
         dialog.setWindowTitle("Graph diagnostics");
-        QVBoxLayout layout(&dialog);
+        auto &layout=*new QVBoxLayout(&dialog);
         layout.addWidget(new QLabel("Select a finding to locate its action. Conditional paths may be intentional."));
-        QListWidget list;
+        auto &list=dialog.control<QListWidget>();
         list.setWordWrap(true);
         for(const auto &item:findings) list.addItem(QString("#%1    %2").arg(item.row).arg(item.message));
         layout.addWidget(&list);
         list.setCurrentRow(0);
-        QDialogButtonBox buttons(QDialogButtonBox::Cancel);
+        auto &buttons=dialog.control<QDialogButtonBox>(QDialogButtonBox::Cancel);
         buttons.addButton("Show node",QDialogButtonBox::AcceptRole);
         connect(&buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
         connect(&buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
         connect(&list,&QListWidget::itemDoubleClicked,&dialog,&QDialog::accept);
         layout.addWidget(&buttons);
         dialog.resize(540,320);
-        if(dialog.exec()!=QDialog::Accepted || list.currentRow()<0) return;
-        auto issue=findings.at(list.currentRow());
-        int row=0;
-        for(int i=0;i<canvas->graph.size();++i) if(canvas->graph[i].type==Action && ++row==issue.row) {
-            canvas->selected={i};canvas->refresh();canvas->focusNode(i);
-            status->setText(issue.message);break;
-        }
+        connect(&dialog,&QDialog::accepted,this,[this,findings,&list,original=encode(canvas->graph)]{
+            if(list.currentRow()<0 || original!=encode(canvas->graph)) return;
+            auto issue=findings.at(list.currentRow());
+            int row=0;
+            for(int i=0;i<canvas->graph.size();++i) if(canvas->graph[i].type==Action && ++row==issue.row) {
+                locateNode(i);
+                status->setText(issue.message);break;
+            }
+        });
+        dialog.present();
     }
 
     void describeRules() {
@@ -437,6 +467,7 @@ class NodeWorkspace final : public NodeEditor {
 
     void updatePending() {
         const auto layout=encode(canvas->graph);
+        explorer->sync(layout);
         const bool previous=dirty;
         dirty=layout!=initial;
         if (!dirty) sceneIssue.clear();
@@ -495,7 +526,7 @@ class NodeWorkspace final : public NodeEditor {
         bottom->setDirection(event->size().width()<550 ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
         const bool stacked=event->size().width()<580 && event->size().height()>=345;
         body->setDirection(stacked ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
-        side->setMaximumSize(stacked ? QWIDGETSIZE_MAX : 244,stacked ? qBound(182,height()*2/5,305) : QWIDGETSIZE_MAX);
+        side->setMaximumSize(stacked ? QWIDGETSIZE_MAX : 244,stacked ? qBound(115,(height()-120)*2/5,305) : QWIDGETSIZE_MAX);
         QWidget::resizeEvent(event);
     }
 
@@ -551,9 +582,7 @@ class NodeWorkspace final : public NodeEditor {
             }
             if (trigger==canvas->graph.size())
                 canvas->append(fromRules(QJsonArray{QJsonArray{"object:"+id,"always","","allow",""}}));
-            canvas->selected={trigger};
-            canvas->frame();
-            canvas->refresh();
+            locateNode(trigger,scene.objects[i].id);
             status->setText("Set conditions before Allow event. Connect Else for a failed check.");
         };
         object->selectObject=[this](int i){if (selectObject) selectObject(i);};
@@ -649,11 +678,11 @@ class NodeWorkspace final : public NodeEditor {
         add->setMenu(menu);bar->addWidget(add);
         tools.append(add);
         auto *save=command("Save Group…",[this]{saveGroup();});
-        save->setToolTip("Save the selected rules to the local library. Clear the selection to save all rules.");
+        save->setToolTip("Save the selected rules to the project or local library. Clear the selection to save all rules.");
         auto *erase=command("Delete",[this]{canvas->erase();});
         auto *undo=command("Undo",[this]{canvas->history(true);});
         auto *redo=command("Redo",[this]{canvas->history(false);});
-        auto *frameAll=command("Frame All",[this]{canvas->frame();});
+        auto *frameAll=command("Frame All",[this]{canvas->frameAll();});
         auto *editNode=new QAction("Edit Node",this);
         auto *duplicate=new QAction("Duplicate Nodes",this);
         auto *link=new QAction("Add Connected",this);
@@ -667,17 +696,14 @@ class NodeWorkspace final : public NodeEditor {
         sceneCommands={addRule,editNode,duplicate,link,erase,save,frameAll,arrange};
         for(auto *a:{editNode,link})a->setStatusTip("Select one scene node.");
         for(auto *a:{duplicate,erase})a->setStatusTip("Select one or more scene nodes.");
-        command("UI Designer…",[this]{
-            auto draft=canvas->graph;
-            int selected=canvas->current();
-            if(!designInterface(this,draft,kind,selected)) return;
-            canvas->checkpoint();canvas->graph=draft;canvas->selected={selected};
-            canvas->refresh();canvas->focusNode(selected);
-        });
+        designer=new InterfaceDesigner(*canvas,this);
+        designer->hide();
+        designer->done=[this]{if(returnToGraph) returnToGraph();};
+        command("UI Designer",[this]{if(openDesigner) openDesigner();});
         bar->addWidget(more);
         bar->addStretch();
         outer->addLayout(body,1);
-        body->addWidget(canvas,1);
+        body->addWidget(explorer,1);
         body->addWidget(side);
         auto *properties=new QWidget;
         side->addTab(presets,"Node Library");
@@ -755,12 +781,30 @@ class NodeWorkspace final : public NodeEditor {
             status->setText("Click the second prop in the 3D view.");
         });
         auto *design=new QPushButton;
+        design->setObjectName("DesignNode");
         design->setIcon(studio_icons::commandIcon("Edit"));
         form->addRow(design);
         connect(design,&QPushButton::clicked,this,[this] {
             int i=canvas->current();
             if (i<0) return;
             const auto node=canvas->graph[i];
+            if(node.op=="hud" || node.op=="panel") {
+                if(openDesigner) openDesigner();
+                return;
+            }
+            if(node.op=="music" || node.op=="sound") {
+                if(editAudio) editAudio({node.value,node.op=="sound"},[this,i,original=encode(canvas->graph)](const QString &value) {
+                    // The scene remains editable while composing. Never retarget a reordered rule.
+                    if(encode(canvas->graph)!=original) return false;
+                    if(canvas->graph[i].value!=value) {
+                        canvas->checkpoint();
+                        canvas->graph[i].value=value;
+                        canvas->refresh();
+                    }
+                    return true;
+                });
+                return;
+            }
             if(node.op=="invoke") {
                 const auto fn=node.value.section('|',1);
                 int target=0;
@@ -768,18 +812,23 @@ class NodeWorkspace final : public NodeEditor {
                     if(canvas->graph[target].op=="function" && canvas->graph[target].value==fn) break;
                 if(target==canvas->graph.size())
                     canvas->append(fromRules(QJsonArray{QJsonArray{"function:"+fn,"always","","add","self.calls=1"}}));
-                canvas->selected={target};canvas->frame();canvas->refresh();
+                locateNode(target);
                 status->setText("Each prop owns its self. counters. Connect more nodes to this function.");
                 return;
             }
-            const auto value=(node.op=="function" || node.op=="call") ? functionDialog(this,canvas->graph,i) :
-                node.op=="box" ? boxDialog(this,scene,assets,node.value) :
-                node.op=="timeline" || node.op=="cameraPath" ? timelineDialog(this,node.op,node.value) :
-                (node.op=="route" || node.op=="guard") ? editRoute(this,scene,node.value,node.op=="guard") :
-                node.op=="machine" ? machineDialog(this,node.value) :
-                node.op=="panel" ? panelDialog(this,node.value) : designValue(this,canvas->graph,i);
-            if (value.isEmpty() || value==canvas->graph[i].value) return;
-            canvas->checkpoint();canvas->graph[i].value=value;canvas->refresh();
+            auto apply=[this,i,original=encode(canvas->graph)](const QString &value) {
+                if(encode(canvas->graph)!=original) {
+                    status->setText("Rules changed. Reopen the node to edit its new value.");
+                    return;
+                }
+                if(value.isEmpty() || value==canvas->graph[i].value) return;
+                canvas->checkpoint();canvas->graph[i].value=value;canvas->refresh();
+            };
+            if(node.op=="function" || node.op=="call") functionDialog(this,canvas->graph,i,apply);
+            else if(node.op=="box") boxDialog(this,scene,assets,node.value,apply);
+            else if(node.op=="timeline" || node.op=="cameraPath") timelineDialog(this,node.op,node.value,apply);
+            else if(node.op=="route" || node.op=="guard") editRoute(this,scene,node.value,node.op=="guard",apply);
+            else if(node.op=="machine") machineDialog(this,node.value,apply);
         });
         panel->addLayout(form);
         auto *order=new QHBoxLayout;
@@ -840,6 +889,7 @@ class NodeWorkspace final : public NodeEditor {
             form->setRowVisible(other,false);
             form->setRowVisible(pickOther,false);
             form->setRowVisible(design,false);
+            design->setIcon(studio_icons::commandIcon("Edit"));
             argument->setToolTip({});
             form->setRowVisible(pick,false);
             form->setRowVisible(argument,true);
@@ -899,7 +949,8 @@ class NodeWorkspace final : public NodeEditor {
             }
             if (n.op=="function" || n.op=="call" || n.op=="cameraPath" || n.op=="hud" || n.op=="sound" || n.op=="music" || n.op=="panel") {
                 form->setRowVisible(design,true);
-                design->setText(n.op=="function" ? "Function parameters…" : n.op=="call" ? "Call arguments…" : n.op=="cameraPath" ? "Edit timeline…" : n.op=="panel" ? "Design panel…" : n.op=="hud" ? "Design HUD…" : "Track manager…");
+                if(n.op=="music" || n.op=="sound") design->setIcon(studio_icons::commandIcon("Audio Studio"));
+                design->setText(n.op=="function" ? "Function parameters…" : n.op=="call" ? "Call arguments…" : n.op=="cameraPath" ? "Edit timeline…" : n.op=="panel" ? "Design panel…" : n.op=="hud" ? "Design HUD…" : "Audio Studio…");
             }
             const QMap<QString,QString> tips{
                 {"function","Name or reward|amount:int,bonus:bool|int"},
@@ -962,6 +1013,7 @@ class NodeWorkspace final : public NodeEditor {
         standalone=manifest.isEmpty();
         if (manifestPath!=manifest) {
             manifestPath=manifest;
+            readProjectGroups();
             loadSettings();
         }
         scope->setTabVisible(3,!scene.tiles);
@@ -981,13 +1033,40 @@ class NodeWorkspace final : public NodeEditor {
         if (projectChanged) { describeRules(); refreshLibrary(); }
     }
 
-    bool sceneRulesVisible() const override {return canvas->isVisible();}
+    int ruleForProp(const QUuid &id) const override {
+        // Search the current graph, including unapplied edits. Prefer a trigger
+        // owned by this prop to an action that merely targets it.
+        if (id.isNull()) return -1;
+        int action=-1;
+        for (int i=0; i<canvas->graph.size(); ++i) {
+            const auto &node=canvas->graph[i];
+            if (!propReference(node.op)) continue;
+            if (QUuid(node.value.section('|',0,0))!=id &&
+                !(node.op=="collision" && QUuid(node.value.section('|',1,1))==id)) continue;
+            if (node.type==Trigger) return i;
+            if (action<0) action=i;
+        }
+        return action;
+    }
+
+    bool sceneRulesVisible() const override {return explorer->isVisible();}
+    QWidget *interfaceDesigner() override {return designer;}
+    void prepareDesigner(bool reset) override {
+        canvas->finishEdit();
+        designer->begin(kind,reset);
+    }
+    void insertAudio(const QString &track,bool effect) override {
+        showSceneRules();
+        const QString when=effect ? (scene.arena ? "hit" : "pickup") : "start";
+        canvas->append(fromRules(QJsonArray{QJsonArray{when,"always","",effect ? "sound" : "music",track}}));
+    }
     void insertPreset(const Preset &preset) override {
         showSceneRules();
         insertGroup(&preset,true);
     }
     void showLibrary() override {
         showSceneRules();
+        readProjectGroups();refreshLibrary();
         side->setCurrentWidget(presets);
         presets->search->setFocus();
         presets->search->selectAll();
@@ -1001,6 +1080,7 @@ class NodeWorkspace final : public NodeEditor {
     void showSceneRules() override { scope->setCurrentIndex(0); }
 
     void refreshObjects() override {
+        explorer->refreshObjects();
         if (object->isVisible()) object->updateLinks();
     }
 
@@ -1020,14 +1100,14 @@ class NodeWorkspace final : public NodeEditor {
             if(graph.size()!=draft.size()) {status->setText("Unable to read the recovered graph.");return;}
             canvas->graph=graph;
             canvas->selected.clear();
+            explorer->reset();
             canvas->refresh();
             canvas->frame();
         } else if (flowEditor->pending()) showFlow();
     }
-    void locateNode(int index) override {
+    void locateNode(int index,QUuid prop={}) override {
         showSceneRules();
-        if (index<0 || index>=canvas->graph.size()) {canvas->frame();return;}
-        canvas->selected={index};canvas->refresh();canvas->focusNode(index);
+        explorer->locate(index,prop);
     }
     bool pending() const override { return dirty || gameSettings->pending() || flowEditor->pending(); }
     void setLiveUpdates(bool enabled) override {
@@ -1069,6 +1149,7 @@ class NodeWorkspace final : public NodeEditor {
         canvas->undo.clear();
         canvas->redo.clear();
         canvas->selected.clear();
+        explorer->reset();
         refreshLibrary();
         presets->resetFilter();
         side->setCurrentIndex(0);
@@ -1094,8 +1175,7 @@ class NodeWorkspace final : public NodeEditor {
             scope->setCurrentIndex(0);
             sceneIssue=issue;
             if (problem>=0) {
-                canvas->selected={problem};
-                canvas->refresh();
+                locateNode(problem);
                 canvas->focusNode(problem);
             }
             showFeedback();

@@ -12,7 +12,7 @@
 <p><img src="images/key-hud.png" alt="Desktop Play showing the Brass Key indicator, pickup confirmation and E: Open prompt"></p>
 <h2>Give an object a rule</h2>
 <p>For multiple requirements, choose <b>Edit event conditions…</b> from the condition node. Follow the <a href="35-gameplay-nodes.html#guards">Twin Locks example</a> to check two conditions and add an Else action.</p>
-<p>To edit the event alongside your scene, double-click a free prop in <b>Scene Objects</b>. The <a href="23-node-editor.html#objects">Node Editor</a> follows your selection. Use <b>Save Group</b> to reuse a pickup from <a href="23-node-editor.html#presets">Start from…</a> under <b>My Presets</b> or <b>Copy logic</b> and <b>Paste logic</b> for a quick copy. Renaming a unique pickup in <b>Give item</b> updates the objects that require it in this scene. Check the HUD and other rooms separately.</p>
+<p>Select a prop with an event in <b>Scene Objects</b>, <b>3D View</b> or <b>2D Layout</b>. The <a href="23-node-editor.html#objects">Node Editor</a> opens its graph automatically. Double-click a prop without logic in <b>Scene Objects</b> to add an event. Use <b>Save Group</b> to reuse a pickup from <a href="23-node-editor.html#presets">Start from…</a> under <b>My Presets</b> or <b>Copy logic</b> and <b>Paste logic</b> for a quick copy. Renaming a unique pickup in <b>Give item</b> updates the objects that require it in this scene. Check the HUD and other rooms separately.</p>
 <ol>
 <li>Select a free object in the map, scene list or 3D view. Choose <b>Gameplay → Node Editor</b>. Click <b>Start from…</b>, choose <b>Pickup</b> and click <b>Use preset</b>.</li>
 <li>Set <b>Trigger</b> to <b>Touch object</b>. Enter an item name in <b>Give item</b> and a confirmation in <b>Message</b>. Check <b>Remove object</b>. During Play the pickup disappears and its item enters inventory.</li>
@@ -25,8 +25,8 @@
 <p>Use <b>Play chime</b> for audible feedback when a rule succeeds. Choose the <b>Level exit</b> preset for a finish trigger and a replay prompt. See <a href="12-exploration.html">Build a first-person 3D exploration game</a> for a playable example.</p>
 <h2 id="switch">Open a timed gate with a switch</h2>
 <ol>
-<li>Choose <b>Project → New Key and Door Project…</b>. Double-click <b>brass-key #7</b> in <b>Scene Objects</b>. Change <b>Trigger</b> to <b>Interact</b> and set <b>Prompt</b> to Open gate. Clear <b>Give item</b> and <b>Message</b>, then clear <b>Remove object</b> and <b>Run once</b>.</li>
-<li>Click the gold <b>+</b> on the condition. Choose <b>Open target…</b>. Select <b>wooden-door #8</b> under <b>Target prop</b>, leave <b>Open for</b> at <b>5 s</b> and click <b>OK</b>. An <b>Open target</b> node shows the link.</li>
+<li>Choose <b>Project → New Key and Door Project…</b>. Select <b>brass-key #7</b> in <b>Scene Objects</b>. Change <b>Trigger</b> to <b>Interact</b> and set <b>Prompt</b> to Open gate. Clear <b>Give item</b> and <b>Message</b>, then clear <b>Remove object</b> and <b>Run once</b>.</li>
+<li>Click the gold <b>+</b> on the condition. Choose <b>Open target…</b>. In the <a href="15-workspace.html#tools">Tools dock</a>, select <b>wooden-door #8</b> under <b>Target prop</b>, leave <b>Open for</b> at <b>5 s</b> and click <b>OK</b>. An <b>Open target</b> node shows the link.</li>
 <li>Press <b>F5</b>. Approach the key to your left. At the Open gate prompt press <b>E</b> (<b>Center</b> on PicoCalc). The door disappears. You can walk through its space. It returns after five seconds, or when you step clear if you are still in the doorway.</li>
 </ol>
 <p><img src="images/open-target.png" alt="Open target in the Timed Gate sample with wooden-door #2 selected for five seconds"></p>

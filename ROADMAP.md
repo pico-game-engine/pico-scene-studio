@@ -2,6 +2,10 @@
 
 A creator should be able to start a project, build its scenes, give objects behavior, press Play, and run the same game on a Picoware device. The C++ desktop editor is the starting point. Pico Game Engine provides the game runtime. PicoGTA supplies a demanding example of a procedural 3D world, and two starter games will exercise both 2D and general-purpose 3D authoring.
 
+## Music and sound effects
+
+Open [Gem Audio](examples/Gem%20Audio.picoscene) to hear a melody and pickup effect in Gem Trail. [Audio Studio](help/43-audio-studio.html) provides a piano roll, a pitch editor and WAV export. The [audio roadmap](AUDIO_ROADMAP.md) tracks physical PicoCalc timing checks and future song arrangements.
+
 ## Where we are
 
 The editor already places and transforms objects, imports meshes, textures and billboards, generates the full static PicoGTA map or individual blocks, previews a scene in a separate window, and exports a C++ level. The offline guide covers these workflows. The original Python studio also has asset creation tools worth reusing. The C++ header export needs a host game. The one-room project can also build a self-contained Picoware SD app with walking and collision for face-colored mesh scenes on flat ground.

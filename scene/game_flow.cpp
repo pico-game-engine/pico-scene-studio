@@ -1,3 +1,4 @@
+#include "project_assets.hpp"
 #include "game_flow.hpp"
 #include "asset_document.hpp"
 #include <QDir>
@@ -106,7 +107,11 @@ QString load(const QString &manifest, const QString &editedPath, const Scene &ed
     if (!file.open(QIODevice::ReadOnly)) return file.errorString();
     const auto header=QJsonDocument::fromJson(file.readAll()).object();
     const bool configured=draft || header.contains("flow");
-    const auto graph=draft ? *draft : header["flow"].toObject();
+    auto graph=draft ? *draft : header["flow"].toObject();
+    if (!draft && !graph.isEmpty() && header.contains("assetProject")) {
+        error=project_assets::Store(QFileInfo(manifest).absoluteDir()).decodeFlow(graph);
+        if (!error.isEmpty()) return error;
+    }
     auto loadRoom=[&](const QString &path,PlayWorld &rooms) -> QString {
         Scene first;
         if (QFileInfo(path)==QFileInfo(editedPath)) first=edited;

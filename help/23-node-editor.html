@@ -3,6 +3,17 @@
 <body>
 <p><a href="38-sky-ferry.html#functions">Give props separate counters and state machines</a> or <a href="38-sky-ferry.html#panel">design an interactive panel</a> from Scene rules.</p>
 <h1>Build a gameplay rule and reuse it in another project</h1>
+<p><a href="43-audio-studio.html">Compose music and sound effects in Audio Studio</a> and add them to the scene. To revise a node, select <b>Loop music</b> or <b>Play sound</b> and click <b>Audio Studio…</b>. The audio panel takes the place of the graph. <b>Use track</b> or <b>Cancel</b> brings you back.</p>
+<h2 id="explorer">Find a scene rule with the Rule Explorer and object tabs</h2>
+<p>Choose <b>Gameplay → Node Editor → Scene rules</b>. The Rule Explorer on the left groups rules by trigger. Click a group to expand or collapse it. The number beside the group counts matching rules. Click a numbered action to see its connected nodes, including any shared branches. On a narrow dock, click <b>Rules</b> to open the list.</p>
+<ol>
+<li>Open <a href="38-sky-ferry.html">Sky Ferry</a> and select <b>brass-key #3</b> in <b>Scene Objects</b>. Its tab opens in <b>Scene rules</b>. It includes the functions the key calls.</li>
+<li>In <b>Find rule, prop or #…</b>, type <code>reward give</code> and press <b>Enter</b>. You should see <b>Function entry</b> with <code>reward</code>, <b>Prop state is</b> with <code>collected</code> and <b>Give item</b> with <code>Key</code>. The action keeps its scene number <b>#32</b>.</li>
+<li>Clear the search and click <b>#33 Hide prop</b>. Click <b>Back</b> to return to the reward or <b>Forward</b> to revisit the hide action. Each graph remembers your zoom and pan while you browse.</li>
+</ol>
+<p><img src="images/prop-rules.png" width="640" alt="Sky Ferry with the brass key tab selected and rule 32 giving the Key when the state is collected"></p>
+<p>Select <b>All rules</b> to search across the scene. Press <b>Ctrl+F</b> in the graph and type a prop, action, signal, variable or rule number. Try <code>self.calls</code>, <code>signal shop</code> or <code>#32</code>. Use <b>Alt+Left</b> and <b>Alt+Right</b> to retrace your steps.</p>
+<p><b>Overview</b>, <b>Frame All</b> or <b>Home</b> shows the entire graph, including unfinished nodes. Click a small colored block to open its branch, or zoom in to wire separate branches together. <b>Ctrl+A</b> on the canvas selects the visible nodes. Browsing preserves your draft and the order in which the game runs its rules.</p>
 <h2 id="live">Live node updates</h2>
 <p>Manual <b>Apply</b> is the default. Choose <b>Options → Live node updates</b> to make each valid Scene rules edit active as soon as you finish it. Studio remembers this choice. <b>File → Save</b> writes the scene to disk.</p>
 <ol>
@@ -10,7 +21,7 @@
 <li>Right-click the input on <b>Show message</b> to disconnect it. A banner explains the broken connection. The last valid rules stay active during a running test. A new Play, save or build waits for a valid graph.</li>
 <li>Drag from the output on <b>Always</b> back to the input on <b>Show message</b>. The warning clears. Start <b>Play Scene</b> to see “Ready!”</li>
 </ol>
-<p><img src="images/live-nodes.png" width="640" alt="Rule changes blocked banner above a disconnected Add to counter action. Both loose sockets show a red plus."></p>
+<p><img src="images/live-nodes.png" width="640" alt="Rule changes blocked banner above a disconnected Add to counter action. The loose input shows a red plus."></p>
 <p>Finish a value with <b>Enter</b> or click away. Use <b>Revert</b> to abandon an unfinished draft. After a successful live edit, use <b>Edit → Undo</b>. Turn off <b>Live node updates</b> to stage several edits before applying them together. Object events keep their existing immediate editing behavior. <b>Game Settings</b> has its own <b>Apply</b>.</p>
 <p>For project screens see <a href="34-game-flow.html#preview">preview a draft Game Flow</a>. For events in a running scene see <a href="05-play.html#live">test a live rule</a>.</p>
 <p>Choose <b>Gameplay → Node Editor</b> or <b>Project → Node Editor</b>. The panel first opens below the scene or tile map. You can keep editing the game while it stays open. Choose <b>Scene rules</b> for logic shared by the scene. Tile games open directly on that graph. Follow a wire from a green <b>Trigger</b> through an optional gold <b>Condition</b> to a purple <b>Action</b>. The number on each action sets the order in which the game checks its rule.</p>
@@ -41,11 +52,12 @@
 <p>Try <a href="35-gameplay-nodes.html">Twin Locks and Market Day</a> for <b>Object event</b>, <b>Pick in view</b>, signals, shop dialogue and named saves.</p>
 <h2 id="objects">Follow object logic from a key to its door</h2>
 <ol>
-<li>Open <a href="12-exploration.html">Beacon Run</a>. Double-click <b>brass-key #7</b> in <b>Scene Objects</b>. The node icon marks objects that already have an event. You can also select a prop and choose <b>Nodes</b> from the selection menu at the upper left of the view.</li>
+<li>Open <a href="12-exploration.html">Beacon Run</a>. Click <b>brass-key #7</b> once in <b>Scene Objects</b>. The node icon marks an existing event. The <b>Node Editor</b> opens on the key’s object graph.</li>
 <li>Follow <b>Touch object → Always</b>. Two wires lead to <b>Give item</b> and <b>Show message</b>. The checkboxes beside the graph show that the key disappears and plays a chime.</li>
 <li>Click <b>Used by wooden-door #8</b>. The door becomes selected and its graph appears. Click <b>Frame</b> to center the door. Follow <b>Interact → Has item → Go to scene</b>. Change <b>Otherwise</b> to <b>Bring the brass key.</b> Press <b>F5</b> and interact with the door before picking up the key. You should see your new hint.</li>
 <li>Stop Play. Choose <b>Given by brass-key #7</b> to return to the pickup. The dock also follows selections in <b>3D View</b>, <b>2D Layout</b> and <b>Scene Objects</b>.</li>
 </ol>
+<p>Select one prop at a time. If a prop has no event but a scene rule uses it, Studio opens <b>Scene rules</b> and selects the matching trigger or action. Try the patrolling crate in <a href="37-game-mechanics.html#route">Round Trip</a>. The <b>Waypoint patrol</b> action is selected. If a prop has no logic, double-click it in <b>Scene Objects</b> or choose <b>Nodes</b> to add an event.</p>
 <p><img src="images/object-nodes.png" width="610" alt="The selected brass key branches to Give item and Show message beneath Beacon Run"></p>
 <p><img src="images/door-nodes.png" width="610" alt="The door checks for Brass Key before changing scenes and links back to the pickup"></p>
 <h2>Rename a pickup and check its door</h2>
@@ -59,7 +71,7 @@
 <li>Select a free prop without an event. Click <b>+ Add event</b>. Open <b>Interact</b> and choose <b>Touch object</b>. Click the gold <b>+</b> beside <b>Always</b> and choose <b>Give item</b>. A new branch appears beside <b>Show message</b>. Click the item name to change it.</li>
 <li>Click <b>Save Group</b>, enter <b>Coin pickup</b> and click <b>OK</b>. Select a second prop and click <b>Start from…</b>. Choose <b>My Presets</b>, select <b>Coin pickup</b> and click <b>Use preset</b>. Edit its <b>Message</b> and return to the first prop. The first message stays the same.</li>
 </ol>
-<p>Saved object groups live on this computer and require <b>Stay here</b> with no linked target prop. Select one in <b>My Presets</b> and click <b>Remove</b> to delete it from the library. Existing copies stay on their props. For a quick copy, use <b>Copy logic</b> and <b>Paste logic</b>. An event with a scene destination can only be pasted within the same project.</p>
+<p>Saved object groups appear under <b>My Presets</b> on this computer. New and upgraded projects also store them in <b>Project groups</b>. Object groups require <b>Stay here</b> with no linked target prop. Select one in <b>My Presets</b> and click <b>Remove</b> to delete it from the library. Existing copies stay on their props. For a quick copy, use <b>Copy logic</b> and <b>Paste logic</b>. An event with a scene destination can only be pasted within the same project.</p>
 <h3>Connect a switch to another prop</h3>
 <ol>
 <li>Double-click a free prop in a 3D room. Click <b>Add event</b> if needed and choose <b>Interact</b>. Keep <b>Go to scene</b> at <b>Stay here</b> and clear <b>Finish game</b>.</li>
@@ -85,7 +97,7 @@
 </ul>
 <h3>Connect a note to a clue in Beacon Run</h3>
 <ol>
-<li>Open a fresh <a href="12-exploration.html">Beacon Run</a>. Double-click <b>wooden-table #5</b> in <b>Scene Objects</b>. Click <b>Start from…</b>, expand <b>Interaction</b> and select <b>Readable note</b>. Click <b>Use preset</b>. The table now gives <b>Note</b>. Edit <b>Message</b> to change what the player reads.</li>
+<li>Open a fresh <a href="12-exploration.html">Beacon Run</a>. Double-click <b>wooden-table #5</b> in <b>Scene Objects</b>. Click <b>Start from…</b>. In the <b>Object presets</b> tab in <a href="15-workspace.html#tools">Tools</a>, expand <b>Interaction</b> and select <b>Readable note</b>. Click <b>Use preset</b>. The table now gives <b>Note</b>. Edit <b>Message</b> to change what the player reads.</li>
 <li>Select <b>crate #6</b>. Use <b>Start from…</b> again and choose <b>Hidden clue</b> under <b>Quests &amp; Dialogue</b>. Click <b>Use preset</b>. The crate requires <b>Note</b> and gives <b>Clue</b>.</li>
 <li>Press <b>F5</b>. Press <b>E</b> at the crate when you see <b>Inspect</b>. You should see “Read the note first.” Use <b>Read</b> at the table, then inspect the crate again. This time you get the clue. To finish the sequence, give another free prop <b>Objective complete</b>. Reporting there with <b>Clue</b> shows a message and plays a chime once.</li>
 </ol>
@@ -122,7 +134,7 @@
 <p>When an item is picked up while the player lacks a Coin, the game shows “Ready!” and plays a chime. Use <b>Apply</b> to keep this rule or <b>Revert</b> to discard the example before continuing.</p>
 <h2 id="else">Connect an Else branch</h2>
 <ol>
-<li>Open <b>examples/Beat the Clock.picoscene</b> and choose <b>Gameplay → Node Editor</b>. Zoom in on the last <b>Timer expires</b> node. Follow its wire through <b>Score equals</b> to <b>Counter below</b>. Under <b>Properties</b>, <b>Combine</b> reads <b>AND</b>.</li>
+<li>Open <b>examples/Beat the Clock.picoscene</b> and choose <b>Gameplay → Node Editor</b>. Find <code>#7</code> and choose <b>End game</b> under <b>Timer expires · limit</b>. Click <b>Counter below</b>. Follow its wire through <b>Score equals</b> to <b>Counter below</b>. Under <b>Properties</b>, <b>Combine</b> reads <b>AND</b>.</li>
 <li>Select the orange <b>Else</b> node and click <b>Delete</b>. Select <b>Counter below</b>, then choose <b>Add Node → Else → Fail level</b>. Enter <b>Time up</b> as its value. Both <b>End game</b> and <b>Fail level</b> should now connect to the same condition.</li>
 <li>Click <b>Check rules</b>, then <b>Apply</b>. Press <b>F5</b> and <b>Enter</b>. Wait five seconds without moving. You should see <b>Time up</b>. Restart and move right three times. This time the numbered action ends the game with <b>You made it</b>.</li>
 </ol>
@@ -133,10 +145,15 @@
 <ol>
 <li>Open <a href="12-exploration.html">Beacon Run</a> and choose <b>Gameplay → Node Editor</b>. Choose <b>Scene rules</b>. In <b>Node Library</b>, expand <b>Timers &amp; Triggers</b> and double-click <b>Welcome</b>. A connected rule appears below the 3D view.</li>
 <li>In the panel header, choose <b>Dock → Dock Right</b> or drag the title to the highlighted right edge. Drag the divider to adjust the width. Double-click the <b>Action</b> header to zoom in. Click <b>Ready!</b> under <b>Show message</b>, type <b>Look for the key</b> and press <b>Enter</b>. The scene stays visible beside the graph.</li>
-<li>Press <b>Home</b> to see all nodes. Choose <b>Dock → Dock Bottom</b>. Click <b>Apply</b> to update the scene and keep the panel open. Press <b>F5</b> to try the message.</li>
+<li>Press <b>Home</b> to see all nodes. Choose <b>Dock → Dock Bottom</b>. Drag the short bar above the <b>Node Editor</b> title down to give the scene more space, then up to enlarge the graph. The selected node stays selected. Click <b>Apply</b> to update the scene. Press <b>F5</b> to try the message.</li>
 </ol>
 <p><img src="images/node-dock.png" width="610" alt="Node Editor docked under Beacon Run with the message node selected and its Value in Properties"></p>
-<p>The <b>Dock</b> menu also offers <b>Dock Left</b> and <b>Dock Top</b>. On a narrow dock, open <b>More</b> for commands such as <b>Frame All</b>. Click <b>Return to canvas</b> to float the panel, then <b>Detach window</b> to move it to another monitor. See <a href="15-workspace.html">Arrange the floating panels</a>.</p>
+<h3>Resize the Node Editor after restarting Studio</h3>
+<ol>
+<li>Quit Studio with the <b>Node Editor</b> docked at the bottom. Reopen Studio at the same window size. The graph should open at its saved height.</li>
+<li>Move the pointer over the bar centered above the panel. When the resize cursor appears, drag anywhere along that strip. The graph and scene share the available height. On a short window, scroll inside the panel to reach controls below the graph.</li>
+</ol>
+<p>Drag the <b>Node Editor</b> title to move the panel. The <b>Dock</b> menu also offers <b>Dock Left</b> and <b>Dock Top</b>. On a narrow dock, open <b>More</b> for commands such as <b>Frame All</b>. Click <b>Return to canvas</b> to float the panel, then <b>Detach window</b> to move it to another monitor. See <a href="15-workspace.html">Arrange the floating panels</a>.</p>
 <p><b>Close panel</b> hides the graph and keeps pending changes. Reopen it with <b>View → Node Editor</b>. <b>Revert</b> discards pending edits and reloads the scene rules. Saving, starting or resuming Play, and building apply valid edits first. If a rule is incomplete, fix the indicated connection or value, or click <b>Revert</b>. The editor remembers the panel position when you quit.</p>
 <h2>Show a welcome message and finish on the second gem</h2>
 <ol>
@@ -145,7 +162,7 @@
 <li>Return to <b>Node Library</b>, expand <b>Objectives &amp; Scoring</b> and double-click <b>Two gems</b>. Click the <b>Condition</b> header above <b>Score equals</b> and check that <b>Value</b> is 2. Click <b>Check rules</b>. You should see <b>Rules checked · 2</b>.</li>
 <li>Click <b>Apply</b>, save the scene and press <b>F5</b>, then <b>Enter</b>. You should see the welcome message. Collect two gems to end the round with “Two gems found”.</li>
 </ol>
-<p><img src="images/node-editor.png" width="610" alt="Docked Node Editor with Welcome and Two gems connected and score set to 2 in Properties"></p>
+<p><img src="images/node-editor.png" width="610" alt="Two gems selected in the Node Editor with Score equals set to 2 in Properties"></p>
 <h3>Count pickups in Scene rules</h3>
 <ol>
 <li>In a tile game connect <b>Item picked up</b> to <b>Add to counter</b>. Enter <code>coins=1</code> as the value and click <b>Apply</b>.</li>
@@ -157,7 +174,7 @@
 <li>Drag <b>Arrival</b> onto the canvas or select it and click <b>Insert Group</b>. Click <b>Welcome back!</b> under <b>Show message</b>. Type <b>Look for the key</b> and press <b>Enter</b>.</li>
 <li>Click <b>Apply</b> and press <b>F5</b>. The room opens with the new hint. The tile game and the saved Arrival group still say “Welcome back!”</li>
 </ol>
-<p><b>Save Group</b> saves a copy on this computer immediately, even if you later click <b>Revert</b> in the Node Editor. <b>−</b> (<b>Remove saved group</b>) deletes a saved group from the library. Existing scenes keep their copies. Groups marked <b>(unavailable)</b> use operations the open game cannot run.</p>
+<p>For Scene rules, <b>Save Group</b> adds a reusable copy to <b>Project groups</b> under <a href="44-project-assets.html">Project Assets</a> in new and upgraded projects. Studio also keeps a local copy in <b>My Presets</b> so you can insert it in other projects. Standalone scenes and older projects use the local library. Saving a group takes effect immediately, even if you later click <b>Revert</b>. <b>−</b> (<b>Remove saved group</b>) removes the local copy. Project groups and existing scenes keep their copies. Groups marked <b>(unavailable)</b> use operations the open game cannot run.</p>
 <h2>Drag a wire to connect or add a node</h2>
 <ol>
 <li>Click <b>Add Rule</b>. Drag from the <b>+</b> on <b>Always</b> to empty canvas. Choose <b>Play chime</b>. A new action appears with its wire already connected.</li>

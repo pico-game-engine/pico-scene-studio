@@ -1,3 +1,4 @@
+#include "tool_form.hpp"
 #include "studio_icons.hpp"
 #include "gameplay.hpp"
 #include "tile_workspace.hpp"
@@ -121,6 +122,7 @@ class TileBoard : public QWidget {
     PlayState *liveState() {return mode==Walking ? &state : nullptr;}
     bool failed=false;
     void startLevel() {
+        tracks.stop();
         field=session.rows; player=session.start(); score=0; mode=Walking;
         logicTimer.stop();
         items.clear(); state={}; notice.clear(); ending.clear(); failed=false;
@@ -390,7 +392,9 @@ class TileBoard : public QWidget {
             runRules("pickup");
             if (mode==Won || (score==session.gemCount() && !restored && state.dialogue.isEmpty())) {
                 mode=Won;
-                tracks.stop();
+                // Keep the pickup effect audible when the score replaces the map.
+                state.music.clear();
+                tracks.sync(state);
                 state.timers.clear();
                 modeChanged();
             }
@@ -581,40 +585,51 @@ TileWorkspace::TileWorkspace(TileGame &game, std::function<void()> beforeEdit, Q
     refresh();
 }
 void TileWorkspace::settings() {
-    TileGame draft=game;
+    auto &dialog=*new ToolForm(this);
+    auto &draft=dialog.keep<TileGame>(game);
     draft.initArt();
     auto initial=draft.art;
-    QDialog dialog(this); dialog.setWindowTitle("Game and sprites");
-    QSpinBox columns,rows;
+    dialog.setWindowTitle("Game and sprites");
+    auto &columns=dialog.control<QSpinBox>();auto &rows=dialog.control<QSpinBox>();
     columns.setRange(qMax(3,game.start().x()+1),64);
     rows.setRange(qMax(3,game.start().y()+1),64);
     columns.setValue(game.rows.first().size());rows.setValue(game.rows.size());
-    QFormLayout form(&dialog);
-    QLineEdit title(draft.title); title.setMaxLength(28);
-    QCheckBox sound("Play pickup sound"); sound.setChecked(draft.sound);
-    QComboBox frames,colors;
+    auto &form=*new QFormLayout(&dialog);
+    auto &title=dialog.control<QLineEdit>(draft.title); title.setMaxLength(28);
+    auto &sound=dialog.control<QCheckBox>("Play pickup sound"); sound.setChecked(draft.sound);
+    auto &frames=dialog.control<QComboBox>();auto &colors=dialog.control<QComboBox>();
     frames.addItems({"Player · frame 1","Player · frame 2","Gem · frame 1","Gem · frame 2"});
     for(int i=3;i<=8;i++) frames.addItem(QString("Player · frame %1").arg(i));
     for(int i=1;i<=8;i++) frames.addItem(QString("Tile %1").arg(i));
     colors.addItems({"Transparent","Cream","Gold","Teal"}); colors.setCurrentIndex(2);
-    PixelGrid pixels(draft);
+    auto &pixels=dialog.control<PixelGrid>(draft);
     connect(&frames,&QComboBox::currentIndexChanged,&dialog,[&](int i){ pixels.frame=i; pixels.update(); });
     connect(&colors,&QComboBox::currentIndexChanged,&dialog,[&](int i){ pixels.color=i; });
     form.addRow("Game title",&title); form.addRow(&sound); form.addRow("Columns",&columns); form.addRow("Rows",&rows); form.addRow("Sprite",&frames);
     form.addRow("Paint color",&colors); form.addRow(&pixels);
-    QDialogButtonBox buttons(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
+    auto &buttons=dialog.control<QDialogButtonBox>(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
     form.addRow(&buttons);
     connect(&buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
     connect(&buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
-    if (dialog.exec()!=QDialog::Accepted) return;
-    draft.title=title.text().trimmed(); if (draft.title.isEmpty()) draft.title=game.title;
-    draft.sound=sound.isChecked();
-    if((columns.value()<game.rows.first().size() || rows.value()<game.rows.size()) &&
-       QMessageBox::question(this,"Crop map","Remove cells outside the new size on all layers?")!=QMessageBox::Yes) return;
-    draft.resizeMap(columns.value(),rows.value());
-    if(game.art.isEmpty() && initial==draft.art) draft.art.clear();
-    if (draft.json()==game.json()) return;
-    beforeEdit(); game=std::move(draft); refresh();
+    connect(&dialog,&QDialog::accepted,this,[this,&draft,&title,&sound,&columns,&rows,initial,art=game.art] {
+        if(game.art!=art || columns.value()<=game.start().x() || rows.value()<=game.start().y()) {
+            QMessageBox::information(this,"Game and sprites","Sprites or player start changed. Reopen Game and sprites.");
+            return;
+        }
+        // Keep painting and gameplay changes made while this tab was open.
+        auto pixels=draft.art;
+        draft=game;
+        draft.art=std::move(pixels);
+        draft.title=title.text().trimmed(); if (draft.title.isEmpty()) draft.title=game.title;
+        draft.sound=sound.isChecked();
+        if((columns.value()<game.rows.first().size() || rows.value()<game.rows.size()) &&
+           QMessageBox::question(this,"Crop map","Remove cells outside the new size on all layers?")!=QMessageBox::Yes) return;
+        draft.resizeMap(columns.value(),rows.value());
+        if(game.art.isEmpty() && initial==draft.art) draft.art.clear();
+        if (draft.json()==game.json()) return;
+        beforeEdit(); game=std::move(draft); refresh();
+    });
+    dialog.present();
 }
 void TileWorkspace::refresh() {
     board->update(); syncControls();

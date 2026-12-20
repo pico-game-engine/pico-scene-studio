@@ -52,7 +52,7 @@
 <p><img src="images/function-presets.png" alt="Node Library showing Reward function, Input cooldown and Delayed interaction"></p>
 <h2 id="debug">Stop before an action and edit a live counter</h2>
 <ol>
-<li>Open the original Cloud Run. Choose <b>View → Play Inspector</b>. Increase <b>Breakpoint off</b> to <b>Break before rule #22</b>. Start Play and collect the first gem. The paused inspector shows the reward calculation before it runs.</li>
+<li>Open the original Cloud Run. Choose <b>View → Play Inspector</b>. Increase <b>Breakpoint off</b> to <b>Break before rule #22</b>. Start Play and collect the first gem. The same dock switches to the paused inspector and shows the reward calculation before it runs.</li>
 <li>Under <b>Counter name</b> enter <code>points</code>, set the number to 30 and click <b>Set value</b>. Click <b>Step</b>. The calculation runs once. The next action pauses with <code>points = 40</code>.</li>
 <li>Click <b>Clear breakpoint</b> to continue without another stop. <b>Resume</b> keeps the breakpoint. You can also change a counter in the running inspector. Edits affect this run only.</li>
 </ol>
@@ -61,7 +61,7 @@
 
 <h2 id="route">Draw a waypoint patrol and test pathfinding</h2>
 <ol>
-<li>Open <b>examples/Round Trip.picoscene</b>. In <b>Scene rules</b> select <b>Waypoint patrol</b>. Choose <b>Edit waypoints…</b> in Properties. The gold ring marks the target prop, dots mark prop centres and numbers show stop order.</li>
+<li>Open <b>examples/Round Trip.picoscene</b>. In <b>Scene rules</b> select <b>Waypoint patrol</b>. Choose <b>Edit waypoints…</b> in Properties. The patrol opens in <a href="15-workspace.html#tools">Tools</a>. The gold ring marks the target prop, dots mark prop centres and numbers show stop order.</li>
 <li>Drag a stop to move it. Click empty space to append a stop or right-click a stop to remove it. Choose a speed, click <b>OK</b> and <b>Apply</b>. The prop loops through the stops in world X and Z.</li>
 <li>Play the original route. The crate detours around the middle obstacle on the first leg. Press <b>E</b> or PicoCalc <b>Center</b>. <b>Find path to player</b> replaces the patrol and brings the crate to you.</li>
 </ol>

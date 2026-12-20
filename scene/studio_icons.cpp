@@ -149,6 +149,25 @@ QIcon glyph(Mark mark) {
         p.drawLine(2,10,22,10);line({{7,4},{12,21},{17,4}});break;
     case M::Flag:
         p.drawLine(4,3,4,21);p.drawPolygon(QPolygonF{{4,4},{20,4},{16,9},{20,14},{4,14}});break;
+    case M::Audio:
+        for(int x:{4,8,12,16,20}) {
+            int h=x==12?9:x==8?5:x==16?6:2;
+            p.drawLine(x,12-h,x,12+h);
+        }
+        break;
+    case M::Music:
+        line({{8,17},{8,6},{20,3},{20,14}});
+        p.drawLine(8,10,20,7);
+        p.setBrush(Qt::white);
+        p.drawEllipse(2,15,6,5);p.drawEllipse(14,12,6,5);break;
+    case M::Loop:
+        line({{3,11},{3,8},{5,6},{20,6}});
+        line({{17,3},{20,6},{17,9}});
+        line({{21,13},{21,16},{19,18},{4,18}});
+        line({{7,15},{4,18},{7,21}});break;
+    case M::Rest:
+        line({{3,9},{6,9},{11,5},{11,19},{6,15},{3,15},{3,9}});
+        p.drawLine(15,9,21,15);p.drawLine(15,15,21,9);break;
     case M::Dice:
         box(3,3,18,18);p.setBrush(Qt::white);
         for(int i:{7,12,17})p.drawEllipse(QPoint(i,i),1,1);break;
@@ -189,6 +208,13 @@ QIcon commandIcon(QString text) {
         mark("Debug Scene|Clear breakpoint|Breakpoint",M::Debug);
         mark("Play Inspector",M::Inspector);
         mark("Stop",M::Stop);
+        mark("Audio Studio|Test FX",M::Audio);
+        mark("Loop",M::Loop);
+        mark("Rest",M::Rest);
+        mark("Mutate",M::Scatter);
+        mark("Use track",M::Check);
+        mark("Add on start|Add on pickup|Add on hit",M::Add);
+        mark("Oct −",M::Down);mark("Oct +",M::Up);
         mark("Live node updates",M::Live);
         mark("Resource budget|Budget",M::Gauge);
         mark("Paste|Paste logic",M::Paste);
@@ -222,7 +248,7 @@ QIcon commandIcon(QString text) {
         asset("Browse|Open|Open Level|Open selected|Open Log Folder|Open output folder|Project Browser|Choose Image",I::Open);
         asset("Save|Save as|Save Group|Save Flow|Save layout|Save Prop Prefab|Save Terrain to Library|Save track",I::Save);
         asset("Restore layout|Restore Defaults|Reset|Refresh|Retry|Reset Direction|Recover scene|Revert|Revert Flow|Revert Linked Prop",I::Return);
-        asset("Export|Export PNG|Export C++ header",I::Export);
+        asset("Export|Export WAV|Export PNG|Export C++ header",I::Export);
         asset("Bake to Mesh|Bake Chunk to Library|Bake to face colors|Review bake",I::Bake);
         asset("Delete|Delete keyframe|Delete pose|Delete Node|Delete Nodes|Remove|Remove object|Remove Terrain|Remove Slice|Remove Image|Remove Last Button",I::Delete);
         asset("Edit|Edit Node|Edit Menu|Edit Logo|Edit layer|Edit grid placement|Asset Editor",I::Pencil);

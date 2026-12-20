@@ -1,3 +1,4 @@
+#include "project_assets.hpp"
 #include "project_checks.hpp"
 #include "graph_checks.hpp"
 #include "play_collision.hpp"
@@ -143,6 +144,10 @@ QList<Issue> projectIssues(const QString &project,const QString &file,const Scen
         if(f.open(QIODevice::ReadOnly) && f.size()<=flow::manifestLimit) {
             const auto header=QJsonDocument::fromJson(f.readAll()).object();
             graph=header["flow"].toObject();
+            if (!graph.isEmpty() && header.contains("assetProject")) {
+                const auto issue=project_assets::Store(QFileInfo(project).absoluteDir()).decodeFlow(graph);
+                if (!issue.isEmpty()) out.append({Issue::General,"Project",issue});
+            }
             if(header.isEmpty() || (header.contains("flow") && graph.isEmpty()))
                 out.append({Issue::General,"Project","Invalid project or empty Game Flow. Check the project file."});
         } else out.append({Issue::General,"Project","Cannot read the project file or it exceeds 4 MiB."});

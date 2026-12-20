@@ -7,7 +7,7 @@
 <h2>Package Beacon Run</h2>
 <ol>
 <li>Open <b>BeaconRun.picoproject</b>, or choose <b>Project → New 3D Exploration Game…</b> and name the folder <b>BeaconRun</b>.</li>
-<li>Choose <b>Build → Package Game…</b>. Save the ZIP wherever you want to share it from. The package follows <a href="34-game-flow.html">Game Flow</a> or starts at the opening scene. It includes rooms connected by doors. Current edits in an open, reachable room are included. A standalone scene packages directly.</li>
+<li>Choose <b>Build → Package Game…</b>. New and upgraded projects suggest <code>builds/</code>. You can choose another destination. For a project you can edit, use <a href="44-project-assets.html">Archive Project…</a>. The package follows <a href="34-game-flow.html">Game Flow</a> or starts at the opening scene. It includes rooms connected by doors. Current edits in an open, reachable room are included. A standalone scene packages directly.</li>
 <li>When <b>Package ready</b> appears, check the scene list and the SD game name. Click <b>Open output folder</b> to find the ZIP. You can rename the ZIP before sending it. The app name inside stays the same.</li>
 </ol>
 <p>Check the SD name when your project name contains spaces, punctuation or accents. For example, <b>Moon Run</b> becomes <b>Game_Moon_Run_3120cbde00.py</b> and <b>Moon_Run</b> stays <b>Game_Moon_Run.py</b>. The suffix stays the same on later builds. An older copy under a previous name remains on the card.</p>
@@ -21,7 +21,7 @@
 <p>2D games use the same command. Package <b>GemTrail.picoproject</b> to get <b>Game_GemTrail.py</b> with the tile map and sprites embedded. Its README includes the collection game controls.</p>
 <h2>Fix a missing room</h2>
 <ol>
-<li>If the build fails, read the last line of <b>Build Output</b>. It identifies the source scene, the object number and asset name, and the destination it tried to load.</li>
+<li>If the build fails, open the <b>Build Output</b> tab in <a href="15-workspace.html#tools">Tools</a> and read its last line. It identifies the source scene, the object number and asset name, and the destination it tried to load.</li>
 <li>In the example below, open <b>scenes/main.picoscene</b>, double-click the wooden door in <b>Scene Objects</b>. Set <b>Go to scene</b> to the intended room. If the file was moved accidentally, restore it at <b>scenes/second.picoscene</b> instead.</li>
 <li>Save the change, then run <b>Package Game…</b> again. <b>Package ready</b> and the output path confirm that the new archive was written.</li>
 </ol>

@@ -1,6 +1,7 @@
 #pragma once
 #include "node_canvas.hpp"
-#include <QDialog>
+#include "studio_icons.hpp"
+#include "play_media.hpp"
 #include <QLabel>
 #include "node_design.hpp"
 #include "room_design.hpp"
@@ -16,66 +17,76 @@ public:
     QRect handle;
     QPoint offset;
     std::function<void(QPoint)> moveLayer;
-    InterfacePreview() { setFixedSize(320,320);setCursor(Qt::OpenHandCursor); }
+    InterfacePreview() { setMinimumSize(166,166);setCursor(Qt::OpenHandCursor); }
+    QRect screen() const {
+        int side=qMin(width(),height());
+        return {(width()-side)/2,(height()-side)/2,side,side};
+    }
+    QPoint logical(QPoint at) const {return ((at-screen().topLeft())*(320./screen().width()));}
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);
+        p.fillRect(rect(),palette().window());
+        p.translate(screen().topLeft());
+        p.scale(screen().width()/320.,screen().height()/320.);
         auto font=p.font();font.setPixelSize(12);p.setFont(font);
-        p.fillRect(rect(),QColor("#1a303c"));
-        p.setPen(QColor("#264452"));
+        p.fillRect(0,0,320,320,palette().base());
+        p.setPen(palette().mid().color());
         for(int i=0;i<320;i+=16) {p.drawLine(i,0,i,320);p.drawLine(0,i,320,i);}
-        drawWidgets(p,rect(),sample,items);
+        drawWidgets(p,{0,0,320,320},sample,items);
         sample.room.draw(p,sample,items);
         if(handle.isValid()) {
-            p.setPen(QPen(QColor("#f5bf67"),1,Qt::DashLine));p.setBrush(Qt::NoBrush);
+            p.setPen(QPen(palette().highlight().color(),1,Qt::DashLine));p.setBrush(Qt::NoBrush);
             p.drawRect(handle.adjusted(0,0,-1,-1));
         }
     }
     void mousePressEvent(QMouseEvent *e) override {
-        offset=handle.contains(e->pos()) ? e->pos()-handle.topLeft() : QPoint();
-        if(e->button()==Qt::LeftButton) moveLayer(e->pos()-offset);
+        dragging=e->button()==Qt::LeftButton && screen().contains(e->pos());
+        if(!dragging) return;
+        auto at=logical(e->pos());
+        offset=handle.contains(at) ? at-handle.topLeft() : QPoint();
+        moveLayer(at-offset);
     }
     void mouseMoveEvent(QMouseEvent *e) override {
-        if(e->buttons()&Qt::LeftButton) moveLayer(e->pos()-offset);
+        if(dragging && e->buttons()&Qt::LeftButton) moveLayer(logical(e->pos())-offset);
+    }
+    bool dragging=false;
+    void mouseReleaseEvent(QMouseEvent *) override {dragging=false;
     }
 };
 
-inline bool designInterface(QWidget *parent,Graph &graph,GameKind kind,int &selected) {
-    Graph draft=graph;
-    QDialog d(parent);d.setWindowTitle("UI Designer");
-    QVBoxLayout layout(&d);
-    QHBoxLayout tools,body;
-    layout.addLayout(&tools);layout.addLayout(&body);
+class InterfaceDesigner final : public QWidget {
+    Canvas &canvas;
+    Graph draft;
+    QJsonArray original;
+    GameKind kind=GameKind::Room;
     QComboBox type,event;
-    type.addItem("Health bar","hud");type.addItem("Counter","counter");type.addItem("Text","text");
-    if(kind==GameKind::Room) for(auto name:QStringList{"Menu","Dialogue","Inventory","Shop"}) type.addItem(name,name.toLower());
-    event.addItem("Game starts","start");
-    if(kind==GameKind::Room) event.addItem("Interact","interact");
-    event.addItem("Signal received","signal");
-    QLineEdit signal;signal.setPlaceholderText("Signal name");signal.setMaxLength(20);signal.setEnabled(false);
-    QPushButton add("Add layer"),edit("Edit layer…");
-    tools.addWidget(&type);tools.addWidget(&event);tools.addWidget(&signal);tools.addWidget(&add);
-    QObject::connect(&event,&QComboBox::currentIndexChanged,&d,[&]{signal.setEnabled(event.currentData()=="signal");});
+    QLineEdit signal;
+    QPushButton add{"Add layer"},use{"Use layers"},cancel{"Cancel"};
     InterfacePreview preview;
-    body.addWidget(&preview);
-    QVBoxLayout sidebar;body.addLayout(&sidebar);
-    QHBoxLayout position;
-    sidebar.addWidget(new QLabel("Layers in execution order"));
-    QListWidget layers;layers.setMinimumWidth(255);sidebar.addWidget(&layers);
-    sidebar.addWidget(&edit);
+    LayerProperties properties;
+    QListWidget layers;
     QSpinBox x,y;
-    x.setPrefix("X   ");y.setPrefix("Y   ");
-    position.addWidget(&x);position.addWidget(&y);sidebar.addLayout(&position);
-    QCheckBox snap("Snap to 8 px");sidebar.addWidget(&snap);
-    QCheckBox isolate("Solo selected layer");sidebar.addWidget(&isolate);
-    QLabel hint;hint.setWordWrap(true);hint.setMaximumWidth(620);hint.setMinimumHeight(40);layout.addWidget(&hint);
-    QDialogButtonBox buttons(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
-    layout.addWidget(&buttons);
-    auto current=[&](){return layers.currentItem()?layers.currentItem()->data(Qt::UserRole).toInt():-1;};
-    auto refresh=[&] {
+    QCheckBox snap{"Snap to 8 px"},isolate{"Solo selected layer"};
+    QLabel hint;
+    int current() const {return layers.currentItem()?layers.currentItem()->data(Qt::UserRole).toInt():-1;}
+    QString label(const Node &node) const {
+        const auto f=node.value.split('|');
+        return node.op=="panel" ? f.value(0)+" · "+f.value(1) : f.value(1)+" · "+f.value(0);
+    }
+    void selectLayer() {
         int i=current();
-        edit.setEnabled(i>=0);x.setEnabled(i>=0);y.setEnabled(i>=0);
+        properties.load(i<0?QString():draft[i].op,i<0?QString():draft[i].value);
+        refresh();
+    }
+    void message(const QString &text) {
+        hint.setText(text);
+        hint.setToolTip(text);
+    }
+    void refresh() {
+        int i=current();
+        x.setEnabled(i>=0);y.setEnabled(i>=0);
         auto &state=preview.sample;
-        state.hp=72;state.hud.clear();state.room.panel.clear();preview.items={"Coin","Key","Pass"};
+        state.hp=72;state.counters.clear();state.room.selected=properties.selectedButton();state.hud.clear();state.room.panel.clear();preview.items={"Coin","Key","Pass"};
         QStringList warnings;
         QMap<int,QRect> boxes;
         for(int j=0;j<draft.size();++j) {
@@ -110,46 +121,31 @@ inline bool designInterface(QWidget *parent,Graph &graph,GameKind kind,int &sele
                 warnings<<draft[j].op+" "+draft[j].value;
             }
         }
-        hint.setText(i<0 ? "Choose an element and trigger, then add a layer." :
+        message(i<0 ? "Choose an element and trigger, then add a layer." :
             "Drag to move. Play follows the connected conditions. "+warnings.join(" · "));
-        hint.setTextFormat(Qt::PlainText);
+
         preview.update();
-    };
-    QObject::connect(&isolate,&QCheckBox::toggled,&d,refresh);
-    auto populate=[&](int chosen) {
+    }
+    void populate(int chosen) {
         QSignalBlocker block(layers);
         layers.clear();
         for(int i=0;i<draft.size();++i) {
             const auto &node=draft[i];
             if(node.op!="panel" && node.op!="hud") continue;
-            auto f=node.value.split('|');
-            auto text=node.op=="panel" ? f.value(0)+" · "+f.value(1) : f.value(1)+" · "+f.value(0);
-            auto *item=new QListWidgetItem(text,&layers);
+            auto *item=new QListWidgetItem(studio_icons::commandIcon(node.op=="panel"?"Panels":"Game Settings"),label(node),&layers);
             item->setData(Qt::UserRole,i);
             if(i==chosen) layers.setCurrentItem(item);
         }
         if(layers.currentRow()<0 && layers.count()) layers.setCurrentRow(0);
+        selectLayer();
+    }
+    void moveLayer(QPoint p) {
+        int i=current();if(i<0) return;
+        auto align=[&](int v,int limit){return qBound(0,snap.isChecked()?qRound(v/8.)*8:v,limit);};
+        draft[i].value=properties.value(align(p.x(),x.maximum()),align(p.y(),y.maximum()));
         refresh();
-    };
-    preview.moveLayer=[&](QPoint p){
-        int i=current();if(i<0) return;
-        auto &node=draft[i];auto f=node.value.split('|');
-        if(f.size()<5) return;
-        const int j=node.op=="panel"?2:3;
-        auto align=[&](int value,int limit){return qBound(0,snap.isChecked()?qRound(value/8.)*8:value,limit);};
-        f[j]=QString::number(align(p.x(),x.maximum()));f[j+1]=QString::number(align(p.y(),y.maximum()));
-        node.value=f.join('|');refresh();
-    };
-    for(auto *spin:{&x,&y}) QObject::connect(spin,&QSpinBox::valueChanged,&d,[&]{preview.moveLayer({x.value(),y.value()});});
-    QObject::connect(&layers,&QListWidget::currentRowChanged,&d,refresh);
-    QObject::connect(&edit,&QPushButton::clicked,&d,[&]{
-        int i=current();if(i<0) return;
-        auto &n=draft[i];
-        auto v=n.op=="panel"?panelDialog(&d,n.value):designValue(&d,draft,i);
-        if(!v.isEmpty()) {n.value=v;populate(i);}
-    });
-    QObject::connect(&layers,&QListWidget::itemDoubleClicked,&edit,&QPushButton::click);
-    QObject::connect(&add,&QPushButton::clicked,&d,[&] {
+    }
+    void addLayer() {
         QString trigger=event.currentData().toString();
         if(trigger=="signal") trigger+=":"+signal.text().trimmed();
         auto mode=type.currentData().toString();
@@ -162,7 +158,7 @@ inline bool designInterface(QWidget *parent,Graph &graph,GameKind kind,int &sele
         if(panel) value=mode+"|"+type.currentText()+"|28|51|-"+(mode=="inventory"?"":"|Close=-");
         QJsonArray rows{QJsonArray{trigger,"always","",panel?"panel":"hud",value}};
         auto issue=validateRules(rows,kind);
-        if(!issue.isEmpty()) {hint.setText(issue);return;}
+        if(!issue.isEmpty()) {message(issue);return;}
         const auto origin=draft.isEmpty()?QPointF():bounds(draft).bottomLeft()+QPointF(0,50);
         const int base=draft.size();
         for(auto node:fromRules(rows)) {
@@ -170,11 +166,105 @@ inline bool designInterface(QWidget *parent,Graph &graph,GameKind kind,int &sele
             node.pos+=origin;draft.append(node);
         }
         populate(draft.size()-1);
-    });
-    QObject::connect(&buttons,&QDialogButtonBox::accepted,&d,&QDialog::accept);
-    QObject::connect(&buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);
-    populate(selected);
-    if(d.exec()!=QDialog::Accepted || encode(graph)==encode(draft)) return false;
-    graph=draft;selected=current();return true;
-}
+    }
+    void apply() {
+        if(encode(canvas.graph)!=original) {
+            message("Scene rules changed. Cancel and reopen UI Designer to load the new rules.");
+            return;
+        }
+        for(int i=0;i<draft.size();++i) {
+            const auto &n=draft[i];
+            if(n.op!="panel" && n.op!="hud") continue;
+            const auto issue=validateRules(QJsonArray{QJsonArray{"start","always","",n.op,n.value}},kind);
+            if(!issue.isEmpty()) {
+                for(int j=0;j<layers.count();++j)
+                    if(layers.item(j)->data(Qt::UserRole).toInt()==i) layers.setCurrentRow(j);
+                message(issue);
+                return;
+            }
+        }
+        if(original!=encode(draft)) {
+            canvas.checkpoint();
+            canvas.graph=draft;
+            original=encode(draft);
+        }
+        int i=current();
+        if(i>=0) canvas.selected={i};
+        canvas.refresh();
+        done();
+        if(i>=0) canvas.focusNode(i);
+    }
+public:
+    std::function<void()> done;
+    void begin(GameKind next,bool reset=false) {
+        // Hidden work stays local until Use layers. Don't silently overwrite a changed graph.
+        if(!reset && next==kind && encode(draft)!=original) {
+            if(encode(canvas.graph)!=original) message("Scene rules changed. Cancel to reload the graph.");
+            return;
+        }
+        kind=next;
+        draft=canvas.graph;
+        original=encode(draft);
+        type.clear();event.clear();signal.clear();
+        type.addItem("Health bar","hud");type.addItem("Counter","counter");type.addItem("Text","text");
+        if(kind==GameKind::Room) for(auto name:QStringList{"Menu","Dialogue","Inventory","Shop"}) type.addItem(name,name.toLower());
+        event.addItem("Game starts","start");
+        if(kind==GameKind::Room) event.addItem("Interact","interact");
+        event.addItem("Signal received","signal");
+        populate(canvas.current());
+    }
+    InterfaceDesigner(Canvas &source,QWidget *parent) : QWidget(parent),canvas(source) {
+        setObjectName("InterfaceDesigner");
+        auto *layout=new QVBoxLayout(this);
+        layout->setContentsMargins(5,2,5,4);
+        layout->setSpacing(3);
+        auto *tools=new QHBoxLayout;
+        layout->addLayout(tools);
+        tools->addWidget(new QLabel("Layer"));
+        tools->addWidget(&type);tools->addWidget(new QLabel("Trigger"));tools->addWidget(&event);
+        signal.setPlaceholderText("Signal name");signal.setMaxLength(20);signal.setMaximumWidth(154);
+        signal.hide();
+        type.setObjectName("LayerType");event.setObjectName("LayerTrigger");signal.setObjectName("LayerSignal");
+        add.setIcon(studio_icons::glyph(studio_icons::Mark::Add));add.setObjectName("AddLayer");
+        tools->addWidget(&signal);tools->addWidget(&add);
+        tools->addStretch();
+        tools->addWidget(&snap);tools->addWidget(&isolate);
+        auto *body=new QHBoxLayout;
+        layout->addLayout(body,1);
+        auto *sidebar=new QVBoxLayout;sidebar->setSpacing(3);
+        auto *heading=new QLabel("Layers in execution order");heading->setObjectName("PanelHeading");
+        sidebar->addWidget(heading);
+        layers.setObjectName("InterfaceLayers");layers.setMinimumWidth(196);
+        layers.setIconSize({18,18});
+        sidebar->addWidget(&layers,1);
+        auto *position=new QHBoxLayout;
+        x.setPrefix("X   ");y.setPrefix("Y   ");
+        x.setObjectName("LayerX");y.setObjectName("LayerY");
+        position->addWidget(&x);position->addWidget(&y);sidebar->addLayout(position);
+        body->addLayout(sidebar,2);
+        preview.setObjectName("InterfacePreview");
+        body->addWidget(&preview,3);body->addWidget(&properties,4);
+        auto *footer=new QHBoxLayout;
+        hint.setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
+        hint.setTextFormat(Qt::PlainText);hint.setObjectName("LayerFeedback");
+        cancel.setObjectName("CancelLayers");cancel.setIcon(studio_icons::glyph(studio_icons::Mark::Close));
+        use.setObjectName("Main");use.setIcon(studio_icons::glyph(studio_icons::Mark::Check));
+        footer->addWidget(&hint,1);footer->addWidget(&cancel);footer->addWidget(&use);
+        layout->addLayout(footer);
+        connect(&event,&QComboBox::currentIndexChanged,this,[this]{signal.setVisible(event.currentData()=="signal");});
+        connect(&isolate,&QCheckBox::toggled,this,&InterfaceDesigner::refresh);
+        connect(&layers,&QListWidget::currentRowChanged,this,&InterfaceDesigner::selectLayer);
+        connect(&add,&QPushButton::clicked,this,&InterfaceDesigner::addLayer);
+        connect(&use,&QPushButton::clicked,this,&InterfaceDesigner::apply);
+        connect(&cancel,&QPushButton::clicked,this,[this]{begin(kind,true);done();});
+        preview.moveLayer=[this](QPoint p){moveLayer(p);};
+        for(auto *spin:{&x,&y}) connect(spin,&QSpinBox::valueChanged,this,[this]{moveLayer({x.value(),y.value()});});
+        properties.changed=[this]{
+            int i=current();if(i<0) return;
+            draft[i].value=properties.value(properties.bar()?qMin(x.value(),216):x.value(),y.value());
+            layers.currentItem()->setText(label(draft[i]));
+            refresh();
+        };
+    }
+};
 }

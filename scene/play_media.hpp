@@ -17,6 +17,7 @@ class TrackPlayer {
     Channel music, effect;
   public:
     static QString status();
+    static QByteArray render(const QString &value,int rate,int channels);
     void sync(const PlayState &state);
     void preview(const QString &value);
     void stop();

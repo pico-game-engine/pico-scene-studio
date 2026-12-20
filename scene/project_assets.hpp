@@ -1,0 +1,47 @@
+#pragma once
+#include "document.hpp"
+#include <QDir>
+#include <functional>
+
+class QWidget;
+
+namespace project_assets {
+struct Entry {
+    QString id,kind,name,path;
+    QStringList uses;
+    bool duplicate=false;
+};
+QString projectId(const QString &manifest);
+QString manifestFor(const QString &path,const QString &id);
+QString prepare(const QDir &root);
+QString directory(const QString &manifest,const QString &relative);
+QStringList sources(const QDir &root);
+QString upgrade(const QString &manifest,const QString &folder,Library library,QString &result);
+
+class Store {
+    QDir root;
+    QMap<QString,QString> files;
+    QHash<QString,QString> kinds;
+    QMap<QString,QJsonValue> resolved;
+    QMap<QString,QSet<QString>> dependencies;
+    QString error;
+    QJsonValue put(const QString &kind,const QString &name,const QJsonValue &value);
+    QJsonValue model(QJsonObject data);
+    QJsonValue action(const QString &op,const QJsonValue &value);
+    QJsonArray layout(QJsonArray nodes);
+    QJsonValue expand(QJsonValue value,int depth,qint64 &budget,QSet<QString> *refs);
+    QJsonObject record(const QString &relative);
+public:
+    explicit Store(const QDir &dir);
+    QString encodeScene(QByteArray &bytes,const QString &id,const QString &name);
+    QString decodeScene(QByteArray &bytes);
+    QString encodeFlow(QJsonObject &flow);
+    QString decodeFlow(QJsonObject &flow);
+    QString addModel(const Asset &asset);
+    QString save(const QString &kind,const QString &name,const QJsonValue &data);
+    QString inspect(const QStringList &scenes,QList<Entry> &entries);
+    QString read(const QString &id,QJsonValue &value);
+    QList<QPair<QString,QJsonValue>> values(const QString &kind);
+};
+void browse(QWidget *parent,const QString &manifest,std::function<void(const Entry &,const QJsonValue &)> use);
+}

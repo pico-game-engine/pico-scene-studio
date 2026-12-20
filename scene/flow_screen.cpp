@@ -1,3 +1,4 @@
+#include "tool_form.hpp"
 #include "game_flow.hpp"
 #include "asset_document.hpp"
 #include <QCheckBox>
@@ -105,9 +106,9 @@ class ScreenCanvas final : public QWidget {
 };
 }
 
-bool editScreen(QWidget *parent,QJsonObject &screen,GameDisplay display) {
+void editScreen(QWidget *parent,const QJsonObject &screen,GameDisplay display,std::function<void(QJsonObject)> apply) {
     const auto kind=screen["kind"].toString();
-    QDialog d(parent);
+    auto &d=*new ToolForm(parent);
     d.setObjectName("FlowScreenEditor");
     d.setWindowTitle(kind=="splash" ? "Logo Editor" : name(kind)+" Editor");
     auto *outer=new QVBoxLayout(&d);
@@ -223,7 +224,7 @@ bool editScreen(QWidget *parent,QJsonObject &screen,GameDisplay display) {
     buttons->button(QDialogButtonBox::Ok)->setText("Apply");
     outer->addWidget(buttons);
     QObject::connect(buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);
-    QObject::connect(buttons,&QDialogButtonBox::accepted,&d,[&]{
+    QObject::connect(buttons,&QDialogButtonBox::accepted,&d,[view,&d]{
         const auto lines=view->node["title"].toString().split('\n');
         if (lines.size()>32 || std::any_of(lines.begin(),lines.end(),[](QString s){return s.size()>32;})) {
             QMessageBox::warning(&d,"Credits","Use up to 32 lines with up to 32 characters each.");return;
@@ -234,10 +235,12 @@ bool editScreen(QWidget *parent,QJsonObject &screen,GameDisplay display) {
         d.accept();
     });
     d.resize(748,510);
-    if (d.exec()!=QDialog::Accepted) return false;
-    screen=view->node;
-    if (view->image.isNull()) screen.remove("art");
-    else screen["art"]=encodePicture(view->image);
-    return true;
+    QObject::connect(&d,&QDialog::accepted,&d,[view,apply]{
+        auto result=view->node;
+        if (view->image.isNull()) result.remove("art");
+        else result["art"]=encodePicture(view->image);
+        apply(result);
+    });
+    d.present();
 }
 }

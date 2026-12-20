@@ -282,7 +282,7 @@ void PresetBrowser::refresh() {
     const QSignalBlocker guard(list);
     list->clear();
     const QStringList categories={"Favorites","Recently Used","Interaction","Inventory","Doors & Travel",
-        "Quests & Dialogue","Objectives & Scoring","Timers & Triggers","Functions","Player & Health","Game Flow","My Presets"};
+        "Quests & Dialogue","Objectives & Scoring","Timers & Triggers","Functions","Player & Health","Game Flow","Project groups","My Presets"};
     const bool props=std::any_of(entries.cbegin(),entries.cend(),[](const auto &p){return p.object();});
     const bool rules=std::any_of(entries.cbegin(),entries.cend(),[](const auto &p){return !p.object();});
     QTreeWidgetItem *selected=nullptr;

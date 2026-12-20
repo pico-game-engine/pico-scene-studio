@@ -1,140 +1,112 @@
 #pragma once
-#include "play_media.hpp"
-#include <QComboBox>
-#include <QDialogButtonBox>
-#include <QFormLayout>
-#include <QLineEdit>
-#include <QMouseEvent>
-#include <QPainter>
-#include <QPushButton>
-#include <QSettings>
-#include <QSpinBox>
-#include <QVBoxLayout>
+#include "room_design.hpp"
+#include <QSignalBlocker>
+#include <QStackedWidget>
 
 namespace studio_nodes {
-class HudPreview final : public QWidget {
-  public:
-    PlayState sample;
-    QSet<QString> items;
-    std::function<void(QPoint)> place;
-    HudPreview() { setFixedSize(320,320);setCursor(Qt::CrossCursor); }
-    void paintEvent(QPaintEvent *) override {
-        QPainter p(this);
-        p.fillRect(rect(),QColor("#253a48"));
-        p.setPen(QColor("#39515f"));
-        for (int i=0;i<320;i+=20) {p.drawLine(i,0,i,320);p.drawLine(0,i,320,i);}
-        drawWidgets(p,rect(),sample,items);
-    }
-    void mousePressEvent(QMouseEvent *e) override {place(e->pos());}
-    void mouseMoveEvent(QMouseEvent *e) override {if (e->buttons()&Qt::LeftButton) place(e->pos());}
-};
+// HUD and panel properties edit the same selected layer and share its position.
+class LayerProperties final : public QStackedWidget {
+    QComboBox display,mode,colors;
+    QLineEdit name,key,title;
+    QTableWidget buttons{4,2};
+    Portrait face;
+    bool loading=false;
 
-inline QString designValue(QWidget *parent,const Graph &graph,int index) {
-    const auto &node=graph[index];
-    const bool hud=node.op=="hud";
-    QDialog d(parent);
-    d.setWindowTitle(hud ? "Design HUD" : "Track manager");
-    auto *layout=new QVBoxLayout(&d);
-    auto *form=new QFormLayout;
-    layout->addLayout(form);
-    auto *name=new QLineEdit;
-    name->setMaxLength(20);
-    const auto f=node.value.split('|');
-    name->setText(f.value(0));
-    auto *hint=new QLabel;
-    hint->setWordWrap(true);
-    auto *buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
-    layout->addWidget(hint);
-    layout->addWidget(buttons);
-    QObject::connect(buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);
-    std::function<QString()> value;
-    TrackPlayer player;
-    QSettings settings("PicoGameEngine","SceneStudio");
-    auto valid=[&] {
-        auto error=validateRules(QJsonArray{QJsonArray{"start","always","",node.op,value()}},GameKind::Room);
-        if (!error.isEmpty()) hint->setText(error);
-        return error.isEmpty();
-    };
-    if (hud) {
-        auto *type=new QComboBox;
-        for (auto k:QStringList{"bar","health","counter","item","icon","text"})
-            type->addItem(QMap<QString,QString>{{"bar","Health bar"},{"health","Health value"},{"counter","Counter"},
-                {"item","Item count"},{"icon","Item icon"},{"text","Text"}}.value(k),k);
-        type->setCurrentIndex(qMax(0,type->findData(f.value(1))));
-        auto *key=new QLineEdit(f.value(2));
-        key->setMaxLength(22);
-        auto *x=new QSpinBox,*y=new QSpinBox;
-        for (auto *spin:{x,y}) spin->setRange(0,300);
-        x->setValue(f.value(3).toInt());y->setValue(f.value(4).toInt());
-        auto *coords=new QHBoxLayout;
-        coords->addWidget(x);coords->addWidget(y);
-        form->addRow("Label",name);form->addRow("Display",type);form->addRow("Text or variable",key);
-        form->addRow("X / Y",coords);
-        auto *preview=new HudPreview;
-        layout->insertWidget(0,preview);
-        layout->insertSpacing(1,10);
-        d.setMinimumHeight(596);
-        value=[=]{return QStringList{name->text(),type->currentData().toString(),key->text(),
-                    QString::number(x->value()),QString::number(y->value())}.join('|');};
-        preview->place=[=](QPoint p){x->setValue(p.x());y->setValue(p.y());};
-        auto refresh=[=,&graph,&value] {
-            auto &state=preview->sample;
-            state.hp=72;
-            state.hud.clear();
-            preview->items.clear();
-            auto add=[&](QString v){
-                auto fields=v.split('|');
-                if (fields.size()!=5) return;
-                state.hud[fields[0]]=v;preview->items.insert(fields[2]);state.counters[fields[2]]=3;
-            };
-            for (int i=0;i<graph.size();++i) if (i!=index && graph[i].op=="hud") add(graph[i].value);
-            add(value());
-            preview->update();
-        };
-        for (auto *spin:{x,y}) QObject::connect(spin,&QSpinBox::valueChanged,&d,refresh);
-        for (auto *line:{key,name}) QObject::connect(line,&QLineEdit::textChanged,&d,refresh);
-        QObject::connect(type,&QComboBox::currentIndexChanged,&d,refresh);
-        hint->setText("Drag on the 320 × 320 preview to place this element. Values are examples.");
-        refresh();
-    } else {
-        auto *library=new QComboBox;
-        library->addItem("Choose a track");
-        for (auto song:QStringList{"Coin|80|784,1047","Step|80|196,131","Meadow|180|392,494,587,0,494,440,392,0"})
-            library->addItem(song.section('|',0,0),song);
-        settings.beginGroup("gameplay/tracks");
-        for (auto label:settings.childKeys()) library->addItem(label,settings.value(label));
-        auto *ms=new QSpinBox;
-        ms->setRange(40,2000);ms->setValue(f.value(1).toInt());
-        auto *notes=new QLineEdit(f.value(2));
-        form->addRow("Library",library);form->addRow("Name",name);form->addRow("Note length (ms)",ms);form->addRow("Notes (Hz)",notes);
-        QObject::connect(library,&QComboBox::activated,&d,[=](int i){
-            if (i<=0) return;
-            auto song=library->itemData(i).toString().split('|');
-            name->setText(song.value(0));ms->setValue(song.value(1).toInt());notes->setText(song.value(2));
-        });
-        value=[=]{return QStringList{name->text(),QString::number(ms->value()),notes->text()}.join('|');};
-        auto *row=new QHBoxLayout;
-        form->addRow(row);
-        auto *listen=new QPushButton("Preview");
-        auto *save=new QPushButton("Save track");
-        row->addWidget(listen);row->addWidget(save);
-        QObject::connect(listen,&QPushButton::clicked,&d,[&]{
-            if (!valid()) return;
-            player.preview(value());
-            hint->setTextFormat(Qt::PlainText);
-            hint->setText(TrackPlayer::status());
-        });
-        QObject::connect(save,&QPushButton::clicked,&d,[&,library,hint,name]{
-            if (!valid()) return;
-            settings.setValue(name->text(),value());
-            int i=library->findText(name->text());
-            if (i<0) library->addItem(name->text(),value());else library->setItemData(i,value());
-            hint->setText("Saved to this computer. Each node keeps its own copy.");
-        });
-        hint->setText("Enter up to 32 frequencies separated by commas. Use 0 for a rest.");
-        d.setMinimumWidth(380);
+    void edited() {
+        if(loading) return;
+        buttons.setEnabled(mode.currentText()!="inventory");
+        changed();
     }
-    QObject::connect(buttons,&QDialogButtonBox::accepted,&d,[&]{if (valid()) d.accept();});
-    return d.exec()==QDialog::Accepted ? value() : QString();
-}
+public:
+    std::function<void()> changed;
+    LayerProperties() {
+        auto *empty=new QLabel("Choose a layer to edit its properties.");
+        empty->setAlignment(Qt::AlignCenter);
+        addWidget(empty);
+
+        auto *hud=new QWidget;
+        auto *form=new QFormLayout(hud);
+        form->setContentsMargins(0,0,0,0);
+        form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+        auto *heading=new QLabel("HUD element");
+        heading->setObjectName("PanelHeading");
+        form->addRow(heading);
+        for(auto id:QStringList{"bar","health","counter","item","icon","text"})
+            display.addItem(QMap<QString,QString>{{"bar","Health bar"},{"health","Health value"},{"counter","Counter"},
+                {"item","Item count"},{"icon","Item icon"},{"text","Text"}}.value(id),id);
+        name.setMaxLength(20);key.setMaxLength(22);
+        name.setObjectName("LayerLabel");key.setObjectName("LayerText");
+        form->addRow("Label",&name);
+        form->addRow("Display",&display);
+        form->addRow("Text or variable",&key);
+        addWidget(hud);
+
+        auto *panel=new QWidget;
+        auto *body=new QHBoxLayout(panel);
+        body->setContentsMargins(0,0,0,0);
+        auto *fields=new QVBoxLayout;
+        auto *row=new QHBoxLayout;
+        fields->setSpacing(3);
+        mode.addItems({"menu","inventory","shop","dialogue"});
+        title.setObjectName("PanelTitle");title.setMaxLength(22);
+        row->addWidget(new QLabel("Panel"));row->addWidget(&mode);
+        row->addWidget(new QLabel("Title"));row->addWidget(&title,1);
+        fields->addLayout(row);
+        buttons.setObjectName("LayerButtons");
+        buttons.setHorizontalHeaderLabels({"Button label","Signal or - to close"});
+        buttons.horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+        buttons.verticalHeader()->setDefaultSectionSize(32);
+        buttons.setMinimumWidth(276);
+        for(int i=0;i<4;i++) for(int j=0;j<2;j++) buttons.setItem(i,j,new QTableWidgetItem);
+        fields->addWidget(&buttons,1);
+        body->addLayout(fields,1);
+        auto *portrait=new QVBoxLayout;
+        portrait->setSpacing(3);
+        colors.setAccessibleName("Portrait");
+        colors.addItems({"Erase","Cream","Gold","Teal"});colors.setCurrentIndex(2);
+        colors.setToolTip("Portrait color · Right-click to erase");
+        face.setAccessibleName("8 × 8 portrait");
+        portrait->addWidget(&colors);portrait->addWidget(&face);portrait->addStretch();
+        body->addLayout(portrait);
+        addWidget(panel);
+
+        for(auto *field:{&name,&key,&title}) connect(field,&QLineEdit::textChanged,this,&LayerProperties::edited);
+        for(auto *choice:{&display,&mode}) connect(choice,&QComboBox::currentIndexChanged,this,&LayerProperties::edited);
+        connect(&buttons,&QTableWidget::cellChanged,this,&LayerProperties::edited);
+        connect(&buttons,&QTableWidget::currentCellChanged,this,&LayerProperties::edited);
+        connect(&colors,&QComboBox::currentIndexChanged,this,[this](int index){face.color=index;});
+        face.changed=[this]{edited();};
+    }
+    void load(const QString &op,const QString &value) {
+        loading=true;
+        const auto f=value.split('|');
+        setCurrentIndex(op=="panel"?2:op=="hud"?1:0);
+        if(op=="panel") {
+            mode.setCurrentText(f.value(0));title.setText(f.value(1));
+            face.pixels=f.value(4).size()==64 ? f[4] : QString(64,'0');
+            face.update();
+            buttons.setEnabled(mode.currentText()!="inventory");
+            for(int i=0;i<4;i++) for(int j=0;j<2;j++)
+                buttons.item(i,j)->setText(f.value(5+i).section('=',j,j));
+            buttons.setCurrentCell(0,0);
+        } else if(op=="hud") {
+            name.setText(f.value(0));key.setText(f.value(2));
+            display.setCurrentIndex(qMax(0,display.findData(f.value(1))));
+        }
+        loading=false;
+    }
+    bool bar() const {return currentIndex()==1 && display.currentData()=="bar";}
+    int selectedButton() const {return buttons.isEnabled()?qMax(0,buttons.currentRow()):0;}
+    QString value(int x,int y) const {
+        const auto left=QString::number(x),top=QString::number(y);
+        if(currentIndex()==1)
+            return QStringList{name.text(),display.currentData().toString(),key.text(),left,top}.join('|');
+        QStringList fields{mode.currentText(),title.text(),left,top,face.pixels==QString(64,'0')?"-":face.pixels};
+        if(mode.currentText()!="inventory") for(int i=0;i<4;i++) {
+            const auto label=buttons.item(i,0)->text().trimmed();
+            if(!label.isEmpty()) fields<<label+"="+buttons.item(i,1)->text().trimmed();
+        }
+        return fields.join('|');
+    }
+};
 }

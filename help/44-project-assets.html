@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Project Assets, shared files, unused assets, duplicates and Upgrade Project</title></head>
+<body>
+<h1>Organize and share project assets</h1>
+<p>Choose <b>Project → Project Assets…</b> to see saved files in the <a href="15-workspace.html#tools">Tools dock</a>. Search by name, type, scene, folder or ID. Select a row to see its relative path and where it is used. Click <b>Refresh</b> after saving changes or moving files.</p>
+<h2>Use one music loop in two rooms</h2>
+<ol>
+<li>Choose <b>Project → New 3D Exploration Game…</b> and name the folder <b>Harbor</b>. Open <b>Gameplay → Audio Studio</b>, select <b>Firefly</b>, change <b>Track name</b> to <code>Harbor</code> and click <b>Save track</b>.</li>
+<li>Click <b>Add on start</b>. Click <b>Apply</b> in the Node Editor and save the scene. The loop appears under <b>Project tracks</b> in the Track Library.</li>
+<li>Open <b>Project → Project Browser…</b>, select <b>scenes/second.picoscene</b> and click <b>Open</b>. Under <b>Project tracks</b>, select <b>Harbor</b>. Add it on start, apply and save again.</li>
+<li>Open <b>Project → Project Assets…</b> and select <b>Harbor</b>. The <b>Uses</b> column shows <b>2</b>. Both scene paths appear below the list. The project stores the loop once.</li>
+</ol>
+<p><img src="images/project-assets.png" width="460" alt="Project Assets dock with Harbor selected and two saved scenes listed under Used in"></p>
+<p><b>Save Group</b> keeps a copy under <b>Project groups</b> and one in <b>My Presets</b> on this computer. Use <b>Project groups</b> to find the archived copy on a different computer.</p>
+<p>Select a track and click <b>Audio Studio</b> to work on it. Use <b>Asset Library</b> for a model or billboard, or <b>Node Library</b> for a saved scene group. Use <b>Game and sprites…</b> for tile art. Changing a track and saving creates another version. To update a scene, edit the corresponding node, then choose <b>Use track</b>, <b>Apply</b> and <b>File → Save</b>. Other rooms keep the previous version.</p>
+<h2>Find unused and duplicate files</h2>
+<ol>
+<li>In Audio Studio, select <b>Harbor</b>. Change only the track name to <code>HarborAlt</code> and click <b>Save track</b>.</li>
+<li>Return to <b>Project Assets</b>, click <b>Refresh</b> and change <b>All files</b> to <b>Unused</b>. The new track appears with zero uses.</li>
+<li>Choose <b>Duplicates</b>. Both tracks appear because the pitches and timing match. Click either row to compare its uses.</li>
+</ol>
+<p>Counts reflect saved scenes and linked project data. New drafts, source artwork and outside tools may use files that have no saved scene references. The filters only report results. They never delete files.</p>
+<h2>Know where Studio puts files</h2>
+<p>Click <b>Project folder</b> to open the project on disk. Keep the <code>.picoproject</code> file at its root. It stores the opening scene, target settings and Game Flow.</p>
+<table>
+<tr><th>Folder</th><th>Contents</th></tr>
+<tr><td><code>scenes/</code></td><td>Rooms and tile maps saved as .picoscene files</td></tr>
+<tr><td><code>assets/models/</code></td><td>Custom models and saved terrain assets</td></tr>
+<tr><td><code>assets/textures/</code></td><td>Textures, UV data and image sources</td></tr>
+<tr><td><code>assets/sprites/</code></td><td>Billboards and tile artwork</td></tr>
+<tr><td><code>assets/animations/</code></td><td>Sprite3D editor data, animation and camera paths</td></tr>
+<tr><td><code>assets/audio/music/</code> and <code>assets/audio/sfx/</code></td><td>Music and sound effects from <a href="43-audio-studio.html">Audio Studio</a></td></tr>
+<tr><td><code>assets/fonts/</code> and <code>assets/ui/</code></td><td>Font sources, panels, HUD elements and Game Flow images</td></tr>
+<tr><td><code>prefabs/</code></td><td>Default location for <b>Save Prop Prefab…</b></td></tr>
+<tr><td><code>graphs/</code></td><td>Node layouts, saved scene rules and reusable object behaviors</td></tr>
+<tr><td><code>builds/</code></td><td>Default destination for playable packages and Python apps</td></tr>
+<tr><td><code>.studio/</code></td><td>Local cache and recovery folders</td></tr>
+</table>
+<p>Studio uses the content ID inside a <code>.picoasset</code> file to find it. Use <b>Rename file…</b> to change its filename. The name in Studio stays the same. You can move the file into a subfolder under <code>assets/</code>, <code>graphs/</code> or <code>prefabs/</code>. Keep the extension and contents intact. If Studio reports a missing asset, restore the original file from an editable archive.</p>
+<p><b>Add source…</b> copies an original file into the appropriate project folder. For example, a WAV goes into <code>assets/audio/sfx/</code> and a TTF into <code>assets/fonts/</code>. Source files travel with the editable archive. For playback, compose a tone sequence in Audio Studio. For playable 3D assets, use the normal Asset Library import.</p>
+<h2 id="upgrade">Upgrade an existing project</h2>
+<ol>
+<li>Open the old <code>.picoproject</code>. Choose <b>Project → Upgrade Project…</b>. Save outstanding edits if prompted.</li>
+<li>Choose a new folder name outside the old project. Studio copies the project, extracts shared assets and verifies each saved room before opening the copy.</li>
+<li>Check the new project name in the title bar and open <b>Project → Project Assets…</b>. The original project remains available. New projects already use shared files and have <b>Upgrade Project…</b> disabled.</li>
+</ol>
+<p>For a standalone scene, use <b>Project → Create Project from Current Scene…</b>. To make an independent scene copy, use <b>File → Save as…</b> outside the project. Its assets are embedded. Door links to other rooms still need the project.</p>
+<h2>Send the right ZIP</h2>
+<p>Use <a href="29-project-browser.html">Project → Archive Project…</a> for editable scenes, shared assets and source files, including unused files. Review the file list before sharing. Builds, local recovery data and personal library settings stay on your computer. For players use <a href="13-packaging.html">Build → Package Game…</a>. That ZIP contains the game app and instructions.</p>
+</body></html>

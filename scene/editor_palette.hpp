@@ -103,10 +103,10 @@ void Editor::setupCommands(QMenu *files,QMenu *projects,QMenu *editMenu,QMenu *v
     });
     editMenu->addAction("Copy behavior to selection…",this,&Editor::batchProps);
     editMenu->addAction("Undo history…",this,[this] {
-        auto *d=new QDialog(this);d->setAttribute(Qt::WA_DeleteOnClose);d->setWindowTitle("Undo history");
+        auto *d=new ToolForm(this);d->setWindowTitle("Undo history");
         auto *layout=new QVBoxLayout(d);
         auto *hint=new QLabel("Scene history · select a row to undo or redo.\nPending nodes, Game Flow and Asset Editor have local Undo.\nApplied scene nodes enter this history.");
-        layout->addWidget(hint);layout->addWidget(new QUndoView(&history));d->show();
+        layout->addWidget(hint);layout->addWidget(new QUndoView(&history));d->present();
     });
     QAction *world=nullptr;
     for(auto *a:projects->actions()) if(a->text()=="World Map…")world=a;

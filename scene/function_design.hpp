@@ -1,4 +1,5 @@
 #pragma once
+#include "tool_form.hpp"
 #include "node_graph.hpp"
 #include <QComboBox>
 #include <QDialog>
@@ -10,17 +11,17 @@
 #include <QVBoxLayout>
 
 namespace studio_nodes {
-inline QString functionDialog(QWidget *parent,const logic::Graph &graph,int index) {
+inline void functionDialog(QWidget *parent,const logic::Graph &graph,int index, std::function<void(QString)> apply) {
     const auto &node=graph[index];
     const bool entry=node.op=="function";
     const auto parts=node.value.split('|');
-    QDialog d(parent);
+    auto &d=*new ToolForm(parent);
     d.setWindowTitle(entry?"Function parameters":"Call arguments");
     d.setMinimumWidth(420);
-    QVBoxLayout layout(&d);
-    QFormLayout form;
+    auto &layout=*new QVBoxLayout(&d);
+    auto &form=*new QFormLayout;
     layout.addLayout(&form);
-    QComboBox function,result;
+    auto &function=d.control<QComboBox>();auto &result=d.control<QComboBox>();
     function.setEditable(entry);
     if(entry) function.setEditText(parts.value(0));
     else {
@@ -29,7 +30,7 @@ inline QString functionDialog(QWidget *parent,const logic::Graph &graph,int inde
         function.setCurrentIndex(qMax(0,function.findText(parts.value(0))));
     }
     form.addRow("Function",&function);
-    QLineEdit output(parts.value(2));
+    auto &output=d.control<QLineEdit>(parts.value(2));
     result.addItems({"int","bool"});
     result.setCurrentText(parts.value(2));
     QList<QLineEdit*> fields;
@@ -54,14 +55,15 @@ inline QString functionDialog(QWidget *parent,const logic::Graph &graph,int inde
         fields<<line;types<<type;labels<<label;
         type->setVisible(entry);
     }
+    result.setVisible(entry);output.setVisible(!entry);
     if(entry) form.addRow("Return type",&result);
     else form.addRow("Result counter",&output);
-    QLabel hint;
+    auto &hint=d.control<QLabel>();
     hint.setWordWrap(true);hint.setMinimumHeight(44);
     layout.addWidget(&hint);
-    QDialogButtonBox buttons(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
+    auto &buttons=d.control<QDialogButtonBox>(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
     layout.addWidget(&buttons);
-    auto refresh=[&] {
+    auto refresh=[entry,fields,labels,&function,&hint,&form,&output,&buttons] {
         if(entry) {
             hint.setText("Leave all names blank for a plain function. For typed parameters, connect Return value and use arg.name in expressions.");
             return;
@@ -79,8 +81,8 @@ inline QString functionDialog(QWidget *parent,const logic::Graph &graph,int inde
             "Returns "+signature.section('|',2)+". Boolean inputs use 0 for false and nonzero for true.");
     };
     QObject::connect(&function,&QComboBox::currentIndexChanged,&d,refresh);
-    QString value;
-    QObject::connect(&buttons,&QDialogButtonBox::accepted,&d,[&]{
+    auto &value=d.keep<QString>();
+    QObject::connect(&buttons,&QDialogButtonBox::accepted,&d,[entry,fields,types,&function,&result,&output,&value,&hint,&d]{
         QStringList args;
         QString signature=function.currentData().toString();
         if(entry) {
@@ -106,6 +108,7 @@ inline QString functionDialog(QWidget *parent,const logic::Graph &graph,int inde
     });
     QObject::connect(&buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);
     refresh();
-    return d.exec()==QDialog::Accepted ? value : QString();
+    QObject::connect(&d,&QDialog::accepted,&d,[apply,&value]{apply(value);});
+    d.present();
 }
 }

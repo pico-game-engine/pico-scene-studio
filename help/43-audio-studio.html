@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Audio Studio — compose a music loop and a pickup sound with the piano roll and Sound FX</title></head>
+<body>
+<h1>Compose music and sound effects</h1>
+<p>Choose <b>Gameplay → Audio Studio</b> or <b>View → Audio Studio</b>. The panel opens below the scene. Drag the <a href="15-workspace.html#resize">resize bar</a> above the panel up to give the piano roll more room. Click the ribbon button again to hide the panel and stop the preview. You can still edit the scene while the panel is open.</p>
+<p>To hear a finished example, open <b>Gem Audio.picoscene</b> from the Studio examples folder. Press <b>F5</b>, then <b>Enter</b> and walk three steps right. The melody starts when the map opens and the first gem plays a rising sound.</p>
+<p>The <b>Music</b> and <b>Sound FX</b> tabs share the <b>Track Library</b>, playback controls and <b>Variations</b> tools. The grid, note colors, selected step and icons follow the <a href="16-appearance.html">editor theme</a>. At smaller widths, hover over a compact button to see its command.</p>
+<h2 id="music">Write a music loop</h2>
+<ol>
+<li>Start a new <a href="11-tile-games.html">Gem Trail</a> game and open <b>Audio Studio</b>. Choose the <b>Music</b> tab and select <b>Firefly</b> in the <b>Track Library</b>. Turn on <b>Loop</b> and click <b>Play</b>. The playhead crosses 16 steps in two seconds at 120 BPM.</li>
+<li>Click <b>Stop</b> and <b>Clear</b>. In the piano roll, place C4 on step 1, E4 on 5, G4 on 9 and E4 on 13. Leave the other cells empty. Click <b>Play</b> to hear four evenly spaced notes. Click <b>Test FX</b> to interrupt the tune with the current effect. The tune resumes at the next step.</li>
+<li>Enter <code>GemLoop</code> under <b>Track name</b> and click <b>Save track</b> to keep the loop under <b>Project tracks</b>. Click <b>Add on start</b> and then <b>Apply</b> in the <a href="23-node-editor.html">Node Editor</a>. A <b>Game starts</b> rule now runs <b>Loop music</b>.</li>
+</ol>
+<p><img src="images/audio-studio.png" width="680" alt="Audio Studio docked below the Gem Trail map with the Firefly piano roll at 120 BPM"></p>
+<p>Drag a note to move it. Right-click to erase. <b>Oct −</b> and <b>Oct +</b> change the visible octave. Arrows mark notes outside the view. Click a step number to inspect its exact Hz value or choose <b>Rest</b>. With the grid focused, use Left and Right to select a step, Up and Down to change pitch, and Delete to erase. Hold Shift while moving left or right to select a range. Copy and paste steps with Ctrl+C and Ctrl+V (Command on macOS). A comma-separated list such as <code>392,494,587,0</code> also works.</p>
+<h2 id="fx">Make a pickup sound</h2>
+<ol>
+<li>Under <b>Tile Map → Game and sprites…</b>, clear <b>Play pickup sound</b> and click <b>OK</b> to silence the built-in chime.</li>
+<li>Open <b>Gameplay → Audio Studio</b>. Select the <b>Sound FX</b> tab, then <b>Crystal</b>. The tempo and octave controls disappear, and the vertical axis shows Hz. Drag across the pitch chart from low to high and click <b>Play</b>. The pitch steps follow your stroke. Try <b>Generate</b> for a new pattern or <b>Mutate</b> for a variation. Use <b>Lock rests</b> to preserve the rhythm or <b>Lock pitch</b> to keep the pitches of surviving notes. Use <b>Undo</b> to go back.</li>
+<li>Click <b>Add on pickup</b>, then <b>Apply</b>. Save the scene. Press <b>F5</b> and <b>Enter</b>. The first gem should play your effect once and raise the score to 1. In an arena, <b>Add on hit</b> uses <b>Hit rival</b> instead.</li>
+</ol>
+<p><img src="images/audio-fx.png" width="680" alt="Crystal pickup sound with rising pitch steps and a rest on step 8"></p>
+<h2 id="reuse">Edit, reuse and export</h2>
+<p>Music and Sound FX keep separate drafts when you hide Audio Studio or switch to the Node Editor. Save tracks you want to keep before quitting Studio. In a new or upgraded project, <b>Save track</b> adds the clip to <b>Project tracks</b> under <a href="44-project-assets.html">Project Assets</a>. Standalone scenes and older projects use <b>My Tracks</b> on this computer. Use up to 20 letters, digits or underscores and start with a letter or underscore. Identical saved tracks share one file across rooms. Each node keeps the version you chose. To change it, select <b>Loop music</b> or <b>Play sound</b>, open <b>Audio Studio…</b>, then choose <b>Use track</b> and <b>Apply</b>. Editing a node opens a separate copy in the same panel. <b>Use track</b> returns you to the graph. <b>Cancel</b> returns without changing the node. If the rule changes while you edit, save the track and reopen the node before applying it. See <a href="36-live-props.html#audio">Switchyard</a> for an example.</p>
+<p>One clip holds 1–32 steps. All steps last the same time, from 40 to 2,000 ms. Music uses four steps per beat. Studio rounds each step to whole milliseconds and shows the resulting tempo under the grid. Use 40–5,000 Hz or 0 for silence.</p>
+<p><b>Export WAV…</b> writes one pass as 22,050 Hz mono PCM for listening outside Studio. A packaged game uses the compact note sequences. Desktop Play can overlap music and sound. <b>Test FX</b> demonstrates the SD player’s one-at-a-time priority. Device timing and tone can differ. On firmware with blocking notes, long notes may delay movement. Check responsiveness on your board before sharing a game.</p>
+</body></html>

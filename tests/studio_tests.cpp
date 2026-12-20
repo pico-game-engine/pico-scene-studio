@@ -2,6 +2,8 @@
 #include "main.cpp"
 #include "play_collision.hpp"
 #include "node_canvas.hpp"
+#include "event_dialog.hpp"
+#include <QTableWidget>
 #include "settings_nodes.hpp"
 #include "blender.hpp"
 #include "asset_generator.hpp"
@@ -59,6 +61,781 @@ static void choose(const QString &path, int *count = nullptr) {
 }
 
 struct StudioTest {
+    static QDialog *tool(Editor &host,QString title) {
+        QTest::qWait(35);
+        auto *shelf=host.toolShelf;
+        CHECK(shelf->count()>0 && !QApplication::activeModalWidget());
+        auto *form=shelf->form(shelf->currentIndex());
+        CHECK(form->windowTitle()==title && form->isVisible() && form->window()==&host);
+        return form;
+    }
+
+    static void projectAssets(const QDir &root) {
+        loadEditorAppearance();
+        const auto output=qEnvironmentVariable("STUDIO_ASSET_CAPTURE");
+        Editor host;
+        host.resize(1370,930);
+        host.show();
+        auto world=starterWorld(Starter::Exploration);
+        world.target=GameTarget::read({{"board","auto"}});
+        const auto track=QString("Harbor|120|262,330,392,0");
+        const auto fx=QString("Bell|60|784,1047");
+        author::Document doc;
+        author::primitive(doc.mesh,"Box",1,{},0xffff);
+        doc.texture=QImage(64,64,QImage::Format_ARGB32);
+        doc.texture.fill(Qt::red);
+        const auto painted=doc.compile("Painted Box",false);
+        host.library.insert(painted.key(),painted);
+        for (auto &room:world.rooms) {
+            room.rules.append(QJsonArray{"start","always","","music",track});
+            room.rules.append(QJsonArray{"pickup","always","","sound",fx});
+            room.nodeLayout=logic::encode(logic::fromRules(room.rules));
+            room.objects.append(Object{painted.key(),{3,3}});
+        }
+        CHECK(world.rooms.size()==2);
+        const auto folder=root.filePath("Harbor");
+        QString manifest,error;
+        CHECK(createProject(folder,world,host.library,manifest).isEmpty());
+        const QDir dir(folder);
+        for (auto name:{"scenes","assets/models","assets/textures","assets/sprites","assets/animations",
+                        "assets/audio/music","assets/audio/sfx","assets/fonts","assets/ui","prefabs",
+                        "graphs","builds",".studio/cache",".studio/recovery"}) CHECK(dir.exists(name));
+        const auto files=project_assets::sources(dir);
+        CHECK(files.filter("assets/audio/music/").size()==1 && files.filter("assets/audio/sfx/").size()==1);
+        CHECK(files.filter("assets/textures/").size()==2 && files.filter("assets/models/").size()==1);
+        CHECK(!files.filter("graphs/").isEmpty());
+        auto read=[](const QString &path){QFile f(path);CHECK(f.open(QIODevice::ReadOnly));return f.readAll();};
+        const auto path=dir.filePath(world.entry);
+        CHECK(!read(path).contains(track.toUtf8()) && !read(path).contains(painted.mesh.toBase64()));
+        auto assets=readLibrary();
+        Scene restored;
+        CHECK(readSceneFile(path,assets,restored).isEmpty());
+        CHECK(serialize(restored,assets)==serialize(world.rooms[world.entry],host.library));
+        const auto before=buildPicoCalcApp(world,host.library,error);
+        CHECK(!before.isEmpty() && error.isEmpty());
+        host.openDocument(manifest);
+        CHECK(host.project==manifest && host.projectAssetsAction->isEnabled() && !host.upgradeAction->isEnabled());
+        CHECK(host.save(false) && project_assets::sources(dir)==files);
+        host.audioPanel->open();
+        host.audio->openTrack({"HarborAlt|120|262,330,392,0",false});
+        host.audio->findChild<QPushButton*>("SaveTrack")->click();
+        CHECK(project_assets::sources(dir).filter("assets/audio/music/").size()==2);
+        host.audioPanel->toggleAction()->setChecked(false);
+        host.projectAssetsAction->trigger();
+        auto *browser=tool(host,"Project Assets");
+        auto *tree=browser->findChild<QTreeWidget*>("ProjectAssetList");
+        auto *filter=browser->findChild<QComboBox*>("ProjectAssetFilter");
+        auto *search=browser->findChild<QLineEdit*>("ProjectAssetSearch");
+        CHECK(tree && filter && search);
+        filter->setCurrentIndex(1);
+        CHECK(tree->topLevelItemCount()==1 && tree->topLevelItem(0)->text(0)=="HarborAlt");
+        filter->setCurrentIndex(2);
+        CHECK(tree->topLevelItemCount()==2);
+        filter->setCurrentIndex(0);
+        search->setText("Harbor");
+        auto found=tree->findItems("Harbor",Qt::MatchExactly);
+        CHECK(found.size()==1 && found.first()->text(2)=="2");
+        search->clear();
+        tree->setCurrentItem(tree->findItems("Harbor",Qt::MatchExactly).first());
+        QTest::qWait(100);
+        if (!output.isEmpty()) {
+            CHECK(host.toolShelf->panel->grab().save(QDir(output).filePath("project-assets.png")));
+            CHECK(host.grab().save(QDir(output).filePath("project-assets-editor.png")));
+        }
+        const auto font=root.filePath("Display.ttf");
+        CHECK(writeBytesToFile(font,"Original font source").isEmpty());
+        choose(font);
+        for (auto *button:browser->findChildren<QPushButton*>()) if (button->text()=="Add source…") button->click();
+        CHECK(read(dir.filePath("assets/fonts/Display.ttf"))==read(font));
+        browser->reject();
+        const auto group=logic::encode(logic::fromRules(QJsonArray{QJsonArray{"start","always","","music",track}}));
+        CHECK(project_assets::Store(dir).save("group","Harbor music",group).isEmpty());
+        host.nodePanel->open();
+        host.nodeEditor->showLibrary();
+        bool foundGroup=false;
+        for (auto *tree:host.nodeEditor->findChildren<QTreeWidget*>())
+            foundGroup|=!tree->findItems("Harbor music",Qt::MatchRecursive|Qt::MatchContains).isEmpty();
+        CHECK(foundGroup);
+        host.nodePanel->toggleAction()->setChecked(false);
+        const auto original=dir.filePath(files.filter("assets/audio/music/").first());
+        CHECK(dir.mkpath("assets/audio/music/Themes"));
+        auto moved=dir.filePath("assets/audio/music/Themes/Evening.picoasset");
+        CHECK(QFile::rename(original,moved));
+        CHECK(readSceneFile(path,assets,restored).isEmpty());
+        CHECK(host.save(false) && !QFileInfo::exists(original));
+        CHECK(writeBytesToFile(dir.filePath("assets/fonts/Notes.txt"),"Typeface credits").isEmpty());
+        CHECK(writeBytesToFile(dir.filePath("prefabs/Crate.picoprefab"),serialize(restored,assets)).isEmpty());
+        CHECK(writeBytesToFile(dir.filePath("builds/old.zip"),"build").isEmpty());
+        CHECK(writeBytesToFile(dir.filePath(".studio/cache/draft"),"private").isEmpty());
+        const auto zip=root.filePath("editable.zip");
+        CHECK(GamePackage::archiveProject(zip,manifest,projectScenes(manifest)).isEmpty());
+        auto archive=unzip(zip);
+        CHECK(archive.contains("assets/fonts/Notes.txt") && archive.contains("prefabs/Crate.picoprefab"));
+        CHECK(!archive.contains("builds/old.zip") && !archive.contains(".studio/cache/draft"));
+        const QDir copy(root.filePath("Extracted"));
+        for (auto it=archive.cbegin();it!=archive.cend();++it) {
+            const auto dest=copy.filePath(it.key());
+            CHECK(root.mkpath(QFileInfo(dest).absolutePath()));
+            CHECK(writeBytesToFile(dest,it.value()).isEmpty());
+        }
+        PlayWorld replay;
+        auto clean=readLibrary();
+        CHECK(flow::load(copy.filePath("Harbor.picoproject"),{},Scene{},clean,replay).isEmpty());
+        CHECK(buildPicoCalcApp(replay,clean,error)==before && error.isEmpty());
+        auto groups=project_assets::Store(copy).values("group");
+        CHECK(groups.size()==1 && groups.first().second.toObject()["nodes"].toArray()==group);
+        CHECK(read(copy.filePath("assets/fonts/Display.ttf"))==read(font));
+        auto graph=flow::defaults(world);
+        graph["start"]=QJsonObject{{"kind","start"},{"to",QJsonArray{"n3"}}};
+        graph["n3"]=QJsonObject{{"kind","splash"},{"ms",500},{"art",flow::encodePicture(doc.texture)},{"to",QJsonArray{"n1"}}};
+        CHECK(host.updateManifest(manifest,"flow",graph));
+        CHECK(project_assets::sources(dir).filter("assets/ui/").size()==1);
+        error=flow::load(manifest,{},Scene{},clean,replay);
+        if (!error.isEmpty()) qFatal("Reloading project art: %s",qPrintable(error));
+        CHECK(replay.flow==graph);
+        CHECK(host.updateManifest(manifest,"flow",graph));
+        CHECK(project_assets::sources(dir).filter("assets/ui/").size()==1);
+        CHECK(QFile::rename(moved,root.filePath("Missing.picoasset")));
+        CHECK(readSceneFile(path,assets,restored).contains("Missing project asset"));
+        CHECK(!GamePackage::archiveProject(zip,manifest,projectScenes(manifest)).isEmpty());
+        CHECK(unzip(zip)==archive);
+
+        const auto sample=QFINDTESTDATA("../examples/Gem Audio.picoscene");
+        QDir legacy(root.filePath("Legacy"));
+        CHECK(legacy.mkpath("scenes"));
+        const auto oldProject=legacy.filePath("Game.picoproject");
+        CHECK(writeBytesToFile(oldProject,projectManifest("scenes/main.picoscene")).isEmpty());
+        const auto oldFile=legacy.filePath("scenes/main.picoscene");
+        CHECK(QFile::copy(sample,oldFile));
+        host.openDocument(oldProject);
+        CHECK(!host.projectAssetsAction->isEnabled() && host.upgradeAction->isEnabled());
+        const auto oldBytes=read(oldFile);
+        choose(root.filePath("Upgrade"));
+        host.upgradeAction->trigger();
+        CHECK(host.project.endsWith("/Upgrade/Upgrade.picoproject") && oldBytes==read(oldFile));
+        CHECK(host.scene.tiles && project_assets::sources(QFileInfo(host.project).dir()).filter("assets/sprites/").size()>0);
+        CHECK(host.audio->findChild<QListWidget*>("TrackLibrary")->findItems("Project tracks",Qt::MatchExactly).size()==1);
+        choose(root.filePath("Portable.picoscene"));
+        CHECK(host.save(true) && host.project.isEmpty());
+        CHECK(read(host.file).contains("Firefly|125|") && !read(host.file).contains("$asset"));
+    }
+
+    static void integratedTools(const QDir &root) {
+        loadEditorAppearance();
+        const auto output=qEnvironmentVariable("STUDIO_TOOL_CAPTURE");
+        Editor host;
+        host.resize(1360,960);
+        host.show();
+        auto capture=[&](QString name,QWidget *widget=nullptr) {
+            if(output.isEmpty()) return;
+            QTest::qWait(70);
+            CHECK((widget?widget:&host)->grab().save(QDir(output).filePath(name+".png")));
+        };
+        auto launch=[&](QString label) {
+            for(auto *action:host.findChildren<QAction*>()) if(action->text()==label && action->isEnabled()){
+                action->trigger();
+                return;
+            }
+            qFatal("Missing tool %s",qPrintable(label));
+        };
+        auto sample=[&](QString file) {
+            Scene scene;
+            auto path=QFileInfo(QFINDTESTDATA("../examples/Switchyard.picoscene")).dir().filePath(file+".picoscene");
+            CHECK(readSceneFile(path,host.library,scene).isEmpty());
+            host.setDocument(scene,root.filePath(file+".picoscene"),{});
+            host.ribbon->tabs->setCurrentIndex(SceneRibbon::Gameplay);
+            QTest::qWait(45);
+        };
+        auto *designer=host.nodeEditor->interfaceDesigner();
+        auto *layers=designer->findChild<QListWidget*>("InterfaceLayers");
+        auto *use=designer->findChild<QPushButton*>("Main");
+        auto *cancel=designer->findChild<QPushButton*>("CancelLayers");
+        auto *x=designer->findChild<QSpinBox*>("LayerX");
+        auto *title=designer->findChild<QLineEdit*>("PanelTitle");
+        auto *type=designer->findChild<QComboBox*>("LayerType");
+        auto *add=designer->findChild<QPushButton*>("AddLayer");
+        auto *design=host.nodeEditor->findChild<QPushButton*>("DesignNode");
+        CHECK(layers && use && cancel && x && title && type && add && design);
+        studio_nodes::Canvas *canvas=nullptr;
+        for(auto *w:host.nodeEditor->findChildren<QWidget*>())
+            if(auto *c=dynamic_cast<studio_nodes::Canvas*>(w);c && !c->eventTools) canvas=c;
+        CHECK(canvas);
+        auto select=[&](QString op) {
+            host.nodePanel->open();
+            for(int i=0;i<canvas->graph.size();++i) if(canvas->graph[i].op==op) {
+                host.nodeEditor->locateNode(i);
+                design->click();
+                QTest::qWait(40);
+                return;
+            }
+            qFatal("Missing node %s",qPrintable(op));
+        };
+        host.newProject(false,Starter::Exploration,root.filePath("Beacon Run"));
+        host.ribbon->tabs->setCurrentIndex(SceneRibbon::Gameplay);
+        QTest::qWait(70);
+        studio_nodes::Canvas *events=nullptr;
+        for(auto *w:host.nodeEditor->findChildren<QWidget*>())
+            if(auto *c=dynamic_cast<studio_nodes::Canvas*>(w);c && c->eventTools) events=c;
+        CHECK(events && !host.nodePanel->isVisible());
+        const auto saved=serialize(host.scene,host.library);
+        auto clickRow=[&](int row){
+            auto *list=host.list;
+            list->scrollToItem(list->item(row));
+            QTest::qWait(30);
+            QTest::mouseClick(list->viewport(),Qt::LeftButton,{},list->visualItemRect(list->item(row)).center());
+            QTest::qWait(50);
+            CHECK(host.selected==row-1);
+        };
+        clickRow(5);
+        CHECK(!host.nodePanel->isVisible());
+        host.changeSelection({6,7},SelectOperation::Replace);
+        CHECK(!host.nodePanel->isVisible());
+        clickRow(7);
+        CHECK(events->isVisible() && events->graph.first().op=="touch");
+        capture("object-nodes");
+        QTest::keyClick(host.list,Qt::Key_Down);
+        CHECK(host.selected==7 && events->isVisible() && events->graph.first().op=="prompt");
+        capture("door-nodes");
+        auto *nodes=host.nodePanel->toggleAction();
+        nodes->setChecked(false);
+        host.refreshList();
+        CHECK(!nodes->isChecked());
+        clickRow(8);
+        CHECK(events->isVisible() && events->graph.first().op=="prompt");
+        nodes->setChecked(false);
+        host.preview->editingGesture(true);
+        host.preview->select(6);
+        CHECK(!nodes->isChecked());
+        host.preview->editingGesture(false);
+        CHECK(events->isVisible() && events->graph.first().op=="touch");
+        CHECK(!host.nodeEditor->pending() && serialize(host.scene,host.library)==saved);
+        nodes->setChecked(false);
+        sample("Round Trip");
+        host.layoutView->select(0);
+        CHECK(canvas->isVisible() && canvas->current()>=0 && canvas->graph[canvas->current()].op=="route");
+        const auto first=host.scene.objects[0].id.toString(QUuid::WithoutBraces);
+        const auto second=host.scene.objects[1].id.toString(QUuid::WithoutBraces);
+        canvas->append(logic::fromRules(QJsonArray{QJsonArray{"collision:"+first+"|"+second,"always","","message","Hit"}}));
+        const auto draft=logic::encode(canvas->graph);
+        nodes->setChecked(false);
+        host.layoutView->select(1);
+        CHECK(canvas->isVisible() && canvas->current()>=0 && canvas->graph[canvas->current()].op=="collision");
+        CHECK(host.nodeEditor->pending() && logic::encode(canvas->graph)==draft);
+        host.nodeEditor->reload();
+        nodes->setChecked(false);
+        sample("Switchyard");
+        host.designerPanel->toggleAction()->trigger();
+        QTest::qWait(70);
+        CHECK(designer->isVisible() && designer->window()==&host && !QApplication::activeModalWidget());
+        CHECK(layers->count()==2 && host.previewDock->isVisible());
+        layers->setCurrentRow(1);
+        capture("design-hud");
+        const auto before=logic::encode(canvas->graph);
+        x->setValue(100);
+        host.audioPanel->open();
+        CHECK(!designer->isVisible());
+        host.designerPanel->open();
+        CHECK(x->value()==100);
+        cancel->click();
+        CHECK(logic::encode(canvas->graph)==before && host.nodeEditor->isVisible());
+        select("hud");
+        CHECK(x->value()==8 && designer->isVisible());
+        type->setCurrentText("Menu");
+        auto *trigger=designer->findChild<QComboBox*>("LayerTrigger");
+        trigger->setCurrentText("Interact");add->click();
+        title->setText("Harbor");
+        auto *buttons=designer->findChild<QTableWidget*>("LayerButtons");
+        buttons->item(0,0)->setText("Return to the pier");
+        buttons->item(1,0)->setText("Show cargo");
+        buttons->item(1,1)->setText("bag");
+        type->setCurrentText("Inventory");trigger->setCurrentText("Signal received");
+        designer->findChild<QLineEdit*>("LayerSignal")->setText("bag");
+        add->click();title->setText("Cargo");
+        layers->setCurrentRow(2);
+        CHECK(title->text()=="Harbor");
+        capture("ui-designer");
+        title->clear();use->click();
+        CHECK(designer->isVisible() && logic::encode(canvas->graph)==before);
+        title->setText("Harbor");
+        use->click();
+        CHECK(host.nodeEditor->isVisible() && host.nodeEditor->pending());
+        CHECK(canvas->graph[canvas->current()].value.contains("Show cargo=bag"));
+        CHECK(host.nodeEditor->apply());
+        sample("Sky Ferry");
+        host.nodePanel->open();
+        host.nodeEditor->showSceneRules();
+        QTest::qWait(50);
+        auto *search=host.nodeEditor->findChild<QLineEdit*>("RuleSearch");
+        auto *tree=host.nodeEditor->findChild<QTreeWidget*>("RuleExplorer");
+        auto *back=host.nodeEditor->findChild<QToolButton*>("RuleBack");
+        auto *forward=host.nodeEditor->findChild<QToolButton*>("RuleForward");
+        auto *overview=host.nodeEditor->findChild<QToolButton*>("RuleOverview");
+        QTabBar *objectTabs=nullptr;
+        for (auto *tabs:host.nodeEditor->findChildren<QTabBar*>())
+            if (tabs->accessibleName()=="Rule objects") objectTabs=tabs;
+        CHECK(search && tree && back && forward && overview && objectTabs);
+        const auto ferry=logic::encode(canvas->graph);
+        CHECK(ferry.size()==102 && canvas->visibleNodes.size()==3 && tree->topLevelItemCount()==11);
+        CHECK(tree->topLevelItem(0)->childCount()==17 && !back->isEnabled());
+        auto findRule=[&](QString text){
+            search->setText(text);
+            CHECK(tree->topLevelItemCount()==1 && tree->topLevelItem(0)->childCount()>0);
+            QTest::keyClick(search,Qt::Key_Return);
+        };
+        canvas->setFocus();
+        QTest::keyClick(canvas,Qt::Key_F,Qt::ControlModifier);
+        CHECK(search->hasFocus());
+        findRule("self.calls");
+        CHECK(canvas->graph[canvas->current()].op=="add");
+        findRule("signal shop");
+        CHECK(canvas->graph[canvas->current()].op=="panel");
+        findRule("reward give key");
+        const auto reward=canvas->current();
+        CHECK(reward==95 && canvas->graph[reward].op=="give" && canvas->visibleNodes.size()==3);
+        search->clear();
+        canvas->focusNode(reward);
+        const auto view=canvas->camera();
+        CHECK(view);
+        overview->click();
+        CHECK(overview->isChecked() && canvas->visibleNodes.isEmpty());
+        back->click();
+        CHECK(canvas->current()==reward && canvas->camera() && canvas->camera()->center==view->center &&
+              canvas->camera()->scale==view->scale);
+        forward->click();
+        CHECK(canvas->visibleNodes.isEmpty() && canvas->miniature());
+        const auto origin=canvas->world({});
+        const auto units=canvas->world({1,0}).x()-origin.x();
+        const auto visible=QRectF(origin,canvas->world({double(canvas->width()),double(canvas->height())}));
+        CHECK(visible.contains(studio_nodes::bounds(canvas->graph)));
+        auto point=(canvas->graph.last().pos+QPointF(83,45)-origin)/units;
+        QTest::mouseClick(canvas,Qt::LeftButton,{},point.toPoint());
+        CHECK(canvas->current()==101 && canvas->visibleNodes.size()==3);
+        host.layoutView->select(2);
+        CHECK(objectTabs->tabData(objectTabs->currentIndex()).toUuid()==host.scene.objects[2].id);
+        CHECK(tree->topLevelItemCount()==3 && tree->topLevelItem(2)->childCount()==4);
+        findRule("#32");
+        CHECK(canvas->current()==reward);
+        canvas->frame();
+        search->clear();
+        QTest::qWait(40);
+        capture("rule-explorer");
+        capture("prop-rules",host.nodeEditor);
+        auto *hide=tree->topLevelItem(2)->child(2);
+        QTest::mouseClick(tree->viewport(),Qt::LeftButton,{},tree->visualItemRect(hide).center());
+        CHECK(canvas->current()==98 && canvas->graph[98].op=="hide");
+        objectTabs->setCurrentIndex(0);
+        CHECK(tree->topLevelItemCount()==11);
+        objectTabs->setCurrentIndex(3);
+        CHECK(canvas->current()==98);
+        back->click();
+        back->click();
+        back->click();
+        CHECK(canvas->current()==reward);
+        canvas->setFocus();
+        QTest::keyClick(canvas,Qt::Key_A,Qt::ControlModifier);
+        CHECK(canvas->selected==canvas->visibleNodes && canvas->selected.size()==3);
+        QTest::keyClick(canvas,Qt::Key_Home);
+        CHECK(canvas->visibleNodes.isEmpty() && objectTabs->currentIndex()==0);
+        CHECK(logic::encode(canvas->graph)==ferry && !host.nodeEditor->pending());
+        findRule("#32");
+        canvas->checkpoint();
+        canvas->graph[reward].input=-1;
+        canvas->refresh();
+        CHECK(canvas->shown(reward) && canvas->shown(reward-1));
+        canvas->history(true);
+        CHECK(logic::encode(canvas->graph)==ferry && !host.nodeEditor->pending());
+        search->clear();
+        select("panel");
+        CHECK(title->text()=="Ferry stop");
+        capture("ferry-panel");
+        cancel->click();
+        select("machine");
+        auto *states=tool(host,"State machine");
+        capture("ferry-states",host.toolShelf->panel);
+        capture("node-tools");
+        launch("Undo history…");
+        CHECK(host.toolShelf->count()==2 && !states->isVisible());
+        auto *visibility=host.toolShelf->panel->toggleAction();
+        visibility->trigger();
+        CHECK(!host.toolShelf->isVisible());
+        visibility->trigger();
+        tool(host,"Undo history")->reject();
+        CHECK(states->isVisible());
+        states->reject();
+        launch("Pie Menu Editor…");
+        auto *pie=tool(host,"Pie Menu Editor");
+        capture("pie-editor",host.toolShelf->panel);
+        pie->reject();
+        host.nodePanel->toggleAction()->setChecked(false);
+        host.showBudget();
+        tool(host,"Resource budget");
+        host.editTransform(0);
+        auto *transform=tool(host,"Edit transform · "+host.library.value(host.scene.objects[0].asset).name);
+        const auto position=host.scene.objects[0].position;
+        host.select(1);
+        transform->findChild<QDoubleSpinBox*>()->setValue(12);
+        transform->accept();
+        CHECK(host.scene.objects[0].position==position);
+        sample("Gem Audio");
+        CHECK(host.toolShelf->count()==0);
+        host.designerPanel->open();
+        CHECK(type->findText("Menu")<0 && layers->count()==0);
+        add->click();CHECK(layers->count()==1);
+        cancel->click();
+        host.nodePanel->toggleAction()->setChecked(false);
+        launch("Game and sprites…");
+        auto *sprites=tool(host,"Game and sprites");
+        for(auto *box:sprites->findChildren<QComboBox*>()) if(box->findText("Tile 7")>=0) box->setCurrentText("Tile 7");
+        sprites->findChild<QSpinBox*>()->setValue(36);
+        capture("tileset",host.toolShelf->panel);
+        capture("tile-tools");
+        sprites->reject();
+        CHECK(host.scene.tiles->rows.first().size()==12);
+        for(auto &preset:studio_nodes::scenePresets(GameKind::Tiles)) if(preset.name=="Objective complete")
+            host.nodeEditor->insertPreset(preset);
+        auto *configuration=tool(host,"Configure · Objective complete");
+        for(auto *field:configuration->findChildren<QLineEdit*>()) {
+            if(field->text()=="Objective complete!") field->setText("Two gems collected!");
+            else if(field->text()=="1") field->setText("2");
+        }
+        for(auto *box:configuration->findChildren<QSpinBox*>()) box->setValue(2);
+        capture("configure-preset",host.toolShelf->panel);
+        host.toolShelf->clearTools();
+        for(auto *spin:host.playInspector->findChildren<QSpinBox*>())
+            if(spin->accessibleName()=="Breakpoint") spin->setValue(22);
+        CHECK(host.debugger.breakpoint==22);
+        PlayState state;
+        state.counters["points"]=30;
+        QTimer::singleShot(100,&host,[&]{
+            auto *paused=host.findChild<QWidget*>("PausedInspector");
+            CHECK(paused && paused->isVisible() && !QApplication::activeModalWidget());
+            capture("breakpoint",host.playInspector);
+            for(auto *b:paused->findChildren<QPushButton*>()) if(b->text()=="Clear breakpoint") {b->click();return;}
+            CHECK(false);
+        });
+        host.debugger.stop(state,22,"Calculate variable · points");
+        CHECK(!host.debugger.breakpoint);
+        host.playInspector->toggleAction()->setChecked(false);
+        if(output.isEmpty()) return;
+        // Capture worked guide examples from the actual dock and sample projects.
+        host.nodePanel->open();
+        host.newProject(false,Starter::Exploration,root.filePath("Branch sample"));
+        host.nodeEditor->showSceneRules();
+        auto branch=logic::fromRules(QJsonArray{QJsonArray{"pickup","lacks","Coin","message","Ready!"}});
+        branch.append({logic::Action,"chime",{},QPointF(444,115),1});
+        canvas->append(branch);
+        host.nodeEditor->locateNode(1);
+        capture("node-branch",host.nodeEditor);
+        host.nodeEditor->reload();
+        host.setDocument(starterWorld(Starter::Tiles).rooms.first(),{},{});
+        for (const auto &preset:studio_nodes::scenePresets(GameKind::Tiles)) if (preset.name=="Objective complete") {
+            auto part=logic::decode(preset.data.toArray());
+            for (auto &node:part) {
+                if (node.op=="score") node.value="2";
+                if (node.op=="message") node.value="Two gems collected!";
+            }
+            canvas->append(part,preset.name);
+        }
+        host.nodeEditor->locateNode(2);
+        CHECK(canvas->visibleNodes.size()==4);
+        capture("score-preset",host.nodeEditor);
+        host.nodeEditor->reload();
+        canvas->append(logic::fromRules(QJsonArray{QJsonArray{"start","always","","message","Welcome back!"}}),"Welcome");
+        canvas->append(logic::fromRules(QJsonArray{QJsonArray{"pickup","score","2","finish","Two gems found"}}),"Two gems");
+        host.nodeEditor->locateNode(4);
+        capture("node-editor",host.nodeEditor);
+        host.nodeEditor->reload();
+        sample("Beat the Clock");
+        host.nodeEditor->locateNode(canvas->graph.size()-1);
+        capture("clock-nodes",host.nodeEditor);
+        host.nodePanel->toggleAction()->setChecked(false);
+        sample("Round Trip");
+        select("route");
+        tool(host,"Edit waypoints");
+        host.nodePanel->toggleAction()->setChecked(false);
+        capture("waypoints",host.toolShelf->panel);
+        host.toolShelf->clearTools();
+        host.select(0);
+        host.objectNodes->click();
+        for(auto *b:host.nodeEditor->findChildren<QPushButton*>()) if(b->text()=="Start from…") b->click();
+        auto *presets=tool(host,"Object presets");
+        for(auto *tree:presets->findChildren<QTreeWidget*>()) {
+            auto items=tree->findItems("Quest giver",Qt::MatchRecursive|Qt::MatchContains);
+            if(!items.isEmpty()) tree->setCurrentItem(items.first());
+        }
+        host.nodePanel->toggleAction()->setChecked(false);
+        capture("object-presets",host.toolShelf->panel);
+        host.toolShelf->clearTools();
+        host.setDocument(starterScene(),{},{});
+        for(int i=0;i<3;i++) CHECK(host.placeAsset("crate",{float(i*2),0,1}));
+        host.selection={0,1,2};
+        host.arrange(arrangement::Command::Transform);
+        auto *group=tool(host,"Transform Group");
+        auto spins=group->findChildren<QDoubleSpinBox*>();
+        CHECK(spins.size()==4);
+        spins[1]->setValue(90);
+        spins[3]->setValue(1.25);
+        capture("transform-group",host.toolShelf->panel);
+        spins[1]->setValue(0);
+        spins[2]->setValue(45);
+        spins[3]->setValue(1);
+        capture("tilt-group",host.toolShelf->panel);
+        group->reject();
+        auto inspect=[&](QString scene,QString file) {
+            sample(scene);
+            host.playInspector->open();
+            host.togglePlayAction->trigger();
+            QTest::qWait(70);
+            if(host.tileWorkspace) {
+                auto *board=QApplication::focusWidget();
+                CHECK(board);
+                QTest::keyClick(board,Qt::Key_Return);
+                for(int i=0;i<3;i++) QTest::keyClick(board,Qt::Key_Right);
+            } else if(scene=="Timed Gate") QTest::keyClick(host.playView(),Qt::Key_E);
+            QTest::qWait(430);
+            capture(file,host.playInspector);
+            host.stop->click();
+            host.playInspector->toggleAction()->setChecked(false);
+        };
+        inspect("Switchyard","yard-watch");
+        inspect("Sky Ferry","ferry-profile");
+        inspect("Beat the Clock","clock-inspector");
+        inspect("Timed Gate","play-inspector");
+        sample("Timed Gate");
+        const auto &objects=host.scene.objects;
+        for(int i=0;i<objects.size();++i) if(!objects[i].event.openTarget.isNull()) {
+            editOpenTarget(&host,objects[i].event,host.scene,host.library,i,[](QUuid,int){});
+            tool(host,"Open target");
+            capture("open-target",host.toolShelf->panel);
+            host.toolShelf->clearTools();break;
+        }
+        host.newProject(false,Starter::Exploration,root.filePath("BeaconRun"));
+        launch("Project Browser…");tool(host,"Project Browser");
+        capture("project-browser",host.toolShelf->panel);host.toolShelf->clearTools();
+        host.buildApp(Editor::BuildTarget::Check);
+        tool(host,"Build Output");
+        capture("check-build",host.toolShelf->panel);
+        host.toolShelf->clearTools();
+        host.nodePanel->open();
+        host.nodeEditor->showFlow();
+        auto *flowPanel=host.nodeEditor->flowEditor;
+        for(auto *b:flowPanel->findChildren<QPushButton*>()) if(b->text()=="Title Menu Setup" && b->isVisible()) b->click();
+        CHECK(flowPanel->draft());
+        for(auto v:*flowPanel->draft()) {
+            auto n=v.toObject();
+            if(n["kind"]!="splash" && n["kind"]!="menu") continue;
+            if(n["kind"]=="splash") n["art"]=flow::encodePicture(QImage(":/packaging/studio.png"));
+            flow::editScreen(&host,n,gameDisplays[0],[](QJsonObject){});
+            capture(n["kind"]=="menu"?"flow-menu-editor":"flow-logo",host.toolShelf->panel);
+            host.toolShelf->clearTools();
+        }
+        host.nodePanel->toggleAction()->setChecked(false);
+        CHECK(QFile::remove(QFileInfo(host.project).dir().filePath("scenes/second.picoscene")));
+        host.buildApp(Editor::BuildTarget::Check);
+        CHECK(host.buildLog.contains("second.picoscene"));
+        capture("package-error",host.toolShelf->panel);
+        host.toolShelf->clearTools();
+        author::Document doc;
+        author::primitive(doc.mesh,"Box",1,{},0xffff);
+        doc.texture=QImage(64,64,QImage::Format_ARGB32);
+        doc.texture.fill(Qt::red);
+        const auto asset=doc.compile("Painted Box",false);
+        host.library.insert(asset.key(),asset);
+        Scene room;
+        room.objects.append(Object{asset.key(),{3,3}});
+        host.setDocument(room,{},{});
+        host.buildApp(Editor::BuildTarget::Check);
+        CHECK(host.buildLog.contains("Painted Box"));
+        capture("texture-build",host.toolShelf->panel);
+    }
+
+    static void audioStudio(const QDir &root) {
+        loadEditorAppearance();
+        const auto output=qEnvironmentVariable("STUDIO_AUDIO_CAPTURE");
+        auto capture=[&](QWidget *w,QString file){
+            if(!output.isEmpty()) CHECK(w->grab().save(QDir(output).filePath(file+".png")));
+        };
+        Editor host;
+        host.resize(1200,750);
+        host.show();
+        auto scene=starterWorld(Starter::Tiles).rooms.first();
+        scene.tiles->sound=false;
+        const auto path=root.filePath("Gem Trail.picoscene");
+        host.setDocument(scene,path,{});
+        host.ribbon->tabs->setCurrentIndex(SceneRibbon::Gameplay);
+        QTest::qWait(70);
+        auto *open=host.audioPanel->toggleAction();
+        CHECK(open->isEnabled() && !open->isChecked());
+        capture(&host,"audio-ribbon");
+        auto *d=host.audio;
+        auto compose=[&](bool fx){
+            open->trigger();
+            QTest::qWait(60);
+            CHECK(!QApplication::activeModalWidget() && d->isVisible() && d->window()==&host);
+            CHECK(host.tileWorkspace->isVisible() && !host.nodeEditor->isVisible());
+            auto *dock=host.findChild<QDockWidget*>("Dock_AudioPanel");
+            CHECK(dock && dock->isVisible() && host.dockWidgetArea(dock)==Qt::BottomDockWidgetArea);
+            auto press=[d](const char *id){
+                auto *b=d->findChild<QAbstractButton*>(id);
+                CHECK(b && b->isEnabled());
+                b->click();
+            };
+            auto *grid=d->findChild<QWidget*>("PianoRoll");
+            auto *hz=d->findChild<QSpinBox*>("Frequency");
+            CHECK(grid && hz);
+            auto *tabs=d->findChild<QTabBar*>("CommandTabs");
+            CHECK(tabs && tabs->count()==2);
+            if(fx) QTest::mouseClick(tabs,Qt::LeftButton,{},tabs->tabRect(1).center());
+            CHECK(tabs->currentIndex()==int(fx));
+            CHECK(d->findChild<QSpinBox*>("BPM")->isVisible()!=fx);
+            CHECK(d->findChild<QPushButton*>("TestFX")->isVisible()!=fx);
+            QTest::qWait(35);
+            capture(&host,fx?"audio-fx":"audio-studio");
+            const int pitch=hz->value();
+            press("ClearClip");CHECK(!hz->value());
+            QTest::mouseClick(grid,Qt::LeftButton,{},QPoint(75,grid->height()/2));
+            CHECK(hz->value()>=40);
+            QTest::keyClick(grid,Qt::Key_Delete);
+            CHECK(!hz->value());
+            grid->setFocus();
+            QTest::keySequence(grid,QKeySequence::Undo); CHECK(hz->value());
+            press("UndoClip"); CHECK(!hz->value());
+            press("UndoClip"); CHECK(hz->value()==pitch);
+            if(!fx) {
+                press("play");QTest::qWait(45);press("TestFX");QTest::qWait(755);press("StopClip");
+                press("SaveTrack");
+                auto *bpm=d->findChild<QSpinBox*>("BPM");
+                auto *ms=d->findChild<QSpinBox*>("StepMs");
+                CHECK(bpm && ms);
+                bpm->setValue(100);
+                CHECK(ms->value()==150);
+                press("UndoClip");
+                CHECK(ms->value()==125);
+                QTest::keyClick(grid,Qt::Key_Right,Qt::ShiftModifier);
+                QTest::keySequence(grid,QKeySequence::Copy);
+                QTest::keyClick(grid,Qt::Key_Right);
+                QTest::keySequence(grid,QKeySequence::Paste);
+                CHECK(hz->value()==0);
+                press("UndoClip");
+            }
+            press("Main");
+            CHECK(host.nodeEditor->isVisible() && !d->isVisible());
+            CHECK(host.nodeEditor->apply());
+        };
+        compose(false);
+        compose(true);
+        CHECK(host.save(false));
+        Scene loaded;
+        CHECK(readSceneFile(path,host.library,loaded).isEmpty());
+        const auto rules=loaded.tiles->rules;
+        CHECK(rules.size()==2);
+        const auto music=rules[0].toArray(), effect=rules[1].toArray();
+        CHECK(music[0]=="start" && music[3]=="music" && music[4].toString().startsWith("Firefly|125|262,"));
+        CHECK(effect[0]=="pickup" && effect[3]=="sound" && effect[4].toString().startsWith("Crystal|60|392,"));
+        host.togglePlayAction->trigger();
+        QTest::qWait(50);
+        auto *board=QApplication::focusWidget();
+        CHECK(board);
+        QTest::keyClick(board,Qt::Key_Return);
+        auto *state=host.tileWorkspace->liveState();
+        CHECK(state && state->music==music[4].toString());
+        for(int i=0;i<3;i++) QTest::keyClick(board,Qt::Key_Right);
+        CHECK(state->effect==effect[4].toString() && state->effectSerial==1);
+        CHECK(host.tileWorkspace->inspectPlay().contains("Score 1"));
+        host.stop->click();
+        const auto wave=audio_studio::wav(music[4].toString());
+        CHECK(wave.startsWith("RIFF") && wave.size()==44+22050*4);
+        CHECK(audio_studio::wav("invalid").isEmpty());
+        // A node edit has a separate working copy and returns to the graph.
+        host.nodePanel->open();
+        host.nodeEditor->showSceneRules();
+        studio_nodes::Canvas *canvas=nullptr;
+        for(auto *w:host.nodeEditor->findChildren<QWidget*>())
+            if(auto *c=dynamic_cast<studio_nodes::Canvas*>(w);c && !c->eventTools) canvas=c;
+        CHECK(canvas);
+        int index=0;
+        while(index<canvas->graph.size() && canvas->graph[index].op!="music") ++index;
+        CHECK(index<canvas->graph.size());
+        canvas->selected={index};
+        canvas->refresh();
+        auto *design=host.nodeEditor->findChild<QPushButton*>("DesignNode");
+        CHECK(design && design->text()=="Audio Studio…");
+        design->click();
+        QTest::qWait(50);
+        auto *name=d->findChild<QLineEdit*>("TrackName");
+        auto *use=d->findChild<QPushButton*>("Main");
+        CHECK(d->isVisible() && name->text()=="Firefly" && use->text()=="Use track");
+        auto *list=d->findChild<QListWidget*>("TrackLibrary");
+        auto chooseMeadow=[list]{list->itemClicked(list->findItems("Meadow",Qt::MatchExactly).first());};
+        chooseMeadow();
+        QTest::qWait(45);
+        capture(&host,"track-manager");
+        d->findChild<QPushButton*>("CancelNode")->click();
+        CHECK(canvas->graph[index].value==music[4].toString() && host.nodeEditor->isVisible());
+        design->click();
+        chooseMeadow();
+        use->click();
+        const QString old="Meadow|180|392,494,587,0,494,440,392,0";
+        CHECK(canvas->graph[index].value==old && host.nodeEditor->isVisible());
+        design->click();
+        CHECK(name->text()=="Meadow");
+        canvas->graph[index].value=music[4].toString();
+        use->click();
+        CHECK(d->isVisible() && canvas->graph[index].value==music[4].toString());
+        d->findChild<QPushButton*>("CancelNode")->click();
+        open->trigger();
+        auto *tabs=d->findChild<QTabBar*>("CommandTabs");
+        CHECK(tabs->currentIndex()==1 && name->text()=="Crystal");
+        tabs->setCurrentIndex(0);
+        CHECK(name->text()=="Firefly");
+        auto *ms=d->findChild<QSpinBox*>("StepMs");
+        ms->setValue(170);
+        open->trigger();
+        CHECK(!d->isVisible());
+        open->trigger();
+        CHECK(ms->value()==170);
+        // Exercise the same palette path as Editor Settings in the isolated test profile.
+        host.resize(1100,720);
+        for(QString theme : {"Graphite","Forest","Parchment","Mist"}) {
+            QSettings("PicoGameEngine","SceneStudio").setValue("appearance/theme",theme);
+            loadEditorAppearance();
+            CHECK(d->styleSheet().isEmpty());
+            auto *grid=d->findChild<QWidget*>("PianoRoll");
+            CHECK(grid && grid->palette().highlight()==qApp->palette().highlight());
+            for(int i=0;i<2;++i) {
+                tabs->setCurrentIndex(i);
+                QTest::qWait(25);
+                capture(&host,theme+(i?"-fx":"-music"));
+                CHECK(d->width()<=1100);
+                CHECK(d->visibleRegion().contains(use->mapTo(d,use->rect().bottomRight())));
+                CHECK(grid->width()>d->width()/2);
+            }
+        }
+        host.resize(1320,880);
+        host.setDocument(starterWorld(Starter::Arena).rooms.first(),{},{});
+        QTest::qWait(70);
+        CHECK(d->isVisible() && use->text()=="Add on hit" && host.previewDock->isVisible());
+        capture(&host,"arena-audio");
+        tabs->setCurrentIndex(0);
+        CHECK(ms->value()==170);
+        auto *grid=d->findChild<QWidget*>("PianoRoll");
+        grid->setFocus();
+        QTest::keyClick(grid,Qt::Key_Escape);
+        CHECK(!d->isVisible());
+        QString error;
+        auto app=buildPicoCalcApp(loaded,host.library,error);
+        CHECK(error.isEmpty() && !app.isEmpty());
+        if(!output.isEmpty()) {
+            CHECK(writeBytesToFile(QDir(output).filePath("GemAudio.py"),app).isEmpty());
+            CHECK(writeBytesToFile(QDir(output).filePath("Firefly.wav"),wave).isEmpty());
+            CHECK(writeBytesToFile(QDir(output).filePath("Crystal.wav"),audio_studio::wav(effect[4].toString())).isEmpty());
+            QFile sample(path);
+            CHECK(sample.open(QIODevice::ReadOnly));
+            CHECK(writeBytesToFile(QDir(output).filePath("Gem Audio.picoscene"),sample.readAll()).isEmpty());
+        }
+    }
+
+
     static void displays(const QDir &root) {
         const auto dir=qEnvironmentVariable("STUDIO_BOARD_CAPTURE");
         auto capture=[&](QWidget *widget,const QString &name) {
@@ -75,26 +852,19 @@ struct StudioTest {
         CHECK(GameTarget::read({}).display.id==3 && !GameTarget::read({}).automatic);
         CHECK(GameTarget::read(projectInfo(manifest)).automatic);
         auto select=[&](int id,int previewId,bool save) {
-            QTimer::singleShot(40,[&] {
-                auto *dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
-                CHECK(dialog);
-                auto *box=dialog->findChild<QComboBox*>("TargetBoard");
-                auto *preview=dialog->findChild<QComboBox*>("PreviewBoard");
-                CHECK(box && preview && box->count()==23 && preview->count()==23);
-                box->setCurrentIndex(box->findData(id));
-                CHECK(preview->isVisible()==(id<0));
-                if (id<0) preview->setCurrentIndex(preview->findData(previewId));
-                QTest::qWait(30);
-                if (id<0 && previewId==9) capture(dialog,"board-settings");
-                if (id==12) capture(dialog,"board-fixed");
-                auto *buttons=dialog->findChild<QDialogButtonBox*>();
-                buttons->button(save ? QDialogButtonBox::Save : QDialogButtonBox::Cancel)->click();
-            });
-            for(auto *action:host.findChildren<QAction*>()) if(action->text()=="Project Settings…") {
-                action->trigger();
-                return;
-            }
-            qFatal("Missing project settings");
+            for(auto *action:host.findChildren<QAction*>()) if(action->text()=="Project Settings…") action->trigger();
+            auto *dialog=tool(host,"Project Settings");
+            auto *box=dialog->findChild<QComboBox*>("TargetBoard");
+            auto *preview=dialog->findChild<QComboBox*>("PreviewBoard");
+            CHECK(box && preview && box->count()==23 && preview->count()==23);
+            box->setCurrentIndex(box->findData(id));
+            CHECK(preview->isVisible()==(id<0));
+            if (id<0) preview->setCurrentIndex(preview->findData(previewId));
+            QTest::qWait(30);
+            if (id<0 && previewId==9) capture(host.toolShelf->panel,"board-settings");
+            if (id==12) capture(host.toolShelf->panel,"board-fixed");
+            auto *buttons=dialog->findChild<QDialogButtonBox*>();
+            buttons->button(save ? QDialogButtonBox::Save : QDialogButtonBox::Cancel)->click();
         };
         select(-1,9,true);
         select(12,0,false);
@@ -120,14 +890,13 @@ struct StudioTest {
         CHECK(files["README.txt"].contains("Cardputer"));
         CHECK(files["picoware/apps/games/Game_BeaconRun.py"].contains("TARGET_SIZE = (240, 135)"));
         CHECK(host.buildLog.contains("Cardputer"));
-        host.buildWindow->resize(760,620);
         QTest::qWait(45);
-        capture(host.buildWindow,"board-package");
-        host.buildWindow->hide();
+        capture(host.toolShelf->panel,"board-package");
+        host.buildWindow->reject();
         host.buildApp(Editor::BuildTarget::Check);
         QTest::qWait(45);
-        capture(host.buildWindow,"board-check");
-        host.buildWindow->hide();
+        capture(host.toolShelf->panel,"board-check");
+        host.buildWindow->reject();
         host.newProject(false,Starter::Tiles,root.filePath("Gems"));
         select(-1,12,true);
         host.togglePlayAction->trigger();
@@ -296,6 +1065,148 @@ struct StudioTest {
         prefs.remove("commands/pins");
     }
 
+    // Send through the window so Qt hit-tests the actual divider or grip.
+    static void dragDivider(Editor &w, CanvasPanel *panel, int delta, bool edgeGrip = false) {
+        dragDivider(w,qobject_cast<QDockWidget*>(panel->parentWidget()),delta,edgeGrip);
+    }
+
+    static void dragDivider(Editor &w, QDockWidget *dock, int delta, bool edgeGrip = false) {
+        CHECK(dock && dock->isVisible());
+        const auto area=w.dockWidgetArea(dock);
+        const auto r=dock->geometry();
+        const int gap=edgeGrip ? 0 : w.style()->pixelMetric(QStyle::PM_DockWidgetSeparatorExtent,nullptr,&w)/2;
+        QPoint start=r.center(),offset;
+        if(area==Qt::BottomDockWidgetArea) { start.setY(r.top()-gap); offset.setY(-delta); }
+        if(area==Qt::TopDockWidgetArea) { start.setY(r.bottom()+gap); offset.setY(delta); }
+        if(area==Qt::LeftDockWidgetArea) { start.setX(r.right()+gap); offset.setX(delta); }
+        if(area==Qt::RightDockWidgetArea) { start.setX(r.left()-gap); offset.setX(-delta); }
+        if (edgeGrip) {
+            auto *grip=dock->findChild<QWidget*>("DockGrip");
+            CHECK(grip && w.childAt(start)==grip);
+        } else CHECK(!w.childAt(start));
+        QTest::mouseMove(w.windowHandle(),start);
+        QTest::mousePress(w.windowHandle(),Qt::LeftButton,{},start);
+        QTest::mouseMove(w.windowHandle(),start+offset/2);
+        QTest::qWait(20);
+        QTest::mouseMove(w.windowHandle(),start+offset);
+        QTest::qWait(20);
+        QTest::mouseRelease(w.windowHandle(),Qt::LeftButton,{},start+offset);
+        QTest::qWait(45);
+        int change=offset.y() ? dock->height()-r.height() : dock->width()-r.width();
+        if(qAbs(change-delta)>2)
+            qFatal("%s on edge %d moved %d instead of %d",qPrintable(dock->objectName()),int(area),change,delta);
+    }
+
+    static void dockDividers(const QDir &root) {
+        loadEditorAppearance();
+        Editor w;
+        w.resize(1320,700);
+        w.show();
+        w.nodePanel->open();
+        QTest::qWait(80);
+        dragDivider(w,w.nodePanel,-90,true);
+        dragDivider(w,w.nodePanel,90,true);
+        w.nodePanel->toggleAction()->setChecked(false);
+        w.resize(1430,1050);
+        w.newProject(false,Starter::Exploration,root.filePath("Beacon Run"));
+        w.ribbon->tabs->setCurrentIndex(SceneRibbon::Gameplay);
+        QTest::qWait(80);
+        auto roundTrip=[&](CanvasPanel *panel) {
+            panel->open();
+            QTest::qWait(60);
+            dragDivider(w,panel,90);
+            dragDivider(w,panel,-90);
+            dragDivider(w,panel,45,true);
+            dragDivider(w,panel,-45,true);
+        };
+        roundTrip(w.nodePanel);
+        const auto output=qEnvironmentVariable("STUDIO_TEST_SCREENSHOTS");
+        if(!output.isEmpty()) {
+            for(auto *child:w.nodeEditor->findChildren<QWidget*>()) {
+                auto *canvas=dynamic_cast<studio_nodes::Canvas*>(child);
+                if(!canvas || canvas->eventTools) continue;
+                canvas->append(studio_nodes::fromRules(QJsonArray{QJsonArray{"start","always","","message","Look for the key"}}),"Welcome");
+                w.nodeEditor->locateNode(canvas->graph.size()-1);
+                canvas->frame();
+                break;
+            }
+            QTest::qWait(100);
+            CHECK(w.grab().save(QDir(output).filePath("node-dock.png")));
+            w.nodeEditor->reload();
+        }
+        w.showBudget();
+        roundTrip(w.toolShelf->panel);
+        roundTrip(w.nodePanel);
+        w.toolShelf->clearTools();
+        roundTrip(w.audioPanel);
+        roundTrip(w.designerPanel);
+        roundTrip(w.nodePanel);
+        const int nodeHeight=w.nodePanel->height();
+        w.setDocument(starterWorld(Starter::Tiles).rooms.first(),{},{});
+        roundTrip(w.nodePanel);
+        CHECK(qAbs(w.nodePanel->height()-nodeHeight)<=2);
+        w.setDocument(starterScene(),{},{});
+        roundTrip(w.nodePanel);
+        for(auto command:{"Dock Top","Dock Right"}) {
+            for(auto *a:w.nodePanel->findChildren<QAction*>()) if(a->text()==command) {a->trigger();break;}
+            roundTrip(w.nodePanel);
+            const auto edge=QString(command)=="Dock Top" ? Qt::TopDockWidgetArea : Qt::RightDockWidgetArea;
+            CHECK(w.dockWidgetArea(qobject_cast<QDockWidget*>(w.nodePanel->parentWidget()))==edge);
+        }
+    }
+
+    static void otherDocks() {
+        QSettings prefs("PicoGameEngine","SceneStudio");
+        for (auto tool : {&Editor::audioPanel,&Editor::designerPanel,&Editor::helpPanel,&Editor::playInspector}) {
+            {
+                Editor w;
+                w.resize(1610,1080);
+                w.show();
+                (w.*tool)->open();
+                QTest::qWait(100);
+                CHECK(w.close());
+            }
+            {
+                Editor w;
+                w.show();
+                QTest::qWait(100);
+                auto *panel=w.*tool;
+                dragDivider(w,panel,50,true);
+                dragDivider(w,panel,-50);
+                panel->toggleAction()->setChecked(false);
+                QTest::qWait(60);
+                panel->open();
+                QTest::qWait(80);
+                dragDivider(w,panel,50);
+                dragDivider(w,panel,-50,true);
+            }
+            prefs.remove("canvas");
+            prefs.remove("panels");
+        }
+        {
+            Editor w;
+            w.resize(1610,1080);
+            w.show();
+            w.showBudget();
+            QTest::qWait(100);
+            CHECK(w.close());
+        }
+        Editor w;
+        w.show();
+        w.showBudget();
+        QTest::qWait(100);
+        dragDivider(w,w.toolShelf->panel,45,true);
+        dragDivider(w,w.toolShelf->panel,-45);
+        w.toolShelf->clearTools();
+        for (auto *dock : {w.roomsDock,w.problems,static_cast<QDockWidget *>(w.terrainPanel)}) {
+            dock->show();
+            QTest::qWait(100);
+            dragDivider(w,dock,45);
+            dragDivider(w,dock,-45);
+            dock->hide();
+        }
+    }
+
     static void dockRestart() {
         QSettings prefs("PicoGameEngine","SceneStudio");
         // Tests run with an isolated settings directory. Exercise real closeEvent
@@ -342,6 +1253,11 @@ struct StudioTest {
             w.show();
             QTest::qWait(80);
             CHECK(w.size()==desktop && layout(w)==saved);
+            dragDivider(w,w.nodePanel,-90,true);
+            dragDivider(w,w.nodePanel,90);
+            CHECK(layout(w).value("Dock_NodeEditor")==saved.value("Dock_NodeEditor"));
+            // Stacked side docks can round their split by a pixel during a drag.
+            saved=layout(w);
             CHECK(w.close());
         }
         {
@@ -353,6 +1269,8 @@ struct StudioTest {
             w.resize(desktop);
             QTest::qWait(100);
             CHECK(layout(w)==saved);
+            dragDivider(w,w.nodePanel,-90);
+            dragDivider(w,w.nodePanel,90,true);
             w.nodePanel->toggleAction()->setChecked(false);
             QTest::qWait(250);
             CHECK(w.close());
@@ -367,6 +1285,18 @@ struct StudioTest {
             auto *nodes=qobject_cast<QDockWidget*>(w.nodePanel->parentWidget());
             CHECK(nodes && nodes->height()==saved.value("Dock_NodeEditor").height());
             CHECK(nodes->maximumHeight()>nodes->height() && nodes->minimumHeight()<nodes->height());
+            dragDivider(w,w.nodePanel,-90,true);
+            dragDivider(w,w.nodePanel,90,true);
+            for (auto *panel : {w.panels.first(),w.libraryPanel,w.inspectorPanel}) {
+                dragDivider(w,panel,40,true);
+                dragDivider(w,panel,-40);
+                panel->toggleAction()->setChecked(false);
+                QTest::qWait(60);
+                panel->open();
+                QTest::qWait(80);
+                dragDivider(w,panel,40);
+                dragDivider(w,panel,-40,true);
+            }
         }
         prefs.remove("canvas");
         prefs.remove("panels");
@@ -467,7 +1397,7 @@ struct StudioTest {
         host.buildLog="Build check passed";
         host.buildApp(Editor::BuildTarget::Check);
         CHECK(host.buildLog.contains("did not run") && !host.buildLog.contains("passed"));
-        host.buildWindow->hide();
+        host.buildWindow->reject();
         const auto screenshots=qEnvironmentVariable("STUDIO_TEST_SCREENSHOTS");
         if (!screenshots.isEmpty()) {
             host.nodeEditor->showSceneRules();
@@ -513,7 +1443,7 @@ struct StudioTest {
         CHECK(std::all_of(host.issues.cbegin(),host.issues.cend(),[](const auto &i){return i.warning;}));
         host.retryButton->click();
         CHECK(host.buildLog.contains("Build check passed") && host.buildReports.size()>=2);
-        host.buildWindow->hide();
+        host.buildWindow->reject();
         host.problems->hide();
     }
 
@@ -538,7 +1468,7 @@ struct StudioTest {
         host.stop->click();
         CHECK(!host.roomsDock->isHidden() && !host.focusGame->isChecked());
         host.roomsDock->hide();
-        for(auto *d:host.findChildren<QDialog*>()) if(d->windowTitle()=="Play Inspector")d->hide();
+        host.playInspector->toggleAction()->setChecked(false);
         QTimer::singleShot(60,&host,[&]{
             auto *d=QApplication::activeModalWidget();CHECK(d && d->windowTitle()=="Command palette");
             auto *input=d->findChild<QLineEdit*>();CHECK(input);
@@ -628,18 +1558,15 @@ struct StudioTest {
         CHECK(QFile::exists(StudioLog::path() + ".1"));
         for (auto *action : host.findChildren<QAction*>()) {
             if (action->text() != "View Log…") continue;
-            QTimer::singleShot(50, [] {
-                auto *dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-                CHECK(dialog);
-                auto *text = dialog->findChild<QPlainTextEdit*>();
-                CHECK(text && text->isReadOnly() && text->toPlainText().contains("Diagnostic rotation test"));
-                qInfo("Diagnostic refresh test");
-                for (auto *b : dialog->findChildren<QPushButton*>())
-                    if (b->text() == "Refresh") b->click();
-                CHECK(text->toPlainText().contains("Diagnostic refresh test"));
-                dialog->accept();
-            });
             action->trigger();
+            auto *dialog=tool(host,"Studio Log");
+            auto *text = dialog->findChild<QPlainTextEdit*>();
+            CHECK(text && text->isReadOnly() && text->toPlainText().contains("Diagnostic rotation test"));
+            qInfo("Diagnostic refresh test");
+            for (auto *b : dialog->findChildren<QPushButton*>())
+                if (b->text() == "Refresh") b->click();
+            CHECK(text->toPlainText().contains("Diagnostic refresh test"));
+            dialog->accept();
             return;
         }
         qFatal("Missing View Log command");
@@ -867,7 +1794,7 @@ struct StudioTest {
             CHECK(editor->libraryAction->shortcut() == QKeySequence("Ctrl+Shift+S"));
             CHECK(editor->undo->shortcuts() == QKeySequence::keyBindings(QKeySequence::Undo));
             CHECK(editor->redo->shortcuts() == QKeySequence::keyBindings(QKeySequence::Redo));
-            auto *tabs = editor->findChild<QTabBar*>();
+            auto *tabs = editor->tabs;
             CHECK(tabs);
             QToolButton *blender = nullptr;
             for (auto *button : editor->findChildren<QToolButton*>())
@@ -1026,6 +1953,14 @@ struct StudioTest {
         enterName("Library crate");
         QTest::keyClick(list, Qt::Key_F2);
         CHECK(list->currentName() == "Library crate" && list->currentKey() == key);
+        QTimer::singleShot(40, [&] { activate("Asset Details…"); });
+        QTest::keyClick(list, Qt::Key_F10, Qt::ShiftModifier);
+        auto *details=tool(host,"Asset Details");
+        bool named=false;
+        for(auto *label:details->findChildren<QLabel*>()) named |= label->text().contains("Library crate");
+        CHECK(named);
+        details->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Close)->click();
+        CHECK(!host.toolShelf->count());
         QTimer::singleShot(40, [&] { activate("Add to Favorites"); });
         QTest::keyClick(list, Qt::Key_F10, Qt::ShiftModifier);
         CHECK(list->favorite());
@@ -1167,15 +2102,11 @@ struct StudioTest {
             CHECK(pie);
             auto *first=pie->findChildren<QPushButton*>().first();
             CHECK(first->text()=="Edit Menu");
-            QTimer::singleShot(35,[]{
-                auto *dialog=QApplication::activeModalWidget();
-                CHECK(dialog && dialog->windowTitle()=="Main Menu Editor");
-                QTest::keyClick(dialog,Qt::Key_Escape);
-            });
             first->click();
         });
         QContextMenuEvent menu(QContextMenuEvent::Keyboard,QPoint(),canvas->mapToGlobal(QPoint()));
         QApplication::sendEvent(canvas,&menu);
+        QTest::keyClick(tool(host,"Main Menu Editor"),Qt::Key_Escape);
         click("Undo"); CHECK(!panel->pending());
         click("Redo");
         host.nodeEditor->setLiveUpdates(true);
@@ -1203,7 +2134,7 @@ struct StudioTest {
         manifest.close();
         host.buildApp(Editor::BuildTarget::Check);
         CHECK(host.buildLog.contains("Build check passed") && host.buildLog.contains("Game Flow"));
-        host.buildWindow->hide();
+        host.buildWindow->reject();
         CHECK(panel->pending() && manifest.open(QIODevice::ReadOnly) && saved==manifest.readAll());
         manifest.close();
         // Opening a level should preserve even an unfinished project graph.
@@ -1237,15 +2168,13 @@ struct StudioTest {
         auto logoId=flow::destination(graph["start"].toObject(),0);
         auto logo=graph[logoId].toObject();
         const auto untouched=logo;
-        QTimer::singleShot(40,[]{
-            auto *dialog=QApplication::activeModalWidget();
-            CHECK(dialog && dialog->windowTitle()=="Logo Editor");
-            auto *art=dialog->findChild<QWidget*>("ScreenArtwork");
-            CHECK(art);
-            QTest::mouseClick(art,Qt::LeftButton);
-            QTest::keyClick(dialog,Qt::Key_Escape);
-        });
-        CHECK(!flow::editScreen(&host,logo) && logo==untouched);
+        flow::editScreen(&host,logo,gameDisplays[0],[&](QJsonObject n){logo=n;});
+        auto *logoEditor=tool(host,"Logo Editor");
+        auto *art=logoEditor->findChild<QWidget*>("ScreenArtwork");
+        CHECK(art);
+        QTest::mouseClick(art,Qt::LeftButton);
+        QTest::keyClick(logoEditor,Qt::Key_Escape);
+        CHECK(logo==untouched && !host.toolShelf->count());
         auto menuId=flow::destination(logo,0);
         CHECK(graph[menuId].toObject()["kind"]=="menu");
         logo["to"]=QJsonArray{logoId};
@@ -1498,15 +2427,12 @@ struct StudioTest {
         property->eventTools->menu(target,property->mapToGlobal(QPoint(50,50)));
         auto *menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());
         CHECK(menu);
-        QTimer::singleShot(30,[]{
-            auto *picker=qobject_cast<QDialog*>(QApplication::activeModalWidget());
-            CHECK(picker && picker->windowTitle()=="Open target");
-            CHECK(picker->findChild<QComboBox*>("openTarget")->currentText().contains("#3"));
-            picker->findChild<QSpinBox*>()->setValue(1);
-            picker->accept();
-        });
         menu->close();
         for (auto *action:menu->actions()) if (action->text()=="Open target…") {action->trigger();break;}
+        auto *picker=tool(host,"Open target");
+        CHECK(picker->findChild<QComboBox*>("openTarget")->currentText().contains("#3"));
+        picker->findChild<QSpinBox*>()->setValue(1);
+        picker->accept();
         host.nodePanel->toggleAction()->setChecked(false);
         CHECK(host.scene.objects[0].event.openSeconds==1);
         host.changeMode(Preview::Playing);
@@ -2034,7 +2960,7 @@ struct StudioTest {
         w.buildApp();
         CHECK(w.buildLog.contains("picoware/apps/games/Game_math.py"));
         CHECK(QFileInfo::exists(root.filePath("Game_math.py")) && !QFileInfo::exists(root.filePath("math.py")));
-        w.buildWindow->hide();
+        w.buildWindow->reject();
         int prompts=0;
         choose(root.filePath("math"),&prompts);
         CHECK(chooseSavePath(&w,"Test",{},"SD (*.py)",true).isEmpty() && prompts==1);
@@ -2066,13 +2992,10 @@ struct StudioTest {
             if(starter==Starter::Exploration) {
                 CHECK(w.buildLog.contains("Estimated startup peak"));
                 if(capture) {
-                    const auto old=w.buildWindow->size();
-                    w.buildWindow->resize(760,665);
                     QTest::qWait(70);
-                    CHECK(w.buildWindow->grab().save(screenshots.filePath("check-build.png")));
-                    w.buildWindow->resize(old);
+                    CHECK(w.toolShelf->panel->grab().save(screenshots.filePath("check-build.png")));
                 }
-                w.buildWindow->hide();
+                w.buildWindow->reject();
                 for(auto action:w.findChildren<QAction*>()) if(action->text()=="First game walkthrough…") action->trigger();
                 auto *tour=w.findChild<QDialog*>("FirstGameTour");
                 CHECK(tour && tour->isVisible());
@@ -2089,7 +3012,7 @@ struct StudioTest {
                 tour->close();
                 CHECK(serialize(w.scene,w.library)==expected);
             }
-            w.buildWindow->hide();
+            if(w.buildWindow) w.buildWindow->reject();
             auto library=readLibrary();
             PlayWorld world;
             Scene entry;
@@ -2110,7 +3033,10 @@ struct StudioTest {
             CHECK(scenes.size()==world.rooms.size());
             CHECK(GamePackage::archiveProject(folder+"-source.zip",manifest,scenes).isEmpty());
             const auto source = unzip(folder+"-source.zip");
-            CHECK(source.size()==scenes.size()+1 && source.value(world.entry)==expected);
+            CHECK(source.size()==scenes.size()+1+project_assets::sources(QDir(folder)).size());
+            auto archived=source.value(world.entry);
+            CHECK(project_assets::Store(QDir(folder)).decodeScene(archived).isEmpty());
+            CHECK(QJsonDocument::fromJson(archived)==QJsonDocument::fromJson(expected));
             if (starter==Starter::Exploration) {
                 {
                     SceneRecovery active;
@@ -2136,7 +3062,7 @@ struct StudioTest {
         auto *search = reader->findChild<QLineEdit*>();
         auto *topics = reader->findChild<QListWidget*>();
         CHECK(topics->count()>=28);
-        for (auto term : {"Target board","Preview board","Customize ribbon","key tips","Space X","divider between them","Command palette","Debug Scene","Package and Reveal","Create and Play","Solo selected layer","Live node updates","Preview a draft Game Flow","Build did not run","Guard patrol","Graph diagnostics","Typed reward","UI Designer","First game walkthrough","Estimated startup peak","Beacon Run","World Map","Advance quest","Remember room","Watch for player","Edit collision box","Camera timeline","Insert Linked Prefab","Sky Ferry","Run prop function","Collision box","State machine","Performance profiler","Design panel","Cloud Run","Round Trip","Edit waypoints","Bind control","Input cooldown","Calculate variable","Camera pan","Animation state","Breakpoint","Switchyard","Track manager","Design HUD","Stream scenery","Props collide","Save Prop Prefab","Pick in view","Trade items","Answer chosen","Set checkpoint","Market Day","Random item","Game Settings","HUD item indicator","AND NOT","Timer expires","Repeat timer","Beat the Clock","Open target","Play Inspector","Set counter","Game Flow","Title Menu Setup","Fail level","Back Up and Install","Applications → Games","Logo Editor","Edit Logo","Game Flow canvas","Project Browser","Recover scene","Check Game Compatibility","Archive Project",
+        for (auto term : {"Project Assets","Upgrade Project","Project tracks","Rule Explorer","object tabs","Use layers","Tools dock","Audio Studio","piano roll","Sound FX","music loop","pickup sound","Target board","Preview board","Customize ribbon","key tips","Space X","divider between them","Resize the Node Editor","Command palette","Debug Scene","Package and Reveal","Create and Play","Solo selected layer","Live node updates","Preview a draft Game Flow","Build did not run","Guard patrol","Graph diagnostics","Typed reward","UI Designer","First game walkthrough","Estimated startup peak","Beacon Run","World Map","Advance quest","Remember room","Watch for player","Edit collision box","Camera timeline","Insert Linked Prefab","Sky Ferry","Run prop function","Collision box","State machine","Performance profiler","Design panel","Cloud Run","Round Trip","Edit waypoints","Bind control","Input cooldown","Calculate variable","Camera pan","Animation state","Breakpoint","Switchyard","Track manager","Design HUD","Stream scenery","Props collide","Save Prop Prefab","Pick in view","Trade items","Answer chosen","Set checkpoint","Market Day","Random item","Game Settings","HUD item indicator","AND NOT","Timer expires","Repeat timer","Beat the Clock","Open target","Play Inspector","Set counter","Game Flow","Title Menu Setup","Fail level","Back Up and Install","Applications → Games","Logo Editor","Edit Logo","Game Flow canvas","Project Browser","Recover scene","Check Game Compatibility","Archive Project",
                           "Set category", "Blender executable", "Send to Studio", "Cancel a Blender edit", "Bake in Blender",
                           "Save to Library and Return to Scene", "compact library", "Quad View", "Review bake",
                           "Delete from Library", "Rename in Library", "Select in Scene",
@@ -2165,6 +3091,13 @@ int main(int argc,char **argv) {
     QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,tmp.path());
     StudioLog::start(tmp.path());
     if(app.arguments().contains("--ribbon"))StudioTest::sceneRibbon();
+    else if(app.arguments().contains("--docks")) {
+        StudioTest::dockDividers(QDir(tmp.path()));
+        StudioTest::otherDocks();
+    }
+    else if(app.arguments().contains("--assets")) StudioTest::projectAssets(QDir(tmp.path()));
+    else if(app.arguments().contains("--tools")) StudioTest::integratedTools(QDir(tmp.path()));
+    else if(app.arguments().contains("--audio")) StudioTest::audioStudio(QDir(tmp.path()));
     else if(app.arguments().contains("--boards")) StudioTest::displays(QDir(tmp.path()));
     else StudioTest::run(QDir(tmp.path()));
 }

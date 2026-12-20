@@ -5,6 +5,15 @@
 <p>A 3D project opens with Scene Objects floating over the upper-left of the canvas. Opening the library or inspector keeps the camera framing and canvas size. The view selector on the left of the open ribbon switches canvases. The <a href="42-ribbon.html">scene ribbon</a> groups commands by task. In a narrow window, open <b>More…</b> for extra groups. Hover over a button for hints. Use <b>Design</b> to place objects, <b>View</b> to adjust the canvas and <b>Gameplay</b> to edit rules, object events and the inventory indicator. Each canvas has its own navigation controls along the bottom edge. Hover over a navigation icon to see its name.</p>
 <p><img src="images/canvas-workspace.png" width="590" alt="Beacon Run with the scene browser floating over the left side of the full-width 3D canvas, and Play and Build at upper right"></p>
 <p><b>Design → Asset Editor</b> opens a <a href="24-asset-editor.html">separate set of task tabs</a> in the same window. Drag, collapse and dock its <b>Tools</b> and <b>Inspector</b> panels the same way. Choose <b>Return to Scene</b> to see your scene layout again.</p>
+<h2 id="tools">Keep tools beside your scene</h2>
+<ol>
+<li>Open <b>examples/Gem Audio.picoscene</b> and choose <b>Game and sprites…</b> on the <b>Tile Map</b> tab. The <b>Tools</b> dock opens beside the map. Select <b>Tile 7</b> and paint a pixel.</li>
+<li>Choose <b>Options → Pie Menu Editor…</b>. A second tab opens. Switch back to <b>Game and sprites</b> to see your unfinished sprite.</li>
+<li>Click <b>Close panel</b> in the dock header. Choose <b>View → Tools</b> to bring the tabs back. Click <b>OK</b> to keep the sprite or <b>Cancel</b> to discard it. The other tab stays open.</li>
+</ol>
+<p><img src="images/tile-tools.png" width="680" alt="Game and sprites in the Tools dock with the Gem Trail map alongside"></p>
+<p>The × on a tab closes that tool. Finish your edits before changing scenes, which closes the tabs. If a target has changed, reopen its editor to start from the current values. <b>View → Tools</b> becomes available when a tool is open.</p>
+<p>The Tools dock also holds <b>Edit → Undo history…</b>, <b>Build Output</b> and <b>Resource budget</b>. <a href="05-play.html#inspector">Play Inspector</a> has its own dock. For HUD layers and menus, open <a href="40-studio-workflows.html#designer">Gameplay → UI Designer</a>.</p>
 <h2>Use the task toolbar</h2>
 <ol>
 <li>Click <b>Build ▾</b> beside Play Scene to see the build and installation menu. The <b>Build</b> tab also displays these tools. Press Esc to close the menu.</li>
@@ -46,6 +55,15 @@
 <p><img src="images/floating-panels.png" width="590" alt="Scene Objects, a crate search in Asset Library, and the Transform inspector floating over the same Beacon Run canvas"></p>
 <p>The editor remembers each panel’s visibility, position, size, and collapsed or detached state when you quit. <b>View → Restore Default Layout</b> brings Scene Objects back to its starting position and closes the library, inspector, Node Editor and Help.</p>
 <p>The <a href="23-node-editor.html#dock">Node Editor</a> opens docked at the bottom in both scene and tile projects. Choose <b>Dock → Dock Right</b> to keep the graph beside the game. Use <b>View → Node Editor</b> to reopen it.</p>
+<p>Choose <b>Gameplay → Audio Studio</b> to switch from the graph to the <a href="43-audio-studio.html">audio panel</a>. It opens below the scene and uses the same <b>Dock</b> menu. Choose <b>Node Editor</b> to return to the graph. Your music and sound effect drafts stay available when you reopen Audio Studio.</p>
+<h2 id="resize">Resize docked panels</h2>
+<ol>
+<li>Choose <b>Gameplay → Audio Studio</b>. With the panel docked at the bottom, drag the short bar above its title down to make more room for the scene. Drag it up again to see more tracks.</li>
+<li>Choose <b>Dock → Dock Right</b>. The resize bar moves to the left edge of the panel. Drag it toward the scene to widen the panel. Drag the title to move the panel.</li>
+<li>Quit Studio and reopen it at the same window size. The panel should keep its width and the bar should work immediately.</li>
+</ol>
+<p><img src="images/node-tools.png" width="680" alt="Sky Ferry with a width grip on the right edge of Tools and a height grip above the Node Editor"></p>
+<p>The same bar appears on docked <b>Scene Objects</b>, <b>Asset Library</b>, <b>Transform</b>, <b>Node Editor</b>, <b>UI Designer</b>, <b>Play Inspector</b>, <b>Tools</b> and <b>Help</b>. You can also drag the divider between panels, including stacked panels. For <b>Rooms</b>, <b>Problems</b> and <b>Terrain</b>, use the divider next to the scene.</p>
 <h2 id="dock-help">Dock Help beside your scene</h2>
 <ol>
 <li>Open <a href="12-exploration.html">Beacon Run</a>. Press <b>F1</b> or choose <b>Help → Scene Studio Guide</b>. The first time you open <b>Help</b>, it docks on the right.</li>
@@ -93,7 +111,7 @@
 <h2 id="log">View the Studio log</h2>
 <ol>
 <li>Repeat the action you want to check. For example, open a saved scene or try <a href="31-blender.html">Edit in Blender…</a> on a crate.</li>
-<li>In the scene editor or Asset Editor choose <b>Help → View Log…</b>. The newest entries are at the bottom. Each line shows the UTC time, Studio process ID, severity and message. Click <b>Refresh</b> to see new entries.</li>
+<li>In the scene editor or Asset Editor choose <b>Help → View Log…</b>. The <b>Studio Log</b> tab shows the newest entries at the bottom. Each line shows the UTC time, Studio process ID, severity and message. Click <b>Refresh</b> to see new entries.</li>
 <li>Choose <b>Open Log Folder</b> to find <b>studio.log</b>. At 1 MiB Studio moves the previous log to <b>studio.log.1</b> and starts a fresh file.</li>
 </ol>
 <p>The log records startup, scene and asset operations, builds, Blender sessions and warnings. Files stay on this computer. Check for local paths and project names before sharing an excerpt.</p>

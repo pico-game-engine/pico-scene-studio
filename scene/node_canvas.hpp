@@ -90,6 +90,29 @@ class Canvas final : public QWidget {
     std::function<void(int)> toggleBreakpoint;
     Graph graph;
     QSet<int> selected;
+    // An empty filter shows the whole graph. Indices always refer to the
+    // complete draft, including for breakpoints, history and compilation.
+    QSet<int> visibleNodes;
+    quint64 indexGeneration=0;
+    bool shown(int i) const { return visibleNodes.isEmpty() || visibleNodes.contains(i); }
+    std::function<void()> overview;
+    std::function<void(int)> openBranch;
+    bool miniature() const { return openBranch && visibleNodes.isEmpty() && zoom<.25; }
+    void frameAll() { if (overview) overview(); else frame(); }
+    struct Camera { double scale; QPointF center; };
+    std::optional<Camera> camera() const {
+        if (!manualView) return {};
+        return Camera{zoom,world(rect().center())};
+    }
+    void restore(const std::optional<Camera> &view) {
+        if (!view) { frame(); return; }
+        manualView=true;
+        zoom=view->scale;
+        minimumZoom=std::min(.08,zoom);
+        offset=rect().center()-view->center*zoom;
+        positionEdit();
+        update();
+    }
     std::function<void()> changed;
     std::function<void(QMenu &,QHash<PieCommand,QAction *> &,QPoint)> addPieCommands;
     std::function<void(QString)> report;
@@ -173,6 +196,7 @@ class Canvas final : public QWidget {
         if (from.isEmpty()) return;
         (back ? redo : undo) << graph;
         graph = from.takeLast();
+        ++indexGeneration;
         selected.clear();
         refresh();
     }
@@ -185,16 +209,23 @@ class Canvas final : public QWidget {
         update();
     }
     void frame() {
-        auto box=bounds(graph);
+        manualView=false;
+        QRectF box;
+        for (int i=0;i<graph.size();++i)
+            if (shown(i)) box|=QRectF(graph[i].pos,QSizeF(widthNode,heightNode));
         for (const auto &group:groupFrames()) box|=group;
         box.adjust(-18,-10,18,10);
-        zoom = std::clamp(std::min(width()/box.width(),height()/box.height()),.08,1.15);
+        // Leave a pixel margin even when a long scene scales below one pixel
+        // per row of grid dots. QRect::center() rounds down to a whole pixel.
+        zoom=std::clamp(std::min(qMax(1,width()-4)/box.width(),qMax(1,height()-4)/box.height()),1.e-7,1.15);
+        minimumZoom=std::min(.08,zoom);
         offset = rect().center() - box.center()*zoom;
         positionEdit();
         update();
     }
     void focusNode(int i) {
         if (i<0) return;
+        manualView=true;
         zoom=std::min({1.45,width()/(widthNode+24.),height()/(heightNode+18.)});
         offset=rect().center()-(graph[i].pos+QPointF(widthNode/2,heightNode/2))*zoom;
         update();
@@ -215,8 +246,8 @@ class Canvas final : public QWidget {
             selected.insert(graph.size());
             graph << n;
         }
-        if (!drop) frame();
         refresh();
+        if (!drop) frame();
         setFocus();
     }
     void addNode(Type type, QString op, QPointF pos, int source, bool upstream=false) {
@@ -232,9 +263,9 @@ class Canvas final : public QWidget {
         else if (source>=0 && accepts(graph[source].type,type)) n.input=source;
         selected = {int(graph.size())};
         graph << n;
+        refresh();
         if (!rect().contains(QRectF(offset+pos*zoom,QSizeF(widthNode,heightNode)*zoom).toAlignedRect()))
             frame();
-        refresh();
         setFocus();
     }
     static QString defaultValue(const QString &op) {
@@ -257,7 +288,12 @@ class Canvas final : public QWidget {
         checkpoint();
         QList<int> order;
         for (int i=0;i<graph.size();++i) if (!selected.contains(i)) order << i;
+        QSet<int> remaining;
+        for (int i=0;i<order.size();++i)
+            if (visibleNodes.contains(order[i])) remaining.insert(i);
+        visibleNodes=remaining;
         graph = subset(graph,order);
+        ++indexGeneration;
         selected.clear();
         refresh();
     }
@@ -276,6 +312,7 @@ class Canvas final : public QWidget {
         for (int i=0;i<graph.size();++i) order << i;
         order.swapItemsAt(current(),to);
         graph=subset(graph,order);
+        ++indexGeneration;
         selected={to};
         refresh();
     }
@@ -333,7 +370,8 @@ class Canvas final : public QWidget {
         edit->setFocus();
         edit->selectAll();
     }
-    double zoom=1.;
+    bool manualView=false;
+    double zoom=1.,minimumZoom=.08;
     QPointF offset, press, last;
     bool panning=false, moving=false, boxing=false, wiring=false, fromInput=false, pressedNode=false;
     int wire=-1;
@@ -409,8 +447,10 @@ class Canvas final : public QWidget {
     }
     QMap<int,QRectF> groupFrames() const {
         QMap<int,QRectF> frames;
-        for (const auto &n:graph)
-            if (n.group) frames[n.group] |= QRectF(n.pos,QSizeF(widthNode,heightNode));
+        for (int i=0;i<graph.size();++i) {
+            const auto &n=graph[i];
+            if (shown(i) && n.group) frames[n.group] |= QRectF(n.pos,QSizeF(widthNode,heightNode));
+        }
         for (auto &frame:frames) frame.adjust(-20,-36,20,16);
         return frames;
     }
@@ -418,7 +458,9 @@ class Canvas final : public QWidget {
         return graph[i].pos+QPointF(input ? 0 : widthNode,54);
     }
     int port(QPointF p,bool input) const {
+        if (miniature()) return -1;
         for (int i=graph.size()-1;i>=0;--i) {
+            if (!shown(i)) continue;
             if (input ? graph[i].type==Trigger : graph[i].type>=Action) continue;
             if (QLineF(p,socket(i,input)).length()<=std::max(11.,6./zoom)) return i;
         }
@@ -426,7 +468,7 @@ class Canvas final : public QWidget {
     }
     int hit(QPointF p) const {
         for (int i=graph.size()-1;i>=0;--i)
-            if (QRectF(graph[i].pos,QSizeF(widthNode,heightNode)).contains(p)) return i;
+            if (shown(i) && QRectF(graph[i].pos,QSizeF(widthNode,heightNode)).contains(p)) return i;
         return -1;
     }
     void paintEvent(QPaintEvent *) override {
@@ -459,7 +501,7 @@ class Canvas final : public QWidget {
         auto link=[&](QPointF a,QPointF b,QColor color,bool active=false) {
             const QPointF tangent(std::max(35.,std::abs(a.x()-b.x())*.5),0);
             QPainterPath path(a);path.cubicTo(a+tangent,b-tangent,b);
-            p.setBrush(Qt::NoBrush);p.setPen(QPen(color,2.4));p.drawPath(path);
+            p.setBrush(Qt::NoBrush);p.setPen(QPen(color,miniature() ? 0. : 2.4));p.drawPath(path);
             if(active) {
                 QPen pen(QColor("#74ffb6"),3.5);
                 pen.setDashPattern({3,5});pen.setDashOffset(-pulse);
@@ -473,7 +515,7 @@ class Canvas final : public QWidget {
         QSet<int> connected;
         for (int i=0;i<graph.size();++i) {
             int from=graph[i].input;
-            if (from<0) continue;
+            if (from<0 || !shown(i) || !shown(from)) continue;
             connected.insert(from);
             auto color=colors[graph[i].type==Else ? Else : graph[from].type];
             if (wiring && (fromInput ? wire : dest)==i) color.setAlpha(70);
@@ -488,8 +530,19 @@ class Canvas final : public QWidget {
         int order=0;
         for (int i=0;i<graph.size();++i) {
             const auto &n=graph[i];
+            if (n.type==Action) ++order;
+            if (!shown(i)) continue;
             const auto color=colors[n.type];
             const QRectF box(n.pos,QSizeF(widthNode,heightNode));
+            if (miniature()) {
+                p.fillRect(box,executing.contains(i) ? QColor("#49f7b2") : color);
+                if (selected.contains(i)) {
+                    p.setPen(QPen(Qt::white,0));
+                    p.setBrush(Qt::NoBrush);
+                    p.drawRect(box);
+                }
+                continue;
+            }
             const bool available=wiring && compatible(n.type);
             const bool active=wiring && dest==i;
             QColor outline=selected.contains(i) ? QColor("#ffcf83") : QColor("#4b5969");
@@ -510,7 +563,6 @@ class Canvas final : public QWidget {
             }
             p.setPen(color);p.drawText(13,19,heading);
             if (n.type==Action && !eventTools) {
-                ++order;
                 if(toggleBreakpoint) {
                     const bool armed=order==breakpoint;
                     p.setPen(QPen(armed ? QColor("#ff7066") : QColor("#91a3b4"),1.4));
@@ -572,11 +624,15 @@ class Canvas final : public QWidget {
     }
     void resizeEvent(QResizeEvent *event) override {
         // A dock can change aspect ratio completely when moved to another edge.
-        if (event->size()!=event->oldSize()) frame();
+        if (manualView && !eventTools && event->oldSize().isValid()) {
+            offset+=rect().center()-QRect(QPoint(),event->oldSize()).center();
+            positionEdit();
+        } else frame();
     }
     void wheelEvent(QWheelEvent *e) override {
+        manualView=true;
         const auto anchor=world(e->position());
-        zoom=std::clamp(zoom*std::pow(1.15,e->angleDelta().y()/120.),.08,2.5);
+        zoom=std::clamp(zoom*std::pow(1.15,e->angleDelta().y()/120.),minimumZoom,2.5);
         offset=e->position()-anchor*zoom;
         positionEdit();
         update();
@@ -649,8 +705,8 @@ class Canvas final : public QWidget {
             selected.insert(graph.size());
             graph.append(n);
         }
-        frame();
         refresh();
+        frame();
     }
   private:
     void addAt(Type type,QPointF point) {
@@ -681,7 +737,7 @@ class Canvas final : public QWidget {
         using C=PieCommand;
         QMenu commands;
         QHash<C,QAction *> actions;
-        actions[C::FrameAll]=commands.addAction("Frame All",this,&Canvas::frame);
+        actions[C::FrameAll]=commands.addAction("Frame All",this,&Canvas::frameAll);
         actions[C::FrameAll]->setEnabled(!graph.isEmpty());
         if (i>=0) {
             actions[C::Edit]=commands.addAction("Edit",this,[this,i]{editNode(i);});
@@ -716,6 +772,10 @@ class Canvas final : public QWidget {
         press=last=e->position();
         auto pt=world(press);
         if (e->button()==Qt::MiddleButton) {panning=true;setCursor(Qt::ClosedHandCursor);return;}
+        if (miniature() && e->button()==Qt::LeftButton && hit(pt)>=0) {
+            openBranch(hit(pt));
+            return;
+        }
         const int in=port(pt,true),out=port(pt,false);
         if (e->button()==Qt::RightButton) {
             if (wiring) {refresh();return;}
@@ -752,7 +812,7 @@ class Canvas final : public QWidget {
             for (auto it=frames.cbegin();it!=frames.cend();++it) {
                 if (!QRectF(it->topLeft(),QSizeF(it->width(),34)).contains(pt)) continue;
                 for (int i=0;i<graph.size();++i)
-                    if (graph[i].group==it.key()) selected.insert(i);
+                    if (shown(i) && graph[i].group==it.key()) selected.insert(i);
                 break;
             }
             boxing=selected.isEmpty();
@@ -766,7 +826,7 @@ class Canvas final : public QWidget {
     void mouseMoveEvent(QMouseEvent *e) override {
         auto delta=e->position()-last;
         last=e->position();
-        if (panning) offset+=delta;
+        if (panning) {manualView=true;offset+=delta;}
         else if (pressedNode && (e->buttons() & Qt::LeftButton) && !selected.isEmpty()) {
             if (!moving) {
                 if ((last-press).manhattanLength()<QApplication::startDragDistance()) return;
@@ -781,7 +841,7 @@ class Canvas final : public QWidget {
             const int i=hit(pt);
             const bool field=i>=0 && (operationBox(graph[i]).contains(pt-graph[i].pos) ||
                 (graph[i].takesValue() && valueBox.contains(pt-graph[i].pos)));
-            setCursor(port(pt,true)>=0 || port(pt,false)>=0 ? Qt::CrossCursor :
+            setCursor(miniature() && i>=0 ? Qt::PointingHandCursor : port(pt,true)>=0 || port(pt,false)>=0 ? Qt::CrossCursor :
                       field ? Qt::PointingHandCursor : i>=0 ? Qt::OpenHandCursor : Qt::ArrowCursor);
         }
         update();
@@ -804,7 +864,7 @@ class Canvas final : public QWidget {
         if (boxing) {
             const auto box=QRectF(world(press),world(last)).normalized();
             for (int i=0;i<graph.size();++i)
-                if (box.intersects(QRectF(graph[i].pos,QSizeF(widthNode,heightNode)))) selected.insert(i);
+                if (shown(i) && box.intersects(QRectF(graph[i].pos,QSizeF(widthNode,heightNode)))) selected.insert(i);
             boxing=false;
             refresh();
         }
@@ -844,11 +904,11 @@ class Canvas final : public QWidget {
         if (e->matches(QKeySequence::Undo)) {history(true);return;}
         if (e->matches(QKeySequence::Redo)) {history(false);return;}
         if (e->matches(QKeySequence::SelectAll)) {
-            for (int i=0;i<graph.size();++i) selected.insert(i);
+            for (int i=0;i<graph.size();++i) if (shown(i)) selected.insert(i);
             refresh();
         } else if (e->key()==Qt::Key_Delete || e->key()==Qt::Key_X) erase();
         else if (e->key()==Qt::Key_F) focusNode(current());
-        else if (e->key()==Qt::Key_Home) frame();
+        else if (e->key()==Qt::Key_Home) frameAll();
         else QWidget::keyPressEvent(e);
     }
 };

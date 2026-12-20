@@ -1,3 +1,5 @@
+#include "project_assets.hpp"
+#include "tool_form.hpp"
 #include "game_flow.hpp"
 #include "actors.hpp"
 #include "studio_tools.hpp"
@@ -43,6 +45,17 @@ bool SceneRecovery::snapshot(const QString &file, const QString &project, const 
     if (scene.isEmpty() || scene.size()>32*1024*1024) return false;
     if (!lock) {
         auto dir = recoveryDir();
+        const auto local=project_assets::directory(project,".studio/recovery");
+        if (!local.isEmpty() && QFileInfo(local).isWritable()) {
+            dir=QDir(local);
+            QSettings settings("PicoGameEngine","SceneStudio");
+            auto paths=settings.value("files/recoveryFolders").toStringList();
+            if (!paths.contains(local)) {
+                paths<<local;
+                settings.setValue("files/recoveryFolders",paths);
+                settings.sync();
+            }
+        }
         if (!dir.mkpath(".")) return false;
         path = dir.filePath(QUuid::createUuid().toString(QUuid::WithoutBraces)+".snapshot");
         auto guard = std::make_unique<QLockFile>(path+".lock");
@@ -64,10 +77,17 @@ void SceneRecovery::clear() {
 
 QStringList SceneRecovery::available() {
     QStringList result;
-    for (const auto &f : recoveryDir().entryInfoList({"*.snapshot"},QDir::Files|QDir::NoSymLinks,QDir::Time)) {
-        QLockFile guard(f.filePath()+".lock");
-        guard.setStaleLockTime(0);
-        if (guard.tryLock()) result << f.filePath();
+    QSettings settings("PicoGameEngine","SceneStudio");
+    auto folders=settings.value("files/recoveryFolders").toStringList();
+    folders.prepend(recoveryDir().absolutePath());
+    for (const auto &folder:folders) {
+        const QDir dir(folder);
+        if (!dir.exists() || QFileInfo(folder).isSymLink()) continue;
+        for (const auto &f:dir.entryInfoList({"*.snapshot"},QDir::Files|QDir::NoSymLinks,QDir::Time)) {
+            QLockFile guard(f.filePath()+".lock");
+            guard.setStaleLockTime(0);
+            if (guard.tryLock()) result << f.filePath();
+        }
     }
     return result;
 }
@@ -195,8 +215,8 @@ QStringList projectScenes(const QString &manifest) {
     return result;
 }
 
-SceneChoice browseScenes(QWidget *parent, const QString &manifest, const QString &current) {
-    QDialog d(parent);
+void browseScenes(QWidget *parent, const QString &manifest, const QString &current, std::function<void(SceneChoice)> open) {
+    auto &d=*new ToolForm(parent);
     d.setWindowTitle("Project Browser");
     auto *layout = new QVBoxLayout(&d);
     const auto root = QFileInfo(manifest).absoluteDir();
@@ -220,28 +240,27 @@ SceneChoice browseScenes(QWidget *parent, const QString &manifest, const QString
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Open|QDialogButtonBox::Cancel);
     auto *set = buttons->addButton("Set as opening scene",QDialogButtonBox::ActionRole);
     layout->addWidget(buttons);
-    SceneChoice choice;
-    auto select = [&](bool change) {
+    auto select = [list,&d,open](bool change) {
         if (auto *item = list->currentItem()) {
-            choice = {item->data(Qt::UserRole).toString(),change};
+            SceneChoice choice{item->data(Qt::UserRole).toString(),change};
             d.accept();
+            open(choice);
         }
     };
-    QObject::connect(set,&QPushButton::clicked,&d,[&]{select(true);});
-    QObject::connect(list,&QListWidget::itemActivated,&d,[&]{select(false);});
-    QObject::connect(buttons,&QDialogButtonBox::accepted,&d,[&]{select(false);});
+    QObject::connect(set,&QPushButton::clicked,&d,[select]{select(true);});
+    QObject::connect(list,&QListWidget::itemActivated,&d,[select]{select(false);});
+    QObject::connect(buttons,&QDialogButtonBox::accepted,&d,[select]{select(false);});
     QObject::connect(buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);
     d.resize(530,330);
-    d.exec();
-    return choice;
+    d.present();
 }
 
 QJsonObject projectInfo(const QString &manifest) {
     if (manifest.isEmpty()) return {};
     return readJson(manifest,flow::manifestLimit).value("game").toObject();
 }
-bool editProjectInfo(QWidget *parent, QJsonObject &info) {
-    QDialog d(parent);
+void editProjectInfo(QWidget *parent, QJsonObject info, std::function<void(QJsonObject)> apply) {
+    auto &d=*new ToolForm(parent);
     d.setWindowTitle("Project Settings");
     auto *form = new QFormLayout(&d);
     auto field = [&](const QString &label, const QString &key) {
@@ -303,19 +322,22 @@ bool editProjectInfo(QWidget *parent, QJsonObject &info) {
     QObject::connect(buttons,&QDialogButtonBox::accepted,&d,&QDialog::accept);
     QObject::connect(buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);
     form->addRow(buttons);
-    if (d.exec()!=QDialog::Accepted) return false;
-    if (board->currentData().toInt()<0) {
-        info["board"]="auto";
-        info["previewBoard"]=preview->currentData().toInt();
-    } else {
-        info["board"]=board->currentData().toInt();
-        info.remove("previewBoard");
-    }
-    info["grayLevels"]=colors->currentData().toInt();
-    info["title"]=name->text().trimmed();
-    info["version"]=version->text().trimmed();
-    info["author"]=author->text().trimmed();
-    return true;
+    QObject::connect(&d,&QDialog::accepted,&d,[=]() mutable {
+        if (board->currentData().toInt()<0) {
+            info["board"]="auto";
+            info["previewBoard"]=preview->currentData().toInt();
+        } else {
+            info["board"]=board->currentData().toInt();
+            info.remove("previewBoard");
+        }
+        info["grayLevels"]=colors->currentData().toInt();
+        info["title"]=name->text().trimmed();
+        info["version"]=version->text().trimmed();
+        info["author"]=author->text().trimmed();
+        apply(info);
+    });
+    d.present();
+
 }
 
 // The SD player retains mesh colliders and one sampled frame per asset.

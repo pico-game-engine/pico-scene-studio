@@ -181,6 +181,10 @@ def run(vm):
     _center_held = key == BUTTON_CENTER
     now = ticks_ms()
     if _mode != "walking":
+        # Let the final pickup finish while the score is visible.
+        if _mode == "won" and not confirm:
+            _tracks.pop("music", None)
+            _tick_audio(vm)
         if confirm:
             _restart()
             _mode, _frame, _last_frame = "walking", 0, now
@@ -228,6 +232,7 @@ def run(vm):
 def stop(vm):
     global _sprites, _gems
     _timers.clear()
+    _tracks.clear()
     _sprites = []
     _gems = set()
 

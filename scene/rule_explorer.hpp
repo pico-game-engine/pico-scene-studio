@@ -1,0 +1,439 @@
+#pragma once
+#include "node_canvas.hpp"
+#include "studio_icons.hpp"
+#include "prefabs.hpp"
+#include <QGridLayout>
+#include <QHeaderView>
+#include <QShortcut>
+#include <QTabBar>
+#include <QToolButton>
+#include <QTreeWidget>
+
+namespace studio_nodes {
+
+// A component is the smallest graph that can be shown without cutting a wire.
+// Several numbered actions can share one component. Loose work is browsable too.
+struct RuleIndex {
+    struct Branch {
+        QSet<int> nodes;
+        QSet<QUuid> props;
+        QSet<QString> callbacks;
+        QString trigger, heading, keywords;
+        int first=-1;
+    };
+    struct Entry {
+        int node;
+        QString label;
+    };
+    QVector<Branch> branches;
+    QVector<int> owner;
+    QVector<Entry> entries;
+    QMap<int,QString> objects;
+
+    const Branch &branch(int node) const { return branches[owner[node]]; }
+
+    RuleIndex(const Graph &graph,const Scene &scene) : owner(graph.size(),-1) {
+        QVector<QList<int>> links(graph.size());
+        for (int i=0;i<graph.size();++i) {
+            const int parent=graph[i].input;
+            if (parent<0 || parent>=graph.size()) continue;
+            links[i]<<parent;
+            links[parent]<<i;
+        }
+        QHash<QString,QList<int>> destinations;
+        QVector<QString> labels(graph.size());
+        int order=0;
+        for (int i=0;i<graph.size();++i) {
+            if (owner[i]<0) {
+                QList<int> todo{i};
+                Branch part;
+                while (!todo.isEmpty()) {
+                    int j=todo.takeLast();
+                    if (owner[j]>=0) continue;
+                    owner[j]=branches.size();
+                    part.nodes.insert(j);
+                    todo.append(links[j]);
+                }
+                branches.append(part);
+            }
+            auto &part=branches[owner[i]];
+            const auto &n=graph[i];
+            QString value=n.value;
+            if (propReference(n.op)) {
+                QStringList names;
+                for (int k=0;k<(n.op=="collision" ? 2 : 1);++k) {
+                    const QUuid id(n.value.section('|',k,k));
+                    const int index=scene.objectIndex(id);
+                    if (id.isNull() || index<0) { names<<"Missing prop"; continue; }
+                    const auto name=scene.objects[index].asset+" #"+QString::number(index+1);
+                    objects[index]=name;
+                    names<<name;
+                    part.props.insert(id);
+                }
+                value=names.join(" + ");
+            } else if (n.op=="panel") value=value.section('|',1,1);
+            labels[i]=caption(n.op)+(value.isEmpty() ? QString() : " · "+value);
+            part.keywords+=" "+n.op+" "+n.value+" "+n.name+" "+labels[i];
+            if (n.type==Trigger) {
+                part.heading=labels[i];
+                part.trigger=n.op+":"+n.value;
+                auto key=part.trigger.section('|',0,0);
+                if (n.op=="choice") key=key.section('=',0,0);
+                destinations[key]<<owner[i];
+            } else if (n.type>=Action) {
+                collectRuleCallbacks(n.op,n.value,part.callbacks);
+                if (n.type==Action) {
+                    if (part.first<0) part.first=i;
+                    entries.append({i,QString("#%1  ").arg(++order)+labels[i]});
+                }
+            }
+        }
+        // Propagate ownership through calls, including shared and recursive functions.
+        QList<int> queue;
+        for (int i=0;i<branches.size();++i) if (!branches[i].props.isEmpty()) queue<<i;
+        while (!queue.isEmpty()) {
+            const auto &source=branches[queue.takeFirst()];
+            for (const auto &key:source.callbacks) {
+                if (key.endsWith(':')) continue;
+                for (int target:destinations.value(key)) {
+                    auto &ids=branches[target].props;
+                    const int count=ids.size();
+                    ids.unite(source.props);
+                    if (ids.size()!=count) queue<<target;
+                }
+            }
+        }
+        for (auto &part:branches) {
+            for (auto id:part.props) part.keywords+=" "+objects.value(scene.objectIndex(id));
+            if (part.heading.isEmpty()) part.heading="Disconnected";
+            if (part.first<0) {
+                part.first=*std::min_element(part.nodes.begin(),part.nodes.end());
+                entries.append({part.first,"Draft · "+labels[part.first]});
+            }
+        }
+    }
+};
+
+class RuleExplorer final : public QWidget {
+    Canvas &canvas;
+    const Scene &scene;
+    RuleIndex index;
+    QJsonArray lastLayout;
+    QTreeWidget *tree=new QTreeWidget;
+    QLineEdit *search=new QLineEdit;
+    QTabBar *tabs=new QTabBar;
+    QToolButton *back=new QToolButton,*forward=new QToolButton,*overview=new QToolButton,*browse=new QToolButton;
+    QGridLayout *layout=new QGridLayout(this);
+    quint64 generation=0;
+    struct Location { int node=-1; QUuid prop; };
+    Location current;
+    QList<Location> past,future;
+    QHash<int,Canvas::Camera> views;
+    QHash<QUuid,int> lastRule;
+    QHash<int,QTreeWidgetItem*> rows;
+    QSet<QString> expanded;
+    bool compact=false;
+    int key(int node) const { return node<0 ? -1 : index.branch(node).first; }
+
+    void showOutline(bool show) {
+        const bool listOnly=compact && show;
+        search->setVisible(!compact || show);
+        tree->setVisible(!compact || show);
+        canvas.setVisible(!listOnly);
+        browse->setChecked(listOnly);
+        tabs->setVisible(!listOnly);
+        back->setVisible(!listOnly && width()>=320);
+        forward->setVisible(!listOnly && width()>=320);
+        overview->setVisible(!listOnly && width()>=280);
+        layout->setColumnStretch(0,listOnly ? 1 : 0);
+        layout->setColumnStretch(1,listOnly ? 0 : 1);
+    }
+    void resizeEvent(QResizeEvent *event) override {
+        const bool narrow=width()<600;
+        if (narrow!=compact) {
+            compact=narrow;
+            browse->setVisible(compact);
+            layout->removeWidget(tree);
+            layout->addWidget(tree,1,0,1,compact ? 2 : 1);
+        }
+        const int limit=compact ? QWIDGETSIZE_MAX : qBound(195,width()/4,255);
+        tree->setMaximumWidth(limit);
+        search->setMaximumWidth(limit);
+        showOutline(browse->isChecked());
+        QWidget::resizeEvent(event);
+    }
+    void remember() {
+        const int id=key(current.node);
+        if (auto view=canvas.camera()) views[id]=*view;
+        else views.remove(id);
+        if (current.node>=0) lastRule[current.prop]=current.node;
+    }
+    void highlight(bool reveal=true) {
+        auto *item=rows.value(current.node,rows.value(key(current.node)));
+        if (!reveal && item && item->parent()->childCount()>6) item=item->parent();
+        tree->setCurrentItem(item);
+        if (item && item->parent()) {
+            item->parent()->setExpanded(true);
+            tree->scrollToItem(item);
+        }
+        back->setEnabled(!past.isEmpty());
+        forward->setEnabled(!future.isEmpty());
+        overview->setChecked(current.node<0 && !canvas.graph.isEmpty());
+    }
+    void populate(bool reveal=true) {
+        const QSignalBlocker guard(tree);
+        tree->clear();
+        rows.clear();
+        QHash<QString,QTreeWidgetItem*> groups;
+        const auto terms=search->text().simplified().split(' ',Qt::SkipEmptyParts);
+        for (const auto &entry:index.entries) {
+            const auto &part=index.branch(entry.node);
+            if (!current.prop.isNull() && !part.props.contains(current.prop)) continue;
+            const auto text=entry.label+" "+part.keywords;
+            if (std::any_of(terms.cbegin(),terms.cend(),[&](const QString &word){
+                if (word.startsWith('#') && word.mid(1).toInt()>0) return !entry.label.startsWith(word+" ");
+                return !text.contains(word,Qt::CaseInsensitive);
+            })) continue;
+            auto *&group=groups[part.trigger];
+            if (!group) {
+                group=new QTreeWidgetItem(tree,{part.heading});
+                group->setToolTip(0,part.heading);
+                group->setData(0,Qt::UserRole,part.trigger);
+                group->setExpanded(!terms.isEmpty() || expanded.contains(part.trigger));
+                auto font=group->font(0);
+                font.setBold(true);
+                group->setFont(0,font);
+                group->setTextAlignment(1,Qt::AlignCenter);
+            }
+            auto *item=new QTreeWidgetItem(group,{entry.label});
+            item->setFirstColumnSpanned(true);
+            item->setData(0,Qt::UserRole,entry.node);
+            item->setToolTip(0,entry.label);
+            rows.insert(entry.node,item);
+            group->setText(1,QString::number(group->childCount()));
+        }
+        if (rows.isEmpty()) {
+            auto *empty=new QTreeWidgetItem(tree,{index.entries.isEmpty() ? "No rules yet" : "No matching rules"});
+            empty->setFlags(Qt::NoItemFlags);
+            empty->setFirstColumnSpanned(true);
+        }
+        highlight(reveal);
+    }
+    void selectTab() {
+        QSignalBlocker guard(tabs);
+        for (int i=0;i<tabs->count();++i)
+            if (tabs->tabData(i).toUuid()==current.prop) {tabs->setCurrentIndex(i);return;}
+        current.prop={};
+        tabs->setCurrentIndex(0);
+    }
+    void navigate(Location next,bool record=true,bool clearSearch=true) {
+        canvas.finishEdit();
+        remember();
+        if (record && (current.node!=next.node || current.prop!=next.prop)) {
+            if (past.size()>=100) past.removeFirst();
+            past.append(current);
+            future.clear();
+        }
+        const bool filterChanged=next.prop!=current.prop || (clearSearch && !search->text().isEmpty());
+        current=next;
+        if (current.node>=0 && !index.branch(current.node).props.contains(current.prop)) current.prop={};
+        if (clearSearch) {QSignalBlocker guard(search);search->clear();}
+        selectTab();
+        if (filterChanged || current.prop!=next.prop) populate();
+        else highlight();
+        showOutline(false);
+        canvas.visibleNodes=current.node<0 ? QSet<int>{} : index.branch(current.node).nodes;
+        if (current.node>=0) canvas.selected={current.node};
+        const int id=key(current.node);
+        if (views.contains(id)) canvas.restore(views.value(id));
+        else canvas.frame();
+        canvas.refresh();
+    }
+    void activate(QTreeWidgetItem *item) {
+        if (!item || !item->parent()) return;
+        navigate({item->data(0,Qt::UserRole).toInt(),current.prop},true,false);
+    }
+    void travel(QList<Location> &from,QList<Location> &to) {
+        if (from.isEmpty()) return;
+        to.append(current);
+        navigate(from.takeLast(),false);
+    }
+    void rebuildTabs() {
+        QSignalBlocker guard(tabs);
+        while (tabs->count()) tabs->removeTab(0);
+        tabs->addTab(QString("All rules (%1)").arg(index.entries.size()));
+        for (auto it=index.objects.cbegin();it!=index.objects.cend();++it) {
+            int tab=tabs->addTab(it.value());
+            tabs->setTabData(tab,scene.objects[it.key()].id);
+            tabs->setTabToolTip(tab,it.value()+" · Show rules and callbacks");
+        }
+        selectTab();
+    }
+public:
+    RuleExplorer(Canvas &graph,const Scene &source) : canvas(graph),scene(source),index(graph.graph,source) {
+        setMinimumSize(180,96);
+        setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Ignored);
+        layout->setContentsMargins(0,0,0,0);
+        layout->setHorizontalSpacing(5);
+        layout->setVerticalSpacing(3);
+        layout->setRowStretch(1,1);
+        layout->setColumnStretch(1,1);
+        search->setObjectName("RuleSearch");
+        search->setAccessibleName("Find rule");
+        search->setClearButtonEnabled(true);
+        search->setPlaceholderText("Find rule, prop or #…");
+        search->setToolTip("Search triggers, props, signals, variables and actions (Ctrl+F)");
+        tree->setObjectName("RuleExplorer");
+        tree->setAccessibleName("Rule Explorer");
+        tree->setHeaderHidden(true);
+        tree->setColumnCount(2);
+        tree->header()->setStretchLastSection(false);
+        tree->header()->setSectionResizeMode(0,QHeaderView::Stretch);
+        tree->header()->setSectionResizeMode(1,QHeaderView::Fixed);
+        tree->setColumnWidth(1,32);
+        tree->setIndentation(14);
+        tree->setUniformRowHeights(true);
+        tree->setExpandsOnDoubleClick(false);
+        tree->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        layout->addWidget(search,0,0);
+        layout->addWidget(tree,1,0);
+        layout->addWidget(&canvas,1,1);
+        auto *row=new QHBoxLayout;
+        row->setSpacing(3);
+        for (auto *button:{back,forward}) {
+            const QString title=button==back ? "Back" : "Forward";
+            button->setObjectName("Rule"+title);
+            button->setAccessibleName(title);
+            button->setIcon(studio_icons::commandIcon(title));
+            button->setToolTip(title+(button==back ? " (Alt+Left)" : " (Alt+Right)"));
+            row->addWidget(button);
+        }
+        browse->setText("Rules");
+        browse->setCheckable(true);
+        browse->hide();
+        row->addWidget(browse);
+        tabs->setObjectName("CommandTabs");
+        tabs->setAccessibleName("Rule objects");
+        tabs->setExpanding(false);
+        tabs->setUsesScrollButtons(true);
+        tabs->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
+        row->addWidget(tabs,1);
+        overview->setText("Overview");
+        overview->setObjectName("RuleOverview");
+        overview->setCheckable(true);
+        overview->setToolTip("Show the full scene graph (Home)");
+        row->addWidget(overview);
+        layout->addLayout(row,0,1);
+        connect(browse,&QToolButton::clicked,this,[this](bool on){
+            showOutline(on);
+            if (on) search->setFocus();
+            else canvas.setFocus();
+        });
+        connect(search,&QLineEdit::textChanged,this,[this]{populate();});
+        connect(search,&QLineEdit::returnPressed,this,[this]{
+            if (!rows.isEmpty()) activate(tree->topLevelItem(0)->child(0));
+        });
+        connect(tree,&QTreeWidget::itemExpanded,this,[this](auto *item){
+            if (search->text().isEmpty()) expanded.insert(item->data(0,Qt::UserRole).toString());
+        });
+        connect(tree,&QTreeWidget::itemCollapsed,this,[this](auto *item){
+            expanded.remove(item->data(0,Qt::UserRole).toString());
+        });
+        connect(tree,&QTreeWidget::itemClicked,this,[this](auto *item){
+            if (item->parent()) activate(item);
+            else item->setExpanded(!item->isExpanded());
+        });
+        connect(tree,&QTreeWidget::itemActivated,this,[this](auto *item){activate(item);});
+        connect(tabs,&QTabBar::currentChanged,this,[this](int tab){
+            auto prop=tabs->tabData(tab).toUuid();
+            int node=lastRule.value(prop,-1);
+            if (node<0 || (!prop.isNull() && !index.branch(node).props.contains(prop))) {
+                for (const auto &entry:index.entries)
+                    if (prop.isNull() || index.branch(entry.node).props.contains(prop)) {node=entry.node;break;}
+            }
+            navigate({node,prop});
+        });
+        connect(back,&QToolButton::clicked,this,[this]{travel(past,future);});
+        connect(forward,&QToolButton::clicked,this,[this]{travel(future,past);});
+        canvas.overview=[this]{navigate({});canvas.frame();};
+        canvas.openBranch=[this](int node){locate(node);};
+        connect(overview,&QToolButton::clicked,this,[this]{canvas.frameAll();});
+        auto shortcut=[this](QKeySequence sequence,auto fn){
+            auto *key=new QShortcut(sequence,this);
+            key->setContext(Qt::WidgetWithChildrenShortcut);
+            connect(key,&QShortcut::activated,this,fn);
+        };
+        shortcut(QKeySequence::Find,[this]{showOutline(true);search->setFocus();search->selectAll();});
+        shortcut(QKeySequence("Alt+Left"),[this]{back->click();});
+        shortcut(QKeySequence("Alt+Right"),[this]{forward->click();});
+    }
+
+    void locate(int node,QUuid prop={}) {
+        if (node<0 || node>=canvas.graph.size()) {canvas.frameAll();return;}
+        navigate({node,prop});
+    }
+    void reset() {
+        expanded.clear();
+        {QSignalBlocker guard(search);search->clear();}
+        current={};
+        showOutline(false);
+        sync(encode(canvas.graph),true);
+    }
+    void refreshObjects() {
+        int tab=1;
+        for (auto it=index.objects.cbegin();it!=index.objects.cend();++it,++tab) {
+            if (it.key()>=scene.objects.size() || scene.objects[it.key()].id!=tabs->tabData(tab).toUuid() ||
+                it.value()!=scene.objects[it.key()].asset+" #"+QString::number(it.key()+1)) {
+                sync(encode(canvas.graph),false,true);
+                return;
+            }
+        }
+    }
+    void sync(const QJsonArray &layout,bool reset=false,bool force=false) {
+        const auto &graph=canvas.graph;
+        const bool changed=reset || force || layout!=lastLayout;
+        // A deletion or reorder can reassign indices. Never follow a stale
+        // history entry into another rule.
+        const auto oldSize=lastLayout.size();
+        const bool removed=graph.size()<oldSize;
+        const bool reindexed=reset || removed || generation!=canvas.indexGeneration;
+        generation=canvas.indexGeneration;
+        if (reindexed) {
+            views.clear();lastRule.clear();past.clear();future.clear();
+        }
+        if (changed) {
+            lastLayout=layout;
+            index=RuleIndex(graph,scene);
+            rebuildTabs();
+        }
+        const int chosen=canvas.selected.isEmpty() ? -1 : *std::min_element(canvas.selected.begin(),canvas.selected.end());
+        const bool hidden=chosen>=0 && !canvas.shown(chosen);
+        const bool added=changed && chosen>=oldSize;
+        if (reindexed || hidden || added) {
+            // Undoing a value or a connection should keep the same rule in view.
+            if (chosen>=0 || reset || removed || current.node>=graph.size()) current.node=chosen;
+            if (current.node<0 && !reset && removed && !canvas.visibleNodes.isEmpty()) {
+                for (int node:canvas.visibleNodes)
+                    if (node<graph.size() && (current.node<0 || node<current.node)) current.node=node;
+            }
+            if (current.node<0 && !index.entries.isEmpty()) current.node=index.entries.first().node;
+            if (current.node<0 || !index.branch(current.node).props.contains(current.prop)) current.prop={};
+            selectTab();
+            canvas.visibleNodes.clear();
+            if (current.node>=0) canvas.visibleNodes=index.branch(current.node).nodes;
+            for (int node:canvas.selected) canvas.visibleNodes.unite(index.branch(node).nodes);
+            canvas.frame();
+            if (hidden || added) {
+                QSignalBlocker guard(search);
+                search->clear();
+                showOutline(false);
+            }
+        } else if (changed && current.node>=0) {
+            // Keep both ends visible when a wire is unplugged for reconnection.
+            canvas.visibleNodes.unite(index.branch(current.node).nodes);
+            for (int node:canvas.selected) canvas.visibleNodes.unite(index.branch(node).nodes);
+        }
+        if (changed || hidden || reindexed) populate(!reset);
+    }
+};
+}

@@ -1,4 +1,5 @@
 #pragma once
+#include "tool_form.hpp"
 #include "room_design.hpp"
 #include "document.hpp"
 #include <QDoubleSpinBox>
@@ -13,8 +14,8 @@ class BoxView final:public QWidget {
     QPointF axes[4],handles[4];
     int drag=-1;
     double initial=0,zoom=100;
-    const Object &object;
-    const Asset &asset;
+    const Object object;
+    const Asset asset;
     QPointF project(double x,double y,double z) const {
         return origin+QPointF(.81*x-.59*z,.32*x+.44*z-.84*y)*zoom;
     }
@@ -78,20 +79,20 @@ public:
     void mouseReleaseEvent(QMouseEvent *) override {drag=-1;update();}
 };
 
-inline QString boxDialog(QWidget *parent,const Scene &scene,const Library &assets,QString arg) {
+inline void boxDialog(QWidget *parent,const Scene &scene,const Library &assets,QString arg, std::function<void(QString)> apply) {
     auto id=arg.section('|',0,0);
     int index=scene.objectIndex(QUuid(id));
-    if(index<0) return {};
+    if(index<0) return;
     auto &o=scene.objects[index];
     auto asset=assets.constFind(o.asset);
-    if(asset==assets.end()) return {};
+    if(asset==assets.end()) return;
     HitBox box=HitBox::parse(arg.section('|',1));
-    QDialog d(parent);d.setWindowTitle("Edit collision box");
-    QVBoxLayout layout(&d);QHBoxLayout body;QFormLayout form;
+    auto &d=*new ToolForm(parent);d.setWindowTitle("Edit collision box");
+    auto &layout=*new QVBoxLayout(&d);auto &body=*new QHBoxLayout;auto &form=*new QFormLayout;
     layout.addWidget(new QLabel("Drag the gold handles to fit the box to "+o.asset+"."));
     layout.addLayout(&body);
-    BoxView view(o,asset.value());body.addWidget(&view);body.addLayout(&form);
-    QComboBox kind;kind.addItems({"solid","sensor","platform"});kind.setCurrentText(box.kind);
+    auto &view=d.control<BoxView>(o,asset.value());body.addWidget(&view);body.addLayout(&form);
+    auto &kind=d.control<QComboBox>();kind.addItems({"solid","sensor","platform"});kind.setCurrentText(box.kind);
     form.addRow("Type",&kind);
     const double values[]{box.width,box.height,box.depth,box.offset};
     QStringList names{"Width","Height","Depth","Y offset"};
@@ -101,25 +102,27 @@ inline QString boxDialog(QWidget *parent,const Scene &scene,const Library &asset
         form.addRow(names[i],f);
         QObject::connect(f,&QDoubleSpinBox::valueChanged,&view,[&]{view.update();});
     }
-    QSpinBox layer,mask;layer.setRange(1,255);mask.setRange(0,255);layer.setValue(box.layer);mask.setValue(box.mask);
+    auto &layer=d.control<QSpinBox>();auto &mask=d.control<QSpinBox>();layer.setRange(1,255);mask.setRange(0,255);layer.setValue(box.layer);mask.setValue(box.mask);
     form.addRow("Layer",&layer);form.addRow("Mask",&mask);
-    QDialogButtonBox buttons(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
+    auto &buttons=d.control<QDialogButtonBox>(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
     layout.addWidget(&buttons);
     QObject::connect(&buttons,&QDialogButtonBox::accepted,&d,&QDialog::accept);
     QObject::connect(&buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);
-    if(!d.exec()) return {};
-    box={layer.value(),mask.value(),view.fields[0]->value(),view.fields[1]->value(),
+    QObject::connect(&d,&QDialog::accepted,&d,[apply,id,&layer,&mask,&view,&kind]{
+        HitBox box{layer.value(),mask.value(),view.fields[0]->value(),view.fields[1]->value(),
          view.fields[2]->value(),view.fields[3]->value(),kind.currentText()};
-    return id+"|"+box.text();
+        apply(id+"|"+box.text());
+    });
+    d.present();
 }
 
-inline QString timelineDialog(QWidget *parent,QString op,QString arg) {
+inline void timelineDialog(QWidget *parent,QString op,QString arg, std::function<void(QString)> apply) {
     const bool prop=op=="timeline";
-    QDialog d(parent);d.setWindowTitle(prop?"Animate prop":"Camera timeline");
-    QVBoxLayout layout(&d);
-    QLabel hint(prop?"Offsets from the starting pose. Scale multiplies all axes.":"World coordinates and heading. The camera holds its last pose.");
+    auto &d=*new ToolForm(parent);d.setWindowTitle(prop?"Animate prop":"Camera timeline");
+    auto &layout=*new QVBoxLayout(&d);
+    auto &hint=d.control<QLabel>(prop?"Offsets from the starting pose. Scale multiplies all axes.":"World coordinates and heading. The camera holds its last pose.");
     layout.addWidget(&hint);
-    QTableWidget table(0,7);table.setHorizontalHeaderLabels({"Time (ms)","X","Z","Height","Yaw (°)","Scale","Signal"});
+    auto &table=d.control<QTableWidget>(0,7);table.setHorizontalHeaderLabels({"Time (ms)","X","Z","Height","Yaw (°)","Scale","Signal"});
     table.horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);table.setMinimumSize(670,210);
     table.setColumnHidden(5,!prop);
     layout.addWidget(&table);
@@ -137,43 +140,44 @@ inline QString timelineDialog(QWidget *parent,QString op,QString arg) {
         }
         return result.join(';');
     };
-    QHBoxLayout bar;layout.addLayout(&bar);
-    QPushButton add("Add keyframe"),remove("Delete keyframe");
+    auto &bar=*new QHBoxLayout;layout.addLayout(&bar);
+    auto &add=d.control<QPushButton>("Add keyframe");auto &remove=d.control<QPushButton>("Delete keyframe");
     bar.addWidget(&add);bar.addWidget(&remove);bar.addStretch();
-    QLabel readout;QSlider scrub(Qt::Horizontal);
+    auto &readout=d.control<QLabel>();auto &scrub=d.control<QSlider>(Qt::Horizontal);
     layout.addWidget(&scrub);layout.addWidget(&readout);
-    auto sample=[&]{
+    auto sample=[&,rows]{
         QStringList ignored;
         auto p=KeyPose::sample(rows(),scrub.value(),scrub.value(),ignored);
         readout.setText(QString("%1 ms    ·    X %2    Z %3    Height %4    Yaw %5°    Scale %6")
             .arg(scrub.value()).arg(p.point.x(),0,'f',2).arg(p.point.y(),0,'f',2).arg(p.height,0,'f',2).arg(p.yaw,0,'f',1).arg(p.scale,0,'f',2));
     };
-    auto refresh=[&]{
+    auto refresh=[&,sample]{
         scrub.setRange(0,qBound(1,table.item(table.rowCount()-1,0)->text().toInt(),60000));
         remove.setEnabled(table.rowCount()>2);add.setEnabled(table.rowCount()<32);sample();
     };
-    QObject::connect(&add,&QPushButton::clicked,&d,[&]{
+    QObject::connect(&add,&QPushButton::clicked,&d,[&,rows,append,refresh]{
         auto f=rows().section(';',-1).split(',');
         if(f.size()!=7) return;
         f[0]=QString::number(qBound(0,f[0].toInt(),59000)+1000);f[6]="-";
         {QSignalBlocker block(&table);append(f);}
         table.selectRow(table.rowCount()-1);refresh();
     });
-    QObject::connect(&remove,&QPushButton::clicked,&d,[&]{
+    QObject::connect(&remove,&QPushButton::clicked,&d,[&,refresh]{
         if(table.currentRow()>=0 && table.rowCount()>2) table.removeRow(table.currentRow());
         refresh();
     });
     QObject::connect(&table,&QTableWidget::cellChanged,&d,refresh);
     QObject::connect(&scrub,&QSlider::valueChanged,&d,sample);refresh();
-    QLabel error;layout.addWidget(&error);
-    QDialogButtonBox buttons(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);layout.addWidget(&buttons);
-    QString value;
-    QObject::connect(&buttons,&QDialogButtonBox::accepted,&d,[&]{
+    auto &error=d.control<QLabel>();layout.addWidget(&error);
+    auto &buttons=d.control<QDialogButtonBox>(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);layout.addWidget(&buttons);
+    auto &value=d.keep<QString>();
+    QObject::connect(&buttons,&QDialogButtonBox::accepted,&d,[&,prop,arg,rows,op]{
         value=(prop?arg.section('|',0,0)+"|":QString())+rows();
         auto issue=validateRules(QJsonArray{QJsonArray{"start","always","",op,value}},GameKind::Room);
         if(issue.isEmpty()) d.accept();else error.setText(issue);
     });
     QObject::connect(&buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);
-    return d.exec()?value:QString();
+    QObject::connect(&d,&QDialog::accepted,&d,[apply,&value]{apply(value);});
+    d.present();
 }
 }

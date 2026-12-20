@@ -22,8 +22,8 @@ StartChoice welcomeScreen(QWidget *parent, const QStringList &recoveries);
 
 struct SceneChoice { QString path; bool opening = false; };
 QStringList projectScenes(const QString &manifest);
-SceneChoice browseScenes(QWidget *parent, const QString &manifest, const QString &current);
+void browseScenes(QWidget *parent, const QString &manifest, const QString &current, std::function<void(SceneChoice)> open);
 QJsonObject projectInfo(const QString &manifest);
-bool editProjectInfo(QWidget *parent, QJsonObject &info);
+void editProjectInfo(QWidget *parent, QJsonObject info, std::function<void(QJsonObject)> apply);
 QString largeRoomWarning(const PlayWorld &world, const Library &library);
 QStringList sceneStats(const Scene &scene, const Library &library, double renderMs);

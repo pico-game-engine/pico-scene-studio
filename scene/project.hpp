@@ -4,7 +4,7 @@
 
 enum class Starter { Room, KeyDoor, Tiles, Exploration, Maze, Escape, Dungeon, Quest, Mystery, Arena };
 
-QString readSceneFile(const QString &path, Library &library, Scene &scene);
+QString readSceneFile(const QString &path, Library &library, Scene &scene,QString *assetManifest=nullptr);
 QByteArray projectManifest(const QString &entry);
 QString relativeProjectScene(const QString &manifest, const QString &path);
 QString projectOpeningScene(const QString &manifest, QString &sceneFile);

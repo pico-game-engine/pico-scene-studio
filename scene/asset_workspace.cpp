@@ -1,3 +1,4 @@
+#include "tool_form.hpp"
 #include "studio_icons.hpp"
 #include "save_path.hpp"
 #include "blender.hpp"
@@ -184,8 +185,9 @@ Workspace::Workspace(QWidget *host, const Library &source, QString key, int obje
         if (discard()) load(nullptr);
     });
     file->addAction(icon(Icon::Mesh), "Generate Asset…", this, &Workspace::startGenerator);
+    auto *libraryTools=new ToolShelf(this,"Library");
     auto *open = file->addAction(icon(Icon::Open), "Open Library Asset…", this, [this] {
-        QDialog dialog(this);
+        auto &dialog=*new ToolForm(this);
         dialog.setWindowTitle("Open Library Asset");
         auto *body = new QVBoxLayout(&dialog);
         auto *browser = new AssetCatalog(false); // Walkable surfaces use the Terrain Editor.
@@ -209,9 +211,11 @@ Workspace::Workspace(QWidget *host, const Library &source, QString key, int obje
         connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
         dialog.resize(380, 480);
         browser->focusSearch();
-        if (!dialog.exec()) return;
-        auto it = library.constFind(browser->assets->currentKey());
-        if (it != library.cend() && discard()) load(&it.value(), it.key());
+        connect(&dialog,&QDialog::accepted,this,[this,browser]{
+            auto it = library.constFind(browser->assets->currentKey());
+            if (it != library.cend() && discard()) load(&it.value(), it.key());
+        });
+        dialog.present();
     });
     open->setEnabled(!library.isEmpty());
     blenderAction = file->addAction(blenderIcon(), "Edit in Blender…", this, &Workspace::editInBlender);
@@ -362,6 +366,7 @@ Workspace::Workspace(QWidget *host, const Library &source, QString key, int obje
         panels->addAction(panel->toggleAction());
         connect(panel->toggleAction(), &QAction::toggled, canvas, qOverload<>(&QWidget::update));
     }
+    panels->addAction(libraryTools->panel->toggleAction());
     panels->addSeparator();
     panels->addAction("Restore Default Layout", this, &Workspace::resetPanels);
     context = new QToolButton(canvas);

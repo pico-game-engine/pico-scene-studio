@@ -9,7 +9,7 @@
 <li>Walk forward through the key. Look for <b>Key collected!</b> and the key disappearing. Click <b>Stop</b> to reset the scene.</li>
 </ol>
 <p><img src="images/ferry-play.png" width="640" alt="Snow falling around the player in front of the ferry in desktop Play"></p>
-<p>For the examples below, open <b>Gameplay → Node Editor → Scene rules</b>. Select the named action on the canvas. After changes, click <b>Check rules</b> and <b>Apply</b>, then start Play again.</p>
+<p>For the examples below, open <b>Gameplay → Node Editor → Scene rules</b>. Use the <a href="23-node-editor.html#explorer">Rule Explorer</a> to find the named action and select it. After changes, click <b>Check rules</b> and <b>Apply</b>, then start Play again.</p>
 
 <h2 id="functions">Give two props the same function and separate counters</h2>
 <ol>
@@ -47,12 +47,12 @@
 
 <h2 id="panel">Design a pause menu, shop, dialogue and inventory</h2>
 <ol>
-<li>Select <b>Open panel</b> on the menu input and click <b>Design panel…</b>. Drag the preview to position the panel. Pick a <b>Portrait</b> color and click pixels to paint the 8 × 8 face.</li>
-<li>Keep <b>Shop</b> connected to <code>shop</code>. Each button sends its named signal on confirmation. Enter a dash to close and resume. Click <b>OK</b> and apply the edits.</li>
+<li>Select <b>Open panel</b> on the menu input and click <b>Design panel…</b>. In <b>UI Designer</b>, drag the panel within the preview to position it. Pick a <b>Portrait</b> color and click pixels to paint the 8 × 8 face.</li>
+<li>Keep <b>Shop</b> connected to <code>shop</code>. Each button sends its named signal on confirmation. Enter a dash to close and resume. Click <b>Use layers</b>, then <b>Apply</b> in the Node Editor.</li>
 <li>In Play press <b>Down</b> to pause. Confirm <b>Shop</b>, then <b>Pass for 2 coins</b> with Enter or Center. <b>Trade items</b> spends two coins before the welcome dialogue opens.</li>
 <li>Select <b>Show bag</b>. The inventory grid shows one Coin and one Pass. Use the arrows to move and Enter or Center to return to the game.</li>
 </ol>
-<p><img src="images/ferry-panel.png" alt="Panel designer with four button signals, a position preview and portrait palette"></p>
+<p><img src="images/ferry-panel.png" width="680" alt="Panel designer with four button signals, a position preview and portrait palette"></p>
 <p><img src="images/ferry-bag.png" width="640" alt="Two inventory slots showing a coin and a pass after purchase"></p>
 <p>Menu, shop and dialogue panels take up to four buttons. Inventory displays the player’s items automatically, eight per page. Place <b>Open panel</b> last in its action sequence. Use signal nodes for the next action.</p>
 

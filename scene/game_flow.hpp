@@ -18,6 +18,6 @@ QImage picture(const QJsonObject &node);
 QString encodePicture(const QImage &source);
 QByteArray appendPlayer(QByteArray app, const PlayWorld &world, QString &error);
 void paintScreen(QPainter &p,QRect area,GameDisplay display,const QJsonObject &screen,const QImage &art,int choice,double progress);
-bool editScreen(QWidget *parent,QJsonObject &screen,GameDisplay display=gameDisplays[0]);
+void editScreen(QWidget *parent,const QJsonObject &screen,GameDisplay display,std::function<void(QJsonObject)> apply);
 void play(QWidget *parent, PlayWorld &world, const Library &library);
 }

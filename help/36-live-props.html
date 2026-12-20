@@ -51,22 +51,21 @@
 
 <h2 id="hud">Design a HUD element</h2>
 <ol>
-<li>Select a <b>HUD element</b> action. Click <b>Design HUD…</b> in Properties. Enter a unique <b>Label</b> and choose a <b>Display</b>.</li>
+<li>Select a <b>HUD element</b> action. Click <b>Design HUD…</b> in Properties. <b>UI Designer</b> opens with the layer selected. Enter a unique <b>Label</b> and choose a <b>Display</b>.</li>
 <li>Choose <b>Counter</b> and enter <code>hits</code> under <b>Text or variable</b>. Drag across the 320 × 320 preview or set <b>X / Y</b>. The preview shows sample values.</li>
-<li>Click <b>OK</b>, then <b>Apply</b>. During Play the counter follows live changes. Reusing the label replaces the element. <b>Remove HUD element</b> takes that label.</li>
+<li>Click <b>Use layers</b>, then <b>Apply</b> in the Node Editor. During Play the counter follows live changes. Reusing the label replaces the element. <b>Remove HUD element</b> takes that label.</li>
 </ol>
-<p><img src="images/design-hud.png" alt="HUD designer with a health bar and a hits counter on a 320 pixel grid"></p>
+<p><img src="images/design-hud.png" width="680" alt="HUD designer with a health bar and a hits counter on a 320 pixel grid"></p>
 <p>Use <b>Health bar</b> or <b>Health value</b> for player health. <b>Text</b> displays a fixed caption. <b>Item count</b> shows the number held. <b>Item icon</b> displays a gold marker while the player has the named item.</p>
 
 <h2 id="audio">Compose an effect or a music loop</h2>
+<p><a href="43-audio-studio.html">Audio Studio</a> replaces the Track manager and reads its saved tracks.</p>
 <ol>
-<li>Select <b>Play sound</b> or <b>Loop music</b>. Click <b>Track manager…</b>. Choose <b>Meadow</b> under <b>Library</b> or enter a name and a list of frequencies.</li>
-<li>Try <code>392,494,587,0</code> with a note length of 180 ms. Click <b>Preview</b> to hear three notes and a rest. <b>Save track</b> adds it to the local library.</li>
-<li>Click <b>OK</b>, then <b>Apply</b>. Trigger the node during Play. <b>Play sound</b> runs once. <b>Loop music</b> repeats until replaced or stopped with <b>Stop music</b>.</li>
+<li>In the Node Editor select <b>Loop music</b> and click <b>Audio Studio…</b>. Choose <b>Meadow</b> under <b>Music</b> in the <b>Track Library</b>.</li>
+<li>Click <b>Play</b>. You should hear a short melody with two rests. Change <b>Step</b> from 180 ms to 125 ms to hear a faster version on the next play.</li>
+<li>Click <b>Use track</b>. The Node Editor returns with the new melody on the selected node. Click <b>Apply</b>. Trigger the node during Play. <b>Play sound</b> runs once. <b>Loop music</b> repeats until replaced or stopped with <b>Stop music</b>.</li>
 </ol>
-<p><img src="images/track-manager.png" alt="Track manager showing the Meadow melody and its note length"></p>
-<p>Each node stores a copy of the sequence. Use up to 32 tones from 40 to 5000 Hz, or 0 for a rest. A note lasts 40 to 2000 ms. PicoCalc gives short effects priority over the music.</p>
-
+<p><img src="images/track-manager.png" width="680" alt="Audio Studio editing the Meadow melody for a Loop music node"></p>
 <h2 id="debug">Debug nodes and watch variables</h2>
 <ol>
 <li>Keep <b>Scene rules</b> open during Play. Zoom in around action 14 in Switchyard. The last action and its incoming path turn green as the gate opens. A failed test with an Else branch highlights that branch instead.</li>
@@ -86,7 +85,7 @@
 <p><a href="39-beacon-run.html#prefab">Apply and revert linked prefab overrides</a></p>
 <h2>Check audio output</h2>
 <ol>
-<li>In <b>Track manager</b>, enter notes and click <b>Preview</b>. Read the output device and sample rate below the buttons.</li>
-<li>If audio is blocked, select a working system output and click <b>Preview</b> again. Listen for the notes before choosing <b>Save track</b>.</li>
+<li>In <b>Audio Studio</b>, enter notes and click <b>Play</b>. Read the output device and sample rate at the bottom of the audio panel.</li>
+<li>If audio is blocked, select a working system output and click <b>Play</b> again. Listen for the notes before choosing <b>Save track</b>.</li>
 </ol>
 </body></html>

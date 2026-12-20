@@ -88,10 +88,11 @@ void Editor::batchProps() {
 }
 
 void Editor::showBudget() {
-    QDialog d(this);d.setWindowTitle("Resource budget");d.resize(800,440);
-    QVBoxLayout layout(&d);
-    layout.addWidget(new QLabel("Estimated startup memory by room. Expand a room for logic and largest assets. Double-click to open it."));
-    QTreeWidget tree;tree.setHeaderLabels({"Room and costs","Peak"});tree.setColumnWidth(0,630);
+    auto &d=*new ToolForm(this);d.setWindowTitle("Resource budget");d.resize(800,440);
+    auto &layout=*new QVBoxLayout(&d);
+    auto *hint=new QLabel("Estimated startup memory by room. Expand a room for logic and largest assets. Double-click to open it.");
+    hint->setWordWrap(true);layout.addWidget(hint);
+    auto &tree=d.control<QTreeWidget>();tree.setHeaderLabels({"Room and costs","Peak"});tree.setColumnWidth(0,345);
     layout.addWidget(&tree);
     const auto current=project.isEmpty()?QString():relativeProjectScene(project,file);
     auto paths=project.isEmpty()?QStringList{}:projectScenes(project);
@@ -115,5 +116,5 @@ void Editor::showBudget() {
         const auto path=(row->parent()?row->parent():row)->data(0,Qt::UserRole).toString();
         d.accept();openRoom(path);
     });
-    d.exec();
+    d.present();
 }

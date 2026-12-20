@@ -1,4 +1,5 @@
 #pragma once
+#include "tool_form.hpp"
 #include "document.hpp"
 #include <QDialog>
 #include <QFormLayout>
@@ -13,7 +14,7 @@
 
 namespace studio_nodes {
 class RouteMap : public QWidget {
-    const Scene &room;
+    const Scene room;
     QUuid actor;
     QPointF center;
     double scale=1;
@@ -90,19 +91,21 @@ public:
         }
     }
 };
-inline QString editRoute(QWidget *parent,const Scene &room,const QString &arg,bool guard=false) {
-    QDialog d(parent);d.setWindowTitle(guard ? "Guard patrol" : "Edit waypoints");
-    QVBoxLayout layout(&d);
-    QDoubleSpinBox speed;
+inline void editRoute(QWidget *parent,const Scene &room,const QString &arg,bool guard, std::function<void(QString)> apply) {
+    auto &d=*new ToolForm(parent);d.setWindowTitle(guard ? "Guard patrol" : "Edit waypoints");
+    auto &layout=*new QVBoxLayout(&d);
+    auto &speed=d.control<QDoubleSpinBox>();
     speed.setPrefix("Speed   ");speed.setSuffix(" units/s");speed.setRange(.01,40);
     QStringList fields=arg.section('|',1).split(';');
     const auto config=fields.takeFirst().split(',');
     speed.setValue(config.value(guard ? 3 : 0).toDouble());
-    QDoubleSpinBox distance,cone,facing,search;
-    QLineEdit seen(config.value(4)),lost(config.value(5));
-    QHBoxLayout body;
-    QFormLayout options;
+    auto &distance=d.control<QDoubleSpinBox>();auto &cone=d.control<QDoubleSpinBox>();auto &facing=d.control<QDoubleSpinBox>();auto &search=d.control<QDoubleSpinBox>();
+    auto &seen=d.control<QLineEdit>(config.value(4));auto &lost=d.control<QLineEdit>(config.value(5));
+    auto &body=*new QHBoxLayout;
+    for(QWidget *field:QList<QWidget*>{&distance,&cone,&facing,&search,&seen,&lost}) field->setVisible(guard);
     if(guard) {
+        auto &options=*new QFormLayout;
+        body.addLayout(&options);
         speed.setRange(.1,20);
         auto spin=[&](QString label,QDoubleSpinBox &s,int k,double low,double high) {
             s.setRange(low,high);s.setValue(config.value(k).toDouble());options.addRow(label,&s);
@@ -114,18 +117,18 @@ inline QString editRoute(QWidget *parent,const Scene &room,const QString &arg,bo
         options.addRow("Seen signal",&seen);options.addRow("Lost signal",&lost);
     }
     const auto id=arg.section('|',0,0);
-    RouteMap map(room,QUuid(id));
+    auto &map=d.control<RouteMap>(room,QUuid(id));
     for(auto field:fields) map.path<<QPointF(field.section(',',0,0).toDouble(),field.section(',',1).toDouble());
-    QLabel hint;
+    auto &hint=d.control<QLabel>();
     hint.setWordWrap(true);hint.setFixedWidth(480);
-    QDialogButtonBox buttons(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
-    layout.addWidget(&speed);layout.addLayout(&body);body.addWidget(&map);
-    if(guard) body.addLayout(&options);
+    auto &buttons=d.control<QDialogButtonBox>(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
+    layout.addWidget(&speed);layout.addLayout(&body);body.insertWidget(0,&map);
+
     layout.addWidget(new QLabel("Gold marks the prop. Click to add, drag to move, right-click to remove."));
     layout.addWidget(&hint);layout.addWidget(&buttons);
     auto clear=buttons.addButton("Clear route",QDialogButtonBox::ResetRole);
-    QString value;
-    map.changed=[&] {
+    auto &value=d.keep<QString>();
+    map.changed=[&,id,guard] {
         value=id+"|"+QString::number(speed.value());
         if(guard) {
             map.sight=distance.value();map.cone=cone.value();map.facing=facing.value();
@@ -144,6 +147,7 @@ inline QString editRoute(QWidget *parent,const Scene &room,const QString &arg,bo
     QObject::connect(&buttons,&QDialogButtonBox::accepted,&d,&QDialog::accept);
     QObject::connect(&buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);
     map.fit();map.changed();
-    return d.exec()==QDialog::Accepted ? value : QString();
+    QObject::connect(&d,&QDialog::accepted,&d,[apply,&value]{apply(value);});
+    d.present();
 }
 }

@@ -1,3 +1,4 @@
+#include "tool_form.hpp"
 #include "event_dialog.hpp"
 #include "project.hpp"
 #include <QComboBox>
@@ -43,11 +44,11 @@ void buttons(QDialog &dialog, QFormLayout &form) {
 }
 }
 
-bool editOpenTarget(QWidget *parent,ObjectEvent &event,const Scene &scene,const Library &library,int source) {
-    QDialog dialog(parent);
+void editOpenTarget(QWidget *parent,const ObjectEvent &event,const Scene &scene,const Library &library,int source,std::function<void(QUuid,int)> apply) {
+    auto &dialog=*new ToolForm(parent);
     dialog.setWindowTitle("Open target");
-    QFormLayout form(&dialog);
-    QComboBox target;
+    auto &form=*new QFormLayout(&dialog);
+    auto &target=dialog.control<QComboBox>();
     target.setObjectName("openTarget");
     target.addItem("None",QUuid());
     for (int i=0;i<scene.objects.size();++i) {
@@ -56,7 +57,7 @@ bool editOpenTarget(QWidget *parent,ObjectEvent &event,const Scene &scene,const 
         target.addItem(QString("%1 #%2").arg(library.constFind(obj.asset)->name).arg(i+1),obj.id);
     }
     target.setCurrentIndex(qMax(0,target.findData(event.openTarget)));
-    QSpinBox duration;
+    auto &duration=dialog.control<QSpinBox>();
     duration.setRange(1,300);
     duration.setSuffix(" s");
     duration.setValue(event.openSeconds);
@@ -68,8 +69,8 @@ bool editOpenTarget(QWidget *parent,ObjectEvent &event,const Scene &scene,const 
         "The prop disappears and you can walk through it.\nUse the switch again to restart the timer.");
     form.addRow(hint);
     buttons(dialog,form);
-    if (dialog.exec()!=QDialog::Accepted) return false;
-    event.openTarget=target.currentData().toUuid();
-    event.openSeconds=duration.value();
-    return true;
+    QObject::connect(&dialog,&QDialog::accepted,&dialog,[apply,&target,&duration]{
+        apply(target.currentData().toUuid(),duration.value());
+    });
+    dialog.present();
 }

@@ -1,3 +1,4 @@
+#include "tool_form.hpp"
 #include "pie_layout.hpp"
 #include <QComboBox>
 #include <QDialog>
@@ -106,7 +107,7 @@ class EditorWheel final : public QWidget {
 }
 
 void editPieMenus(QWidget *parent) {
-    QDialog dialog(parent);
+    auto &dialog=*new ToolForm(parent);
     dialog.setWindowTitle("Pie Menu Editor");
     auto *outer = new QVBoxLayout(&dialog);
     auto *contextRow = new QHBoxLayout;
@@ -147,15 +148,15 @@ void editPieMenus(QWidget *parent) {
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     row->addWidget(buttons);
     outer->addLayout(row);
-    std::array<QList<PieCommand>,contexts.size()> draft;
+    auto &draft=dialog.keep<std::array<QList<PieCommand>,contexts.size()>>();
     for (auto ctx : contexts) {
         context->addItem(pieDefinition(ctx).name);
         draft[int(ctx)] = loadPie(ctx);
     }
     const auto original = draft;
-    auto current = [&] { return contexts.at(context->currentIndex()); };
-    auto candidate = [&] { return PieCommand(commands->currentItem()->data(Qt::UserRole).toInt()); };
-    auto updateCandidate = [&] {
+    auto current = [=] { return contexts.at(context->currentIndex()); };
+    auto candidate = [=] { return PieCommand(commands->currentItem()->data(Qt::UserRole).toInt()); };
+    auto updateCandidate = [=] {
         const bool hasCommand = commands->currentItem() != nullptr;
         wheel->existing = hasCommand ? wheel->slices.indexOf(candidate()) : -1;
         const bool swap = wheel->existing >= 0 && wheel->existing != wheel->selected;
@@ -164,7 +165,7 @@ void editPieMenus(QWidget *parent) {
         add->setEnabled(hasCommand && wheel->existing < 0 && wheel->slices.size() < 8);
         wheel->update();
     };
-    wheel->changed = [&] {
+    wheel->changed = [=,&draft] {
         draft[int(current())] = wheel->slices;
         for (int i=0; i<commands->count(); ++i)
             if (PieCommand(commands->item(i)->data(Qt::UserRole).toInt()) == wheel->slices[wheel->selected])
@@ -173,14 +174,14 @@ void editPieMenus(QWidget *parent) {
         remove->setEnabled(wheel->slices.size() > 2);
         defaults->setEnabled(wheel->slices != pieDefinition(current()).defaults);
     };
-    wheel->assign = [&](PieCommand cmd) {
+    wheel->assign = [=](PieCommand cmd) {
         if (!pieDefinition(current()).available.contains(cmd)) return;
         const int other = wheel->slices.indexOf(cmd);
         if (other >= 0) wheel->slices.swapItemsAt(other,wheel->selected);
         else wheel->slices[wheel->selected] = cmd;
         wheel->select(wheel->selected);
     };
-    auto loadContext = [&] {
+    auto loadContext = [=,&draft] {
         const QSignalBlocker guard(commands);
         commands->clear();
         for (auto cmd : pieDefinition(current()).available) {
@@ -192,18 +193,18 @@ void editPieMenus(QWidget *parent) {
     };
     QObject::connect(context,&QComboBox::currentIndexChanged,&dialog,loadContext);
     QObject::connect(commands,&QListWidget::currentRowChanged,&dialog,updateCandidate);
-    QObject::connect(assign,&QPushButton::clicked,&dialog,[&] { wheel->assign(candidate()); });
-    QObject::connect(commands,&QListWidget::itemActivated,&dialog,[&] { wheel->assign(candidate()); });
-    QObject::connect(add,&QPushButton::clicked,&dialog,[&] {
+    QObject::connect(assign,&QPushButton::clicked,&dialog,[=] { wheel->assign(candidate()); });
+    QObject::connect(commands,&QListWidget::itemActivated,&dialog,[=] { wheel->assign(candidate()); });
+    QObject::connect(add,&QPushButton::clicked,&dialog,[=] {
         const int to = wheel->selected + 1;
         wheel->slices.insert(to,candidate());
         wheel->select(to);
     });
-    QObject::connect(remove,&QPushButton::clicked,&dialog,[&] {
+    QObject::connect(remove,&QPushButton::clicked,&dialog,[=] {
         wheel->slices.removeAt(wheel->selected);
         wheel->select(qMin(wheel->selected, int(wheel->slices.size())-1));
     });
-    QObject::connect(defaults,&QPushButton::clicked,&dialog,[&] {
+    QObject::connect(defaults,&QPushButton::clicked,&dialog,[=] {
         wheel->slices = pieDefinition(current()).defaults;
         wheel->select(0);
     });
@@ -211,7 +212,9 @@ void editPieMenus(QWidget *parent) {
     QObject::connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
     loadContext();
     dialog.resize(560,420);
-    if (dialog.exec() == QDialog::Accepted)
+    QObject::connect(&dialog,&QDialog::accepted,&dialog,[original,&draft]{
         for (auto ctx : contexts)
             if (draft[int(ctx)] != original[int(ctx)]) savePie(ctx,draft[int(ctx)]);
+    });
+    dialog.present();
 }

@@ -7,6 +7,26 @@
 namespace {QString audioStatus="Audio · waiting for a sound";}
 QString TrackPlayer::status() {return audioStatus;}
 
+QByteArray TrackPlayer::render(const QString &value,int rate,int channels) {
+    const auto notes=value.section('|',2).split(',');
+    const int ms=value.section('|',1,1).toInt();
+    int offset=0;
+    QByteArray data;
+    data.reserve(qint64(notes.size())*ms*rate/1000*channels*2);
+    for (int n=0;n<notes.size();++n) {
+        const int end=qint64(n+1)*ms*rate/1000;
+        const int samples=end-offset;
+        offset=end;
+        const int pitch=notes[n].toInt();
+        const double step=6.28318530718*pitch/rate;
+        for (int i=0;i<samples;++i) {
+            const qint16 sample=std::sin(step*i)*4500*std::min({1.,i/120.,(samples-i)/180.});
+            for (int c=0;c<channels;++c) data.append(reinterpret_cast<const char*>(&sample),2);
+        }
+    }
+    return data;
+}
+
 void TrackPlayer::Channel::play(QString value,int version,bool loop) {
     if (serial==version && value==track) return;
     repeat.stop();
@@ -22,16 +42,7 @@ void TrackPlayer::Channel::play(QString value,int version,bool loop) {
         format.setSampleFormat(QAudioFormat::Int16);
         if (!device.isFormatSupported(format)) {audioStatus="Audio blocked · "+device.description()+" needs 16-bit PCM support.";return;}
     }
-    const auto notes=value.section('|',2).split(',');
-    const int ms=value.section('|',1,1).toInt(), samples=ms*format.sampleRate()/1000;
-    QByteArray data;
-    for (auto pitch:notes) {
-        const double step=6.28318530718*pitch.toInt()/format.sampleRate();
-        for (int i=0;i<samples;++i) {
-            const qint16 sample=std::sin(step*i)*4500*std::min({1.,i/120.,(samples-i)/180.});
-            for (int c=0;c<format.channelCount();++c) data.append(reinterpret_cast<const char*>(&sample),2);
-        }
-    }
+    const auto data=render(value,format.sampleRate(),format.channelCount());
     pcm.setData(data);pcm.open(QIODevice::ReadOnly);
     output=std::make_unique<QAudioSink>(device,format);
     audioStatus="Audio · "+device.description()+QString(" · %1 Hz · %2 ch").arg(format.sampleRate()).arg(format.channelCount());
@@ -45,7 +56,7 @@ void TrackPlayer::Channel::play(QString value,int version,bool loop) {
     if (loop) {
         repeat.disconnect();
         QObject::connect(&repeat,&QTimer::timeout,&repeat,[this]{pcm.seek(0);output->start(&pcm);});
-        repeat.start(ms*notes.size());
+        repeat.start(value.section('|',1,1).toInt()*(1+value.count(',')));
     }
 }
 

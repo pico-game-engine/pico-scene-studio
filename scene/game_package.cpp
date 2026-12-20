@@ -1,3 +1,4 @@
+#include "project_assets.hpp"
 #include "game_package.hpp"
 #include "board.hpp"
 #include <QCryptographicHash>
@@ -71,14 +72,42 @@ QString archiveProject(const QString &path, const QString &manifest, const QStri
     if (!error.isEmpty()) return error;
     if (!scenes.contains(relativeProjectScene(manifest,opening))) return "The opening scene is missing from this archive.";
     const auto root = QFileInfo(manifest).absoluteDir();
+    const bool managed=!project_assets::projectId(manifest).isEmpty();
+    const auto sources=managed ? project_assets::sources(root) : QStringList{};
+    const auto destination=root.relativeFilePath(QFileInfo(path).absoluteFilePath());
+    if (destination==QFileInfo(manifest).fileName() || scenes.contains(destination) ||
+        (managed && QStringList{"assets","graphs","prefabs"}.contains(destination.section('/',0,0))))
+        return "Choose an archive outside the source folders.";
+    if (managed) {
+        project_assets::Store store(root);
+        QList<project_assets::Entry> assets;
+        error=store.inspect(scenes,assets);
+        if (!error.isEmpty()) return error;
+    }
     const auto result = writeZip(path,[&](archive *zip) {
+        // Original artwork can be much larger than an editable scene.
+        // Stream it so archiving never needs another whole copy in memory.
         auto store = [&](const QString &source, const QString &name) {
             QFile f(source);
-            if (!f.open(QIODevice::ReadOnly) || f.size()>32*1024*1024) return false;
-            const auto bytes = f.readAll();
-            return !bytes.isEmpty() && bytes.size()==f.size() && addFile(zip,name.toUtf8(),bytes);
+            if (!f.open(QIODevice::ReadOnly)) return false;
+            std::unique_ptr<archive_entry,decltype(&archive_entry_free)> entry(archive_entry_new(),archive_entry_free);
+            if (!entry) return false;
+            archive_entry_set_pathname_utf8(entry.get(),name.toUtf8().constData());
+            archive_entry_set_filetype(entry.get(),AE_IFREG);
+            archive_entry_set_perm(entry.get(),0644);
+            const auto size=f.size();
+            archive_entry_set_size(entry.get(),size);
+            if (archive_write_header(zip,entry.get())!=ARCHIVE_OK) return false;
+            while (!f.atEnd()) {
+                const auto block=f.read(256*1024);
+                if (block.isEmpty() || archive_write_data(zip,block.constData(),block.size())!=block.size()) return false;
+            }
+            return f.pos()==size && archive_write_finish_entry(zip)==ARCHIVE_OK;
         };
         if (!store(manifest,QFileInfo(manifest).fileName())) return false;
+        for (const auto &name:sources) {
+            if (!store(root.filePath(name),name)) {error="Could not archive "+name;return false;}
+        }
         for (const auto &name : scenes) {
             const auto source = root.filePath(name);
             if (name.contains('\\') || relativeProjectScene(manifest,source)!=name || !store(source,name)) {

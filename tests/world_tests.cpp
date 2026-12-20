@@ -205,52 +205,66 @@ int main(int argc,char **argv) {
     CHECK(!validateRules(QJsonArray{QJsonArray{"start","always","","cameraPath","0,0,0,0,0,1,-;0,1,0,0,0,1,-"}},GameKind::Room).isEmpty());
     CHECK(!validateRules(QJsonArray{QJsonArray{"start","always","","quest","q|1|1|Loop|Coin"}},GameKind::Room).isEmpty());
 
+    QMainWindow tools;
+    auto *shelf=new ToolShelf(&tools);
+    tools.resize(1000,620);tools.show();
     auto capture=[&](QString name) {
-        QTimer::singleShot(100,&app,[&,name] {
-            auto d=qobject_cast<QDialog*>(QApplication::activeModalWidget());
-            CHECK(d);
-            if(!output.isEmpty()) CHECK(d->grab().save(QDir(output).filePath(name+".png")));
-            if(name=="world-map") {
-                auto map=d->findChild<QScrollArea*>()->widget();
-                auto destinations=d->findChildren<QComboBox*>().last();
-                QTest::mouseClick(map,Qt::LeftButton,Qt::NoModifier,QPoint(575,65));
-                CHECK(destinations->currentData()=="scenes/Tower.picoscene");
-                QTest::mouseClick(map,Qt::LeftButton,Qt::NoModifier,QPoint(338,65));
-                CHECK(destinations->currentData()=="scenes/Lookout.picoscene");
-            }
-            if(name=="keyframes") {
-                auto scrub=d->findChild<QSlider*>();
-                scrub->setValue(750);
-                bool hit=false;
-                for(auto label:d->findChildren<QLabel*>()) hit|=label->text().contains("Scale 1.60");
-                CHECK(hit);
-            }
-            auto buttons=d->findChild<QDialogButtonBox*>();
-            CHECK(buttons);
-            buttons->button(QDialogButtonBox::Ok)->click();
-        });
+        QTest::qWait(50);
+        CHECK(!QApplication::activeModalWidget() && shelf->count()==1);
+        auto d=shelf->form(0);
+        CHECK(d->isVisible() && d->window()==&tools);
+        if(!output.isEmpty()) CHECK(shelf->panel->grab().save(QDir(output).filePath(name+".png")));
+        if(name=="world-map") {
+            auto map=d->findChild<QScrollArea*>()->widget();
+            auto destinations=d->findChildren<QComboBox*>().last();
+            QTest::mouseClick(map,Qt::LeftButton,Qt::NoModifier,QPoint(575,65));
+            CHECK(destinations->currentData()=="scenes/Tower.picoscene");
+            QTest::mouseClick(map,Qt::LeftButton,Qt::NoModifier,QPoint(338,65));
+            CHECK(destinations->currentData()=="scenes/Lookout.picoscene");
+        }
+        if(name=="keyframes") {
+            auto scrub=d->findChild<QSlider*>();
+            scrub->setValue(750);
+            bool hit=false;
+            for(auto label:d->findChildren<QLabel*>()) hit|=label->text().contains("Scale 1.60");
+            CHECK(hit);
+        }
+        auto buttons=d->findChild<QDialogButtonBox*>();
+        CHECK(buttons);
+        buttons->button(QDialogButtonBox::Ok)->click();
+        CHECK(!shelf->count());
     };
     auto reward=logic::fromRules(typed);
+    QString value;
+    auto readValue=[&](QString text){value=text;};
+    studio_nodes::functionDialog(&tools,reward,3,readValue);
     capture("parameters");
-    CHECK(studio_nodes::functionDialog(nullptr,reward,3)==reward[3].value);
+    CHECK(value==reward[3].value);
+    studio_nodes::functionDialog(&tools,reward,2,readValue);
     capture("arguments");
-    CHECK(studio_nodes::functionDialog(nullptr,reward,2)==reward[2].value);
+    CHECK(value==reward[2].value);
+    studio_nodes::editRoute(&tools,lookout,config,true,readValue);
     capture("guard-patrol");
-    CHECK(studio_nodes::editRoute(nullptr,lookout,config,true)==config);
+    CHECK(value==config);
     auto layers=logic::fromRules(QJsonArray{
         QJsonArray{"start","always","","hud","life|bar|HP|8|8"},
         QJsonArray{"start","always","","hud","score|counter|points|216|8"},
         QJsonArray{"interact","always","","panel","menu|Harbor|28|51|-|Return to the pier=-|Show cargo=bag"},
         QJsonArray{"signal:bag","always","","panel","inventory|Cargo|28|51|-"}});
     int selected=8;
-    QTimer::singleShot(40,&app,[]{
-        auto d=QApplication::activeModalWidget();
-        auto coords=d->findChildren<QSpinBox*>();
-        CHECK(coords.size()==2);
-        coords[0]->setValue(24);
-    });
-    capture("ui-designer");
-    CHECK(studio_nodes::designInterface(nullptr,layers,GameKind::Room,selected));
+    studio_nodes::Canvas layerCanvas;
+    layerCanvas.changed=[]{};
+    layerCanvas.report=[](QString){};
+    layerCanvas.graph=layers;
+    layerCanvas.selected={selected};
+    studio_nodes::InterfaceDesigner designer(layerCanvas,nullptr);
+    bool finished=false;
+    designer.done=[&]{finished=true;};
+    designer.begin(GameKind::Room);
+    designer.findChild<QSpinBox*>("LayerX")->setValue(24);
+    designer.findChild<QPushButton*>("Main")->click();
+    CHECK(finished);
+    layers=layerCanvas.graph;
     CHECK(layers[selected].value.startsWith("menu|Harbor|24|51"));
     QJsonArray layoutRows;
     CHECK(logic::compile(layers,GameKind::Room,layoutRows).isEmpty());
@@ -279,13 +293,18 @@ int main(int argc,char **argv) {
     QTest::mouseClick(actionCanvas,Qt::LeftButton,Qt::NoModifier,point);
     CHECK(!paused);
     editor->hide();
+    bool saved=false;
+    editWorld(&tools,project,file,harbor,assets,0,[&](Scene result){harbor=std::move(result);saved=true;});
     capture("world-map");
-    CHECK(editWorld(nullptr,project,file,harbor,assets,0));
-    capture("box-view");
+    CHECK(saved);
     auto box=lookout.rules[5].toArray()[4].toString();
-    CHECK(studio_nodes::boxDialog(nullptr,lookout,assets,box)==box);
+    studio_nodes::boxDialog(&tools,lookout,assets,box,readValue);
+    capture("box-view");
+    CHECK(value==box);
+    studio_nodes::timelineDialog(&tools,"timeline",track,readValue);
     capture("keyframes");
-    CHECK(studio_nodes::timelineDialog(nullptr,"timeline",track)==track);
+    CHECK(value==track);
+    tools.hide();
 
     Preview preview(harbor,assets);
     preview.resize(560,480);preview.show();preview.resetScene();preview.world=world;

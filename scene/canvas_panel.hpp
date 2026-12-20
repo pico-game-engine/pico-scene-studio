@@ -12,7 +12,7 @@ class QToolButton;
 
 class CanvasPanel : public QFrame {
   public:
-    enum class Position { Browser, Library, Inspector, Nodes, Help };
+    enum class Position { Browser, Library, Inspector, Nodes, Studio, Tools, Help };
     CanvasPanel(QMainWindow *host, const QString &title, const QString &id, QWidget *body, Position position,
                 QWidget *footer = nullptr);
     QAction *toggleAction() const { return toggle; }

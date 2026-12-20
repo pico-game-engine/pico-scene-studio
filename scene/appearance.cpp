@@ -91,10 +91,10 @@ void applyTheme(int index) {
         QTabBar#CommandTabs::tab:hover { background:%4; }
         QFrame#CommandDivider { background:%7; border:none; }
         QToolBar#TileBrushes::separator { background:%7; width:1px; margin:3px 6px; }
-        QTreeWidget#PresetTree { background:%3; border:1px solid %7; border-radius:4px; padding:2px; }
-        QTreeWidget#PresetTree::item { padding:1px; }
-        QTreeWidget#PresetTree::item:hover:!selected { background:%4; }
-        QTreeWidget#PresetTree::item:selected { background:%5; color:%6; }
+        QTreeWidget#PresetTree,QTreeWidget#RuleExplorer { background:%3; border:1px solid %7; border-radius:4px; padding:2px; }
+        QTreeWidget#PresetTree::item,QTreeWidget#RuleExplorer::item { padding:1px; }
+        QTreeWidget#PresetTree::item:hover:!selected,QTreeWidget#RuleExplorer::item:hover:!selected { background:%4; }
+        QTreeWidget#PresetTree::item:selected,QTreeWidget#RuleExplorer::item:selected { background:%5; color:%6; }
         QFrame#CommandGroup QPushButton { padding:4px 5px; }
         QWidget:disabled { color:%7; }
         QFrame[canvasPanel="true"],QToolBar#CanvasNavigation,QToolButton#CanvasContext {

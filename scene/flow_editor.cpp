@@ -1,3 +1,4 @@
+#include "project_assets.hpp"
 #include <cmath>
 #include "flow_editor.hpp"
 #include "pie_menu.hpp"
@@ -619,9 +620,10 @@ class FlowPanel final : public FlowEditor {
             if (kind=="level") {
                 if (openLevel) openLevel(n["scene"].toString());
             } else if (kind=="start" || kind=="exit") inspect();
-            else if (editScreen(this,n,GameTarget::read(projectInfo(manifest)).display)) {
-                auto g=canvas->graph;g[id]=n;change(g);
-            }
+            else editScreen(this,n,GameTarget::read(projectInfo(manifest)).display,[this,id,n](QJsonObject updated) {
+                if(canvas->graph.value(id)!=n) {message("Screen changed. Reopen its editor.");return;}
+                auto g=canvas->graph;g[id]=updated;change(g);
+            });
         };
         canvas->commit=[this](QJsonObject graph){change(graph,false);};
         canvas->edit=[this](int port,QString target){link(port,target);};
@@ -662,6 +664,10 @@ class FlowPanel final : public FlowEditor {
         }
         const auto header=QJsonDocument::fromJson(f.readAll()).object();
         initial=header["flow"].toObject();
+        if (!initial.isEmpty() && header.contains("assetProject")) {
+            const auto issue=project_assets::Store(QFileInfo(manifest).absoluteDir()).decodeFlow(initial);
+            if (!issue.isEmpty()) {message(issue);loaded=false;return;}
+        }
         if (initial.isEmpty()) {
             PlayWorld world;
             world.entry=header["openingScene"].toString();

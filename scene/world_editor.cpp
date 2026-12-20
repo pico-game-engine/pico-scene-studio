@@ -1,3 +1,4 @@
+#include "tool_form.hpp"
 #include "world_editor.hpp"
 #include "studio_tools.hpp"
 #include "gameplay.hpp"
@@ -167,15 +168,16 @@ public:
 };
 }
 
-bool editWorld(QWidget *parent,const QString &manifest,const QString &file,Scene &current,Library assets,int selected) {
-    QDialog d(parent);d.setWindowTitle("World map");
-    QVBoxLayout layout(&d);
+void editWorld(QWidget *parent,const QString &manifest,const QString &file,const Scene &source,Library assets,int selected,std::function<void(Scene)> apply) {
+    auto &d=*new ToolForm(parent);d.setWindowTitle("World map");
+    auto &current=d.keep<Scene>(source);
+    auto &layout=*new QVBoxLayout(&d);
     auto map=new DoorMap;
-    QScrollArea area;
+    auto &area=d.control<QScrollArea>();
     area.setWidget(map);area.setWidgetResizable(true);area.setMinimumSize(520,175);d.resize(776,400);
     map->source=relativeProjectScene(manifest,file);
     QFile header(manifest);
-    if(!header.open(QIODevice::ReadOnly)) return false;
+    if(!header.open(QIODevice::ReadOnly)) {delete &d;return;}
     auto root=QJsonDocument::fromJson(header.readAll()).object();
     const auto flow=root["flow"].toObject();
     if(flow.isEmpty()) map->entries.insert(root["openingScene"].toString());
@@ -201,15 +203,15 @@ bool editWorld(QWidget *parent,const QString &manifest,const QString &file,Scene
         for(auto &o:room.objects) if(!o.event.destination.isEmpty()) links<<o.event.destination;
     }
     if(!map->links.contains(map->source)) {
-        QMessageBox::information(parent,"World map","Open a 3D room in the project first.");return false;
+        QMessageBox::information(parent,"World map","Open a 3D room in the project first.");delete &d;return;
     }
     map->setMinimumSize(728,126*((map->links.size()+2)/3)+16);map->setCursor(Qt::PointingHandCursor);
     auto headerLabel=new QLabel("Editing "+map->source+"   ·   Select a door prop, then click its destination room.");
     headerLabel->setTextFormat(Qt::PlainText);headerLabel->setWordWrap(true);layout.addWidget(headerLabel);
     layout.addWidget(&area);
-    QHBoxLayout row,spawn;
-    QComboBox door,dest;
-    QPushButton link("Set destination");
+    auto &row=*new QHBoxLayout;auto &spawn=*new QHBoxLayout;
+    auto &door=d.control<QComboBox>();auto &dest=d.control<QComboBox>();
+    auto &link=d.control<QPushButton>("Set destination");
     row.addWidget(&door,1);row.addWidget(new QLabel("→"));row.addWidget(&dest,2);row.addWidget(&link);
     layout.addLayout(&row);
     dest.addItem("Stay here",QString());
@@ -228,8 +230,8 @@ bool editWorld(QWidget *parent,const QString &manifest,const QString &file,Scene
     };
     auto x=field("Player start X",current.spawn.x(),worldRadius),z=field("Z",current.spawn.y(),worldRadius),yaw=field("Heading",current.heading,360);
     layout.addLayout(&spawn);
-    QLabel status;status.setWordWrap(true);status.setTextFormat(Qt::PlainText);layout.addWidget(&status);
-    auto refresh=[&]{
+    auto &status=d.control<QLabel>();status.setWordWrap(true);status.setTextFormat(Qt::PlainText);layout.addWidget(&status);
+    auto refresh=[map,skipped,&status,&current]{
         auto &links=map->links[map->source];links.clear();
         for(auto &o:current.objects) if(!o.event.destination.isEmpty()) links<<o.event.destination;
         QStringList todo=map->entries.values(),warnings;
@@ -253,7 +255,7 @@ bool editWorld(QWidget *parent,const QString &manifest,const QString &file,Scene
     };
     QObject::connect(&door,&QComboBox::currentIndexChanged,&d,chooseDoor);
     door.setCurrentIndex(qMax(0,door.findData(selected)));chooseDoor();
-    auto connectDoor=[&]{
+    auto connectDoor=[&door,&dest,&current,refresh]{
         if(!door.count() || dest.currentIndex()<0) return;
         auto &e=current.objects[door.currentData().toInt()].event;
         e.destination=dest.currentData().toString();
@@ -262,16 +264,17 @@ bool editWorld(QWidget *parent,const QString &manifest,const QString &file,Scene
         }
         refresh();
     };
-    map->choose=[&](QString path){if(path!=map->source) {dest.setCurrentIndex(dest.findData(path));connectDoor();}};
+    map->choose=[map,&dest,connectDoor](QString path){if(path!=map->source) {dest.setCurrentIndex(dest.findData(path));connectDoor();}};
     QObject::connect(&link,&QPushButton::clicked,&d,connectDoor);
     refresh();
-    QDialogButtonBox buttons(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
+    auto &buttons=d.control<QDialogButtonBox>(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
     layout.addWidget(&buttons);
-    QObject::connect(&buttons,&QDialogButtonBox::accepted,&d,[&]{
+    QObject::connect(&buttons,&QDialogButtonBox::accepted,&d,[x,z,yaw,assets,&current,&status,&d]{
         current.spawn={x->value(),z->value()};current.heading=yaw->value();
         auto error=playerStartError(current,assets);
         if(!error.isEmpty()) status.setText(error);else d.accept();
     });
     QObject::connect(&buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);
-    return d.exec()==QDialog::Accepted;
+    QObject::connect(&d,&QDialog::accepted,&d,[apply,&current]{apply(current);});
+    d.present();
 }

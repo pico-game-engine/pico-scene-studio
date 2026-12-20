@@ -1,6 +1,6 @@
 #pragma once
 #include <QScrollBar>
-void Editor::setupDebug(QDialog *inspector,QVBoxLayout *layout) {
+void Editor::setupDebug(QWidget *inspector,QVBoxLayout *layout) {
     inspector->resize(520,645);
     auto *media=new QLabel;media->setWordWrap(true);media->setTextFormat(Qt::PlainText);layout->addWidget(media);
     auto *watches=new QLineEdit;

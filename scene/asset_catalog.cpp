@@ -1,5 +1,7 @@
 #include "asset_catalog.hpp"
 #include "asset_document.hpp"
+#include "tool_form.hpp"
+#include <QDialogButtonBox>
 #include <QApplication>
 #include <QClipboard>
 #include <QContextMenuEvent>
@@ -62,11 +64,27 @@ void AssetCatalog::showMenu(QPoint position, bool keyboard) {
         menu.addAction("Copy Name", QKeySequence::Copy, this, [this] {
             QApplication::clipboard()->setText(assets->currentName());
         });
-        menu.addAction("Asset Details…", this, [this, key, details = item->toolTip()] {
+        menu.addAction("Asset Details…", this, [this, key, details = item->toolTip(), preview = item->icon()] {
+            auto *form = new ToolForm(this);
+            form->setWindowTitle("Asset Details");
+            auto *layout = new QVBoxLayout(form);
+            auto *image = new QLabel;
+            image->setPixmap(preview.pixmap(96, 96));
+            layout->addWidget(image, 0, Qt::AlignLeft);
+            auto *info = new QLabel(details);
+            info->setWordWrap(true);
+            info->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+            layout->addWidget(info);
             const auto group = assets->categories.get(key);
-            QMessageBox box(QMessageBox::Information, "Asset Details", details, QMessageBox::Ok, this);
-            box.setInformativeText("Category · " + (group.isEmpty() ? QString("Uncategorized") : group.toHtmlEscaped()));
-            box.exec();
+            auto *category = new QLabel("Category · " + (group.isEmpty() ? QString("Uncategorized") : group));
+            category->setTextFormat(Qt::PlainText);
+            category->setWordWrap(true);
+            layout->addWidget(category);
+            layout->addStretch();
+            auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close);
+            connect(buttons, &QDialogButtonBox::rejected, form, &QDialog::reject);
+            layout->addWidget(buttons);
+            form->present();
         });
         menu.addSeparator();
         menu.addAction(favorite->toolTip(), favorite, &QToolButton::click);

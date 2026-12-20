@@ -17,6 +17,22 @@ inline QString mapCues(const QString &op,QString value,F map) {
     return (op=="cameraPath" ? QString() : value.section('|',0,0)+"|")+keys.join(';');
 }
 
+// Both the scene explorer and prefab extraction follow these callbacks.
+inline void collectRuleCallbacks(const QString &op,const QString &arg,QSet<QString> &callbacks) {
+    mapCues(op,arg,[&](QString cue){callbacks.insert("signal:"+cue);return cue;});
+    if(op=="invoke") callbacks.insert("function:"+arg.section('|',1));
+    if(op=="call") callbacks.insert("function:"+arg.section('|',0,0));
+    if(op=="machine")
+        for(auto edge:arg.section('|',1).split(';').mid(1)) callbacks.insert("function:"+edge.section(',',3,3));
+    if (op=="emit") callbacks.insert("signal:"+arg);
+    if (op=="panel") for(const auto &button:arg.split('|').mid(5)) {
+        const auto signal=button.section('=',1);
+        if(signal!="-") callbacks.insert("signal:"+signal);
+    }
+    if (op=="after" || op=="every") callbacks.insert("timer:"+arg.section('=',0,0));
+    if (op=="ask") callbacks.insert("choice:"+arg.section('|',0,0));
+}
+
 // Prefabs use the scene codec so embedded assets get the same validation.
 // Carry only rules owned by this selection, plus their named callbacks.
 inline QString makePrefab(const Scene &scene,const QSet<int> &selected,Scene &part) {
@@ -50,18 +66,7 @@ inline QString makePrefab(const Scene &scene,const QSet<int> &selected,Scene &pa
             included.insert(i);
             for (int k=3;k<row.size();k+=2) {
                 const auto op=row[k].toString(),arg=row[k+1].toString();
-                mapCues(op,arg,[&](QString cue){callbacks.insert("signal:"+cue);return cue;});
-                if(op=="invoke") callbacks.insert("function:"+arg.section('|',1));
-                if(op=="call") callbacks.insert("function:"+arg.section('|',0,0));
-                if(op=="machine")
-                    for(auto edge:arg.section('|',1).split(';').mid(1)) callbacks.insert("function:"+edge.section(',',3,3));
-                if (op=="emit") callbacks.insert("signal:"+arg);
-                if (op=="panel") for(const auto &button:arg.split('|').mid(5)) {
-                    const auto signal=button.section('=',1);
-                    if(signal!="-") callbacks.insert("signal:"+signal);
-                }
-                if (op=="after" || op=="every") callbacks.insert("timer:"+arg.section('=',0,0));
-                if (op=="ask") callbacks.insert("choice:"+arg.section('|',0,0));
+                collectRuleCallbacks(op,arg,callbacks);
             }
             again=true;
         }

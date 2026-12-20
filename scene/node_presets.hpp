@@ -19,7 +19,7 @@ struct Preset {
     bool destination=false;
     bool object() const { return data.isObject(); }
     bool saved() const { return category=="My Presets"; }
-    QString key() const { return QString(object() ? "object/" : "scene/")+(saved() ? "saved/" : "builtin/")+name; }
+    QString key() const { return QString(object() ? "object/" : "scene/")+(saved() ? "saved/" : category=="Project groups" ? "project/" : "builtin/")+name; }
 };
 
 QList<Preset> objectPresets();

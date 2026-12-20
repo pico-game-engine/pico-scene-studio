@@ -1,3 +1,5 @@
+#include "project_assets.hpp"
+#include "tool_form.hpp"
 #include "object_nodes.hpp"
 #include "studio_icons.hpp"
 #include "event_dialog.hpp"
@@ -495,8 +497,16 @@ void ObjectNodes::chooseNode(int i,QPoint where) {
                 summary->setText("Click another prop in the 3D view. Esc cancels.");
             });
             menu->addAction("Open target…",this,[this] {
-                auto next=event;
-                if (editOpenTarget(this,next,scene,library,index)) replace(next);
+                if(index<0 || index>=scene.objects.size()) return;
+                editOpenTarget(this,event,scene,library,index,[this,id=scene.objects.at(index).id](QUuid target,int duration){
+                    if(index<0 || index>=scene.objects.size() || scene.objects.at(index).id!=id ||
+                       (!target.isNull() && !scene.canOpen(index,scene.objectIndex(target)))) {
+                        summary->setText("Props changed. Reopen Open target.");return;
+                    }
+                    auto next=event;
+                    next.openTarget=target;next.openSeconds=duration;
+                    replace(next);
+                });
             });
         }
         if (op=="finish") {base.finish=false;base.message.clear();}
@@ -561,6 +571,15 @@ QList<Preset> ObjectNodes::libraryEntries() const {
             p.description="Open a game project to choose a destination.";
         }
     }
+    if (!project_assets::projectId(manifest).isEmpty()) {
+        auto groups=project_assets::Store(QFileInfo(manifest).absoluteDir()).values("behavior");
+        for (const auto &group:groups) {
+            ObjectEvent next;
+            const auto data=group.second.toObject()["event"].toObject();
+            const bool valid=ObjectEvent::read(data,next) && next.destination.isEmpty() && next.openTarget.isNull();
+            entries.append({group.first,"Project groups","Insert a saved project behavior.",data,valid});
+        }
+    }
     const auto saved=savedEvents();
     for (auto it=saved.begin();it!=saved.end();++it) {
         ObjectEvent next;
@@ -611,7 +630,8 @@ bool ObjectNodes::useOnProp(const Preset &preset) {
 }
 
 void ObjectNodes::choosePreset() {
-    QDialog dialog(this);
+    if(index<0 || index>=scene.objects.size()) return;
+    auto &dialog=*new ToolForm(this);
     dialog.setWindowTitle("Object presets");
     auto *layout=new QVBoxLayout(&dialog);
     auto *browser=new PresetBrowser;
@@ -635,7 +655,10 @@ void ObjectNodes::choosePreset() {
         removeSaved->setVisible(p && p->saved());
     };
     browser->setEntries(libraryEntries());
-    auto apply=[&] {
+    auto apply=[this,&dialog,browser,target=scene.objects.at(index).id] {
+        if(index<0 || index>=scene.objects.size() || scene.objects.at(index).id!=target) {
+            summary->setText("Select the original prop before using this preset.");return;
+        }
         const auto *selected=browser->current();
         if (!selected || !selected->available) return;
         ObjectEvent next;
@@ -647,7 +670,7 @@ void ObjectNodes::choosePreset() {
     connect(use,&QPushButton::clicked,&dialog,apply);
     connect(browser->list,&QTreeWidget::itemActivated,&dialog,apply);
     connect(cancel,&QPushButton::clicked,&dialog,&QDialog::reject);
-    connect(removeSaved,&QPushButton::clicked,&dialog,[&] {
+    connect(removeSaved,&QPushButton::clicked,&dialog,[this,&dialog,browser] {
         const auto *selected=browser->current();
         if (!selected || !selected->saved()) return;
         if (!removePreset(&dialog,selected->name)) return;
@@ -656,7 +679,7 @@ void ObjectNodes::choosePreset() {
     });
     browser->search->setFocus();
     dialog.resize(410,510);
-    dialog.exec();
+    dialog.present();
 }
 
 void ObjectNodes::saveGroup() {
@@ -670,6 +693,10 @@ void ObjectNodes::saveGroup() {
     auto groups=savedEvents();
     auto data=event.json();
     data["id"]="template";
+    if (!project_assets::projectId(manifest).isEmpty()) {
+        auto error=project_assets::Store(QFileInfo(manifest).absoluteDir()).save("behavior",name,data);
+        if (!error.isEmpty()) {summary->setText(error);return;}
+    }
     groups.insert(name,data);
     QSettings settings("PicoGameEngine","SceneStudio");
     settings.setValue(objectGroups,QJsonDocument(groups).toJson(QJsonDocument::Compact));
