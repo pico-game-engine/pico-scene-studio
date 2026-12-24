@@ -2,6 +2,7 @@
 #include "tile_game.hpp"
 #include <QJsonArray>
 #include <QSet>
+#include <QRegularExpression>
 
 TileGame TileGame::starter() {
     TileGame game;
@@ -16,10 +17,31 @@ TileGame TileGame::starter() {
     return game;
 }
 
+QString TileGame::goalText() const {
+    if (!rulesGoal) return "Collect every gem";
+    return objective.isEmpty() ? QString("Reach the goal") : objective;
+}
+
+QString TileGame::setGoal(const QString &mode, const QString &text) {
+    if (mode!="collectAll" && mode!="rules") return "Choose collectAll or rules for goal.";
+    if (text.size()>28 || text.contains('\n') || text.contains('\r'))
+        return "Use a single line of up to 28 characters for the objective.";
+    rulesGoal=mode=="rules";
+    objective=text.trimmed();
+    return {};
+}
+
 QJsonObject TileGame::json() const {
     QJsonArray sprites;
     for (const auto &frame : frames) sprites.append(frame);
     QJsonObject data{{"title", title}, {"rows", QJsonArray::fromStringList(rows)}, {"frames", sprites}, {"sound", sound}};
+    if (rulesGoal) data["goal"]=goal();
+    if (!objective.isEmpty()) data["objective"]=objective;
+    if(!actors.isEmpty()) {
+        QJsonArray list;
+        for(const auto &actor:actors) list.append(actor.json());
+        data["actors"]=list;
+    }
     if (!art.isEmpty()) data["art"]=QJsonArray::fromStringList(art);
     for(int i=0;i<3;i++) if(!layers[i].isEmpty()) data["layer"+QString::number(i)]=QJsonArray::fromStringList(layers[i]);
     if (!rules.isEmpty()) data.insert("rules",rules);
@@ -42,6 +64,9 @@ int TileGame::gemCount() const {
 
 bool TileGame::read(const QJsonObject &j, TileGame &game) {
     TileGame result;
+    if ((j.contains("goal") && !j["goal"].isString()) ||
+        (j.contains("objective") && !j["objective"].isString()) ||
+        !result.setGoal(j["goal"].toString("collectAll"),j["objective"].toString()).isEmpty()) return false;
     if (j.contains("rules")) {
         result.rules=j["rules"].toArray();
         if (!j["rules"].isArray() || !validateRules(result.rules,GameKind::Tiles).isEmpty()) return false;
@@ -89,6 +114,11 @@ bool TileGame::read(const QJsonObject &j, TileGame &game) {
             result.layers[i]<<row;
         }
     }
+    if(j.contains("actors")) {
+        if(!j["actors"].isArray()) return false;
+        for(auto entry:j["actors"].toArray())
+            if(!result.editActor(entry.toObject(),true).isEmpty()) return false;
+    }
     game = result;
     return true;
 }
@@ -105,6 +135,165 @@ void TileGame::initArt() {
     }
 }
 
+QJsonObject TileActor::json() const {
+    QJsonObject data{{"name",name},{"x",position.x()},{"y",position.y()},{"behavior",behavior},
+            {"pace",pace},{"damage",damage},{"pixels",pixels}};
+    if(!route.isEmpty()) {
+        QJsonArray path;
+        for(auto p:route) path.append(QJsonArray{p.x(),p.y()});
+        data["route"]=path;
+        data["radius"]=radius;
+    }
+    return data;
+}
+
+int TileGame::actorAt(QPoint p) const {
+    for(int i=0;i<actors.size();++i) if(actors[i].position==p) return i;
+    return -1;
+}
+
+QString TileGame::editActor(const QJsonObject &patch,bool creating) {
+    const auto name=patch["name"].toString();
+    static const QRegularExpression valid(R"(\A[A-Za-z_][A-Za-z0-9_]{0,19}\z)");
+    if(!valid.match(name).hasMatch()) return "Use a signal name of up to 20 letters, digits or underscores. Start with a letter or underscore.";
+    int index=-1;
+    for(int i=0;i<actors.size();++i) if(actors.at(i).name==name) index=i;
+    if(creating && index>=0) return "This actor name is already in use.";
+    if(!creating && index<0) return "Unknown actor.";
+    if(creating && actors.size()>=16) return "Use up to 16 actors per map.";
+    TileActor actor=creating?TileActor{}:actors.at(index);
+    actor.name=name;
+    auto fields=actor.json();
+    if(creating && (!patch.contains("x") || !patch.contains("y"))) return "Choose a starting cell.";
+    for(auto it=patch.begin();it!=patch.end();++it) {
+        if(!fields.contains(it.key()) && it.key()!="route" && it.key()!="radius") return "Unknown actor property.";
+        fields[it.key()]=it.value();
+    }
+    actor.position={fields["x"].toInt(-1),fields["y"].toInt(-1)};
+    const int occupied=actorAt(actor.position);
+    if(blocked(actor.position) || actor.position==start() || (occupied>=0 && occupied!=index))
+        return "Choose a walkable cell away from Player start and other actors.";
+    actor.pace=fields["pace"].toInt();
+    actor.damage=fields["damage"].toInt(-1);
+    actor.behavior=fields["behavior"].toString();
+    if(!QStringList{"still","horizontal","vertical","chase","navigate","route"}.contains(actor.behavior))
+        return "Choose still, horizontal, vertical, chase, navigate or route.";
+    actor.route.clear();
+    actor.radius=0;
+    if(actor.behavior=="route") {
+        const auto points=fields["route"].toArray();
+        actor.radius=fields.contains("radius")?fields["radius"].toInt(-1):0;
+        if(points.isEmpty() || points.size()>32 || actor.radius<0 || actor.radius>64)
+            return "Choose 1–32 patrol points and a pursuit radius from 0 to 64.";
+        for(auto p:points) {
+            const auto v=p.toArray();
+            QPoint point(v[0].toInt(-1),v[1].toInt(-1));
+            if(v.size()!=2 || blocked(point)) return "Choose walkable patrol points inside the map.";
+            actor.route<<point;
+        }
+    } else if(patch.contains("route") || patch.contains("radius")) return "Choose route before setting patrol points.";
+    actor.waypoint=0;actor.returning=false;
+    if(actor.pace<1 || actor.pace>16 || actor.damage<0 || actor.damage>100)
+        return "Use a pace of 1–16 player steps and damage of 0–100.";
+    actor.pixels=fields["pixels"].toString();
+    if(actor.pixels.size()!=64 || actor.pixels.contains(QRegularExpression("[^0-3]")) || actor.pixels==QString(64,'0'))
+        return "Draw a visible 8 × 8 sprite using palette digits 0–3.";
+    if(creating) actors.append(actor);
+    else actors[index]=actor;
+    return {};
+}
+
+// FIFO search, at most 256 queued cells. The first step also breaks equal-distance ties.
+static QPoint detour(const TileGame &game,QPoint start,QPoint target) {
+    if(start==target) return {};
+    QList<QPair<QPoint,QPoint>> queue{{start,{}}};
+    QSet<QPoint> seen{start};
+    for(int i=0;i<queue.size();++i) {
+        const auto [pos,first]=queue.at(i);
+        for(auto step:{QPoint(1,0),QPoint(-1,0),QPoint(0,1),QPoint(0,-1)}) {
+            auto next=pos+step;
+            if(seen.contains(next) || game.blocked(next) || game.actorAt(next)>=0) continue;
+            const auto direction=i?first:step;
+            if(next==target) return direction;
+            if(queue.size()==256) continue;
+            seen.insert(next);
+            queue.append(qMakePair(next,direction));
+        }
+    }
+    return {};
+}
+
+// Advance once per successful player move. Insertion order breaks ties between
+// actors. A player entering an occupied cell makes contact before it can move.
+int TileGame::advanceActors(QPoint player) {
+    for(auto &a:actors) {
+        if(a.position==player || a.behavior=="still" || ++a.phase<a.pace) continue;
+        a.phase=0;
+        auto move=[&](QPoint delta) {
+            const auto next=a.position+delta;
+            if(delta.isNull() || blocked(next) || actorAt(next)>=0) return false;
+            a.position=next;
+            return true;
+        };
+        if(a.behavior=="navigate" || a.behavior=="route") {
+            const bool pursue=a.behavior=="navigate" || (!a.returning && (a.position-player).manhattanLength()<=a.radius);
+            auto goal=pursue ? player : a.route.at(a.waypoint);
+            move(detour(*this,a.position,goal));
+            if(!pursue && a.position==goal) {
+                a.waypoint=(a.waypoint+1)%a.route.size();
+                a.returning=false;
+            }
+        } else if(a.behavior=="chase") {
+            const auto d=player-a.position;
+            QPoint x(qBound(-1,d.x(),1),0),y(0,qBound(-1,d.y(),1));
+            if(qAbs(d.y())>qAbs(d.x())) qSwap(x,y);
+            if(!move(x)) move(y);
+        } else {
+            const QPoint axis=a.behavior=="horizontal"?QPoint(1,0):QPoint(0,1);
+            if(!move(axis*a.direction)) {
+                a.direction=-a.direction;
+                move(axis*a.direction);
+            }
+        }
+    }
+    int index=actorAt(player);
+    if(index>=0 && actors[index].behavior=="route") actors[index].returning=true;
+    return index;
+}
+
+QJsonArray TileGame::actorState() const {
+    QJsonArray data;
+    for(const auto &a:actors) {
+        QJsonArray row{a.position.x(),a.position.y(),a.direction,a.phase};
+        if(!a.route.isEmpty()) { row.append(a.waypoint); row.append(a.returning); }
+        data.append(row);
+    }
+    return data;
+}
+
+bool TileGame::restoreActors(const QJsonArray &data) {
+    if(data.size()!=actors.size()) return false;
+    auto next=actors;
+    QSet<QPoint> occupied;
+    for(int i=0;i<next.size();++i) {
+        const auto v=data[i].toArray();
+        auto &a=next[i];
+        if(v.size()!=(a.route.isEmpty()?4:6)) return false;
+        a.position={v[0].toInt(-1),v[1].toInt(-1)};
+        a.direction=v[2].toInt();
+        a.phase=v[3].toInt(-1);
+        if(!a.route.isEmpty()) {
+            a.waypoint=v[4].toInt(-1); a.returning=v[5].toBool();
+            if(a.waypoint<0 || a.waypoint>=a.route.size() || !v[5].isBool()) return false;
+        }
+        if(blocked(a.position) || occupied.contains(a.position) ||
+           (a.direction!=1 && a.direction!=-1) || a.phase<0 || a.phase>=a.pace) return false;
+        occupied.insert(a.position);
+    }
+    actors=next;
+    return true;
+}
+
 void TileGame::resizeMap(int width,int height) {
     auto resize=[&](QStringList &layer) {
         layer.resize(height);
@@ -117,9 +306,32 @@ bool TileGame::blocked(QPoint p) const {
     int x=p.x(),y=p.y();
     return y<0 || y>=rows.size() || x<0 || x>=rows.first().size() || rows[y][x]=='#' || cell(2,x,y)=='#';
 }
-QString TileGame::playError() const {
-    if(blocked(start())) return "Clear the collision layer at Player start.";
-    if (!gemCount()) return "Paint at least one Gem before playing.";
+QJsonObject TileGame::saveSchema() const {
+    // Keep movement, collisions, rule order and actor indices stable across visual edits.
+    auto data=json();
+    for (auto key:{"title","objective","sound","frames","art","layer0","layer1"}) data.remove(key);
+    QJsonArray specs;
+    for (const auto &actor:actors) {
+        auto spec=actor.json();
+        spec.remove("pixels");
+        specs.append(spec);
+    }
+    data["actors"]=specs;
+    QJsonArray actions;
+    for (const auto &v:rules) {
+        auto row=v.toArray();
+        for (int i=3;i+1<row.size();i+=2)
+            if (row[i]=="message" || row[i]=="finish" || row[i]=="fail") row[i+1]="";
+        actions.append(row);
+    }
+    data["rules"]=actions;
+    return data;
+}
+
+TileGame::Check TileGame::check(const QJsonArray &actions) const {
+    if(blocked(start())) return {"Clear the collision layer at Player start."};
+    const int gems=gemCount();
+    if (!rulesGoal && !gems) return {"Paint at least one Gem before playing."};
     QList<QPoint> pending{start()};
     QSet<QPoint> visited{start()};
     int reachable = 0;
@@ -133,5 +345,45 @@ QString TileGame::playError() const {
             pending.append(next);
         }
     }
-    return reachable==gemCount() ? QString() : QString("Open a path from Player start to all gems. %1 unreachable.").arg(gemCount()-reachable);
+    for(const auto &a:actors) for(auto p:a.route) {
+        if(blocked(p)) return {"Move the blocked patrol point for "+a.name+"."};
+        if(!visited.contains(p) || !visited.contains(a.position))
+            return {"Open a path to the patrol route for "+a.name+"."};
+    }
+    if (!rulesGoal && reachable!=gems)
+        return {QString("Open a path from Player start to all gems. %1 unreachable.").arg(gems-reachable)};
+
+    // Only reject a level when all its explicit wins require impossible zones.
+    // Conditional paths, callbacks and platform physics still need a playthrough.
+    bool possible=!rulesGoal;
+    Check result;
+    for (int i=0;i<actions.size();++i) {
+        const auto row=actions[i].toArray();
+        if (!usesAction(row,"finish")) continue;
+        const auto event=row[0].toString();
+        const bool leave=event.startsWith("leave:");
+        if (!leave && !event.startsWith("enter:")) {possible=true;continue;}
+        const auto zone=event.mid(6);
+        const auto parts=zone.split(',');
+        if (parts.size()!=4) continue;
+        const double x=parts[0].toDouble(),y=parts[1].toDouble();
+        const double w=parts[2].toDouble(),h=parts[3].toDouble();
+        bool inside=false,outside=false;
+        for (auto p:std::as_const(visited)) {
+            if (p.x()>=x && p.x()-x<w && p.y()>=y && p.y()-y<h) inside=true;
+            else outside=true;
+            if (inside && (!leave || outside)) break;
+        }
+        if (inside && (!leave || outside)) {possible=true;continue;}
+        if (result.rule<0) {
+            result.rule=i;
+            result.warning=inside ? "Exit zone "+zone+" covers every reachable tile. Leave room to walk out."
+                                  : "Exit zone "+zone+" is unreachable. Move it onto the map or open a path from Player start.";
+        }
+    }
+    if (!possible) {
+        if (result.rule<0) result.warning="No End game action in Rules mode. Add one to win or keep this level endless.";
+        else result.error.swap(result.warning);
+    }
+    return result;
 }

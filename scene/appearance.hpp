@@ -1,11 +1,13 @@
 #pragma once
 #include <QIcon>
+#include <QStringList>
 
 class QWidget;
 class QAction;
 class QMenu;
 
 void loadEditorAppearance();
-void showEditorSettings(QWidget *parent, QMenu *renderer, QMenu *viewDisplay, QMenu *mapDisplay,
-                        QAction *viewGrid, QAction *mapGrid);
+QStringList editorThemes();
+QString editorTheme();
+void setEditorTheme(const QString &name);
 QIcon editorToolIcon(const QPixmap &mask, bool accent = false);

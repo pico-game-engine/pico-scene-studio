@@ -1,0 +1,100 @@
+{
+    "assetProject": "9ba89f0e-cc28-44b1-9d2e-1bb220d12a0a",
+    "flow": {
+        "n1": {
+            "kind": "level",
+            "scene": "scenes/main.picoscene",
+            "to": [
+                "n94",
+                "n90"
+            ],
+            "x": 880,
+            "y": 0
+        },
+        "n90": {
+            "clip": {
+                "$asset": "89b677f1138e35a4228d771a9180ea329b00d9a16a29c01633ba849219236da8"
+            },
+            "kind": "music",
+            "to": [
+                "n91"
+            ],
+            "x": 220,
+            "y": 0
+        },
+        "n91": {
+            "choices": [
+                "Play",
+                "Exit"
+            ],
+            "kind": "menu",
+            "title": "Treasure hunt",
+            "to": [
+                "n92",
+                "n93"
+            ],
+            "x": 440,
+            "y": 0
+        },
+        "n92": {
+            "clip": {
+                "$asset": "72148d303b63cc6333452c0a2398dd9a57e659937baf3cc5c6c6c6ea4741b15a"
+            },
+            "kind": "sound",
+            "to": [
+                "n1"
+            ],
+            "x": 660,
+            "y": 0
+        },
+        "n93": {
+            "kind": "exit",
+            "to": [
+            ],
+            "x": 660,
+            "y": 140
+        },
+        "n94": {
+            "kind": "branch",
+            "test": "has",
+            "value": "Gold",
+            "to": [
+                "n95",
+                "n90"
+            ],
+            "x": 1100,
+            "y": 0
+        },
+        "n95": {
+            "kind": "over",
+            "title": "Treasure collected",
+            "choices": [
+                "Play again",
+                "Exit"
+            ],
+            "to": [
+                "n90",
+                "n93"
+            ],
+            "x": 1320,
+            "y": 0
+        },
+        "start": {
+            "kind": "start",
+            "to": [
+                "n90"
+            ],
+            "x": 0,
+            "y": 0
+        }
+    },
+    "game": {
+        "board": "auto"
+    },
+    "hud": {
+        "corner": "Top left",
+        "item": ""
+    },
+    "openingScene": "scenes/main.picoscene",
+    "version": 1
+}

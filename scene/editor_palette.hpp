@@ -20,6 +20,21 @@ inline QString conflict(QWidget *host,QAction *current,const QKeySequence &keys)
         for(const auto &other:shortcut->keys()) if(clashes(other)) return "a view shortcut";
     return {};
 }
+
+inline QString bind(QWidget *host,QAction *a,const QKeySequence &sequence,bool restore,bool preview,
+                    QList<QKeySequence> &keys) {
+    keys=restore ? QKeySequence::listFromString(a->property("factoryKeys").toString())
+                 : (sequence.isEmpty()?QList<QKeySequence>{}:QList<QKeySequence>{sequence});
+    for(const auto &k:keys) {
+        const auto used=conflict(host,a,k);
+        if(!used.isEmpty())return "Already assigned to "+used+". Choose another shortcut.";
+    }
+    if(preview)return {};
+    const auto path="commands/keys/"+key(a->property("commandName").toString());
+    auto issue=EditorSettings::store({{path,restore?QVariant():QVariant(sequence.toString())}});
+    if(issue.isEmpty())a->setShortcuts(keys);
+    return issue;
+}
 }
 
 void Editor::indexCommand(QAction *action,const QString &name) {
@@ -35,35 +50,77 @@ void Editor::indexCommand(QAction *action,const QString &name) {
     }
 }
 
+QString Editor::useLayout(QString name,bool save) {
+    QSettings prefs("PicoGameEngine","SceneStudio");
+    prefs.beginGroup("workspaces");
+    auto names=prefs.value("names").toStringList();
+    auto id=studio_commands::key(name)+"/";
+    if(save) {
+        if(!names.contains(name))names<<name;
+        prefs.setValue("names",names);prefs.setValue(id+"state",saveState(1));
+        prefs.setValue(id+"quad",quad->isChecked());
+        prefs.setValue(id+"ribbon",ribbon->state());
+        for(auto *panel:panels) prefs.setValue(id+panel->objectName(),panel->state());
+    } else {
+        quad->setChecked(prefs.value(id+"quad").toBool());
+        if(!restoreState(prefs.value(id+"state").toByteArray(),1)) {
+            return "Cannot restore this layout. Use Reset Layout.";
+        }
+        if(prefs.contains(id+"ribbon")) {
+            ribbon->restore(prefs.value(id+"ribbon").toMap());
+            ribbon->persist();
+        }
+        for(auto *panel:panels) panel->restore(prefs.value(id+panel->objectName()).toMap());
+        for(auto *panel:panels)panel->syncDock();
+        syncViewChoice();
+    }
+    return {};
+}
+
+void Editor::setPackageProfile(QString name,QString path) {
+    QSettings prefs("PicoGameEngine","SceneStudio");
+    prefs.beginGroup("packages");
+    auto names=prefs.value("names").toStringList();
+    if(!names.contains(name))names<<name;
+    prefs.setValue("names",names);
+    prefs.setValue("active",name);
+    prefs.setValue(studio_commands::key(name),path);
+}
+
 void Editor::setupCommands(QMenu *files,QMenu *projects,QMenu *editMenu,QMenu *viewMenu,QMenu *options,
                            QMenu *buildMenu,QAction *playGameAction) {
     using namespace studio_commands;
     QSettings prefs("PicoGameEngine","SceneStudio");
-    auto setting=[&](QString label,QString name) {
+    auto setting=[&](QString label,QString name,QString option) {
         auto *action=options->addAction(label);action->setCheckable(true);action->setChecked(prefs.value(name,true).toBool());
+        action->setProperty("preferencePath",name);
+        preferenceFlags.insert(option,action);
         connect(action,&QAction::toggled,this,[this,name](bool on) {
             QSettings("PicoGameEngine","SceneStudio").setValue(name,on);
             if(name=="checks/auto") {if(on)scanProblems();else reviewDelay.stop();}
         });
     };
-    setting("Automatically check project","checks/auto");
-    setting("Preview linked changes","checks/confirm");
-    setting("Update item references on rename","checks/relink");
+    setting("Automatically check project","checks/auto","autoCheck");
+    setting("Preview linked changes","checks/confirm","previewLinkedChanges");
+    setting("Update item references on rename","checks/relink","relinkItems");
     roomsDock=new QDockWidget("Rooms",this);roomsDock->setObjectName("StudioRooms");
     roomList=new QListWidget;roomList->setObjectName("ProjectRooms");roomsDock->setWidget(roomList);
     addDockWidget(Qt::LeftDockWidgetArea,roomsDock);roomsDock->hide();updateRooms();
     viewMenu->addAction(roomsDock->toggleViewAction());
     connect(roomsDock,&QDockWidget::visibilityChanged,this,[this](bool shown){if(shown) updateRooms();});
     connect(roomList,&QListWidget::itemClicked,this,[this](QListWidgetItem *item){openRoom(item->text());});
+    itemShortcuts(roomList,[this](auto add,auto *item){
+        add("Open scene",[this,path=item->text()]{openRoom(path);});
+    });
     auto *enterRoom=new QShortcut(QKeySequence(Qt::Key_Return),roomList);
     enterRoom->setContext(Qt::WidgetShortcut);
     connect(enterRoom,&QShortcut::activated,this,[this]{if(auto *item=roomList->currentItem())openRoom(item->text());});
     playGameAction->setShortcut(Qt::Key_F9);
     auto *check=buildMenu->actions().first();check->setShortcut(Qt::Key_F8);
-    auto *debug=viewMenu->addAction("Debug Scene",this,[this,viewMenu] {
+    auto *debug=viewMenu->addAction("Debug Scene",this,[this] {
         if(!stop->isEnabled()) togglePlayAction->trigger();
         if(!stop->isEnabled()) return;
-        for(auto *a:viewMenu->actions()) if(a->text()=="Play Inspector") a->trigger();
+        playInspector->open();
         if(!tileWorkspace) preview->setFocus();
     });
     toolsForRibbon.debug=debug;
@@ -78,27 +135,9 @@ void Editor::setupCommands(QMenu *files,QMenu *projects,QMenu *editMenu,QMenu *v
         bool ok=false;
         auto name=QInputDialog::getItem(this,save?"Save layout":"Restore layout","Layout name",names,0,save,&ok).trimmed();
         if(!ok || name.isEmpty())return;
-        auto id=key(name)+"/";
-        if(save) {
-            if(names.contains(name) && QMessageBox::question(this,"Save layout","Replace "+name+"?")!=QMessageBox::Yes)return;
-            if(!names.contains(name))names<<name;
-            prefs.setValue("names",names);prefs.setValue(id+"state",saveState(1));
-            prefs.setValue(id+"quad",quad->isChecked());
-            prefs.setValue(id+"ribbon",ribbon->state());
-            for(auto *panel:panels) prefs.setValue(id+panel->objectName(),panel->state());
-        } else {
-            quad->setChecked(prefs.value(id+"quad").toBool());
-            if(!restoreState(prefs.value(id+"state").toByteArray(),1)) {
-                statusBar()->showMessage("Cannot restore this layout. Use Reset Layout.",6000);return;
-            }
-            if(prefs.contains(id+"ribbon")) {
-                ribbon->restore(prefs.value(id+"ribbon").toMap());
-                ribbon->persist();
-            }
-            for(auto *panel:panels) panel->restore(prefs.value(id+panel->objectName()).toMap());
-            for(auto *panel:panels)panel->syncDock();
-            syncViewChoice();
-        }
+        if(save && names.contains(name) && QMessageBox::question(this,"Save layout","Replace "+name+"?")!=QMessageBox::Yes)return;
+        auto issue=useLayout(name,save);
+        if(!issue.isEmpty()) {statusBar()->showMessage(issue,6000);return;}
         statusBar()->showMessage((save?"Saved layout · ":"Restored layout · ")+name,4000);
     });
     editMenu->addAction("Copy behavior to selection…",this,&Editor::batchProps);
@@ -115,28 +154,29 @@ void Editor::setupCommands(QMenu *files,QMenu *projects,QMenu *editMenu,QMenu *v
     connect(list,&QListWidget::customContextMenuRequested,this,[this,world](QPoint point) {
         auto *item=list->itemAt(point);int index=list->row(item)-1;
         if(!item || index<0 || index>=scene.objects.size() || !scene.objects[index].selectable())return;
-        if(scene.objects[index].terrain)return;
         select(index);
         QMenu menu(this);
+        menu.addAction("Object Properties",propertiesPanel,&ObjectInspector::openFromPie);
+        if(scene.objects[index].placement) menu.addAction(editGrid);
+        else menu.addAction(scene.objects[index].terrain?"Terrain Editor…":"Edit Asset…",this,[this,index]{
+            openAsset(scene.objects[index].asset,index);
+        });
+        if(scene.objects[index].terrain) {menu.exec(list->viewport()->mapToGlobal(point));return;}
+        menu.addAction("Open Node Editor",this,&Editor::openNodes)->setEnabled(objectNodes->isEnabled());
+        menu.addSeparator();
         auto favorites=QSettings("PicoGameEngine","SceneStudio").value("gameplay/presets/favorites").toStringList();
-        for(const auto &preset:studio_nodes::objectPresets()) if(preset.available &&
+        for(const auto &preset:studio_nodes::behaviorLibrary(project)) if(preset.available &&
                 (preset.name=="Collectible" || favorites.contains(preset.key()))) {
             menu.addAction(preset.name,this,[this,index,preset] {
                 if(!applyNodes())return;
-                ObjectEvent event;
-                if(!studio_nodes::chooseEvent(this,preset,project,event)) return;
-                if(!scene.objects[index].event.trigger.isEmpty() &&
-                   QMessageBox::question(this,"Replace behavior","Replace this prop’s current behavior with "+preset.name+"?")!=QMessageBox::Yes) return;
-                event.id=scene.objects[index].event.id;
-                if(event.id.isEmpty())event.id=QUuid::createUuid().toString(QUuid::WithoutBraces);
-                changeObjectEvent(index,event,false,false);openNodes();
+                if(index==selected && objectNodes->isEnabled() && nodeEditor->applyObjectPreset(preset))openNodes();
             });
         }
-        if(world)menu.addAction("Link door in World Map…",world,&QAction::trigger)->setEnabled(world->isEnabled());
-        menu.addAction("Edit nodes",this,&Editor::openNodes);
+        if(world)menu.addAction("Link door in World Map…",this,&Editor::openWorldMap)->setEnabled(world->isEnabled());
+
         menu.exec(list->viewport()->mapToGlobal(point));
     });
-    toolsForRibbon.budget=buildMenu->addAction("Resource budget…",this,&Editor::showBudget);
+    toolsForRibbon.budget=buildMenu->addAction("Resource budget…");
     toolsForRibbon.profile=buildMenu->addAction("Package profile…",this,[this] {
         QSettings prefs("PicoGameEngine","SceneStudio");prefs.beginGroup("packages");
         auto names=prefs.value("names").toStringList();bool ok=false;
@@ -147,8 +187,7 @@ void Editor::setupCommands(QMenu *files,QMenu *projects,QMenu *editMenu,QMenu *v
         if(path.isEmpty() || QMessageBox::question(this,"Package profile","Use "+path+"?\nChoose No to change the output folder.")==QMessageBox::No)
             path=QFileDialog::getExistingDirectory(this,"Package output",path);
         if(path.isEmpty())return;
-        if(!names.contains(name))names<<name;
-        prefs.setValue("names",names);prefs.setValue("active",name);prefs.setValue(key(name),path);
+        setPackageProfile(name,path);
         statusBar()->showMessage("Package profile · "+name+" · "+path,6000);
     });
     auto *package=buildMenu->addAction("Package and Reveal",this,[this] {
@@ -158,10 +197,8 @@ void Editor::setupCommands(QMenu *files,QMenu *projects,QMenu *editMenu,QMenu *v
         if(repeatCommand && repeatCommand->isEnabled())repeatCommand->trigger();
         else statusBar()->showMessage("Run Check project, Check Game Compatibility or Debug Scene first.",6000);
     });repeat->setShortcut(QKeySequence("Ctrl+Shift+R"));
-    auto *favorites=viewMenu->addAction("Favorite assets",this,[this] {
-        if(tileWorkspace) {statusBar()->showMessage("Open a 3D scene to place model assets.",5000);return;}
-        openLibrary();assetBrowser->favoriteAssets();
-    });
+    auto *favorites=viewMenu->addAction("Favorite assets");
+    meshCommands<<favorites;
     toolsForRibbon.favorites=favorites;
     favorites->setShortcut(QKeySequence("Ctrl+Shift+L"));
     auto *palette=editMenu->addAction("Command palette…");
@@ -172,8 +209,10 @@ void Editor::setupCommands(QMenu *files,QMenu *projects,QMenu *editMenu,QMenu *v
             if(a->menu()) {collect(a->menu(),name);continue;}
             if(a->isSeparator() || a->text().isEmpty() || commandsIndex.contains(a) || a->shortcutContext()==Qt::WidgetShortcut) continue;
             indexCommand(a,name);
-            if(a==check || a==debug || a->text()=="Check project")
+            if(a==check || a==debug || a->text()=="Check project") {
+                a->setProperty("repeatTool",a==check?"build.check":a==debug?"play.start":"studio.problems");
                 connect(a,&QAction::triggered,this,[this,a]{repeatCommand=a;});
+            }
             if(projectActions.contains(a)) a->setStatusTip("Open a project to use this command.");
         }
     };
@@ -184,8 +223,9 @@ void Editor::setupCommands(QMenu *files,QMenu *projects,QMenu *editMenu,QMenu *v
     };
     connect(palette,&QAction::changed,ribbon,searchHint);
     searchHint();
-    connect(palette,&QAction::triggered,this,[this,palette] {
-        QDialog dialog(this);dialog.setWindowTitle("Command palette");dialog.resize(620,490);
+    palette->setProperty("commandPalette",true);
+    auto showPalette=[this,palette](QWidget *owner,bool shortcutsOnly) {
+        QDialog dialog(owner);dialog.setWindowTitle(shortcutsOnly?"Keyboard shortcuts":"Command palette");dialog.resize(620,490);
         QSettings prefs("PicoGameEngine","SceneStudio");
         auto pins=prefs.value("commands/pins").toStringList();
         QVBoxLayout layout(&dialog);
@@ -196,6 +236,12 @@ void Editor::setupCommands(QMenu *files,QMenu *projects,QMenu *editMenu,QMenu *v
         QKeySequenceEdit capture;keys.addWidget(&capture,1);
         QPushButton assign("Assign"),reset("Reset"),star("Pin"),run("Run");
         for(auto *b:{&assign,&reset,&star,&run}){keys.addWidget(b);b->setAutoDefault(false);}
+        run.setVisible(!shortcutsOnly);
+        QPushButton done("Done");
+        if(shortcutsOnly) {
+            keys.addWidget(&done);done.setAutoDefault(false);
+            connect(&done,&QPushButton::clicked,&dialog,&QDialog::reject);
+        }
         auto current=[&]()->QAction* {
             return results.currentItem()?commandsIndex.value(results.currentItem()->data(Qt::UserRole).toInt()).data():nullptr;
         };
@@ -224,36 +270,38 @@ void Editor::setupCommands(QMenu *files,QMenu *projects,QMenu *editMenu,QMenu *v
             auto why=a->statusTip();
             if(why.isEmpty()) why=a->toolTip();
             if(why.isEmpty() || why==a->text().remove('&')) why="Stop Play and check the selection and active workspace.";
-            hint.setText(a->isEnabled()?"Enter runs the command. Record a shortcut below and choose Assign.":"Unavailable · "+why);
+            hint.setText(shortcutsOnly?"Record a shortcut and choose Assign. Changes save immediately.":
+                         a->isEnabled()?"Enter runs the command. Record a shortcut below and choose Assign.":"Unavailable · "+why);
         });
         connect(&search,&QLineEdit::textChanged,&dialog,refresh);
         connect(&star,&QPushButton::clicked,&dialog,[&] {
             if(auto *a=current()) {
+                auto next=pins;
                 auto name=a->property("commandName").toString();
-                if(!pins.removeAll(name))pins<<name;
-                prefs.setValue("commands/pins",pins);ribbon->updatePins();refresh();
+                if(!next.removeAll(name))next<<name;
+                auto issue=EditorSettings::store({{"commands/pins",next}});
+                if(!issue.isEmpty()){hint.setText(issue);return;}
+                pins=next;ribbon->updatePins();refresh();
             }
         });
         auto change=[&](bool restore) {
             auto *a=current();if(!a)return;
-            auto keys=restore?QKeySequence::listFromString(a->property("factoryKeys").toString()):QList<QKeySequence>{capture.keySequence()};
-            for(auto k:keys) {
-                auto used=conflict(this,a,k);
-                if(!used.isEmpty()){hint.setText("Already assigned to "+used+". Choose another shortcut.");return;}
-            }
-            const auto path="commands/keys/"+key(a->property("commandName").toString());
-            if(restore)prefs.remove(path);else prefs.setValue(path,capture.keySequence().toString());
-            a->setShortcuts(keys);refresh();
+            QList<QKeySequence> keys;
+            auto issue=studio_commands::bind(this,a,capture.keySequence(),restore,false,keys);
+            if(!issue.isEmpty()){hint.setText(issue);return;}
+            refresh();
         };
         connect(&assign,&QPushButton::clicked,&dialog,[&]{change(false);});
         connect(&reset,&QPushButton::clicked,&dialog,[&]{change(true);});
-        auto execute=[&]{if(run.isEnabled() && current())dialog.accept();};
+        auto execute=[&]{if(!shortcutsOnly && run.isEnabled() && current())dialog.accept();};
         connect(&results,&QListWidget::itemActivated,&dialog,execute);
         connect(&search,&QLineEdit::returnPressed,&dialog,execute);
         connect(&run,&QPushButton::clicked,&dialog,execute);
         refresh();search.setFocus();
-        if(dialog.exec()==QDialog::Accepted) if(auto *a=current())a->trigger();
-    });
+        if(dialog.exec()==QDialog::Accepted && !shortcutsOnly) if(auto *a=current())a->trigger();
+    };
+    editShortcuts=[showPalette](QWidget *parent){showPalette(parent,true);};
+    connect(palette,&QAction::triggered,this,[this,showPalette]{showPalette(this,false);});
     for(int i=0;i<5;++i) {
         auto *entry=files->addAction("");entry->setVisible(false);
         connect(files,&QMenu::aboutToShow,this,[entry,i] {

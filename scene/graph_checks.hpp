@@ -12,6 +12,9 @@ inline QList<Finding> inspectGraph(const QJsonArray &rows,const Scene &scene,int
     QList<Edge> edges;
     QList<Finding> issues;
     QSet<QString> events,reachable,stopped;
+    // TileBoard dispatches contacts directly, without an Emit node.
+    if(scene.tiles) for(const auto &actor:scene.tiles->actors)
+        reachable.insert("signal:"+actor.name);
     QHash<QString,int> entryRows;
     QHash<QString,QHash<int,QStringList>> calls;
     QMap<QString,QString> writes;
@@ -37,6 +40,7 @@ inline QList<Finding> inspectGraph(const QJsonArray &rows,const Scene &scene,int
             if(objectAction(op)) target(key);
             if(op=="call") link("function:"+key,true);
             if(op=="invoke") link("function:"+v.section('|',1),true);
+            if(op=="strike" && v.section(',',-1)!="-") link("signal:"+v.section(',',-1),true);
             if(op=="emit") link("signal:"+v,true);
             if(op=="after" || op=="every") link("timer:"+v.section('=',0,0));
             if(op=="panel") for(auto label:v.split('|').mid(5)) link("signal:"+label.section('=',1));

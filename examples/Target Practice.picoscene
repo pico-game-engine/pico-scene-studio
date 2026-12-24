@@ -1,0 +1,319 @@
+{
+  "arena": {
+    "enemyHP": 3,
+    "interval": 2400,
+    "shield": 10,
+    "cooldown": 160,
+    "magazine": 2,
+    "damage": 2,
+    "reload": 500
+  },
+  "eyeHeight": 1.2,
+  "objects": [
+    {
+      "angle": 0,
+      "asset": "circuit-wall",
+      "objectId": "fcb97c43-0cc0-4518-9da4-ce6d06e6964c",
+      "rotationX": 0,
+      "rotationZ": 0,
+      "scale": [
+        5.5,
+        1,
+        1
+      ],
+      "x": 0,
+      "y": 0,
+      "z": -8
+    },
+    {
+      "angle": 90,
+      "asset": "circuit-wall",
+      "objectId": "889cc56d-4ec7-4c71-a4e5-3c9aca4f9d71",
+      "rotationX": 0,
+      "rotationZ": 0,
+      "scale": [
+        4,
+        1,
+        1
+      ],
+      "x": -11,
+      "y": 0,
+      "z": 0
+    },
+    {
+      "angle": 0,
+      "asset": "circuit-cover",
+      "objectId": "d2bad568-2fa6-4982-be1e-5c5b7b1e28cc",
+      "rotationX": 0,
+      "rotationZ": 0,
+      "scale": [
+        1.7,
+        1,
+        1
+      ],
+      "x": -5.3,
+      "y": 0,
+      "z": -3.35
+    },
+    {
+      "angle": 0,
+      "asset": "circuit-cover",
+      "objectId": "3b7d3c0a-ed16-4f32-9c65-180fa7f7bed0",
+      "rotationX": 0,
+      "rotationZ": 0,
+      "scale": [
+        1,
+        1,
+        2.1
+      ],
+      "x": -1,
+      "y": 0,
+      "z": -2.45
+    },
+    {
+      "angle": 0,
+      "asset": "circuit-cover",
+      "objectId": "a66cc749-b7e1-4c7e-b632-96e5429eb4d3",
+      "rotationX": 0,
+      "rotationZ": 0,
+      "scale": [
+        1,
+        1,
+        2
+      ],
+      "x": 5,
+      "y": 0,
+      "z": -2.35
+    },
+    {
+      "angle": 0,
+      "asset": "circuit-wall",
+      "objectId": "352a67b6-2e7f-4054-836b-8c0110d56f50",
+      "rotationX": 0,
+      "rotationZ": 0,
+      "scale": [
+        5.5,
+        1,
+        1
+      ],
+      "x": 0,
+      "y": 0,
+      "z": 8
+    },
+    {
+      "angle": 90,
+      "asset": "circuit-wall",
+      "objectId": "064272ca-89f5-4e71-ba3e-d54b7bb9cc3c",
+      "rotationX": 0,
+      "rotationZ": 0,
+      "scale": [
+        4,
+        1,
+        1
+      ],
+      "x": 11,
+      "y": 0,
+      "z": 0
+    },
+    {
+      "angle": 0,
+      "asset": "circuit-cover",
+      "objectId": "1d6c09a4-f563-4a84-8b39-4bb042c0ae70",
+      "rotationX": 0,
+      "rotationZ": 0,
+      "scale": [
+        1.7,
+        1,
+        1
+      ],
+      "x": -5.3,
+      "y": 0,
+      "z": 3.35
+    },
+    {
+      "angle": 0,
+      "asset": "circuit-cover",
+      "objectId": "380b52ed-ef8c-4221-97bb-fc28a4c2d28b",
+      "rotationX": 0,
+      "rotationZ": 0,
+      "scale": [
+        1,
+        1,
+        2.1
+      ],
+      "x": -1,
+      "y": 0,
+      "z": 2.45
+    },
+    {
+      "angle": 0,
+      "asset": "circuit-cover",
+      "objectId": "fa7fc0f7-0c32-4cf7-a6dd-0b9dbab05cbf",
+      "rotationX": 0,
+      "rotationZ": 0,
+      "scale": [
+        1,
+        1,
+        2
+      ],
+      "x": 5,
+      "y": 0,
+      "z": 2.35
+    },
+    {
+      "angle": 90,
+      "asset": "humanoid",
+      "objectId": "3229401c-2ab1-464c-8007-188d72d2dc22",
+      "rotationX": 0,
+      "rotationZ": 0,
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "x": -4.55,
+      "y": 0,
+      "z": 0,
+      "instanceName": "Ace"
+    },
+    {
+      "angle": 90,
+      "asset": "humanoid",
+      "objectId": "b3a224ea-70ac-43bf-801f-25f0fbf891c5",
+      "rotationX": 0,
+      "rotationZ": 0,
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "x": -2.35,
+      "y": 0,
+      "z": -2.16
+    },
+    {
+      "angle": 90,
+      "asset": "humanoid",
+      "objectId": "84f718e6-eca6-4dd4-b31a-870dd973e4cb",
+      "rotationX": 0,
+      "rotationZ": 0,
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "x": 2.6,
+      "y": 0,
+      "z": 4.35
+    },
+    {
+      "angle": 90,
+      "asset": "humanoid",
+      "objectId": "87b8109e-83b3-42a9-be29-35ba477ac4d4",
+      "rotationX": 0,
+      "rotationZ": 0,
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "x": 8.45,
+      "y": 0,
+      "z": -4.65
+    },
+    {
+      "angle": 90,
+      "asset": "humanoid",
+      "objectId": "4fc8e4bb-82a8-44e5-937e-84917b6ba748",
+      "rotationX": 0,
+      "rotationZ": 0,
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "x": 9.2,
+      "y": 0,
+      "z": 2.4
+    }
+  ],
+  "rules": [
+    [
+      "fire",
+      "always",
+      "",
+      "add",
+      "shots=1"
+    ],
+    [
+      "hit",
+      "always",
+      "",
+      "add",
+      "hits=1"
+    ],
+    [
+      "out",
+      "always",
+      "",
+      "add",
+      "defeats=1"
+    ],
+    [
+      "miss",
+      "always",
+      "",
+      "add",
+      "misses=1"
+    ],
+    [
+      "reload",
+      "always",
+      "",
+      "add",
+      "reloads=1"
+    ],
+    [
+      "rivalHit:Ace",
+      "always",
+      "",
+      "add",
+      "aceHits=1"
+    ],
+    [
+      "rivalOut:Ace",
+      "always",
+      "",
+      "add",
+      "aceOut=1"
+    ],
+    [
+      "rivalOut:Ace",
+      "always",
+      "",
+      "message",
+      "Ace defeated"
+    ],
+    [
+      "miss",
+      "always",
+      "",
+      "message",
+      "Missed"
+    ],
+    [
+      "reload",
+      "always",
+      "",
+      "message",
+      "Reloading"
+    ]
+  ],
+  "shadows": false,
+  "spawn": {
+    "angle": 0,
+    "x": -9,
+    "z": 0
+  },
+  "version": 7
+}

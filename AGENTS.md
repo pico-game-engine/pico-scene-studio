@@ -1,3 +1,27 @@
+# Direct access to editors
+
+When an item has a dedicated editor, offer a clearly named right-click shortcut on the item wherever it appears. Open the exact item, clip, layer or rule the user clicked, even if a different item was selected. Reuse the same action, validation, Undo, Apply and Cancel behavior as the normal editor entry point. Keep existing menu commands available. Support the Menu key or Shift+F10 for keyboard access.
+
+Preserve established canvas gestures such as erase, disconnect and camera movement. In those areas use the existing modified context gesture or an adjacent visible control and explain it in the tooltip and help. For ambiguous targets, offer named choices. Never silently change, insert or overwrite data just to open an editor.
+
+When adding a workspace, item type or editor, audit its entry points in lists, browsers, inspectors, graphs, search results and canvases. Test right-click on a previously unselected item, keyboard access, cancellation and applying a change to the intended item. Document exceptions.
+
+# Responsive editor toolbars
+
+Group commands by task and keep common editor entry points visible as space shrinks. Keep every applicable command reachable at the minimum window width, including menus, layer selectors and contextual tools. Give icon-only buttons a recognizable icon, a tooltip and an accessible name. Retain the label if there is no icon. Reuse shared actions for overflow, key tips, command search and pins. Make frequent commands pinnable. Check narrow and wide layouts, F10 navigation and display scaling in the running editor.
+
+Make toolbar buttons for panels checkable. Highlight the open panel, hide it on a second click and synchronize every copy when a panel closes, opens elsewhere or is restored. For a shared dock, switch to a different requested tab and hide the dock only when the active shortcut is pressed again. Keep direct links to items and commands that perform work as open or run actions.
+
+# Construction Kit
+
+Define scene operations in the runtime vocabulary and put editor defaults, descriptions and eligibility in the shared catalog. Generate menus, compatible wire choices, outcome pickers, library results and MCP listings from those definitions. Share graph commands between the editor and MCP. Keep older scene and preset formats behind the loading functions. Test both a rules-only scene and a saved layout when changing graph persistence.
+
+# Editor and MCP feature parity
+
+Whenever an editor capability is added or changed, ship its visual control and a discoverable MCP operation together. Route both through the same command, validation and state changes. A client must be able to complete the task from structured inputs and inspect the result without driving a dialog. Extend an existing tool when it already represents the operation.
+
+Document the tool mapping and test the same workflow through the editor and MCP, including invalid input, preview or cancellation, and Undo where supported. Keep device access and irreversible writes explicit. Never grant extra privileges just to reach parity.
+
 # C++ scene editor help
 
 When a change affects how a user completes a task in the C++ scene editor, update the matching HTML article in `help/` in the same change. Use the labels shown in the editor. Give a short, numbered example and describe the result the user should see. Refresh any affected screenshot from the actual editor using a sample scene.

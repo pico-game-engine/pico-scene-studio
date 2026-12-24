@@ -1,4 +1,5 @@
 #include "play_media.hpp"
+#include "midi.hpp"
 #include <QPainter>
 #include <QGuiApplication>
 #include <QMediaDevices>
@@ -27,7 +28,7 @@ QByteArray TrackPlayer::render(const QString &value,int rate,int channels) {
     return data;
 }
 
-void TrackPlayer::Channel::play(QString value,int version,bool loop) {
+void TrackPlayer::Channel::play(QString value,int version,bool loop,QString chip) {
     if (serial==version && value==track) return;
     repeat.stop();
     output.reset();pcm.close();
@@ -42,7 +43,15 @@ void TrackPlayer::Channel::play(QString value,int version,bool loop) {
         format.setSampleFormat(QAudioFormat::Int16);
         if (!device.isFormatSupported(format)) {audioStatus="Audio blocked · "+device.description()+" needs 16-bit PCM support.";return;}
     }
-    const auto data=render(value,format.sampleRate(),format.channelCount());
+    QByteArray data;
+    if(chip=="studio") data=render(value,format.sampleRate(),format.channelCount());
+    else {
+        const auto wave=studio_midi::Song::fromClip(value).render(-1,-1,chip,format.sampleRate());
+        if(wave.size()<=44) {audioStatus="Chip render failed.";return;}
+        if(format.channelCount()==1) data=wave.mid(44);
+        else for(int i=44;i+1<wave.size();i+=2)
+            for(int c=0;c<format.channelCount();++c) data.append(wave.constData()+i,2);
+    }
     pcm.setData(data);pcm.open(QIODevice::ReadOnly);
     output=std::make_unique<QAudioSink>(device,format);
     audioStatus="Audio · "+device.description()+QString(" · %1 Hz · %2 ch").arg(format.sampleRate()).arg(format.channelCount());
@@ -55,16 +64,34 @@ void TrackPlayer::Channel::play(QString value,int version,bool loop) {
     if(output->error()!=QAudio::NoError) {audioStatus="Audio blocked · cannot start the output. Check your sound device.";return;}
     if (loop) {
         repeat.disconnect();
-        QObject::connect(&repeat,&QTimer::timeout,&repeat,[this]{pcm.seek(0);output->start(&pcm);});
-        repeat.start(value.section('|',1,1).toInt()*(1+value.count(',')));
+        const int length=value.section('|',1,1).toInt()*(1+value.count(','));
+        QObject::connect(&repeat,&QTimer::timeout,&repeat,[this,length]{
+            pcm.seek(0);
+            output->start(&pcm);
+            if(repeat.interval()!=length) repeat.setInterval(length);
+        });
+        repeat.start(length);
     }
 }
 
 void TrackPlayer::sync(const PlayState &state) {
-    music.play(state.music,state.musicSerial,true);
+    music.play(state.music,state.musicSerial,!state.musicOnce);
+    if(music.output) {
+        if(state.musicPaused && music.output->state()!=QAudio::SuspendedState) {
+            music.repeat.stop();
+            music.output->suspend();
+        } else if(!state.musicPaused && music.output->state()==QAudio::SuspendedState) {
+            music.output->resume();
+            if(!state.musicOnce) {
+                const int length=state.music.section('|',1,1).toInt()*(1+state.music.count(','));
+                const int left=qMax(1,length-state.musicTime%length);
+                music.repeat.start(left);
+            }
+        }
+    }
     if (state.effectSerial!=effect.serial) effect.play(state.effect,state.effectSerial,false);
 }
-void TrackPlayer::preview(const QString &value) {effect.play(value,effect.serial+1,false);}
+void TrackPlayer::preview(const QString &value,QString chip) {effect.play(value,effect.serial+1,false,chip);}
 void TrackPlayer::stop() {music.play({},0,false);effect.play({},0,false);}
 
 void drawWidgets(QPainter &p,const QRect &area,const PlayState &state,const QSet<QString> &items,bool native) {

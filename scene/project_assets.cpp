@@ -1,6 +1,7 @@
 #include "project_assets.hpp"
 #include "game_flow.hpp"
 #include "studio_tools.hpp"
+#include "tracker.hpp"
 #include <QCryptographicHash>
 #include <QDirIterator>
 #include <QJsonDocument>
@@ -14,7 +15,7 @@ constexpr qint64 limit=32*1024*1024;
 const QMap<QString,QString> folders{
     {"model","assets/models"},{"texture","assets/textures"},{"sprite","assets/sprites"},
     {"animation","assets/animations"},{"music","assets/audio/music"},{"sound","assets/audio/sfx"},
-    {"font","assets/fonts"},{"ui","assets/ui"},{"graph","graphs"},{"group","graphs"},{"behavior","graphs"}
+    {"font","assets/fonts"},{"ui","assets/ui"},{"graph","graphs"},{"group","graphs"},{"screenGroup","graphs"},{"behavior","graphs"}
 };
 QByteArray readBytes(const QString &path,qint64 max=limit) {
     QFile f(path);
@@ -106,14 +107,21 @@ Store::Store(const QDir &dir) : root(dir) {
     for (const auto &path:sources(root)) {
         if (!path.endsWith(".picoasset",Qt::CaseInsensitive)) continue;
         QFile file(root.filePath(path));
-        if (!file.open(QIODevice::ReadOnly) || file.size()>limit) {error="Cannot read "+path;return;}
+        if (!file.open(QIODevice::ReadOnly) || file.size()>limit) continue;
         const auto header=file.read(150);
         QString id;
         const QByteArray idPrefix="{\"assetId\":\"";
         if (header.startsWith(idPrefix)) id=QString::fromLatin1(header.mid(idPrefix.size(),64));
         else { file.seek(0);id=QJsonDocument::fromJson(file.readAll()).object()["assetId"].toString(); }
-        if (id.size()!=64) {error="Invalid asset ID in "+path;return;}
-        if (!files.contains(id)) {
+        if (id.size()!=64)continue;
+        if (files.contains(id)) {
+            const auto prior=record(files.value(id));
+            const bool valid=error.isEmpty() && prior["assetId"]==id;
+            error.clear();
+            if(valid)continue;
+            kinds.remove(id);
+        }
+        {
             files.insert(id,path);
             const QByteArray prefix="\"category\":\"";
             const auto marker=header.indexOf(prefix);
@@ -137,9 +145,12 @@ QJsonValue Store::put(const QString &kind,const QString &name,const QJsonValue &
     if (!files.contains(id)) {
         const auto folder=folders.value(kind);
         if (!ensure(root,folder)) {error="Cannot write to "+folder;return {};}
-        QString path=folder+"/"+slug(name)+"-"+id.left(12)+".picoasset";
+        const auto base=folder+"/"+slug(name)+"-"+id.left(12);
+        QString path=base+".picoasset";
+        // An edited parent can retain its original filename under a new ID.
+        for(int i=2;root.exists(path) || QFileInfo(root.filePath(path)).isSymLink();++i)
+            path=base+"-"+QString::number(i)+".picoasset";
         const auto target=root.filePath(path);
-        if (QFileInfo::exists(target) || QFileInfo(target).isSymLink()) {error="Asset path already occupied: "+path;return {};}
         const QJsonObject item{{"assetId",id},{"category",kind},{"name",name},{"data",data}};
         error=writeFile(target,QJsonDocument(item).toJson(QJsonDocument::Compact));
         if (!error.isEmpty()) return {};
@@ -163,7 +174,8 @@ QString Store::addModel(const Asset &asset) {
 
 QJsonValue Store::action(const QString &op,const QJsonValue &value) {
     const auto text=value.toString();
-    if (text.isEmpty()) return value;
+    if (text.isEmpty() || (text.startsWith("arg.") && (op=="music" || op=="musicOnce" || op=="sound" || op=="soundIdle"))) return value;
+    if (op=="musicOnce" || op=="soundIdle") return put(op=="musicOnce"?"music":"sound",text.section('|',0,0),text);
     if (op=="music" || op=="sound") return put(op,text.section('|',0,0),text);
     if (op=="panel" || op=="hud") return put("ui",op+"-"+text.section('|',0,0),text);
     if (op=="timeline" || op=="cameraPath" || op=="animation") return put("animation",op,text);
@@ -179,9 +191,33 @@ QJsonArray Store::layout(QJsonArray nodes) {
     return nodes;
 }
 
+QJsonArray Store::encodeRules(QJsonArray rules) {
+    for(int i=0;i<rules.size();++i) {
+        auto row=rules.at(i).toArray();
+        for(int k=3;k+1<row.size();k+=2)row[k+1]=action(row.at(k).toString(),row.at(k+1));
+        rules[i]=row;
+    }
+    return rules;
+}
+
 QString Store::save(const QString &kind,const QString &name,const QJsonValue &data) {
-    if (kind=="group") put(kind,name,QJsonObject{{"name",name},{"nodes",layout(data.toArray())}});
-    else if (kind=="behavior") put(kind,name,QJsonObject{{"name",name},{"event",data}});
+    if(kind=="screenGroup") {
+        if(name.trimmed().isEmpty() || name.size()>48)return "Use a group name of 1–48 characters.";
+        for(auto pair:values(kind))if(!pair.first.compare(name,Qt::CaseInsensitive))return "Choose a unique group name.";
+        auto group=data.toObject(),nodes=group["nodes"].toObject();
+        auto issue=encodeFlow(nodes);
+        if(!issue.isEmpty())return issue;
+        group["nodes"]=nodes;
+        group["name"]=name;
+        put(kind,name,group);
+    }
+    else if (kind=="group") put(kind,name,QJsonObject{{"name",name},{"nodes",layout(data.toArray())}});
+    else if(kind=="behavior") {
+        auto event=data.toObject();
+        if(event.contains("rules"))event["rules"]=encodeRules(event.value("rules").toArray());
+        if(event.contains("layout"))event["layout"]=layout(event.value("layout").toArray());
+        put(kind,name,QJsonObject{{"name",name},{"event",event}});
+    }
     else put(kind,name,data);
     return error;
 }
@@ -201,13 +237,7 @@ QString Store::encodeScene(QByteArray &bytes,const QString &id,const QString &na
         for (int i=0;i<frames.size();++i) frames[i]=put("sprite",name+"-"+key+"-"+QString::number(i+1),frames.at(i));
         if (!frames.isEmpty()) body[key]=frames;
     }
-    auto rules=body.value("rules").toArray();
-    for (int i=0;i<rules.size();++i) {
-        auto row=rules.at(i).toArray();
-        for (int k=3;k+1<row.size();k+=2) row[k+1]=action(row.at(k).toString(),row.at(k+1));
-        rules[i]=row;
-    }
-    if (!rules.isEmpty()) body["rules"]=rules;
+    if(body.contains("rules"))body["rules"]=encodeRules(body.value("rules").toArray());
     if (doc.contains("tiles")) doc["tiles"]=body;
     else doc=body;
     if (doc.contains("nodeLayout")) doc["nodeLayout"]=put("graph",name,layout(doc.value("nodeLayout").toArray()));
@@ -219,7 +249,7 @@ QString Store::encodeScene(QByteArray &bytes,const QString &id,const QString &na
     return {};
 }
 
-QJsonValue Store::expand(QJsonValue value,int depth,qint64 &budget,QSet<QString> *refs) {
+QJsonValue Store::expand(QJsonValue value,int depth,qint64 &budget) {
     if (!error.isEmpty()) return {};
     if (depth>64 || --budget<0) {error="Project asset references exceed the scene limit.";return {};}
     if (value.isObject()) {
@@ -230,24 +260,21 @@ QJsonValue Store::expand(QJsonValue value,int depth,qint64 &budget,QSet<QString>
             if (!resolved.contains(id)) {
                 auto item=record(files.value(id));
                 if (item.value("assetId")!=id) {error="Asset ID mismatch in "+files.value(id);return {};}
-                QSet<QString> children;
-                auto expanded=expand(item.value("data"),depth+1,budget,&children);
+                auto expanded=expand(item.value("data"),depth+1,budget);
                 if (!error.isEmpty()) return {};
-                dependencies[id]=children;
                 resolved[id]=expanded;
             } else {
                 budget-=QJsonDocument(QJsonArray{resolved.value(id)}).toJson(QJsonDocument::Compact).size();
                 if (budget<0) {error="Expanded scene exceeds 32 MiB.";return {};}
             }
-            if (refs) {refs->insert(id);refs->unite(dependencies.value(id));}
             return resolved.value(id);
         }
-        for (auto it=obj.begin();it!=obj.end();++it) it.value()=expand(it.value(),depth+1,budget,refs);
+        for (auto it=obj.begin();it!=obj.end();++it) it.value()=expand(it.value(),depth+1,budget);
         return obj;
     }
     if (value.isArray()) {
         auto array=value.toArray();
-        for (int i=0;i<array.size();++i) array[i]=expand(array.at(i),depth+1,budget,refs);
+        for (int i=0;i<array.size();++i) array[i]=expand(array.at(i),depth+1,budget);
         return array;
     }
     if (value.isString()) budget-=value.toString().size();
@@ -258,6 +285,10 @@ QJsonValue Store::expand(QJsonValue value,int depth,qint64 &budget,QSet<QString>
 QString Store::encodeFlow(QJsonObject &flow) {
     for (auto it=flow.begin();it!=flow.end();++it) {
         auto node=it.value().toObject();
+        if(node.contains("clip")) {
+            node["clip"]=action(node["kind"].toString(),node["clip"]);
+            it.value()=node;
+        }
         const auto art=node.value("art");
         if (!art.isString() || art.toString().isEmpty()) continue;
         node["art"]=put("ui",node.value("kind").toString()+"-"+it.key(),art);
@@ -268,7 +299,7 @@ QString Store::encodeFlow(QJsonObject &flow) {
 
 QString Store::decodeFlow(QJsonObject &flow) {
     qint64 budget=limit;
-    flow=expand(flow,0,budget,nullptr).toObject();
+    flow=expand(flow,0,budget).toObject();
     return error;
 }
 
@@ -278,83 +309,327 @@ QString Store::decodeScene(QByteArray &bytes) {
     doc["version"]=version;
     doc.remove("assetProject");
     qint64 budget=limit;
-    auto expanded=expand(doc,0,budget,nullptr);
+    auto expanded=expand(doc,0,budget);
     if (!error.isEmpty()) return error;
     bytes=QJsonDocument(expanded.toObject()).toJson(QJsonDocument::Compact);
     return bytes.size()>limit ? "Expanded scene exceeds 32 MiB." : QString();
 }
 QString Store::read(const QString &id,QJsonValue &value) {
+    error.clear();
     qint64 budget=limit;
-    value=expand(QJsonObject{{"$asset",id}},0,budget,nullptr);
+    value=expand(QJsonObject{{"$asset",id}},0,budget);
     return error;
 }
 
 QList<QPair<QString,QJsonValue>> Store::values(const QString &kind) {
     QList<QPair<QString,QJsonValue>> list;
     for (auto it=files.cbegin();it!=files.cend();++it) {
+        error.clear();
         if (kinds.contains(it.key()) && kinds.value(it.key())!=kind) continue;
         auto item=record(it.value());
         if (item.value("category")!=kind) continue;
         QJsonValue value;
         if (read(it.key(),value).isEmpty()) list.append({item["name"].toString(),value});
     }
+    error.clear();
     return list;
+}
+
+// Inspect the saved dependency graph without expanding it. A damaged record
+// remains visible even when its contents cannot be loaded by Play.
+namespace {
+QJsonValue rewriteRefs(QJsonValue v,const std::function<QString(const QString &)> &map) {
+    if(v.isObject()) {
+        auto obj=v.toObject();
+        if(obj.size()==1 && obj.contains("$asset"))obj["$asset"]=map(obj.value("$asset").toString());
+        else for(auto i=obj.begin();i!=obj.end();++i)i.value()=rewriteRefs(i.value(),map);
+        return obj;
+    }
+    if(v.isArray()) {
+        auto a=v.toArray();
+        for(int i=0;i<a.size();++i)a[i]=rewriteRefs(a.at(i),map);
+        return a;
+    }
+    return v;
+}
+QSet<QString> references(const QJsonValue &value) {
+    QSet<QString> ids;
+    rewriteRefs(value,[&](const QString &id){ids.insert(id);return id;});
+    return ids;
+}
 }
 
 QString Store::inspect(const QStringList &scenes,QList<Entry> &entries) {
     entries.clear();
-    QMap<QString,QStringList> users;
+    QMap<QString,QStringList> users,parents;
+    QMap<QString,QSet<QString>> children;
+    QSet<QString> known;
     auto documents=scenes;
     documents.append(root.entryList({"*.picoproject"},QDir::Files|QDir::NoSymLinks));
-    for (const auto &scene:documents) {
-        const auto doc=QJsonDocument::fromJson(readBytes(root.filePath(scene))).object();
-        if (doc.isEmpty()) return "Cannot read "+scene;
-        QSet<QString> refs;
-        qint64 budget=limit;
-        expand(doc,0,budget,&refs);
-        if (!error.isEmpty()) return scene+" · "+error;
-        for (const auto &id:refs) users[id]<<scene;
-    }
     QMap<QString,int> fingerprints;
-    for (const auto &path:sources(root)) {
+    for(const auto &path:sources(root)) {
         Entry entry;
         entry.path=path;
         entry.name=QFileInfo(path).fileName();
         QString fingerprint;
-        if (path.endsWith(".picoasset",Qt::CaseInsensitive)) {
+        if(path.endsWith(".picoasset",Qt::CaseInsensitive)) {
             const auto item=record(path);
-            if (!error.isEmpty()) return error;
-            entry.name=item["name"].toString();
-            entry.kind=item["category"].toString();
             entry.id=item["assetId"].toString();
-            entry.uses=users.value(entry.id);
+            entry.issue=error;
+            error.clear();
+            entry.kind=entry.issue.isEmpty()?item["category"].toString():QString("damaged");
+            if(entry.id.size()!=64)entry.id.clear();
+            if(!entry.id.isEmpty())known.insert(entry.id);
+            if(!entry.issue.isEmpty()){entries.append(entry);continue;}
+            entry.name=item["name"].toString();
+            const auto data=item.value("data");
             fingerprint=entry.id;
-            auto data=item.value("data");
-            if (entry.kind=="music" || entry.kind=="sound")
-                fingerprint=identity(entry.kind,data.toString().section('|',1));
-            if (data.isObject()) {
+            if(entry.kind=="music" || entry.kind=="sound")fingerprint=identity(entry.kind,data.toString().section('|',1));
+            if(data.isObject()) {
                 auto obj=data.toObject();
                 obj.remove("name");
                 fingerprint=identity(entry.kind,obj);
             }
-            if (entry.kind=="group") {
-                QJsonValue graph;
-                if (!read(entry.id,graph).isEmpty()) return error;
-                for (const auto &child:dependencies.value(entry.id)) users[child]<<path;
-            }
+            children[entry.id]=references(data);
+            for(auto child:children.value(entry.id))parents[child]<<path;
         } else {
             entry.kind=path.endsWith(".picoprefab",Qt::CaseInsensitive) ? "prefab" : "source";
+            if(entry.kind=="prefab")documents<<path;
             QFile file(root.filePath(path));
             QCryptographicHash hash(QCryptographicHash::Sha256);
-            if (!file.open(QIODevice::ReadOnly) || !hash.addData(&file)) return "Cannot read "+path;
-            fingerprint=QString::fromLatin1(hash.result().toHex());
+            if(!file.open(QIODevice::ReadOnly) || !hash.addData(&file))entry.issue="Cannot read "+path;
+            else fingerprint=QString::fromLatin1(hash.result().toHex());
         }
-        if (fingerprints.contains(fingerprint)) entry.duplicate=entries[fingerprints.value(fingerprint)].duplicate=true;
-        fingerprints[fingerprint]=entries.size();
+        if(!fingerprint.isEmpty()) {
+            if(fingerprints.contains(fingerprint))entry.duplicate=entries[fingerprints.value(fingerprint)].duplicate=true;
+            fingerprints[fingerprint]=entries.size();
+        }
         entries.append(entry);
     }
-    for (auto &entry:entries) if (!entry.id.isEmpty()) entry.uses=users.value(entry.id);
-    return error;
+    for(const auto &path:documents) {
+        const auto doc=QJsonDocument::fromJson(readBytes(root.filePath(path))).object();
+        if(doc.isEmpty()) {
+            if(path.endsWith(".picoprefab",Qt::CaseInsensitive))continue;
+            return "Cannot read "+path;
+        }
+        auto todo=references(doc).values();
+        QSet<QString> seen;
+        while(!todo.isEmpty()) {
+            const auto id=todo.takeLast();
+            if(seen.contains(id))continue;
+            seen.insert(id);
+            users[id]<<path;
+            todo.append(children.value(id).values());
+        }
+    }
+    for(auto id:users.keys()+parents.keys())if(!known.contains(id)) {
+        Entry missing;
+        missing.id=id;
+        missing.kind="missing";
+        missing.name="Missing "+id.left(12);
+        missing.issue="Missing project asset "+id;
+        entries.append(missing);
+        known.insert(id);
+    }
+    for(auto &entry:entries)if(!entry.id.isEmpty()) {
+        entry.uses=users.value(entry.id);
+        entry.parents=parents.value(entry.id);
+    }
+    return {};
+}
+
+QString manage(const QString &manifest,const QJsonObject &request,QJsonObject &result) {
+    const auto root=QFileInfo(manifest).absoluteDir();
+    if(projectId(manifest).isEmpty())return "Open a shared asset project.";
+    const auto op=request["operation"].toString(),id=request["id"].toString();
+    const bool preview=request["preview"].toBool();
+    if(!preview && !request["confirm"].toBool())return "Preview the files first and set confirm=true to change saved assets.";
+    const auto scenes=projectScenes(manifest);
+    QList<Entry> entries;
+    Store store(root);
+    auto issue=store.inspect(scenes,entries);
+    if(!issue.isEmpty())return issue;
+    QMap<QString,Entry> assets;
+    QSet<QString> duplicates;
+    for(const auto &item:entries)if(!item.id.isEmpty()) {
+        if(assets.contains(item.id))duplicates.insert(item.id);
+        assets[item.id]=item;
+    }
+    const auto selected=assets.value(id);
+    const auto path=selected.path;
+    if(op!="import" && (id.isEmpty() || !assets.contains(id) || duplicates.contains(id)))
+        return "Choose one unambiguous project asset ID.";
+    result={{"id",id},{"operation",op},{"preview",preview},{"uses",QJsonArray::fromStringList(selected.uses)},
+            {"parents",QJsonArray::fromStringList(selected.parents)}};
+    if(op=="import" || op=="restore") {
+        const QFileInfo file(request["path"].toString());
+        if(!file.isFile() || file.isSymLink() || file.fileName().startsWith('.') || !safe(file.fileName()))
+            return "Choose a regular source file.";
+        const auto suffix=file.suffix().toLower();
+        QString folder;
+        QByteArray record;
+        if(op=="restore" || suffix=="picoasset") {
+            record=readBytes(file.filePath());
+            const auto item=QJsonDocument::fromJson(record).object();
+            const auto kind=item["category"].toString(),key=item["assetId"].toString();
+            if(!folders.contains(kind) || !item.contains("data") || identity(kind,item["data"])!=key ||
+               suffix!="picoasset")return "Choose an intact .picoasset.";
+            if(op=="restore" && (id!=key || selected.issue.isEmpty()))return "Restore requires the original missing or damaged asset ID.";
+            if(op=="import" && assets.contains(key))return "This ID is already listed. Use Restore Original for a missing asset.";
+            folder=folders.value(kind);
+            result["id"]=key;
+        } else if(QStringList{"ttf","otf"}.contains(suffix)) folder="assets/fonts";
+        else if(QStringList{"ogg","mp3"}.contains(suffix) || studio_tracker::isSequence("file."+suffix)) folder="assets/audio/music";
+        else if(suffix=="wav") folder="assets/audio/sfx";
+        else if(suffix=="picoprefab") folder="prefabs";
+        else if(QStringList{"blend","obj","gltf","glb"}.contains(suffix)) folder="assets/models";
+        else if(QStringList{"png","jpg","jpeg","bmp","svg"}.contains(suffix)) folder="assets/textures";
+        else return "Unsupported source file.";
+        bool repair=op=="restore" && !path.isEmpty();
+        auto dest=repair ? path : folder+"/"+file.fileName();
+        if(repair)folder=QFileInfo(dest).path();
+        const auto target=root.filePath(dest);
+        if(QFileInfo(target).isSymLink())return "Choose a regular file.";
+        if(!repair && QFileInfo::exists(target)) {
+            // Completely unreadable files have no ID. Only repair an exact
+            // damaged path when the supplied record matches a missing ID.
+            if(op=="restore")for(const auto &e:entries)
+                if(e.path==dest && e.kind=="damaged" && e.id.isEmpty())repair=true;
+            if(!repair)return "Choose a unique file name.";
+        }
+        result["path"]=dest;
+        if(preview)return {};
+        if(!ensure(root,folder))return "Cannot create a safe source folder.";
+        if(repair) {
+            if(!ensure(root,".studio/recovery"))return "Cannot create recovery folder.";
+            auto backup=".studio/recovery/"+QUuid::createUuid().toString(QUuid::WithoutBraces)+".picoasset";
+            if(!QFile::copy(target,root.filePath(backup)))return "Cannot back up the damaged file.";
+            result["backup"]=backup;
+            return writeFile(target,record);
+        }
+        if(!record.isEmpty())return writeFile(target,record);
+        if(!QFile::copy(file.filePath(),target))return "Cannot import the source file.";
+        return {};
+    }
+    if(op=="rename" || op=="delete") {
+        if(path.isEmpty() || !selected.issue.isEmpty())return "Select an intact asset.";
+        QString dest;
+        if(op=="rename") {
+            const auto name=request["name"].toString().trimmed();
+            if(!safe(name) || name.startsWith('.') || name.contains('/') || name.contains(QChar(0)))return "Use a file name without a path.";
+            dest=QFileInfo(path).path()+"/"+name+".picoasset";
+        } else {
+            if(!selected.uses.isEmpty() || !selected.parents.isEmpty())return "Replace the saved references before deleting this asset.";
+            dest=".studio/recovery/"+QUuid::createUuid().toString(QUuid::WithoutBraces)+"-"+QFileInfo(path).fileName();
+        }
+        if(QFileInfo::exists(root.filePath(dest)) || QFileInfo(root.filePath(dest)).isSymLink())return "That file name is already in use.";
+        result["path"]=dest;
+        if(preview)return {};
+        if(!ensure(root,QFileInfo(dest).path()) || !QFile::rename(root.filePath(path),root.filePath(dest)))return "Cannot move this asset.";
+        return {};
+    }
+    if(op!="replace")return "Choose import, restore, rename, delete or replace.";
+    const auto replacement=request["replacement"].toString();
+    const auto other=assets.value(replacement);
+    if(other.path.isEmpty() || !other.issue.isEmpty() || replacement==id || duplicates.contains(replacement) ||
+       (selected.kind!="missing" && selected.kind!=other.kind))return "Choose a different intact asset of the same kind.";
+    if(selected.uses.isEmpty() && selected.parents.isEmpty())return "No saved references to replace.";
+    QJsonValue target;
+    issue=store.read(replacement,target);
+    if(!issue.isEmpty())return issue;
+
+    // Rehash every parent after its children, then relink all saved documents.
+    QMap<QString,QString> mapped{{id,replacement}};
+    QMap<QString,QByteArray> original,changed;
+    QMap<QString,QJsonObject> parents;
+    QSet<QString> affected{id};
+    QStringList todo{id};
+    while(!todo.isEmpty()) {
+        for(const auto &parent:assets.value(todo.takeLast()).parents) {
+            if(parents.contains(parent))continue;
+            const auto bytes=readBytes(root.filePath(parent));
+            const auto record=QJsonDocument::fromJson(bytes).object();
+            const auto key=record["assetId"].toString();
+            if(key==replacement || duplicates.contains(key))return "Cannot replace a dependency with its parent or rewrite duplicate IDs.";
+            parents[parent]=record;
+            original[parent]=bytes;
+            affected.insert(key);
+            todo<<key;
+        }
+    }
+    auto rewrite=[&](QJsonValue v){return rewriteRefs(v,[&](const QString &key){return mapped.value(key,key);});};
+    while(!parents.isEmpty()) {
+        const auto count=parents.size();
+        for(auto path:parents.keys()) {
+            auto record=parents.value(path);
+            bool ready=true;
+            for(auto child:references(record["data"]))if(affected.contains(child) && !mapped.contains(child))ready=false;
+            if(!ready)continue;
+            record["data"]=rewrite(record["data"]);
+            const auto key=identity(record["category"].toString(),record["data"]);
+            mapped[record["assetId"].toString()]=key;
+            record["assetId"]=key;
+            changed[path]=QJsonDocument(record).toJson(QJsonDocument::Compact);
+            parents.remove(path);
+        }
+        if(parents.size()==count)return "Circular asset references.";
+    }
+    for(const auto &doc:selected.uses) {
+        const auto bytes=readBytes(root.filePath(doc));
+        const auto updated=rewrite(QJsonDocument::fromJson(bytes).object()).toObject();
+        original[doc]=bytes;
+        changed[doc]=QJsonDocument(updated).toJson();
+        if(updated.isEmpty() || changed[doc].size()>(doc.endsWith(".picoproject") ? flow::manifestLimit : limit))
+            return "Invalid document or file too large: "+doc;
+    }
+    result["files"]=QJsonArray::fromStringList(changed.keys());
+    result["replacement"]=replacement;
+    // Load the exact proposed bytes before touching the project, even in preview.
+    QTemporaryDir stage;
+    if(!stage.isValid())return "Cannot stage the replacement.";
+    QDir draft(stage.path());
+    auto files=changed.keys();
+    for(const auto &e:entries)if(!e.id.isEmpty() && !e.path.isEmpty() && !changed.contains(e.path))files<<e.path;
+    for(const auto &relative:files) {
+        if(!safe(relative) || !draft.mkpath(QFileInfo(relative).path()))return "Cannot stage "+relative;
+        if(changed.contains(relative))issue=writeFile(draft.filePath(relative),changed.value(relative));
+        else if(!QFile::copy(root.filePath(relative),draft.filePath(relative)))issue="Cannot stage "+relative;
+        if(!issue.isEmpty())return issue;
+    }
+    auto library=readLibrary();
+    for(const auto &doc:selected.uses) {
+        auto bytes=changed.value(doc);
+        Store staged(draft);
+        if(doc.endsWith(".picoproject",Qt::CaseInsensitive)) {
+            auto graph=flow::savedGraph(QJsonDocument::fromJson(bytes).object());
+            issue=staged.decodeFlow(graph);
+            if(issue.isEmpty() && !graph.isEmpty())issue=flow::validate(graph);
+        } else {
+            if(QJsonDocument::fromJson(bytes).object()["version"]==11)issue=staged.decodeScene(bytes);
+            Scene level;
+            if(issue.isEmpty() && !deserialize(bytes,library,level,issue) && issue.isEmpty())issue="Invalid scene.";
+        }
+        if(!issue.isEmpty())return doc+" · "+issue;
+    }
+    if(preview)return {};
+    const auto recovery=".studio/recovery/"+QUuid::createUuid().toString(QUuid::WithoutBraces);
+    for(auto path:changed.keys()) {
+        if(!ensure(root,QDir::cleanPath(recovery+"/"+QFileInfo(path).path())))return "Cannot create recovery folder.";
+        if(readBytes(root.filePath(path))!=original[path] ||
+           !QFile::copy(root.filePath(path),root.filePath(recovery+"/"+path)))return "Cannot back up "+path;
+    }
+    result["backup"]=recovery;
+    QStringList written;
+    for(auto path:changed.keys()) {
+        issue=writeFile(root.filePath(path),changed.value(path));
+        if(!issue.isEmpty()) {
+            for(auto previous:written)if(!writeFile(root.filePath(previous),original.value(previous)).isEmpty())
+                issue+=" Restore "+previous+" from "+recovery;
+            return issue;
+        }
+        written<<path;
+    }
+    return {};
 }
 
 QString upgrade(const QString &manifest,const QString &folder,Library library,QString &result) {
@@ -382,7 +657,7 @@ QString upgrade(const QString &manifest,const QString &folder,Library library,QS
     }
     Store store(root);
     if (header.contains("flow")) {
-        auto flow=header.value("flow").toObject();
+        auto flow=flow::savedGraph(header);
         error=store.encodeFlow(flow);
         if (!error.isEmpty()) return error;
         header["flow"]=flow;

@@ -1,4 +1,5 @@
 #pragma once
+#include "prefabs.hpp"
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFileDialog>
@@ -59,36 +60,73 @@ void Editor::batchProps() {
     if(selection.size()<2 || !allFreeProps())return;
     const auto source=selection.contains(selected) ? selected : *selection.begin();
     const auto event=scene.objects[source].event;
-    if(event.trigger.isEmpty()) {
+    if(!hasBehavior(scene,scene.objects[source])) {
         statusBar()->showMessage("Select a prop with a behavior first, then extend the selection.",6000);return;
     }
     QStringList names;
     for(int i:selection) if(i!=source) names<<list->item(i+1)->text();
+    QJsonObject plan;
+    const auto problem=copyBehavior(source,true,&plan);
+    if(!problem.isEmpty()) {blocked("Copy behavior",problem);return;}
     QMessageBox confirm(QMessageBox::Question,"Copy prop behavior",
         "Replace the behavior on "+QString::number(names.size())+" props with "+
-        list->item(source+1)->text()+"? This creates one scene Undo step.",
+        list->item(source+1)->text()+"? "+behaviorSummary(plan),
         QMessageBox::Ok|QMessageBox::Cancel,this);
-    confirm.setDetailedText(names.join('\n')+"\n"+QString::fromUtf8(QJsonDocument(event.json()).toJson()));
+    confirm.setDetailedText(names.join('\n')+"\n"+event.trigger+" "+event.prompt+" "+event.message+"\n"+behaviorDetails(scene,plan));
     confirm.setDefaultButton(QMessageBox::Cancel);
     if(confirm.exec()!=QMessageBox::Ok) return;
+    const auto issue=copyBehavior(source,false);
+    if(!issue.isEmpty()) blocked("Copy behavior",issue);
+}
+
+QString Editor::copyBehavior(int source,bool preview,QJsonObject *plan) {
+    const auto &o=scene.objects.at(source);
+    auto targets=selection;
+    targets.remove(source);
+    QJsonArray layout;
+    const auto rows=ownedRules(scene,{o.id},false,&layout);
+    return pasteBehavior(targets,o.event,o.id,rows,preview,layout,plan);
+}
+
+QString Editor::pasteBehavior(const QSet<int> &targets,ObjectEvent event,QUuid source,const QJsonArray &rules,bool preview,const QJsonArray &layout,QJsonObject *plan) {
+    if(nodeEditor->pending() || nodeEditor->designerPending()) return "Apply or discard pending node edits first.";
     auto draft=scene;
-    for(int i:selection) if(i!=source) {
+    const auto kind=scene.arena ? GameKind::Arena : GameKind::Room;
+    QSet<QUuid> replaced;
+    if(event.trigger.isEmpty() && !hasPhysicalRule(rules,source)) return "Choose an interaction, contact or collision behavior.";
+    if(!rules.isEmpty()) {
+        auto error=validateRules(rules,kind);
+        if(!error.isEmpty())return error;
+        Scene part;
+        part.rules=rules;
+        if(source.isNull() || rules!=ownedRules(part,{source},false))
+            return "Choose a behavior owned by the source prop.";
+    }
+    for(int i:targets) {
+        if(i<0 || i>=scene.objects.size() || !scene.objects[i].selectable() || scene.objects[i].terrain ||
+           scene.objects[i].placement) return "Choose an unlocked prop.";
+        const auto id=scene.objects[i].id;
+        replaced.insert(id);
+    }
+    auto problem=prepareBehavior(draft,replaced,source,rules,layout,plan);
+    if(!problem.isEmpty())return problem;
+    for(int i:targets) {
         auto &target=draft.objects[i].event;
         const auto id=target.id;
         target=event;
         if(!target.trigger.isEmpty())target.id=id.isEmpty()?QUuid::createUuid().toString(QUuid::WithoutBraces):id;
     }
-    Scene checked;Library assets=library;QString issue;
-    if(!deserialize(serialize(draft,library),assets,checked,issue)) {
-        blocked("Copy behavior",issue);return;
-    }
+    Scene checked;Library assets=library;QString issue=draft.checkTargets();
+    if(!issue.isEmpty() || !deserialize(serialize(draft,library),assets,checked,issue)) return issue;
+    if(preview) return {};
     if(stop->isEnabled()) stop->click();
     beforeEdit("copy prop behavior");
     scene=std::move(draft);refreshList(selection);edit(true);nodeEditor->reload();scanProblems();
+    return {};
 }
 
 void Editor::showBudget() {
-    auto &d=*new ToolForm(this);d.setWindowTitle("Resource budget");d.resize(800,440);
+    auto &d=*new ToolForm(this);d.setObjectName("budget");d.setWindowTitle("Resource budget");d.resize(800,440);
     auto &layout=*new QVBoxLayout(&d);
     auto *hint=new QLabel("Estimated startup memory by room. Expand a room for logic and largest assets. Double-click to open it.");
     hint->setWordWrap(true);layout.addWidget(hint);

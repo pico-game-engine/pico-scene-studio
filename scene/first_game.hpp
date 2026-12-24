@@ -37,6 +37,11 @@ class FirstGame final : public QDialog {
         next->setIcon(studio_icons::commandIcon(next->text()));
     }
 public:
+    void selectStep(int number) {
+        if(number<1 || number>steps.size()) return;
+        index=number-1;
+        showStep();
+    }
     std::function<bool(int)> complete;
     FirstGame(QWidget *parent,QVector<TourStep> steps):QDialog(parent,Qt::Tool),steps(std::move(steps)) {
         setWindowTitle("First game walkthrough");

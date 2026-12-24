@@ -1,6 +1,12 @@
+#include "audio_preferences.hpp"
+#include "item_shortcuts.hpp"
 #include "studio_hints.hpp"
 #include "project_assets.hpp"
 #include "audio_studio.hpp"
+#include "midi.hpp"
+#include "tracker.hpp"
+#include "chip_audio.hpp"
+#include <QComboBox>
 #include "play_media.hpp"
 #include "save_path.hpp"
 #include "asset_icons.hpp"
@@ -326,6 +332,18 @@ class Composer final : public Workspace {
     QLabel *duration=new QLabel, *selection=new QLabel, *feedback=new QLabel, *clock=new QLabel;
     QLabel *headingTools=new QLabel("Variations");
     QTabBar *tabs=new QTabBar;
+    QComboBox *chip=new QComboBox;
+    QString chips[2]={audio_preferences::chip(false),audio_preferences::chip(true)};
+    bool previewEdits=QSettings("PicoGameEngine","SceneStudio").value("audio/previewEdits",true).toBool();
+    void refreshPreferences(bool music,bool fx) override {
+        previewEdits=QSettings("PicoGameEngine","SceneStudio").value("audio/previewEdits",true).toBool();
+        if(music)chips[0]=audio_preferences::chip(false);
+        if(fx)chips[1]=audio_preferences::chip(true);
+        if(roll->fx?fx:music) {
+            stop();
+            chip->setCurrentIndex(chip->findData(chips[roll->fx]));
+        }
+    }
     QPushButton *loop,*undo,*redo,*insert,*test,*cancel;
     QPushButton *lockRhythm,*lockPitch;
     QWidget *octaves=new QWidget;
@@ -403,8 +421,10 @@ class Composer final : public Workspace {
     }
     void mode(bool fx) {
         roll->fx=fx;
+        chip->setCurrentIndex(chip->findData(chips[fx]));
         const QSignalBlocker block(tabs);
         tabs->setCurrentIndex(fx?1:0);
+        if(tabChanged)tabChanged();
         loop->setChecked(current().loop);
         octaves->setVisible(!fx);
         bpm->setVisible(!fx);
@@ -441,18 +461,10 @@ class Composer final : public Workspace {
             item->setData(Qt::UserRole+1,fx);
             item->setToolTip(QString("%1 steps · %2 ms").arg(p.notes.size()).arg(p.length()));
         };
-        section("Music");
-        add(theme,false);
-        add("Meadow|180|392,494,587,0,494,440,392,0",false);
-        add("Nightfall|150|220,262,330,392,440,0,392,330,196,247,294,370,392,0,330,294",false);
-        add("Orbit|100|330,494,659,494,392,494,659,494,294,440,587,440,262,392,523,392",false);
-        section("Sound FX");
-        add(chime,true);
-        add("Coin|80|784,1047",true);
-        add("Jump|45|196,247,330,440,587,784,1047,1319",true);
-        add("Laser|40|2500,1860,1400,950,550,360,240,160,100,60",true);
-        add("Hit|40|185,92,155,66,55,42",true);
-        add("Step|80|196,131",true);
+        for(bool fx:{false,true}) {
+            section(fx?"Sound FX":"Music");
+            for(const auto &clip:factoryClips()) if(clip.effect==fx) add(clip.value,fx);
+        }
         if (!project.isEmpty()) {
             project_assets::Store store(QFileInfo(project).absoluteDir());
             bool first=true;
@@ -498,8 +510,8 @@ class Composer final : public Workspace {
         auto path=chooseSavePath(this,"Export WAV",name->text()+".wav","Wave audio (*.wav)");
         if(path.isEmpty()) return;
         QSaveFile file(path);
-        auto bytes=wav(current().value);
-        bool ok=file.open(QIODevice::WriteOnly) && file.write(bytes)==bytes.size() && file.commit();
+        auto bytes=chips[roll->fx]=="studio"?wav(current().value):studio_midi::Song::fromClip(current().value).render(-1,-1,chips[roll->fx]);
+        bool ok=!bytes.isEmpty() && file.open(QIODevice::WriteOnly) && file.write(bytes)==bytes.size() && file.commit();
         message(ok?"Exported one pass as 16-bit mono PCM.":"Could not export WAV · "+file.errorString());
     }
     void generate(bool mutate) {
@@ -534,14 +546,14 @@ class Composer final : public Workspace {
         clock->setText("00.000");
     }
     void audition(int f) {
-        if(f && !tick.isActive()) player.preview("Note|110|"+QString::number(f));
+        if(f && !tick.isActive()) player.preview("Note|110|"+QString::number(f),chips[roll->fx]);
     }
     void start(int step=0,bool fx=false) {
         interrupted=fx;
         first=step;
         Pattern clip(fx?buffer(true).value:current().value);
         clip.name="Preview";
-        player.preview(clip.value(step));
+        player.preview(clip.value(step),chips[fx || roll->fx]);
         message(TrackPlayer::status());
         elapsed.restart();
         tick.start();
@@ -610,6 +622,27 @@ class Composer final : public Workspace {
         mode(clip.effect);
         checkpoint();load(clip.value);
     }
+    bool effectTab() const override {return roll->fx;}
+    void selectTab(bool effect) override {tabs->setCurrentIndex(effect?1:0);}
+    void editSequence(bool tracker) override {
+        if(!check() || (tracker && !studio_tracker::available())) return;
+        const auto path=tracker?studio_midi::chooseTracker(this):QString();
+        if(tracker && path.isEmpty()) return;
+        convert(path,roll->fx,false);
+    }
+    void openMidi(const QString &path,bool fx) override {
+        convert(path,fx,!path.isEmpty());
+    }
+    void convert(const QString &path,bool fx,bool projectFile) {
+        stop();
+        const auto initial=buffer(fx).value;
+        const auto value=studio_midi::editor(this,initial,fx,path,chips[fx]);
+        if(value.isEmpty()) return;
+        if(projectFile) finishNode();
+        mode(fx);
+        checkpoint();load(value);
+        message("Converted to tones. The source stays unchanged.");
+    }
     void setArena(bool enabled) override {arena=enabled;updateAction();}
     void editNode(Clip initial,ApplyTrack apply) override {
         if(!applyNode) previousMode=roll->fx;
@@ -657,6 +690,11 @@ public:
         tabs->addTab("Music");
         tabs->addTab("Sound FX");
         top->addWidget(tabs);
+        button(top,"MIDI…",[this]{editSequence(false);},"MidiEditor")
+            ->setToolTip("Record or edit MIDI and import tracker modules such as XM, MOD, IT and S3M.");
+        auto *tracker=button(top,"Tracker…",[this]{editSequence(true);},"TrackerImport");
+        tracker->setEnabled(studio_tracker::available());
+        tracker->setToolTip(studio_tracker::available()?"Import tracker notes into the current Music or Sound FX draft.":"Requires libopenmpt.");
         connect(tabs,&QTabBar::currentChanged,this,[this](int i){mode(i==1);});
         top->addWidget(commandDivider());
         undo=button(top,"Undo",[this]{history(true);},"UndoClip");
@@ -721,6 +759,12 @@ public:
             mode(item->data(Qt::UserRole+1).toBool());
             checkpoint();load(s);
         });
+        itemShortcuts(list,[this](auto add,auto *item){
+            if(item->data(Qt::UserRole).toString().isEmpty()) return;
+            add(item->data(Qt::UserRole+1).toBool()?"Edit Sound FX":"Edit Music",
+                [this,item]{list->itemClicked(item);});
+            add("Preview",[this,item]{list->itemClicked(item);start();});
+        });
         connect(list,&QListWidget::itemActivated,list,&QListWidget::itemClicked);
 
         body->addWidget(roll,1);
@@ -773,6 +817,17 @@ public:
         feedback->setTextFormat(Qt::PlainText);
         feedback->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
         feedback->setMinimumHeight(fontMetrics().height()+4);
+        bottom->addWidget(new QLabel("Chip"));
+        chip->setAccessibleName("Preview chip");
+        chip->setObjectName("AudioChip");
+        chip->setToolTip("Sound for desktop audition and WAV export. Game rules keep the original tone sequence.");
+        for(auto id:studio_chip::chips()) chip->addItem(studio_chip::label(id),id);
+        connect(chip,&QComboBox::activated,this,[this]{
+            stop();
+            chips[roll->fx]=chip->currentData().toString();
+            message("Preview and WAV use "+chip->currentText()+". Games keep tones.");
+        });
+        bottom->addWidget(chip);
         bottom->addWidget(feedback,1);
         button(bottom,"Export WAV…",[this]{exportWave();});
         button(bottom,"Save track",[this]{save();},"SaveTrack")->setToolTip("Save to Project tracks or to My Tracks in a standalone scene");
@@ -793,7 +848,7 @@ public:
         connect(&tick,&QTimer::timeout,this,[this]{advance();});
         roll->message=[this](QString text){message(text);};
         roll->checkpoint=[this]{checkpoint();stop();};
-        roll->changed=[this](int f){sync();audition(f);};
+        roll->changed=[this](int f){sync();if(previewEdits)audition(f);};
         roll->audition=[this](int f){audition(f);};
         connect(name,&QLineEdit::textEdited,this,[this]{checkpoint();sync();});
         for(auto *spin:{steps,ms,bpm,hz}) spin->setKeyboardTracking(false);
@@ -808,11 +863,25 @@ public:
             int &v=roll->notes[roll->selected];
             checkpoint();stop();
             v=n>0 && n<40 ? (v>=40?0:40) : n;
-            roll->reveal();sync();audition(v);
+            roll->reveal();sync();if(previewEdits)audition(v);
         });
         mode(false);
     }
 };
+}
+
+QList<Clip> factoryClips() {
+    return {
+        {theme,false},
+        {"Meadow|180|392,494,587,0,494,440,392,0",false},
+        {"Nightfall|150|220,262,330,392,440,0,392,330,196,247,294,370,392,0,330,294",false},
+        {"Orbit|100|330,494,659,494,392,494,659,494,294,440,587,440,262,392,523,392",false},
+        {chime,true},
+        {"Coin|80|784,1047",true},
+        {"Jump|45|196,247,330,440,587,784,1047,1319",true},
+        {"Laser|40|2500,1860,1400,950,550,360,240,160,100,60",true},
+        {"Hit|40|185,92,155,66,55,42",true},
+        {"Step|80|196,131",true}};
 }
 
 QIcon icon(){return commandIcon("Audio Studio");}

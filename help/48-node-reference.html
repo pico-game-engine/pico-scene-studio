@@ -3,8 +3,9 @@
 <title>Scene node reference — triggers, conditions and actions by game type</title></head>
 <body>
 <h1>Scene node reference</h1>
+<p>Choose <b>Add Node → Music</b> or <b>Add Node → Sound FX</b> to insert audio actions directly. Right-click a clip node and choose <b>Open Audio Studio</b> to <a href="23-node-editor.html#shortcuts">edit its current track</a>.</p>
 <p>Choose <b>Gameplay → Node Editor → Scene rules → Add Node</b>. The menu follows the current game type. Room means a 3D room, Tiles means a tile game, and Arena means an arena game. <b>Else</b> uses the same actions when a condition fails.</p>
-<p><a href="#triggers">26 triggers</a> · <a href="#conditions">18 conditions</a> · <a href="#actions">89 actions</a></p>
+<p><a href="#triggers">30 triggers</a> · <a href="#conditions">20 conditions</a> · <a href="#actions">94 actions</a></p>
 <h2>Find the audio actions</h2>
 <ol>
 <li>Open <b>Gem Audio.picoscene</b> and choose <b>Gameplay → Node Editor → Scene rules</b>.</li>
@@ -13,10 +14,19 @@
 </ol>
 <p>The pickup effect opens in <a href="43-audio-studio.html">Audio Studio</a>. You can inspect the notes without adding another rule. See <a href="47-hover-help.html">Hover help</a> for the graph example.</p>
 <h2 id="triggers">Triggers</h2>
+<p><b>Music finished</b> · All three<br>Run after the last step of Play music once, even with no speaker.</p>
+<p><b>Sound FX finished</b> · All three<br>Run after an effect reaches its last step without being stopped or replaced.</p>
+<p><b>Music beat</b> · All three<br>Run every four music steps while the song plays.</p>
+<p><b>Music bar</b> · All three<br>Run every sixteen music steps while the song plays.</p>
 <p><b>Answer chosen</b> · All three<br>Run when the player picks this answer to a named question.</p>
 <p><b>Enter zone</b> · All three<br>Run when the player crosses into the rectangular zone.</p>
 <p><b>Function entry</b> · All three<br>Define a named set of actions in this scene. All entries with the same name must agree on parameters and return type.</p>
 <p><b>Game starts</b> · All three<br>Run when the scene starts. Use this to set initial values or start background music.</p>
+<p><b>Fire weapon</b> · Arena<br>Run on each accepted shot, including misses.</p>
+<p><b>Reload weapon</b> · Arena<br>Run on the first fire press with an empty magazine.</p>
+<p><b>Shot missed</b> · Arena<br>Run when an accepted shot misses.</p>
+<p><b>Hit named rival</b> · Arena<br>Run when a shot hits this rival. Use its instance name or Rival1, Rival2 and so on for unnamed rivals.</p>
+<p><b>Defeat named rival</b> · Arena<br>Run when this rival loses its last HP.</p>
 <p><b>Hit rival</b> · Arena<br>Run when a shot hits a rival in the arena.</p>
 <p><b>Input held</b> · All three<br>Run while the bound control stays down. Use a cooldown to limit repeated actions.</p>
 <p><b>Input pressed</b> · All three<br>Run once when the player presses the bound control.</p>
@@ -37,9 +47,11 @@
 <p><b>Room revisited</b> · Room<br>Run when a remembered room is restored on a return visit.</p>
 <p><b>Signal received</b> · All three<br>Run when a matching signal arrives from a rule, button or cue.</p>
 <p><b>Take damage</b> · Arena<br>Run when an arena hit reduces the player’s shield.</p>
-<p><b>Timer expires</b> · All three<br>Run when a named countdown reaches zero. Use the same name as Start timer or Repeat timer.</p>
+<p><b>Timer expires</b> · All three<br>Run as the object that started the countdown. Each object has its own timers and self variables. Use the same name as Start timer or Repeat timer.</p>
 <p><b>Touch object</b> · Room, Arena<br>React to an automatic touch interaction. In Scene rules this follows the object’s item check.</p>
 <h2 id="conditions">Conditions</h2>
+<p><b>Music playing</b> · All three<br>Pass while a music track is running and unpaused.</p>
+<p><b>Sound FX playing</b> · All three<br>Pass while a sound effect is active on the game clock.</p>
 <p><b>Always</b> · All three<br>Pass every time the trigger fires. Connect directly to an action for the same result.</p>
 <p><b>Chance (%)</b> · All three<br>Roll a percentage for each rule evaluation. To share one roll across several actions, call a function when the test passes.</p>
 <p><b>Compare expressions</b> · All three<br>Evaluate a comparison between integer expressions, counters or parameters.</p>
@@ -59,8 +71,15 @@
 <p><b>Shield equals</b> · Arena<br>Check the exact amount of shield left in the arena.</p>
 <p><b>Timer running</b> · All three<br>Check whether a named timer is active.</p>
 <h2 id="actions">Actions</h2>
+<p><b>Play music once</b> · All three<br>Play one pass of a music clip and fire Music finished.</p>
+<p><b>Pause music</b> · All three<br>Pause the melody without stopping sound effects.</p>
+<p><b>Resume music</b> · All three<br>Continue the paused melody from its current step.</p>
+<p><b>Stop sound FX</b> · All three<br>Stop the current sound effect without stopping music.</p>
+<p><b>Play if quiet</b> · All three<br>Play the effect only if another effect is not already active.</p>
 <p><b>3D camera</b> · Room<br>Switch the camera view and choose how long the transition takes.</p>
 <p><b>Add to counter</b> · All three<br>Change a counter by a signed amount. For example, coins=1 adds one coin.</p>
+<p><b>Damage enemy</b> · Room<br>Choose a target and enter HP, damage per strike, drop item and defeat signal. Use - to omit either reward.</p>
+<p><b>Track quest</b> · Room<br>Choose an active quest by name for the Objective HUD.</p>
 <p><b>Advance quest</b> · Room<br>Move a quest from the expected stage to the next specified stage.</p>
 <p><b>Allow event</b> · Room<br>Let the object event continue when its condition passes.</p>
 <p><b>Animate prop</b> · Room<br>Animate the prop relative to its starting pose. Timeline cues can send signals.</p>

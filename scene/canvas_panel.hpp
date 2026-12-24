@@ -27,6 +27,7 @@ class CanvasPanel : public QFrame {
     void restoreDockExtent(QSize size);
     bool ownsDock(QDockWidget *widget) const { return widget == dock; }
     void fitToCanvas();
+    void expandWorkspace(bool expand);
     QVariantMap state() const;
     void restore(const QVariantMap &state);
     void restoreDock(bool visible, const QByteArray &floatingGeometry);
@@ -60,6 +61,8 @@ class CanvasPanel : public QFrame {
     QToolButton *collapseButton, *detachButton;
     QSize panelSize;
     QSize hiddenDockSize;
+    QSize normalExtent;
+    bool fullCanvas=false;
     QPointF anchor;
     QPoint dragStart;
     QRect dragGeometry;

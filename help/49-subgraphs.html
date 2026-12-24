@@ -4,6 +4,46 @@
 <body>
 <h1>Share a mechanic between objects</h1>
 <p>A subgraph collects all the <b>Function entry</b> rules with one name in a scene. Edit it once and every call uses the change. The Node Editor shows the definition in the same dock as the calling rule.</p>
+<h2 id="audio">Pass Music and Sound FX to a function</h2>
+<p>For a finished example open <b>Gem Rewards.picoscene</b>. The first three gems use Loop and Coin. The last gem calls the same function with Victory and Crystal. To build a call yourself, start with Gem Audio.</p>
+<ol>
+<li>Open <b>Gem Audio.picoscene</b>. In <b>Gameplay → Node Editor</b> open <b>Node Library → Mechanics</b>. Choose <b>Audio reward</b> and click <b>Insert Group</b>.</li>
+<li>Right-click the <b>Call function</b> node for <code>rewardAudio</code> and choose <b>Call arguments</b>. Keep Loop for <b>theme · Music</b>. Set <b>jingle · Sound FX</b> to Jump. Only matching clips appear. Right-click a chosen clip and use <b>Open Audio Studio</b> to edit it. <b>Use track</b> updates the choice. Confirm the call with <b>OK</b>.</li>
+<li>Click <b>Apply</b> if live updates are off. Click <b>Play Scene</b>, press Enter and walk right three times. The pickup starts Loop and plays Jump. Look for <code>local.played = 1</code> in <b>View → Play Inspector</b>.</li>
+</ol>
+<p><img src="images/audio-arguments.png" width="640" alt="The rewardAudio call passes Loop as Music and Jump as Sound FX"></p>
+<p>Gem Rewards also uses <code>local.played</code> to count results. Look for <code>rewards</code> in Play Inspector after the first pickup. A return value of zero increments <code>missed</code> instead.</p>
+<h3>Build your own audio function</h3>
+<ol>
+<li>In the Node Editor select a <b>Function entry</b> and click <b>Function parameters…</b>. Name two inputs <code>theme</code> and <code>jingle</code>. Set their types to <b>Music</b> and <b>Sound FX</b>. Choose <b>bool</b> for the result.</li>
+<li>Connect <b>Loop music</b> and <b>Play sound</b> to the function. Select each action and choose <b>Properties → Share input…</b>. Use <b>Use arg.theme</b> for the music and <b>Use arg.jingle</b> for the effect. Finish with an unconditional <b>Return value</b> set to <code>1</code>.</li>
+<li>Use <b>Subgraphs</b> to add calls. Each call can use different clips. Right-click an action that takes its clip from a parameter and choose <b>Choose caller…</b> to edit the appropriate call. A nested call can also forward a matching parameter.</li>
+</ol>
+<p><img src="images/audio-parameters.png" width="640" alt="The rewardAudio function declares Music and Sound FX inputs and returns a Boolean"></p>
+<p>The call stores a copy of the selected clip. Editing another call or the original project track leaves that copy unchanged. Use <a href="51-mcp.html#arguments">graph.set_arguments</a> to set the same inputs through MCP.</p>
+<h2 id="result">Route a call to success or denial</h2>
+<ol>
+<li>Open <b>Gem Rewards.picoscene</b>. In <b>Gameplay → Node Editor</b>, select the <b>Else</b> call to <code>rewardAudio</code> under <b>Item picked up</b>. Choose <b>Subgraphs → Route result</b>.</li>
+<li>Studio opens <code>routeResult</code>. The first rule calls the reward once. The second compares <code>local.played</code> with zero. Double-click <code>onSuccess</code> or <code>onDenied</code> to edit that path. Alt+Left returns to the decision.</li>
+<li>Click <b>Apply</b> if live updates are off. Choose <b>Play Scene</b>, press Enter and walk right three times. The first pickup plays the clips and shows <b>Success</b>. Stop Play, change the reward’s <b>Return value</b> from 1 to 0 and try again. You should see <b>Denied</b>. The reward still plays its clips before returning.</li>
+</ol>
+<p><img src="images/route-result.png" width="680" alt="Gem Rewards in the Node Editor with routeResult calling rewardAudio and branching to onSuccess or onDenied"></p>
+<p>The new paths are ordinary subgraphs. Replace the messages with your own actions. Nonzero results take the first path and zero takes the second. Studio picks unused names. The original trigger, condition and other calls stay in place. Select a typed call with its own arguments. A call forwarding <code>arg.</code> inputs needs to stay inside the function that provides them.</p>
+<p>An agent can use <a href="51-mcp.html#results"><code>graph.route_result</code></a> for the same edit.</p>
+<h2 id="outcomes">Split branches into editable sequences</h2>
+<ol>
+<li>In the Node Library, insert <b>Mechanics → Branch</b>. Select the <b>Chance (%)</b> condition between the trigger and the two calls.</li>
+<li>Choose <b>Subgraphs → Split branches</b>. The Action and Else become calls to <code>onTrue</code> and <code>onFalse</code>. Studio picks unused names if those are taken. Each new function contains its original action.</li>
+<li>Open <b>Subgraphs → Open subgraph → onTrue</b>. Drag a clip from <b>Sound FX clips</b> onto its function entry. Use <b>Earlier</b> or <b>Later</b> to change the order. The chance roll happens once and only the selected branch runs.</li>
+</ol>
+<p>Start with one Action and one Else on the same condition. Keep return values, signal sends, gates, startup settings and references to function arguments in the existing rule.</p>
+<h2>Wait for a signal with a timeout</h2>
+<ol>
+<li>Insert <b>Node Library → Mechanics → Signal or timeout</b>. A pickup or hit starts a three-second timer.</li>
+<li>Add a <b>Send signal</b> action with the value <code>ready</code> to a later event, such as <b>Player steps</b> in a tile game. Apply the rules and start Play.</li>
+<li>Collect a gem and take another step before the timer ends. The Ready sound plays and cancels the timeout. On the next pickup, wait three seconds instead. You should see <b>Time expired</b>. Late signals have no effect.</li>
+</ol>
+<p>If you insert this preset twice, each copy has its own timer. Both listen for <code>ready</code>. Change one signal name if you want to notify just one copy.</p>
 <h2>Try Shield Practice</h2>
 <ol>
 <li>Open <b>examples/Shield Practice.picoscene</b>. Click <b>Play Scene</b>. At the starting position, press <b>E</b> when you see <b>Hit Scout</b>.</li>

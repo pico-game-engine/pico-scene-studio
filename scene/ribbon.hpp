@@ -43,9 +43,13 @@ class SceneRibbon final : public QWidget {
     void updatePins();
     void updateLayout();
     QVariantMap state() const;
+    QStringList groupNames() const;
+    QStringList commandNames() const;
+    QString configure(const QVariantMap &settings,bool preview);
     void restore(const QVariantMap &state);
     void pinMenu(QAbstractButton *button,QAction *action);
     void persist();
+    void customize();
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override;
     ~SceneRibbon() override;
@@ -59,7 +63,6 @@ class SceneRibbon final : public QWidget {
     QStringList order,hidden;
     Mode mode=Expanded;
     bool unfolded=false,tileMode=false,playingTiles=false,ready=false,scheduled=false;
-    void customize();
     void layoutRibbon();
     void fillMore();
     QList<Group *> ordered(int tab) const;

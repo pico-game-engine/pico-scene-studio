@@ -188,6 +188,22 @@ void decode(Document &d, QJsonObject data) {
     }
 }
 } // namespace
+QJsonObject Document::animation() const {
+    auto data=QJsonDocument::fromJson(encode(*this)).object();
+    data.remove("studioGenerator");
+    return data;
+}
+
+void Document::setAnimation(const QJsonObject &data) {
+    require(QJsonDocument(data).toJson(QJsonDocument::Compact).size()<=65536,"Animation metadata exceeds 64 KiB.");
+    require(!data.contains("studioGenerator"),"Use a generator recipe separately.");
+    Document next=*this;
+    next.clip=Clip{};
+    next.generator={};
+    decode(next,data);
+    *this=std::move(next);
+}
+
 QByteArray Document::metadata(const QByteArray &geometry) const {
     QByteArray out;
     QDataStream s(&out, QIODevice::WriteOnly);

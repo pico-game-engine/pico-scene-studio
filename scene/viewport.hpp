@@ -139,6 +139,8 @@ class Preview : public SelectionView {
     std::optional<int> setMode(Mode next);
     PlayDebugger *debugger=nullptr;
     const ActorRoom *liveActors() const { return actors ? &*actors : nullptr; }
+    QJsonObject carry;
+    QJsonObject flowState() const;
     PlayState *liveState() {return isPlaying() || isPaused() ? &state : nullptr;}
     QString inspectPlay() const;
     int traceRow() const { return mode==Editing || currentRoom!=world.entry ? 0 : (state.traceElse?-1:1)*state.traceRow; }

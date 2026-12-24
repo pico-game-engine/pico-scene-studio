@@ -10,9 +10,68 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
     using R=SceneRibbon;
     using I=author::Icon;
     auto icon=[](I id){return author::icon(id);};
-    auto local=[this](QString name,auto run){
+    // Only a user trigger opens/closes the panel. Reflecting a layout change,
+    // a tab selection or a close button must never run the entry command.
+    auto bindPanel=[this](QString key,QAction *action,QAction *toggle,std::function<void()> show,
+                          std::function<bool()> current={}) {
+        panelShortcuts.insert(key,action);
+        action->setProperty("panelToggle",true);
+        action->setCheckable(true);
+        auto sync=[action,toggle,current] {
+            action->setChecked(toggle->isChecked() && (!current || current()));
+        };
+        connect(toggle,&QAction::toggled,action,sync);
+        connect(action,&QAction::triggered,this,[toggle,show,sync](bool checked) {
+            if(checked) show();
+            else if(toggle->isChecked()) toggle->trigger();
+            sync();
+        });
+        sync();
+        return sync;
+    };
+    bindPanel("addAsset",cmd.add,libraryPanel->toggleAction(),[this]{openLibrary();});
+    auto syncFavorites=bindPanel("favorites",cmd.favorites,libraryPanel->toggleAction(),
+        [this]{openLibrary();assetBrowser->favoriteAssets();},
+        [this]{return assetBrowser->showingFavorites();});
+    assetBrowser->filterChanged=syncFavorites;
+    // Hide the shelf without rejecting an open tool or duplicating its draft.
+    auto bindTool=[this,&bindPanel](QString key,QAction *action,void (Editor::*create)()) {
+        auto sync=bindPanel(key,action,toolShelf->panel->toggleAction(),[this,key,create] {
+            for(int i=0;i<toolShelf->count();++i) {
+                auto *form=toolShelf->form(i);
+                if(form->objectName()==key) {
+                    toolShelf->showForm(form);
+                    return;
+                }
+            }
+            (this->*create)();
+        },[this,key] {
+            const int i=toolShelf->currentIndex();
+            return i>=0 && toolShelf->form(i)->objectName()==key;
+        });
+        connect(toolShelf,&QTabWidget::currentChanged,action,sync);
+    };
+    bindTool("output",cmd.output,&Editor::showBuildOutput);
+    bindTool("budget",cmd.budget,&Editor::showBudget);
+    bindTool("projectBrowser",cmd.browser,&Editor::openProjectBrowser);
+    bindTool("worldMap",cmd.world,&Editor::openWorldMap);
+    panelShortcuts.insert("problems",problems->toggleViewAction());
+    panelShortcuts.insert("rooms",roomsDock->toggleViewAction());
+
+    auto *nodeToggle=nodePanel->toggleAction();
+    using Page=NodeEditor::Page;
+    bindPanel("nodeEditor",cmd.nodes,nodeToggle,[this]{openNodes();});
+    auto syncFlow=bindPanel("flow",cmd.flow,nodeToggle,
+        [this]{nodePanel->open();nodeEditor->showFlow();nodeEditor->setFocus();},
+        [this]{return nodeEditor->page()==Page::Flow;});
+    auto syncLibrary=bindPanel("nodeLibrary",cmd.library,nodeToggle,
+        [this]{nodePanel->open();nodeEditor->showLibrary();},[this]{return nodeEditor->libraryActive();});
+    auto syncSettings=bindPanel("gameSettings",cmd.gameSettings,nodeToggle,
+        [this]{nodePanel->open();nodeEditor->showSettings();},[this]{return nodeEditor->page()==Page::Settings;});
+
+    auto local=[this](QString name,std::function<void()> run){
         auto *action=new QAction(name,ribbon);
-        connect(action,&QAction::triggered,this,run);
+        if(run)connect(action,&QAction::triggered,this,run);
         return action;
     };
     auto mesh=[this,&local](QString name,auto run) {
@@ -52,10 +111,22 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
     quick(redo,icon(I::Redo),2);
     quick(dashboardAction,studio_icons::glyph(studio_icons::Mark::Home),0);
     auto *check=cmd.check;
-    connect(ribbon->problems,&QToolButton::clicked,check,&QAction::trigger);
-    auto *inspector=mesh("Properties ↗",[this]{inspectorPanel->open();});
+    // These indicators keep their own live text and icons.
+    auto indicator=[](QAbstractButton *button,QAction *action) {
+        button->setCheckable(true);
+        button->setChecked(action->isChecked());
+        connect(action,&QAction::toggled,button,&QAbstractButton::setChecked);
+        connect(button,&QAbstractButton::clicked,action,&QAction::trigger);
+    };
+    indicator(ribbon->problems,problems->toggleViewAction());
+    indicator(health,problems->toggleViewAction());
+    indicator(budgetIndicator,cmd.budget);
+    auto *inspector=mesh("Properties ↗",nullptr);
+    bindPanel("objectProperties",inspector,inspectorPanel->toggleAction(),[this]{inspectorPanel->open();});
     inspector->setToolTip("Open Object Properties for exact position, rotation and scale.");
-    auto *logic=mesh("Object Nodes",[this]{objectNodes->click();});
+    auto *logic=mesh("Object Nodes",nullptr);
+    auto syncLogic=bindPanel("objectNodes",logic,nodeToggle,[this]{objectNodes->click();},
+        [this]{return nodeEditor->page()==Page::Object;});
     auto *resetHeading=mesh("Reset Direction",[this]{angle->setValue(0);});
     auto *player=ribbon->group(R::Design,"Player start");
     player->action(inspector);
@@ -107,13 +178,14 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
     assetsGroup->action(cmd.generate);
     auto *gallery=new QMenu("Asset gallery",ribbon);
     auto *browse=menuButton("Gallery ▾",gallery,icon(I::Frames));
-    browse->setToolTip("Place a model at the scene origin. Drag it to move it.");
+    browse->setToolTip("Click to place a model. Right-click or press Shift+F10 to edit it.");
     assetsGroup->add(browse,true);
     connect(gallery,&QMenu::aboutToShow,this,[this,gallery]{
         gallery->clear();
         // Reuse the library's lazily rendered thumbnails and user-defined names.
         auto *galleryAction=new QWidgetAction(gallery);
         auto *items=new QListWidget;
+        items->setObjectName("RibbonGallery");
         items->setViewMode(QListView::IconMode);
         items->setMovement(QListView::Static);
         items->setResizeMode(QListView::Adjust);
@@ -124,7 +196,7 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
             auto key=source->data(Qt::UserRole).toString();
             auto *item=new QListWidgetItem(source->icon(),source->text().section('\n',0,0),items);
             item->setData(Qt::UserRole,key);
-            item->setToolTip("Place "+item->text());
+            item->setToolTip("Place "+item->text()+". Right-click or press Shift+F10 for editor shortcuts.");
         }
         galleryAction->setDefaultWidget(items);
         gallery->addAction(galleryAction);
@@ -134,6 +206,28 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
             gallery->close();
             if(!tileWorkspace && placeAsset(key,{}))ribbon->tabs->setCurrentIndex(R::Design);
         };
+        itemShortcuts(items,[this,gallery](auto add,auto *item) {
+            const auto key=item->data(Qt::UserRole).toString();
+            if(key!="terrain" && !library.value(key).terrain) {
+                add("Edit Asset…",[this,gallery,key]{
+                    gallery->close();
+                    if(library.contains(key)) openAsset(key);
+                });
+                return;
+            }
+            // Terrain editing needs a placed instance. Never create one on right-click.
+            for(int i=0;i<scene.objects.size();++i) {
+                const auto &obj=scene.objects.at(i);
+                if(obj.asset!=key || !obj.terrain)continue;
+                add(QString("Terrain Editor… · %1 (#%2)").arg(obj.instanceName.isEmpty()?key:obj.instanceName).arg(i+1),
+                    [this,gallery,key,id=obj.id]{
+                        gallery->close();
+                        const int index=scene.objectIndex(id);
+                        if(index>=0 && scene.objects.at(index).asset==key && scene.objects.at(index).terrain)
+                            openAsset(key,index);
+                    });
+            }
+        });
         connect(items,&QListWidget::itemClicked,items,place);
         connect(items,&QListWidget::itemActivated,items,place);
     });
@@ -143,9 +237,22 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
 
     auto *landTools=ribbon->group(R::Terrain,"Terrain Editor");
     auto *terrainTabs=terrainPanel->editorTabs();
+    auto *terrainToggle=terrainPanel->toggleViewAction();
+    bindPanel("terrain",terrain->actions().first(),terrainToggle,[this] {
+        if (scene.arena) {
+            statusBar()->showMessage("Terrain editing is available in 3D rooms. Arena matches use a flat floor.",5000);
+            return;
+        }
+        if (playView()->isPlaying() || playView()->isPaused()) changeMode(Preview::Editing);
+        showTerrain();
+    });
     QList<QAction*> terrainActions;
     for(int i=0;i<terrainTabs->count();++i) {
-        auto *a=mesh(terrainTabs->tabText(i),[this,i,terrainTabs]{showTerrain();terrainTabs->setCurrentIndex(i);});
+        auto *a=mesh(terrainTabs->tabText(i),nullptr);
+        auto sync=bindPanel("terrain."+terrainTabs->tabText(i),a,terrainToggle,
+            [this,i,terrainTabs]{showTerrain();terrainTabs->setCurrentIndex(i);},
+            [terrainTabs,i]{return terrainTabs->currentIndex()==i;});
+        connect(terrainTabs,&QTabWidget::currentChanged,a,sync);
         terrainActions<<a;
         landTools->action(a,{},{},true);
     }
@@ -159,17 +266,92 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
         bool map=a->text().contains("PicoGTA");
         (map?cityMap:placement)->action(a,{},{},true);
     }
-    auto *nodes=ribbon->group(R::Gameplay,"Nodes");
+    auto gameplay=[this,&local](QString name,QString tip,auto run){
+        auto *action=local(name,run);
+        action->setToolTip(tip);
+        addAction(action);
+        indexCommand(action,"Gameplay › "+name);
+        return action;
+    };
+    auto *nodes=ribbon->group(R::Gameplay,"Logic");
     nodes->action(cmd.nodes,{},viewportIcon(ViewportIcon::Nodes),true);
-    nodes->action(cmd.flow,{},viewportIcon(ViewportIcon::Flow),true);
     nodes->action(cmd.library,{},viewportIcon(ViewportIcon::Library));
-    nodes->action(cmd.gameSettings,{},viewportIcon(ViewportIcon::Hud));
+    auto *sound=ribbon->group(R::Gameplay,"Audio");
     auto *compose=audioPanel->toggleAction();
     compose->setToolTip("Compose music and sound effects for this scene");
-    nodes->action(compose,{},audio_studio::icon(),true);
+    sound->action(compose,{},audio_studio::icon(),true);
+    QList<std::function<void()>> syncAudio;
+    for(bool fx:{false,true}) {
+        auto *action=gameplay(fx?"Sound FX":"Music",fx?"Open Sound FX in Audio Studio.":"Open Music in Audio Studio.",
+            nullptr);
+        syncAudio<<bindPanel(fx?"fx":"music",action,compose,
+            [this,fx]{audioPanel->open();audio->selectTab(fx);},[this,fx]{return audio->effectTab()==fx;});
+        sound->action(action);
+    }
+    audio->tabChanged=[syncAudio]{for(auto &sync:syncAudio)sync();};
+    auto *midi=gameplay("MIDI…","Open MIDI for the active Music or Sound FX draft.",
+        [this]{audioPanel->open();audio->editSequence(false);});
+    auto *tracker=gameplay("Tracker…","Import a tracker module into the active Music or Sound FX draft.",
+        [this]{audioPanel->open();audio->editSequence(true);});
+    tracker->setEnabled(studio_tracker::available());
+    tracker->setStatusTip("Requires libopenmpt.");
+    sound->action(midi);sound->action(tracker);
+    auto *ui=ribbon->group(R::Gameplay,"Interface");
     auto *designer=designerPanel->toggleAction();
     designer->setToolTip("Arrange HUD elements and panels for this scene");
-    nodes->action(designer,{},studio_icons::commandIcon("UI Designer"),true);
+    ui->action(designer,{},studio_icons::commandIcon("UI Designer"),true);
+    auto *type=nodeEditor->interfaceDesigner()->findChild<QComboBox*>("LayerType");
+    auto *hud=gameplay("HUD","Open UI Designer with Health bar ready to add.",nullptr);
+    auto *panelsAction=gameplay("Panels","Open UI Designer with Menu ready to add.",nullptr);
+    for(auto *action:{hud,panelsAction}) {
+        const bool menu=action==panelsAction;
+        auto sync=bindPanel(menu?"menu":"hud",action,designer,
+            [this,menu]{designerPanel->open();nodeEditor->chooseLayerType(menu);},
+            [type,menu]{return type->currentData()==(menu?"menu":"hud");});
+        connect(type,&QComboBox::currentIndexChanged,action,sync);
+        ui->action(action);
+    }
+    auto *graph=ribbon->group(R::Gameplay,"Nodes");
+    for(auto *menu:{nodeEditor->addNodeMenu,nodeEditor->subgraphsMenu}) {
+        // Keep the original menu action shared with the Node Editor toolbar.
+        auto *action=menu->menuAction();
+        action->setToolTip(menu==nodeEditor->addNodeMenu?
+            "Add a node to the current scene rules.":"Create, extract or edit reusable logic.");
+        addAction(action);
+        indexCommand(action,"Gameplay › "+menu->title());
+        connect(menu,&QMenu::aboutToShow,this,[this]{
+            if(!nodeEditor->sceneRulesVisible()) {
+                nodePanel->open();
+                nodeEditor->showSceneRules();
+            }
+        });
+        connect(action,&QAction::triggered,this,[this,menu]{
+            // Toolbar buttons already position the popup. Only palette and
+            // shortcut dispatch need to open it themselves.
+            if(!menu->isVisible()) menu->popup(ribbon->mapToGlobal(QPoint(8,ribbon->height())));
+        });
+        graph->action(action);
+    }
+    auto *rules=ribbon->group(R::Gameplay,"Scene rules");
+    for(auto *a:nodeEditor->sceneCommands)rules->action(a,a->text()=="Delete"?"Delete Nodes":QString());
+    auto *game=ribbon->group(R::Gameplay,"Game");
+    game->action(cmd.flow,{},viewportIcon(ViewportIcon::Flow));
+    game->action(cmd.gameSettings,{},viewportIcon(ViewportIcon::Hud));
+    auto *sprites=gameplay("Game and sprites…","Edit the win condition, objective and sprites.",
+        [this]{if(tileWorkspace)tileWorkspace->settings();});
+    game->action(sprites);
+    auto *actorMenu=new QMenu("Actors",ribbon);
+    connect(actorMenu,&QMenu::aboutToShow,this,[this,actorMenu]{
+        if(tileWorkspace)tileWorkspace->populateActors(actorMenu);
+    });
+    auto *actors=gameplay("Actors","Create a tile actor or choose an actor to edit.",
+        [this,actorMenu]{if(tileWorkspace)actorMenu->popup(ribbon->mapToGlobal(QPoint(8,ribbon->height())));});
+    actors->setMenu(actorMenu);
+    game->action(actors);
+    auto *sceneRules=gameplay("Scene rules","Open the scene graph in Node Editor.",nullptr);
+    auto syncRules=bindPanel("sceneRules",sceneRules,nodeToggle,
+        [this]{nodePanel->open();nodeEditor->showSceneRules();},[this]{return nodeEditor->page()==Page::Rules;});
+    game->action(sceneRules,{},viewportIcon(ViewportIcon::Nodes));
     auto *presets=new QMenu("Presets",ribbon);
     presets->setToolTipsVisible(true);
     connect(presets,&QMenu::aboutToShow,this,[this,presets]{
@@ -196,9 +378,9 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
         connect(items,&QListWidget::itemClicked,items,insert);
         connect(items,&QListWidget::itemActivated,items,insert);
     });
-    nodes->add(menuButton("Presets ▾",presets,icon(I::Frames)),true);
-    auto *graph=ribbon->group(R::Gameplay,"Scene rules");
-    for(auto *a:nodeEditor->sceneCommands)graph->action(a,a->text()=="Delete"?"Delete Nodes":QString());
+    auto *presetButton=menuButton("Presets ▾",presets,icon(I::Frames));
+    presetButton->setToolTip("Preview and insert a group of scene rules.");
+    nodes->add(presetButton);
     auto *validation=ribbon->group(R::Gameplay,"Validation");
     validation->action(live);
     auto *diagnostics=validation->action(check);
@@ -206,6 +388,14 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
     test->action(cmd.game,{},icon(I::Play),true);
     test->action(cmd.debug);
     test->action(cmd.inspector);
+    auto *graphView=ribbon->group(R::Gameplay,"Graph view");
+    for(auto *action:{nodeEditor->expandGraph,nodeEditor->minimap}) {
+        indexCommand(action,"Gameplay › "+action->text());
+        graphView->action(action);
+    }
+    connect(nodeEditor->minimap,&QAction::triggered,this,[this]{
+        if(!nodeEditor->sceneRulesVisible()) {nodePanel->open();nodeEditor->showSceneRules();}
+    });
     auto *playTools=ribbon->group(R::Design,"Playtest");
     playTools->action(cmd.inspector);
     playTools->action(focusGame);
@@ -231,6 +421,14 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
 
     syncRibbon=[=] {
         updateArrangeActions();updateVisibilityActions();
+        bool tiles=scene.tiles.has_value();
+        bool room=!tiles && !scene.arena;
+        if(sprites->isVisible()!=tiles || panelsAction->isVisible()!=room) {
+            sprites->setVisible(tiles);
+            actors->setVisible(tiles);
+            panelsAction->setVisible(room);
+            ribbon->updatePins();
+        }
         bool single=selected>=0 && selection.size()==1;
         bool cityObject=single && scene.objects.at(selected).placement.has_value();
         bool terrainObject=single && bool(scene.objects.at(selected).terrain);
@@ -256,7 +454,12 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
         }
     };
     syncRibbonHealth=[=] {
+        syncFlow();syncLibrary();syncSettings();syncLogic();syncRules();
         graph->showWhen(nodeEditor->sceneRulesVisible());
+        rules->showWhen(nodeEditor->sceneRulesVisible());
+        graphView->showWhen(nodeEditor->sceneRulesVisible());
+        actors->setEnabled(!stop->isEnabled());
+        sprites->setEnabled(!stop->isEnabled());
         const auto issue=nodeEditor->blockingIssue();
         const int count=issues.size();
         bool blocked=!lastFailure.isEmpty() || !issue.isEmpty();

@@ -1,6 +1,8 @@
 #pragma once
 #include "events.hpp"
 #include "gameplay.hpp"
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QJsonValue>
 #include <QTreeWidget>
 #include <functional>
@@ -17,15 +19,29 @@ struct Preset {
     QJsonValue data;
     bool available=true;
     bool destination=false;
+    int block=-1;
+    QString op;
+    bool clip() const { return category=="Music clips" || category=="Sound FX clips"; }
     bool object() const { return data.isObject(); }
     bool saved() const { return category=="My Presets"; }
-    QString key() const { return QString(object() ? "object/" : "scene/")+(saved() ? "saved/" : category=="Project groups" ? "project/" : "builtin/")+name; }
+    QString key() const {
+        if(block>=0)return "block/"+category+"/"+op;
+        if(clip()) return "clip/"+category+"/"+data.toArray().last().toArray()[2].toString();
+        return QString(object() ? "object/" : "scene/")+(saved() ? "saved/" : category=="Project groups" ? "project/" : "builtin/")+name;
+    }
 };
 
 QList<Preset> objectPresets();
+QList<Preset> blocks(GameKind kind);
+// Local user groups are opt-in. Project tools never read another workspace's preferences.
+QList<Preset> sceneLibrary(GameKind kind,const QString &manifest,const QJsonObject &local={});
+QList<Preset> behaviorLibrary(const QString &manifest,const QJsonObject &local={});
+bool readBehavior(const QJsonObject &data,ObjectEvent &event);
 QList<Preset> scenePresets(GameKind kind);
+QList<Preset> clipPresets(GameKind kind,const QString &manifest);
 bool builtinName(const QString &name,bool object);
-bool chooseEvent(QWidget *parent,const Preset &preset,const QString &manifest,ObjectEvent &next);
+QString configureEnemy(QJsonArray &rows,QJsonObject &inputs);
+bool chooseEvent(QWidget *parent,Preset &preset,const QString &manifest,ObjectEvent &next);
 
 class GroupLibrary final : public QTreeWidget {
   public:

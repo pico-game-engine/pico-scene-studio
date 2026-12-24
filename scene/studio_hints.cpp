@@ -34,6 +34,10 @@ QString operation(const QString &op) {
     return tips.value(op);
 }
 QString flow(const QString &kind) {
+    if(kind=="branch")return "Check the last level’s variables, flags or inventory and follow True or False.";
+    if(kind=="music")return "Loop music across screens until Stop Music, a Level or Exit.";
+    if(kind=="sound")return "Play the sound once, then follow Next.";
+    if(kind=="stopMusic")return "Silence screen music and continue immediately.";
     static const QHash<QString,QString> tips{
         {"start","The game begins here. Connect Next to the first screen or level."},
         {"level","Play the linked scene. Route Completed and Failed to the next screens."},
@@ -258,6 +262,8 @@ QString actionHelp(const QAction *a,QString title,QString detail,const QWidget *
         if(labelOnly(detail,name,key))detail=commandHint(origin,name);
         if(detail.isEmpty())detail=commandHint(origin,title);
     }
+    if(a && a->isEnabled() && a->isChecked() && a->property("panelToggle").toBool())
+        detail="Click again to hide the panel.";
     if(a && !a->isEnabled() && !a->statusTip().isEmpty() && !detail.contains(a->statusTip())) {
         if(!detail.isEmpty())detail+="\n";
         detail+=a->statusTip();

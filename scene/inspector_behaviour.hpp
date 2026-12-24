@@ -1,4 +1,5 @@
 #pragma once
+#include "studio_hints.hpp"
 
 inline void ObjectInspector::setupLogic() {
     behaviour=section("Behaviour","logic node editor graph rules signals state references target game settings");
@@ -9,8 +10,8 @@ inline void ObjectInspector::setupLogic() {
         const int node=e.nodeEditor->ruleForProp(bound);
         if(node>=0)e.nodeEditor->locateNode(node,bound);else e.nodeEditor->showSceneRules();
     });
-    button(behaviour->box,"Node Library",[this]{e.toolsForRibbon.library->trigger();});
-    button(behaviour->box,"Game Settings",[this]{e.toolsForRibbon.gameSettings->trigger();});
+    button(behaviour->box,"Node Library",[this]{e.nodePanel->open();e.nodeEditor->showLibrary();});
+    button(behaviour->box,"Game Settings",[this]{e.nodePanel->open();e.nodeEditor->showSettings();});
     bindings<<[this,summary,rules]{
         if(!behaviour->available)return;
         QStringList refs;
@@ -150,33 +151,36 @@ inline void ObjectInspector::setupMedia() {
         chime->setChecked(ev.sound);chime->setEnabled(!ev.trigger.isEmpty());
         note->setText(ev.trigger.isEmpty()?"Choose Touch or Interact for interaction sounds.":"Use Audio Studio to preview or compose a sound effect.");
     };
-    for(bool contact:{false,true}) {
-        auto event=[this,contact]{return (contact?"contact:":"object:")+properties::key(object());};
+    for(const QString op:{"object","success","denied","contact"}) {
+        const bool contact=op=="contact";
+        const QString label=contact?"Contact FX":op=="success"?"Success FX":op=="denied"?"Denied FX":"Interaction FX";
+        auto event=[this,op]{return op+":"+properties::key(object());};
         auto *r=row(audio);
-        auto *edit=button(r,contact?"Contact FX":"Interaction FX",[this,event]{
+        auto *edit=button(r,label,[this,event]{
             if(!current() || !room())return;
             const auto trigger=event();
-            const auto old=rule({"sound"},trigger);
+            const auto old=rule({"sound","soundIdle"},trigger);
             const auto id=bound;
             const auto token=object().editor;
             e.audio->editNode({old.index<0?"pickup|95|660,880,1320":old.value,true},
                 [this,id,trigger,old,token](const QString &sound){
                     if(!current() || bound!=id || object().editor!=token || !room() || e.nodeEditor->pending())return false;
-                    auto b=rule({"sound"},trigger);
-                    if(b.index!=old.index || b.value!=old.value)return false;
-                    return writeRule({"sound"},"sound",sound,trigger);
+                    auto b=rule({"sound","soundIdle"},trigger);
+                    if(b.index!=old.index || b.value!=old.value || b.op!=old.op)return false;
+                    return writeRule({"sound","soundIdle"},b.index<0?QString("sound"):b.op,sound,trigger);
                 });
             e.audioPanel->open();
         });
-        auto *clear=button(r,"Clear",[this,event]{if(current())writeRule({"sound"},{},{},event());});
+        edit->setToolTip(studio_hints::operation(op));
+        auto *clear=button(r,"Clear",[this,event]{if(current())writeRule({"sound","soundIdle"},{},{},event());});
         clear->setToolTip(contact ? "Remove the sound rule for player contact with this prop." : "Remove the custom interaction sound. The built-in chime is controlled separately.");
-        bindings<<[this,edit,clear,event,contact]{
+        bindings<<[this,edit,clear,event,contact,label]{
             const bool available=room() && (contact || !object().event.trigger.isEmpty());
             edit->setVisible(available);clear->setVisible(false);
             if(!available)return;
-            auto b=rule({"sound"},event());
+            auto b=rule({"sound","soundIdle"},event());
             edit->setEnabled(!b.ambiguous);
-            edit->setText((contact?QString("Contact FX"):QString("Interaction FX"))+
+            edit->setText(label+
                           (b.index<0?QString("…"):" · "+b.value.section('|',0,0)));
             clear->setVisible(b.index>=0 && !b.ambiguous);
         };
@@ -190,17 +194,18 @@ inline void ObjectInspector::setupDetails() {
     button(prefab->box,"Save Prop Prefab…",[this]{e.toolsForRibbon.prefabs.first()->trigger();});
     auto *apply=button(prefab->box,"Apply to Linked Props",[this]{e.toolsForRibbon.prefabs.at(3)->trigger();});
     auto *revert=button(prefab->box,"Revert Linked Prop",[this]{e.toolsForRibbon.prefabs.at(4)->trigger();});
+    auto *properties=button(prefab->box,"Linked Properties…",[this]{e.toolsForRibbon.prefabs.at(5)->trigger();});
     auto *unique=button(prefab->box,"Make unique",[this]{
-        if(current() && !object().prefab.isEmpty()) {
-            e.beforeEdit("unlink prefab");
-            e.scene.objects[e.selected].prefab={};
-        }
+        if(!current() || !e.applyNodes())return;
+        auto draft=e.scene;
+        int count=0;
+        if(e.prepareLinked(draft,"unlink",count).isEmpty())e.applyLinked(std::move(draft));
     });
     bindings<<[=,this]{
         if(!freeProp())return;
         const auto &o=object();
         const auto link=QUuid(o.prefab["source"].toString());
-        for(auto *w:{apply,revert,unique})w->setVisible(!link.isNull());
+        for(auto *w:{apply,revert,unique,properties})w->setVisible(!link.isNull());
         if(link.isNull()) {source->setText("Independent object");return;}
         const auto values=inheritedProps(o,link);
         QStringList changes;

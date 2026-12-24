@@ -212,6 +212,20 @@
             "",
             "disable",
             "82747af7-87ad-4d93-b211-3e1ea9d4d1b6"
+        ],
+        [
+            "start",
+            "always",
+            "",
+            "music",
+            "Vault|180|196,0,294,0,233,294,196,0,175,0,262,0,220,262,175,0"
+        ],
+        [
+            "signal:open",
+            "always",
+            "",
+            "sound",
+            "Unlock|85|294,370,440,587"
         ]
     ],
     "shadows": true,

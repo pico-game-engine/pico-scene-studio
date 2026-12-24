@@ -34,10 +34,7 @@ inline QString patch(const Scene &scene,const Binding &old,const QJsonArray &rep
                      QJsonArray &rows,QJsonArray &layout) {
     if(old.ambiguous) return "Several or conditional actions control this property. Edit them in Scene rules.";
     using namespace logic;
-    Graph graph=decode(scene.nodeLayout);
-    QJsonArray compiled;
-    if(!compile(graph,GameKind::Room,compiled).isEmpty() || compiled!=scene.rules)
-        graph=fromRules(scene.rules);
+    Graph graph=sceneGraph(scene.nodeLayout,scene.rules,GameKind::Room);
     rows=scene.rules;
     if(old.index>=0) {
         int row=-1,action=-1;
@@ -59,8 +56,14 @@ inline QString patch(const Scene &scene,const Binding &old,const QJsonArray &rep
             graph=subset(graph,keep);
         } else {
             rows[old.index]=replacement;
-            graph[action].op=replacement[3].toString();
-            graph[action].value=replacement[4].toString();
+            auto &target=graph[action];
+            if(valueType(target.op)!=valueType(replacement[3].toString())) target.sharedValue={};
+            target.op=replacement[3].toString();
+            assignValue(graph,action,replacement[4].toString());
+            if(!target.sharedValue.isNull()) {
+                auto issue=compile(graph,GameKind::Room,rows);
+                if(!issue.isEmpty()) return issue;
+            }
         }
     } else if(!replacement.isEmpty()) {
         qreal y=0;
@@ -73,7 +76,7 @@ inline QString patch(const Scene &scene,const Binding &old,const QJsonArray &rep
         }
         rows.append(replacement);
     }
-    compiled={};
+    QJsonArray compiled;
     auto error=compile(graph,GameKind::Room,compiled);
     if(!error.isEmpty()) return error;
     if(compiled!=rows) return "The graph changed. Review it in Scene rules.";

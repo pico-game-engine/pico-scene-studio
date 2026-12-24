@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Example games — try actors, game logic, Music, Sound FX, MIDI, XM and MCP</title></head>
+<body>
+<h1>Example games</h1>
+<p>Use <b>File → Open…</b> to open a scene from the <code>examples</code> folder. Press <b>F5</b> to play. In a tile game press <b>Enter</b> at the title screen. To follow the action on a silent computer, open <b>View → Play Inspector</b> and check the music, counters and recent events.</p>
+<h2 id="kit">Try four Construction Kit games</h2>
+<ol>
+<li>In <a href="11-tile-games.html#route">Gate Patrol</a>, go right, down and right to meet Scout. Get a Pass and watch Scout return to patrol.</li>
+<li>Open the <a href="34-game-flow.html#carry">Key Delivery project</a> and choose <b>Play Game</b>. Press E, Enter, E. The key unlocks a chest and the next quest appears.</li>
+<li>In <a href="36-live-props.html#enemy">Guard Duty</a>, press E four times. Each guard gives one Coin.</li>
+<li>In <a href="22-gameplay.html#weapon">Target Practice</a>, tap Space three times a quarter second apart. Defeat Ace and reload.</li>
+</ol>
+<h2 id="chest">Locked Chest</h2>
+<ol>
+<li>Open <code>examples/Locked Chest/Locked Chest.picoproject</code>. Choose <b>Play Game</b>. Firefly loops on the title menu. Choose <b>Play</b> to hear Step and enter the room.</li>
+<li>Press <b>E</b> before moving. You should see <b>Requires key</b> and hear Step. Walk forward with the Up arrow to collect the brass key.</li>
+<li>Press <b>E</b> again. Crystal plays, the lid lifts, sparks appear and the chest gives Gold. After 1.5 seconds press <b>Enter</b> to continue. The <a href="34-game-flow.html#branch">Branch</a> checks for Gold and opens <b>Treasure collected</b>. Stop Play and inspect the <a href="23-node-editor.html#outcomes">two object outcomes</a> and the <a href="34-game-flow.html#audio">screen audio</a>.</li>
+</ol>
+<p>Try the <a href="23-node-editor.html#contact">Contact hint</a> project preset on the wooden table. It displays a clue without requiring an interaction key. Choose <b>Undo</b> to restore the example.</p>
+<h2>Try two characters with one sound</h2>
+<ol>
+<li>Open <b>Gem Patrol.picoscene</b>. In <b>Tile Map</b>, Shift + right-click Scout beside the first gem. Check <b>Chase player</b> and <b>Contact damage</b> of 20. Click <b>Cancel</b>.</li>
+<li>Press <b>F5</b>, then <b>Enter</b>. Walk right twice. Scout catches you, Bump plays and your health drops to 80. Click <b>Stop</b>.</li>
+<li>In <b>Gameplay → Node Editor</b>, find <code>Bump</code>. Right-click Scout’s <b>Play sound</b> node and choose <b>Open Audio Studio</b>. Change <b>Step</b> to 80 ms, click <b>Use track</b> and click <b>Apply</b> if live updates are off. Both Scout and Guard now use the slower effect through a <a href="23-node-editor.html#share">shared input</a>. Guide still plays Heal.</li>
+</ol>
+<p><img src="images/tile-actors.png" width="680" alt="Gem Patrol with Scout open in the actor editor"></p>
+<h2>Tile games</h2>
+<ul>
+<li><a href="11-tile-games.html#goal">Exit Run</a> · Try the gate without a key. On a fresh run, go right twice, down twice, up twice and right seven times to unlock it. This game uses Rules and has no gems.</li>
+<li><a href="43-audio-studio.html">Gem Audio</a> · Move right three times. Crystal plays over Firefly. Wait for <code>rings</code> to reach 1 on <b>Sound FX finished</b>. Each <b>Music bar</b> increments <code>bars</code>.</li>
+<li><a href="49-subgraphs.html#audio">Gem Rewards</a> · Collect the first gem. The function takes Loop and Coin as arguments. A successful return increments <code>rewards</code>. Change <b>Return value</b> to 0 in a copy to see <code>missed</code> increase instead.</li>
+<li><a href="49-subgraphs.html#outcomes">Gem Signals</a> · Take another step within three seconds of a pickup to hear Ready. Wait after the next pickup to hear TooLate and see <b>Time expired</b>.</li>
+<li><a href="22-gameplay.html#clock">Beat the Clock</a> · Move right three times. A warning signal plays two high notes and shows <b>Two seconds left</b>. Stay still to win at five seconds.</li>
+<li><a href="35-gameplay-nodes.html#market">Market Day</a> · Step right to meet Merchant and choose <b>Trade</b>. Restart and step down to Keeper to load the saved trade.</li>
+<li><a href="37-game-mechanics.html#platform">Cloud Run</a> · Press Up to jump and hear Spring. Jump over Wisp between the blocks to avoid losing 10 HP. Collect gems to hear Star.</li>
+</ul>
+<h2>3D scenes and reusable props</h2>
+<ul>
+<li><a href="10-events.html#switch">Timed Gate</a> · Press E to start a five-second musical countdown. Press E again to restart it. Listen for Latch at the end of the tune. Standing in the doorway can delay the door itself.</li>
+<li><a href="35-gameplay-nodes.html#guards">Twin Locks</a> · Press E twice. The first attempt sets a flag. The second opens the gate and plays Unlock.</li>
+<li><a href="49-subgraphs.html">Shield Practice</a> · Press E three times. The shield rings, a lower hit follows and the defeat chime marks the Coin reward.</li>
+<li><a href="37-game-mechanics.html">Round Trip</a> · Wait for Depart to finish. <b>Music finished</b> starts the Travelling loop. Press E to call the crate and hear Whistle.</li>
+<li><a href="38-sky-ferry.html">Sky Ferry</a> · Press E to jump, trigger sparks and play a rising effect. Collect the key for a separate Boarding cue. Down opens the menu.</li>
+<li><a href="36-live-props.html">Switchyard</a> · Listen for Crash when the moving crate strikes the gate. Press E at the switch to send the key and start the delivery music.</li>
+<li><a href="36-live-props.html#prefab">Courier.picoprefab</a> · Choose <b>Project → Insert Prop Prefab…</b> in another 3D room. The switch brings its key, Dispatch effect and Meadow loop with it.</li>
+</ul>
+<h2>Beacon Run – Harbor</h2>
+<p>Open the <a href="39-beacon-run.html">three-room project</a> using its <code>.picoproject</code> file. Follow the quest from Harbor to Lookout to Tower and back. HomePort introduces Harbor. At Lookout the keeper plays Alert on sight and Safe when you escape. At Tower the bell matches the rising beacon. FirstLight starts when the camera releases. Return home for the Medal cue.</p>
+<h2 id="sources">Play the source tracks</h2>
+<ol>
+<li>Open <b>Gem Audio</b>. In <b>Gameplay → Audio Studio → Music → MIDI…</b>, use <b>Import MIDI…</b> on <code>examples/Audio/Firefly.mid</code>. Choose <b>Controller lane…</b> and <b>CC 11 · Expression</b>. The first 1000 ticks contain nine points. Use <b>Cancel</b> to keep them.</li>
+<li>In <b>Sound FX → MIDI…</b>, import <code>Crystal.mid</code> from the same folder. Set <b>Step ms</b> to 60 for the twelve-step pickup sound.</li>
+<li>In <b>Music → MIDI… → Tracker…</b>, open <code>Skyline.xm</code>. Select <b>Track 1</b>, set <b>Step ms</b> to 120 and choose <b>Game Boy · Wave</b> under <b>Chip</b>. Press <b>Play</b>. You should recognize Cloud Run’s sixteen-step melody. <b>Track 2</b> contains the bass part.</li>
+</ol>
+<p>Tracker import requires libopenmpt. The <a href="50-midi.html#chip">chip voice</a> affects desktop preview and rendering. Game clips store timed pitches. Keep the source files for their extra tracks and controllers.</p>
+<h2 id="mcp">Run the examples with MCP</h2>
+<ol>
+<li>From the source folder run <code>python3 examples/play_examples.py build/audio/pico-scene-studio</code>. Substitute the path to your built editor if different.</li>
+<li>Check the printed rule counts and active clip names. Look for <b>Firefly + Bump</b> on Gem Patrol and the final Courier confirmation.</li>
+</ol>
+<p>The <a href="51-mcp.html">local MCP client</a> uses temporary copies. It checks graphs and builds, sends game keys and inspects playback. It also previews, applies and undoes a shared FX edit, converts the source tracks, renders temporary WAV files and tests prefab insertion. It skips XM import when tracker support is absent. It does not install a game or access a MIDI keyboard.</p>
+</body></html>

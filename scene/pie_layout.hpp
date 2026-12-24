@@ -17,6 +17,7 @@ struct PieDefinition {
 };
 
 const PieDefinition &pieDefinition(PieContext context);
+QString pieKey(PieCommand command);
 QString pieLabel(PieContext context, PieCommand command);
 QString pieHint(PieContext context, PieCommand command);
 QList<PieCommand> loadPie(PieContext context);

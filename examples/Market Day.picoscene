@@ -37,6 +37,13 @@
                 "start",
                 "always",
                 "",
+                "music",
+                "Bazaar|150|330,392,494,0,440,392,330,0,294,370,440,494,440,370,294,0"
+            ],
+            [
+                "start",
+                "always",
+                "",
                 "checkpoint",
                 ""
             ],
@@ -95,6 +102,13 @@
             ],
             [
                 "signal:bought",
+                "always",
+                "",
+                "sound",
+                "Sale|80|587,740,880,1175"
+            ],
+            [
+                "signal:bought",
                 "flag",
                 "paid",
                 "save",
@@ -129,10 +143,44 @@
                 "Market complete",
                 "message",
                 "Visit the market first"
+            ],
+            [
+                "signal:Merchant",
+                "always",
+                "",
+                "sound",
+                "Welcome|75|523,659"
+            ],
+            [
+                "signal:Keeper",
+                "always",
+                "",
+                "sound",
+                "Recall|75|784,659,523"
             ]
         ],
         "sound": false,
-        "title": "Market Day"
+        "title": "Market Day",
+        "actors": [
+            {
+                "name": "Merchant",
+                "x": 2,
+                "y": 1,
+                "pixels": "0002200000222200022222200111111000111100003333000332233000200200",
+                "behavior": "still",
+                "pace": 1,
+                "damage": 0
+            },
+            {
+                "name": "Keeper",
+                "x": 1,
+                "y": 2,
+                "pixels": "0003300000333300033333300011110000122100033113300033330000300300",
+                "behavior": "still",
+                "pace": 1,
+                "damage": 0
+            }
+        ]
     },
     "version": 8
 }

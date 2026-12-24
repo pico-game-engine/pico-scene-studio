@@ -12,26 +12,69 @@
 <li>Press <b>F5</b> to pause or resume. Click <b>Stop</b> to return to the map. The brush instructions return and all four gems are ready for the next run.</li>
 </ol>
 <p><img src="images/gem-trail-editor.png" width="600" alt="Gem Trail in the editor with Tile Map and Gameplay tabs, tile brushes, player start, walls and four gems"></p>
-<p>To change the win condition, choose <a href="22-gameplay.html#tiles">Gameplay → Node Library</a>. Click <b>Tile Map</b> to return to the same brush. During embedded Play, click <b>Stop</b> to bring the tabs back.</p>
+<h2 id="goal">Win by reaching an exit</h2>
+<ol>
+<li>In Gem Trail, choose <b>Tile Map → Game and sprites…</b>. Set <b>Win condition</b> to <b>Rules</b>. Enter <b>Reach the exit</b> in <b>Objective</b> and click <b>OK</b>.</li>
+<li>Open <b>Gameplay → Node Library</b>. Search for <b>Reach exit</b> and double-click it. In the Node Editor, check that <b>Enter zone</b> at <code>2,1,1,1</code> leads to <b>End game</b>. Click <b>Apply</b> if live updates are off.</li>
+<li>Press <b>F5</b>, then Enter. Move right once from the original start. The level ends with <b>Exit reached</b> even though four gems remain. To move the exit, edit the column, row, width and height in <b>Enter zone</b>. Count from zero at the top left.</li>
+</ol>
+<p><b>Collect all gems</b> is the default for older scenes. It requires a path to every gem and still allows <a href="22-gameplay.html#tiles">early endings</a>. With <b>Rules</b>, you can erase every gem or leave some for bonus points. Collecting the last gem has no automatic effect on victory. The objective appears on the title screen or as an opening hint in Game Flow. It can contain up to 28 characters. Add an <b>End game</b> action for victory or <b>Fail level</b> for defeat. Without an ending rule the level can keep running.</p>
+<p>Open <b>examples/Exit Run.picoscene</b> for a locked gate. Walk right twice, down twice to the key, up twice and right seven times. The gate opens with <b>Gate unlocked</b>. The key and gate are background artwork. Their <b>Enter zone</b> rules give the key and check the inventory. See <a href="51-mcp.html#tile-goal">the same goal through MCP</a>.</p>
+<p><img src="images/tile-goal.png" width="680" alt="Exit Run with Rules selected, an objective, a gold key and a gate"></p>
+<h3 id="exit-checks">Check a blocked exit</h3>
+<ol>
+<li>Open <b>Exit Run.picoscene</b>. On the <b>Collision</b> layer, paint a wall over the gate at column 10, row 1.</li>
+<li>Open <b>Problems</b>. The unreachable exit points to its <b>End game</b> action. Play and build stop because this is the only way to win.</li>
+<li>Choose <b>Edit → Undo</b> and check again. The error clears. Cropping away the gate or closing every path to it produces the same error.</li>
+</ol>
+<p>Studio checks direct <b>Enter zone</b> and <b>Leave zone</b> endings against the map and collision layer. A zone needs a reachable tile inside it. Leaving also requires a reachable tile outside. If another ending is available, a blocked exit gives a warning. A Rules game without <b>End game</b> also gives a warning so you can still build an endless game. Test jumps, item requirements and indirect actions in Play.</p>
+<h2>Choose a brush with the keyboard</h2>
+<ol>
+<li>Press <b>F10</b> and the number over <b>Tile Map</b>. When the tabs have folded into a menu, press <b>T</b> and choose <b>Tile Map</b> instead.</li>
+<li>Press the displayed letter for a brush, a layer selector, <b>Actors</b> or <b>Display</b>. The brush becomes active or the corresponding menu opens. Press <b>Esc</b> to dismiss the hints.</li>
+</ol>
+<p><img src="images/ribbon-tile-keys.png" width="650" alt="Tile Map with keyboard hints for the brushes, layer, sprite, actor and display controls"></p>
+<p>In a narrow window, hover over a brush icon for its name. <b>Gameplay</b> also offers <b>Actors</b> and <b>Game and sprites…</b>. Keep using right-drag to erase on the map. Actor contact counts as a source for the matching signal in <b>Problems</b>.</p>
+<h2 id="actors">Add an actor or a patrolling enemy</h2>
+<ol>
+<li>Open <b>Gem Patrol.picoscene</b>. In <b>Tile Map</b>, hold <b>Shift</b> and right-click the orange character beside the first gem. The <b>Edit actor · Scout</b> tab opens. You can also choose <b>Actors → Edit Scout…</b>.</li>
+<li>Check that <b>Behavior</b> is <b>Chase player</b>, <b>Move every</b> is 1 step and <b>Contact damage</b> is 20. Click <b>OK</b>. Press <b>F5</b>, then <b>Enter</b>. Press Right twice. You should see <b>Scout caught you!</b>, followed by 80 HP. Guard moves one cell along the bottom row.</li>
+<li>Click <b>Stop</b>. Choose <b>Actors → New actor…</b>. Enter <b>Lookout</b> in <b>Name / signal</b>. Set <b>Column (X)</b> to 10 and <b>Row (Y)</b> to 1. Coordinates start at zero in the upper left.</li>
+<li>Choose <b>Patrol vertically</b>, set <b>Move every</b> to 2 steps and <b>Contact damage</b> to 5. Pick a <b>Paint color</b>, draw on the 8 × 8 grid and click <b>OK</b>. Lookout appears with a red border. Start again and walk right twice to see Lookout move down one cell.</li>
+</ol>
+<p><img src="images/tile-actors.png" width="680" alt="Scout in the actor editor with its sprite, chase settings and starting cell beside a gem"></p>
+<p>Choose <b>Stand still</b> for a stationary character. <b>Patrol horizontally</b> and <b>Patrol vertically</b> reverse at obstacles. <b>Chase player</b> tries the longer distance first, then the other axis if blocked. Walls, collision cells and other actors block movement. Waiting and blocked moves leave actors in place.</p>
+<h3 id="route">Draw a patrol and chase around a wall</h3>
+<ol>
+<li>Open <b>Gate Patrol.picoscene</b>. In <b>Tile Map</b>, Shift + right-click Scout at (4,1). You can also use the <b>Actors</b> menu. Choose <b>Patrol route</b>.</li>
+<li>Clear <b>Points (X,Y)</b>. Click the two floor cells (7,1) and (4,2) on <b>Draw patrol</b>, or type <code>7,1;4,2</code>. Right-click the small map to remove the last point. Keep <b>Pursuit radius</b> at 4 and click <b>OK</b>.</li>
+<li>Press <b>F5</b>, then <b>Enter</b>. Move right, down and right. Scout goes around the wall. Contact sends the Scout signal and gives you a Pass. Move right seven more times and up to reach the gate.</li>
+</ol>
+<p><img src="images/patrol-route.png" width="700" alt="Gate Patrol with Scout’s two patrol points and pursuit radius open in Tools"></p>
+<p>Routes cycle through 1–32 walkable points. Pursuit uses horizontal plus vertical distance, up to 64 cells. Zero means <b>Patrol only</b>. After contact Scout returns to its next point before chasing again. Saves keep this progress. Choose <b>Find player around walls</b> for continuous pursuit. Both modes search up to 256 queued cells per move. An actor waits when it cannot find a route. Use closer points on large maps.</p>
+<p>Each map holds up to 16 actors. Give each a unique name. Set damage to 0 for a friendly character with a green border. In <a href="23-node-editor.html">Node Editor</a>, use <b>Signal received</b> with the same name to respond to contact. In this example, <b>Guide</b> restores up to 20 HP. Contact runs before gem collection. Lethal damage ends the run unless a death rule saves the player.</p>
+<p>To delete a character, open its editor and click <b>Remove actor</b>. <b>Edit → Undo</b> restores it. Check any rules that use its name. For automation, see <a href="51-mcp.html#actors">test contact with MCP</a>.</p>
 <h2>Paint layers and change map size</h2>
 <ol>
 <li>Choose <b>Game and sprites…</b>. In the <a href="15-workspace.html#tools">Tools dock</a>, set <b>Columns</b> to 24 and click <b>OK</b>. The new columns appear on the right.</li>
 <li>Change the <b>Gameplay</b> list to <b>Background</b> and paint with <b>Tile 1</b>. Choose <b>Collision</b> and paint the same tile. Red hatching marks the blocked cell.</li>
 <li>Return to <b>Gameplay</b>. Play to see the map scroll and the collision stop movement. For jumps, camera moves and animated player states try <a href="37-game-mechanics.html#platform">Cloud Run</a>.</li>
 </ol>
+<p>An agent can <a href="51-mcp.html#tiles">paint multiple layers and sprite frames in one edit</a> and check whether every gem is reachable.</p>
 <h2>See the tile boundaries</h2>
 <ol>
-<li>Open <b>Display</b> next to <b>Game and sprites…</b> in the Tile Map toolbar. Choose <b>Wireframe</b>. Wall borders stand out, a circle marks the player and diamonds mark gems.</li>
+<li>Open <b>Display</b> next to <b>Actors</b> in the Tile Map toolbar. Choose <b>Wireframe</b>. Wall borders stand out, a circle marks the player and diamonds mark gems.</li>
 <li>Choose <b>Gem</b> and paint a floor cell. Switch to <b>Textured + Edges</b> to see the sprite inside its grid cell. <b>Solid</b> uses filled map symbols.</li>
 <li>Press <b>Play Scene</b> to see the game artwork. <b>Stop</b> returns to your chosen editing display.</li>
 </ol>
 <h2>Change the route</h2>
 <ol>
-<li>Choose <b>Wall</b> from the brush strip or focus the map and press <b>Shift+F10</b> or the <b>Menu</b> key to open the brush pie. <b>Shift</b> + right-click opens it at the pointer. Left-drag across a few floor tiles to build a barrier. A fast stroke fills the cells between pointer positions through the release tile. Right-click a wall to turn it back into floor. <b>Edit → Undo</b> reverses a whole brush stroke.</li>
+<li>Choose <b>Wall</b> from the brush strip or focus the map and press <b>Shift+F10</b> or the <b>Menu</b> key to open the brush pie. <b>Shift</b> + right-click opens the pie on an empty cell. Over an actor, the same shortcut opens its editor. Left-drag across a few floor tiles to build a barrier. A fast stroke fills the cells between pointer positions through the release tile. Right-click a wall to turn it back into floor. <b>Edit → Undo</b> reverses a whole brush stroke.</li>
 <li>Choose <b>Gem</b> and click an empty tile beside the player. The gem count increases. Choose <b>Player start</b> and click a different floor tile to move the spawn. The old start becomes floor.</li>
 <li>Leave a path from the start to each gem. Press <b>F5</b>. If a gem is unreachable, the editor tells you how many are cut off. Right-drag through the barrier to open a passage and try again. Players can walk up, down, left and right.</li>
 </ol>
 <h2>Draw a two-frame sprite and change the title</h2>
+<p>Keep one <b>Game and sprites</b> form open while drawing. If another edit changes the sprite frames, settings or map size, reopen the form to load those changes. Painting on the map while the form is open keeps your brush strokes.</p>
 <ol>
 <li>Click <b>Game and sprites…</b>. Enter your game title. Under <b>Sprite</b>, choose <b>Gem · frame 1</b>. Pick <b>Cream</b> under <b>Paint color</b> and click a pixel to add a highlight.</li>
 <li>Switch to <b>Gem · frame 2</b> and put the highlight one pixel lower. Each frame has an 8 × 8 grid. Drag to paint several pixels or right-click to erase. Edit player frames the same way. The default alternates frames 1 and 2. Use <a href="37-game-mechanics.html#animation">Animation state</a> to use frames 3 through 8.</li>

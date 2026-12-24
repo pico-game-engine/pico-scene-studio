@@ -9,6 +9,23 @@
 #include <QTextStream>
 #include <algorithm>
 
+bool ArenaRules::read(const QJsonObject &data,ArenaRules &result) {
+    ArenaRules next;
+    const auto defaults=next.json();
+    for(auto it=data.begin();it!=data.end();++it)
+        if(!defaults.contains(it.key()) && !QStringList{"cooldown","damage","magazine","reload"}.contains(it.key())) return false;
+    auto read=[&](const QString &key,int &value,int low,int high) {
+        if(data.contains(key) || defaults.contains(key)) value=data[key].toInt(-1);
+        return value>=low && value<=high;
+    };
+    if(!read("enemyHP",next.enemyHP,2,20) || !read("shield",next.shield,1,50) ||
+       !read("interval",next.interval,500,10000) || !read("cooldown",next.cooldown,50,5000) ||
+       !read("damage",next.damage,1,20) || !read("magazine",next.magazine,0,99) ||
+       !read("reload",next.reload,100,10000)) return false;
+    result=next;
+    return true;
+}
+
 int Scene::objectIndex(const QUuid &id) const {
     if (!id.isNull())
         for (int i=0;i<objects.size();++i)
@@ -85,7 +102,7 @@ QByteArray serialize(const Scene &s, const Library &library) {
     for (const auto &obj : s.objects) {
         if (obj.placement) {
             const auto &p = *obj.placement;
-            storeLabels(QJsonObject{{"asset", obj.asset}, {"grid", QJsonObject{
+            storeLabels(QJsonObject{{"asset", obj.asset},{"objectId",obj.id.toString(QUuid::WithoutBraces)}, {"grid", QJsonObject{
                 {"kind", p.kind == pico_studio::GridKind::Road ? "road" : "lot"},
                 {"col", p.col}, {"row", p.row}, {"index", p.index}, {"choice", p.choice}}}},obj);
             continue;
@@ -95,7 +112,7 @@ QByteArray serialize(const Scene &s, const Library &library) {
         json["rotationZ"] = obj.rotationZ;
         json["asset"] = obj.asset;
         if(!obj.prefab.isEmpty()) json["prefab"]=obj.prefab;
-        if (!obj.terrain) json["objectId"]=obj.id.toString(QUuid::WithoutBraces);
+        json["objectId"]=obj.id.toString(QUuid::WithoutBraces);
         if (obj.terrain) {
             const auto base=library.constFind(obj.asset);
             if (base==library.cend() || base->terrain!=obj.terrain) json["terrain"]=obj.terrain->json();
@@ -184,9 +201,8 @@ bool deserialize(const QByteArray &bytes, Library &library, Scene &scene, QStrin
     }
     if (root.contains("arena")) {
         const auto j = root["arena"].toObject();
-        ArenaRules rules{j["enemyHP"].toInt(),j["shield"].toInt(),j["interval"].toInt()};
-        if (rules.enemyHP < 2 || rules.enemyHP > 20 || rules.shield < 1 || rules.shield > 50 ||
-            rules.interval < 500 || rules.interval > 10000) {
+        ArenaRules rules;
+        if (!ArenaRules::read(j,rules)) {
             error = "Invalid arena rules.";
             return false;
         }

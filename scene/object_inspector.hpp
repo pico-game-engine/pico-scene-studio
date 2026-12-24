@@ -240,10 +240,7 @@ class ObjectInspector final : public QWidget {
     void locateRule(int row) {
         if(!current())return;
         if(e.nodeEditor->pending()) {message("Apply or revert the pending node edits first.");return;}
-        auto graph=logic::decode(e.scene.nodeLayout);
-        QJsonArray rows;
-        if(!logic::compile(graph,GameKind::Room,rows).isEmpty() || rows!=e.scene.rules)
-            graph=logic::fromRules(e.scene.rules);
+        const auto graph=logic::sceneGraph(e.scene.nodeLayout,e.scene.rules,GameKind::Room);
         int n=0;
         for(int i=0;i<graph.size();++i) if(graph.at(i).type==logic::Action && n++==row) {
             e.nodePanel->open();e.nodeEditor->locateNode(i,bound);return;

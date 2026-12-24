@@ -1,0 +1,201 @@
+#pragma once
+#include "tile_edit.hpp"
+#include "interface_layer.hpp"
+#include "subgraphs.hpp"
+
+namespace studio_mcp {
+inline bool knownFields(const QJsonObject &obj,const QStringList &allowed) {
+    for(auto it=obj.begin();it!=obj.end();++it) if(!allowed.contains(it.key())) return false;
+    return true;
+}
+inline QJsonArray inspectLayers(const logic::Graph &graph) {
+    QJsonArray layers;
+    for(int i=0;i<graph.size();++i) {
+        const auto &node=graph[i];
+        if(node.op!="hud" && node.op!="panel") continue;
+        const int root=logic::subgraphs::root(graph,i);
+        if(root<0) continue;
+        const auto &trigger=graph[root];
+        const auto fields=node.value.split('|');
+        const bool panel=node.op=="panel";
+        QJsonObject item{{"nodeId",node.id.toString(QUuid::WithoutBraces)},{"kind",node.op},
+            {"trigger",trigger.op+(trigger.value.isEmpty()?QString():":"+trigger.value)},
+            {"type",fields.value(panel?0:1)},{"x",fields.value(panel?2:3).toInt()},{"y",fields.value(panel?3:4).toInt()}};
+        if(panel) {
+            item["title"]=fields.value(1);
+            item["portrait"]=fields.value(4);
+            QJsonArray buttons;
+            for(const auto &pair:fields.mid(5))
+                buttons.append(QJsonObject{{"label",pair.section('=',0,0)},{"signal",pair.section('=',1)}});
+            item["buttons"]=buttons;
+        } else {
+            item["label"]=fields.value(0);
+            item["content"]=fields.value(2);
+        }
+        layers.append(item);
+    }
+    return layers;
+}
+
+inline QString editLayers(logic::Graph &graph,GameKind kind,const QJsonArray &patches) {
+    if(patches.isEmpty() || patches.size()>256) return "Supply 1–256 layer edits.";
+    QSet<QUuid> changed;
+    for(auto value:patches) {
+        auto patch=value.toObject();
+        int i=-1;
+        if(patch.contains("nodeId")) {
+            QUuid id(patch.take("nodeId").toString());
+            for(int j=0;j<graph.size();++j) if(graph.at(j).id==id) {i=j;break;}
+            if(i<0 || (graph.at(i).op!="hud" && graph.at(i).op!="panel") || changed.contains(id))
+                return "Choose each existing layer once by nodeId.";
+            changed.insert(id);
+        }
+        const auto old=i<0?QStringList{}:graph.at(i).value.split('|');
+        const auto op=i<0?patch.value("kind").toString("hud"):graph.at(i).op;
+        const bool panel=op=="panel";
+        if((!panel && op!="hud") || (patch.contains("kind") && patch.take("kind").toString()!=op))
+            return "Choose hud or panel. Keep an existing layer's kind.";
+        const auto event=patch.value("trigger").toString("start");
+        if(i<0) {
+            if(patch.contains("trigger") && !patch.take("trigger").isString()) return "Invalid trigger.";
+            if(event!="start" && !(kind==GameKind::Room && event=="interact") && !event.startsWith("signal:"))
+                return "Use start, signal:name or interact in a 3D room.";
+        }
+        if(patch.isEmpty()) return "Supply layer properties.";
+        auto allowed=QStringList{"x","y","type"};
+        allowed+=panel?QStringList{"title","portrait","buttons"}:QStringList{"content","label"};
+        if(!knownFields(patch,allowed)) return "Unknown layer field. Use graph.update_node to rewire an existing layer.";
+        for(auto it=patch.begin();it!=patch.end();++it) {
+            if(it.key()=="x" || it.key()=="y") {
+                if(it.value().toInt(-1)<0) return "Use nonnegative integer coordinates.";
+            } else if(it.key()=="buttons") {
+                if(!it.value().isArray() || it.value().toArray().size()>4) return "Use up to four buttons.";
+            } else if(!it.value().isString() || it.value().toString().contains('|')) return "Use text without |.";
+        }
+        const auto type=patch["type"].toString(old.value(panel?0:1));
+        const int x=patch["x"].toInt(old.value(panel?2:3,panel?"28":"8").toInt());
+        const int y=patch["y"].toInt(old.value(panel?3:4,panel?"51":"8").toInt());
+        if(type=="bar" && x>216) return "Place a health bar at X 0–216.";
+        QStringList fields;
+        if(panel) {
+            fields={type,patch["title"].toString(old.value(1)),QString::number(x),QString::number(y),
+                    patch["portrait"].toString(old.value(4,"-"))};
+            if(patch.contains("buttons")) {
+                for(auto button:patch["buttons"].toArray()) {
+                    auto b=button.toObject();
+                    auto label=b["label"].toString(),signal=b["signal"].toString("-");
+                    if(!knownFields(b,{"label","signal"}) || label.contains('|') || label.contains('=') ||
+                       signal.contains('|') || (b.contains("signal") && !b["signal"].isString())) return "Invalid button.";
+                    fields<<label+"="+signal;
+                }
+            } else if(i<0 && type!="inventory") fields<<"Close=-";
+            else fields+=old.mid(5);
+        } else {
+            fields={patch["label"].toString(old.value(0)),type,patch["content"].toString(old.value(2)),
+                    QString::number(x),QString::number(y)};
+        }
+        if(i<0) {
+            auto issue=logic::appendLayer(graph,kind,event,op,fields.join('|'));
+            if(!issue.isEmpty()) return issue;
+        } else graph[i].value=fields.join('|');
+    }
+    return {};
+}
+}
+
+QJsonObject Editor::tilesTool(const QString &name,const QJsonObject &args) {
+    using namespace studio_mcp;
+    using Obj=QJsonObject;
+    using Arr=QJsonArray;
+    if(!scene.tiles || !tileWorkspace) return error("Open a 2D collection game first.");
+    TileGame draft=*scene.tiles;
+    const bool preview=args["preview"].toBool();
+    if(name=="tiles.actor") {
+        const auto operation=args["operation"].toString();
+        auto actor=args["actor"].toObject();
+        if(operation=="remove") {
+            int index=-1;
+            for(int i=0;i<draft.actors.size();++i) if(draft.actors.at(i).name==actor["name"]) index=i;
+            if(index<0 || actor.size()!=1) return error("Supply just the name of an existing actor.");
+            draft.actors.removeAt(index);
+        } else {
+            if(operation!="add" && operation!="update") return error("Choose add, update or remove.");
+            const auto issue=draft.editActor(actor,operation=="add");
+            if(!issue.isEmpty()) return error(issue);
+        }
+    }
+    const bool edit=name!="tiles.inspect";
+    const QStringList layers{"Gameplay","Background","Foreground","Collision"};
+    const QStringList marks{".#*P",".12345678",".12345678",".#"};
+    const int cols=draft.rows.first().size(),rows=draft.rows.size();
+    const int w=args["width"].toInt(cols),h=args["height"].toInt(rows);
+    if(w<3 || w>64 || h<3 || h>64) return error("Use 3–64 rows and columns.");
+    if(draft.start().x()>=w || draft.start().y()>=h) return error("Move Player start inside the new bounds before cropping.");
+    for(const auto &a:std::as_const(draft.actors)) if(a.position.x()>=w || a.position.y()>=h)
+        return error("Move "+a.name+" inside the new bounds before cropping.");
+    for(const auto &a:std::as_const(draft.actors)) for(auto p:a.route)
+        if(p.x()>=w || p.y()>=h) return error("Move the patrol points for "+a.name+" inside the new bounds before cropping.");
+    const bool crop=w<cols || h<rows;
+    if(crop && !preview && !args["confirmCrop"].toBool()) return error("Cropping removes cells on every layer. Use confirmCrop=true.");
+    if(w!=cols || h!=rows) draft.resizeMap(w,h);
+    draft.title=args["title"].toString(draft.title).trimmed();
+    draft.sound=args["sound"].toBool(draft.sound);
+    const auto goalIssue=draft.setGoal(args["goal"].toString(draft.goal()),args["objective"].toString(draft.objective));
+    if(!goalIssue.isEmpty()) return error(goalIssue);
+    const auto strokes=args["strokes"].toArray();
+    if(strokes.size()>4096) return error("Use up to 4096 strokes.");
+    int area=0;
+    for(auto stroke:strokes) {
+        auto s=stroke.toObject();
+        if(!knownFields(s,{"layer","mark","x","y","width","height"})) return error("Unknown stroke field.");
+        const int layer=layers.indexOf(s["layer"].toString());
+        const int x=s["x"].toInt(-1),y=s["y"].toInt(-1);
+        const int dx=s.contains("width")?s["width"].toInt():1,dy=s.contains("height")?s["height"].toInt():1;
+        const auto mark=s["mark"].toString();
+        if(layer<0 || mark.size()!=1 || !marks[layer].contains(mark)) return error("Check layer and mark against tiles.inspect.");
+        if(x<0 || y<0 || dx<=0 || dy<=0 || x>w-dx || y>h-dy || (mark=="P" && (dx!=1 || dy!=1)))
+            return error("Choose a rectangle inside the map and paint Player start one cell at a time.");
+        area+=dx*dy;
+        if(area>65536) return error("Too many cells in one edit.");
+        for(int r=y;r<y+dy;++r) for(int c=x;c<x+dx;++c) {
+            if((mark=="#" || mark=="P") && draft.actorAt({c,r})>=0) return error("Move the actor before painting over its start.");
+            if(mark=="#") for(const auto &a:std::as_const(draft.actors))
+                if(a.route.contains({c,r})) return error("Move the patrol point for "+a.name+" first.");
+            paintTileCell(draft,layer,c,r,mark[0],[]{});
+        }
+    }
+    QSet<int> updated;
+    for(auto sprite:args["sprites"].toArray()) {
+        auto spec=sprite.toObject();
+        const int frame=spec["frame"].toInt(-1);
+        if(!knownFields(spec,{"frame","pixels"}) || frame<0 || frame>=18 || updated.contains(frame))
+            return error("Use each frame index at most once, from 0 to 17.");
+        updated.insert(frame);
+        if(frame>=4) draft.initArt();
+        draft.pixelFrame(frame)=spec["pixels"].toString();
+    }
+    TileGame checked;
+    if(edit && !TileGame::read(draft.json(),checked)) return error("Check title (1–28 characters) and 8×8 sprite frames (64 digits from 0 to 3).");
+    const auto changed=edit && draft.json()!=scene.tiles->json();
+    if(changed && !preview) {
+        beforeEdit("edit tile game");
+        *scene.tiles=draft;
+        tileWorkspace->refresh();
+    }
+    Obj brushes;
+    for(int i=0;i<layers.size();++i) brushes[layers[i]]=marks[i];
+    auto data=draft.json();
+    data.remove("rules");
+    draft.initArt();
+    Arr sprites;
+    for(int i=0;i<18;++i) {
+        const auto label=i<2 || (i>=4 && i<10)?QString("Player · frame %1").arg(i<2?i+1:i-1):
+                         i<4?QString("Gem · frame %1").arg(i-1):QString("Tile %1").arg(i-9);
+        sprites.append(Obj{{"frame",i},{"name",label},{"pixels",draft.pixelFrame(i)}});
+    }
+    const auto check=draft.check(draft.rules);
+    return {{"revision",revision},{"changed",changed},{"crop",crop},{"width",w},{"height",h},
+            {"start",Arr{draft.start().x(),draft.start().y()}},{"gems",draft.gemCount()},{"playError",check.error},{"goalWarning",check.warning},
+            {"goal",draft.goal()},{"objective",draft.objective},{"goalText",draft.goalText()},
+            {"brushes",brushes},{"sprites",sprites},{"actors",data.value("actors").toArray()},{"map",data}};
+}

@@ -1,0 +1,38 @@
+#pragma once
+#include <QMenu>
+#include <QShortcut>
+#include <QPersistentModelIndex>
+#include <functional>
+
+// Keep menus attached to the row under the pointer. The model can be
+// repopulated during the nested popup event loop, e.g. by automatic checks.
+template<class View, class Populate>
+void itemShortcuts(View *view, Populate populate) {
+    auto show=[view,populate](QPoint point) {
+        auto *item=view->itemAt(point);
+        if(!item) return;
+        view->setCurrentItem(item);
+        QPersistentModelIndex index(view->currentIndex());
+        auto *menu=new QMenu(view);
+        menu->setAttribute(Qt::WA_DeleteOnClose);
+        auto add=[menu,view,index](QString label,std::function<void()> run) {
+            menu->addAction(label,view,[view,index,run] {
+                if(index.isValid() && index==view->currentIndex()) run();
+            });
+        };
+        populate(add,item);
+        if(menu->isEmpty()) {delete menu;return;}
+        QObject::connect(view->model(),&QAbstractItemModel::modelAboutToBeReset,menu,&QMenu::close);
+        QObject::connect(view->model(),&QAbstractItemModel::rowsAboutToBeRemoved,menu,&QMenu::close);
+        menu->popup(view->viewport()->mapToGlobal(point));
+    };
+    view->setContextMenuPolicy(Qt::CustomContextMenu);
+    QObject::connect(view,&QWidget::customContextMenuRequested,view,show);
+    for(auto key:{QKeySequence(Qt::Key_Menu),QKeySequence(Qt::SHIFT|Qt::Key_F10)}) {
+        auto *shortcut=new QShortcut(key,view);
+        shortcut->setContext(Qt::WidgetShortcut);
+        QObject::connect(shortcut,&QShortcut::activated,view,[view,show] {
+            if(auto *item=view->currentItem()) show(view->visualItemRect(item).center());
+        });
+    }
+}

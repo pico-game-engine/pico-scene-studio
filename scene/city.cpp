@@ -114,7 +114,15 @@ static QString applyPlacements(Scene &scene, const Library &library, const QVect
         applyCityPlacement(obj, placement);
         obj.asset = asset.key();
         if (index < 0) scene.objects.append(obj);
-        else scene.objects[index] = obj;
+        else {
+            auto &original=scene.objects[index];
+            obj.id=original.id;
+            obj.editor=original.editor;
+            obj.instanceName=original.instanceName;
+            obj.layer=original.layer;
+            obj.tags=original.tags;
+            original=std::move(obj);
+        }
         last = index < 0 ? scene.objects.size()-1 : index;
     }
     return {};

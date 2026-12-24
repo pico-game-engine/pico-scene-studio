@@ -8,16 +8,20 @@ class TileBoard;
 struct PlayState;
 struct PlayDebugger;
 class QLabel;
+class QMenu;
 
 class TileWorkspace : public QWidget {
   public:
     TileWorkspace(TileGame &game, std::function<void()> beforeEdit, QWidget *parent, QWidget *commandHost);
     void refresh();
     void togglePlay();
+    QWidget *inputTarget() const;
     void updateRules();
     bool paused() const;
     void debugWith(PlayDebugger *debug);
-    PlayState *liveState();
+    PlayState *liveState(bool includeFinished=false);
+    QJsonObject playStatus() const;
+    QJsonObject flowState() const;
     QString inspectPlay() const;
     int traceRow() const;
     std::function<bool()> applyNodes;
@@ -26,6 +30,9 @@ class TileWorkspace : public QWidget {
     void stop();
     std::function<void(const QString &, bool, bool, const QString &)> controlsChanged;
     void settings();
+    void actors(int index=-1);
+    void populateActors(QMenu *menu);
+    QJsonArray actorPositions() const;
   private:
     void syncControls();
     TileGame &game;
@@ -36,4 +43,6 @@ class TileWorkspace : public QWidget {
     QLabel *separateHint = nullptr;
 };
 
-QWidget *playTileLevel(TileGame &game, QWidget *parent, GameDisplay display, std::function<void(bool)> done);
+QJsonObject tileFlowState(QWidget *level);
+QString tileLevelReport(QWidget *level);
+QWidget *playTileLevel(TileGame &game, QWidget *parent, GameDisplay display, std::function<void(bool)> done, const QJsonObject &carry={});

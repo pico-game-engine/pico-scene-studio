@@ -5,11 +5,11 @@
 <p>Studio opens a separate Blender 5.0 or newer session with the Picoware bridge. Your current Blender window stays open. You can use this workflow without installing an add-on.</p>
 <h2>Set the Blender executable</h2>
 <ol>
-<li>Choose <b>Options → Editor Settings… → Blender</b>. With the field empty, Studio looks for Blender automatically. The detected path appears below the field.</li>
+<li>Choose <b>Options → Editor Settings… → Integrations</b>. With the field empty, Studio looks for Blender automatically. The detected path appears below the field.</li>
 <li>To choose a different installation, click <b>Browse…</b> beside <b>Blender executable</b>. Choose <b>blender</b> on Linux, <b>Blender.app</b> on macOS or <b>blender.exe</b> on Windows.</li>
 <li>Click <b>OK</b>. Studio remembers this choice across projects. Clear the field and click <b>Apply</b> to restore automatic detection.</li>
 </ol>
-<p><img src="images/settings-blender.png" width="490" alt="Editor Settings with the Blender executable field, Browse button and automatically detected path"></p>
+<p><img src="images/settings-blender.png" width="660" alt="Editor Settings with the Blender executable field, Browse button and automatically detected path"></p>
 <h2>Make a taller crate</h2>
 <ol>
 <li>Select a placed crate and click the orange <b>Blender…</b> button beside <b>Asset Editor</b> on the <b>Design</b> toolbar. You can also select a model in the Asset Library and click <b>Edit in Blender…</b> there.</li>
@@ -31,7 +31,7 @@
 <ol>
 <li>Dismiss the error or click <b>Cancel</b> if Studio is still waiting. Your Studio draft stays intact.</li>
 <li>Choose <a href="15-workspace.html#log"><b>Help → View Log…</b></a>. Look for <b>Blender executable</b> and the next lines. <b>Blender bridge opened</b> means the bridge loaded. A warning can show why startup failed.</li>
-<li>Check the logged path against <b>Options → Editor Settings… → Blender</b> in the scene editor. Try <b>Edit in Blender…</b> again. You should see the selected model and <b>Send to Studio</b>.</li>
+<li>Check the logged path against <b>Options → Editor Settings… → Integrations</b> in the scene editor. Try <b>Edit in Blender…</b> again. You should see the selected model and <b>Send to Studio</b>.</li>
 </ol>
 <h2>Bake a billboard without opening a Blender window</h2>
 <ol>

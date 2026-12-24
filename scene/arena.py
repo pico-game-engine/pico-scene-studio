@@ -27,6 +27,11 @@ class _OverlayCanvas:
 class Arena:
     def __init__(self, row):
         rules, starts, self.cover, human, pulse = row
+        self.names = rules.get("names",[])
+        self.magazine = self.ammo = rules.get("magazine",0)
+        self.damage = rules.get("damage",1)
+        self.delay = rules.get("cooldown",240)
+        self.reload = rules.get("reload",900)
         self.hp = rules["enemyHP"]
         self.maximum = self.shield = rules["shield"]
         self.interval = rules["interval"]
@@ -37,6 +42,7 @@ class Arena:
         # Spawn X/Z, size, elevation, HP, current Z, visibility.
         self.rivals = [r + [self.hp, r[1], False] for r in starts]
         self.time = self.cooldown = self.hurt = self.score = 0
+        self.flash = 0
         self.started = False
         self.hit_rival = -1
         self.hit_ms = 0
@@ -72,6 +78,7 @@ class Arena:
             self.time += dt
         self.cooldown = max(0, self.cooldown-dt)
         self.hurt = max(0, self.hurt-dt)
+        self.flash = max(0,self.flash-dt)
         self.hit_ms = max(0, self.hit_ms-dt)
         fx, fz = cos(_heading), sin(_heading)
         self.target = -1
@@ -89,20 +96,34 @@ class Arena:
             if r[6] and 0<depth<best and abs(side)<=.35*size+.032*depth:
                 best = depth
                 self.target = i
-        if fire and not self.cooldown:
-            self.cooldown = 240
+        if fire and not self.cooldown and self.magazine and not self.ammo:
+            self.ammo = self.magazine
+            self.cooldown = self.reload
+            _trigger(vm,"reload")
+        elif fire and not self.cooldown:
+            if self.magazine:
+                self.ammo -= 1
+            self.flash = 140
+            self.cooldown = self.delay
             self.hit_rival = self.target
             self.hit_ms = 550 if self.hit_rival>=0 else 0
             if self.hit_rival>=0:
                 _play_chime(vm)
                 r = self.rivals[self.target]
-                r[4] -= 1
+                r[4] = max(0,r[4]-self.damage)
                 if not r[4]:
                     self.score += 1
                     self.target = -1
+            _trigger(vm,"fire")
+            if self.hit_rival>=0:
+                name = self.names[self.hit_rival] if self.names else "Rival"+str(self.hit_rival+1)
                 _trigger(vm,"hit")
+                _trigger(vm,"rivalHit:"+name)
                 if not r[4]:
                     _trigger(vm,"out")
+                    _trigger(vm,"rivalOut:"+name)
+            else:
+                _trigger(vm,"miss")
         if not self.started or _ending:
             return
         i = self.attacker
@@ -166,7 +187,7 @@ class Arena:
                 if self.hit_ms and self.hit_rival==i:
                     rect(sx-15,sy+1,30*(hp+1)//self.hp,5,0xffff)
                 rect(sx-15,sy+1,30*hp//self.hp,5,0xfde9 if self.attacker==i else 0xfa8d)
-        flash = .035 if self.cooldown>100 else 0
+        flash = .035 if self.flash else 0
         self.pulse.set_position(Vector(.86-flash,.203,-.277+flash))
         self.pulse.set_rotation_y(0)
         self.pulse.set_scale(1)
@@ -210,5 +231,7 @@ class Arena:
             rect(115,192,90,16,0x1082)
             draw.text(Vector(160-int(draw.len(text))//2,193),text,ink)
             rect(115,208,90,2,ink)
+        if self.magazine:
+            _label(draw,"Ammo %d/%d"%(self.ammo,self.magazine) if self.ammo else "Fire to reload",168,289,148)
         if not self.started:
             _label(draw,"Center to fire",9,289,136)

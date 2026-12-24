@@ -12,6 +12,23 @@
 
 enum class GameKind { Tiles, Room, Arena };
 
+// Inline clip literals keep commas and pipes reserved for call arguments.
+// Track names are identifiers, so @ and . are unambiguous in the payload.
+namespace clip_arg {
+inline bool type(const QString &kind) {return kind=="music" || kind=="fx";}
+inline QString kind(const QString &op) {
+    if(op=="music" || op=="musicOnce") return "music";
+    if(op=="sound" || op=="soundIdle") return "fx";
+    return {};
+}
+inline QString literal(const QString &kind,QString clip) {
+    return kind+"@"+clip.replace('|','@').replace(',','.');
+}
+inline QString unpack(const QString &arg) {
+    return arg.section('@',1).replace('@','|').replace('.',',');
+}
+}
+
 // Each row is [trigger, condition, operand, action, argument, optional else action and argument]. Only validated
 // rows reach the runtimes. Node values are data, never executable code.
 QString validateRules(const QJsonArray &rules, GameKind kind);
@@ -35,16 +52,30 @@ struct PlayState {
     QPoint tile;
     struct Timer { int remaining, interval; };
     QMap<QString,Timer> timers;
-    void advance(int ms,const std::function<void(const QString &)> &fire);
+    static QString timerKey(const QString &name,const QUuid &owner) {
+        return owner.isNull() ? name : "@"+owner.toString(QUuid::WithoutBraces)+"."+name;
+    }
+    QString activeTimer(const QString &name,const QUuid &owner) const {
+        const auto key=timerKey(name,owner);
+        return timers.contains(key) ? key : name;
+    }
+    void advance(int ms,const std::function<void(const QString &)> &fire,
+        const std::function<void(const QString &,QUuid)> &owned={});
     QMap<QString,int> counters, quantities;
     QSet<QString> flags, zones;
     QSet<QUuid> hidden, disabled;
     QMap<QUuid,bool> solidity;
     int hp=100, maxHp=100, traceRow=0;
     bool traceElse=false;
-    QMap<QString,QString> hud;
+    QMap<QString,QString> hud, objectives;
+    QString tracked;
+    void track(const QString &name);
+    void inherit(const QJsonObject &carry,QSet<QString> &items);
     QString music, effect;
     int effectSerial=0, musicSerial=0;
+    int effectLeft=0, musicTime=0;
+    bool musicPaused=false, musicOnce=false;
+    bool audioActive() const { return effectLeft>0 || (!musicPaused && !music.isEmpty()); }
     QStringList dialogue;
     int choice=0;
     quint32 random=1;
@@ -60,10 +91,11 @@ struct PlayState {
     QJsonObject snapshot(const QSet<QString> &items) const;
     bool restore(const QJsonObject &data,QSet<QString> &items);
     bool writeSlot(const QByteArray &identity,const QJsonObject &data) const;
-    QJsonObject readSlot(const QByteArray &identity) const;
+    QJsonObject readSlot(const QByteArray &identity,const QByteArray &legacyIdentity={}) const;
     QStringList recent,executionLog;
     mutable QString slotError;
     void record(const QString &line);
+    QString setDebugCounter(const QString &name,int value);
     QString describe(const QSet<QString> &items) const;
 };
 class QPainter;
@@ -93,5 +125,6 @@ struct RuleContext {
     std::function<void(int,const QString &)> beforeAction;
     int calls=0;
     bool run(const QJsonArray &rules, const QString &trigger, PlayState &state,
-             const QMap<QString,int> *parameters=nullptr,int *output=nullptr);
+             const QMap<QString,int> *parameters=nullptr,int *output=nullptr,
+             const QMap<QString,QString> *clips=nullptr);
 };

@@ -4,6 +4,22 @@
 
 ![Pico Scene Studio with a sample project](help/images/new-game.png)
 
+## Try the example games
+
+Open [Locked Chest](examples/Locked%20Chest/Locked%20Chest.picoproject) and choose **Play Game**. Start the level, press **E** and listen for the locked sound. Walk forward to collect the key, then press **E** again. The lid lifts, sparks appear and you receive Gold. After 1.5 seconds, press **Enter** to follow the [Game Flow inventory check](help/34-game-flow.html#branch) to **Treasure collected**. [Inspect both branches](help/23-node-editor.html#outcomes) in Object Nodes.
+
+The [example guide](help/52-example-games.html) covers all 23 scenes and the [Courier prefab](examples/Courier.picoprefab). [Exit Run](examples/Exit%20Run.picoscene) uses a key and a locked gate to demonstrate [custom tile objectives](help/11-tile-games.html#goal). Open [Gem Patrol](examples/Gem%20Patrol.picoscene), press **F5**, **Enter**, then Right twice. Scout deals 20 damage. Stop and Shift + right-click Scout to edit its sprite and behavior. Scout and Guard share a Bump sound, so changing one effect updates both.
+
+Try the [Construction Kit examples](help/52-example-games.html#kit) for tile patrols, two-level quests, independent guard health and arena weapons. The [MCP guide](help/51-mcp.html#kit) shows the matching tool calls.
+
+Try [Firefly.mid](examples/Audio/Firefly.mid) at 125 ms and [Crystal.mid](examples/Audio/Crystal.mid) at 60 ms in the Music and Sound FX tabs. [Skyline.xm](examples/Audio/Skyline.xm) contains Cloud Run's lead and bass. Choose **Track 1** at 120 ms to recover the game melody. See the [MIDI and tracker guide](help/50-midi.html#sources) for controller lanes and chiptune previews.
+
+To play the examples through [local MCP tools](help/52-example-games.html#mcp), run the following command from the source folder with your editor path. The script works on temporary copies, checks game builds, previews and undoes edits, and reports the active clips.
+
+```sh
+python3 examples/play_examples.py build/audio/pico-scene-studio
+```
+
 ## Build a connected 3D adventure
 
 Open [Beacon Run – Harbor](examples/Beacon%20Run%20-%20Harbor/Beacon%20Run%20-%20Harbor.picoproject) and follow the [three-room walkthrough](help/39-beacon-run.html). Use **Project → World Map…** for doors and entrance points. The Node Editor includes room memory, quests, sight cones, a collision box editor and keyframe tracks for props and cameras. **Check Game Compatibility** lists each room’s largest assets.
@@ -16,11 +32,23 @@ Open [Beacon Run – Harbor](examples/Beacon%20Run%20-%20Harbor/Beacon%20Run%20-
 
 Choose **Help → First game walkthrough…** for a guided 3D project. The [node and UI walkthrough](help/40-studio-workflows.html) covers typed function calls, graph diagnostics, action breakpoints, patrol routes and HUD and panel layers.
 
-Press **F1** for the [offline guide](help/00-start.html). See [recovery and recent projects](help/28-project-tools.html), [project tools](help/29-project-browser.html), [release notes](CHANGELOG.md) and [roadmap](ROADMAP.md).
+Press **F1** for the [offline guide](help/00-start.html). See [recovery and recent projects](help/28-project-tools.html), [project tools](help/29-project-browser.html), [release notes](CHANGELOG.md) and the [Studio roadmap](ROADMAP.md) for editor, MCP, gameplay, audio and MIDI progress.
 
 ### Compose a soundtrack
 
 Open [Gem Audio](examples/Gem%20Audio.picoscene) and press **F5**, then **Enter**. Walk three steps right to hear the pickup effect. Choose **Gameplay → Audio Studio** to [write a melody, draw an effect and export a WAV](help/43-audio-studio.html). The SD game keeps compact tone sequences. Timing on physical boards still needs verification.
+
+### Try branching sound effects
+
+1. Open [Gem Signals](examples/Gem%20Signals.picoscene), press **F5**, then **Enter**. Walk three steps right to collect a gem. Listen for Coin.
+2. Take another step within three seconds. The Ready sound plays and cancels the timer. After the second pickup, stand still for three seconds to hear TooLate and see **Time expired**.
+3. Collect the last gem. Crystal plays as the music stops. Open **Gameplay → Node Editor** to inspect the two branches, or right-click a sound node and choose **Open Audio Studio**.
+
+The scene uses [shared signal inputs](help/23-node-editor.html#share) and the [Signal or timeout](help/49-subgraphs.html#outcomes) preset. An agent can use [MCP tools](help/51-mcp.html#ports) to edit the same graph.
+
+### Reuse one function with two soundtracks
+
+Open [Gem Rewards](examples/Gem%20Rewards.picoscene). Collect the first three gems to hear Loop and Coin. The last pickup calls the same function with Victory and Crystal. In the Node Editor, right-click either **Call function** node and choose **Call arguments** to change its [Music and Sound FX inputs](help/49-subgraphs.html#audio).
 
 ### Try moving props and collisions
 
@@ -56,6 +84,33 @@ The desktop workflow builds Linux x86-64 AppImage, macOS app ZIP and Windows x64
 
 Only USB installation needs [mpremote](https://pypi.org/project/mpremote/). USB installation targets PicoCalc with Pico 2 W. In [Project Settings](help/29-project-browser.html#board), choose **Automatic · use device screen** for a single Picoware MicroPython build that adapts at launch or select a fixed board. **Preview board** sets the desktop Play screen for Automatic. **Output colors** supports black and white and 4 or 16 gray levels. A 3D game requires the native engine. The compatibility check builds in memory. Confirm actual memory use and playability on your device.
 
+## Editor shortcuts, MIDI and trackers
+
+Choose **Gameplay → Music** or **Sound FX** to open that draft directly. **MIDI…** and **Tracker…** use the active tab. **Scene rules** reveals **Add Node** and **Subgraphs**. Right-click a command to pin it, or use [the ribbon guide](help/42-ribbon.html#gameplay) for keyboard access and customization.
+
+Right-click **Loop music** or **Play sound** and choose **Open Audio Studio**. Both tabs include [MIDI…](help/50-midi.html) for recording, chip audition, WAV rendering and conversion. Use **Tracker…** for XM, MOD, IT and S3M. Choose a track and phrase, then **Use tones** for up to 32 steps. **Export MIDI…** keeps the full edited arrangement. The [shortcut rule](AGENTS.md) and [shortcut audit](ROADMAP.md#direct-access-audit) apply across workspaces.
+
+## Local MCP server
+
+Launch the built executable directly from the MCP client. Use an existing working directory. A typical client configuration looks like this.
+
+```json
+{
+  "mcpServers": {
+    "studio": {
+      "command": "/absolute/path/to/pico-scene-studio",
+      "args": ["--mcp", "/absolute/path/to/game-workspace"]
+    }
+  }
+}
+```
+
+Use [the installation preview](help/51-mcp.html#delivery) to inspect an app without USB access. For a trusted client that needs to install on a PicoCalc, launch with `--mcp-device`, choose a port and confirm the preview digest. The installer checks the SD copy and asks for separate checksum approvals before replacing a game or backing up an older Apps copy.
+
+Use [the coverage report](help/51-mcp.html#coverage) to find tools by editor command or workflow. The [delivery test](tests/check_mcp_delivery.py) creates two games, checks breakpoints and clip edits, replays both games after reopening and builds standalone ZIPs. Run it with the editor executable as its first argument. An optional second argument names an existing empty directory for the two ZIPs.
+
+Ask for `tools/list`, then follow the [Gem Audio walkthrough](help/51-mcp.html). Save edits before ending the process. The optional `--mcp-ui` mode also allows a trusted local client to operate the editor through commands, keys and pointer events. That can open dialogs, access other paths and invoke external actions.
+
 ## Build from source
 
 ```sh
@@ -64,6 +119,8 @@ cd pico-scene-studio
 ```
 
 Use Git, CMake 3.20+, a C++17 compiler, Qt 6.5+ Widgets, Multimedia and Test, libarchive and zlib. The first configure downloads Pico Game Engine at `c2461ca4ce7937045d09f427815d40c08f79904d`. For an offline build, pass `-DFETCHCONTENT_SOURCE_DIR_PICO_ENGINE=/absolute/path/to/pico-game-engine` to CMake. No Python environment is required for the editor.
+
+CMake detects optional libopenmpt for trackers, libgme for register-based emulation and ALSA on Linux for live MIDI. On Arch these packages are `libopenmpt`, `libgme` and `alsa-lib`. Configure again after installing them. MIDI file editing, on-screen keys and modeled chip voices work without them.
 
 - **Linux** — Install the development packages for these dependencies. On Arch use `sudo pacman -S --needed base-devel git cmake qt6-base qt6-multimedia libarchive zlib`. For a desktop GPU, add OpenGL/EGL development libraries. Run `./start-editor.sh`.
 - **macOS** — Install Xcode Command Line Tools, then `brew install cmake qt libarchive` and run `./start-editor.sh`.
@@ -90,7 +147,7 @@ Use **Help → View Log…** in Studio or the Asset Editor to inspect recent act
 
 In **Asset Library**, filter by **All categories** or use **Set category…** to choose or create a group. Categories are local to your Studio profile and work with search, type filters and Favorites.
 
-To edit a mesh in Blender 5.0 or newer, check **Options → Editor Settings… → Blender**, then select a model in the library and click **Edit in Blender…**. Studio includes the Picoware bridge. For a placed mesh, click the Blender icon beside **Asset Editor** on the **Design** toolbar. In Blender’s right sidebar (**N**), choose **Studio → Send to Studio**. Turn on **Close after send** to quit that session after a successful transfer. Save any .blend work first. See the [Blender guide](help/31-blender.html) for UV, texture and animation limits.
+To edit a mesh in Blender 5.0 or newer, check **Options → Editor Settings… → Integrations**, then select a model in the library and click **Edit in Blender…**. Studio includes the Picoware bridge. For a placed mesh, click the Blender icon beside **Asset Editor** on the **Design** toolbar. In Blender’s right sidebar (**N**), choose **Studio → Send to Studio**. Turn on **Close after send** to quit that session after a successful transfer. Save any .blend work first. See the [Blender guide](help/31-blender.html) for UV, texture and animation limits.
 
 New games use [Project Assets](help/44-project-assets.html). Studio stores shared models, sprites, textures, animation, music, sound effects and UI in `assets/`, with scene layouts and saved groups in `graphs/`. **Project → Project Assets…** shows saved dependencies and flags unused and duplicate files. **Project → Upgrade Project…** makes a separate copy of an older project. **Archive Project…** includes the project sources. Player packages remain self-contained.
 
@@ -168,7 +225,7 @@ The [scene ribbon](help/42-ribbon.html) groups tools by task. **Design** follows
 
 In each viewport, **Display** offers **Textured**, **Solid**, **Wireframe** and **Textured + Edges**. The 2D Layout also offers **Footprints**, its default. The tile painter has its own **Display** menu. Each workspace remembers its choice, and the 3D setting applies across Quad View. [Viewport shading comparison](help/18-display-modes.html)
 
-Choose **Options → Editor Settings…** to preview five editor themes. **OK** saves the theme for future sessions. [Appearance walkthrough](help/16-appearance.html)
+Open [Editor Settings](help/16-appearance.html) with **Ctrl+,** and press **Ctrl+F** to find a theme, ribbon size, display option, node check, UI Designer snapping, audio chip, MIDI default or integration. **Apply** saves across projects. **Reset this page** stages just one section. Agents can inspect and preview preferences through [studio.settings](help/51-mcp.html#preferences).
 
 Choose **View → Quad View** (Ctrl+Alt+Q) or choose **Quad View** in the view selector to show Top, Left, Front, and 3D together. Middle-drag to pan and scroll to zoom in each fixed orthographic pane. Selecting or transforming an object updates all four views. Play uses the 3D pane. Toggle Quad View again to return to the layout map and 3D view.
 

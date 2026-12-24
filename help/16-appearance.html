@@ -1,35 +1,61 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Editor Settings and themes</title></head>
+<html lang="en"><head><meta charset="utf-8"><title>Editor Settings — themes, workspace, nodes, audio, MIDI and integrations</title></head>
 <body>
-<h1>Editor Settings and themes</h1>
-<p>Appearance changes the colors of the editor, including panels, menus and the 2D layout grid. You can try it while a project is open. In <a href="43-audio-studio.html">Audio Studio</a>, notes, pitch curves and selected steps use the same theme. The game keeps its authored colors.</p>
+<h1>Editor Settings</h1>
+<p>Choose <b>Options → Editor Settings…</b> or press <b>Ctrl+,</b>. Preferences follow you across projects. On a narrow window the sections move above the settings. Scroll across them or use the arrow keys.</p>
+<h2>Find and reset a setting</h2>
+<ol>
+<li>Press <b>Ctrl+F</b> and type <b>chord</b>. The page scrolls to <b>Convert chords</b> and outlines the matching row. Press Enter to focus the control. Try <b>midi grid</b>, <b>live updates</b> or <b>sound chip</b> for other settings.</li>
+<li>Change the value. A dot beside the section marks pending changes. Press Esc to clear the filter. With the section list focused, Tab moves into its controls. You can click a switch’s label or description to toggle it.</li>
+<li>Click the reset arrow beside the setting to stage its default. Other settings keep their values. Click <b>Apply</b> to save or <b>Cancel</b> to discard pending changes.</li>
+</ol>
+<p><img src="images/settings-search.png" width="610" alt="A search for chord highlights Convert chords in a narrow window"></p>
+<p>If Studio cannot save, it keeps the draft open. Check write access and disk space, then click <b>Apply</b> again.</p>
 <h2>Preview and keep a theme</h2>
 <ol>
-<li>Choose <b>Options → Editor Settings… → Appearance</b> or press <b>Ctrl+,</b>. The current editor theme is selected.</li>
-<li>Click a theme or use the up and down arrows. Watch the dialog, scene browser and <a href="42-ribbon.html">ribbon</a> change together. Button icons follow the theme. The active tool stays highlighted. Try <b>Parchment</b> for a warm light workspace or <b>Forest</b> for a muted dark one.</li>
-<li>Click <b>OK</b> to keep the theme. It applies to other projects and the next editor session. Click <b>Cancel</b> or press <b>Esc</b> to return to the theme you started with.</li>
+<li>In <b>Appearance</b>, click a theme or use the arrow keys. The editor, <a href="42-ribbon.html">ribbon</a> and Audio Studio change together. Game colors stay the same.</li>
+<li>Choose <b>Mist</b> and click <b>Apply</b>. The window stays open. Try <b>Forest</b>, then click <b>Cancel</b>. The editor returns to Mist, your last applied theme.</li>
 </ol>
-<p><img src="images/appearance.png" width="490" alt="Editor Settings dialog showing all five theme swatches with Mist selected"></p>
-<h2>Set up your views</h2>
+<p><img src="images/appearance.png" width="660" alt="Five theme previews in Editor Settings with Mist selected"></p>
+<p><b>OK</b> saves all pending changes and closes the window. <b>Reset → Reset this page</b> stages the defaults for one section. <b>Reset → Restore Defaults</b> covers all seven sections, including automatic graphics card and Blender selection. Review the result before saving. <b>Cancel</b> discards changes since the last Apply.</p>
+<h2 id="workspace">Set up the workspace and views</h2>
 <ol>
-<li>Open <b>Display</b>. Choose the <a href="18-display-modes.html">3D renderer, graphics card and shading</a>. Try <b>Solid</b> in 3D and <b>Footprints</b> in 2D. Switch each grid on or off independently.</li>
-<li>Click <b>Apply</b> to save and keep the window open. The Display menus in the views share these settings. The active renderer appears below the renderer choice.</li>
-<li>Open <b>Play</b>. Clear <b>Expand the 3D view during Play</b> to keep all four panes visible while playing in Quad View. Click <b>OK</b> and start Play to see the result.</li>
+<li>In <b>Workspace</b>, choose <b>Compact</b> for <b>Ribbon size</b>. Click <b>Apply</b>. The ribbon uses less space and keeps your pins and group order. You can also switch off <b>Show Welcome on startup</b>.</li>
+<li>In <b>Display</b>, choose the <a href="18-display-modes.html">3D renderer, graphics card and shading</a>. Try <b>Solid</b> in 3D and <b>Footprints</b> in 2D. Switch each grid on or off independently.</li>
+<li>In <b>Workspace</b>, switch off <b>Expand the 3D view during Play</b>. Click <b>OK</b> and start <a href="05-play.html">Play</a> in Quad View. All four panes stay visible.</li>
 </ol>
-<p><img src="images/settings-display.png" width="490" alt="Display settings for the 3D renderer, shading, 2D layout and grids"></p>
-<h2>Choose a Blender installation</h2>
+<p><img src="images/settings-display.png" width="660" alt="Display settings for the 3D renderer, shading, 2D layout and grids"></p>
+<h2 id="customize">Customize commands without leaving Settings</h2>
 <ol>
-<li>Open <b>Blender</b>. Leave <b>Blender executable</b> empty to see the automatically detected path.</li>
-<li>Click <b>Browse…</b> to select Blender 5.0 or newer and click <b>OK</b>. The library’s <a href="31-blender.html">Edit in Blender…</a> command opens models in that installation.</li>
+<li>Open <b>Workspace → Keyboard shortcuts…</b>. Search for a command, select it, record a free key combination and click <b>Assign</b>. The command list shows the new binding. A conflict names the existing assignment.</li>
+<li>Use <b>Reset</b> to restore that command’s shortcut or <b>Pin</b> to add it to the ribbon. Click <b>Done</b> to return to Settings. Changes here save immediately.</li>
+<li>Choose <a href="42-ribbon.html">Customize ribbon…</a> or <a href="17-pie-menus.html">Pie Menu Editor…</a> to rearrange groups or slices. Each editor has its own OK and Cancel. Closing Settings leaves changes saved in those editors intact.</li>
 </ol>
-<p><b>Restore Defaults</b> resets all four tabs, including automatic Blender detection. Click <b>Apply</b> or <b>OK</b> to save them. Cancel discards changes made since the last Apply.</p>
-<h2>Find a palette</h2>
-<ul>
-<li><b>Harbor</b> is the default dark blue-gray palette with a sea-glass accent.</li>
-<li><b>Graphite</b> pairs neutral charcoal with soft lavender.</li>
-<li><b>Forest</b> pairs deep moss with sage.</li>
-<li><b>Parchment</b> pairs warm ivory with umber.</li>
-<li><b>Mist</b> pairs soft blue-gray with lake blue.</li>
-</ul>
-<p>See <a href="15-workspace.html">Use canvas overlays and pie menus</a> to arrange the workspace shown behind the dialog.</p>
+<p><img src="images/settings-workspace.png" width="660" alt="Workspace with direct buttons for ribbon groups, keyboard shortcuts and pie menus"></p>
+<h2 id="nodes">Control node updates and snapping</h2>
+<ol>
+<li>Open <b>Nodes and checks</b>. Turn on <b>Snap layers to 8 px</b> and click <b>OK</b>.</li>
+<li>Open <a href="40-studio-workflows.html">UI Designer</a>. <b>Snap to 8 px</b> is checked. Drag a HUD layer to see it move in eight-pixel steps.</li>
+</ol>
+<p>Turn on <b>Live node updates</b> to apply valid scene rules as you edit. Save the project separately. Use the other switches to refresh Problems automatically, preview linked changes and update item references on rename.</p>
+<p><img src="images/settings-nodes.png" width="660" alt="Nodes and checks with switches for live updates, layer snapping and project checks"></p>
+<h2 id="audio">Set different voices for Music and Sound FX</h2>
+<ol>
+<li>In <b>Audio Studio</b>, choose <b>NES · Pulse</b> for <b>Music chip</b> and leave <b>Sound FX chip</b> at its current value. Click <b>Apply</b>, then <b>OK</b>.</li>
+<li>Open <a href="43-audio-studio.html">Audio Studio</a> and switch tabs. Each tab has its own <b>Chip</b> for desktop preview and WAV export. A chip change here is temporary. Saving a new default updates the corresponding tab.</li>
+</ol>
+<p>Switch off <b>Preview edits</b> to draw notes silently. The piano keys and <b>Play</b> still work. These preferences leave game clips unchanged.</p>
+<p><img src="images/settings-audio.png" width="660" alt="Separate Music and Sound FX chips and Preview edits"></p>
+<h2 id="midi">Set MIDI and tracker defaults</h2>
+<ol>
+<li>Open <b>MIDI and Tracker</b>. Set <b>Grid and note length</b> to <b>1/8</b> and <b>Note velocity</b> to <b>87</b>. Choose <b>Lowest note</b> under <b>Convert chords</b> and click <b>OK</b>.</li>
+<li>Open <a href="50-midi.html">MIDI…</a> in Audio Studio. Grid and Length start at an eighth note in ticks. New grid notes and on-screen keys use velocity 87. Hardware keeps its own velocity. Conversion starts with the lowest note in each chord.</li>
+</ol>
+<p>Timecode files use 100 ticks. Turn off <b>Monitor keys</b> to record silently through the desktop synth. In <b>Keyboard and ports</b>, click <b>Refresh ports</b> to see the MIDI backend, available inputs and outputs. The list shows <b>None</b> for an empty direction. This check makes no connections. Select ports explicitly in MIDI… each session. MIDI Learn remembers mappings per input. The tracker status shows whether this build can <a href="50-midi.html#tracker">import tracker modules</a>.</p>
+<p><img src="images/settings-midi.png" width="660" alt="MIDI defaults, chord conversion and tracker import availability"></p>
+<h2>Check integrations</h2>
+<ol>
+<li>Open <b>Integrations</b>. Leave <b>Blender executable</b> empty for automatic detection or click <b>Browse…</b> to select Blender 5.0 or newer. Click <b>OK</b>. <a href="31-blender.html">Edit in Blender…</a> uses that installation.</li>
+<li>Check <b>MCP access</b> to see how this session started. Access is read-only here. See <a href="51-mcp.html#preferences">Change editor preferences with MCP tools</a> for the structured settings.</li>
+</ol>
 </body></html>

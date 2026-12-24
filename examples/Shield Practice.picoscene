@@ -163,6 +163,27 @@
             "",
             "message",
             "Defeated! +1 Coin"
+        ],
+        [
+            "start",
+            "always",
+            "",
+            "music",
+            "Duel|140|165,0,247,165,196,0,247,0,147,0,220,147,185,0,220,0"
+        ],
+        [
+            "function:blocked",
+            "always",
+            "",
+            "sound",
+            "Block|55|988,659,988"
+        ],
+        [
+            "function:hurt",
+            "always",
+            "",
+            "sound",
+            "Strike|45|196,147,98"
         ]
     ],
     "shadows": true,

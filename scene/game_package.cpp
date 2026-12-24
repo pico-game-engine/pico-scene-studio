@@ -82,6 +82,7 @@ QString archiveProject(const QString &path, const QString &manifest, const QStri
         project_assets::Store store(root);
         QList<project_assets::Entry> assets;
         error=store.inspect(scenes,assets);
+        for(const auto &entry:assets)if(!entry.issue.isEmpty() && (!entry.uses.isEmpty() || !entry.parents.isEmpty()))return entry.issue;
         if (!error.isEmpty()) return error;
     }
     const auto result = writeZip(path,[&](archive *zip) {
@@ -123,11 +124,11 @@ QString archiveProject(const QString &path, const QString &manifest, const QStri
 QString write(const QString &path, const QString &name, const QByteArray &app, bool tiles, bool arena, const QJsonObject &info, bool flow) {
     const auto inside = QByteArray(gamesDir) + name.toLatin1() + ".py";
     QString controls = tiles
-        ? "Press Center to start. Move with the arrows. Collect all gems, then press Center to restart."
+        ? "Read the goal on the title screen. Press Center to start. Move with the arrows. After the game ends, press Center to restart."
         : arena ? "Move with Up/Down, turn with Left/Right and press Center to fire. Clear all rivals before your shield runs out. Press Center to restart."
         : "Use Up and Down to walk, Left and Right to turn, and Center to interact.";
     if (flow) {
-        if (tiles) controls="Move with the arrows and collect the gems.";
+        if (tiles) controls="Move with the arrows and follow the goal shown at the start of each level.";
         controls="Use Up and Down to choose a menu item and Center to select or continue. "+controls;
     }
     const auto readme = QString("%1\n%2\n\n"

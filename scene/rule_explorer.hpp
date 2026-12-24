@@ -1,4 +1,5 @@
 #pragma once
+#include "item_shortcuts.hpp"
 #include "node_canvas.hpp"
 #include "studio_icons.hpp"
 #include "prefabs.hpp"
@@ -369,6 +370,18 @@ public:
         connect(tree,&QTreeWidget::itemClicked,this,[this](auto *item){
             if (item->parent()) activate(item);
             else item->setExpanded(!item->isExpanded());
+        });
+        itemShortcuts(tree,[this](auto add,auto *item){
+            if(!item->parent()) return;
+            add("Show in graph",[this,item]{activate(item);});
+            const int i=item->data(0,Qt::UserRole).toInt();
+            if(i<0 || i>=canvas.graph.size()) return;
+            auto title=designerLabel(canvas.graph.at(i));
+            if(title.isEmpty()) title="Node actions…";
+            add(title,[this,item,i]{
+                activate(item);
+                if(canvas.current()==i && canvas.designer) canvas.designer(i);
+            });
         });
         connect(tree,&QTreeWidget::itemActivated,this,[this](auto *item){activate(item);});
         connect(tabs,&QTabBar::currentChanged,this,[this](int tab){

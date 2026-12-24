@@ -1,68 +1,197 @@
-# Picoware game creation studio roadmap
+# Pico Scene Studio roadmap
 
-A creator should be able to start a project, build its scenes, give objects behavior, press Play, and run the same game on a Picoware device. The C++ desktop editor is the starting point. Pico Game Engine provides the game runtime. PicoGTA supplies a demanding example of a procedural 3D world, and two starter games will exercise both 2D and general-purpose 3D authoring.
+[Completed](#completed) · [Awaiting verification](#implemented-awaiting-verification) · [Remaining development](#remaining-development) · [Future ideas](#future-ideas)
 
-## Music and sound effects
+**Milestone 15 is in progress.** An MCP client created, tested, reopened and packaged a 2D and a 3D game. Both packages passed in the silent Picoware simulator. All 23 automated tests passed. See the [coverage report and remaining gaps](#coverage).
 
-Open [Gem Audio](examples/Gem%20Audio.picoscene) to hear a melody and pickup effect in Gem Trail. [Audio Studio](help/43-audio-studio.html) provides a piano roll, a pitch editor and WAV export. The [audio roadmap](AUDIO_ROADMAP.md) tracks physical PicoCalc timing checks and future song arrangements.
+**Next step** · Let an agent preview, apply or discard a pending scene graph draft with a conflict check. The [physical MIDI keyboard test](#keyboard) can run separately.
 
-## Where we are
+Each milestone has one permanent ID. When its status changes, move the row and keep the number. The 2D and 3D starters share ID 4.
 
-The editor already places and transforms objects, imports meshes, textures and billboards, generates the full static PicoGTA map or individual blocks, previews a scene in a separate window, and exports a C++ level. The offline guide covers these workflows. The original Python studio also has asset creation tools worth reusing. The C++ header export needs a host game. The one-room project can also build a self-contained Picoware SD app with walking and collision for face-colored mesh scenes on flat ground.
+<a id="picoware-game-creation-studio-roadmap"></a>
+<a id="next-milestones--mcp-game-logic-and-midi"></a>
+<a id="where-we-are"></a>
+<a id="milestones"></a>
+<a id="delivery-and-acceptance-criteria"></a>
 
-The desktop editor supports 4,096 objects per scene. PicoGTA’s 100-block street and building layout uses 1,939. A creator can already open, edit and save that map. The C++ exporter still creates every placed object at level startup. Desktop Play and the SD player can stream free meshes, City roads and lots. The C++ header exporter still loads the whole scene.
+## Completed
 
-## Milestones
+These capabilities are available in the stated environments. Device checks for newer builds are tracked separately.
 
-| Order | What the creator can do | First working example |
+| ID | Delivered | Evidence and scope |
 | --- | --- | --- |
-| 1. Create a playable project | Choose a starter, set the opening scene, press Play, and build for one Picoware device. Give each project its own assets and scenes. Existing standalone scenes still open. | Make a one-room game from an existing scene and walk through it on both desktop and PicoCalc. Use this to establish the build and packaging path early. |
-| 2. Author larger worlds | Edit a whole map while the runtime activates nearby objects as needed. Give objects stable identities so edits survive saving, reopening and travel. Show active object counts and measured device costs separately from the total placed. | Reconstruct the full PicoGTA street grid, customize one block, save, reopen, walk away and return. Check roads across block boundaries, object picking and collision. Record peak memory and frame times on PicoCalc. |
-| 3. Make a game with rules | Author events in the inspector using triggers, conditions and actions. Add pickups, interaction prompts, messages, HUD indicators and scene transitions. Reserve C++ hooks for compiled games. | Place a key and a door in two rooms. The player can tell how to interact, why the door is locked and when they have the key. Run the same rules in desktop Play and on PicoCalc. |
-| 4a. Author a 2D game | Lay out tiles, animate sprites, and add pickups, sound and a score display. | Finish a top-down collection game from its title screen through scoring and restart. |
-| 4b. Author a 3D game | Build rooms with meshes and billboards, choose a player camera, and place obstacles and triggers. Reuse the same input, UI, sound, project and Play commands. | Finish a first-person exploration game by finding a key, opening a door, reaching the exit and restarting. Run both milestone 4 games on the desktop and PicoCalc. |
-| 5. Package and share | Build a distributable game with its assets, report missing files at their source, and show build output. Add device presets as each one is verified. | Install the packaged game on a clean target, launch it from Picoware, and play through it without the editor or the developer’s asset library. |
+| 1 | Projects and starter games | Open an existing scene, set an entry room and build a playable [Picoware app](help/21-new-game.html). |
+| 3 | Interaction rules and player feedback | Key and Door passed pickup, prompt, HUD, travel and restart checks on PicoCalc. |
+| 4 | 2D and 3D authoring | [Gem Trail](help/11-tile-games.html) and [Beacon Run](help/12-exploration.html) passed desktop, simulator and PicoCalc playthroughs. |
+| 5 | Packaging and direct USB installation | [Package Game](help/13-packaging.html) creates a standalone ZIP. Packaged Beacon Run passed a physical [USB installation](help/14-usb-install.html) on PicoCalc with Pico 2 W. |
+| 6 | Canvas and workspace layout | [Canvas overlays](help/15-workspace.html), saved layouts and detachable views preserve camera and selection. |
+| 7 | Placement and editing | Asset search, transforms, tile brushes, [editor shortcuts](#direct-access-audit), panel toggles and [preferences](help/16-appearance.html) are available. |
+| 8 | Play and Build controls | Both Play modes, packaging and the Build menu’s simulated transfer passed desktop checks. |
+| 10 | Editor operations through MCP | The [stdio test](tests/check_mcp.py) covers project, graph, asset, Play, history and delivery operations. See the [tool mapping](#node-editor-and-mcp-progress). |
+| 11 | Separate Music and Sound FX nodes | [Audio Studio](help/43-audio-studio.html) supports editing, audition, project tracks and typed clip inputs. [Gem Audio](examples/Gem%20Audio.picoscene) exercises independent triggers. |
+| 12 | Desktop MIDI editing and conversion | [MIDI files](help/50-midi.html) in formats 0, 1 and 2, track and event edits, controller lanes, MIDI export, WAV rendering and tone conversion. |
+| 13 | Reusable game logic | [Construction Kit](#node-construction-kit) covers object outcomes, ordered actions, typed calls, groups, breakpoints, stable node IDs and graph recovery. |
+| 16 | Gameplay audit fixes | [Exit Run](examples/Exit%20Run.picoscene), [Gate Patrol](examples/Gate%20Patrol.picoscene), [Key Delivery](examples/Key%20Delivery/Key%20Delivery.picoproject), [Guard Duty](examples/Guard%20Duty.picoscene) and [Target Practice](examples/Target%20Practice.picoscene) cover all six gameplay tasks. |
+| 17 | Desktop chiptune previews and tracker conversion | [Chip voices](help/50-midi.html#chip) and [XM, MOD, IT and S3M conversion](help/50-midi.html#tracker) depend on the available libraries. Games play compact tones. |
 
-## Milestones 6–9 · A calmer editor
+## Implemented, awaiting verification
 
-The previous default 3D scene layout opened the Asset Library, object list, Transform inspector, 2D Layout and 3D View together. Box Select, Lasso and Snap appeared in both viewport toolbars. Export C++ shared the main strip with Play. Placing a crate took only a small part of that interface.
-
-The design reference is Fusion’s large canvas, compact browser and tools that appear when the task calls for them. In Scene Studio, opening a project should choose the appropriate tools automatically. Play, Save and Undo should stay in familiar places across projects. [Autodesk Fusion desktop interface](https://help.autodesk.com/view/fusion360/ENU/?contextId=LP-STEPS-P13N-SNP-GS-OTH-CRD-1)
-
-| Milestone | What changes for the creator | How we will check it |
+| ID | Check | What would close it |
 | --- | --- | --- |
-| 6. Give the scene the window | A 3D project opens with one large 3D canvas and a narrow scene browser. Gem Trail opens directly in its tile map. A labeled view control offers 2D Layout, 3D, Split and Quad where applicable. Keep the orientation gizmo in the corner. | Open Beacon Run and Gem Trail at 1280 × 720. The canvas takes most of the window in each. Switch a 3D scene to its 2D layout and back with its selection and camera intact. Check a detached view and an existing saved layout. |
-| 7. Make placing and editing obvious | **Add Asset** opens the searchable library beside the canvas. Drag in a prop or double-click to place it. A compact tool strip groups selection and transforms. Selecting a prop reveals its properties, including exact values and events. Tile projects show brushes and sprite controls. | Starting from the canvas, place a crate, rotate it, set its height, undo and press Play. Repeat with a gem placement in the tile painter. A first-time user can find each action using visible labels. Existing shortcuts, right-click menus and detached panels still work. |
-| 8. Bring testing and delivery within reach | Keep Play visible. Its adjacent menu offers a separate play window. A single labeled **Build** menu holds Install on PicoCalc, Package Game and exports. Play shows Pause and Stop. Build Output opens for results and can be reopened later. | Move a prop, press Play, stop, and install the edited game from the same scene. Package it from the same menu. Return to the same selection and view after each task. |
-| 9. Verify the everyday workflows | Walk through both starter games on a fresh layout and a customized layout. Refine controls that are hard to find at laptop size or depend on an unexplained icon. Update the searchable offline walkthroughs and their screenshots as each milestone lands. | Have someone unfamiliar with the layout place a prop, add a pickup rule, paint a gem, find Quad View and install a game using the UI. Record where they hesitate and retest those steps. Check keyboard navigation and reopening a saved layout. |
+| 9 | First-time creator walkthrough | Observe someone using both starters on fresh and customized layouts. Try a prop, a pickup rule, a gem, Quad View, keyboard navigation, layout restore and installation. Record where they hesitate and retest. |
+| 14 | Linux MIDI input, recording and playback | Run the [physical keyboard test](#keyboard) for both clip types. Compare virtual and physical timing, held notes, sustain, controller input, clock and reconnect behavior. |
+| 18 | Current installation paths | Use an authorized physical PicoCalc to verify the Build menu and MCP installer separately. Check the SD file, launch, update and relaunch. The newer paths have simulated transfer evidence. |
+| 19 | Audio responsiveness on PicoCalc | Run the [speaker and timing checks](#physical-audio) and record input latency, sound, drift, frame time and heap. Compare chip previews with the relevant hardware separately. |
+| 20 | Exported gameplay and large scenes | Run the newer Construction Kit examples on a board. Check [streaming and save budgets](#runtime-stress-test) on the full city, including roads, collision and returning to an edited block. Stop on a Back stall. |
+| 21 | Additional display profiles | Measure contrast, controls and memory on Flipper Zero and POOM with the applicable monochrome or grayscale [board profiles](help/29-project-browser.html#board). |
+| 22 | File compatibility | Compare [MIDI round trips](#file-checks) with an independent reader. Check additional tracker dialects with real projects and document conversion losses. |
 
-Milestones 6–8 are implemented. On a fresh layout at 1280 × 720, Beacon Run’s 3D canvas grew from 422 × 490 to 1077 × 611 at the same camera framing. With Scene Objects, Asset Library and Transform now floating over the canvas, Beacon Run uses the full 1280 × 611 viewport even with all three panels open. Gem Trail opens directly in a 1280 × 630 tile painter. Desktop checks covered selection and camera retention across all four layouts, detaching a view, restoring a saved layout, editing a prop from its overlay, brush and object pies, undo, both Play modes and ZIP packaging. The new Build menu’s install route was exercised with a simulated USB transfer. Physical USB installation was verified in milestone 5. The six-step [first game walkthrough](help/40-studio-workflows.html#tour) is available under Help. Independent first-time creator observation remains open. [Use canvas overlays and pie menus](help/15-workspace.html)
+## Remaining development
 
-## Player feedback in milestone 3
+| ID | Work | Acceptance check |
+| --- | --- | --- |
+| 2 | Finish large-world loading | Add bounded activation to C++ header exports. Check stable IDs, picking, collision across blocks, save and return. Report active and placed counts separately. Desktop Play and the SD player already stream selected content. |
+| 15 | Close [MCP coverage gaps](#coverage) | The 2D and 3D workflows passed. Finish pending graph edits, session recovery and live MIDI control through structured tools. Keep checking gestures and dialog fields as the inventory grows. |
+| 23 | Extend [graph routing](#more-versatile-game-logic) | Route integer results to several exits and forward outer parameters. Verify execution order, typed audio references and trace parity after reuse in another scene. |
+| 24 | Link clips across rooms | Give shared clips stable IDs, support independent copies and [verify archives](#shared-clips) with an empty preset library. |
+| 25 | Save editable arrangements and longer songs | Preserve sources and event timing, arrange patterns and marker loops, expose target limits and keep older fixed-step clips readable. See [arrangement checks](#arrangements). |
+| 26 | Extend playback controls | Add fades, queued changes, marker events, room continuity and effect priority, cooldown and interruption controls. Test [overlapping requests](#playback-controls) with sound enabled and disabled. |
+| 27 | Improve MIDI editing and rendering | Extend the drum grid, selection and automation tools, instrument fidelity and [conversion reports](#conversion). Preserve the source when reducing to game tones. |
+| 28 | Extend live MIDI | Handle clock loss and reconnection, calibrate latency, add loop overdub and expand [port and recording support](#live-midi) to Windows and macOS. |
+| 29 | Resolve the physical Back stall | Reproduce the deferred device issue in isolation, fix the cause and verify return to the desktop and relaunch. Keep physical evidence separate from simulator timings. |
+
+## Future ideas
+
+These proposals depend on hardware, platform support or measured performance. They are outside the current delivery commitments.
+
+| ID | Idea | Decision point |
+| --- | --- | --- |
+| 30 | [MPE, MIDI 2.0 and Universal MIDI Packets](#advanced-midi) | Establish compatible endpoints and verify expressive per-note input, playback and MIDI 1.0 fallback. |
+| 31 | [Richer game audio](#audio-experiments) | Test rendered loops, adaptive music and overlapping effects against measured SD, input and frame budgets before considering live synthesis or spatial mixing. |
+| 32 | More board profiles | Evaluate Cardputer and ADV audio individually. Revisit Flipper One and e-paper when their display and runtime details are available. |
+
+---
+
+**Reference and test procedures** · [Editor](#editor-evidence) · [MCP](#coverage) · [Audio and MIDI](#audio) · [Runtime](#runtime-stress-test)
+
+The sections below explain how to reproduce checks and interpret results. Update the status tables above when work changes.
+
+<a id="editor-evidence"></a>
+<a id="editor-settings-audit"></a>
+<a id="direct-access-audit"></a>
+<a id="milestones-69--a-calmer-editor"></a>
+<a id="player-feedback-in-milestone-3"></a>
+<a id="keep-the-workflow-short"></a>
+
+<details>
+<summary>Editor evidence, settings and shortcut checks</summary>
+
+**Desktop and physical evidence**
+
+The [first game walkthrough](help/40-studio-workflows.html#tour) covers the common editor tasks. Use [the design rules](AGENTS.md) when adding commands. Each editor feature needs a working example, offline help and a structured MCP operation.
+
+On a fresh layout at 1280 × 720, Beacon Run’s 3D canvas grew from 422 × 490 to 1077 × 611 at the same camera framing. With Scene Objects, Asset Library and Transform now floating over the canvas, Beacon Run uses the full 1280 × 611 viewport even with all three panels open. Gem Trail opens directly in a 1280 × 630 tile painter. Desktop checks covered selection and camera retention across all four layouts, detaching a view, restoring a saved layout, editing a prop from its overlay, brush and object pies, undo, both Play modes and ZIP packaging.
+
+Earlier hardware runs used PicoCalc with Pico 2 W and Picoware MicroPython. The one-room project passed walking, turning, collision, exit and relaunch with scripted input. Key and Door passed locked-door, pickup, inventory, travel, exit and relaunch checks. Gem Trail passed a four-gem playthrough and restart. Beacon Run passed key, door, exit and restart checks. Both packaged starters ran on clean simulated cards. Packaged Beacon Run also passed physical installation, completion, restart and relaunch.
+
+**Player feedback check**
 
 1. Select the key and add a pickup rule. Choose **Show message** and enter “Picked up the brass key.” The message appears briefly while the player keeps moving.
 2. In the project HUD, add an **Item indicator**, choose **Brass Key** and pick a screen corner. It appears while the player holds the item and updates automatically when inventory changes.
-3. Select the door and give it an **Interact** prompt. Approaching the door shows the bound button and the word “Open”; walking away clears it. Trying the door without the key displays “Find the brass key.” With the key, the door opens into the next room.
+3. Select the door and give it an **Interact** prompt. Approaching the door shows the bound button and the word “Open”. Walking away clears it. Trying the door without the key displays “Find the brass key.” With the key, the door opens into the next room.
 
 Use the same screen-space HUD in 2D and 3D. Preview the prompt, message and item indicator together at PicoCalc resolution so the creator can check readability. The illustrated offline walkthrough is available under “Author events, interaction prompts and the inventory HUD”.
 
-## Keep the workflow short
+**Editor settings**
 
-Use the first playable project to decide which settings deserve a place in the UI. A starter should supply working input, camera and build defaults. Keep Play for quick desktop checks and Install on PicoCalc for a deliberate hardware test. Each milestone should ship a small example and a searchable offline walkthrough with screenshots. Device memory and frame-time budgets should come from measurements on the named target.
+| Scope | Where the choice belongs |
+| --- | --- |
+| Personal defaults across projects | [Editor Settings](help/16-appearance.html) and `studio.settings` cover appearance, workspace, display, node updates, reference checks, HUD snapping, separate Music and Sound FX preview chips, edit audition, MIDI grid and velocity, monitoring and chord conversion. |
+| Workspace customization | Ribbon groups, pins, shortcuts and pie menus keep their dedicated editors. Changing ribbon size preserves the arrangement. |
+| Game and clip content | Rules, node targets, track assignments, tracker ranges, conversion timing and individual clip edits stay in their respective editors. A preference change leaves scene data intact. |
+| Hardware and access | MIDI ports require explicit selection. Learn mappings stay per input. Blender and graphics card selection stay local. Settings reports tracker availability and MCP launch mode. |
 
-The one-room workflow has passed in desktop Play, the Picoware PicoCalc simulator and on a physical PicoCalc with Pico 2 W. The physical test covered launch, walking, turning, wall collision, exit and relaunch with scripted input. The Key and Door game passed its locked door, pickup, inventory indicator, travel, exit and relaunch checks on PicoCalc. The Key and Door project includes editable touch and interaction events, inventory, messages, a HUD indicator and two linked rooms. Large-world runtime loading and device measurements are deferred.
+**Direct access audit**
 
-Milestone 4a is playable. The [Gem Trail walkthrough](help/11-tile-games.html) covers painting tiles, drawing animated player and gem sprites, and exporting a top-down collection game. The editor, simulator and physical PicoCalc passed a four-gem playthrough and restart. Milestone 4b is playable. [Beacon Run](help/12-exploration.html) adds an editable first-person camera height, audible rules, an animated billboard exit, a completion message and a replay that resets both rooms. The desktop editor, PicoCalc simulator and physical PicoCalc passed the key, door, exit and restart checks. Milestone 5 is complete for PicoCalc (Pico 2 W) running Picoware MicroPython. [Package and share a game](help/13-packaging.html) creates a ZIP containing the installable app and player instructions. Build Output lists the included rooms and identifies the source of a failed build. Beacon Run and Gem Trail each passed a playthrough on a clean simulated card using only their extracted app. The packaged Beacon Run also passed installation, completion, restart and relaunch on a physical PicoCalc.
+The [design rule](AGENTS.md) applies to every new editor and item type. Recheck these routes whenever the destination changes.
 
-The editor can also [install the current game over USB](help/14-usb-install.html). The same command updates a previously installed game and checks the file on the PicoCalc SD card.
+| Starting point | Shortcut or exception |
+| --- | --- |
+| Scene rules and Rule Explorer | Right-click the target to edit its exact clip, HUD, panel, timeline, patrol, route, states, box or function. Input sockets keep disconnect. |
+| Object nodes, Scene Objects and Game Flow | Use the corresponding event, properties, node or flow action. Preserve existing canvas navigation. |
+| Room list, Project Assets and Game Flow scene list | Open the chosen scene, asset or source. MIDI and tracker sources offer explicit Music and Sound FX choices. |
+| Node Library clip rows | Open Audio Studio for the chosen Music or Sound FX clip without inserting it. |
+| Track Library, MIDI events and Problems | Open the track, edit the event or go to the affected item. |
+| Tile map, piano roll and Sound FX curve | Right-drag remains erase. Keep brush selection and nearby editing controls visible. |
 
-## Node presets and runtime work for later
+</details>
+
+<a id="node-construction-kit"></a>
+<a id="p1-editor-and-runtime-follow-up"></a>
+<a id="p2-gameplay-construction-audit"></a>
+<a id="node-presets-and-runtime-work-for-later"></a>
+<a id="playable-examples"></a>
+
+<details>
+<summary>Construction Kit regression checks and examples</summary>
+
+**Construction Kit**
+
+The [Locked Chest project](examples/Locked%20Chest/Locked%20Chest.picoproject) exercises object outcomes and screen audio. See [the editor walkthrough](help/23-node-editor.html#outcomes) and [the tool mapping](help/51-mcp.html#construction).
+
+| Workflow | Regression check |
+| --- | --- |
+| Block clearing referenced events. Copy owned branches and callbacks with the event. | Preview, paste, Undo and inspect the target ID. |
+| Search the active game’s vocabulary with groups and clips. Suggest compatible blocks at wire ends. | Find Play sound directly and drag a connection to empty space. |
+| Route Attempt, Success, Denied and Contact in 3D rooms. Edit linked behavior in Scene rules. | Try the chest with and without the key. |
+| Chain Music, Sound FX and Stop Music in Game Flow. | Start the example from the menu and follow the choice into the level. |
+| Add Step extends action sequences and Else branches with optional timers. Save and configure object groups. | Extend a branch without repeating a chance or Do Once test. |
+| Follow the last execution through the prop and rule views. | Inspect the recent events, breakpoint and live values in Play. |
+| Expand Graph, Minimap and node notes. | Recenter a zoomed graph and reopen a saved note. |
+
+Construction Kit cleanup now shares block defaults, placement, group insertion, duplication, deletion and layout recovery across the editor and MCP. Contact-only props support copying and saving. The Locked Chest project includes a Contact hint behavior. Keep the compatibility reader for older layouts and scenes that store only rules.
+
+Behavior reuse now follows named callbacks and both collision partners. [Preview Duplicate](help/03-selection.html#duplicate) and [behavior previews](help/51-mcp.html#reuse) show rule changes. Recovery includes Game Settings and UI Designer drafts. Validate external prop links when moving between rooms. Use a multi-prop prefab for a chest with a separate moving lid.
+
+| Area | Implemented | Check |
+| --- | --- | --- |
+| Object execution | Timers preserve the originating object and saved timer state. Behavior groups can be saved through MCP. | Start the same delay on two objects and inspect both self counters. |
+| Game Flow validation | Typed choices and destinations, timed-screen settings and loop detection on both branch outputs. | Check invalid drafts and play an existing menu with Enter. |
+| Linked props | File-specific identities, override previews, selective refresh, revert and unlink. | [Refresh a linked property](help/39-beacon-run.html#prefab) and undo it. |
+| Assets | Dependency search, source import, rename, recovery, replacement and deletion of unused records. | [Repair a dependency](help/44-project-assets.html#repair) and rebuild. |
+| Game Flow workspace | Branch tests for variables, inventory and flags plus reusable screen groups. | [Finish Locked Chest](help/34-game-flow.html#branch) and follow Gold to the result screen. |
+| MCP and examples | Structured editing, preview, confirmation and inspection for the same workflows. | Follow the [MCP guide](help/51-mcp.html#flow-edit) and run the example tour. |
+
+**Gameplay examples**
+
+The [desktop and MCP checks](tests/check_mcp.py) and [SD player checks](tests/check_gameplay.py) use a single gem immediately right of the player.
+
+1. **Finish after the final answer.** [Last-gem questions](help/35-gameplay-nodes.html#last-gem) wait for chained answers, preserve explicit endings and respect checkpoint restores in desktop Play and the SD player.
+2. **Report the actual inventory.** [Scene inspection](help/51-mcp.html#tile-inventory) returns live item quantities in `state.bag` after granting, spending and restoring items.
+
+Custom tile objectives.** Choose [Rules](help/11-tile-games.html#goal) in Game and sprites or use [tiles.edit](help/51-mcp.html#tile-goal). The Reach exit preset connects Enter zone to End game. [Exit Run](examples/Exit%20Run.picoscene) demonstrates a locked gate. The Picoware MicroPython simulator completed the exported game with zero gems, a collected bonus gem and a skipped bonus gem. Older scenes keep Collect all gems and its reachability checks.
+
+Dialogue resumes the unfinished move and overlapping zone events. [Exit checks](help/11-tile-games.html#exit-checks) catch blocked, disconnected and cropped exits. Endless games remain playable with a warning. New tile saves tolerate cosmetic edits. [Save compatibility](help/35-gameplay-nodes.html) covers older builds.
+
+| Creator task | Controls and example | Acceptance check |
+| --- | --- | --- |
+| Patrol and pursue | [Gate Patrol](help/11-tile-games.html#route) and `tiles.actor` | Draw a patrol, detour around a wall, signal contact and resume. Preserve the waypoint on restore. Direct chase remains available. |
+| Carry chosen state | [Key Delivery](help/34-game-flow.html#carry) and `flow.edit` | Bring the key, a flag and a counter to a second Level. Leave the local switch behind. Reset on replay. |
+| Track quests | [Track quest](help/39-beacon-run.html#tracking), `stage` and `trackQuest` | Branch on delivery stage. Award one Medal and keep the watch objective. |
+| Reuse an enemy | [Guard Duty](help/36-live-props.html#enemy), `object.behavior` and `strike` | Inspect two independent health values. Defeat each guard once, collect two drops and undo a preset placement. |
+| Configure a weapon | [Target Practice](help/22-gameplay.html#weapon) and `game.settings` | Set cooldown, damage, magazine and reload. Count misses, named hits and defeats alongside aggregate Hit and Out. |
+
+See the [tool mapping](help/51-mcp.html#kit) for structured inputs and Play inspection.
+
+Try [Split branches and Signal or timeout](help/49-subgraphs.html#outcomes) in [Gem Signals](examples/Gem%20Signals.picoscene). Splitting uses ordinary functions to preserve the original condition and action order. Shared inputs currently link compatible values within one scene. Try [Gem Rewards](examples/Gem%20Rewards.picoscene) for two callers passing different Music and Sound FX inputs to one function. A node ID survives changes in execution order, extraction, save and reopen. A fresh copy gets its own ID.
+
+**More playable examples**
 
 The [current presets](help/23-node-editor.html#presets) expand into existing object events and ordered scene rules. The editor keeps the library, favorites and recent choices on the creator’s computer. A game can run without that library. Keep existing projects and saved groups readable as the runtime grows.
 
-### Playable examples
+The [example guide](help/52-example-games.html) includes the Courier prefab. Run the [MCP tour](examples/play_examples.py) in a temporary workspace to play scenes, check builds and try a shared Sound FX edit with preview and Undo.
 
-[Timed Gate](examples/Timed%20Gate.picoscene) connects a crate to a door for five seconds. Free props have persistent IDs, and a switch controls one prop in its own 3D room. Opening disables visibility, interaction and collision together. [Play Inspector](help/05-play.html#inspector) displays the timer and recent events. [Integer counters](help/22-gameplay.html#counters) work in 2D and 3D, survive travel through doors and reset on restart or a new Game Flow level.
+[Timed Gate](examples/Timed%20Gate.picoscene) connects a crate to a door for five seconds. Free props have persistent IDs, and a switch controls one prop in its own 3D room. Opening disables visibility, interaction and collision together. [Play Inspector](help/05-play.html#inspector) displays the timer and recent events. [Integer counters](help/22-gameplay.html#counters) work in 2D and 3D, survive travel through doors and reset on restart. A destination Level can [carry selected state](help/34-game-flow.html#carry).
 
 [Beat the Clock](examples/Beat%20the%20Clock.picoscene) uses [compound conditions, Else and named timers](help/22-gameplay.html#clock) in scene rules. The challenge checks the score and move count once at the deadline. The inspector shows active timers and the chosen branch.
 
@@ -76,27 +205,339 @@ The [current presets](help/23-node-editor.html#presets) expand into existing obj
 
 [Cloud Run](examples/Cloud%20Run.picoscene) exercises the tile platform controller, animation states, layers, camera and reward functions. [Round Trip](examples/Round%20Trip.picoscene) exercises patrol routes and navigation around static obstacles. The [guide](help/37-game-mechanics.html) covers control bindings, cooldown groups, delayed interactions, expressions and desktop breakpoints. Both examples passed scripted desktop, simulator and PicoCalc checks.
 
-[Sky Ferry](examples/Sky%20Ferry.picoscene) combines per-instance functions, state transitions, collision masks, moving platforms, 3D cameras, weather, shops and profiling in one [3D walkthrough](help/38-sky-ferry.html). The SD runtime groups streamed scenery in cells and shares active mesh buffers. Dedicated 2D actors and enemy authoring remain a future milestone.
+[Sky Ferry](examples/Sky%20Ferry.picoscene) combines per-instance functions, state transitions, collision masks, moving platforms, 3D cameras, weather, shops and profiling in one [3D walkthrough](help/38-sky-ferry.html). The SD runtime groups streamed scenery in cells and shares active mesh buffers.
+
+[Gem Patrol](examples/Gem%20Patrol.picoscene) demonstrates [2D actor and enemy authoring](help/11-tile-games.html#actors). Each map supports up to 16 actors with individual sprites, step intervals, contact damage and named signals. The desktop and SD players support stationary characters, horizontal and vertical patrols, direct pursuit, and restoring movement state. [Gate Patrol](examples/Gate%20Patrol.picoscene) adds a bounded search around walls, editable patrol points and a return to the route after contact.
 
 [Beacon Run – Harbor](examples/Beacon%20Run%20-%20Harbor/Beacon%20Run%20-%20Harbor.picoproject) is a three-room quest. Use the [walkthrough](help/39-beacon-run.html) to connect doors, edit linked props and collision boxes, test sight cones, trigger animation cues and reload progress after a compatible rebuild.
 
-### Studio and runtime follow-up
+</details>
 
-- **Monochrome and grayscale displays.** [Project Settings](help/29-project-browser.html#board) supports fixed boards, an adaptive export and black and white or 4- and 16-shade output. Verify contrast, input and memory on physical Flipper Zero and POOM devices. Follow up with Flipper One and e-paper profiles when their display and runtime details are available.
-- Use [Check rules](help/40-studio-workflows.html#checks) to find unreachable handlers, missing references, conflicting writes and possible immediate cycles. Set a desktop breakpoint on an action number. Typed functions support up to four integer or Boolean parameters and one return value.
+<a id="node-editor-and-mcp-progress"></a>
+
+<details>
+<summary>MCP operations by workspace</summary>
+
+Use [studio.coverage](help/51-mcp.html) to check the running build. Tracker tools depend on the installed libraries. The optional trusted UI mode adds controls for the command palette and visible widgets.
+
+| Creator action | MCP operation |
+| --- | --- |
+| [Create a friendly actor or enemy and test contact](help/51-mcp.html#actors) | `tiles.actor`, `tiles.inspect`, `play.inspect` |
+| [Draw a MIDI controller or pitch bend ramp](help/51-mcp.html#lanes) | `midi.lane`, `midi.write` |
+| [Route a typed call to named success and denial paths](help/49-subgraphs.html#result) | `graph.route_result` |
+| [Paint tile maps, resize layers and edit sprite frames](help/51-mcp.html#tiles) | `tiles.inspect`, `tiles.edit` |
+| [Add or edit UI Designer HUD elements and room panels](help/51-mcp.html#layers) | `hud.inspect`, `hud.edit` |
+| [Read recent workspace files and session logs, show walkthrough steps, repeat a check or close a saved session](help/51-mcp.html#session) | `studio.welcome`, `studio.log`, `studio.walkthrough`, `studio.repeat`, `studio.quit` |
+| [Build a city](help/51-mcp.html#city), edit roads and lots by ID, save the new scene | `scene.new`, `city.inspect`, `city.import`, `city.place`, `city.full`, `scene.save` |
+| [Edit poses, paint RGB565 textures, project UVs and bake billboards](help/51-mcp.html#motion) | `asset.inspect` and `asset.edit` |
+| [Manage panels, saved layouts and pie menus](help/51-mcp.html#workspace), search the guide and check access mode | `studio.panels`, `studio.layout`, `studio.pie`, `studio.help`, `studio.about` |
+| Debug, focus the game or play in a separate window | `play.start` with `mode`, `play.focus` |
+| [Export C++ and materials, reuse a package profile and install on PicoCalc](help/51-mcp.html#delivery) | `build.header`, `build.profile`, `build.package`, `build.devices`, `build.install` |
+| [Generate a model or edit mesh triangles](help/51-mcp.html#models) and organize the Asset Library | `asset.generators`, `asset.generate`, `asset.inspect`, `asset.edit`, `asset.organize` |
+| [Generate or regenerate terrain](help/51-mcp.html#terrain), sculpt, scatter and save to the library | `terrain.inspect`, `terrain.generate`, `terrain.sculpt`, `terrain.scatter`, `terrain.save` |
+| [Edit object properties](help/51-mcp.html#properties), copy behavior or change the player start | `object.inspect`, `object.update`, `object.event`, `object.copy_behavior`, `scene.duplicate`, `scene.player` |
+| [Inspect preferences](help/51-mcp.html#preferences), change the viewport or browse Undo history | `studio.settings`, `studio.view`, `studio.history` |
+| [Create and link rooms](help/51-mcp.html#levels) or choose the opening scene | `project.create_level`, `project.open_level`, `world.inspect`, `world.update`, `project.set_opening` |
+| [Save and update linked props](help/51-mcp.html#prefabs) or inspect project progress and build output | `prefab.save`, `prefab.insert`, `prefab.update`, `project.dashboard`, `build.output` |
+| Copy a legacy project or make a project from the current scene | `project.upgrade`, `project.from_scene` |
+| Check reachability, inspect a shared asset or change project and game settings | `project.inspect`, `project.asset_read`, `project.boards`, `project.settings`, `game.settings` |
+| [Repair, replace or rename a project asset](help/51-mcp.html#asset-repair) | `project.asset` |
+| Play Game through its menu and compare estimated room budgets against included levels | `play.project`, `play.input`, `play.inspect`, `play.stop`, `build.budget`, `build.check` |
+| Choose a function’s Music and Sound FX inputs and change the clips on a call | `graph.set_parameters`, `graph.set_arguments` |
+| Copy a node ID, follow it across edits, and connect by ID | `graph.list`, `graph.update_node` with `nodeId`, `inputId` or `shareFromId` |
+| Select, arrange, hide, isolate and lock props | `scene.objects`, `scene.select`, `scene.arrange`, `scene.visibility` |
+| Look up command mappings, stable IDs and gaps by workspace | [`studio.coverage`](help/51-mcp.html#coverage), `studio.commands` |
+| [Preview, add and replace clips by node ID](help/51-mcp.html#clip-edit) | `audio.music.add`, `audio.fx.add`, `audio.music.edit`, `audio.fx.edit` |
+| [Set a breakpoint, step, read the final score and capture the game view](help/51-mcp.html#debug) | `play.breakpoint`, `play.inspect`, `play.set_counter`, `studio.capture` |
+| Browse the Node Library, insert a mechanic or drag Music and Sound FX onto the graph | `graph.presets`, `graph.insert_preset`, `graph.place_clip` |
+| Inspect execution sockets and value types, share values by dragging a diamond, detach or reconnect | `graph.list`, `graph.update_node` with `shareFrom` or `input` |
+| Add or remove nodes, change action order, split one decision into two sequences | `graph.append`, `graph.remove`, `graph.reorder`, `graph.split_branches` |
+| Extract actions or rename a subgraph and its callers | `graph.extract`, `graph.rename` |
+| View music, FX, timer and flag status on nodes or change a paused counter | `play.inspect` with `liveValues`, `play.set_counter` |
+| Inspect Game Flow, [edit connections and groups](help/51-mcp.html#flow-edit), check routes and save the manifest | `flow.inspect`, `flow.edit`, `flow.check`, `flow.save` |
+| [Configure an enemy, transfer level state or edit a weapon](help/51-mcp.html#kit) | `object.behavior`, `graph.add_step`, `flow.edit`, `game.settings`, `play.inspect` |
+
+The [palette inventory](scene/command_coverage.json) maps editor commands to their related tools. [Gameplay shortcuts](help/42-ribbon.html#gameplay) cover audio, interface layers, tile actors and graph menus. Use [studio.layout](help/51-mcp.html#ribbon) to preview or confirm changes to mode, groups and pins. The MCP test fails if the running editor exposes an unreviewed command, an empty mapping or an unknown tool name.
+
+A mapping can cover part of a workflow. Welcome lists only recent workspace documents. View Log returns up to 500 lines from this session. Opening the desktop log folder requires trusted UI mode and confirmation. Package and Reveal returns the ZIP path.
+
+</details>
+
+<a id="coverage"></a>
+<a id="mcp-tools-for-the-whole-editor"></a>
+<a id="first-mcp-workflow"></a>
+<a id="final-playthrough-using-only-tools"></a>
+
+<details>
+<summary>MCP coverage audit and end-to-end playthrough</summary>
+
+**Desktop audit results**
+
+The tracker-enabled build reported 130 palette commands, 20 additional workflows and 133 standard tools. The [inventory](scene/command_coverage.json) links every palette command and every standard tool. The [MCP tests](tests/check_mcp.py) flag stale commands, missing links, duplicate IDs and unknown tools. The extra workflows are a manual inventory. Add entries for new context menus, gestures and dialog operations when shipping a feature.
+
+| Partial workflow | What the client can do now | Remaining check |
+| --- | --- | --- |
+| Scene graph drafts | Read pending edits with `studio.status` and `includeDrafts=true`. Preview changes to applied rules through graph tools. | Match the current draft and scene revision before applying or discarding. Protect unrelated edits. |
+| Live MIDI | List ports and edit recorded MIDI data. | Explicitly select a port, record and stop a take, audition it and release the port. Verify with a physical keyboard. |
+| Session recovery | Inspect the current session’s pending drafts. | Preview a recoverable session inside the approved workspace and confirm restoration without replacing newer work. |
+| Package and Reveal | Build a ZIP and return its path. | The client handles opening the folder. Keep desktop access explicit. |
+
+**Coverage criteria**
+
+The local [stdio](https://modelcontextprotocol.io/specification/latest/basic/transports) server runs in an approved workspace. Use [MCP tool discovery and calls](https://modelcontextprotocol.io/specification/latest/server/tools) to check inputs, results, game type, selection, pending changes and disabled operations. Check stable IDs and versioned schemas with an actual client. Keep editor operations on the UI thread and report the active selection and pending drafts.
+
+Use the [command palette](scene/editor_palette.hpp) as the first inventory. Include canvas gestures, context menus, inspectors and dialog fields that have no palette command. Give each operation a stable ID independent of its label. Route the UI and tools through the same validated editor commands on the UI thread. Accept explicit arguments for choices normally made in dialogs.
+
+| Coverage checklist | Operations to check |
+| --- | --- |
+| Projects and workspace | Create from a starter, open, inspect, upgrade, save, archive, recover, manage rooms, Game Flow, settings, views, selection, shortcuts, help and history. |
+| Scenes and assets | Place, transform, group, paint tiles, edit terrain and cities, manage cameras, import and edit meshes, materials, UVs, textures, sprites, animations and prefabs. Find usages and relink assets. |
+| Gameplay and UI | List node types and ports, create, connect, reorder and remove nodes. Edit object events, scene rules, subgraphs, presets, input, HUD and menus. Check rules, apply or revert drafts. |
+| Audio and MIDI | Create and edit Music and Sound FX separately, change notes and controllers in batches, route ports, record, audition, stop, convert, import and export. |
+| Testing and delivery | Play, send game input, pause, inspect state, capture a frame, trace nodes, set breakpoints, stop, read Problems, check compatibility, build, export, package, install and verify. |
+
+Track each operation against its tool, supported contexts and a test. Count missing mappings per workspace. Fail the coverage check when a new UI operation has no mapping. A tool that only opens a dialog leaves the task incomplete.
+
+- Return stable object, node and clip IDs, document revision, changed fields and diagnostics with the affected IDs. Report job progress, cancellation and output paths for long operations.
+- Preview a batch before applying it. Reject stale revisions and conflicts with pending edits. Apply a valid batch in one Undo step. A failed batch leaves the document intact.
+- Keep file access within approved locations. Show tool activity and allow the creator to stop a session. Require explicit authorization for destructive changes, overwrites and device installation. Keep external effects separate from undoable edits.
+
+**First MCP workflow**
+
+Use a disposable copy of Gem Audio. The [stdio integration test](tests/check_mcp.py) exercises these calls.
+
+1. Call `scene.open`, `scene.inspect` and `graph.list`. Read the scene revision and the indexes of the Firefly and Crystal nodes.
+2. Use `graph.update_node` to change Crystal's step length from 60 to 80 ms. Validate with `graph.check`. The music stays at 125 ms per step. Retry with the old revision and expect a conflict with no further edit.
+3. Call `play.start`, send Enter and three Right presses with `play.input`, then read `play.inspect`. Expect score 1, one Crystal trigger and a single Firefly loop. Stop Play.
+4. Undo from the editor and read back 60 ms through MCP. Redo, save a copy and reopen it. The effect now uses 80 ms. Compare with the same edit made by hand.
+
+**Delivery playthrough passed**
+
+The [MCP delivery test](tests/check_mcp_delivery.py) checks clip previews, stale revisions, Undo, breakpoint stepping, game captures, saved node IDs and execution traces. Run it with the editor path and an empty output directory. Extract each ZIP’s `picoware/apps/games/Game_*.py` into one directory. From there run [the simulator check](tests/mcp_delivery_sim.py) with Picoware’s desktop MicroPython and pass the Picoware root as the script argument. Include the games directory, simulator, simulator hardware and MicroPython source directories in MICROPYPATH.
+
+The silent simulator recorded a music start, four pickup effects, a stop and one restart in Gem Trail. Key and Door played the effect on denial and on success, then entered the second room. This checks action dispatch with audio unavailable. Physical sound, timing and MIDI input still need hardware verification.
+
+**Steps to reproduce**
+
+1. Have the agent create a Gem Trail project, import a MIDI song and extract a short rising phrase as a separate FX clip. Disable the built-in pickup sound. Create and wire both nodes, then run **Check rules**.
+2. Collect four gems. Expect one pickup effect per gem, one music loop and a clean stop on victory. Restart, check the loop starts once and repeat with audio unavailable. Save, reopen and compare the graph, clip references and trace.
+3. Reuse the effect in a 3D door interaction. Test a denied attempt and a successful unlock. Package both games and run them in the simulator without Studio or a MIDI connection. Record physical board results separately.
+
+</details>
+
+<a id="more-versatile-game-logic"></a>
+<a id="compatibility-checks-before-exposing-new-nodes"></a>
+
+<details>
+<summary>Graph routing and compatibility checks</summary>
+
+The [graph compiler](scene/node_graph.hpp) must preserve execution order when nodes move. Exercise compatible value ports, shared defaults, ordered sequence outputs and both paths of multi-action branches. Test missing references, wrong types, immediate cycles, cancellation and signal timeouts.
+
+[Route result](help/49-subgraphs.html#result) currently gives a typed call two editable exits for nonzero and zero results. Typed Music and Sound FX inputs stay on the original call. For multi-way routing, pass an item, quantity and pickup FX into a reward subgraph. Verify one grant, an explicit success or denial result and an unchanged built-in chime option. Compare live values, timer state, branch traces and audio decisions at breakpoints. Save the group, reuse it in a different scene and resolve its clip references.
+
+Keep existing scenes, groups and saves readable. Compile simple graphs to today's ordered rules. Version any new runtime representation and update [desktop Play](scene/gameplay.cpp) and the [SD player](scene/gameplay.py) together. Compare action order and state with and without audio. Keep MIDI devices, the MCP server and graph layout out of the packaged game.
+
+1. Extend the event or rule schema, validation and graph compilation together. Keep the allowed operations explicit for rooms, tiles and arenas. Check existing scenes and saved groups after opening, editing and saving them in the Node Editor.
+2. Keep desktop Play and the exported PicoCalc app in sync. Exercise the same small scene in both paths and compare action order, messages, state, transitions and restart. Include failed conditions and a missing target.
+3. Export compact IDs and bounded runtime data. Measure heap and frame time with many links and concurrent timers in the simulator and on PicoCalc. Keep graph layout and library metadata out of the game.
+
+</details>
+
+<a id="audio"></a>
+<a id="current-build"></a>
+<a id="existing-playback-format"></a>
+<a id="two-audio-node-families"></a>
+<a id="midi-for-music-and-sound-fx"></a>
+<a id="midi"></a>
+<a id="help-and-examples"></a>
+
+<details>
+<summary>Audio Studio, MIDI, tracker and chip support today</summary>
+
+The [composer](help/43-audio-studio.html) is available under **Gameplay → Audio Studio**. [Gem Audio](examples/Gem%20Audio.picoscene) contains the Firefly loop and Crystal pickup sound. Desktop and simulator checks cover composition and playback rules. Export WAV renders a listening copy on the desktop. Game packages still use the existing tone player.
+
+**Bundled sources** · [Firefly.mid](examples/Audio/Firefly.mid) includes a nine-point CC 11 ramp. [Crystal.mid](examples/Audio/Crystal.mid) covers Sound FX. [Skyline.xm](examples/Audio/Skyline.xm) has separate lead and bass columns. The [example walkthrough](help/52-example-games.html#sources) shows the correct step sizes. The MCP test compares the converted notes with Gem Audio and Cloud Run, skipping XM on builds without tracker support.
+
+**Controller lanes** · Music and Sound FX can inspect, replace or clear an inclusive tick range on one track and channel. The [MCP tool](help/51-mcp.html#lanes) uses the same operation. Ramps support all 128 CC numbers and 14-bit pitch bend with a limit of 4,096 points per edit. CC 11 expression scales CC 7 volume in desktop rendering. Use MIDI export to preserve automation. Game clips keep timed pitches only.
+
+**MIDI and tracker limits**
+
+Both tabs support [MIDI editing](help/50-midi.html) and conversion. Export MIDI to retain the full arrangement. The tone conversion keeps one pitch per step. Desktop playback approximates instruments. Linux ALSA supports live ports, recording, monitoring, Thru, Panic, button learning and clock controls.
+
+[libopenmpt](https://lib.openmpt.org/doc/classopenmpt_1_1module.html) supplies row order and playback timing for up to three minutes. The test suite creates XM, IT, MOD and S3M files, imports their notes and converts them to game clips. Conversion omits samples, effect columns and tuning.
+
+Desktop preview includes NES pulse, Game Boy wave and SID saw models. Studio generates SN76489, YM2413 and YM2612 register logs using the [VGM format](https://github.com/vgmrips/vgmplay-legacy/blob/master/VGMPlay/vgmspec171.txt). [Game Music Emu](https://github.com/libgme/game-music-emu) enables only the working emulators detected on this computer. These voices are available for desktop preview and audio export.
+
+**Game playback format**
+
+The [published Track manager](https://github.com/pico-game-engine/pico-scene-studio/blob/cd2751626758e53c0900f4a36f70e4a7ad9fffcf/help/36-live-props.html#audio) already previews tones and saves presets on the creator’s computer. **Play sound** and **Loop music** each store a copy of a sequence. **Stop music** ends a loop. A sequence has up to 32 steps, one shared step length of 40–2,000 ms and pitches of 40–5,000 Hz. Zero means silence.
+
+Desktop Play has separate music and effect outputs. The [Studio SD player](https://github.com/pico-game-engine/pico-scene-studio/blob/cd2751626758e53c0900f4a36f70e4a7ad9fffcf/scene/gameplay.py#L691-L719) schedules one tone at a time, gives effects priority and resumes the melody at the next note. This is the current player policy. The board may support other playback methods.
+
+**Editor and playthrough checks**
+
+- Open a clip from its node. Check the [Music piano roll](help/43-audio-studio.html#music), [Sound FX curve](help/43-audio-studio.html#fx), exact Hz values, rests, Undo and draft isolation. Use **Test FX** to hear how a pickup interrupts a loop on a single output.
+- Compare a 16-step, 120 BPM bar against a two-second loop. Disable the built-in pickup sound. Save, reopen and collect a gem. Check one effect and one score increment per pickup, a clean stop at victory and one loop on restart.
+- In [Project tracks](help/43-audio-studio.html#reuse), identical tracks can share storage while nodes keep the chosen version. **Use track** and **Apply** update the chosen node. **Cancel** must leave it unchanged. Open an older inline clip and verify the same pitches and timing.
+
+**Node behavior**
+
+Use **Loop music** and **Stop music** for loops. Music also supports play once, pause, resume, playback checks and beat, bar and completion events. Use **Play sound**, **Play chime**, **Stop sound FX**, **Play if quiet** or playback checks for effects. Test independent drafts, clip type validation, Else branches, subgraphs and cancellation. Changing one clip must leave the other unchanged.
+
+For example, **Game starts → Music · Loop Firefly** and **Item picked up → Sound FX · Play Crystal** run independently. A fourth pickup can also stop the music without cutting off Crystal. A victory message must still appear with audio disabled. Schedule gameplay events from the game clock so a missing speaker cannot block a branch.
+
+With each editor change, update [Audio Studio](help/43-audio-studio.html), the [Node Editor](help/23-node-editor.html) and the [node reference](help/48-node-reference.html) where affected. Use Gem Audio for a numbered example and capture the actual editor. Link new MIDI tasks from [Help Contents](help/00-start.html). After building, check links, images and searches for “MIDI”, “record”, “piano roll”, “Sound FX”, “music loop” and “pickup sound”.
+
+</details>
+
+<a id="keyboard"></a>
+<a id="live-midi"></a>
+
+<details>
+<summary>Physical MIDI keyboard and live recording checks</summary>
+
+Open Gem Audio, right-click Play sound and choose Open Audio Studio → MIDI…. Pick the input, check channel and velocity, then record and release a chord. End the take, choose Arpeggio and use the tones. Apply the change and collect a gem. Repeat on the Music node and verify the effect stays independent. Test replugging with Refresh ports.
+
+**Live recording acceptance criteria**
+
+1. List and reconnect MIDI inputs and outputs on Linux, Windows and macOS. Route by port, track and channel. Provide input monitoring, a message monitor, optional Thru with feedback protection and a panic control that releases held notes.
+2. Record in real time or step by step with count-in, metronome, latency compensation, loop overdub and replace. Let **MIDI Learn** bind keys, pads, knobs and transport controls to either tab. Store local port assignments separately from portable project mappings.
+3. Send and receive MIDI Clock, Start, Continue, Stop and Song Position Pointer. Select one clock source. Handle clock loss, reconnect and cancellation predictably. Track support for [MIDI 1.0 messages](https://midi.org/summary-of-midi-1-0-messages) by input, output, recording and playback, including system messages and opt-in SysEx transfer.
+
+**Pass when** a virtual loopback test captures a keyboard chord, sustain, knob movement and a pad effect with measured timing. Replay to an external synth, switch clock sources, unplug during a held note and reconnect without stuck or duplicate notes. Record virtual and physical results separately for each platform.
+
+</details>
+
+<a id="physical-audio"></a>
+<a id="a0"></a>
+
+<details>
+<summary>PicoCalc speaker, input and timing checks</summary>
+
+The [Picoware MicroPython binding](https://github.com/jblanked/Picoware/blob/ab992746f224100ae2ae2c92e99283a1a035952c/src/MicroPython/audio/audio_mp.c#L121-L141) calls a blocking tone function. On the [PicoCalc PWM path](https://github.com/jblanked/Picoware/blob/ab992746f224100ae2ae2c92e99283a1a035952c/src/MicroPython/audio/audio.c#L2265-L2309), an audible 125 ms step can hold the calling game loop for 125 ms. The simulator returns immediately. Check the installed firmware revision before drawing conclusions about a device.
+
+1. Run the same short loop and pickup sequence in the simulator, then on PicoCalc. Compare movement with silence, music alone and rapid pickups in Gem Trail and a busy Beacon Run room. Include held input, a short tap during a long note, Back, restart and relaunch.
+2. Log the longest gap between input polls, frame times, free heap before and after audio starts, missed notes and loop drift. Check the quiet baseline against the game’s frame budget. Record the board, firmware and build with the results.
+3. Try rendering a short loop and effect to PCM WAV in Studio and playing them from SD with the existing [WAV player](https://github.com/jblanked/Picoware/blob/ab992746f224100ae2ae2c92e99283a1a035952c/src/MicroPython/audio/audio.c#L2629-L2685). Measure file-open delays, loop gaps, overlap and contention with scene loads. If compact tones need a nonblocking firmware API, track that dependency separately. Moving the same blocking call into a frame timer still stalls the frame.
+
+**Pass when** a physical run shows input and rendering continue during sustained notes, the short tap registers, the game stays within its frame budget and Back stops all audio. Record the passing playback method and its cost before making it the default. Keep silent play available if audio fails.
+
+</details>
+
+<a id="shared-clips"></a>
+<a id="arrangements"></a>
+<a id="playback-controls"></a>
+
+<details>
+<summary>Shared clips, arrangements and game playback controls</summary>
+
+**Project sharing**
+
+- Extend **Project tracks** and the **Uses** list with separate Music and Sound FX pickers, preview, duplication and navigation to the exact node. Keep the local preset library for copying sounds between projects.
+- Give a shared clip a stable project ID that points to its current revision. Keep content IDs for deduplicating identical saved data. Editing one linked clip must never silently change an unrelated clip with the same notes.
+- Let a node reference a clip by stable ID or keep an independent copy. Offer **Make unique** before editing a shared sound. Leave existing inline sequences intact until the creator chooses to link them.
+- Include sources in **Archive Project** and only referenced playback data in **Package Game**. Deduplicate identical clips. Show SD bytes separately from runtime memory. Include any external audio files in USB installation and verify paths on a clean card. Report a missing clip with a link to the affected node. Keep standalone scenes portable by embedding their required audio.
+
+**Pass when** two rooms use one door sound, a rename preserves both links and making one copy unique lets the rooms sound different. Reopen the archive on a machine with an empty preset library and play the packaged game.
+
+**Editable arrangements**
+
+Store the original MIDI file alongside an editable, versioned event sequence. Keep source timing, track order, channel, event order at the same tick and the tempo map. Keep timing independent of the preview grid. Editing or quantizing a selection must be undoable. Preserve exact Hz values in existing tone clips. Show any tuning approximation when converting a tone clip to MIDI.
+
+**Pass when** a project archive reopens on a second machine with no MIDI devices. The original source is unchanged, both clip types remain editable and an older Gem Audio scene still plays without conversion.
+
+- Add drag-to-resize notes, rests, ties, grid snapping, transpose and pattern duplication. Let the creator audition a selection or start at the cursor.
+- Arrange named patterns along a song timeline. Mark an intro and a loop region. Use **Play music once** for fanfares and **Loop music** for background tracks.
+- Store durations in musical ticks. Compile patterns to compact, versioned note events with durations. Reuse repeated patterns and carry fractional timing forward to avoid drift. Keep the original fixed-step reader for older scenes and saves.
+- Extend validation, desktop Play and the SD player together. Show the target’s event and storage limits before export. Flag a note that would be cut short or a pattern that would be dropped.
+
+**Pass when** an intro plays once, a four-bar section loops and a victory phrase ends cleanly. Check ten repeats against the expected beat positions, including a tempo that produces fractional milliseconds. A held note should sound continuous across a bar line.
+
+**Playback controls**
+
+Keep the [separate nodes and exact clip shortcuts](help/23-node-editor.html#clips). Test switching tabs with an unfinished draft. Add fades, bar-aligned changes, markers and effect interruption events. Allow a mismatched clip to be converted only through an explicit copy.
+
+- Add editable pitch curves, stepped arpeggios, repeats and bounded pitch variation. Show the exact steps a target will play over the drawn curve. Add noise, waveforms and volume envelopes only where the output supports them.
+- Give effects priority, a retrigger cooldown and a choice to restart or ignore a repeated trigger. Let the creator preview a busy scene by firing several effects over a loop.
+- Add **Keep music across rooms**. Define pause, resume, replacement, save/load, restart and exit behavior in both players. Show the active clip and any interrupted or skipped effect in **Play Inspector**.
+
+**Pass when** a repeating footstep cannot drown out a pickup, a door transition keeps the tune running when requested and exiting leaves no sound behind. A game with unavailable audio must still accept input and award the pickup.
+
+</details>
+
+<a id="file-checks"></a>
+<a id="m1"></a>
+<a id="conversion"></a>
+
+<details>
+<summary>MIDI file compatibility and desktop conversion</summary>
+
+**File test matrix**
+
+- Read and write [Standard MIDI Files](https://midi.org/standard-midi-files) (`.mid`, `.midi`). Cover format 0, simultaneous tracks in format 1 and independent sequences in format 2. Support ticks per quarter note and SMPTE time divisions. Preview track, channel and range selection before importing.
+- Handle all 16 channels, notes with attack and release velocity, program and bank changes, control changes including sustain, pitch bend, channel and polyphonic pressure, and registered and non-registered parameters. Keep time and key signatures, names, markers, lyrics and tempo changes. Preserve unknown metadata and System Exclusive data without automatically sending it to a device.
+- Export a song, selected tracks or a single effect. Report any loss before merging tracks, changing timing or converting formats. Reject malformed or oversized input cleanly and leave the open project untouched.
+
+**Pass when** import → edit → export → reimport preserves the expected timed events for all three formats. Test running status, simultaneous notes, note-on with zero velocity, sustain across a cut, a tempo change, a drum track, a pitch sweep and a truncated file. Compare events and timing in an independent reader. Check that extracting an FX clip leaves the song unchanged.
+
+**Editing and conversion targets**
+
+Keep song tracks, channels, markers and tempo changes during import. For effects, extract a phrase or pad hit from one track. Carry active controllers into the selection and trim trailing silence. Check the root pitch before creating transposed variations.
+
+Add a multi-track piano roll, drum grid, event list and automation lanes. Support note length, velocity, quantize strength, swing, transpose, split, merge, mute, solo, loop and per-track instrument selection. Provide a desktop software synth with a redistributable instrument bank for offline listening and WAV rendering.
+
+Keep the source arrangement separate from the target preview. For the current tone player, offer a selected melody, an arpeggio or a hand-edited reduction. Report lost voices, instruments, controllers, pitch range, timing error and step limits by clip and node. Offer a rendered mix only on targets with verified playback. Store the conversion choice per target, include only referenced playback data in the game and show estimated package bytes.
+
+**Pass when** a creator hears a chord and drums on desktop, previews exactly which notes survive on the tone player and can cancel without losing data. Compare the chosen reduction with the exported simulator event trace. Repeat the physical timing checks before claiming device playback.
+
+</details>
+
+<a id="audio-experiments"></a>
+<a id="advanced-midi"></a>
+
+<details>
+<summary>Board experiments and advanced MIDI criteria</summary>
+
+**Audio experiments**
+
+Use PicoCalc with Pico 2 W as the first target. Compare silence, music alone and music with rapid effects in Gem Trail and a busy 3D room. Record free heap, frame times, timing drift, missed notes and package size. Keep desktop, simulator and physical results separate. Listen on the device for clicks, gaps and stuck notes.
+
+| Creator request | First implementation to try |
+| --- | --- |
+| Instruments, chords, drums and envelopes | Mix the arrangement into a single loop on the desktop if SD playback passes the [physical checks](#physical-audio). Show the resulting file size and let the creator audition the exported file. |
+| Adaptive music | Switch between short exploration and combat loops at a pattern boundary. Test the transition while loading a room. |
+| Overlapping effects | Test one music stream and one short effect first. Where overlap fails, offer a preview of the interruption policy or a simplified arrangement. |
+| Other boards | Check Cardputer and ADV separately. For buzzer targets such as POOM, offer a one-note arrangement with rests. Preserve visual gameplay cues on silent targets. |
+
+Defer on-device live synthesis, spatial mixing and additional streams until measurements justify them on a named board. Keep MIDI authoring on the desktop. Warn before export and require an explicit choice before dropping parts from an arrangement.
+
+**Pass when** the board profile states what was tested, the compatibility report identifies unsupported audio and both packaged examples run from a clean SD install. Repeat the checks for each additional board before claiming support.
+
+**MPE and MIDI 2.0**
+
+Test MIDI Polyphonic Expression (MPE) with independent bends and pressure on simultaneous notes. Add [Universal MIDI Packet and MIDI 2.0](https://midi.org/universal-midi-packet-ump-and-midi-2-0-protocol-specification) input/output, groups, high-resolution values, per-note controllers and MIDI Clip File exchange. Track capability negotiation, profiles and property exchange per backend. Show the effective connection mode and warn about precision loss when translating to MIDI 1.0.
+
+**Pass when** two independently expressive notes survive capture, editing and playback on a compatible endpoint. Verify fallback with a MIDI 1.0 device. Publish a support table by operating system, endpoint and tested feature. Mark untested combinations explicitly.
+
+</details>
+
+<a id="studio-and-runtime-follow-up"></a>
+<a id="runtime-stress-test"></a>
+
+<details>
+<summary>Runtime stress test and streaming limits</summary>
+
+The C++ editor places and transforms objects, imports meshes, textures and billboards, and generates the full static PicoGTA map or individual blocks. The editor supports 4,096 objects per scene. The 100-block street and building layout uses 1,939. The C++ header export requires a host game and currently creates every object at startup. The SD app is self-contained.
+
+- Use [Check rules](help/40-studio-workflows.html#checks) to find unreachable handlers, missing references, conflicting writes and possible immediate cycles. Set a desktop breakpoint on an action number. Typed functions support up to four integer, Boolean, Music or Sound FX parameters and one integer or Boolean return value.
 - Use [Guard patrol](help/40-studio-workflows.html#patrol) for last-known-position pursuit followed by patrol or return home. The UI Designer arranges HUD actions and menu, inventory, dialogue and shop panels in a shared preview.
 - Startup estimates include active meshes, node data, object records and loading workspace. A large graph uses a trigger index. The SD player writes compact JSON saves. Streamed City roads have a separate activation margin and walkable height triangles.
-- The physical Back stall remains deferred. Keep the new performance results separate from device measurements. Full city capacity on hardware and a first-time creator study remain unverified. Dedicated 2D actor and enemy tooling stays on the later roadmap.
 
-### Runtime stress test
+**Reproduction procedure**
 
 1. Build with testing enabled. Run `build/world-tests <empty-output-folder>` with an existing temporary directory to export Beacon, BeaconPatch, LoadProbe and RoadProbe. The test also drives desktop Play, exports guide screenshots and checks that reordering props invalidates the slot.
 2. Run `tests/beacon_sim.py` from that directory with the Picoware simulator's MicroPython executable and pass the simulator root as the script argument. Include the output folder, simulator hardware and MicroPython source directories in MICROPYPATH.
 3. LoadProbe uses 136 actions, 272 graph connections and 12 simultaneous timers. The simulator adds 400 counters to increase the save size, then saves and restores them. On PicoCalc measure the free heap and frame time separately using the SD app. Down saves and Left loads the dedicated probe slot.
 4. Between PicoCalc runs, press Back and check that the desktop stays active for 30 updates spaced 100 ms apart. Close the serial session and allow 15 seconds for background work before opening the next one. Check that the same board is still connected and its serial port is free. Stop the batch if any check fails.
 
-### Compatibility checks before exposing new nodes
-
-1. Extend the event or rule schema, validation and graph compilation together. Keep the allowed operations explicit for rooms, tiles and arenas. Check existing scenes and saved groups after opening, editing and saving them in the Node Editor.
-2. Keep desktop Play and the exported PicoCalc app in sync. Exercise the same small scene in both paths and compare action order, messages, state, transitions and restart. Include failed conditions and a missing target.
-3. Export compact IDs and bounded runtime data. Measure heap and frame time with many links and concurrent timers in the simulator and on PicoCalc. Keep graph layout and library metadata out of the game.
+</details>

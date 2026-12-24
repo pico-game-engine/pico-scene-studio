@@ -27,6 +27,13 @@
 <li>To make another set, repeat the drag. To duplicate without dragging, choose <b>Edit → Duplicate</b> or press <b>Ctrl+D</b>.</li>
 </ol>
 <p>The newest copies remain selected. Entering X, Y or Z in Transform shifts the movable objects together. Rotation, scale and reset apply to the active object named in the inspector. City roads and lots keep their authored grid addresses and use <a href="07-city.html">city placement tools</a>. A scene supports up to 4,096 objects.</p>
+<h2 id="duplicate">Check the logic before duplicating props</h2>
+<ol>
+<li>Open <b>Timed Gate</b> and select the switch and gate together in <b>Scene Objects</b>.</li>
+<li>Choose <b>Edit → Preview Duplicate…</b> and click <b>Show Details…</b>. The switch’s open target is marked <b>(copy)</b>. If you select only the switch, its target remains the original gate.</li>
+<li>Choose <b>OK</b> to create the group or <b>Cancel</b> to keep the scene unchanged. <b>Edit → Undo</b> removes the group and its new rules together.</li>
+</ol>
+<p><b>Duplicate</b>, Ctrl+D and Ctrl-drag use the same copy operation immediately. Copies include targeted startup actions, interactions, contact and collision rules and the handlers they call. A collision with an unselected partner keeps that partner. Global rules such as a general <b>Interact</b> trigger stay in place. Apply any pending node edits before duplicating props with logic.</p>
 <h2>Recover from deleting the wrong group</h2>
 <ol>
 <li>Press <b>Delete</b> with a viewport or the scene list focused, or choose <b>Edit → Delete</b>, to remove the selection. The Remove button indicates how many objects a group contains.</li>

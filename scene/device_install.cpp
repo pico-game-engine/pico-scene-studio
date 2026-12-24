@@ -107,19 +107,18 @@ QString commandError(const CommandResult &cmd) {
 }
 }
 
-InstallResult installOnPicoCalc(QWidget *parent, const QString &name, const QByteArray &app) {
-    QString tool = QStandardPaths::findExecutable("mpremote");
+static QString findPicoCalcs(QWidget *parent,QString &tool,QStringList &ports,QStringList &devices,QStringList &serials) {
+    tool = QStandardPaths::findExecutable("mpremote");
     if (tool.isEmpty())
         tool = QStandardPaths::findExecutable("mpremote",{QDir::home().filePath(".local/bin")});
-    if (tool.isEmpty()) return {{}, "Install mpremote with 'uv tool install mpremote' or 'pipx install mpremote', "
-                                    "then make it available on PATH and retry."};
+    if (tool.isEmpty()) return "Install mpremote with 'uv tool install mpremote' or 'pipx install mpremote', "
+                               "then make it available on PATH and retry.";
     const auto list = run(parent,tool,{"connect","list"},"Looking for a connected PicoCalc…");
-    if (!list.error.isEmpty()) return {{},commandError(list)};
+    if (!list.error.isEmpty()) return commandError(list);
     // Raspberry Pi MicroPython CDC interface. The on-device script checks the
     // Picoware board ID before mounting the SD card or changing any files.
     const QRegularExpression pico(R"(^(.+?)\s+(\S+)\s+2e8a:0005(?:\s|$))",
                                   QRegularExpression::CaseInsensitiveOption);
-    QStringList ports, devices, serials;
     for (const auto &line : list.output.split('\n')) {
         const auto match = pico.match(line.trimmed());
         if (!match.hasMatch()) continue;
@@ -127,10 +126,31 @@ InstallResult installOnPicoCalc(QWidget *parent, const QString &name, const QByt
         serials << match.captured(2);
         devices << (match.captured(2)=="None" ? ports.last() : ports.last()+"  ("+match.captured(2)+")");
     }
-    if (ports.isEmpty()) return {{}, "No PicoCalc USB serial port found. Connect a powered PicoCalc "
-                                     "with a USB data cable and start Picoware normally."};
-    int index = 0;
-    if (ports.size()>1) {
+    if (ports.isEmpty()) return "No PicoCalc USB serial port found. Connect a powered PicoCalc "
+                                "with a USB data cable and start Picoware normally.";
+    return {};
+}
+
+QStringList picoCalcPorts(QString &error) {
+    QString tool;
+    QStringList ports,devices,serials;
+    error=findPicoCalcs(nullptr,tool,ports,devices,serials);
+    return ports;
+}
+
+InstallResult installOnPicoCalc(QWidget *parent,const QString &name,const QByteArray &app,const InstallRequest *request) {
+    QString tool;
+    QStringList ports,devices,serials;
+    const auto issue=findPicoCalcs(parent,tool,ports,devices,serials);
+    if(!issue.isEmpty()) return {{},issue};
+    int index=0;
+    if(request) {
+        const QRegularExpression hash("^[0-9a-f]{64}\\z");
+        for(const auto &value:{request->approved,request->legacyApproved})
+            if(!value.isEmpty() && !hash.match(value).hasMatch()) return {{}, "Invalid replacement checksum."};
+        if(ports.count(request->port)!=1) return {{}, "Choose one connected PicoCalc port."};
+        index=ports.indexOf(request->port);
+    } else if (ports.size()>1) {
         bool ok = false;
         const QString choice = QInputDialog::getItem(parent,"Install on PicoCalc","Choose the connected PicoCalc",
                                                       devices,0,false,&ok);
@@ -151,6 +171,10 @@ InstallResult installOnPicoCalc(QWidget *parent, const QString &name, const QByt
     const auto source = script.readAll();
     const QString path = tmp.filePath("install.py");
     QByteArray approved, legacyApproved;
+    if(request) {
+        approved=request->approved.toLatin1();
+        legacyApproved=request->legacyApproved.toLatin1();
+    }
     for (;;) {
         if (!store(path,installer+"APPROVED = '"+approved+"'\nLEGACY_APPROVED = '"+legacyApproved+"'\n"+source))
             return {device,"Could not prepare the install script."};
@@ -181,6 +205,13 @@ InstallResult installOnPicoCalc(QWidget *parent, const QString &name, const QByt
         if (conflict.isEmpty() || !approval.isEmpty())
             return {device,"The PicoCalc did not confirm the SD checksum. Reconnect and retry."};
 
+        if(request) {
+            const auto reset=run(parent,tool,{"connect",selector,"resume","reset"},"Restarting Picoware…");
+            InstallResult result{device,legacy?"Legacy Apps copy needs backup approval.":"Installed game needs replacement approval."};
+            if(!reset.error.isEmpty()) result.error+=" "+commandError(reset);
+            (legacy?result.legacy:result.conflict)=QString::fromLatin1(conflict);
+            return result;
+        }
         const auto dest = QString::fromLatin1(GamePackage::gamesDir)+name+".py";
         const auto message = legacy
             ? "Picoware may load picoware/apps/"+name+".py before the game. Install and verify "+dest+

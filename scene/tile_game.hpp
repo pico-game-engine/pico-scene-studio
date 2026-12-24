@@ -5,8 +5,33 @@
 #include <QStringList>
 #include <array>
 
+struct TileActor {
+    QString name;
+    QPoint position;
+    QString behavior="still";
+    int pace=1,damage=0;
+    QString pixels="00200200" "00022000" "02222220" "02122120" "02222220" "20222202" "02000020" "00200200";
+    QList<QPoint> route;
+    int radius=0, waypoint=0;
+    bool returning=false;
+    int direction=1,phase=0; // Live movement state, kept out of the scene file.
+    QJsonObject json() const;
+};
+
 struct TileGame {
+    QList<TileActor> actors;
+    int actorAt(QPoint position) const;
+    QString editActor(const QJsonObject &patch,bool creating);
+    int advanceActors(QPoint player);
+    QJsonArray actorState() const;
+    bool restoreActors(const QJsonArray &data);
     QString title = "Gem Trail";
+    QString saveFile; // Desktop slot scope only. Never serialized or exported.
+    bool rulesGoal=false;
+    QString objective;
+    QString goal() const { return rulesGoal ? "rules" : "collectAll"; }
+    QString goalText() const;
+    QString setGoal(const QString &mode, const QString &text);
     QStringList rows;
     // Player frames first, then gem frames. Each frame has 8x8 palette indices.
     std::array<QString, 4> frames;
@@ -22,8 +47,14 @@ struct TileGame {
     QJsonArray rules;
     static TileGame starter();
     QJsonObject json() const;
+    QJsonObject saveSchema() const;
     static bool read(const QJsonObject &object, TileGame &game);
     QPoint start() const;
     int gemCount() const;
-    QString playError() const;
+    struct Check {
+        QString error, warning;
+        int rule=-1;
+    };
+    Check check(const QJsonArray &actions) const;
+    QString playError() const { return check(rules).error; }
 };

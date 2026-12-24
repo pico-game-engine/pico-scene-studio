@@ -1,6 +1,7 @@
 #include "project_assets.hpp"
 #include "studio_icons.hpp"
 #include "node_editor.hpp"
+#include <QScopedValueRollback>
 #include "settings_nodes.hpp"
 #include "event_dialog.hpp"
 #include "node_graph.hpp"
@@ -10,6 +11,7 @@
 #include <QTabBar>
 #include "document.hpp"
 #include <QComboBox>
+#include <QClipboard>
 #include <QResizeEvent>
 #include <QTabWidget>
 #include <QAction>
@@ -59,20 +61,28 @@ class NodeWorkspace final : public NodeEditor {
     const Library &assets;
     int picking=-1;
     bool pickSecond=false;
+    QLabel *lastAction=new QLabel,*sceneAction=new QLabel;
+    QStackedWidget *sceneStatus=new QStackedWidget;
     void trace(int row,const PlayState *state,int breakpoint) override {
+        const auto text=state && !dirty ? state->executionLog.value(0) : QString();
+        // Keep the action number under the pointer when the trace starts.
+        // Scene rules already have a status row below the canvas.
+        lastAction->setVisible(!text.isEmpty() && scope->currentIndex()==1);
+        sceneStatus->setCurrentWidget(text.isEmpty() ? status : sceneAction);
+        if(!text.isEmpty()) {
+            const auto recent=state->executionLog.mid(0,12).join('\n');
+            for(auto *label:{lastAction,sceneAction}) {
+                if(label->text()!=text)label->setText(text);
+                if(label->toolTip()!=recent)label->setToolTip(recent);
+            }
+        }
         QHash<int,QString> live;
-        if(row && state && !dirty) for(int i=0;i<canvas->graph.size();++i) {
-            const auto &node=canvas->graph[i];
-            QString key;
-            if(QStringList{"set","add","calc","equals","below","atleast"}.contains(node.op))
-                key=node.value.section('=',0,0);
-            if(node.op=="call") key=node.value.section('|',2);
-            if(node.op=="once") key=node.value;
-            QString display=key;
-            if(key.startsWith("self.") && !explorer->activeProp().isNull())
-                key="@"+explorer->activeProp().toString(QUuid::WithoutBraces)+"."+key.mid(5);
-            if(!key.isEmpty() && state->counters.contains(key))
-                live[i]=display.left(12)+" = "+QString::number(state->counters[key]);
+        if(state && !dirty) {
+            const auto owner=explorer->activeProp();
+            for(int i=0;i<canvas->graph.size();++i) {
+                auto value=liveValue(canvas->graph.at(i),*state,owner);
+                if(!value.isEmpty()) live.insert(i,value);
+            }
         }
         if(canvas->breakpoint!=breakpoint || canvas->live!=live) {
             canvas->breakpoint=breakpoint;canvas->live=live;canvas->update();
@@ -88,6 +98,7 @@ class NodeWorkspace final : public NodeEditor {
             for (int k=leaf;k>=0 && k<graph.size() && !path.contains(k);k=graph[k].input) path.insert(k);
             break;
         }
+        object->trace(path);
         if(!path.isEmpty()) {canvas->pulse=(canvas->pulse+1)%8;canvas->update();}
         if (path!=canvas->executing) {canvas->executing=path;canvas->update();}
     }
@@ -120,6 +131,7 @@ class NodeWorkspace final : public NodeEditor {
         const auto id=scene.objects[i].id.toString(QUuid::WithoutBraces);
         if (pickSecond && node.op=="collision") node.value=node.value.section('|',0,0)+"|"+id;
         else node.value=id+(node.value.contains('|') ? "|"+node.value.section('|',1) : QString());
+        assignValue(canvas->graph,picking,node.value);
         pickSecond=false;
         picking=-1;
         canvas->refresh();
@@ -187,48 +199,63 @@ class NodeWorkspace final : public NodeEditor {
     PresetBrowser *presets=new PresetBrowser;
     QSettings settings{"PicoGameEngine","SceneStudio"};
     QJsonObject groups;
-    QList<QPair<QString,QJsonValue>> projectGroups;
-    void readProjectGroups() {
-        projectGroups.clear();
-        if (!project_assets::projectId(manifestPath).isEmpty())
-            projectGroups=project_assets::Store(QFileInfo(manifestPath).absoluteDir()).values("group");
-    }
     static constexpr auto libraryKey="gameplay/nodeGroups";
 
+    void pickStep(int source,QUuid id,QString outcome,int delay,QString op={},QString clip={}) {
+        if(op.isEmpty()) {
+            auto *list=new QMenu(this);
+            list->setAttribute(Qt::WA_DeleteOnClose);
+            const auto before=encode(canvas->graph);
+            for(const auto &item:canvas->catalog.actionsFor(outcome)) {
+                list->addAction(caption(item),this,[=]{
+                    if(before==encode(canvas->graph))pickStep(source,id,outcome,delay,item);
+                })->setToolTip(studio_hints::operation(item));
+            }
+            showNodePicker(list,QCursor::pos(),"Search actions");
+            return;
+        }
+        const int prop=scene.objectIndex(id);
+        if(!id.isNull() && prop<0)return;
+        auto insert=[=,before=encode(canvas->graph),token=prop>=0?scene.objects[prop].editor:nullptr](QString value) {
+            if(before!=encode(canvas->graph))return false;
+            if(!id.isNull() && (scene.objectIndex(id)!=prop || scene.objects[prop].editor!=token ||
+                (interactionTrigger(outcome) && scene.objects[prop].event.trigger.isEmpty())))return false;
+            auto next=canvas->graph;
+            int index=-1;
+            auto issue=subgraphs::addStep(next,source,op,value,delay,index,id,outcome);
+            if(!issue.isEmpty()) {status->setText(issue);return false;}
+            canvas->checkpoint();canvas->graph=std::move(next);
+            canvas->selected={index};canvas->refresh();
+            locateNode(index,id);
+            return true;
+        };
+        const auto value=stepValue(op,id);
+        if(!clip.isEmpty())insert(clip);
+        else if((musicClip(op) || effectClip(op)) && editAudio)editAudio({value,effectClip(op)},insert);
+        else insert(value);
+    }
+
     void refreshLibrary() {
-        auto entries=scenePresets(kind);
-        for (auto it=groups.begin();it!=groups.end();++it) {
-            const auto part=decode(it.value().toArray());
-            QJsonArray rows;
-            const bool available=!part.isEmpty() && compile(part,kind,rows).isEmpty();
-            entries.append({it.key(),"My Presets",available ? "Insert an independent copy of this group." :
-                            "This group cannot run in the current game.",it.value(),available});
-        }
-        for (const auto &group:projectGroups) {
-            const auto nodes=group.second.toObject()["nodes"].toArray();
-            const auto part=decode(nodes);
-            QJsonArray rows;
-            const bool valid=!part.isEmpty() && compile(part,kind,rows).isEmpty();
-            entries.append({group.first,"Project groups",valid ? "Insert a project group." : "Unavailable in this game.",nodes,valid});
-        }
+        auto entries=blocks(kind)+sceneLibrary(kind,manifestPath,groups);
         if (kind!=GameKind::Tiles) entries.append(object->libraryEntries());
         presets->setEntries(entries);
     }
 
-    void insertGroup(const Preset *preset,bool configure=false) {
-        if (!preset || !preset->available) return;
-        if (preset->object()) {
-            const auto copy=*preset;
-            if (object->useOnProp(copy)) {
-                presets->used(copy);
-                scope->setCurrentIndex(1);
-            }
-            return;
+    void insertGroup(const Preset *entry,bool configure=false) {
+        if (!entry || !entry->available) return;
+        // Applying a group can synchronously rebuild the browser.
+        const auto copy=*entry;
+        if(copy.block>=0) {
+            canvas->insertBlock(Type(copy.block),copy.op);
+        } else if(copy.object()) {
+            if(!object->useOnProp(copy))return;
+            scope->setCurrentIndex(1);
+        } else {
+            auto part=decode(copy.data.toArray());
+            if(configure) {configureGroup(copy,std::move(part));return;}
+            canvas->append(std::move(part),copy.name);
         }
-        auto part=decode(preset->data.toArray());
-        if (configure) {configureGroup(*preset,std::move(part));return;}
-        canvas->append(part,preset->name);
-        presets->used(*preset);
+        presets->used(copy);
     }
 
     void configureGroup(const Preset &preset,Graph graph) {
@@ -337,12 +364,11 @@ class NodeWorkspace final : public NodeEditor {
         if (!project_assets::projectId(manifestPath).isEmpty()) {
             const auto error=project_assets::Store(QFileInfo(manifestPath).absoluteDir()).save("group",name,encode(part));
             if (!error.isEmpty()) {status->setText(error);return;}
-            readProjectGroups();
         }
         auto next=groups;
         next.insert(name,encode(part));
         store(next);
-        if (groups==next && !projectGroups.isEmpty()) status->setText("Saved to Project groups and My Presets");
+        if (groups==next && !project_assets::projectId(manifestPath).isEmpty()) status->setText("Saved to Project groups and My Presets");
     }
     void removeGroup() {
         const auto *item=presets->current();
@@ -373,10 +399,12 @@ class NodeWorkspace final : public NodeEditor {
     }
     const QJsonArray &rules() const { return scene.tiles ? scene.tiles->rules : scene.rules; }
 
-    QString checkRules() const {
-        QJsonArray rows;
-        auto issue=compile(canvas->graph,kind,rows);
-        if (issue.isEmpty()) issue=itemWarning(scene,rows,standalone);
+    QString ruleSummary(const QJsonArray &rows,QString issue) const {
+        if(issue.isEmpty() && scene.tiles) {
+            const auto check=scene.tiles->check(rows);
+            issue=check.error.isEmpty() ? check.warning : check.error;
+        }
+        if(issue.isEmpty())issue=itemWarning(scene,rows,standalone);
         return issue.isEmpty() ? QString("Rules checked · %1").arg(rows.size()) : issue;
     }
 
@@ -386,7 +414,7 @@ class NodeWorkspace final : public NodeEditor {
         int peak=0;
         const auto findings=error.isEmpty() ? inspectGraph(rows,scene,&peak) : QList<Finding>();
         if(findings.isEmpty()) {
-            auto summary=checkRules();
+            auto summary=ruleSummary(rows,error);
             if(peak>1 && summary.startsWith("Rules checked"))
                 summary+=QString(" · Direct calls including trigger, up to %1/32").arg(peak);
             status->setText(summary);status->setToolTip(summary);
@@ -563,10 +591,28 @@ class NodeWorkspace final : public NodeEditor {
         scope->setTabToolTip(2,"Open a project to edit its Game Flow.");
         scope->setTabEnabled(1,false);
         header->addWidget(scope,1);
+        expandGraph=new QAction("Expand Graph",this);
+        expandGraph->setCheckable(true);
+        expandGraph->setToolTip("Expand the Node Editor or restore its previous size.");
+        expandGraph->setShortcut(QKeySequence("Ctrl+Shift+Space"));
+        expandGraph->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+        addAction(expandGraph);
+        auto *expandButton=new QToolButton;
+        expandButton->setDefaultAction(expandGraph);
+        expandButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
+        header->addWidget(expandButton);
         frameObject=button("Frame",header,[this]{if (frameTarget) frameTarget();});
         frameObject->setToolTip("Frame this object in the editor views");
         frameObject->hide();
         layout->addWidget(switcher);
+        for(auto *label:{lastAction,sceneAction}) {
+            label->setTextFormat(Qt::PlainText);
+            label->setAccessibleName("Last action");
+            label->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
+            label->setStyleSheet("color:#7feccb;background:#14322e;padding:0 3px;");
+        }
+        lastAction->hide();
+        layout->addWidget(lastAction);
         feedback->setObjectName("NodeFeedback");
         feedback->setTextFormat(Qt::PlainText);
         feedback->setWordWrap(true);
@@ -578,7 +624,21 @@ class NodeWorkspace final : public NodeEditor {
         scenePage->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Ignored);
         pages->addWidget(scenePage);
         object=new ObjectNodes(source,library);
-        object->checkRules=[this]{return checkRules();};
+        object->pasteBehavior=[this](int i,ObjectEvent ev,QUuid id,QJsonArray rows,QJsonArray layout,QJsonObject *plan){
+            return pasteBehavior ? pasteBehavior(i,ev,id,rows,layout,plan) : QString("No scene open.");
+        };
+        object->pendingRules=[this]{return dirty;};
+        object->addOutcome=[this](QUuid id,QString outcome,QString op,QString clip){pickStep(-1,id,outcome,0,op,clip);};
+        object->openRule=[this](int i,bool edit){
+            if(dirty || i<0 || i>=canvas->graph.size()){showSceneRules();status->setText("Apply scene rules to refresh object links.");return;}
+            if(edit)openNodeEditor(i);
+            else locateNode(i);
+        };
+        object->checkRules=[this]{
+            QJsonArray rows;
+            const auto issue=compile(canvas->graph,kind,rows);
+            return ruleSummary(rows,issue);
+        };
         object->frameObject=[this]{frameObject->click();};
         object->editGate=[this](int i) {
             if (!scene.canOpen(-1,i)) return;
@@ -601,6 +661,9 @@ class NodeWorkspace final : public NodeEditor {
         };
         pages->addWidget(object);
         flowEditor=FlowEditor::create();
+        flowEditor->editAudio=[this](audio_studio::Clip clip,audio_studio::ApplyTrack apply){
+            if(editAudio) editAudio(clip,std::move(apply));
+        };
         pages->addWidget(flowEditor);
         auto *settingsPage=new QWidget;
         auto *settingsLayout=new QVBoxLayout(settingsPage);
@@ -647,6 +710,7 @@ class NodeWorkspace final : public NodeEditor {
             picking=-1;
             object->pickOpenTarget(-1);
             pages->setCurrentIndex(i);
+            lastAction->setVisible(i==1 && sceneStatus->currentWidget()==sceneAction);
             if(ribbonChanged)ribbonChanged();
             showFeedback();
             if (i==0) { describeRules(); refreshLibrary(); }
@@ -680,11 +744,14 @@ class NodeWorkspace final : public NodeEditor {
             return action;
         };
         auto *addRule=command("Add Rule",[this]{
-            canvas->append(fromRules(QJsonArray{QJsonArray{"start","always","","message","Ready!"}}));
+            canvas->append(starterRule());
         });
         connect(canvas->start,&QPushButton::clicked,addRule,&QAction::trigger);
         auto *add=new QToolButton;
         add->setText("Add Node");add->setPopupMode(QToolButton::InstantPopup);
+        menu->setTitle("Add Node");
+        addNodeMenu=menu;
+        subgraphsMenu=subgraphMenu;
         add->setMenu(menu);bar->addWidget(add);
         tools.append(add);
         auto *subgraphs=new QToolButton;
@@ -710,11 +777,18 @@ class NodeWorkspace final : public NodeEditor {
         arrange->setStatusTip("Select at least two scene nodes.");
         arrange->setToolTip("Line up the selected nodes without changing their links.");
         connect(arrange,&QAction::triggered,canvas,&Canvas::arrangeSelection);
+        auto *map=command("Minimap",[this]{canvas->minimap=!canvas->minimap;canvas->update();});
+        map->setCheckable(true);
+        map->setToolTip("Show a clickable overview in the lower right of the graph.");
+        minimap=map;
+        overflow->addAction(expandGraph);
         sceneCommands={addRule,editNode,duplicate,link,erase,save,frameAll,arrange};
         for(auto *a:{editNode,link})a->setStatusTip("Select one scene node.");
         for(auto *a:{duplicate,erase})a->setStatusTip("Select one or more scene nodes.");
         designer=new InterfaceDesigner(*canvas,this);
+        snapLayers=designer->snapAction();
         designer->hide();
+        designer->changed=[this]{if(pendingChanged)pendingChanged();};
         designer->done=[this]{if(returnToGraph) returnToGraph();};
         command("UI Designer",[this]{if(openDesigner) openDesigner();});
         bar->addWidget(more);
@@ -729,6 +803,7 @@ class NodeWorkspace final : public NodeEditor {
         propertyView->setWidgetResizable(true);
         propertyView->setWidget(properties);
         side->addTab(propertyView,"Properties");
+        connect(side,&QTabWidget::currentChanged,this,[this]{if(ribbonChanged)ribbonChanged();});
         canvas->library=presets;
         presets->list->setDragEnabled(true);
         presets->list->setDefaultDropAction(Qt::CopyAction);
@@ -742,15 +817,27 @@ class NodeWorkspace final : public NodeEditor {
         presets->buttons->addWidget(remove);
         connect(remove,&QToolButton::clicked,this,&NodeWorkspace::removeGroup);
         presets->selectionChanged=[=](const Preset *p) {
-            insert->setText(p && p->object() ? "Use on prop…" : "Insert Group");
+            insert->setText(p && p->block>=0 ? "Add Node" : p && p->object() ? "Use on prop…" : "Insert Group");
             insert->setVisible(p);
             insert->setEnabled(p && p->available);
-            configure->setVisible(p && !p->object());
+            configure->setVisible(p && p->block<0 && !p->object());
             remove->setVisible(p && p->saved());
             const auto part=p ? decode(p->data.toArray()) : Graph{};
             configure->setEnabled(p && p->available && std::any_of(part.cbegin(),part.cend(),
                 [](const Node &n){return n.takesValue();}));
         };
+        itemShortcuts(presets->list,[this](auto add,auto *item){
+            auto *p=presets->entry(item);
+            if(!p || !p->available) return;
+            if(p->clip()) {
+                const auto n=decode(p->data.toArray()).last();
+                add("Open Audio Studio",[this,n]{
+                    if(editAudio) editAudio({n.value,effectClip(n.op)},{});
+                });
+            }
+            add(p->block>=0?"Add Node":p->object()?"Use on prop…":"Insert Group",[this,preset=*p]{insertGroup(&preset);});
+            if(p->block<0 && !p->object()) add("Configure…",[this,preset=*p]{insertGroup(&preset,true);});
+        });
         connect(presets->list,&QTreeWidget::itemActivated,this,[this](QTreeWidgetItem *item){
             insertGroup(presets->entry(item));
         });
@@ -768,6 +855,32 @@ class NodeWorkspace final : public NodeEditor {
         form->addRow("Combine",join);
         form->addRow("Operation",operation);
         form->addRow("Value",argument);
+        auto *note=new QLineEdit;
+        note->setAccessibleName("Node note");
+        note->setMaxLength(240);
+        note->setPlaceholderText("Editor only");
+        form->addRow("Note",note);
+        connect(note,&QLineEdit::textEdited,this,[this,note](const QString &text) {
+            const int i=canvas->current();
+            if(i<0)return;
+            if(!note->property("typing").toBool())canvas->checkpoint();
+            note->setProperty("typing",true);
+            canvas->graph[i].note=text;
+            updatePending();canvas->update();
+        });
+        connect(note,&QLineEdit::editingFinished,note,[note]{note->setProperty("typing",false);});
+        auto *step=new QPushButton("Add Step…");
+        step->setToolTip("Append to this branch now or after a delay. Select Action or Else to extend one outcome.");
+        form->addRow(step);
+        connect(step,&QPushButton::clicked,this,[this]{
+            const int i=canvas->current();
+            if(i<0)return;
+            const auto snapshot=encode(canvas->graph);
+            bool ok=false;
+            auto delay=QInputDialog::getInt(this,"Add Step","Delay in ms (0 runs immediately)",0,0,3600000,1,&ok);
+            if(!ok || snapshot!=encode(canvas->graph))return;
+            pickStep(i,{},QString(),delay);
+        });
         canvas->propName=[this](const QString &id){return propName(id);};
         auto *props=new QComboBox;
         props->setAccessibleName("Target prop");
@@ -801,6 +914,41 @@ class NodeWorkspace final : public NodeEditor {
         design->setObjectName("DesignNode");
         design->setIcon(studio_icons::commandIcon("Edit"));
         form->addRow(design);
+        auto *linkValue=new QPushButton("Share input…");
+        linkValue->setObjectName("ShareNodeInput");
+        form->addRow(linkValue);
+        connect(linkValue,&QPushButton::clicked,this,[this,linkValue]{
+            int i=canvas->current();
+            if(i<0) return;
+            const auto &node=canvas->graph[i];
+            const auto type=valueType(node.op);
+            QMenu choices(this);
+            choices.addSection(type+" input");
+            if(!node.sharedValue.isNull()) choices.addAction("Make unique")->setData(-1);
+            const int root=subgraphs::root(canvas->graph,i);
+            const auto kind=clip_arg::kind(node.op);
+            if(!kind.isEmpty() && root>=0 && canvas->graph[root].op=="function")
+                for(auto spec:canvas->graph[root].value.section('|',1,1).split(',')) if(spec.section(':',1)==kind) {
+                    const auto ref="arg."+spec.section(':',0,0);
+                    choices.addAction("Use "+ref)->setData(ref);
+                }
+            for(int j=0;j<canvas->graph.size();++j) {
+                const auto &other=canvas->graph[j];
+                if(j==i || !compatibleValue(node,other) || other.value.isEmpty() || other.value.startsWith("arg.")) continue;
+                auto label=type=="Object"?propName(other.value):other.value.section('|',0,0);
+                choices.addAction(QString("%1 · %2 · %3").arg(j+1).arg(caption(other.op),label))->setData(j);
+            }
+            if(choices.actions().size()==1) choices.addAction("No matching input yet")->setEnabled(false);
+            auto original=encode(canvas->graph);
+            auto *choice=choices.exec(linkValue->mapToGlobal(QPoint(0,linkValue->height())));
+            if(!choice || !choice->data().isValid() || original!=encode(canvas->graph)) return;
+            canvas->checkpoint();
+            if(choice->data().toString().startsWith("arg.")) {
+                canvas->graph[i].sharedValue={};
+                canvas->graph[i].value=choice->data().toString();
+            } else shareValue(canvas->graph,i,choice->data().toInt());
+            canvas->refresh();
+        });
         connect(design,&QPushButton::clicked,this,[this] {
             int i=canvas->current();
             if (i<0) return;
@@ -809,13 +957,31 @@ class NodeWorkspace final : public NodeEditor {
                 if(openDesigner) openDesigner();
                 return;
             }
-            if(node.op=="music" || node.op=="sound") {
-                if(editAudio) editAudio({node.value,node.op=="sound"},[this,i,original=encode(canvas->graph)](const QString &value) {
+            if(musicClip(node.op) || effectClip(node.op)) {
+                if(node.value.startsWith("arg.")) {
+                    const auto fn=subgraphs::owner(canvas->graph,i);
+                    QMenu callers(this);
+                    for(int j=0;j<canvas->graph.size();++j) {
+                        const auto &n=canvas->graph[j];
+                        if(n.op=="call" && subgraphs::name(n)==fn)
+                            callers.addAction(QString("Call arguments · %1 · node %2").arg(fn).arg(j+1))->setData(j);
+                    }
+                    if(callers.isEmpty()) {status->setText("Add a call to "+fn+" to choose the clip.");return;}
+                    const auto before=encode(canvas->graph);
+                    auto *target=callers.exec(QCursor::pos());
+                    if(target && before==encode(canvas->graph)) {
+                        const int j=target->data().toInt();
+                        canvas->selected={j};canvas->refresh();
+                        canvas->designer(j);
+                    }
+                    return;
+                }
+                if(editAudio) editAudio({node.value,effectClip(node.op)},[this,i,original=encode(canvas->graph)](const QString &value) {
                     // The scene remains editable while composing. Never retarget a reordered rule.
                     if(encode(canvas->graph)!=original) return false;
                     if(canvas->graph[i].value!=value) {
                         canvas->checkpoint();
-                        canvas->graph[i].value=value;
+                        assignValue(canvas->graph,i,value);
                         canvas->refresh();
                     }
                     return true;
@@ -824,11 +990,11 @@ class NodeWorkspace final : public NodeEditor {
             }
             if(node.op=="invoke") {
                 const auto fn=node.value.section('|',1);
-                int target=0;
-                for(;target<canvas->graph.size();++target)
-                    if(canvas->graph[target].op=="function" && canvas->graph[target].value==fn) break;
-                if(target==canvas->graph.size())
-                    canvas->append(fromRules(QJsonArray{QJsonArray{"function:"+fn,"always","","add","self.calls=1"}}));
+                const int target=subgraphs::entry(canvas->graph,fn);
+                if(target<0) {
+                    status->setText("No definition for "+fn+". Use New subgraph… first.");
+                    return;
+                }
                 if(!canvas->openDefinition(i))locateNode(target);
                 status->setText("Each prop owns its self. counters. Connect more nodes to this function.");
                 return;
@@ -841,24 +1007,18 @@ class NodeWorkspace final : public NodeEditor {
                 if(value.isEmpty() || value==canvas->graph[i].value) return;
                 auto &g=canvas->graph;
                 if(g[i].op=="function") {
-                    const auto old=subgraphs::name(g[i]),next=value.section('|',0,0);
-                    if(next!=old && subgraphs::entry(g,next)>=0) {
-                        status->setText("This subgraph name is already in use.");
-                        return;
-                    }
+                    auto next=g;
+                    auto issue=subgraphs::setSignature(next,i,value);
+                    if(!issue.isEmpty()) {status->setText(issue);return;}
                     canvas->checkpoint();
-                    if(old.isEmpty())g[i].value=value;
-                    else {
-                        subgraphs::rename(g,old,next);
-                        for(auto &n:g)if(n.op=="function" && subgraphs::name(n)==next)n.value=value;
-                    }
+                    g=std::move(next);
                 } else {
                     canvas->checkpoint();
-                    g[i].value=value;
+                    assignValue(g,i,value);
                 }
                 canvas->refresh();
             };
-            if(node.op=="function" || node.op=="call") functionDialog(this,canvas->graph,i,apply);
+            if(node.op=="function" || node.op=="call") functionDialog(this,canvas->graph,i,apply,manifestPath,editAudio);
             else if(node.op=="box") boxDialog(this,scene,assets,node.value,apply);
             else if(node.op=="timeline" || node.op=="cameraPath") timelineDialog(this,node.op,node.value,apply);
             else if(node.op=="route" || node.op=="guard") editRoute(this,scene,node.value,node.op=="guard",apply);
@@ -867,18 +1027,29 @@ class NodeWorkspace final : public NodeEditor {
         panel->addLayout(form);
         auto *order=new QHBoxLayout;
         panel->addLayout(order);
+        auto *copyId=new QPushButton("Copy node ID");
+        copyId->setToolTip("Copy the persistent ID of this node for an MCP client.");
+        panel->addWidget(copyId);
+        connect(copyId,&QPushButton::clicked,this,[this]{
+            int i=canvas->current();
+            if(i>=0) QApplication::clipboard()->setText(canvas->graph.at(i).id.toString(QUuid::WithoutBraces));
+        });
         auto *earlier=button("Earlier",order,[this]{canvas->reorder(-1);});
         auto *later=button("Later",order,[this]{canvas->reorder(1);});
         panel->addStretch();
         canvas->setToolTip("Click an action number to toggle a breakpoint. Double-click a header to zoom in. Home frames all.\n"
-                           "Click + to add a node or drag to connect. Right-click a node or empty space for a pie. Right-click an input to disconnect.");
+                           "Drag a diamond to share values. Drag a clip here to create a rule. Click + to add a node or drag to connect. Right-click a node or empty space for a pie. Right-click an input to disconnect.");
         status->setTextFormat(Qt::PlainText);
         status->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
         status->setWordWrap(false);
         status->setMinimumHeight(status->fontMetrics().height());
         outer->addLayout(bottom);
         bottom->setSpacing(3);
-        bottom->addWidget(status,1);
+        sceneStatus->addWidget(status);
+        sceneStatus->addWidget(sceneAction);
+        sceneStatus->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
+        sceneStatus->setFixedHeight(status->fontMetrics().height()+2);
+        bottom->addWidget(sceneStatus,1);
         auto *actions=new QHBoxLayout;
         bottom->addLayout(actions);
         actions->addStretch();
@@ -894,7 +1065,24 @@ class NodeWorkspace final : public NodeEditor {
         applyButton=button("Apply",actions,[this]{apply();});
         applyButton->setEnabled(false);
         revertButton->setEnabled(false);
-        canvas->addPieCommands=[this,check,save](QMenu &menu,auto &actions,QPoint) {
+        canvas->designer=[this,design](int i) {
+            if(!design->isHidden()) design->click();
+            else canvas->editNode(i);
+        };
+        canvas->addPieCommands=[this,check,save,design](QMenu &menu,auto &actions,QPoint,int index) {
+            // Use the node under the pointer even if it is in a multi-selection.
+            if(index>=0 && index<canvas->graph.size()) {
+                auto title=designerLabel(canvas->graph[index]);
+                if(!title.isEmpty()) {
+                    auto *shortcut=menu.addAction(title,this,[this,index,design,original=encode(canvas->graph)]{
+                        if(encode(canvas->graph)!=original) return;
+                        canvas->selected={index};
+                        canvas->refresh();
+                        design->click();
+                    });
+                    actions[PieCommand::NodeDesigner]=shortcut;
+                }
+            }
             actions[PieCommand::SaveGroup]=save;
             actions[PieCommand::CheckRules]=menu.addAction("Check rules",check,&QPushButton::click);
             actions[PieCommand::Library]=menu.addAction("Node Library",this,[this]{
@@ -915,6 +1103,7 @@ class NodeWorkspace final : public NodeEditor {
             if(ribbonChanged)ribbonChanged();
             undo->setEnabled(!canvas->undo.isEmpty());redo->setEnabled(!canvas->redo.isEmpty());
             save->setEnabled(!canvas->graph.isEmpty());
+            copyId->setVisible(i>=0);
             earlier->setEnabled(canvas->neighbor(-1)>=0);
             later->setEnabled(canvas->neighbor(1)>=0);
             form->setRowVisible(join,false);
@@ -923,10 +1112,21 @@ class NodeWorkspace final : public NodeEditor {
             form->setRowVisible(other,false);
             form->setRowVisible(pickOther,false);
             form->setRowVisible(design,false);
+            const auto type=i<0?QString():valueType(canvas->graph[i].op);
+            form->setRowVisible(linkValue,!type.isEmpty());
+            if(!type.isEmpty()) {
+                const auto id=canvas->graph[i].sharedValue;
+                int count=0;
+                if(!id.isNull()) for(const auto &n:canvas->graph) if(n.sharedValue==id) ++count;
+                linkValue->setText(count>1?QString("Shared %1 · %2 nodes…").arg(type).arg(count):"Share input…");
+                linkValue->setToolTip("Connect a "+type+" value. Changes affect all linked nodes. Choose Make unique to detach.");
+            }
             design->setIcon(studio_icons::commandIcon("Edit"));
             argument->setToolTip({});
             form->setRowVisible(pick,false);
             form->setRowVisible(argument,true);
+            note->setEnabled(i>=0);note->setText(i<0 ? QString() : canvas->graph[i].note);
+            step->setEnabled(i>=0);
             operation->clear();argument->clear();
             operation->setEnabled(i>=0);argument->setEnabled(false);
             title->setText(count>1 ? QString("%1 nodes selected").arg(count) : "Node Properties");
@@ -946,7 +1146,7 @@ class NodeWorkspace final : public NodeEditor {
                 }
                 form->setRowVisible(join,true);
             }
-            for (const auto &op:canvas->choices[n.type]) {
+            for (const auto &op:canvas->catalog.operations(n.type)) {
                 operation->addItem(caption(op),op);
                 operation->setItemData(operation->count()-1,studio_hints::operation(op),Qt::ToolTipRole);
             }
@@ -961,7 +1161,8 @@ class NodeWorkspace final : public NodeEditor {
                 const auto param=actorDefault(n.op);
                 form->setRowVisible(argument,!param.isEmpty());
                 if (!param.isEmpty()) {
-                    auto hint=n.op=="guard" ? "Distance, cone, facing, speed, seen signal, lost signal" :
+                    auto hint=n.op=="strike" ? "HP, damage per strike, drop item or -, defeat signal or -" :
+                        n.op=="guard" ? "Distance, cone, facing, speed, seen signal, lost signal" :
                         n.op=="timeline" ? "Time, X, Z, height, yaw, scale, signal" : n.op=="machine" ? "Initial state and transitions" : n.op=="invoke" ? "Function name" :
                         n.op=="box" ? "Layer, mask, width, height, depth, Y offset, type" : n.op=="notify" ? "Event name" :
                         n.op=="rotate" ? "Degrees" : n.op=="patrol" ? "Delta X, Z, speed" :
@@ -984,16 +1185,19 @@ class NodeWorkspace final : public NodeEditor {
                 props->setPlaceholderText(props->count() ? "Select prop" : "No matching prop");
                 return;
             }
-            if (n.op=="function" || n.op=="call" || n.op=="cameraPath" || n.op=="hud" || n.op=="sound" || n.op=="music" || n.op=="panel") {
+            if (n.op=="function" || n.op=="call" || n.op=="cameraPath" || n.op=="hud" || effectClip(n.op) || musicClip(n.op) || n.op=="panel") {
                 form->setRowVisible(design,true);
-                if(n.op=="music" || n.op=="sound") design->setIcon(studio_icons::commandIcon("Audio Studio"));
-                design->setText(n.op=="function" ? "Function parameters…" : n.op=="call" ? "Call arguments…" : n.op=="cameraPath" ? "Edit timeline…" : n.op=="panel" ? "Design panel…" : n.op=="hud" ? "Design HUD…" : "Audio Studio…");
+                if(musicClip(n.op) || effectClip(n.op)) design->setIcon(studio_icons::commandIcon("Audio Studio"));
+                design->setText(!clip_arg::kind(n.op).isEmpty() && n.value.startsWith("arg.") ? "Choose caller…" : n.op=="function" ? "Function parameters…" : n.op=="call" ? "Call arguments…" : n.op=="cameraPath" ? "Edit timeline…" : n.op=="panel" ? "Design panel…" : n.op=="hud" ? "Design HUD…" : "Audio Studio…");
             }
             const QMap<QString,QString> tips{
                 {"once","Use local.prize per room or self.prize per prop. Set the counter to 0 to reset."},
                 {"function","Use Subgraphs → Rename subgraph to update all calls."},
                 {"call","Name or reward|5,1|points"},
                 {"return","Use a parameter expression such as arg.amount*(1+arg.bonus)"},
+                {"trackQuest","Name of the active quest to display on the HUD"},
+                {"rivalHit","Rival instance name, or Rival1 for the first unnamed opponent"},
+                {"rivalOut","Rival instance name, or Rival1 for the first unnamed opponent"},
                 {"quest","Name | required stage | next stage | objective | reward item or -"},
                 {"stage","Quest name=stage (starts at 0)"},{"cameraPath","Edit timeline to set camera positions and cue signals."},
                 {"particles","rain, snow, dust, sparks or off · Count, duration in ms (0 loops), X, Y"},
@@ -1022,7 +1226,7 @@ class NodeWorkspace final : public NodeEditor {
             if (node.value==value) return;
             if (!editingArgument) canvas->checkpoint();
             editingArgument=true;
-            canvas->graph[i].value=value;
+            assignValue(canvas->graph,i,value);
             undo->setEnabled(true);redo->setEnabled(false);
             updatePending();
             describeRules();
@@ -1047,11 +1251,10 @@ class NodeWorkspace final : public NodeEditor {
     }
 
     void target(int index,const QString &name,const QString &manifest,bool reveal) override {
-        const bool projectChanged=standalone!=manifest.isEmpty();
+        const bool projectChanged=manifestPath!=manifest;
         standalone=manifest.isEmpty();
-        if (manifestPath!=manifest) {
+        if (projectChanged) {
             manifestPath=manifest;
-            readProjectGroups();
             loadSettings();
         }
         scope->setTabVisible(3,!scene.tiles);
@@ -1088,6 +1291,8 @@ class NodeWorkspace final : public NodeEditor {
     }
 
     bool sceneRulesVisible() const override {return explorer->isVisible();}
+    void chooseLayerType(bool panel) override {designer->chooseLayerType(panel);}
+    bool designerPending() const override {return designer->pending();}
     QWidget *interfaceDesigner() override {return designer;}
     void prepareDesigner(bool reset) override {
         canvas->finishEdit();
@@ -1095,16 +1300,21 @@ class NodeWorkspace final : public NodeEditor {
     }
     void insertAudio(const QString &track,bool effect) override {
         showSceneRules();
-        const QString when=effect ? (scene.arena ? "hit" : "pickup") : "start";
-        canvas->append(fromRules(QJsonArray{QJsonArray{when,"always","",effect ? "sound" : "music",track}}));
+        if(canvas->insertClip(track,effect,-1,nextClipPosition(canvas->graph))) canvas->frame();
     }
     void insertPreset(const Preset &preset) override {
         showSceneRules();
         insertGroup(&preset,true);
     }
+    bool applyObjectPreset(const Preset &preset) override {
+        if(!object->applyPreset(preset))return false;
+        presets->used(preset);
+        return true;
+    }
     void showLibrary() override {
+        side->show();
         showSceneRules();
-        readProjectGroups();refreshLibrary();
+        refreshLibrary();
         side->setCurrentWidget(presets);
         presets->search->setFocus();
         presets->search->selectAll();
@@ -1115,6 +1325,8 @@ class NodeWorkspace final : public NodeEditor {
         else scope->setCurrentIndex(2);
     }
     void showSettings() override { if (!scene.tiles) scope->setCurrentIndex(3); }
+    Page page() const override {return Page(scope->currentIndex());}
+    bool libraryActive() const override {return page()==Page::Rules && side->currentWidget()==presets;}
     void showSceneRules() override { scope->setCurrentIndex(0); }
 
     void refreshObjects() override {
@@ -1125,6 +1337,8 @@ class NodeWorkspace final : public NodeEditor {
     QJsonObject draftData() const override {
         QJsonObject data;
         if (dirty) data["graph"]=encode(canvas->graph);
+        if(gameSettings->pending())data["settings"]=gameSettings->draftData();
+        if(designerPending())data["designer"]=designer->draftData();
         if (const auto *flow=flowEditor->draft()) data["flow"]=*flow;
         return data;
     }
@@ -1136,12 +1350,20 @@ class NodeWorkspace final : public NodeEditor {
             const auto draft=data["graph"].toArray();
             auto graph=decode(draft,true);
             if(graph.size()!=draft.size()) {status->setText("Unable to read the recovered graph.");return;}
+            // Recovery restores a draft even when live updates are enabled.
+            QScopedValueRollback<bool> pause(live,false);
             canvas->graph=graph;
             canvas->selected.clear();
             explorer->reset();
             canvas->refresh();
             canvas->frame();
         } else if (flowEditor->pending()) showFlow();
+        if(data.contains("settings") && !scene.tiles) {
+            gameSettings->restoreDraft(data["settings"].toObject());
+            if(!dirty && !flowEditor->pending())showSettings();
+        }
+        if(data.contains("designer") && !designer->restoreDraft(kind,data["designer"].toObject()))
+            status->setText("Unable to read recovered interface layers.");
     }
     void locateNode(int index,QUuid prop={}) override {
         showSceneRules();
@@ -1157,6 +1379,14 @@ class NodeWorkspace final : public NodeEditor {
     }
     QString blockingIssue() const override { return scope->currentIndex()==2 ? flowIssue : sceneIssue; }
 
+    void openNodeEditor(int index) override {
+        if(index<0 || index>=canvas->graph.size()) return;
+        showSceneRules();
+        canvas->openBranch(index);
+        canvas->selected={index};
+        canvas->refresh();
+        canvas->designer(index);
+    }
     void reload() override {
         loadSettings();
         reloadGraph();
@@ -1164,18 +1394,28 @@ class NodeWorkspace final : public NodeEditor {
 
     void reloadGraph() {
         kind=scene.tiles ? GameKind::Tiles : scene.arena ? GameKind::Arena : GameKind::Room;
-        const RuleVocabulary vocabulary(kind);
         canvas->finishEdit(true);
-        canvas->choices={vocabulary.triggers,vocabulary.tests,vocabulary.actions,vocabulary.actions};
+        canvas->catalog=Catalog(kind);
         menu->clear();
-        for (int i=0;i<canvas->choices.size();++i) {
-            auto *sub=menu->addMenu(titles[i]);
-            for (const auto &op:canvas->choices[i]) sub->addAction(caption(op),this,[this,i,op]{
-                int source=canvas->current();
-                auto pos=source>=0 ? canvas->graph[source].pos+QPointF(222,0) :
-                    canvas->world(canvas->rect().center())-QPointF(widthNode/2,heightNode/2);
-                canvas->addNode(Type(i),op,canvas->freePosition(pos),source);
-            })->setToolTip(studio_hints::operation(op));
+        // Subgraphs is owned by this workspace, the generated submenus by Add Node.
+        qDeleteAll(menu->findChildren<QMenu*>(QString(),Qt::FindDirectChildrenOnly));
+        // One QAction per block. Family shortcuts share the original action.
+        QMap<QString,QMenu*> audioMenus;
+        for(Type type:{Trigger,Condition,Action,Else}) {
+            auto *sub=menu->addMenu(titles[type]);
+            for(const auto &op:canvas->catalog.operations(type)) {
+                auto *action=sub->addAction(caption(op),this,[this,type,op]{canvas->insertBlock(type,op);});
+                action->setToolTip(studio_hints::operation(op));
+                const auto family=audioFamily(op);
+                if(type!=Action || family.isEmpty())continue;
+                auto *&familyMenu=audioMenus[family];
+                if(!familyMenu)familyMenu=new QMenu(family,menu);
+                familyMenu->addAction(action);
+            }
+        }
+        for(auto *family:audioMenus) {
+            family->setIcon(studio_icons::commandIcon("Audio Studio"));
+            menu->addMenu(family);
         }
         menu->addSeparator();
         menu->addMenu(subgraphMenu);
@@ -1187,10 +1427,7 @@ class NodeWorkspace final : public NodeEditor {
             })->setToolTip(preset.description);
         sourceRules=rules();
         sourceLayout=scene.nodeLayout;
-        canvas->graph=decode(sourceLayout);
-        QJsonArray check;
-        if (!compile(canvas->graph,kind,check).isEmpty() || check!=sourceRules)
-            canvas->graph=fromRules(sourceRules);
+        canvas->graph=sceneGraph(sourceLayout,sourceRules,kind);
         initial=encode(canvas->graph);
         canvas->undo.clear();
         canvas->redo.clear();

@@ -3,9 +3,25 @@
 <title>Audio Studio — compose a music loop and a pickup sound with the piano roll and Sound FX</title></head>
 <body>
 <h1>Compose music and sound effects</h1>
+<ol><li>Open <b>Object Nodes</b> on a prop with an interaction.</li><li>Choose <b>Success → Play sound…</b> and click <b>Use track</b>.</li><li>Apply the scene draft. The clip appears on the <a href="23-node-editor.html#outcomes">Success branch</a>. For menus and transitions use <a href="34-game-flow.html#audio">Game Flow audio nodes</a>.</li></ol>
+<p>Right-click a music or effect clip in the Node Editor and choose <b>Open Audio Studio</b>. Choose <b>MIDI…</b> in either tab to <a href="50-midi.html">record, import or export MIDI</a>. In the Track Library, right-click a track to edit it or choose <b>Preview</b> to load and play it.</p>
+<p>Set <a href="16-appearance.html#audio">Music chip and Sound FX chip</a> separately in Editor Settings. Switch off <b>Preview edits</b> there to draw notes silently.</p>
+<p>Use the chip selector near <b>Save track</b> to change how a pattern sounds during desktop playback and WAV export. See <a href="50-midi.html#chip">Chiptune voices and VGM</a> and <a href="50-midi.html#tracker">Convert an XM, MOD, IT or S3M tracker module</a>.</p>
+<h2>Jump to a draft from Gameplay</h2>
+<ol>
+<li>Choose <b>Gameplay → Sound FX</b>. The sound effect grid opens. Choose <b>Music</b> to return to the music draft.</li>
+<li>Choose <b>MIDI…</b> for the current draft or <b>Tracker…</b> to import a module. In a narrow window the keyboard icon opens MIDI and the grid icon opens Tracker.</li>
+<li>Choose <b>Cancel</b> to keep the draft, or <b>Use tones</b> to return the converted notes. In a node edit, <b>Use track</b> applies them to the node.</li>
+</ol>
+<h2>Control music and effects separately</h2>
+<ol>
+<li>In <b>Gem Audio.picoscene</b>, open <b>Gameplay → Node Editor → Scene rules</b>. Select <b>Loop music</b> and change the operation to <b>Play music once</b>. Use <b>Open Audio Studio</b> on the node to choose Firefly.</li>
+<li>Choose <b>Add Node → Trigger → Music finished</b>. With the trigger selected, choose <b>Add Node → Sound FX → Play if quiet</b>. Apply and start the game. After one pass you should hear a short effect unless another effect is playing.</li>
+<li>Use <b>Add Node → Music</b> for pause, resume or stop actions. <b>Stop sound FX</b> affects only the effect. Use <b>Music playing</b> or <b>Sound FX playing</b> to branch. <b>Music beat</b> fires every four steps and <b>Music bar</b> every sixteen on the game clock.</li>
+</ol>
 <p>Hover over the piano roll to check the step, the current note frequency or rest, and the pitch under the pointer. To find the audio nodes, open <b>Gameplay → Node Editor → Scene rules → Add Node → Action</b>. Look for <b>Play chime</b>, <b>Play sound</b>, <b>Loop music</b> and <b>Stop music</b>. <a href="47-hover-help.html">Inspect the pickup sound in Gem Audio</a>.</p>
 <p>Choose <b>Gameplay → Audio Studio</b> or <b>View → Audio Studio</b>. The panel opens below the scene. Drag the <a href="15-workspace.html#resize">resize bar</a> above the panel up to give the piano roll more room. Click the ribbon button again to hide the panel and stop the preview. You can still edit the scene while the panel is open.</p>
-<p>To hear a finished example, open <b>Gem Audio.picoscene</b> from the Studio examples folder. Press <b>F5</b>, then <b>Enter</b> and walk three steps right. The melody starts when the map opens and the first gem plays a rising sound.</p>
+<p>To hear a finished example, open <b>Gem Audio.picoscene</b> from the Studio examples folder. Press <b>F5</b>, then <b>Enter</b> and walk three steps right. The melody starts when the map opens and the first gem plays a rising sound. In <b>View → Play Inspector</b>, watch <code>rings</code> count completed effects and <code>bars</code> count music bars. The <a href="50-midi.html#sources">included MIDI files</a> reproduce both clips.</p>
 <p>The <b>Music</b> and <b>Sound FX</b> tabs share the <b>Track Library</b>, playback controls and <b>Variations</b> tools. The grid, note colors, selected step and icons follow the <a href="16-appearance.html">editor theme</a>. At smaller widths, hover over a compact button to see its command.</p>
 <h2 id="music">Write a music loop</h2>
 <ol>

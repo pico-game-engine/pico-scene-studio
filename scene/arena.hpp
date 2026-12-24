@@ -18,8 +18,10 @@ struct ArenaRound {
     int shooter = -1;
     int shield = 0, target = -1, attacker = -1, score = 0;
     double time = 0, nextAttack = 0, cooldown = 0, hurt = 0;
-    int hitRival = -1;
-    double hitTime = 0;
+    int hitRival = -1, ammo=0;
+    bool fired=false, reloaded=false;
+    QStringList names;
+    double hitTime = 0, flash=0;
     bool started = false;
     ArenaRound(const Scene &scene, const Library &library);
     QJsonArray data(const Library &library) const;

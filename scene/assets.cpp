@@ -426,16 +426,22 @@ static bool readTextureBundle(const QString &path, Asset &asset, QString &error)
     return decode(asset, error);
 }
 
-QStringList importAssets(const QStringList &paths, Library &library, QStringList &errors, QStringList *warnings) {
+QStringList importAssets(const QStringList &paths, Library &library, QStringList &errors, QStringList *warnings,bool persist) {
     const QDir catalog = userLibrary();
     QStringList loaded;
-    if (!catalog.mkpath(".")) {
+    if (persist && !catalog.mkpath(".")) {
         errors << "Could not create the user asset library.";
         return loaded;
     }
     auto store = [&](const Asset &asset, QString &error) {
-        if (storeAsset(asset, library, error) && !loaded.contains(asset.key()))
-            loaded << asset.key();
+        if(persist) {
+            if(!storeAsset(asset,library,error)) return;
+        } else {
+            Asset checked;
+            if(!unpackAsset(asset.pack(),checked,error)) return;
+            library.insert(checked.key(),checked);
+        }
+        if(!loaded.contains(asset.key())) loaded<<asset.key();
     };
     QSet<QString> hillDirectories;
     QSet<QString> seen;

@@ -9,6 +9,11 @@ void Editor::openDashboard() {
         statusBar()->showMessage("Stop Play to open the Project Dashboard.",4000);
         return;
     }
+    dashboardView=new Workspace(this,dashboardModel(true));
+}
+
+dashboard::Model Editor::dashboardModel(bool capture) {
+    using namespace dashboard;
     const bool game=!project.isEmpty(), tiles=scene.tiles.has_value();
     const auto &cmd=toolsForRibbon;
     const auto info=projectInfo(project);
@@ -27,7 +32,7 @@ void Editor::openDashboard() {
     m.screen=target.display.label();
     QWidget *view=tileWorkspace ? static_cast<QWidget*>(tileWorkspace) :
         preview->isVisible() ? static_cast<QWidget*>(preview) : static_cast<QWidget*>(layoutView);
-    if(view->isVisible()) m.preview=view->grab();
+    if(capture && view->isVisible()) m.preview=view->grab();
     if(tiles) m.mapSize=QString("%1 × %2 tiles  ·  %3 gems").arg(scene.tiles->rows.value(0).size())
                         .arg(scene.tiles->rows.size()).arg(scene.tiles->gemCount());
     else resourceBudget(scene,library,&m.peak);
@@ -37,11 +42,11 @@ void Editor::openDashboard() {
     auto rules=[this]{openNodes();nodeEditor->showSceneRules();};
     auto music=[this]{audioPanel->open();};
     auto design=[this]{designerPanel->open();};
-    auto browser=route(cmd.browser);
-    auto world=route(cmd.world);
-    auto flow=route(cmd.flow);
+    Run browser=[this]{openProjectBrowser();};
+    Run world=[this]{openWorldMap();};
+    auto flow=[this]{nodePanel->open();nodeEditor->showFlow();nodeEditor->setFocus();};
     auto setup=route(projectSettings);
-    auto output=route(cmd.output);
+    auto output=[this]{showBuildOutput();};
     auto assets=projectAssetsAction->isEnabled()?route(projectAssetsAction):route(upgradeAction);
     auto playProject=route(cmd.game);
 
@@ -85,10 +90,16 @@ void Editor::openDashboard() {
     if(error.isEmpty()) error=checkPlayerStarts(loaded,content,true);
     QSet<QString> models,tracks,effects;
     bool end=false,menu=false,credits=false,chime=false;
+    QString goalIssue;
     int objects=0,ruleCount=0;
     for(const auto &room:std::as_const(loaded.rooms)) {
-        if(room.tiles && error.isEmpty()) error=room.tiles->playError();
-        end|=room.arena.has_value() || (room.tiles && room.tiles->gemCount()>0);
+        if(room.tiles) {
+            const auto check=room.tiles->check(room.tiles->rules);
+            if(error.isEmpty()) error=check.error;
+            if(!check.error.isEmpty()) goalIssue=check.error;
+            else if(goalIssue.isEmpty()) goalIssue=check.warning;
+        }
+        end|=room.arena.has_value() || (room.tiles && !room.tiles->rulesGoal && room.tiles->gemCount()>0);
         chime|=room.tiles && room.tiles->sound;
         for(const auto &obj:room.objects) {
             ++objects;
@@ -105,8 +116,8 @@ void Editor::openDashboard() {
             const auto rule=item.toArray();
             for(int i=3;i+1<rule.size();i+=2) {
                 const auto op=rule[i].toString();
-                if(op=="music") tracks.insert(rule[i+1].toString());
-                if(op=="sound") effects.insert(rule[i+1].toString());
+                if(op=="music" || op=="musicOnce") tracks.insert(rule[i+1].toString());
+                if(op=="sound" || op=="soundIdle") effects.insert(rule[i+1].toString());
                 chime|=op=="chime";
                 end|=op=="finish";
             }
@@ -140,7 +151,8 @@ void Editor::openDashboard() {
             {"Levels and player start",!error.isEmpty() ? "Review the issue above." :
                 QString("%1 of %2 saved levels connected").arg(loaded.rooms.size()).arg(all.size()),
                 error.isEmpty() ? browser : route(cmd.check),error.isEmpty() ? Done : Attention},
-            {"Victory condition",end ? "Finish action or built-in goal found." : "Choose how the player wins.",rules,end ? Done : Pending},
+            {"Victory condition",!goalIssue.isEmpty() ? goalIssue : end ? "Finish action or built-in goal found." : "Choose how the player wins.",
+                rules,!goalIssue.isEmpty() ? Attention : end ? Done : Pending},
             {"Main menu",menu ? "Menu connected in Game Flow." : "Optional · Add Title Menu Setup in Game Flow.",flow,menu ? Included : Optional},
             {"Music and sound",tracks.isEmpty() ? (chime || !effects.isEmpty() ? "Sound effects enabled · Music optional" : "Optional · Compose a loop or sound effect.") :
                 QString("Music loops in gameplay · %1").arg(tracks.size()),music,!tracks.isEmpty() || !effects.isEmpty() || chime ? Included : Optional},
@@ -178,8 +190,8 @@ void Editor::openDashboard() {
     } else levels.tasks<<convert;
     m.pages.append(levels);
     m.pages.append({"Gameplay",Mark::Link,"Gameplay","Give objects behavior and define what ends a level.",{
-        sceneTask,{"Game Settings","Configure the rules for this type of game.",route(cmd.gameSettings)},
-        {"Node Library","Insert a preset or use a saved group.",route(cmd.library)},audioTask}});
+        sceneTask,{"Game Settings","Configure the rules for this type of game.",[this]{nodePanel->open();nodeEditor->showSettings();}},
+        {"Node Library","Insert a preset or use a saved group.",[this]{nodePanel->open();nodeEditor->showLibrary();}},audioTask}});
     Page ui{"Interface",Mark::Eye,"Interface","Design in-game layers and the screens between levels.",{interfaceTask}};
     if(game) {
         ui.tasks<<viewFlow;
@@ -205,7 +217,7 @@ void Editor::openDashboard() {
     release.tasks.append({"Build Picoware App…","Save a standalone Python app.",route(cmd.buildApp)});
     release.tasks<<outputTask;
     m.pages.append(release);
-    dashboardView=new Workspace(this,m);
+    return m;
 }
 
 void Editor::createLevel(bool duplicate) {
@@ -218,38 +230,42 @@ void Editor::createLevel(bool duplicate) {
     const auto name=QInputDialog::getText(this,title,"New level name",QLineEdit::Normal,
         duplicate ? QFileInfo(file).completeBaseName()+" copy" : QString()).trimmed();
     if(name.isEmpty()) return;
+    QString relative;
+    auto issue=writeLevel(name,duplicate,relative,false);
+    if(!issue.isEmpty()) {QMessageBox::warning(this,title,issue);return;}
+    const auto path=QFileInfo(project).absoluteDir().filePath(relative);
+    openRoom(relative);
+    if(QFileInfo(file)==QFileInfo(path))
+        statusBar()->showMessage(scene.tiles ? "Level created. Connect it in Game Flow." :
+            "Level created. Connect it in Game Flow or World Map.",8000);
+}
+
+QString Editor::writeLevel(QString name,bool duplicate,QString &relative,bool preview) {
     auto folder=QFileInfo(project).absoluteDir();
-    const QString relative="scenes/"+name+(name.endsWith(".picoscene",Qt::CaseInsensitive)?"":".picoscene");
+    relative="scenes/"+name+(name.endsWith(".picoscene",Qt::CaseInsensitive)?"":".picoscene");
     const auto path=folder.filePath(relative);
-    if(name.startsWith('.') || name.contains('/') || name.contains('\\') || QFileInfo::exists(path) ||
-       QFileInfo(path).isSymLink() || QFileInfo(folder.filePath("scenes")).isSymLink() || !folder.mkpath("scenes")) {
-        QMessageBox::warning(this,title,"Choose an unused level name without path separators in a writable project.");
-        return;
-    }
+    if(name.isEmpty() || name.contains(QChar(0)) || name.startsWith('.') || name.contains('/') ||
+       name.contains('\\') || QFileInfo::exists(path) || QFileInfo(path).isSymLink() ||
+       QFileInfo(folder.filePath("scenes")).isSymLink() || (!preview && !folder.mkpath("scenes")))
+        return "Choose an unused level name without path separators in a writable project.";
+    if(preview) return {};
     if(duplicate) {
-        if(!QFile::copy(file,path)) {
-            QMessageBox::warning(this,title,"Could not copy the current level.");
-            return;
-        }
+        if(!QFile::copy(file,path)) return "Could not copy the current level.";
     } else {
         const auto starter=starterWorld(scene.tiles ? Starter::Tiles : Starter::Room);
         auto bytes=serialize(starter.rooms.value(starter.entry),library);
         const auto id=project_assets::projectId(project);
         if(!id.isEmpty()) {
             auto error=project_assets::Store(folder).encodeScene(bytes,id,QFileInfo(path).completeBaseName());
-            if(!error.isEmpty()) {QMessageBox::warning(this,title,error);return;}
+            if(!error.isEmpty()) return error;
         }
         QFile out(path);
-        if(!out.open(QIODevice::NewOnly|QIODevice::WriteOnly)) {QMessageBox::warning(this,title,out.errorString());return;}
+        if(!out.open(QIODevice::NewOnly|QIODevice::WriteOnly)) return out.errorString();
         if(out.write(bytes)!=bytes.size() || !out.flush()) {
             const auto reason=out.errorString();
             out.remove();
-            QMessageBox::warning(this,title,reason);
-            return;
+            return reason;
         }
     }
-    openRoom(relative);
-    if(QFileInfo(file)==QFileInfo(path))
-        statusBar()->showMessage(scene.tiles ? "Level created. Connect it in Game Flow." :
-            "Level created. Connect it in Game Flow or World Map.",8000);
+    return {};
 }

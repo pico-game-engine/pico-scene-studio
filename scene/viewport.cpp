@@ -664,6 +664,8 @@ std::optional<int> Preview::setMode(Mode next) {
     if (starting) {
         startActors();
         state.random=QRandomGenerator::global()->bounded(65536);
+        state.inherit(carry,inventory);
+        carry={};
         runRules("start");
     }
     if (next!=Playing && (currentRoom!=world.entry || actors)) buildLevel(scene);
@@ -727,8 +729,14 @@ void Preview::step() {
     const auto held=state.controls.held.values();
     for(const auto &name:held) runRules("held:"+name);
     if(!ending.isEmpty() || !state.dialogue.isEmpty()) {render();return;}
-    if (!state.timers.isEmpty()) {
-        state.advance(int(qMin<qint64>(frameMs,3600000)),[this](const QString &event){runRules(event);});
+    if (state.audioActive() || !state.timers.isEmpty()) {
+        state.advance(int(qMin<qint64>(frameMs,3600000)),[this](const QString &event){runRules(event);},
+            [this](const QString &event,QUuid owner){
+                const auto previous=instance;
+                instance=owner;
+                runRules(event);
+                instance=previous;
+            });
         if (!ending.isEmpty() || !state.dialogue.isEmpty() || !state.room.panel.isEmpty()) { render(); if (changed) changed(); return; }
     }
     if(!tools.panel.isEmpty()) {render();return;}
@@ -1507,10 +1515,31 @@ void Preview::restoreHidden() {
     level->invalidateShadows();
 }
 
+static QJsonObject enemyHealth(const ActorRoom &actors,const PlayState &state) {
+    QMap<QUuid,int> targets;
+    for(const auto &value:actors.level.rules) {
+        const auto row=value.toArray();
+        for(int i=3;i+1<row.size();i+=2) if(row[i]=="strike") {
+            auto arg=row[i+1].toString();
+            targets[QUuid(arg.section('|',0,0))]=arg.section('|',1).section(',',0,0).toInt();
+        }
+    }
+    QJsonObject result;
+    for(const auto &prop:actors.level.objects) {
+        const int initial=targets.value(actors.prototypes.value(prop.id,prop.id));
+        if(!initial) continue;
+        auto id=prop.id.toString(QUuid::WithoutBraces);
+        result[id]=QJsonObject{{"name",prop.instanceName.isEmpty()?prop.asset:prop.instanceName},
+                               {"hp",state.counters.value("@"+id+".$hp",initial)},{"maximum",initial}};
+    }
+    return result;
+}
+
 QString Preview::inspectPlay() const {
     if (mode==Editing) return {};
     QStringList lines{mode==Paused ? "Paused" : "Playing", currentRoom};
     const auto &room=currentRoom==world.entry ? scene : world.rooms.constFind(currentRoom).value();
+    if(arena && arena->rules.magazine) lines<<QString("Ammo %1/%2").arg(arena->ammo).arg(arena->rules.magazine);
     if (arena) lines<<QString("Score %1    Shield %2").arg(arena->score).arg(arena->shield);
     for (auto it=openTargets.cbegin();it!=openTargets.cend();++it) {
         const int i=room.objectIndex(it.key());
@@ -1518,6 +1547,12 @@ QString Preview::inspectPlay() const {
             .arg(it.value() ? QString::number(it.value()/1000.,'f',1)+" s" : "Waiting for player");
     }
     if (actors) {
+        const auto enemies=enemyHealth(*actors,state);
+        for(auto it=enemies.begin();it!=enemies.end();++it) {
+            auto value=it.value().toObject();
+            lines<<QString("%1 #%2 · HP %3/%4").arg(value["name"].toString()).arg(actors->level.objectIndex(QUuid(it.key()))+1)
+                .arg(value["hp"].toInt()).arg(value["maximum"].toInt());
+        }
         lines<<QString("Active props   %1 / %2   Render %3 ms").arg(actors->level.objects.size()-actors->destroyed.size())
             .arg(actors->fixed+actors->scenery.size()).arg(lastRenderMs,0,'f',2);
         for(auto it=actors->motion.cbegin();it!=actors->motion.cend();++it) {
@@ -1610,14 +1645,32 @@ bool Preview::runRules(const QString &trigger) {
     return allowed;
 }
 
+QJsonObject Preview::flowState() const {
+    auto data=state.snapshot(inventory);
+    if(actors) data["enemies"]=enemyHealth(*actors,state);
+    if(arena) {
+        QJsonObject hp;
+        for(int i=0;i<arena->rivals.size();++i) hp[arena->names[i]]=arena->rivals[i].hp;
+        data["arena"]=QJsonObject{{"ammo",arena->ammo},{"cooldown",arena->cooldown},{"rivals",hp}};
+    }
+    return data;
+}
+
 void Preview::tickArena(double dt, bool fire) {
     if (!arena || !ending.isEmpty() || !state.dialogue.isEmpty()) return;
     const int score=arena->score, shield=arena->shield;
-    if (arena->advance(dt,camera.eye,qDegreesToRadians(camera.heading),fire)) {
-        playChime(chime,this);
+    const bool hit=arena->advance(dt,camera.eye,qDegreesToRadians(camera.heading),fire);
+    if(arena->reloaded) runRules("reload");
+    if(arena->fired) runRules("fire");
+    if(hit) {
+        if(QGuiApplication::platformName()!="offscreen") playChime(chime,this);
         runRules("hit");
+        runRules("rivalHit:"+arena->names[arena->hitRival]);
+    } else if(arena->fired) runRules("miss");
+    if (arena->score!=score) {
+        runRules("out");
+        runRules("rivalOut:"+arena->names[arena->hitRival]);
     }
-    if (arena->score!=score) runRules("out");
     if (arena->shield<shield) runRules("damage");
     if (!ending.isEmpty()) return;
     if (arena->score==arena->rivals.size()) ending="Arena cleared!";
@@ -1900,6 +1953,7 @@ void Preview::progress() {
         if (arena) {
             QJsonArray hp;
             for (const auto &r:arena->rivals) hp.append(r.hp);
+            data["ammo"]=arena->ammo;data["cooldown"]=arena->cooldown;
             data["hp"]=hp; data["shield"]=arena->shield; data["score"]=arena->score;
         }
         if (request=="checkpoint") {state.checkpoint=data;notify("Checkpoint set");}
@@ -1934,6 +1988,8 @@ void Preview::progress() {
     camera={{pose[0].toDouble(),pose[1].toDouble()},pose[2].toDouble(),pose[3].toDouble()};
     if (arena) {
         arena.emplace(level,library);
+        arena->ammo=qBound(0,data["ammo"].toInt(arena->rules.magazine),arena->rules.magazine);
+        arena->cooldown=qBound(0.,data["cooldown"].toDouble(),10.);
         arena->shield=data["shield"].toInt();
         arena->score=data["score"].toInt();
         for (int i=0;i<hp.size();++i) arena->rivals[i].hp=hp[i].toInt();

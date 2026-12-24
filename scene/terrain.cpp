@@ -175,7 +175,7 @@ QJsonObject Terrain::json() const {
             {"frequency",frequency},{"roughness",roughness},{"preset",preset},{"seed",seed},
             {"heights",grid},{"paint",colors}};
 }
-bool Terrain::read(const QJsonObject &obj, Terrain &result) {
+bool Terrain::readSettings(const QJsonObject &obj, Terrain &result) {
     Terrain t;
     auto read = [&](const char *key,int &out,int lo,int hi) {
         out=obj[key].toInt(-1);
@@ -186,6 +186,12 @@ bool Terrain::read(const QJsonObject &obj, Terrain &result) {
         !read("elevation",t.elevation,1,16) || !read("water",t.water,0,90) ||
         !read("frequency",t.frequency,1,12) || !read("roughness",t.roughness,0,100) ||
         !read("seed",t.seed,0,999999) || !read("preset",t.preset,0,presets().size()-1)) return false;
+    result=std::move(t);
+    return true;
+}
+bool Terrain::read(const QJsonObject &obj, Terrain &result) {
+    Terrain t;
+    if(!readSettings(obj,t)) return false;
     auto grid=obj["heights"].toArray(), colors=obj["paint"].toArray();
     if (grid.size()!=(t.cells+1)*(t.cells+1) || colors.size()!=t.cells*t.cells) return false;
     for (int i=0;i<grid.size();++i) {

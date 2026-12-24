@@ -160,6 +160,17 @@ QIcon glyph(Mark mark) {
         p.drawLine(8,10,20,7);
         p.setBrush(Qt::white);
         p.drawEllipse(2,15,6,5);p.drawEllipse(14,12,6,5);break;
+    case M::Midi:
+        p.drawRoundedRect(2,5,20,14,2,2);
+        for(int x:{7,12,17}) p.drawLine(x,5,x,19);
+        for(int x:{7,12}) p.fillRect(x-2,5,4,8,Qt::white);
+        break;
+    case M::Tracker:
+        p.drawRect(3,3,18,18);
+        for(int x:{9,15}) p.drawLine(x,3,x,21);
+        for(int y:{7,12,17}) p.drawLine(5,y,7,y);
+        p.drawLine(11,12,13,12);p.drawLine(17,17,19,17);
+        break;
     case M::Loop:
         line({{3,11},{3,8},{5,6},{20,6}});
         line({{17,3},{20,6},{17,9}});
@@ -208,7 +219,14 @@ QIcon commandIcon(QString text) {
         mark("Debug Scene|Clear breakpoint|Breakpoint",M::Debug);
         mark("Play Inspector",M::Inspector);
         mark("Stop",M::Stop);
-        mark("Audio Studio|Test FX",M::Audio);
+        mark("Audio Studio|Test FX|Sound FX",M::Audio);
+        mark("Music",M::Music);
+        mark("MIDI",M::Midi);
+        mark("Tracker|Tracker Import",M::Tracker);
+        mark("Subgraphs",M::Link);
+        mark("Actors",M::Group);
+        mark("Game and sprites",M::Settings);
+        mark("HUD",M::Gauge);
         mark("Loop",M::Loop);
         mark("Rest",M::Rest);
         mark("Mutate",M::Scatter);
@@ -233,7 +251,7 @@ QIcon commandIcon(QString text) {
         mark("Lock Selection|Lock",M::Lock);
         mark("Isolate Selection|Isolate",M::Isolate);
         mark("Transform Group|Group",M::Group);
-        mark("Insert Linked Prefab|Apply to Linked Props|Set destination",M::Link);
+        mark("Insert Linked Prefab|Linked Properties|Apply to Linked Props|Set destination",M::Link);
         mark("Arrange Nodes",M::Arrange);
         mark("Cancel|Close|Clear|Clear search|Clear route|None|Clear face tint|Clear parts and poses",M::Close);
         mark("Getting started|Set as opening scene",M::Home);

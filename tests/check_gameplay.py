@@ -26,12 +26,70 @@ source.body = [f for f in source.body if isinstance(f, ast.FunctionDef)
 exec(compile(source, str(runtime), "exec"), env)
 exec((root / "scene/gameplay.py").read_text(), env)
 
+# Music and FX use independent clocks, even with no sound device.
+audio_rules = [
+    ["start","always","","musicOnce","Intro|100|262,330,392,0"],
+    ["start","always","","sound","Pickup|50|784,1047"],
+    ["start","fxPlaying","","soundIdle","Ignore|50|440"],
+    ["fxEnd","musicPlaying","","add","effects=1"],
+    ["musicEnd","always","","add","songs=1"],
+    ["musicBeat","always","","add","beats=1"],
+    ["pause","always","","pauseMusic",""],
+    ["resume","always","","resumeMusic",""],
+    ["stop","always","","stopSound",""],
+]
+notify = env["_trigger"]
+def fire(vm,event):
+    env["_rules"](vm,event,audio_rules,0,set())
+env["_trigger"] = fire
+fire(None,"start")
+assert env["_tracks"]["sound"][1] == [784,1047]
+now = 100
+env["_tick_timers"](None)
+assert env["_counters"]["effects"] == 1
+fire(None,"pause")
+now = 600
+assert not env["_tick_timers"](None)
+fire(None,"resume")
+now = 900
+env["_tick_timers"](None)
+assert env["_counters"]["songs"] == env["_counters"]["beats"] == 1
+assert not env["_music"]
+fire(None,"start")
+fire(None,"stop")
+assert "sound" not in env["_tracks"] and "music" in env["_tracks"]
+env["_reset_logic"]()
+audio_calls = [
+    ["pickup","always","","call","rewardAudio|music@Loop@125@262.0.330.392,fx@Coin@80@784.1047|local.played"],
+    ["function:rewardAudio|theme:music,jingle:fx|bool","always","","music","arg.theme"],
+    ["function:rewardAudio|theme:music,jingle:fx|bool","always","","call","ring|arg.jingle|local.rang"],
+    ["function:rewardAudio|theme:music,jingle:fx|bool","always","","return","1"],
+    ["function:ring|cue:fx|int","always","","sound","arg.cue"],
+    ["function:ring|cue:fx|int","always","","return","2"],
+]
+assert env["_rules"](None,"pickup",audio_calls,0,set())
+assert env["_tracks"]["sound"][1] == [784,1047] and env["_tracks"]["music"][1] == [262,0,330,392]
+assert env["_counters"]["local.rang"] == 2 and env["_counters"]["local.played"] == 1
+env["_reset_logic"]()
+env["_trigger"] = notify
+env["_logic"] = [["contact", "always", "", "after", "later=100"],
+                 ["timer:later", "always", "", "add", "self.points=1"]]
+for owner in (0, 1):
+    notify(None, "contact", owner)
+now += 101
+env["_tick_timers"](None)
+assert env["_counters"] == {"@0.points": 1, "@1.points": 1}
+env["_logic"] = sample["rules"]
+env["_reset_logic"]()
+now = 0
+
 feedback, blocked = env["_feedback"], env["_blocked"]
 assert blocked(3, 0)
 assert feedback(True, None) and not blocked(3, 0)
 now = 4000
 assert feedback(True, None) and env["_counters"]["uses"] == 2
 assert env["_message"] == "Timer restarted"
+assert env["_music"].startswith("GateTicks|") and env["_audio_clock"]["music"][4]
 now = 5000
 feedback(False, None)
 assert not blocked(3, 0)
@@ -52,22 +110,111 @@ assert env["_ending"] == "Done" and env["_counters"]["coins"] == 1
 # An explicit finish at zero shield wins over the automatic defeat.
 env.update(start=None, run=None, stop=None)
 exec((root / "scene/flow_app.py").read_text(), env)
+# Flow uses the same device track driver, without emitting scene events on menus.
+flow_env = env.copy()
+exec((root / "scene/flow_app.py").read_text(), flow_env)
+flow_env.update(FLOW={"theme": {"kind":"music","clip":audio_rules[0][-1],"to":["menu"]},
+                      "menu":{"kind":"menu","to":["click"]},
+                      "click":{"kind":"sound","clip":audio_rules[1][-1],"to":["mute"]},
+                      "mute":{"kind":"stopMusic","to":["menu"]}},
+                _record=lambda n:n, _screen_draw=lambda *args:None,
+                BUTTON_BACK=1, BUTTON_CENTER=2, BUTTON_UP=3, BUTTON_DOWN=4, TILES=False)
+vm = SimpleNamespace(audio=None, button=0, draw=None)
+flow_env["_visit"](vm, "theme")
+assert flow_env["_screen"]["kind"]=="menu" and "music" in env["_tracks"]
+vm.button=2
+flow_env["run"](vm)
+assert flow_env["_screen"]["kind"]=="sound" and "sound" in env["_tracks"]
+now+=50
+flow_env["run"](vm)
+assert flow_env["_screen"]["kind"]=="sound"
+now+=50
+flow_env["run"](vm)
+assert flow_env["_screen"]["kind"]=="menu" and not env["_tracks"]
+# Capture state before level cleanup and keep it across a menu.
+for tiles in (False, True):
+    result = flow_env.copy()
+    exec((root / "scene/flow_app.py").read_text(), result)
+    result.update(TILES=tiles, _screen={"kind":"level","scene":"old"}, _level_stop=lambda vm:None,
+                  _items={"Key"} if tiles else set(), _inventory=set() if tiles else {"Key"},
+                  _counters={"score":3}, _flags={"won"}, _quantity=lambda items,key:2,
+                  _record=lambda n:n, _screen_draw=lambda *args:None,
+                  FLOW={"test":{"kind":"branch","test":"count","value":"Key=2","to":["win","lose"]},
+                        "win":{"kind":"menu","title":"Win"},"lose":{"kind":"menu","title":"Lose"}})
+    result["_visit"](vm,"test")
+    assert result["_screen"]["title"] == "Win"
+    for test,value,passed in [("has","Key",True),("lacks","Key",False),("equals","score=3",True),
+                              ("below","score=3",False),("atleast","score=3",True),("flag","won",True)]:
+        assert result["_branch"](dict(test=test,value=value)) == passed
+# Capture before cleanup and consume the transfer once, before start rules.
+for tiles in (False,True):
+    for failed,destination,carry,allowed in [
+            (False,"new","item:Key, flag:ready, counter:gold, quest:watch",True),
+            (True,"new","item:Key",False),(False,"old","item:Key",False),
+            (False,"new","",False)]:
+        session=dict(env)
+        exec((root / "scene/gameplay.py").read_text(),session)
+        exec((root / "scene/flow_app.py").read_text(),session)
+        inventory={"Key"}
+        session.update(TILES=tiles,_room="old",_failed=failed,_items=inventory,_inventory=inventory,
+                       _screen={"kind":"level","scene":"old"},_record=lambda node:node,
+                       _counters={"gold":3,"$watch":1},_flags={"ready","local.switch"},
+                       _objectives={"watch":"Look out"},_tracked="watch",_quantities={"Key":2},
+                       FLOW={"next":{"kind":"level","scene":destination,"carry":carry,"map":{}}},
+                       _level_stop=lambda vm:inventory.clear(),_draw=lambda vm:None,_trigger=lambda *args:None)
+        def load_level(vm):
+            session["_reset_logic"]()
+            session["_inherit"](inventory)
+        session["_level_start"]=load_level
+        session["_visit"](vm,"next")
+        if allowed:
+            assert session["_quantity"](inventory,"Key")==2 and session["_flags"]=={"ready"}
+            assert session["_tracked"]=="watch" and session["_counters"]["gold"]==3
+            for _ in range(2):
+                session["_advance_quest"]("watch|1|2|-|Medal",inventory)
+            assert session["_quantity"](inventory,"Medal")==1 and not session["_objectives"]
+        else:
+            assert not inventory and not session["_flags"] and not session["_counters"]
+        inventory.clear()
+        load_level(vm)
+        assert not inventory and not session["_tracked"]
+
 exec((root / "scene/arena.py").read_text(), env)
 env.update(_heading=0, BUTTON_BACK=1, BUTTON_CENTER=2,
            TILES=False, LEVELS={}, _screen={"kind": "level", "to": ["Completed", "Failed"]})
 for action, expected in [("finish", "Completed"), ("fail", "Failed"), (None, "Failed")]:
     result = []
     arena = env["Arena"].__new__(env["Arena"])
-    arena.__dict__.update(last=now, started=True, time=0, cooldown=0, hurt=0, hit_ms=0,
+    arena.__dict__.update(last=now, started=True, time=0, cooldown=0, flash=0, hurt=0, hit_ms=0,
                           rivals=[[3, 0, 1, 0, 1, 0, True]], cover=[], score=0, attacker=0,
                           due=0, shield=1)
     env.update(_arena=arena, _failed=False, _ending="", _previous=0,
                _logic=[["damage", "shield", "0", action, "Done"]] if action else [],
                _visit=lambda vm, choice: result.append(choice))
-    vm = SimpleNamespace(button=2)
+    vm = SimpleNamespace(button=2,audio=None)
     arena.update(False, vm)
     env["run"](vm)
     assert result == [expected], result
+
+# Misses consume ammo. Cooldown blocks attempts, and reloading is not a shot.
+shots = []
+arena.__dict__.update(last=now, started=False, cooldown=0, magazine=1, ammo=1, damage=2,
+                      reload=500, delay=120, shield=4, score=0, attacker=-1, interval=2000,
+                      rivals=[[3,0,1,0,2,0,True]], names=["Ace"])
+trigger = env["_trigger"]
+env.update(_heading=3.14,_ending="",_trigger=lambda vm,event:shots.append(event),_play_chime=lambda vm:None)
+arena.update(True,vm)
+arena.update(True,vm)
+assert shots==["fire","miss"] and arena.ammo==0
+now+=120
+arena.update(True,vm)
+assert shots[-1]=="reload" and arena.cooldown==500
+env["_heading"]=0
+for i in range(2):
+    now+=250
+    arena.update(True,vm)
+assert shots[3:]==["fire","hit","rivalHit:Ace","out","rivalOut:Ace"]
+env["_trigger"]=trigger
 
 # Test chained conditions, cancellation, replacement and the
 # one-shot's running state inside its own event, including a tick wrap.
@@ -170,12 +317,49 @@ exec(compile(source,str(tiles),"exec"),env)
 game = json.loads((root / "examples/Market Day.picoscene").read_text())["tiles"]
 env.update(GAME=game, json=json, SAVE_ID="test", _mode="walking", BUTTON_UP=3, BUTTON_DOWN=4,
            BUTTON_LEFT=5, BUTTON_RIGHT=6, ticks_add=lambda a,b:a+b, ticks_diff=lambda a,b:a-b)
+patrol = json.loads((root / "examples/Gem Patrol.picoscene").read_text())["tiles"]
+route = json.loads((root / "examples/Gate Patrol.picoscene").read_text())["tiles"]
+env.update(GAME=route, _mode="walking")
+env["_restart"]()
+for x,y in [(2,1),(2,2),(3,2)]:
+    env["_move_cell"](vm,x,y)
+assert env["_actors"][0][5] and "Pass" in env["_items"]
+saved=env["_capture"]()
+for x in range(4,10):
+    env["_move_cell"](vm,x,2)
+assert env["_actors"][0][4:]==[1,False]
+env["_restore"](saved,vm)
+assert env["_actors"][0][4:]==[0,True]
+env.update(GAME=patrol, _mode="walking")
+env["_restart"]()
+env["_trigger"](vm,"start")
+env["_sprites"]=[None]*(4+len(patrol["actors"]))
+env["_motion"]["idle"]="3,120"
+assert env["_player_frame"](now)==0
+assert env["_move_cell"](vm,2,1)
+saved = env["_capture"]()
+assert env["_move_cell"](vm,3,1)
+assert env["_hp"]==80 and env["_counters"]["hits"]==1
+assert env["_tracks"]["sound"][1]==[330,220,165,110]
+assert env["_actors"]==[[3,1,1,0],[1,3,1,0],[8,8,1,0]]
+env["_restore"](saved,vm)
+assert env["_actors"]==[[4,1,1,0],[1,3,1,0],[7,8,1,1]]
+env["_actors"][2][0]=10
+assert env["_move_cell"](vm,1,1)
+assert env["_actors"][2]==[9,8,-1,0] and saved[4][2]==[7,8,1,1]
+assert env["_move_cell"](vm,1,2) and env["_move_cell"](vm,1,3)
+assert env["_hp"]==100 and env["_tracks"]["sound"][1]==[392,494,587,784]
+patrol["actors"][0]["damage"]=100
+env["_restart"]()
+assert env["_move_cell"](vm,2,1) and not env["_move_cell"](vm,3,1)
+assert env["_failed"] and env["_hp"]==0 and "hits" not in env["_counters"]
+env.update(GAME=game,_mode="walking")
 with TemporaryDirectory() as folder:
     env["__file__"] = str(Path(folder)/"Market.py")
     env["_restart"]()
     env["_trigger"](vm,"start")
-    env["_player"] = (2,1)
-    env["_check_zones"](vm)
+    assert not env["_move_cell"](vm,2,1)
+    assert env["_tracks"]["sound"][1]==[523,659]
     assert env["_dialogue"][1]=="Trade two coins?"
     env["_choose"](vm,3,False)
     env["_choose"](vm,2,True)
@@ -188,6 +372,7 @@ with TemporaryDirectory() as folder:
     env["_choose"](vm,2,True)
     assert env["_quantities"]=={"Coin":1,"Pass":1,"Apple":1}
     assert env["_message"]=="Game saved"
+    assert env["_tracks"]["sound"][1]==[587,740,880,1175]
     env["_restart"]()
     now += 1000
     env["_player"] = (1,2)
@@ -231,7 +416,7 @@ def play_button(button,frames=1):
     global now
     for _ in range(frames):
         now += 50
-        env["run"](SimpleNamespace(button=button))
+        env["run"](SimpleNamespace(button=button,audio=None))
 
 
 play_button(-1,24)
@@ -263,3 +448,82 @@ for x in (9,20):
     assert env["_player"][0]>x+1
 play_button(6,30)
 assert env["_mode"]=="won" and env["_counters"]["points"]==40
+
+# Drive the exported tile player's actual answer handling, including Center release.
+last = dict(title="Last Gem", rows=["#####","#P*.#","#####"], sound=False, rules=[
+    ["start","always","","checkpoint",""],
+    ["pickup","always","","ask","end|Choose|Continue|Retry"],
+    ["choice:end=2","always","","respawn",""],
+    ["choice:end=1","always","","ask","confirm|Finish?|Yes|No"],
+    ["choice:confirm=1","always","","add","answered=1"],
+    ["choice:confirm=2","always","","fail","Declined"]])
+for decline in (False, True):
+    env.update(GAME=last, _mode="walking", _center_held=False)
+    env["_restart"]()
+    env["_trigger"](vm,"start")
+    assert not env["_move_cell"](vm,2,1) and env["_mode"]=="walking"
+    play_button(4)
+    play_button(2)
+    assert env["_mode"]=="walking" and env["_gems"]=={(2,1)} and env["_score"]==0
+    assert not env["_move_cell"](vm,2,1)
+    play_button(-1)
+    play_button(2)
+    assert env["_mode"]=="walking" and env["_dialogue"][0]=="confirm"
+    env["_timers"]["pending"]=(now+1000,0)
+    play_button(4 if decline else -1)
+    play_button(2)
+    assert env["_mode"]=="won" and not env["_timers"] and not env["_dialogue"]
+    assert env["_failed"]==decline
+    if decline:
+        assert env["_ending"]=="Declined"
+    else:
+        assert env["_counters"]["answered"]==1
+
+# A rules-driven exit can be reached with zero gems or after taking the last one.
+exit_map = json.loads((root / "examples/Exit Run.picoscene").read_text())["tiles"]
+for optional in ("none","collect","skip"):
+    rows = exit_map["rows"][:]
+    if optional=="collect":
+        rows[1] = "#P*........#"
+    if optional=="skip":
+        rows[7] = "#*.........#"
+    env.update(GAME=dict(exit_map,rows=rows), _mode="walking", _center_held=False,
+               _DIRECTIONS={3:(0,-1),4:(0,1),5:(-1,0),6:(1,0)})
+    env["_restart"]()
+    env["_trigger"](vm,"start")
+    assert env["_goal_text"]()=="Take the key to the gate"
+    play_button(6,9)
+    assert env["_score"]==int(optional=="collect") and env["_mode"]=="walking"
+    assert env["_message"]=="Find the gold key"
+    assert env["_score_text"](True)=={"collect":"Score 1","skip":"Score 0","none":env["_goal_text"]()}[optional]
+    play_button(5,7)
+    play_button(4,2)
+    assert "Key" in env["_items"]
+    play_button(3,2)
+    play_button(6,7)
+    assert env["_mode"]=="won" and env["_ending"]=="Gate unlocked"
+    assert len(env["_gems"])==int(optional=="skip")
+
+# A question may pause the step before the pickup or between overlapping zones.
+for question in ("step", "pickup", "enter:2,1,1,1"):
+    rules = [["start","always","","checkpoint",""],
+             [question,"always","","ask","first|Ready?|Yes|Retry"],
+             ["choice:first=2","always","","respawn",""],
+             ["choice:first=1","always","","ask","next|Continue?|Yes|No"],
+             ["choice:next=1","always","","give","Pass"],
+             ["enter:2,1,2,1","has","Pass","finish","Through the gate"]]
+    env.update(GAME=dict(last,goal="rules",rules=rules), _mode="walking", _center_held=False)
+    env["_restart"]()
+    env["_trigger"](vm,"start")
+    play_button(6)
+    assert env["_dialogue"][0]=="first"
+    play_button(4)
+    play_button(2)
+    assert env["_player"]==(1,1) and not env["_pending_tile"] and env["_score"]==0
+    play_button(6)
+    play_button(2)
+    assert env["_dialogue"][0]=="next" and env["_mode"]=="walking"
+    play_button(-1)
+    play_button(2)
+    assert env["_mode"]=="won" and env["_ending"]=="Through the gate"
+    assert env["_score"]==1 and not env["_pending_tile"] and env["_items"]=={"Pass"}

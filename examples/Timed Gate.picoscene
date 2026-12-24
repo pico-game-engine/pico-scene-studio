@@ -180,6 +180,20 @@
             "uses=2",
             "message",
             "Timer restarted"
+        ],
+        [
+            "interact",
+            "always",
+            "",
+            "musicOnce",
+            "GateTicks|250|392,0,0,0,392,0,0,0,494,0,0,0,587,0,587,0,784,0,784,0"
+        ],
+        [
+            "musicEnd",
+            "always",
+            "",
+            "sound",
+            "Latch|60|196,147,98"
         ]
     ],
     "shadows": true,

@@ -1,9 +1,17 @@
 #include "studio_icons.hpp"
 #include "node_presets.hpp"
+#include "studio_hints.hpp"
+#include "audio_studio.hpp"
+#include "project_assets.hpp"
+#include <QFileInfo>
 #include "event_dialog.hpp"
-#include "node_graph.hpp"
+#include "node_catalog.hpp"
+#include "prefabs.hpp"
 #include <QComboBox>
+#include <QSpinBox>
 #include <QInputDialog>
+#include <QDialogButtonBox>
+#include <QFormLayout>
 #include <QLineEdit>
 #include <QLabel>
 #include <QSignalBlocker>
@@ -74,6 +82,33 @@ QList<Preset> objectPresets() {
     auto objective=require(interact("Report","Objective complete!"),"Clue","Find the clue first.");
     objective.once=objective.sound=true;
     add("Objective complete","Objectives & Scoring","Show a message and play a chime once when the player reports with Clue.",objective);
+    const QString guard="00000000-0000-4000-8000-000000000001";
+    QJsonArray rows{QJsonArray{"contact:"+guard,"always","","strike",guard+"|"+actorDefault("strike")}};
+    result.append({"Contact enemy","Combat","Touch to deal damage. Configure health, damage, drop and defeat signal.",
+                   QJsonObject{{"source",guard},{"rules",rows}}});
+    return result;
+}
+
+QList<Preset> clipPresets(GameKind kind,const QString &manifest) {
+    QList<Preset> result;
+    QSet<QString> keys;
+    auto add=[&](audio_studio::Clip clip,const QString &source){
+        logic::Graph part;
+        int target=-1;
+        if(!logic::placeClip(part,kind,clip.value,clip.effect,target,{444,0}).isEmpty()) return;
+        Preset preset{clip.value.section('|',0,0),clip.effect?"Sound FX clips":"Music clips",
+            source+" · "+clip.value.section('|',1,1)+" ms · Drag to a trigger, condition or matching clip. Right-click for Audio Studio.",
+            logic::encode(part)};
+        if(keys.contains(preset.key())) return;
+        keys.insert(preset.key());
+        result.append(preset);
+    };
+    for(auto clip:audio_studio::factoryClips()) add(clip,"Built-in");
+    if(!manifest.isEmpty() && !project_assets::projectId(manifest).isEmpty()) {
+        project_assets::Store store(QFileInfo(manifest).absoluteDir());
+        for(const auto &type:{"music","sound"}) for(const auto &entry:store.values(type))
+            add({entry.second.toString(),QString(type)=="sound"},"Project");
+    }
     return result;
 }
 
@@ -97,6 +132,23 @@ QList<Preset> scenePresets(GameKind kind) {
         result.append({label,"Mechanics",hint,encode(fromRules(rows))});
     };
     const QString event=kind==GameKind::Arena ? "hit" : "pickup";
+    mechanic("Audio reward","Pass Music and Sound FX to a function on pickup or hit. Edit each caller independently.",
+        {QJsonArray{event,"always","","call","rewardAudio|music@Loop@125@262.0.330.392,fx@Coin@80@784.1047|local.played"},
+         QJsonArray{"function:rewardAudio|theme:music,jingle:fx|bool","always","","music","arg.theme"},
+         QJsonArray{"function:rewardAudio|theme:music,jingle:fx|bool","always","","sound","arg.jingle"},
+         QJsonArray{"function:rewardAudio|theme:music,jingle:fx|bool","always","","return","1"}});
+    mechanic("Intro then loop","Play the intro once. Start the loop when the last step ends.",
+        {QJsonArray{"start","always","","musicOnce","Intro|125|262,330,392,523"},
+         QJsonArray{"musicEnd","always","","music","Loop|125|262,0,392,330,262,0,330,0"}});
+    mechanic("Music and pickup FX","Loop a melody and play a separate effect on pickup or hit. Ignore overlapping effects.",
+        {QJsonArray{"start","always","","music","Loop|125|262,0,330,0,392,0,330,0"},
+         QJsonArray{event,"always","","soundIdle","Spark|60|523,659,784"}});
+    mechanic("Signal or timeout","Wait three seconds for ready after pickup or hit. Cancel the timeout on success. A late signal does nothing.",
+        {QJsonArray{event,"always","","after","delay=3000"},
+         QJsonArray{"signal:ready","running","delay","call","onReady"},
+         QJsonArray{"function:onReady","always","","cancel","delay"},
+         QJsonArray{"function:onReady","always","","sound","Ready|75|523,659,784"},
+         QJsonArray{"timer:delay","always","","message","Time expired"}});
     mechanic("Do Once","Play a chime only on the first pickup or hit. Set local.first to 0 to reset the gate.",
         {QJsonArray{event,"once","local.first","chime",""}});
     mechanic("Wait Then","Wait 500 ms after the last pickup or hit. Each new event restarts the countdown.",
@@ -161,8 +213,11 @@ QList<Preset> scenePresets(GameKind kind) {
              QJsonArray{"start","always","","bind","west=Left"},QJsonArray{"held:west","always","","velocity","-6,*"}});
     add("Welcome","Timers & Triggers","Game starts. Display a message at the start.",{"start","always","","message","Ready!"});
     add("Pickup sound","Inventory","Play a chime on each pickup.",{"pickup","always","","chime",""});
-    if (kind==GameKind::Tiles)
+    if (kind==GameKind::Tiles) {
         add("Two gems",score,"Finish the round at two gems.",{"pickup","score","2","finish","Two gems found"});
+        add("Reach exit",flow,"End the game on entering a tile. Edit the zone and choose Rules in Game and sprites for optional gems.",
+            {"enter:2,1,1,1","always","","finish","Exit reached"});
+    }
     if (kind==GameKind::Arena) {
         add("Shield boost",health,"Restore shield after the second rival leaves.",{"out","score","2","heal","2"});
         add("Low shield warning",health,"Warn on damage when the remaining shield equals the chosen value.",
@@ -189,8 +244,134 @@ bool builtinName(const QString &name,bool object) {
     });
 }
 
-bool chooseEvent(QWidget *parent,const Preset &preset,const QString &manifest,ObjectEvent &next) {
-    if (!preset.available || !ObjectEvent::read(preset.data.toObject(),next) || !next.destination.isEmpty()) return false;
+QList<Preset> sceneLibrary(GameKind kind,const QString &manifest,const QJsonObject &local) {
+    auto entries=scenePresets(kind)+clipPresets(kind,manifest);
+    auto group=[&](QString name,QJsonArray nodes,bool project) {
+        const auto part=decode(nodes);
+        QJsonArray rows;
+        const bool valid=!part.isEmpty() && compile(part,kind,rows).isEmpty();
+        entries.append({name,project?"Project groups":"My Presets",
+            valid?"Insert an independent copy of this group.":"This group cannot run in the current game.",nodes,valid});
+    };
+    for(auto it=local.begin();it!=local.end();++it)group(it.key(),it.value().toArray(),false);
+    if(!project_assets::projectId(manifest).isEmpty()) {
+        const auto saved=project_assets::Store(QFileInfo(manifest).absoluteDir()).values("group");
+        for(const auto &item:saved)group(item.first,item.second.toObject()["nodes"].toArray(),true);
+    }
+    return entries;
+}
+
+bool readBehavior(const QJsonObject &data,ObjectEvent &event) {
+    if(data.contains("rules") && !data["rules"].isArray())return false;
+    const auto rows=data["rules"].toArray();
+    const QUuid source(data["source"].toString());
+    if(!rows.isEmpty() && source.isNull())return false;
+    if(!data.contains("trigger")) {
+        event={};
+        return hasPhysicalRule(rows,source);
+    }
+    return ObjectEvent::read(data,event) && event.destination.isEmpty() && event.openTarget.isNull();
+}
+
+QList<Preset> behaviorLibrary(const QString &manifest,const QJsonObject &local) {
+    auto entries=objectPresets();
+    for(auto &p:entries)if(p.destination && manifest.isEmpty()) {
+        p.available=false;
+        p.description="Open a game project to choose a destination.";
+    }
+    auto group=[&](QString name,QJsonObject data,bool project) {
+        ObjectEvent event;
+        const bool valid=readBehavior(data,event);
+        entries.append({name,project?"Project groups":"My Presets",
+            valid?"Replace the event and its interaction and contact rules.":"Invalid behavior.",data,valid});
+    };
+    if(!project_assets::projectId(manifest).isEmpty()) {
+        const auto saved=project_assets::Store(QFileInfo(manifest).absoluteDir()).values("behavior");
+        for(const auto &item:saved)group(item.first,item.second.toObject()["event"].toObject(),true);
+    }
+    for(auto it=local.begin();it!=local.end();++it)group(it.key(),it.value().toObject(),false);
+    return entries;
+}
+
+// Single-strike assemblies expose the same parameters to the picker and MCP.
+static QPair<int,int> enemyAction(const QJsonArray &rows) {
+    QPair<int,int> found{-1,-1};
+    for(int i=0;i<rows.size();++i) {
+        const auto row=rows[i].toArray();
+        for(int j=3;j+1<row.size();j+=2) if(row[j]=="strike") {
+            if(found.first>=0) return {-1,-1};
+            found={i,j+1};
+        }
+    }
+    return found;
+}
+
+QString configureEnemy(QJsonArray &rows,QJsonObject &inputs) {
+    const QStringList keys{"hp","damage","drop","signal"};
+    if(std::none_of(keys.begin(),keys.end(),[&](const auto &key){return inputs.contains(key);})) return {};
+    auto [i,j]=enemyAction(rows);
+    if(i<0) return "Choose a behavior with one Damage enemy action.";
+    auto row=rows[i].toArray();
+    const auto value=row[j].toString();
+    auto fields=value.section('|',1).split(',');
+    if(fields.size()!=4) return "Invalid Damage enemy settings.";
+    for(int k=0;k<4;++k) if(inputs.contains(keys[k])) {
+        auto input=inputs.take(keys[k]);
+        fields[k]=k<2 ? QString::number(input.toInt(-1)) : input.toString();
+    }
+    row[j]=value.section('|',0,0)+"|"+fields.join(',');
+    rows[i]=row;
+    return validateRules(rows,GameKind::Room);
+}
+
+bool chooseEvent(QWidget *parent,Preset &preset,const QString &manifest,ObjectEvent &next) {
+    if (!preset.available || !readBehavior(preset.data.toObject(),next)) return false;
+    auto data=preset.data.toObject();
+    auto rows=data["rules"].toArray();
+    auto [i,j]=enemyAction(rows);
+    if(i>=0) {
+        auto values=rows[i].toArray()[j].toString().section('|',1).split(',');
+        if(values.size()!=4) return false;
+        QDialog options(parent);
+        options.setWindowTitle("Configure "+preset.name);
+        QFormLayout form(&options);
+        QSpinBox hp,damage;
+        hp.setRange(1,9999);damage.setRange(1,9999);
+        hp.setValue(values[0].toInt());damage.setValue(values[1].toInt());
+        QLineEdit drop(values[2]),signal(values[3]);
+        form.addRow("Enemy HP",&hp);form.addRow("Damage per strike",&damage);
+        form.addRow("Drop item or -",&drop);form.addRow("Defeat signal or -",&signal);
+        QDialogButtonBox buttons(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
+        form.addRow(&buttons);
+        QObject::connect(&buttons,&QDialogButtonBox::accepted,&options,&QDialog::accept);
+        QObject::connect(&buttons,&QDialogButtonBox::rejected,&options,&QDialog::reject);
+        if(!options.exec())return false;
+        QJsonObject inputs{{"hp",hp.value()},{"damage",damage.value()},{"drop",drop.text()},{"signal",signal.text()}};
+        auto issue=configureEnemy(rows,inputs);
+        if(!issue.isEmpty()) {QMessageBox::warning(parent,"Damage enemy",issue);return false;}
+        data["rules"]=rows;
+        preset.data=data;
+    }
+    if(!next.trigger.isEmpty() && (preset.saved() || preset.category=="Project groups")) {
+        QDialog options(parent);
+        options.setWindowTitle("Configure "+preset.name);
+        auto *form=new QFormLayout(&options);
+        QList<QPair<QString*,QLineEdit*>> fields;
+        auto input=[&](QString label,QString &value,int limit){
+            auto *edit=new QLineEdit(value);
+            edit->setMaxLength(limit);
+            form->addRow(label,edit);fields.append({&value,edit});
+        };
+        if(next.trigger=="interact")input("Prompt",next.prompt,24);
+        input("Has item",next.required,28);input("Otherwise",next.otherwise,80);
+        input("Give item",next.give,28);input("Message",next.message,80);
+        auto *buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
+        form->addRow(buttons);
+        QObject::connect(buttons,&QDialogButtonBox::accepted,&options,&QDialog::accept);
+        QObject::connect(buttons,&QDialogButtonBox::rejected,&options,&QDialog::reject);
+        if(!options.exec())return false;
+        for(const auto &pair:fields)*pair.first=pair.second->text().trimmed();
+    }
     if (!preset.destination) return true;
     QComboBox scenes;
     sceneChoices(scenes,manifest,{});
@@ -206,6 +387,20 @@ bool chooseEvent(QWidget *parent,const Preset &preset,const QString &manifest,Ob
     return accepted && !next.destination.isEmpty();
 }
 
+QList<Preset> blocks(GameKind kind) {
+    const Catalog catalog(kind);
+    QList<Preset> result;
+    const QStringList categories{"Triggers","Conditions","Actions"};
+    for(Type type:{Trigger,Condition,Action}) {
+        for(const auto &op:catalog.operations(type)) {
+            Preset p{caption(op),categories[type],Catalog::description(op),QJsonArray{}};
+            p.block=type;p.op=op;
+            result<<p;
+        }
+    }
+    return result;
+}
+
 PresetBrowser::PresetBrowser() {
     auto *layout=new QVBoxLayout(this);
     layout->setContentsMargins(4,4,4,4);
@@ -213,7 +408,7 @@ PresetBrowser::PresetBrowser() {
     auto *row=new QHBoxLayout;
     layout->addLayout(row);
     search=new QLineEdit;
-    search->setPlaceholderText("Search groups");
+    search->setPlaceholderText("Search nodes and groups");
     search->setAccessibleName("Search presets");
     search->setClearButtonEnabled(true);
     row->addWidget(search,1);
@@ -258,8 +453,9 @@ PresetBrowser::PresetBrowser() {
     connect(star,&QToolButton::clicked,this,[this](bool on){
         const auto *p=current();
         if (!p) return;
-        if (on) favorites.append(p->key());
-        else favorites.removeAll(p->key());
+        loadPreferences();
+        favorites.removeAll(p->key());
+        if(on)favorites.append(p->key());
         savePreferences();
         refresh();
     });
@@ -290,6 +486,7 @@ void PresetBrowser::savePreferences() {
 }
 
 void PresetBrowser::used(const Preset &preset) {
+    loadPreferences();
     recent.removeAll(preset.key());
     recent.prepend(preset.key());
     recent=recent.mid(0,10);
@@ -299,6 +496,7 @@ void PresetBrowser::used(const Preset &preset) {
 }
 
 void PresetBrowser::forget(const Preset &preset) {
+    loadPreferences();
     favorites.removeAll(preset.key());
     recent.removeAll(preset.key());
     savePreferences();
@@ -328,11 +526,15 @@ void PresetBrowser::refresh() {
     const auto parent=current() ? list->currentItem()->parent()->text(0) : QString();
     const QSignalBlocker guard(list);
     list->clear();
-    const QStringList categories={"Favorites","Recently Used","Interaction","Inventory","Doors & Travel",
-        "Quests & Dialogue","Objectives & Scoring","Timers & Triggers","Mechanics","Functions","Player & Health","Game Flow","Project groups","My Presets"};
+    const QStringList categories={"Favorites","Recently Used","Triggers","Conditions","Actions","Interaction","Inventory","Doors & Travel",
+        "Quests & Dialogue","Objectives & Scoring","Timers & Triggers","Mechanics","Functions","Player & Health","Game Flow","Music clips","Sound FX clips","Project groups","My Presets"};
     const bool props=std::any_of(entries.cbegin(),entries.cend(),[](const auto &p){return p.object();});
     const bool rules=std::any_of(entries.cbegin(),entries.cend(),[](const auto &p){return !p.object();});
     QTreeWidgetItem *selected=nullptr;
+    auto exact=[&](const Preset &p){
+        return !query.isEmpty() && (p.name.compare(query,Qt::CaseInsensitive)==0 || p.op.compare(query,Qt::CaseInsensitive)==0);
+    };
+    bool matched=false;
     for (const auto &category:categories) {
         const bool starred=category=="Favorites", history=category=="Recently Used";
         if (!query.isEmpty() && (starred || history)) continue;
@@ -343,6 +545,7 @@ void PresetBrowser::refresh() {
             if (!(p.name+" "+p.category+" "+p.description).contains(query,Qt::CaseInsensitive)) continue;
             matches << i;
         }
+        if(!query.isEmpty())std::stable_partition(matches.begin(),matches.end(),[&](int i){return exact(entries[i]);});
         if (history)
             std::sort(matches.begin(),matches.end(),[&](int a,int b){return recent.indexOf(entries[a].key())<recent.indexOf(entries[b].key());});
         QString hint;
@@ -368,7 +571,7 @@ void PresetBrowser::refresh() {
         }
         for (int i:matches) {
             const auto &p=entries.at(i);
-            const auto type=p.object() ? "Prop" : "Rule";
+            const auto type=p.block>=0 ? "Node" : p.object() ? "Prop" : p.clip() ? "Clip" : "Rule";
             auto *item=new QTreeWidgetItem(folder,{p.name+(p.available ? "" : " (unavailable)"),props && rules ? type : ""});
             item->setData(0,Qt::UserRole,i);
             item->setToolTip(0,p.name+" — "+p.description);
@@ -377,7 +580,8 @@ void PresetBrowser::refresh() {
             if (p.available && !p.object()) flags|=Qt::ItemIsDragEnabled;
             if (!p.available && !p.saved()) flags=Qt::NoItemFlags;
             item->setFlags(flags);
-            if (p.key()==prior && category==parent) selected=item;
+            if(!matched && p.key()==prior && category==parent)selected=item;
+            if(!matched && p.available && exact(p)) {selected=item;matched=true;}
             if (!selected && !query.isEmpty() && p.available) selected=item;
         }
         folder->setExpanded(!query.isEmpty() || expanded.contains(category));

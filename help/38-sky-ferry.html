@@ -41,7 +41,7 @@
 <ol>
 <li>In Play press <b>Down</b>, select <b>Lookout</b> and press <b>Enter</b>. The camera moves to a fixed viewpoint, then returns behind the player.</li>
 <li>Inspect <b>3D camera</b> on the follow timer. Change <code>follow,3,0.1,650</code> to <code>follow,4,0.4,650</code>. The camera settles farther back and higher over 650 milliseconds.</li>
-<li>Change <b>Particles</b> on <b>Game starts</b> to <code>rain,32,0,160,150</code>. Play to see rain. Jump once to replace it with a short burst of sparks.</li>
+<li>Change <b>Particles</b> on <b>Game starts</b> to <code>rain,32,0,160,150</code>. Play to see rain. Jump once to replace it with a short burst of sparks. The <code>shine</code> function also plays Flash. The key’s <code>reward</code> function plays Boarding.</li>
 </ol>
 <p>Camera values use <code>eye,ms</code>, <code>follow,distance,lift,ms</code> or <code>fixed,X,Z,height,yaw,ms</code>. Zero milliseconds cuts immediately. Particles use rain, snow, dust, sparks or off, followed by count (1–64), duration in milliseconds (0 loops) and screen X and Y (0–319). Dust and sparks start at those coordinates. Only one effect runs at a time.</p>
 

@@ -141,12 +141,13 @@ class CompactCommand final : public QPushButton {
         setToolTip(label);
     }
     QSize minimumSizeHint() const override {
+        if(icon().isNull()) return sizeHint();
         return {iconSize().width()+14,sizeHint().height()};
     }
     void paintEvent(QPaintEvent *) override {
         QStyleOptionButton option;
         initStyleOption(&option);
-        if (width()<sizeHint().width()) option.text.clear();
+        if (!option.icon.isNull() && width()<sizeHint().width()) option.text.clear();
         QStylePainter(this).drawControl(QStyle::CE_PushButton,option);
     }
 };

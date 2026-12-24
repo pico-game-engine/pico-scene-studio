@@ -359,6 +359,27 @@
       "",
       "message",
       "Key collected!"
+    ],
+    [
+      "start",
+      "always",
+      "",
+      "music",
+      "Crossing|170|294,370,440,0,494,440,370,330,294,0,440,554,494,440,370,0"
+    ],
+    [
+      "function:shine",
+      "always",
+      "",
+      "sound",
+      "Flash|45|440,659,880"
+    ],
+    [
+      "function:reward",
+      "always",
+      "",
+      "sound",
+      "Boarding|80|587,740,880,1175"
     ]
   ],
   "shadows": false,

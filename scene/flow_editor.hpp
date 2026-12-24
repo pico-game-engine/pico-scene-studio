@@ -1,5 +1,6 @@
 #pragma once
 #include <QJsonObject>
+#include "audio_studio.hpp"
 #include <QWidget>
 #include <QImage>
 #include <functional>
@@ -10,6 +11,7 @@ class FlowEditor : public QWidget {
     virtual void reset(const QString &manifest) = 0;
     virtual void refresh() = 0;
     virtual bool pending() const = 0;
+    virtual QJsonObject document()=0;
     virtual const QJsonObject *draft() const = 0;
     virtual void restoreDraft(const QJsonObject &graph)=0;
     virtual void locate(const QString &id,int port,const QStringList &cycle)=0;
@@ -18,6 +20,7 @@ class FlowEditor : public QWidget {
     virtual bool apply() = 0;
     std::function<void()> changed, playGame;
     std::function<void(QString)> openLevel;
+    std::function<void(audio_studio::Clip,audio_studio::ApplyTrack)> editAudio;
     std::function<QImage(QString)> assetImage;
     std::function<QString(const QJsonObject &,bool)> check;
     std::function<QMap<QString,QStringList>(const QStringList &)> doors;

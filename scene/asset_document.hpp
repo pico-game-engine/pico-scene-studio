@@ -55,6 +55,8 @@ struct Document {
     QImage texture;
     bool mapped = false; // Preserve explicit mapping even before an image is assigned.
     Sheet sheet;
+    QJsonObject animation() const;
+    void setAnimation(const QJsonObject &data);
     Mesh posed(int index) const;
     Asset compile(const QString &name, bool billboard) const;
     static Document fromAsset(const Asset &asset);

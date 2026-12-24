@@ -4,6 +4,14 @@
 <h1>Use the scene ribbon</h1>
 <p>Choose a task along the top of the editor. <b>Design</b> follows the selection. <b>Insert</b> offers assets and prefabs. <b>Terrain</b> and <b>City</b> open their editing tools. Use <b>Gameplay</b> for nodes and tests, <b>View</b> for cameras and panels and <b>Build</b> for packaging and installation. A tile game has <b>Tile Map</b>, <b>Gameplay</b> and <b>Build</b>. The Asset Editor has its own tabs.</p>
 <p><a href="47-hover-help.html">Pause over a command</a> to read what it changes, its shortcut and, where available, why it is disabled. A compact icon uses the same explanation as its expanded command.</p>
+<h2>Show and hide a panel from the ribbon</h2>
+<ol>
+<li>In a 3D room choose <b>Design → Add Asset</b>. The Asset Library opens and the button lights up.</li>
+<li>Click <b>Add Asset</b> again to hide the library. You can also close it with its × button. The highlight clears in both places, including <b>Insert → Add Asset</b>.</li>
+<li>Choose <b>Gameplay → Music</b>, then <b>Sound FX</b>. Audio Studio stays open and switches tabs. Click <b>Sound FX</b> again to hide Audio Studio.</li>
+</ol>
+<p><img src="images/ribbon-assets-open.png" width="650" alt="Design ribbon with Add Asset highlighted and the Asset Library open in a sample room"></p>
+<p>Pinned panel buttons follow the same rules. The <b>Problems</b> buttons on the ribbon and status bar control the same dock. For tools such as <b>Build Output</b> and <b>Resource budget…</b>, hiding the dock keeps the tabs open. Close a tab with its × button to discard that view. A shortcut to edit a particular item still opens that item.</p>
 <h2>Line up three props</h2>
 <ol>
 <li>Open a 3D room and choose <b>Design</b>. Select a free prop. <b>Object Nodes</b> opens its behavior and <b>Properties ↗</b> opens the exact values.</li>
@@ -12,20 +20,34 @@
 </ol>
 <p><img src="images/ribbon-arrange.png" width="650" alt="Expanded Design ribbon with Align and Space buttons for each axis and the Test group"></p>
 <p>For more control over the active prop, see <a href="19-arrange.html">Arrange the selection</a>. <b>Insert → Gallery</b> places a model at the scene origin and returns to Design. Use <b>Add Asset</b> to drag a model to a specific location.</p>
+<h2>Edit a gallery item without placing it</h2>
+<ol>
+<li>Choose <b>Insert → Gallery</b>. Right-click a model thumbnail, or focus it and press <b>Menu</b> or <b>Shift+F10</b>.</li>
+<li>Choose <b>Edit Asset…</b>. The Asset Editor opens that model. Close it without saving to leave the scene and library unchanged.</li>
+<li>For terrain, choose a named <b>Terrain Editor…</b> entry. Only instances already placed in this scene can be edited. A normal click still places a new instance.</li>
+</ol>
 <h2>Change the ribbon size</h2>
 <ol>
 <li>Open <b>Ribbon</b> at the right. Choose <b>Compact</b> for one row of commands. In a narrow window, hover over a transform icon to see its name and a tip. The highlighted icon shows which tool is active. When tabs no longer fit, the tab name becomes a menu. Open it to switch tasks. Choose <b>More…</b> to find groups that no longer fit.</li>
 <li>Choose <b>Collapsed</b> to keep the top row visible. Click a tab to reveal its commands. Click the same tab again or click the canvas to close the row.</li>
-<li>Choose <b>Expanded</b> for larger primary buttons and group captions. Double-click a tab to switch between Expanded and Collapsed.</li>
+<li>Choose <b>Expanded</b> for larger primary buttons and group captions. Double-click a tab to switch between Expanded and Collapsed. The same three sizes are available in <a href="16-appearance.html#workspace">Editor Settings… → Workspace → Ribbon size</a>.</li>
 </ol>
 <p><img src="images/ribbon-compact.png" width="610" alt="Compact Design ribbon in a narrow window with More at the end of the command row"></p>
 <h2>Pin and organize commands</h2>
 <ol>
 <li>Choose <b>Search commands…</b> or <b>Search</b>. Type <b>Debug Scene</b>, select the command and choose <b>Pin</b>. Close the palette. The command appears beside the tabs or under <b>★</b> when space is limited. Right-click a supported command and choose <b>Pin to ribbon</b> for the same result.</li>
-<li>Open <b>Ribbon → Customize ribbon…</b>. Drag the <b>Test</b> group higher on Design and uncheck a group you rarely use. Choose <b>OK</b>. The test buttons move left. The unchecked group remains available in <b>More…</b> when applicable.</li>
+<li>Open <b>Ribbon → Customize ribbon…</b> or use the same button in <a href="16-appearance.html#customize">Editor Settings… → Workspace</a>. Drag the <b>Test</b> group higher on Design and uncheck a group you rarely use. Choose <b>OK</b>. The test buttons move left. The unchecked group remains available in <b>More…</b> when applicable.</li>
 <li>Choose <b>View → Save layout…</b> and name the layout. <b>Restore layout…</b> recalls the group order, size mode and pins along with the panels. <b>Ribbon → Reset ribbon</b> restores the default size and groups. Use <b>Unpin</b> in the command palette to remove a favorite.</li>
 </ol>
 <p>Press <b>F10</b> for key tips, press the number over a tab and then the letter on the command. In a narrow window press <b>T</b> for the tab menu. Press <b>Esc</b> to dismiss the hints. For shortcuts and unavailable commands, see <a href="41-problems.html#commands">Choose your shortcuts</a>.</p>
+<h2 id="gameplay">Switch between logic, audio and interface tools</h2>
+<ol>
+<li>Open <b>Sky Ferry.picoscene</b> and choose <b>Gameplay → Scene rules</b>. The <b>Nodes</b> group appears. Its <b>Add Node</b> and <b>Subgraphs</b> menus share the Node Editor selection. Use <b>More…</b> to see groups that do not fit.</li>
+<li>Choose <b>Music</b> or <b>Sound FX</b>. Audio Studio opens to that tab. <b>MIDI…</b> and <b>Tracker…</b> work on the active tab. Right-click a clip node and choose <b>Open Audio Studio</b> to work on that exact clip.</li>
+<li>Choose <b>HUD</b> to prepare a health bar or <b>Panels</b> in a 3D room to prepare a menu. UI Designer waits for <b>Add layer</b>. You can change the layer type first. Choose <b>Cancel</b> to discard the draft.</li>
+</ol>
+<p><img src="images/ribbon-rules.png" width="680" alt="Gameplay commands with the Nodes group available while editing scene rules"></p>
+<p>The <b>Game</b> group follows the scene type. Tile games offer <b>Actors</b> and <b>Game and sprites…</b>. In a narrow window hover over icons to read their names. Search for <b>Gameplay</b> to pin frequent commands. See <a href="51-mcp.html#ribbon">Ribbon settings through MCP</a>.</p>
 <h2>Test a change</h2>
 <ol>
 <li>Choose <b>Gameplay → Node Editor</b> and open <b>Scene rules</b>. Select a node to enable its editing tools. <b>Presets</b> shows a preview and category for each group. Choose <b>Live node updates</b> to publish valid scene edits immediately. Save separately.</li>

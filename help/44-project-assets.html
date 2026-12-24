@@ -3,7 +3,12 @@
 <title>Project Assets, shared files, unused assets, duplicates and Upgrade Project</title></head>
 <body>
 <h1>Organize and share project assets</h1>
+<h2>Open a MIDI source</h2><ol>
+<li>Use <b>Add source…</b> to copy a <code>.mid</code> file into the project.</li>
+<li>Right-click its row and choose <b>Open MIDI as Music</b> or <b>Open MIDI as Sound FX</b>. You should see the source events in the <a href="50-midi.html">MIDI window</a>. Cancel to leave the clip unchanged.</li></ol>
 <p>Choose <b>Project → Project Assets…</b> to see saved files in the <a href="15-workspace.html#tools">Tools dock</a>. Search by name, type, scene, folder or ID. Select a row to see its relative path and where it is used. Click <b>Refresh</b> after saving changes or moving files.</p>
+<p>For a tracker module such as <code>.xm</code>, use <b>Add source…</b> and right-click the new row. Choose <b>Open tracker as Music</b> or <b>Open tracker as Sound FX</b>. The <a href="50-midi.html#tracker">tracker conversion guide</a> explains how to choose a channel and phrase.</p>
+<p>To <a href="23-node-editor.html#clips">drag a saved track into a rule</a>, open the Node Library and look under <b>Music clips</b> or <b>Sound FX clips</b>. When both panels are visible, drag the track directly from Project Assets.</p>
 <h2>Use one music loop in two rooms</h2>
 <ol>
 <li>Choose <b>Project → New 3D Exploration Game…</b> and name the folder <b>Harbor</b>. Open <b>Gameplay → Audio Studio</b>, select <b>Firefly</b>, change <b>Track name</b> to <code>Harbor</code> and click <b>Save track</b>.</li>
@@ -21,6 +26,14 @@
 <li>Choose <b>Duplicates</b>. Both tracks appear because the pitches and timing match. Click either row to compare its uses.</li>
 </ol>
 <p>Counts reflect saved scenes and linked project data. New drafts, source artwork and outside tools may use files that have no saved scene references. The filters only report results. They never delete files.</p>
+<h2 id="repair">Find usages and repair references</h2>
+<ol>
+<li>Save your changes. Select <b>Harbor</b> in <b>Project Assets</b>. <b>Used in</b> lists saved documents. <b>Referenced by</b> lists assets such as node layouts that depend on this one.</li>
+<li>Right-click the row or use <b>Shift+F10</b> and choose <b>Replace References…</b>. The same commands are under <b>Manage</b>. Pick <b>HarborAlt</b> and check the file list. <b>Cancel</b> keeps the project unchanged.</li>
+<li>Confirm to update the references. The affected scene reloads and its Undo history resets. The original files are in <code>.studio/recovery/</code>. Select the old track under <b>Unused</b> and choose <b>Delete Unused…</b> to move it to recovery. Studio blocks deletion while saved references remain.</li>
+<li>Choose <b>Missing or damaged</b> to find broken files. Use <b>Restore Original…</b> on the missing ID and choose an intact <code>.picoasset</code> from an archive. Its content ID must match. If the original is unavailable, use <b>Replace References…</b> to relink a missing ID to a compatible asset. <b>Add source…</b> can import a different Studio asset first.</li>
+</ol>
+<p>If the opening scene cannot load, choose <b>Project Assets…</b> in the error window. Repair the dependency and reopen the project. A damaged file with no readable ID appears separately from its missing ID. Unused damaged files remain visible for diagnosis.</p>
 <h2>Know where Studio puts files</h2>
 <p>Click <b>Project folder</b> to open the project on disk. Keep the <code>.picoproject</code> file at its root. It stores the opening scene, target settings and Game Flow.</p>
 <table>
@@ -33,7 +46,7 @@
 <tr><td><code>assets/audio/music/</code> and <code>assets/audio/sfx/</code></td><td>Music and sound effects from <a href="43-audio-studio.html">Audio Studio</a></td></tr>
 <tr><td><code>assets/fonts/</code> and <code>assets/ui/</code></td><td>Font sources, panels, HUD elements and Game Flow images</td></tr>
 <tr><td><code>prefabs/</code></td><td>Default location for <b>Save Prop Prefab…</b></td></tr>
-<tr><td><code>graphs/</code></td><td>Node layouts, saved scene rules and reusable object behaviors</td></tr>
+<tr><td><code>graphs/</code></td><td>Node layouts, saved scene rules, screen groups and reusable object behaviors</td></tr>
 <tr><td><code>builds/</code></td><td>Default destination for playable packages and Python apps</td></tr>
 <tr><td><code>.studio/</code></td><td>Local cache and recovery folders</td></tr>
 </table>

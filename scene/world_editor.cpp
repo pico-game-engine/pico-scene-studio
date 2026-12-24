@@ -170,7 +170,7 @@ public:
 }
 
 void editWorld(QWidget *parent,const QString &manifest,const QString &file,const Scene &source,Library assets,int selected,std::function<void(Scene)> apply) {
-    auto &d=*new ToolForm(parent);d.setWindowTitle("World map");
+    auto &d=*new ToolForm(parent);d.setObjectName("worldMap");d.setWindowTitle("World map");
     auto &current=d.keep<Scene>(source);
     auto &layout=*new QVBoxLayout(&d);
     auto map=new DoorMap;
@@ -219,7 +219,7 @@ void editWorld(QWidget *parent,const QString &manifest,const QString &file,const
     for(auto n:map->links.keys()) if(n!=map->source) dest.addItem(n,n);
     for(int i=0;i<current.objects.size();++i) {
         const auto &o=current.objects[i];
-        if(current.canOpen(-1,i) && !o.event.finish && o.event.openTarget.isNull())
+        if(worldDoor(current,i))
             door.addItem(QString("%1 · %2").arg(i+1).arg(o.asset),i);
     }
     link.setEnabled(door.count()>0);
@@ -259,10 +259,7 @@ void editWorld(QWidget *parent,const QString &manifest,const QString &file,const
     auto connectDoor=[&door,&dest,&current,refresh]{
         if(!door.count() || dest.currentIndex()<0) return;
         auto &e=current.objects[door.currentData().toInt()].event;
-        e.destination=dest.currentData().toString();
-        if(e.trigger.isEmpty() && !e.destination.isEmpty()) {
-            e.trigger="interact";e.prompt="Travel";e.id=QUuid::createUuid().toString(QUuid::WithoutBraces);
-        }
+        setDoorDestination(e,dest.currentData().toString());
         refresh();
     };
     map->choose=[map,&dest,connectDoor](QString path){if(path!=map->source) {dest.setCurrentIndex(dest.findData(path));connectDoor();}};

@@ -1,3 +1,5 @@
+#include "item_shortcuts.hpp"
+#include "clip_drag.hpp"
 #include "studio_hints.hpp"
 #include "project_assets.hpp"
 #include <cmath>
@@ -16,6 +18,7 @@
 #include <QFileDialog>
 #include <QJsonDocument>
 #include <QLabel>
+#include <QInputDialog>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMimeData>
@@ -37,7 +40,9 @@ QPointF position(const QJsonObject &node) {
     return {node["x"].toDouble(),node["y"].toDouble()};
 }
 QString subtitle(const QJsonObject &node) {
+    if (node["kind"]=="branch") return node["test"].toString()+" "+node["value"].toString();
     if (node["kind"]=="level") return QFileInfo(node["scene"].toString()).completeBaseName();
+    if(node.contains("clip"))return node["clip"].toString().section('|',0,0);
     return node["title"].toString().section('\n',0,0);
 }
 QString caption(const QJsonObject &node) {
@@ -59,6 +64,7 @@ class FlowCanvas final : public QWidget {
     std::function<void(int,QString)> edit;
     std::function<void(QPoint,QPointF,QString)> menu;
     std::function<void(QString,QPointF,bool)> drop;
+    std::function<void(audio_studio::Clip,QPointF)> dropClip;
     std::function<void(QJsonObject)> commit;
     QPointF offset{30,35};
     double zoom=1;
@@ -71,7 +77,7 @@ class FlowCanvas final : public QWidget {
         setFocusPolicy(Qt::StrongFocus);
         setAcceptDrops(true);
         setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Ignored);
-        setToolTip("Drag an output to a node. Right-click a pin to disconnect. Right-click for a pie. Double-click to edit. Drag empty space to pan. Home frames all.");
+        setToolTip("Drag an output to a node. Right-click a pin to disconnect. Right-click or press Shift+F10 for a pie. Double-click to edit. Drag empty space to pan. Home frames all.");
     }
     QPointF world(QPointF p) const {return (p-offset)/zoom;}
     void frame() {
@@ -257,15 +263,23 @@ class FlowCanvas final : public QWidget {
         e->accept();
     }
     void keyPressEvent(QKeyEvent *e) override {
-        if (e->key()==Qt::Key_Home) frame();
+        if(e->key()==Qt::Key_Menu || (e->key()==Qt::Key_F10 && e->modifiers()==Qt::ShiftModifier)) {
+            const auto center=bounds(graph.value(current).toObject()).center();
+            menu(mapToGlobal((offset+center*zoom).toPoint()),center,current);
+        } else if (e->key()==Qt::Key_Home) frame();
         else if (e->key()==Qt::Key_Delete) erase();
         else if (e->key()==Qt::Key_Escape) {wire=-1;moving=panning=false;update();}
         else QWidget::keyPressEvent(e);
     }
     void dragEnterEvent(QDragEnterEvent *e) override {
-        if (e->mimeData()->hasUrls() || e->mimeData()->hasFormat(sceneAssetMime)) e->acceptProposedAction();
+        if(dynamic_cast<const audio_studio::ClipDrag*>(e->mimeData()) || e->mimeData()->hasUrls() ||
+           e->mimeData()->hasFormat(sceneAssetMime))e->acceptProposedAction();
     }
     void dropEvent(QDropEvent *e) override {
+        if(auto *data=dynamic_cast<const audio_studio::ClipDrag*>(e->mimeData())) {
+            dropClip(data->clip,world(e->position()));
+            e->setDropAction(Qt::CopyAction);e->accept();return;
+        }
         auto urls=e->mimeData()->urls();
         if (e->mimeData()->hasFormat(sceneAssetMime))
             drop(QString::fromUtf8(e->mimeData()->data(sceneAssetMime)),world(e->position()),true);
@@ -331,24 +345,29 @@ class FlowPanel final : public FlowEditor {
         graph[canvas->current]=node;
         change(graph,rebuild);
     }
-    void link(int port,const QString &to) {
-        auto outputs=canvas->graph[canvas->current].toObject()["to"].toArray();
-        if (port<0 || port>=outputs.size()) return;
-        outputs[port]=to;
-        field("to",outputs,true);
-    }
-    void erase() {
-        if (canvas->current=="start") {message("Game Start is required.");return;}
+    void editDraft(QJsonObject request) {
         auto graph=canvas->graph;
-        graph.remove(canvas->current);
-        for (auto it=graph.begin();it!=graph.end();++it) {
-            auto n=it.value().toObject();
-            auto links=n["to"].toArray();
-            for (int i=0;i<links.size();++i) if (links[i]==canvas->current) links[i]="";
-            n["to"]=links;it.value()=n;
-        }
-        canvas->current="start";
+        request["id"]=canvas->current;
+        QJsonObject result;
+        auto issue=flow::edit(graph,request,result);
+        if(!issue.isEmpty()) {message(issue);return;}
+        if(request["operation"]=="remove")canvas->current="start";
+        if(result.contains("id"))canvas->current=result["id"].toString();
         change(graph);
+        if(result.contains("id"))canvas->frame();
+    }
+    void link(int port,const QString &to) {
+        editDraft({{"operation","connect"},{"port",port},{"target",to}});
+    }
+    void erase() { editDraft({{"operation","remove"}}); }
+    void saveScreens() {
+        QJsonObject result;
+        auto issue=flow::edit(canvas->graph,{{"operation","group"},{"id",canvas->current}},result);
+        if(!issue.isEmpty()){message(issue);return;}
+        auto label=QInputDialog::getText(this,"Save Screen Group","Project group name").trimmed();
+        if(label.isEmpty())return;
+        issue=project_assets::Store(QFileInfo(manifest).absoluteDir()).save("screenGroup",label,result["group"]);
+        message(issue.isEmpty() ? "Saved under Add Node → Screen Groups." : issue);
     }
     QString insert(QJsonObject &graph,QString kind,QPointF pos,QString path={}) {
         int i=1;
@@ -356,6 +375,7 @@ class FlowPanel final : public FlowEditor {
         const auto id="n"+QString::number(i);
         QJsonObject n{{"kind",kind},{"x",qRound(pos.x())},{"y",qRound(pos.y())}};
         if (kind=="level") n["scene"]=path;
+        if (kind=="branch") {n["test"]="has";n["value"]="Key";}
         if (kind=="menu" || kind=="over") {
             n["title"]=kind=="over" ? "Game Over" : QFileInfo(manifest).completeBaseName().left(32);
             n["choices"]=kind=="over" ? QJsonArray{"Retry","Main Menu"} : QJsonArray{"New Game","Credits","Quit"};
@@ -368,7 +388,8 @@ class FlowPanel final : public FlowEditor {
         QJsonArray links;
         for (int j=0;j<outputs(n).size();++j) links.append("");
         n["to"]=links;
-        graph[id]=n;
+        QJsonObject result;
+        if(!flow::edit(graph,{{"operation","put"},{"id",id},{"node",n}},result).isEmpty())return {};
         return id;
     }
     void titleMenu() {
@@ -376,6 +397,7 @@ class FlowPanel final : public FlowEditor {
         auto start=g["start"].toObject();
         const auto first=destination(start,0);
         if (g[first].toObject()["kind"]!="level") {message("Connect Game Start directly to a Level first.");return;}
+        if(g.size()>124){message("Title Menu Setup needs space for four nodes.");return;}
         auto base=position(g[first].toObject())-QPointF(690,0);
         start["x"]=base.x();start["y"]=base.y();
         g["start"]=start;
@@ -388,7 +410,7 @@ class FlowPanel final : public FlowEditor {
         canvas->current=menu;
         change(g);canvas->frame();checkFlow();
     }
-    void addNode(QString kind,QPointF pos,QString path={}) {
+    void addNode(QString kind,QPointF pos,QString path={},QString dropped={}) {
         auto g=canvas->graph;
         if (kind=="level" && path.isEmpty()) {
             for (auto &candidate:projectScenes(manifest)) if (levelId(g,candidate).isEmpty()) {path=candidate;break;}
@@ -397,11 +419,32 @@ class FlowPanel final : public FlowEditor {
         if (kind=="level" && !levelId(g,path).isEmpty()) {
             canvas->current=levelId(g,path);inspect();canvas->frame();return;
         }
+        if(g.size()>=128){message("Game Flow allows up to 128 nodes.");return;}
         auto overlaps=[&]{
             for (auto v:g) if (bounds(v.toObject()).intersects(QRectF(pos,QSizeF(widthNode,124)))) return true;
             return false;
         };
         while (overlaps()) pos+=QPointF(0,148);
+        if(!dropped.isEmpty()) {
+            const auto id=insert(g,kind,pos);
+            auto n=g[id].toObject();n["clip"]=dropped;g[id]=n;
+            canvas->current=id;change(g);canvas->frame();
+            return;
+        }
+        if(kind=="music" || kind=="sound") {
+            if(!editAudio)return;
+            for(const auto &clip:audio_studio::factoryClips()) if(clip.effect==(kind=="sound")) {
+                editAudio(clip,[this,g,kind,pos,project=manifest](const QString &value) mutable {
+                    if(project!=manifest || canvas->graph!=g)return false;
+                    auto id=insert(g,kind,pos);
+                    auto n=g[id].toObject();n["clip"]=value;g[id]=n;
+                    canvas->current=id;change(g);canvas->frame();
+                    return true;
+                });
+                break;
+            }
+            return;
+        }
         canvas->current=insert(g,kind,pos,path);
         change(g);canvas->frame();
     }
@@ -414,10 +457,32 @@ class FlowPanel final : public FlowEditor {
     void populate(QMenu *menu,QPointF pos) {
         menu->addAction("Title Menu Setup",this,[this]{titleMenu();});
         menu->addSeparator();
-        for (QString kind:{"splash","menu","level","fade","over","credits","exit"})
+        if(!project_assets::projectId(manifest).isEmpty()) {
+            auto *groups=menu->addMenu("Screen Groups");
+            for(auto entry:project_assets::Store(QFileInfo(manifest).absoluteDir()).values("screenGroup"))
+                groups->addAction(entry.first,this,[this,entry,pos]{
+                    const auto group=entry.second.toObject(),nodes=group["nodes"].toObject();
+                    auto anchor=pos;
+                    const auto origin=position(nodes[group["entry"].toString()].toObject());
+                    QRectF area;
+                    for(auto n:nodes)area|=bounds(n.toObject()).translated(-origin);
+                    for(auto v:canvas->graph) {
+                        auto b=bounds(v.toObject());
+                        if(b.adjusted(-20,-20,20,20).intersects(area.translated(anchor))) {
+                            for(auto other:canvas->graph)anchor.setY(qMax(anchor.y(),bounds(other.toObject()).bottom()+32-area.top()));
+                            break;
+                        }
+                    }
+                    editDraft({{"operation","insertGroup"},{"group",group},{"x",anchor.x()},{"y",anchor.y()}});
+                });
+            groups->setEnabled(!groups->isEmpty());
+        }
+        for (QString kind:{"splash","menu","level","branch","music","sound","stopMusic","fade","over","credits","exit"})
             menu->addAction(name(kind),this,[=]{addNode(kind,pos);})->setToolTip(studio_hints::flow(kind));
     }
     QString editLabel(const QString &kind) const {
+        if(kind=="music" || kind=="sound")return "Open Audio Studio";
+        if(kind=="branch") return "Edit Branch";
         if (kind=="level") return "Open Level";
         if (kind=="splash") return "Edit Logo";
         if (kind=="menu") return "Edit Menu";
@@ -507,11 +572,32 @@ class FlowPanel final : public FlowEditor {
             for (auto &path:projectScenes(manifest)) scene->addItem(path);
             scene->setCurrentIndex(scene->findText(node["scene"].toString()));
             connect(scene,&QComboBox::activated,scene,[this,scene]{field("scene",scene->currentText(),true);});
+            label("Carry into level");
+            auto *carry=new QLineEdit(node["carry"].toString());
+            carry->setAccessibleName("Carry into level");
+            carry->setPlaceholderText("item:Key, flag:ready");
+            carry->setToolTip("From a different completed level. Use item:Key, flag:ready, counter:gold or quest:courier. Leave empty to reset.");
+            layout->addWidget(carry);
+            connect(carry,&QLineEdit::textEdited,carry,[this](QString s){field("carry",s);});
             button("Open Level",[this]{canvas->open();});
             label("End game → Completed\nFail level → Failed\nUnwired outcomes restart this level.");
             for (auto path:canvas->doors.value(node["scene"].toString())) label("Door → "+path);
         }
-        if (kind!="level" && kind!="start" && kind!="exit")
+        if(kind=="music" || kind=="sound" || kind=="stopMusic")label(subtitle(node)+" · "+studio_hints::flow(kind));
+        if(kind=="branch") {
+            label("Check the last level result. Before the first level, variables are zero and inventory is empty.");
+            auto *test=combo();
+            test->setObjectName("FlowBranchTest");test->setAccessibleName("Branch test");
+            for(auto it=branchTests().begin();it!=branchTests().end();++it)test->addItem(it.value(),it.key());
+            test->setCurrentIndex(test->findData(node["test"].toString()));
+            connect(test,&QComboBox::activated,test,[this,test]{field("test",test->currentData().toString(),true);});
+            const auto op=node["test"].toString();
+            label(op=="has" || op=="lacks" ? "Item name" : op=="stage" ? "Quest and stage (courier=1)" : op=="flag" ? "Flag name" : op=="count" ? "Item and count (Key=2)" : "Variable and number (score=3)");
+            auto *value=new QLineEdit(node["value"].toString());
+            value->setAccessibleName("Branch value");layout->addWidget(value);
+            connect(value,&QLineEdit::textEdited,value,[this](QString s){field("value",s);});
+        }
+        if (kind!="branch" && kind!="level" && kind!="start" && kind!="exit" && kind!="stopMusic")
             button(editLabel(kind)+"…",[this]{canvas->open();});
         if (kind=="credits") {
             label("Credits · one line per entry");
@@ -602,6 +688,10 @@ class FlowPanel final : public FlowEditor {
         tools->setText("Edit");tools->setMenu(commands);tools->setPopupMode(QToolButton::InstantPopup);
         tools->setToolTip("Delete the selected node or restore the last saved Game Flow.");
         bar->addWidget(tools);
+        commands->addAction("Save Screen Group…",this,[this]{
+            if(project_assets::projectId(manifest).isEmpty())message("Use a shared asset project to save screen groups.");
+            else saveScreens();
+        });
         commands->addAction("Delete Node",this,[this]{erase();});
         commands->addAction("Revert Flow",this,[this]{reset(manifest);refresh();});
         undo=button(bar,"Undo",[this]{history(past,future);});
@@ -627,6 +717,10 @@ class FlowPanel final : public FlowEditor {
                 item->setData(Qt::UserRole,QFileInfo(manifest).absoluteDir().filePath(path));
             }
         });
+        itemShortcuts(scenes,[this](auto add,auto *item){
+            if(openLevel) add("Open scene",[this,path=item->text()]{openLevel(path);});
+            add("Add level",[this,item]{scenes->itemDoubleClicked(item);});
+        });
         connect(scenes,&QListWidget::itemDoubleClicked,this,[this](QListWidgetItem *item){
             addNode("level",position(canvas->graph[canvas->current].toObject())+QPointF(230,0),item->text());
         });
@@ -641,13 +735,23 @@ class FlowPanel final : public FlowEditor {
         button(bottom,"Play Game",[this]{if (playGame) playGame();});
         canvas->inspect=[this]{inspect();};
         canvas->erase=[this]{erase();};
+        canvas->dropClip=[this](audio_studio::Clip clip,QPointF pos){
+            addNode(clip.effect?"sound":"music",pos,{},clip.value);
+        };
         canvas->open=[this]{
             const auto id=canvas->current;
             auto n=canvas->graph.value(id).toObject();
             const auto kind=n["kind"].toString();
             if (kind=="level") {
                 if (openLevel) openLevel(n["scene"].toString());
-            } else if (kind=="start" || kind=="exit") inspect();
+            } else if(kind=="music" || kind=="sound") {
+                if(editAudio)editAudio({n["clip"].toString(),kind=="sound"},[this,id,n,project=manifest](const QString &value) mutable {
+                    if(project!=manifest || canvas->graph.value(id)!=n)return false;
+                    auto g=canvas->graph;n["clip"]=value;g[id]=n;change(g);
+                    return true;
+                });
+            } else if(kind=="branch") {tabs->setCurrentIndex(0);inspect();}
+            else if (kind=="start" || kind=="exit" || kind=="stopMusic") inspect();
             else editScreen(this,n,GameTarget::read(projectInfo(manifest)).display,[this,id,n](QJsonObject updated) {
                 if(canvas->graph.value(id)!=n) {message("Screen changed. Reopen its editor.");return;}
                 auto g=canvas->graph;g[id]=updated;change(g);
@@ -691,7 +795,7 @@ class FlowPanel final : public FlowEditor {
             message("Cannot read project.");return;
         }
         const auto header=QJsonDocument::fromJson(f.readAll()).object();
-        initial=header["flow"].toObject();
+        initial=flow::savedGraph(header);
         if (!initial.isEmpty() && header.contains("assetProject")) {
             const auto issue=project_assets::Store(QFileInfo(manifest).absoluteDir()).decodeFlow(initial);
             if (!issue.isEmpty()) {message(issue);loaded=false;return;}
@@ -729,6 +833,7 @@ class FlowPanel final : public FlowEditor {
         canvas->update();
     }
     bool pending() const override { return loaded && canvas->graph!=initial; }
+    QJsonObject document() override {refresh();return canvas->graph;}
     const QJsonObject *draft() const override { return pending() ? &canvas->graph : nullptr; }
     bool apply() override {
         if (!pending()) return true;

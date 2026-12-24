@@ -6,6 +6,18 @@
 #include <QtMath>
 #include <algorithm>
 
+static QStringList rivalNames(const Scene &scene) {
+    QStringList names;
+    for(const auto &o:scene.objects) if(o.asset=="humanoid") {
+        auto label=o.instanceName.trimmed();
+        if(label.isEmpty()) label=QString("Rival%1").arg(names.size()+1);
+        auto base=label;
+        for(int n=2;names.contains(label);++n) label=base+"_"+QString::number(n);
+        names<<label;
+    }
+    return names;
+}
+
 QString ArenaRound::validate(const Scene &scene) {
     int count = 0;
     for (const auto &obj : scene.objects) {
@@ -17,13 +29,19 @@ QString ArenaRound::validate(const Scene &scene) {
         if (obj.scale[0]!=obj.scale[1] || obj.scale[0]!=obj.scale[2] || obj.rotationX || obj.rotationZ)
             return "Arena rivals need an upright humanoid with uniform scale.";
     }
+    const auto names=rivalNames(scene);
+    for(auto rule:scene.rules) {
+        const auto trigger=rule.toArray().first().toString();
+        if((trigger.startsWith("rivalHit:") || trigger.startsWith("rivalOut:")) && !names.contains(trigger.section(':',1)))
+            return "Choose an arena rival from "+names.join(", ")+".";
+    }
     if (!count || count > 5)
         return QString("An arena needs 1 to 5 humanoid opponents. Found %1.").arg(count);
     return {};
 }
 
 ArenaRound::ArenaRound(const Scene &scene, const Library &library)
-    : rules(*scene.arena), eyeHeight(scene.eyeHeight), shield(rules.shield) {
+    : rules(*scene.arena), eyeHeight(scene.eyeHeight), shield(rules.shield),ammo(rules.magazine),names(rivalNames(scene)) {
     for (const auto &o : scene.objects) {
         if (o.asset == "humanoid") {
             if (rivals.size()<5) rivals.append({o.position,o.position,o.scale[1],o.height,rules.enemyHP});
@@ -65,7 +83,9 @@ QJsonArray ArenaRound::data(const Library &library) const {
     QJsonArray starts, bounds;
     for (const auto &r : rivals) starts.append(QJsonArray{r.home.x(),r.home.y(),r.scale,r.height});
     for (const auto &b : cover) bounds.append(QJsonArray{b.left(),b.top(),b.right(),b.bottom()});
-    return {rules.json(),starts,bounds,model("humanoid"),model("pulse-pistol")};
+    auto settings=rules.json();
+    settings["names"]=QJsonArray::fromStringList(names);
+    return {settings,starts,bounds,model("humanoid"),model("pulse-pistol")};
 }
 
 bool ArenaRound::clear(QPointF from, QPointF to) const {
@@ -96,6 +116,7 @@ bool ArenaRound::advance(double dt, QPointF eye, double angle, bool fire) {
     if (fire) started=true;
     if (started) time+=dt;
     hurt=std::max(0.,hurt-dt);
+    flash=std::max(0.,flash-dt);
     hitTime=std::max(0.,hitTime-dt);
     cooldown=std::max(0.,cooldown-dt);
     double best=1e9;
@@ -113,12 +134,17 @@ bool ArenaRound::advance(double dt, QPointF eye, double angle, bool fire) {
             target=i;
         }
     }
-    const bool shoot=fire && cooldown<=0;
-    if (shoot) {
-        cooldown=.24;
+    reloaded=fire && cooldown<=0 && rules.magazine && !ammo;
+    fired=fire && cooldown<=0 && !reloaded;
+    if(reloaded) {ammo=rules.magazine;cooldown=rules.reload/1000.;}
+    if (fired) {
+        if(rules.magazine) --ammo;
+        flash=.14;
+        cooldown=rules.cooldown/1000.;
         hitRival=target;
         hitTime=hitRival>=0 ? .55 : 0;
-        if (hitRival>=0 && --rivals[hitRival].hp==0) { ++score; target=-1; }
+        if(hitRival>=0) rivals[hitRival].hp=qMax(0,rivals[hitRival].hp-rules.damage);
+        if (hitRival>=0 && !rivals[hitRival].hp) { ++score; target=-1; }
     }
     if (started) {
         if (attacker<0 || !rivals[attacker].hp || !rivals[attacker].visible) {
@@ -136,7 +162,7 @@ bool ArenaRound::advance(double dt, QPointF eye, double angle, bool fire) {
             attacker=-1;
         }
     }
-    return shoot && hitRival>=0;
+    return fired && hitRival>=0;
 }
 
 void ArenaRound::paint(QPainter &p, QPointF eye, double angle) const {
@@ -184,7 +210,7 @@ void ArenaRound::paint(QPainter &p, QPointF eye, double angle) const {
         p.fillRect(157+sign*10,159,7,3,aim); p.fillRect(159,157+sign*10,3,7,aim);
     }
     p.fillRect(159,159,3,3,aim);
-    if (cooldown>.10) {
+    if (flash>0) {
         p.setPen(QPen(hitRival>=0 ? gold : cyan,3));
         p.drawLine(199,201,167,168);
         p.fillRect(191,193,16,16,gold);
@@ -200,5 +226,6 @@ void ArenaRound::paint(QPainter &p, QPointF eye, double angle) const {
         }
         label({114,192,92,21},hp ? QString("HIT  %1 HP").arg(hp) : QString("RIVAL OUT"),ink);
     }
+    if(rules.magazine) label({196,287,114,22},ammo?QString("Ammo %1/%2").arg(ammo).arg(rules.magazine):"Fire to reload",gold);
     if (!started) label({10,287,156,22},"SPACE / CLICK   •   FIRE",Qt::white);
 }

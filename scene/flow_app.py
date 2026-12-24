@@ -103,27 +103,79 @@ def _screen_draw(draw, elapsed=0, buttons_only=False):
     draw.swap()
 
 
+def _branch(node):
+    test,value = node["test"],node["value"]
+    counters,flags,bag = _outcome
+    if test=="flag":
+        return value in flags
+    if test in ("has","lacks"):
+        return (value in bag)==(test=="has")
+    key,limit = value.split("=")
+    if test=="stage":
+        return counters.get("$"+key,0)==int(limit)
+    number = (bag if test=="count" else counters).get(key,0)
+    limit = int(limit)
+    return number==limit if test=="equals" else number<limit if test=="below" else number>=limit
+
+
+_previous_level = ""
+_journal = ({}, "")
+
+
 def _visit(vm, target):
+    global _previous_level, _carry_next, _journal
+    global _outcome
     global _screen, _choice, _since, _frame_time, _previous, _failed, _mode, _center_held, _held, ENTRY, GAME
+    if _screen and _screen["kind"]=="sound":
+        _audio_action(vm,"stopSound","")
     if _screen and _screen["kind"]=="level":
+        items = _items if TILES else _inventory
+        _previous_level = "" if _failed else (_screen["scene"] if TILES else _room)
+        _journal = (dict(_objectives),_tracked)
+        _outcome = (dict(_counters),set(_flags),{key:_quantity(items,key) for key in items})
         _level_stop(vm)
         if TILES:
             GAME = None
         collect()
+        _tracks.clear()
+        _audio_clock.clear()
     _screen = _record(FLOW[target])
+    while _screen["kind"] in ("music","stopMusic","branch"):
+        port = 0
+        if _screen["kind"]=="branch":
+            port = 0 if _branch(_screen) else 1
+        else:
+            _audio_action(vm,_screen["kind"],_screen.get("clip",""))
+        _screen = _record(FLOW[_screen["to"][port]])
     _choice = 0
     kind = _screen["kind"]
     _previous = vm.button
+    if kind in ("exit","level"):
+        _tracks.clear()
+        _audio_clock.clear()
+    if kind=="sound":
+        _audio_action(vm,"sound",_screen["clip"])
+        _screen["skip"] = False
+        _screen["ms"] = ticks_diff(_audio_clock["sound"],ticks_ms())
     if kind=="exit":
         vm.back()
         return
+    if kind in ("start","menu","over","exit"):
+        _previous_level = ""
     if kind=="level":
+        _carry_next = None
+        if _previous_level and _previous_level!=_screen["scene"] and _screen.get("carry"):
+            _carry_next = (_screen["carry"],_outcome,_journal[0],_journal[1])
+        _journal = ({},"")
+        _outcome = ({},set(),{})
         _failed = False
         if TILES:
             GAME = _record(_screen["map"])
             _level_start(vm)
             _mode = "walking"
             _center_held = True
+            if GAME.get("goal")=="rules":
+                _notice(_goal_text())
             _trigger(vm,"start")
             _draw(vm)
         else:
@@ -131,12 +183,15 @@ def _visit(vm, target):
             _level_start(vm)
             _held = True
     else:
-        _screen_draw(vm.draw)
+        if kind!="sound":
+            _screen_draw(vm.draw)
         _since = _frame_time = ticks_ms()
 
 
 def start(vm):
-    global _screen
+    global _screen, _outcome, _previous_level, _carry_next
+    _previous_level, _carry_next = "", None
+    _outcome = ({},set(),{})
     _configure_display(vm.draw)
     _screen = None
     _visit(vm, _record(FLOW["start"])["to"][0])
@@ -152,6 +207,8 @@ def run(vm):
         vm.back()
         return
     kind = _screen["kind"]
+    if kind!="level":
+        _tick_audio(vm)
     confirm = press and key==BUTTON_CENTER
     if kind=="level":
         done = _mode=="won" if TILES else bool(_ending)
@@ -179,10 +236,13 @@ def run(vm):
 
 
 def stop(vm):
-    global _screen, GAME
+    global _screen, GAME, _outcome
+    _outcome = None
     if _screen and _screen["kind"]=="level":
         _level_stop(vm)
         if TILES:
             GAME = None
     _screen = None
+    _tracks.clear()
+    _audio_clock.clear()
     collect()

@@ -67,6 +67,7 @@ constexpr CommandInfo commands[] = {
     {"flow-scenes","Scenes","Show the project scenes you can add to Game Flow."},
     {"flow-setup","Title Menu Setup","Set up a title menu and its links to the game."},
     {"flow-links","Connect","Choose an output, then its destination or Disconnect."},
+    {"node-designer","Open editor","Open the dedicated editor for this node."},
 };
 static_assert(std::size(commands)==int(C::Count));
 
@@ -130,6 +131,8 @@ QString pieHint(PieContext context, PieCommand command) {
         return "Remove this node and its connections from Game Flow. The scene file stays in the project.";
     return QString::fromUtf8(commands[int(command)].hint);
 }
+
+QString pieKey(PieCommand command) {return commands[int(command)].key;}
 
 QList<PieCommand> loadPie(PieContext context) {
     const auto &menu = pieDefinition(context);

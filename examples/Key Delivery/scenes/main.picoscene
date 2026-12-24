@@ -1,0 +1,181 @@
+{
+  "objects": [
+    {
+      "angle": 0,
+      "asset": "wall-segment",
+      "objectId": "cc985c0f-ba9a-48b1-8dd6-3a983a2eabd2",
+      "rotationX": 0,
+      "rotationZ": 0,
+      "scale": [
+        2,
+        1.6,
+        1
+      ],
+      "x": 0,
+      "y": 1.2,
+      "z": -3
+    },
+    {
+      "angle": 0,
+      "asset": "wall-segment",
+      "objectId": "d2f85510-ac51-460c-ac7e-c02ff7965f0a",
+      "rotationX": 0,
+      "rotationZ": 0,
+      "scale": [
+        2,
+        1.6,
+        1
+      ],
+      "x": 0,
+      "y": 1.2,
+      "z": 3
+    },
+    {
+      "angle": 90,
+      "asset": "wall-segment",
+      "objectId": "d7fc3534-8379-4ac7-a5e6-87b49a893dc6",
+      "rotationX": 0,
+      "rotationZ": 0,
+      "scale": [
+        1.5,
+        1.6,
+        1
+      ],
+      "x": -4,
+      "y": 1.2,
+      "z": 0
+    },
+    {
+      "angle": 90,
+      "asset": "wall-segment",
+      "objectId": "14763611-37f9-4927-9915-93a5ebf7598d",
+      "rotationX": 0,
+      "rotationZ": 0,
+      "scale": [
+        1.5,
+        1.6,
+        1
+      ],
+      "x": 4,
+      "y": 1.2,
+      "z": 0
+    },
+    {
+      "angle": 0,
+      "asset": "tree",
+      "objectId": "e9d4508d-e901-441d-b8ad-19c921d166ba",
+      "rotationX": 0,
+      "rotationZ": 0,
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "x": 1.8,
+      "y": 0,
+      "z": -1.8
+    },
+    {
+      "angle": 0,
+      "asset": "tree",
+      "objectId": "a53bf75f-65bf-403a-bab7-87e38f91efcd",
+      "rotationX": 0,
+      "rotationZ": 0,
+      "scale": [
+        1.2,
+        1.2,
+        1.2
+      ],
+      "x": 2.6,
+      "y": 0,
+      "z": -0.6
+    },
+    {
+      "angle": 90,
+      "asset": "humanoid",
+      "event": {
+        "destination": "",
+        "finish": true,
+        "give": "Key",
+        "id": "courier",
+        "message": "Take it to the grove",
+        "once": false,
+        "otherwise": "",
+        "prompt": "Take key",
+        "remove": false,
+        "required": "",
+        "sound": false,
+        "trigger": "interact"
+      },
+      "objectId": "1a9fa8d4-386c-4c44-aad5-2fa7a22a6775",
+      "rotationX": 0,
+      "rotationZ": 0,
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "x": -0.6,
+      "y": 0,
+      "z": -0.35
+    }
+  ],
+  "shadows": true,
+  "spawn": {
+    "angle": 0,
+    "x": -1.85,
+    "z": 0
+  },
+  "version": 7,
+  "rules": [
+    [
+      "start",
+      "always",
+      "",
+      "quest",
+      "delivery|0|1|Take the key|-"
+    ],
+    [
+      "start",
+      "always",
+      "",
+      "quest",
+      "watch|0|1|Watch the road|-"
+    ],
+    [
+      "start",
+      "always",
+      "",
+      "trackQuest",
+      "delivery"
+    ],
+    [
+      "success:1a9fa8d4-386c-4c44-aad5-2fa7a22a6775",
+      "always",
+      "",
+      "quest",
+      "delivery|1|2|Unlock the chest|-"
+    ],
+    [
+      "start",
+      "always",
+      "",
+      "setFlag",
+      "local.switch"
+    ],
+    [
+      "start",
+      "always",
+      "",
+      "setFlag",
+      "ready"
+    ],
+    [
+      "start",
+      "always",
+      "",
+      "add",
+      "gold=3"
+    ]
+  ]
+}

@@ -35,7 +35,7 @@ class CanvasPie final : public QWidget {
             const auto cmd = this->layout[i];
             QString label = pieLabel(context,cmd);
             if ((cmd==PieCommand::Select || cmd==PieCommand::AddAction || cmd==PieCommand::FlowEdit ||
-                 cmd==PieCommand::EditAsset || cmd==PieCommand::Delete) && actions.value(cmd))
+                 cmd==PieCommand::NodeDesigner || cmd==PieCommand::EditAsset || cmd==PieCommand::Delete) && actions.value(cmd))
                 label=actions.value(cmd)->text();
             if (selectionCount > 1 && (cmd == PieCommand::Duplicate || cmd == PieCommand::Remove))
                 label += QString(" %1 objects").arg(selectionCount);
@@ -138,7 +138,13 @@ class CanvasPie final : public QWidget {
 }
 
 void showPieMenu(QWidget *view, QPoint global, PieContext context, const QHash<PieCommand, QAction *> &actions, int selectionCount) {
-    const auto layout = loadPie(context);
+    auto layout = loadPie(context);
+    if ((context==PieContext::SceneNode || context==PieContext::ObjectNode) && actions.contains(PieCommand::NodeDesigner)) {
+        // Preserve saved wheels. On a full wheel specialize Edit for this node.
+        if (layout.size()==8 && layout.contains(PieCommand::Edit))
+            layout[layout.indexOf(PieCommand::Edit)]=PieCommand::NodeDesigner;
+        else layout.append(PieCommand::NodeDesigner);
+    }
     QSet<PieCommand> disabled;
     QList<QPointer<QAction>> entries;
     for (auto cmd : layout) {

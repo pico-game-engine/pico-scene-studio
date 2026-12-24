@@ -14,6 +14,7 @@ class Article(HTMLParser):
     def handle_starttag(self, tag, attrs):
         values = dict(attrs)
         if "id" in values:
+            assert values["id"] not in ids[page], (page, "duplicate anchor", values["id"])
             ids[page].add(values["id"])
         if tag in ("a", "img"):
             target = urlsplit(values["href" if tag == "a" else "src"])

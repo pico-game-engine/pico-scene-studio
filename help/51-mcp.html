@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>MCP tools — let an agent edit a scene, test Play and package a game</title></head>
+<body>
+<h1>Use Studio with an MCP client</h1>
+<p>Start a separate editor from a trusted local MCP client. Set the server command to the full path of the Studio executable. Give it two arguments, <code>--mcp</code> and the absolute path of an existing working folder. The client talks over standard input and output. A normal editor launch does not start the server.</p>
+<p>For a working client, <a href="52-example-games.html#mcp">run the example games with MCP</a>. The script uses a temporary workspace.</p>
+<h2>Toggle a ribbon panel</h2>
+<ol>
+<li>Call <code>studio.panels</code> without arguments to list panel and shortcut keys and their checked states.</li>
+<li>In a 3D room set <code>panel="assets"</code> and <code>open=false</code>. Then call <code>studio.panels</code> with <code>panel="addAsset"</code> and <code>toggle=true</code>. Both <code>assets</code> and <code>addAsset</code> should now be true.</li>
+<li>Repeat the toggle to hide the Asset Library. For a shared dock, toggling <code>music</code> followed by <code>fx</code> switches tabs. Toggle <code>fx</code> again to hide Audio Studio.</li>
+</ol>
+<p>Use either <code>open</code> for a specific state or <code>toggle=true</code> for one click. Use <code>studio.commands</code> to inspect the corresponding ribbon commands.</p>
+<h2>Test an edit on a copy</h2>
+<ol>
+<li>Copy <b>Gem Audio.picoscene</b> to the working folder. Ask the agent to call <code>scene.open</code> with that filename, then <code>graph.list</code>. Find the <code>sound</code> node with the Crystal clip and read its index and the current revision.</li>
+<li>Ask it to call <code>graph.update_node</code> with that index and revision and <code>stepMs</code> set to 80. Use <code>preview</code> set to true to validate without changing the graph. Repeat without preview to apply the edit. If the revision changed, read the graph again.</li>
+<li>Call <code>play.start</code>. With <code>play.input</code> send Return and three Right presses. <code>play.inspect</code> should report Score 1, Firefly at 125 ms and Crystal at 80 ms. Call <code>play.stop</code>.</li>
+<li>Choose <b>Undo</b> to restore Crystal at 60 ms or use <code>scene.copy</code> to write the edit to a new file. Save before closing the session. Use <code>build.check</code> and <code>build.package</code> to create a playable ZIP.</li>
+</ol>
+<p>Use <code>tools/list</code> for available calls. Node indexes are valid for one revision. Apply or revert pending graph edits in Studio first. Use <code>studio.problems</code> to inspect failed checks. <code>midi.read</code> and <code>midi.convert</code> let an agent inspect a MIDI file and preview its tone conversion before adding a rule with <code>audio.music.add</code> or <code>audio.fx.add</code>.</p>
+<p>For an XM or MOD file use <code>tracker.read</code> when available. Pass its song to <code>midi.convert</code> with a zero-based track, name and stepMs. Use <code>audio.chips</code> to discover voices for <code>midi.render</code>. Use <code>midi.vgm</code> for register logs. To share a clip, pass the other compatible node index as <code>shareFrom</code> to <code>graph.update_node</code>. Pass -1 to detach.</p>
+<h2 id="clip-edit">Replace a clip on one node</h2>
+<ol>
+<li>Open <b>Gem Audio</b> and call <code>graph.list</code>. Find the <b>Play sound</b> action for Crystal and keep its <code>nodeId</code>, clip value and the graph revision.</li>
+<li>Change the step length in the clip from 60 to 80 ms. Call <code>audio.fx.edit</code> with <code>nodeId</code>, <code>revision</code>, the revised <code>clip</code> and <code>preview=true</code>. Stop here to leave the graph unchanged.</li>
+<li>Repeat without preview. Check <code>graph.list</code> again. Crystal should use 80 ms, while Firefly still uses 125 ms. Use <code>studio.undo</code> with the new revision to restore Crystal.</li>
+</ol>
+<p>Use <code>audio.music.edit</code> for a Music action. Choose a literal clip of the matching type. Passing only <code>clip</code> opens <b>Audio Studio</b>. Both <code>audio.music.add</code> and <code>audio.fx.add</code> accept <code>preview=true</code> before adding a rule.</p>
+<h2 id="debug">Step through a scene and capture a game frame</h2>
+<ol>
+<li>In <b>Gem Audio</b>, read the one-based <code>rule</code> of the Music action from <code>graph.list</code>. Pass it as <code>row</code> with the current <code>revision</code> to <code>play.breakpoint</code>. This sets <b>Break before rule #</b> in the <a href="37-game-mechanics.html">Play Inspector</a>.</li>
+<li>Call <code>play.start</code>, then send Return with <code>play.input</code>. After each queued reply, poll <code>play.inspect</code> until <code>debug.paused</code> is true or <code>debug.pending</code> is false. Check <code>debug.lastError</code>. At the break you should see the rule number and description before the music starts.</li>
+<li>Use <code>play.breakpoint</code> with <code>operation=clear</code> to continue and disarm. Use <code>resume</code> to keep the breakpoint or <code>step</code> to stop at the next executed rule. Wait for the result before sending more input. At a break you can inspect state and change a counter with <code>play.set_counter</code>. Resume before stopping or editing the scene.</li>
+<li>Check <code>music</code> in <code>play.inspect</code>. Call <code>studio.capture</code> with <code>target=game</code> and a new path such as <code>gem.png</code>. The PNG shows the play area. Omit the target to capture the editor or its active dialog. Finish with <code>play.stop</code>.</li>
+</ol>
+<p>Outside a break, set row 0 with the current revision to disarm. For tile games read <code>tile.mode</code>, <code>tile.score</code>, <code>tile.x</code> and <code>tile.y</code> during play and on the result screen. The final trace and audio counters remain available until restart or Stop.</p>
+<h2 id="models">Generate and edit a model</h2>
+<ol>
+<li>Open a one-room project and call <code>asset.generators</code>. Copy the Tree recipe, set its seed to 72 and call <code>asset.generate</code> with <code>name</code> set to Pine, the recipe, the current revision and <code>preview</code> set to true. The result gives you a model key and triangle count. Get a fresh revision from <code>studio.status</code> before each edit.</li>
+<li>Repeat without preview. Pass the returned <code>asset</code> to <code>scene.place</code> with <code>x</code> set to 3 and <code>z</code> set to 2. Find the new prop ID in <code>scene.objects</code>. Use <code>asset.inspect</code> with <code>geometry</code> set to true to see its triangles.</li>
+<li>Call <code>asset.edit</code> with the model key, prop <code>id</code>, name <b>Painted Pine</b>, <code>faces</code> set to <code>[0]</code> and <code>color</code> set to <code>#268058</code>. The prop should now use a new model with its first triangle painted. Undo restores the previous model on the prop. The original model remains available.</li>
+</ol>
+<p>For a mesh edit you can also supply <code>scale</code> and <code>offset</code> as three numbers each. Manual edits bake the procedural recipe. Use <code>all</code> with an instance ID to replace matching unlocked, free instances. Without an ID you get a separate model.</p>
+<p>Generated and edited models stay in the session until you save a scene that uses them. Set <code>saveToLibrary</code> to true to keep a reusable copy in your local library. <code>asset.organize</code> changes <code>category</code> and <code>favorite</code> with explicit <code>confirm</code>. Library writes are separate from scene Undo.</p>
+<h2 id="terrain">Sculpt terrain and scatter props</h2>
+<ol>
+<li>In a 3D room call <code>terrain.inspect</code> for preset and material indexes. Call <code>terrain.generate</code> with the revision and <code>settings</code> set to <code>{"preset":6,"seed":42,"cells":16}</code>. A Plains surface appears at the origin. Keep its returned ID. Saving the scene preserves this ID for later edits, even after reopening.</li>
+<li>Use <code>terrain.sculpt</code> with that ID, brush <b>Raise</b>, world coordinates <code>x</code> and <code>z</code> both 0, and radius 7. Compare the returned heights in centimetres with <code>terrain.inspect</code> for the same ID. A preview leaves the original grid intact.</li>
+<li>Choose an asset key from <code>asset.list</code>. Call <code>terrain.scatter</code> with the surface ID, asset, seed 42, count 5 and <code>preview</code> set to true. Check the placement count and rejection reasons. Repeat without preview. The accepted props appear as one selection. One <code>studio.undo</code> removes the group.</li>
+</ol>
+<p>Supplying an ID to <code>terrain.generate</code> regenerates just that surface and clears its paint. Omit the ID to add another surface. <code>terrain.save</code> with a name and <code>confirm</code> set to true performs <a href="33-terrain.html">Save Terrain to Library…</a>. Undo restores the scene association and keeps the library copy.</p>
+<h2 id="properties">Give a prop an interaction</h2>
+<ol>
+<li>Find a crate in <code>scene.objects</code>. Use its ID in <code>object.inspect</code> to check its current <a href="46-object-properties.html">Object Properties</a>. Pass that ID and the current revision to <code>object.update</code> with <code>properties</code> set to <code>{"name":"Token box","yaw":45,"ground":true}</code>.</li>
+<li>Use <code>object.event</code> with <code>event</code> set to <code>{"trigger":"touch","give":"Token","once":true}</code>. Check <code>object.inspect</code> again. The crate should be named Token box, turned 45 degrees and set to give Token on first contact. Send an empty trigger to clear an interaction that has no dependent rules.</li>
+<li>To reuse the behavior, select the source with <code>scene.select</code> and include target IDs in <code>also</code>. Preview <code>object.copy_behavior</code> and review the affected IDs. Repeat without preview and with <code>confirm</code> set to true. <code>studio.history</code> should show one new entry.</li>
+</ol>
+<p>Use <code>scene.duplicate</code> to copy the selection. Use <code>scene.player</code> for the player’s start, heading and eye height. Set heading to 0 for <b>Reset Direction</b>.</p>
+<h2 id="preferences">Change editor preferences</h2>
+<ol>
+<li>Call <code>studio.settings</code> with no arguments. Save the original <code>settings</code> values you intend to change. Check <code>choices</code>, <code>ranges</code> and <code>defaults</code>.</li>
+<li>Preview <code>{"settings":{"midiVelocity":87,"midiGrid":"1/8","snapLayers":true},"preview":true}</code>. The response shows the proposed values. Leave it here to cancel. An unknown key, invalid choice or out-of-range value rejects the entire change.</li>
+<li>Repeat with <code>confirm</code> set to true and omit <code>preview</code>. Read <code>studio.settings</code> again. UI Designer should snap to eight pixels and the next MIDI window should start at velocity 87. To restore your preferences, send the original values with confirmation. Scene Undo covers scene edits only.</li>
+</ol>
+<p>Use these keys for <a href="16-appearance.html">Editor Settings</a>. Send just the values you want to change.</p>
+<ul>
+<li><b>Appearance and Workspace</b> use <code>theme</code>, <code>ribbonMode</code>, <code>welcome</code> and <code>expandPlay</code>. Ribbon size preserves command pins and group order.</li>
+<li><b>Display</b> uses <code>renderer</code>, <code>shading</code>, <code>layout</code>, <code>grid2D</code> and <code>grid3D</code>. Use <code>studio.view</code> to switch views.</li>
+<li><b>Nodes and checks</b> uses <code>liveNodes</code>, <code>snapLayers</code>, <code>autoCheck</code>, <code>previewLinkedChanges</code> and <code>relinkItems</code>.</li>
+<li><b>Audio Studio</b> uses <code>musicChip</code>, <code>fxChip</code> and <code>previewEdits</code>. Use the chip IDs in <code>choices</code>.</li>
+<li><b>MIDI and Tracker</b> uses <code>midiGrid</code>, <code>midiVelocity</code> (1–127), <code>monitorKeys</code> and <code>midiVoice</code> (high, low or arp). Supply the conversion mode explicitly for scripted conversions.</li>
+</ul>
+<p>To reset one value, send its entry from <code>defaults</code> in <code>settings</code>. If a write fails, Studio returns an error. Resolve the storage problem and retry. Use <code>midi.ports</code> for <b>Refresh ports</b> to read the backend, inputs and outputs without connecting.</p>
+<p>Read <code>capabilities.tracker</code> for module support and <code>capabilities.mcpMode</code> for session access. Graphics card and Blender executable selection stay local. Preferences cannot open MIDI ports or change MCP permissions.</p>
+<h2 id="levels">Create a level and test the project</h2>
+<ol>
+<li>Use <code>project.create</code> with starter <code>room</code> and a new folder name. Read <code>project.inspect</code> and keep the original <code>currentRoom</code>. Use the latest revision from <code>studio.status</code> for each edit.</li>
+<li>Call <code>project.create_level</code> with name <b>Vault</b> and <code>preview</code> set to true to check the filename. Repeat without preview for <b>New level…</b>. For <b>Duplicate level…</b> also set <code>duplicate</code> to true. Studio opens <b>scenes/Vault.picoscene</b>. The new room appears under <code>unreachable</code> until you connect it.</li>
+<li>Call <code>project.open_level</code> with the original relative path as <code>room</code>. Use <code>world.inspect</code> to find the crate’s door ID. Call <code>world.update</code> with that ID as <code>door</code> and <code>scenes/Vault.picoscene</code> as <code>destination</code>. The crate now leads to Vault. Use an empty destination for <b>Stay here</b>. You can also set the player start with <code>x</code>, <code>z</code> and <code>heading</code>.</li>
+<li>Check <code>build.budget</code> for estimates across all rooms. <code>build.check</code> should now include both rooms. Use <code>studio.undo</code> to reverse the link or <code>scene.save</code> with <code>overwrite</code> set to true to keep it.</li>
+<li>Start <b>Play Game</b> with <code>play.project</code>. Check <code>game</code> in <code>play.inspect</code> for the current screen, choices or room. Send keys with <code>play.input</code> and finish with <code>play.stop</code>. Use <code>play.start</code> for the current scene alone.</li>
+</ol>
+<p>For <a href="29-project-browser.html">Choose Opening Scene…</a> use <code>project.set_opening</code> with a listed room. <code>openingRoom</code> tells you which document opens. With a saved <a href="34-game-flow.html">Game Flow</a>, <code>entry</code> is the first level found from Game Start. Menu choices can take you to different levels. Check <code>playError</code> if the game cannot start.</p>
+<h2 id="project-settings">Set the target and inspect project assets</h2>
+<ol>
+<li>Call <code>project.boards</code> and find the M5Stack Cardputer / ADV. Call <code>project.settings</code> with <code>settings</code> set to <code>{"board":9}</code>, the revision and <code>preview</code> set to true. The display should read 240 × 135.</li>
+<li>Repeat without preview and with <code>overwrite</code> set to true. Read <code>project.inspect</code> to verify the board. To select a preview screen while keeping automatic selection use <code>{"board":"auto","previewBoard":9}</code>. Other settings are <code>title</code>, <code>author</code>, <code>version</code> and <code>grayLevels</code> (0, 2, 4 or 16).</li>
+<li>For <b>Game Settings</b> in 3D, call <code>game.settings</code> with the revision. Edit the returned <code>hud</code> or <code>arena</code> object and send one at a time. Arena and standalone HUD edits support Undo. Project HUD, opening scene and project settings write the manifest immediately and require explicit overwrite. Preview each first.</li>
+</ol>
+<p><code>project.from_scene</code> creates a project from a saved scene and its linked rooms. <code>project.upgrade</code> copies a legacy project into a new folder outside the original. Each opens the new project. Read any <a href="44-project-assets.html">shared asset</a> by passing its ID from <code>project.inspect</code> to <code>project.asset_read</code>.</p>
+<h2 id="asset-repair">Manage saved dependencies with project.asset</h2>
+<ol>
+<li>Call <code>project.inspect</code> and read each asset’s <code>uses</code>, <code>parents</code> and <code>issue</code>. For an unopened project, pass its workspace <code>manifest</code> path and <code>operation=inspect</code> to <code>project.asset</code>.</li>
+<li>Use <code>project.asset</code> with the current revision, <code>operation=replace</code>, the original <code>id</code>, a <code>replacement</code> ID and <code>preview=true</code>. Inspect <code>files</code>. To apply, omit preview and set <code>confirm=true</code>. The result includes the backup location.</li>
+<li>Use the same preview and confirmation for <code>import</code> with a workspace file path, <code>rename</code> with an ID and extension-free name, <code>restore</code> with a missing ID and original file path, or <code>delete</code> with an unused ID. These operations correspond to <a href="44-project-assets.html#repair">Project Assets</a>. Saved file changes use recovery copies outside scene Undo.</li>
+</ol>
+<h2 id="prefabs">Reuse a linked prop and check progress</h2>
+<ol>
+<li>Open a one-room project. Use <code>scene.objects</code> and <code>scene.select</code> to select the crate by ID. Call <code>prefab.save</code> with the current revision and a new path such as <code>Crate.picoprefab</code>.</li>
+<li>Use <code>prefab.insert</code> with that path and <code>linked</code> set to true for <b>Insert Linked Prefab…</b>. Repeat with the new revision. Both copies should have the same <code>prefabSource</code> and different IDs. Each appears two units along X from the previous selection. Omit <code>linked</code> for an independent copy.</li>
+<li>Select a linked copy. Call <code>prefab.update</code> with operation <code>apply</code> and <code>preview</code> set to true. You should see both affected IDs. To use <b>Apply to Linked Props</b>, repeat without preview and with <code>confirm</code> set to true. For <b>Revert Linked Prop</b> use <code>revert</code> on the selected copy. Both support Undo. See <a href="39-beacon-run.html#prefab">linked property overrides</a>.</li>
+<li>Use <code>project.dashboard</code> to review the same counts, tasks and warnings as <b>Project Dashboard</b>. After <code>build.check</code>, read <code>build.output</code> for room estimates and the result. A device memory warning stops the check. Review the budget before explicitly allowing a large export with <code>allowLarge</code> on <code>build.app</code> or <code>build.package</code>.</li>
+</ol>
+<p><code>scene.objects</code> reports <code>prefabOverrides</code>. In <code>prefab.update</code>, use <code>refresh</code> with the source path, <code>unlink</code> to make the selection unique or an optional <code>property</code> for a selective apply, refresh or revert. Check <code>changes</code> in preview. <code>studio.undo</code> restores the scene.</p>
+<p>To save a behavior as a reusable project component, supply <code>object.behavior</code> with the prop ID, current revision, <code>saveAs</code> and <code>preview=true</code>. Repeat with confirmation and use the returned key as a preset. The saved group appears in <code>graph.presets</code>.</p>
+<h2 id="construction">Build the same behavior with MCP</h2>
+<p>The <code>graph.list</code> catalog includes each block’s category, audio family, value requirements and defaults where applicable. In a room, check <code>outcomes</code> on actions before calling <code>graph.add_step</code>. Use <code>graph.duplicate</code> with <code>nodeIds</code> and the revision to copy a selection. The new nodes get fresh IDs and keep connections between the copies. Use <code>preview=true</code> to inspect the result first.</p>
+<ol>
+<li>Open Locked Chest and call <code>graph.presets</code>. Look for <b>Contact hint</b> in <code>behaviors</code>. Scene groups and clips are in <code>presets</code>. These lists include built-in and project entries. My Presets stays local to the editor.</li>
+<li>Call <code>object.behavior</code> with the table’s <code>id</code>, the revision, the behavior key as <code>preset</code> and <code>preview=true</code>. For a portal, also supply <code>inputs.destination</code>.</li>
+<li>Repeat with <code>confirm=true</code> instead of preview. Read the behavior again. A contact-only assembly has an empty <code>event</code> object and a Contact rule. Use <code>studio.undo</code> to restore the previous behavior.</li>
+</ol>
+<ol>
+<li>Read <code>graph.list</code> for the active game's <code>catalog</code> and revision. Choose a clip from <code>graph.presets</code> and an interacting prop from <code>scene.objects</code>.</li>
+<li>Call <code>graph.add_step</code> with the current revision, <code>objectId</code>, <code>outcome</code> set to <code>denied</code>, <code>op</code> set to <code>sound</code>, the clip string as <code>value</code> and <code>preview=true</code>. Check the proposed rules, then repeat without preview. Attempt uses <code>object</code>. Other outcomes are <code>success</code> and <code>contact</code>.</li>
+<li>Use the resulting <code>nodeId</code> instead of the prop fields to append a step to this branch. Supply <code>delayMs</code> for a timer. Set a note of up to 240 characters with <code>graph.update_node</code>. Read <code>play.inspect</code> for <code>traceRow</code>, <code>traceElse</code>, recent events and live values. Stop Play before <code>studio.undo</code>.</li>
+</ol>
+<p>Use <code>object.behavior</code> with an ID and revision to read an assembly. Supply it with a destination ID and optional <code>inputs</code> for prompt, required, give, message or otherwise. Preview first. Set <code>confirm=true</code> to replace that behavior. Use <code>object.copy_behavior</code> for a selection. <code>studio.panels</code> accepts <code>expanded</code> and <code>minimap</code>.</p>
+<h2 id="reuse">Preview copied dependencies</h2>
+<ol>
+<li>Use <code>scene.select</code> to choose the active source and any other props. Call <code>scene.duplicate</code> with the revision and <code>preview=true</code> for <a href="03-selection.html#duplicate">Preview Duplicate…</a>. Check the temporary source-to-copy <code>ids</code> map and the <code>added</code> rules. Repeat without preview to duplicate, then read the actual IDs with <code>scene.objects</code> and <code>graph.list</code>.</li>
+<li>For <a href="23-node-editor.html#reuse">Paste logic</a>, pass the complete <code>object.behavior</code> assembly, including <code>layout</code> to keep notes. Use <code>preview=true</code> on this tool or <code>object.copy_behavior</code>. Inspect <code>changes.added</code>, <code>removed</code>, <code>retained</code> and <code>shared</code>. Shared callbacks are included in retained rules.</li>
+<li>Repeat the behavior request with the same revision and <code>confirm=true</code> after reviewing it. <code>studio.undo</code> restores the previous behavior. Missing partners and collisions with the same prop are rejected.</li>
+</ol>
+<p>Use <code>studio.status</code> with <code>includeDrafts=true</code> to inspect pending <code>graph</code>, <code>flow</code>, <code>settings</code> and <code>designer</code> recovery data. Review <a href="41-problems.html#recover">draft recovery</a> in the editor. Use <code>game.settings</code> and <code>hud.edit</code> to preview and commit structured changes to settings and layers.</p>
+<p>For <a href="34-game-flow.html#audio">screen audio</a>, insert a <code>music</code> or <code>sound</code> node with a <code>clip</code> string and one destination in <code>to</code>. The <code>stopMusic</code> node needs only the destination. Use <code>flow.inspect</code>, <code>flow.check</code>, then <code>flow.save</code> with the current revision and <code>overwrite=true</code>.</p>
+<h2 id="ports">Edit the graph using tools</h2>
+<ol>
+<li>Open Gem Audio and call <code>graph.list</code>. Read the revision, the index of Play sound, its <code>valueType</code> and the allowed execution connections. <code>graph.presets</code> lists mechanics and clips. Find Coin.</li>
+<li>Call <code>graph.place_clip</code> with the revision, index, Coin’s <code>family</code> and <code>clip</code>, and <code>preview</code> set to true. The returned nodes should show Coin while the scene still has Crystal. Repeat without preview to apply.</li>
+<li>Use <code>studio.undo</code> with the new revision. Read the graph again. Crystal should be back in its original position.</li>
+</ol>
+<p>Use <code>graph.append</code> to add connected nodes, <code>graph.update_node</code> for execution and shared inputs, <code>graph.reorder</code> to move an action earlier or later and <code>graph.remove</code> to delete a set of indices. Use <code>graph.insert_preset</code> with a preset key, <code>graph.split_branches</code> on a condition, <code>graph.extract</code> for consecutive actions and <code>graph.rename</code> for a function and its callers. These edits accept preview and validate the resulting graph before changing the scene.</p>
+<p>During Play, match each <code>liveValues</code> entry in <code>play.inspect</code> to a node by index in the same revision. The labels match the <a href="23-node-editor.html#playback">Node Editor during Play</a>. Use <code>effectRemainingMs</code>, <code>musicPaused</code>, <code>musicOnce</code> and <code>state.timers</code> for numeric and Boolean checks. Each timer lists its remaining milliseconds and repeat interval. A zero interval means it runs once.</p>
+<h2 id="flow-edit">Edit Game Flow one connection at a time</h2>
+<ol>
+<li>Read <code>flow.inspect</code>. Pass its revision to <code>flow.edit</code> with <code>operation=put</code>, an available ID such as <code>n50</code> and a <code>node</code> such as <code>{"kind":"branch","test":"has","value":"Gold","to":["n2","n3"]}</code>. Replace the example IDs with your True and False destinations. Variable tests are <code>equals</code>, <code>atleast</code> and <code>below</code>. Item tests are <code>has</code>, <code>lacks</code> and <code>count</code>. Use <code>flag</code> for a named flag.</li>
+<li>Pass the returned graph to the next <code>flow.edit</code>. Use <code>connect</code> with a Level ID, <code>port=0</code> and <code>target=n50</code>. Use <code>remove</code> with a node ID to clear it and its incoming connections. Discard the draft to cancel.</li>
+<li>Use <code>group</code> with a screen ID to extract connected screens. Add <code>saveAs</code> and <code>confirm=true</code> for a project group. Pass the group to <code>insertGroup</code> with x and y coordinates. The result maps old IDs to new ones.</li>
+<li>Call <code>flow.check</code>, then <code>flow.save</code> with the graph, current revision and <code>overwrite=true</code>. Test with <code>play.project</code> and read <code>game.lastBranch</code> in <code>play.inspect</code>.</li>
+</ol>
+<p>For a project, read <code>flow.inspect</code>, edit the returned graph and use <code>flow.check</code>. <code>flow.save</code> writes the manifest with the current revision and explicit <code>overwrite</code> set to true. Save Flow is separate from scene Undo. Use <code>play.pause</code> before <code>play.set_counter</code> to test a counter without changing the saved scene.</p>
+<h2 id="arguments">Set a function’s Music and Sound FX inputs</h2>
+<ol>
+<li>Insert <a href="49-subgraphs.html#audio">Audio reward</a> with <code>graph.insert_preset</code>. In <code>graph.list</code> find the call to <code>rewardAudio</code>. Read its <code>nodeId</code>, <code>parameters</code>, <code>arguments</code> and the scene revision.</li>
+<li>Find Jump with <code>graph.presets</code>. Call <code>graph.set_arguments</code> with the revision, the call’s <code>nodeId</code>, <code>preview</code> set to true and this <code>arguments</code> object.</li>
+</ol>
+<pre>{"jingle": {"family": "Sound FX", "clip": "Jump|45|196,247,330,440,587,784,1047,1319"}}</pre>
+<p>Check the returned nodes. The jingle should be Jump and the theme should be unchanged. Repeat without preview to apply. Use <code>studio.undo</code> to restore Coin. A mismatched family fails before any change.</p>
+<p>Use <code>graph.set_parameters</code> on a Function entry to update all its definitions. Supply an ordered <code>parameters</code> array of name and type pairs. Choose <code>int</code>, <code>bool</code>, <code>music</code> or <code>fx</code>. The <code>returnType</code> can be <code>int</code> or <code>bool</code>. If calls or function bodies also need changes, submit them together with <code>graph.apply</code>.</p>
+<p>Use <code>nodeId</code> instead of <code>index</code> for a specific node in <code>graph.update_node</code>, <code>graph.open_editor</code>, <code>graph.place_clip</code>, <code>graph.reorder</code> and <code>graph.split_branches</code>. Use <code>inputId</code> and <code>shareFromId</code> in <code>graph.update_node</code> to connect nodes. Use <code>nodeIds</code> for a group of nodes with <code>graph.extract</code> or <code>graph.remove</code>. Keep the revision check. Preserve <code>nodeId</code> on existing nodes in <code>graph.apply</code> and omit it on new nodes.</p>
+<h2 id="arrange">Arrange a group of props</h2>
+<ol>
+<li>Open a 3D room and call <code>scene.objects</code>. Choose three free props. Call <code>scene.select</code> with the active prop’s <code>id</code> and the two other IDs in <code>also</code>.</li>
+<li>Call <code>scene.arrange</code> with the revision, operation <code>alignZ</code> and <code>preview</code> set to true. All three props should have the same Z coordinate in the preview.</li>
+<li>Apply the edit without preview. Read the new revision and use <code>distributeX</code> to space the props evenly. <code>studio.undo</code> reverses the last arrangement.</li>
+</ol>
+<p>Use <code>scene.visibility</code> with <code>hide</code>, <code>isolate</code>, <code>showAll</code>, <code>lock</code> or <code>unlockAll</code>. Visibility and locks belong to the editing session and stay outside scene Undo.</p>
+<h2 id="city">Build a city block</h2>
+<ol>
+<li>Save your changes, then call <code>scene.new</code> with the current revision. Read <code>city.inspect</code>. If models are missing, use <code>city.import</code> with the workspace folder containing your <a href="07-city.html">PicoGTA models</a>, including all four hill sections. Use <code>preview</code> first. Set <code>saveToLibrary</code> to true only to keep a local library copy.</li>
+<li>Call <code>city.place</code> with <code>kind</code> set to <code>block</code>, column <code>col</code> and <code>row</code> both 0, and <code>preview</code> set to true. Repeat without preview. You should see bordering streets and buildings. One Undo removes the additions.</li>
+<li>To adjust a segment, copy its <code>id</code>, <code>kind</code>, coordinates and <code>axis</code> from <code>city.inspect</code>. Pass them to <code>city.place</code> with <code>choice</code> set to 1 for Straight. For a building use <code>lot</code> from 1 to 20 in place of the axis. Choose the model by index in <code>lotChoices</code>, starting at 0.</li>
+<li>Save an untitled scene with <code>scene.save</code> and a new path such as <code>block.picoscene</code>. Reopening the file should show the same placement IDs. Later saves require <code>overwrite</code> set to true.</li>
+</ol>
+<p>For the full map use <code>city.full</code> with preview first, then <code>confirm</code> set to true. Studio opens a new standalone map. Save it before changing documents.</p>
+<h2 id="motion">Paint and animate a model</h2>
+<ol>
+<li>Use the Pine from <a href="#models">Generate and edit a model</a>. Call <code>asset.edit</code> with its key, a new name, the current revision and <code>projectUV</code> set to −1 for automatic mapping. For <code>texture</code> pass <code>{"width":64,"height":64,"fill":"#ffffff","rects":[{"x":0,"y":0,"width":8,"height":8,"color":"#ff0000"}]}</code>. The <a href="25-textures.html">texture</a> should show a red square at the top left. Use <code>asset.inspect</code> with <code>texture</code> set to true to read the RGB565 pixels as little-endian hex.</li>
+<li>Copy the new model’s <code>animation</code> from <code>asset.inspect</code>. Append a copy of the first pose to <code>poses</code>. Set the first number of the copied part transform to 1. Each part uses XYZ triples for translation, rotation, scale and bend in that order. Set <code>fps</code> to 6. Pass the animation to <code>asset.edit</code> with the new model key and a fresh name.</li>
+<li>Inspect the result with <code>pose</code> set to 1. The second <a href="26-animation.html">pose</a> should be one unit farther along X. Use <code>bakeBillboard</code> set to true on a further edit to create a billboard. Check its pose and view counts with <code>asset.inspect</code>.</li>
+</ol>
+<h2 id="ribbon">Preview and apply ribbon settings</h2>
+<ol>
+<li>Call <code>studio.layout</code>. Save the current <code>ribbon</code> object. Read <code>groups</code> for group IDs and <code>commands</code> for pin names.</li>
+<li>Call the same tool with <code>{"operation":"ribbon","ribbon":{"mode":1,"pins":["Gameplay › MIDI…"],"order":["4/Audio","4/Logic"]},"preview":true}</code>. The result shows a proposed compact ribbon. The editor stays unchanged.</li>
+<li>Remove <code>preview</code> and send <code>confirm</code> set to true. Audio now comes first in Gameplay and MIDI is pinned. Send the saved ribbon object with the same operation and confirmation to restore the previous settings.</li>
+</ol>
+<p>Modes 0, 1 and 2 mean Expanded, Compact and Collapsed. Each supplied list replaces its previous contents. Omit a field to keep it. Use <code>hidden</code> with group IDs to move groups to <b>More…</b>. Unknown names and duplicate entries are rejected.</p>
+<p>Use <code>studio.coverage</code> to find the operations behind Gameplay commands. For the Gallery shortcut use <code>asset.inspect</code> and <code>asset.edit</code> with the model key. Preview edits before saving. For Music and Sound FX use <code>audio.music.edit</code> and <code>audio.fx.edit</code>. For sequence conversion use <code>midi.read</code> or <code>tracker.read</code> with libopenmpt, then <code>midi.convert</code>. Use <code>hud.inspect</code> and <code>hud.edit</code> for HUD and panel layers, <code>tiles.actor</code> for Actors, <code>tiles.edit</code> for sprites and <code>graph.apply</code> or <code>graph.extract</code> for scene rules and subgraphs.</p>
+<h2 id="shortcuts">Assign a keyboard shortcut</h2>
+<ol>
+<li>Call <code>studio.commands</code>. Find the desired command with <code>editable</code> set to true and keep its stable <code>commandId</code> and current <code>shortcuts</code>. The numeric <code>id</code> is valid for this session.</li>
+<li>Call the same tool with the ID, <code>shortcut</code> set to <code>Ctrl+Alt+Shift+7</code> and <code>preview</code> true. Studio checks for conflicts. Stop here to keep your current binding.</li>
+<li>Repeat without preview and with <code>confirm</code> true. Read the list again to verify the binding. Use an empty shortcut to clear it or send <code>reset</code> true with the ID and confirmation to restore the command’s defaults.</li>
+</ol>
+<p>These controls match <a href="16-appearance.html#customize">Workspace → Keyboard shortcuts…</a>. Assigning a shortcut does not execute the command. Use <code>studio.layout</code> for pins and ribbon groups and <code>studio.pie</code> for menu slices.</p>
+<h2 id="workspace">Set up the workspace and pie menus</h2>
+<ol>
+<li>In a 3D scene, call <code>studio.panels</code> with <code>panel</code> set to <code>audio</code> and <code>open</code> set to true. You should see Audio Studio. Call <code>studio.layout</code> with <code>operation</code> set to <code>save</code>, <code>name</code> set to Music and <code>confirm</code> set to true. Use <code>restore</code> with the same name and confirmation to return to the saved layout.</li>
+<li>Call <code>studio.pie</code> and copy a context key and its command list. Move the desired command to the first position and send the <code>context</code> and <code>commands</code> back with preview enabled. Keep two to eight distinct choices. Repeat without preview and with confirmation. The first command should appear at the top of the <a href="17-pie-menus.html">pie menu</a>.</li>
+<li>Start <b>Debug Scene</b> with <code>play.start</code> and <code>mode</code> set to <code>debug</code>. Enable <b>Focus game</b> using <code>play.focus</code> with <code>enabled</code> set to true. Stop Play before trying <code>separate</code> for <b>Play in Separate Window</b>.</li>
+</ol>
+<p>Use <code>studio.about</code> for version and access mode. Search the offline guide with <code>studio.help</code> and <code>query</code>, then supply an <code>article</code> filename from the results to read its text.</p>
+<h2 id="delivery">Export, package and install on PicoCalc</h2>
+<ol>
+<li>For a 3D scene use <code>build.header</code> with <code>name</code> set to PineScene and <code>path</code> set to a new folder. Look for <code>PineScene.hpp</code> and a <code>scene-assets</code> folder if your scene uses textures.</li>
+<li>For a playable ZIP use <code>build.profile</code> with <code>name</code> set to Local, an existing workspace folder as <code>path</code> and <code>confirm</code> set to true. Pass <code>profile</code> set to Local to <code>build.package</code>. You should get the new ZIP path. Choose a different path if a ZIP already exists.</li>
+<li>Call <code>build.install</code> with the current revision. Inspect the app name, SD path, byte count and SHA-256 digest. The preview leaves USB untouched.</li>
+<li>For a real <a href="14-usb-install.html">USB install</a>, launch a trusted client with <code>--mcp-device</code> in place of <code>--mcp</code>. Open the saved game, preview again and choose a port from <code>build.devices</code>. Call <code>build.install</code> with the current revision, <code>port</code>, preview <code>digest</code> and <code>confirm</code> set to true. This interrupts the running device. Look for <code>verified</code> after the SD checksum matches.</li>
+</ol>
+<p>If the game exists, review the target before approving its replacement. Pass the returned <code>conflict</code> checksum as <code>approved</code> only to replace that exact file. For an older Apps copy, pass <code>legacy</code> as <code>legacyApproved</code> to back it up. Keep both approvals if both apply.</p>
+<h2 id="tiles">Paint a map and edit sprites</h2>
+<ol>
+<li>Open <b>Gem Audio.picoscene</b> and call <code>tiles.inspect</code>. The start is at <code>[1,1]</code> and the map has four gems. Coordinates start at zero in the upper left.</li>
+<li>Call <code>tiles.edit</code> with the current revision, <code>preview</code> set to true and <code>strokes</code> set to <code>[{"layer":"Background","x":1,"y":1,"width":3,"mark":"2"},{"layer":"Gameplay","x":2,"y":1,"mark":"P"}]</code>. Check the new start, gem count and <code>playError</code>. An empty error means all gems are reachable.</li>
+<li>From <code>sprites</code> copy frame 2, <b>Gem · frame 1</b>. Change one pixel in its 64-character string and send just <code>frame</code> and <code>pixels</code> in a <code>sprites</code> array alongside the strokes. Omit preview. You should see three background tiles and the moved start. Open <a href="11-tile-games.html">Game and sprites…</a> to see the new gem. One <code>studio.undo</code> reverses the batch.</li>
+</ol>
+<p>On Gameplay use <code>.</code> for Floor, <code>#</code> for Wall, <code>*</code> for Gem and <code>P</code> to move Player start. Painting over the existing start leaves it in place. Background and Foreground take tiles 1–8. Collision takes <code>#</code>. A dot erases a cell. Sprite digits 0–3 mean Transparent, Cream, Gold and Teal. Map width and height range from 3 to 64. Cropping all layers needs <code>confirmCrop</code> set to true. Move the start inside the new bounds first.</p>
+<h3 id="tile-goal">Set a win condition with tiles.edit</h3>
+<ol>
+<li>Open <b>Exit Run.picoscene</b> with <code>scene.open</code>. Call <code>tiles.inspect</code>. Expect <code>goal</code> to be <code>rules</code>, <code>gems</code> to be zero and <code>playError</code> to be empty. Read the title-screen hint in <code>goalText</code>.</li>
+<li>Call <code>tiles.edit</code> with the current revision, <code>goal</code> set to <code>collectAll</code> and <code>preview=true</code>. The preview reports that the map needs a gem. The saved mode stays unchanged.</li>
+<li>Send <code>goal</code> set to <code>rules</code> and <code>objective</code> set to <code>Unlock the gate</code> with the current revision. Inspect the new hint, then call <code>studio.undo</code> to restore it.</li>
+</ol>
+<p>On a new map, find <b>Reach exit</b> in <code>graph.presets</code> and give its key to <code>graph.insert_preset</code>. Check the <code>enter</code> zone and <code>finish</code> action in <code>graph.list</code>. Changing the objective text leaves the graph untouched. In <a href="11-tile-games.html#goal">Rules mode</a>, a clear player start is required and gems are optional. An empty <code>playError</code> does not guarantee that a rule can win.</p>
+<p>Before cropping Exit Run, preview <code>tiles.edit</code> with <code>width=10</code>. The gate falls outside the map. Read <code>playError</code> for blocked Play and build, and <code>goalWarning</code> for nonblocking findings such as an endless game. Both fields are also available from <code>tiles.inspect</code>. Use <code>studio.problems</code> to locate the <a href="11-tile-games.html#exit-checks">affected exit</a>.</p>
+<h3 id="tile-inventory">Check inventory during scene play</h3>
+<ol>
+<li>Open <b>Market Day.picoscene</b> with <code>scene.open</code>. Call <code>play.start</code> and send Return with <code>play.input</code>.</li>
+<li>Call <code>play.inspect</code>. The live inventory in <code>state.bag</code> should show three Coins under the key <code>Coin</code>.</li>
+<li>Send Right, then Return to trade. Check <code>state.bag</code> again. You should see one Coin, one Pass and a reward. Call <code>play.stop</code>.</li>
+</ol>
+<h2 id="kit">Configure the Construction Kit examples</h2>
+<p>Use the current revision for edits. Set <code>preview=true</code> on scene edits to check the plan first. Apply by omitting preview. Use <code>studio.undo</code> for applied scene edits. Discard a Game Flow draft by leaving it unsaved.</p>
+<ol>
+<li>Open <b>Gate Patrol</b>. Use <code>tiles.actor</code> with <code>operation=update</code> and <code>actor={"name":"Scout","behavior":"route","route":[[7,1],[4,2]],"radius":4}</code>. Inspect <code>actors</code> in <code>play.inspect</code> for the zero-based waypoint and returning flag.</li>
+<li>In the <b>Key Delivery</b> project use <code>flow.inspect</code> and <code>flow.edit</code> with <code>operation=put</code> on the destination Level. Preserve the node and set <code>carry</code> to <code>item:Key,flag:ready,counter:gold,quest:delivery,quest:watch</code>. A Branch uses <code>test=stage</code> and <code>value=delivery=2</code>. Check the draft with <code>flow.check</code> before an explicit <code>flow.save</code> with <code>overwrite=true</code>.</li>
+<li>Use <code>graph.list</code> for <code>quest</code> and <code>trackQuest</code>. Start <code>play.project</code> and send E then Return. <code>play.inspect</code> shows the Key in <code>game.state.bag</code> and both quests in <code>game.state.objectives</code>. The active name is <code>game.state.tracked</code>.</li>
+<li>In <b>Guard Duty</b> find <b>Contact enemy</b> in <code>graph.presets</code>. Pass its key as <code>preset</code> to <code>object.behavior</code> with the prop ID and <code>inputs={"hp":3,"damage":1,"drop":"Coin","signal":"defeated"}</code>. Check the preview before applying with <code>confirm=true</code>. For one step use <code>graph.add_step</code> with <code>objectId</code>, <code>outcome=contact</code>, <code>op=strike</code> and <code>value=3,1,Coin,defeated</code>. Check <code>state.enemies</code> by prop ID during scene play.</li>
+<li>In <b>Target Practice</b> pass <code>arena={"enemyHP":3,"shield":10,"interval":2400,"cooldown":160,"damage":2,"magazine":2,"reload":500}</code> to <code>game.settings</code>. Times are milliseconds. Magazine zero is unlimited. Check <code>state.arena.ammo</code> and <code>state.arena.rivals</code>. The graph triggers are <code>fire</code>, <code>miss</code>, <code>reload</code>, <code>rivalHit:Ace</code> and <code>rivalOut:Ace</code>. Existing <code>hit</code> and <code>out</code> still count every rival.</li>
+</ol>
+<h2 id="actors">Test actor contact</h2>
+<ol>
+<li>Open <b>Gem Patrol.picoscene</b> with <code>scene.open</code>. Call <code>tiles.inspect</code> and check <code>actors</code> for Scout. Use the returned revision for edits.</li>
+<li>Call <code>tiles.actor</code> with <code>operation</code> set to <code>update</code>, <code>actor</code> set to <code>{"name":"Scout","damage":10}</code> and <code>preview</code> set to true. Check the returned actor, then repeat without preview.</li>
+<li>Call <code>play.start</code>. Send Return and two Right presses with <code>play.input</code>. In <code>play.inspect</code> you should see Scout at (3, 1), <code>state.hp</code> at 90 and <code>state.counters.hits</code> at 1. Call <code>play.stop</code>.</li>
+</ol>
+<p>To add a character, use <code>add</code> with a unique name and zero-based x and y. Optional fields include behavior (still, horizontal, vertical, chase, navigate or route), pace in steps, damage and pixels. Use <code>remove</code> with only the name in the actor object. See <a href="11-tile-games.html#actors">Actors in Tile Map</a>.</p>
+<h2 id="lanes">Edit a MIDI controller lane</h2>
+<ol>
+<li>Call <code>midi.read</code> on an exported MIDI file. Pass its song to <code>midi.lane</code> with <code>track</code> 0, <code>channel</code> 0 and <code>controller</code> 11. These indices correspond to Track 1 and Channel 1 in the <a href="50-midi.html#controllers">lane editor</a>.</li>
+<li>Repeat with <code>operation</code> set to <code>ramp</code>, <code>start</code> 0, <code>end</code> 1000, <code>spacing</code> 125, <code>from</code> 12 and <code>to</code> 120. Expect nine points and a new song. Use <code>midi.write</code> with the returned song and a new path to save it.</li>
+</ol>
+<p>Use controller −1 for pitch bend. The <code>clear</code> operation deletes matching events within an inclusive tick range and returns the edited song.</p>
+<h2 id="layers">Edit UI Designer layers</h2>
+<ol>
+<li>Call <code>hud.inspect</code> to see the current layers. For a new label, pass <code>layers</code> set to <code>[{"label":"Goal","type":"text","content":"Four gems","x":8,"y":28}]</code> and the current revision to <code>hud.edit</code>. Use preview first, then apply. The label appears under <b>Game starts</b>.</li>
+<li>Copy the new layer’s <code>nodeId</code>. In a second edit send only that ID and <code>x</code> set to 16 in a layer object. <b>UI Designer</b> should show the same label eight pixels farther right. Existing conditions and connections stay in place. Finish any pending <b>Use layers</b> or <b>Cancel</b> choice first.</li>
+<li>In a 3D room, try a panel using <code>[{"kind":"panel","type":"menu","title":"Trade","trigger":"interact","buttons":[{"label":"Buy","signal":"buy"},{"label":"Resume","signal":"-"}]}]</code>. Interact during Play. Buy sends the signal and Resume closes the panel.</li>
+</ol>
+<p>HUD types include <code>bar</code>, <code>health</code>, <code>counter</code>, <code>text</code>, <code>item</code> and <code>icon</code>. Room panels support menu, dialogue, shop and inventory. Use <code>signal:name</code> for a signal trigger. Each batch uses a single Undo step. The project item indicator is available separately in <code>game.settings</code>.</p>
+<h2 id="results">Give a typed call two named outcomes</h2>
+<ol>
+<li>Open <b>Gem Rewards.picoscene</b> and call <code>graph.list</code>. Find the <code>rewardAudio</code> call with type <code>else</code>. Use its <code>nodeId</code> and the current revision for <code>graph.route_result</code>.</li>
+<li>Set <code>success</code> to Granted and <code>denied</code> to Locked. Preview, then apply. Check <code>graph.list</code> for both functions. The original ID follows the typed call into the returned <code>wrapper</code> function. Its result selects one path. See <a href="49-subgraphs.html#result">Route result</a> to test both paths.</li>
+</ol>
+<h2 id="session">Inspect a session and repeat a check</h2>
+<ol>
+<li>Call <code>studio.welcome</code> for recent documents inside the workspace. Set <code>showOnStartup</code> with <code>confirm</code> set to true to change <b>Show on startup</b>. Call <code>studio.walkthrough</code> with <code>step</code> set to 3 to show <b>Check the placement</b> without running its action.</li>
+<li>Run <code>build.check</code>, then call <code>studio.repeat</code> with the current revision. Inspect the returned tool, then repeat with <code>confirm</code> set to true. The result should show the checked build size. <b>Check project</b> and <b>Debug Scene</b> also support repeat.</li>
+<li>Call <code>studio.log</code> with <code>lines</code> set to 20 for recent entries from this process. The session buffer holds up to 500 lines. <b>Open Log Folder</b> needs trusted <code>--mcp-ui</code> mode with <code>openFolder</code> and <code>confirm</code> both true.</li>
+<li>Stop Play, finish any open forms and save edits. Call <code>studio.quit</code> with the current revision and <code>confirm</code> set to true. The MCP editor should close after returning its reply.</li>
+</ol>
+<h2 id="coverage">Check command coverage</h2>
+<ol>
+<li>Call <code>studio.coverage</code>. Look up a palette command in <code>commands</code> and check its <code>tools</code> list.</li>
+<li>Look in <code>operations</code> for tasks outside the palette. For example, <code>play.debug</code> names the breakpoint and inspection tools and the test that exercises them. Check <code>limit</code> for incomplete workflows and <code>requires</code> for extra access.</li>
+<li>Read <code>workspaces</code> for mapped, partial, missing and unavailable counts. A missing count field means zero. The top-level <code>mapped</code> and <code>gaps</code> describe palette links only. The inventory covers recorded workflows. It cannot detect every new canvas gesture or dialog field.</li>
+<li>Compare with <code>tools/list</code>. <code>stale</code> names old palette entries, <code>unknownTools</code> lists invalid references and <code>unmappedTools</code> lists standard tools with no recorded use. Optional tracker support can appear under <code>unavailable</code>.</li>
+</ol>
+<p><b>Interactive access</b> is optional. Replacing <code>--mcp</code> with <code>--mcp-ui</code> also exposes command dispatch and visible controls. Use this only with a trusted client. Dialogs can grant access outside the working folder and can perform external actions such as installation. Review the command and its target first. The workspace path limits direct file tools and does not sandbox the application.</p>
+</body></html>

@@ -12,9 +12,13 @@ _PALETTE = (0, 0xff99, 0xeda9, 0x5dd5)
 
 def _restart():
     global _player, _gems, _total, _score, _items, _message, _ending, _failed
+    global _actors, _pending_tile
+    _pending_tile = []
+    _actors = [[a["x"],a["y"],1,0]+([0,False] if a.get("route") else []) for a in GAME.get("actors",())]
     _failed = False
     _reset_logic()
     _items, _message, _ending = set(), "", ""
+    _inherit(_items)
     _gems = set()
     for y, row in enumerate(GAME["rows"]):
         for x, tile in enumerate(row):
@@ -31,17 +35,37 @@ def _restart():
 
 
 def _game_id():
-    return [SAVE_ID, GAME["title"], GAME["rows"]]
+    return [SAVE_ID, GAME.get("levelId",""), GAME["rows"]]
 
 
 def _capture():
-    return [_player, list(_gems), _score, dict(_motion)]
+    result = [_player, list(_gems), _score, dict(_motion)]
+    if _actors:
+        result.append([list(a) for a in _actors])
+    return result
 
 
 def _restore(data, vm):
     global _player, _gems, _score
     global _motion,_last_motion
-    player, gems, score, motion = data
+    global _actors
+    player, gems, score, motion = data[:4]
+    actors = GAME.get("actors",())
+    saved = data[4] if len(data)==5 else ()
+    if len(saved)!=len(actors):
+        raise ValueError()
+    fresh = []
+    for i,entry in enumerate(saved):
+        route = actors[i].get("route")
+        if len(entry)!=(6 if route else 4):
+            raise ValueError()
+        if route and (type(entry[4])!=int or not 0<=entry[4]<len(route) or type(entry[5])!=bool):
+            raise ValueError()
+        ax,ay,direction,phase = entry[:4]
+        if (any(type(n)!=int for n in entry[:4]) or _blocked_cell(ax,ay) or direction not in (-1,1)
+                or not 0<=phase<actors[i]["pace"] or any(a[0]==ax and a[1]==ay for a in fresh)):
+            raise ValueError()
+        fresh.append(list(entry))
     x, y = player
     rows = GAME["rows"]
     left = {tuple(p) for p in gems}
@@ -52,6 +76,7 @@ def _restore(data, vm):
             raise ValueError()
     if not isinstance(motion,dict) or not 50<=motion.get("zoom",0)<=300 or _blocked_cell(x,y):
         raise ValueError()
+    _actors = fresh
     _motion = dict(motion)
     _last_motion = ticks_ms()
     _player, _gems, _score = (x,y), left, score
@@ -62,11 +87,8 @@ def _resume(elapsed):
 
 
 def _check_zones(vm):
-    if not _dialogue and _mode=="walking" and not _restored:
-        for event in _zone_events(GAME.get("rules",()), *_player):
-            _trigger(vm,event)
-            if _dialogue or _ending or _restored:
-                break
+    _pending_tile.append("zones")
+    _resume_tile(vm)
 
 
 def _trigger(vm, event):
@@ -107,6 +129,23 @@ def _center(draw, text, y, color):
     draw.text(Vector(left+(w-int(draw.len(text)))//2, y), text, 0xffff if _mono else color)
 
 
+def _goal_text():
+    if GAME.get("goal") == "rules":
+        return GAME.get("objective") or "Reach the goal"
+    return "Collect every gem"
+
+
+def _score_text(playing):
+    health = playing and _actors
+    if GAME.get("goal") == "rules":
+        if not _total:
+            return "HP %d" % _hp if health else _goal_text()
+        return "Score %d" % _score + ("  HP %d" % _hp if health else "")
+    if health:
+        return "%d/%d  HP %d" % (_score,_total,_hp)
+    return "Score %d / %d" % (_score,_total)
+
+
 def _draw(vm):
     draw = _DisplayInk(vm.draw) if _levels else vm.draw
     left,top,width,height = _safe
@@ -117,11 +156,11 @@ def _draw(vm):
     if _mode != "walking":
         if _mode == "title":
             _center(draw, GAME["title"], mid-gap, 0xffff)
-            _center(draw, "Collect every gem", mid, 0xff99)
+            _center(draw, _goal_text(), mid, 0xff99)
             _center(draw, "Center to start", mid+gap, 0xffff)
         else:
             _center(draw, _ending or "All gems collected", mid-gap, 0xff99)
-            _center(draw, "Score %d / %d" % (_score, _total), mid, 0xffff)
+            _center(draw, _score_text(False), mid, 0xffff)
             _center(draw, "Center to restart", mid+gap, 0xffff)
     else:
         rows = GAME["rows"]
@@ -132,7 +171,7 @@ def _draw(vm):
         if _message and ticks_diff(ticks_ms(),_deadline)<0:
             _center(draw,_message,top+2,0xffff)
         else:
-            _center(draw, "Score  %d / %d" % (_score, _total), top+2, 0xffff)
+            _center(draw,_score_text(True),top+2,0xffff)
         bg,fg = GAME.get("layer0"),GAME.get("layer1")
         for y in range(sy,sy+h):
             for x in range(sx,sx+w):
@@ -151,6 +190,10 @@ def _draw(vm):
                     _draw_sprite(draw,px,py,cell,_player_frame(ticks_ms()))
                 if fg and fg[y][x]!=".":
                     _draw_sprite(draw,px,py,cell,9+int(fg[y][x]))
+        for i,a in enumerate(_actors):
+            x,y = a[0],a[1]
+            if sx<=x<sx+w and sy<=y<sy+h and (x,y)!=_player:
+                _draw_sprite(draw,ox+(x-sx)*cell,oy+(y-sy)*cell,cell,len(_sprites)-len(_actors)+i)
     if _mode=="walking":
         _draw_hud(draw,_items)
     _draw_dialogue(draw)
@@ -162,9 +205,11 @@ def start(vm):
     _configure_display(vm.draw)
     _mode, _frame, _last_frame = "title", 0, ticks_ms()
     _center_held = False
-    if GAME["sound"] or any(r[3] in ("chime","music","sound") or (len(r)==7 and r[5] in ("chime","music","sound")) for r in GAME.get("rules",())):
+    if GAME["sound"] or any(r[3] in ("chime","music","sound","musicOnce","soundIdle") or (len(r)==7 and r[5] in ("chime","music","sound","musicOnce","soundIdle")) for r in GAME.get("rules",())):
         _prepare_chime(vm)
     _sprites = [_spans(frame) for frame in GAME["frames"]+GAME.get("art",[])]
+    for actor in GAME.get("actors",()):
+        _sprites.append(_spans(actor["pixels"]))
     _restart()
     _draw(vm)
     return True
@@ -183,7 +228,7 @@ def run(vm):
     if _mode != "walking":
         # Let the final pickup finish while the score is visible.
         if _mode == "won" and not confirm:
-            _tracks.pop("music", None)
+            _begin_music("")
             _tick_audio(vm)
         if confirm:
             _restart()
@@ -194,6 +239,7 @@ def run(vm):
     if _dialogue:
         _last_motion = now
         if _choose(vm,key,confirm):
+            _resume_tile(vm)
             _draw(vm)
         return
     _tick_audio(vm)
@@ -233,6 +279,7 @@ def stop(vm):
     global _sprites, _gems
     _timers.clear()
     _tracks.clear()
+    _audio_clock.clear()
     _sprites = []
     _gems = set()
 
@@ -243,21 +290,142 @@ def _blocked_cell(x,y):
             ("layer2" in GAME and GAME["layer2"][y][x]=="#"))
 
 
+def _try_actor(a,dx,dy):
+    x,y = a[0]+dx,a[1]+dy
+    if (not dx and not dy) or _blocked_cell(x,y):
+        return False
+    for other in _actors:
+        if other[0]==x and other[1]==y:
+            return False
+    a[0],a[1] = x,y
+    return True
+
+
+def _detour(a,tx,ty):
+    if a[0]==tx and a[1]==ty:
+        return (0,0)
+    # Three bytes per queued cell, bounded like the desktop search.
+    width = len(GAME["rows"][0])
+    seen = bytearray(width*len(GAME["rows"]))
+    queue = bytearray(768)
+    queue[0],queue[1] = a[0],a[1]
+    seen[a[1]*width+a[0]] = 1
+    for other in _actors:
+        seen[other[1]*width+other[0]] = 1
+    steps = ((1,0),(-1,0),(0,1),(0,-1))
+    head,end = 0,3
+    while head<end:
+        for i,(dx,dy) in enumerate(steps):
+            x,y = queue[head]+dx,queue[head+1]+dy
+            if _blocked_cell(x,y) or seen[y*width+x]:
+                continue
+            first = queue[head+2] if head else i
+            if x==tx and y==ty:
+                return steps[first]
+            if end<768:
+                seen[y*width+x] = 1
+                queue[end],queue[end+1],queue[end+2] = x,y,first
+                end += 3
+        head += 3
+    return (0,0)
+
+
+def _actor_step(vm):
+    global _hp,_mode,_failed,_ending
+    # Match TileGame.advanceActors. Ties go to the earlier actor.
+    px,py = _player
+    contact = None
+    for i,a in enumerate(_actors):
+        spec = GAME["actors"][i]
+        kind = spec["behavior"]
+        if a[0]==px and a[1]==py:
+            contact = spec
+            if kind=="route":
+                a[5] = True
+            continue
+        if kind=="still":
+            continue
+        a[3] += 1
+        if a[3]<spec["pace"]:
+            continue
+        a[3] = 0
+        if kind in ("route","navigate"):
+            pursue = kind=="navigate" or (not a[5] and abs(a[0]-px)+abs(a[1]-py)<=spec.get("radius",0))
+            tx,ty = (px,py) if pursue else spec["route"][a[4]]
+            dx,dy = _detour(a,tx,ty)
+            _try_actor(a,dx,dy)
+            if not pursue and a[0]==tx and a[1]==ty:
+                a[4] = (a[4]+1)%len(spec["route"])
+                a[5] = False
+        elif kind=="chase":
+            dx,dy = px-a[0],py-a[1]
+            x,y = (dx>0)-(dx<0),(dy>0)-(dy<0)
+            if abs(dx)>=abs(dy):
+                if not _try_actor(a,x,0):
+                    _try_actor(a,0,y)
+            elif not _try_actor(a,0,y):
+                _try_actor(a,x,0)
+        else:
+            dx,dy = (a[2],0) if kind=="horizontal" else (0,a[2])
+            if not _try_actor(a,dx,dy):
+                a[2] = -a[2]
+                _try_actor(a,-dx,-dy)
+        if a[0]==px and a[1]==py:
+            contact = spec
+            if kind=="route":
+                a[5] = True
+    if contact:
+        if contact["damage"]:
+            _hp = max(0,_hp-contact["damage"])
+            _trigger(vm,"hurt" if _hp else "death")
+            if not _hp and not _ending:
+                _failed,_ending,_mode = True,"Game over","won"
+                _timers.clear()
+        _pending_tile.insert(0,"signal:"+contact["name"])
+
+
+def _finish_collection():
+    global _mode
+    if _mode=="walking" and not _gems and not _dialogue and not _restored and GAME.get("goal")!="rules":
+        _timers.clear()
+        _mode = "won"
+
+
+def _resume_tile(vm):
+    global _score
+    # Keep only unfinished phases while a question is open. Never replay a
+    # movement or pickup when the player confirms the answer.
+    while _pending_tile and _mode=="walking" and not _restored and not _dialogue:
+        part = _pending_tile.pop(0)
+        if part=="actors":
+            _actor_step(vm)
+        elif part=="pickup":
+            if _player in _gems:
+                _gems.remove(_player)
+                _score += 1
+                if GAME["sound"]:
+                    _play_chime(vm)
+                _pending_tile.insert(0,"collection")
+                _trigger(vm,"pickup")
+        elif part=="collection":
+            _finish_collection()
+        elif part=="zones":
+            _pending_tile.extend(_zone_events(GAME.get("rules",()), *_player))
+        else:
+            _trigger(vm,part)
+    if _mode!="walking" or _restored:
+        _pending_tile.clear()
+
+
 def _move_cell(vm,x,y):
-    global _player, _mode, _score
+    global _player
     _player = x,y
     _motion["stride"] = 180
+    if _actors:
+        _pending_tile.append("actors")
+    _pending_tile.extend(("pickup","zones"))
     _trigger(vm,"step")
-    if _mode=="walking" and not _restored and not _dialogue and _player in _gems:
-        _gems.remove(_player)
-        _score += 1
-        if GAME["sound"]:
-            _play_chime(vm)
-        _trigger(vm,"pickup")
-        if not _gems and not _dialogue and not _restored:
-            _timers.clear()
-            _mode = "won"
-    _check_zones(vm)
+    _resume_tile(vm)
     return _mode=="walking" and not _restored and not _dialogue
 
 
@@ -349,7 +517,8 @@ def _player_frame(now):
         return _frame
     seq,rate = m[name].split(",")
     i = int(seq[ticks_diff(now,m["since"])//int(rate)%len(seq)])-1
-    return i if i<2 else i+2 if i+2<len(_sprites) else 0
+    # Actor sprites can follow the four base frames without a player art bank.
+    return i if i<2 else i+2 if GAME.get("art") else 0
 
 
 def _window(rows):

@@ -27,13 +27,23 @@
 <p>A failed object check blocks the prop's built-in effects. Its Else action can explain why. Use <b>Allow event</b> on success when the prop already has all the actions you need. The prop's own item requirement still applies. <b>Touch object</b> and <b>Interact</b> in Scene rules run after success. Signal processing stops after 32 events in one chain to contain loops.</p>
 <h2 id="market">Enter a zone and choose an answer</h2>
 <ol>
-<li>Open <b>examples/Market Day.picoscene</b>. Press <b>F5</b>, then <b>Enter</b>. Move one tile right. The question appears with <b>Trade</b> selected.</li>
+<li>Open <b>examples/Market Day.picoscene</b>. Look for Merchant in gold to the right of the player and Keeper in teal below. Press <b>F5</b>, then <b>Enter</b>. Move one tile right. The question appears with <b>Trade</b> selected.</li>
 <li>Press Up to wrap to <b>Leave</b>. Press Enter or Center. You return to the checkpoint with three coins.</li>
 <li>Move right and confirm <b>Trade</b>. In Play Inspector look for one Coin, one Pass and a random reward. Move right twice more. The first gem uses the pass and ends the game with <b>Market complete</b>.</li>
 </ol>
+<p><img src="images/market-actors.png" width="660" alt="Market Day showing the shopkeeper beside Player start and the load point one tile below"></p>
+<p>Shift + right-click either <a href="11-tile-games.html#actors">actor</a> to inspect its sprite. The name activates a greeting or recall sound through <b>Signal received</b>. The trade and load actions still belong to their zones. If you move a character, move its zone too.</p>
 <p><img src="images/market-dialogue.png" width="660" alt="Market Day paused for a choice between Trade and Leave"></p>
 <p><b>Enter zone</b> and <b>Leave zone</b> take <code>x,z,width,depth</code>. On a tile map count column and row from zero at the top left. In 3D use world X and Z. The zone includes its starting edges and excludes its far edges. The shop at <code>2,1,1,1</code> covers one tile. Entering fires once, including a start inside the zone. Staying inside does not repeat it.</p>
 <p><b>Ask question</b> uses <code>shop|Trade two coins?|Trade|Leave</code>. Enter a name, a question and two to four answers. Each line of visible text can have up to 22 characters. Arrow keys move the highlight while play and timers pause. Connect <b>Answer chosen</b> with <code>shop=1</code> for Trade or <code>shop=2</code> for Leave. Each answer can lead to another question.</p>
+<h3 id="last-gem">Ask a question on the last gem</h3>
+<ol>
+<li>In a new <a href="11-tile-games.html">2D collection game</a>, leave one gem just to the right of the player. Paint <b>Floor</b> over the other gems.</li>
+<li>In the <b>Node Editor</b>, connect <b>Item picked up</b> to <b>Ask question</b> with <code>end|Keep a souvenir?|Yes|No</code>. Connect <b>Answer chosen</b> with <code>end=1</code> to <b>Give item</b> with <code>Badge</code>.</li>
+<li>Press <b>F5</b>, then Enter. Move right and choose Yes. You should see <b>All gems collected</b> and a Badge in the Play Inspector.</li>
+</ol>
+<p>Completion waits for the last answer in a chain of questions. An answer that restores a checkpoint resumes that game. An explicit ending keeps its own message and outcome.</p>
+<p>In a <a href="11-tile-games.html#goal">Rules game</a>, a question from <b>Player steps</b> or <b>Item picked up</b> pauses the rest of the move. If the answer gives a key and the same tile contains an exit that requires it, the exit checks the key immediately. You can stay on that tile.</p>
 <h2 id="items">Trade items and choose random loot</h2>
 <ol>
 <li>Find <b>Give quantity</b> with <code>Coin=3</code>. Change it to <code>Coin=1</code>, apply and play again.</li>
@@ -50,4 +60,5 @@
 <p>On PicoCalc, <b>Out of memory</b> means the game ran short of working memory. If this happens during a load, leave the slot intact, relaunch the app and try <b>Load game</b> again. Wait for <b>Game loaded</b> before saving over the slot.</p>
 <p><b>Set checkpoint</b> keeps a snapshot for the current run. <b>Respawn</b> returns there. Named saves persist in the Studio application data folder under <code>play-saves</code> or beside the exported app on SD. Use a short slot name starting with a letter or underscore, up to 20 letters, digits or underscores. A new save replaces that slot. A compatible 3D update can keep a slot when you change the door prompt or message. See <a href="39-beacon-run.html#quest">Remember room and quest stages</a> for a save and reload example. Missing or incompatible data leaves the game running.</p>
 <p>Snapshots include position, inventory, counters, flags, timers and random state. They also keep remaining gems in 2D or the room, facing direction, completed events, active gates and prop changes in 3D. A question, checkpoint, respawn, save or load ends its action chain. Put changes you want to keep before the snapshot node.</p>
+<p>New tile saves survive changes to objective text, titles, sprite artwork and decorative layers. Keep the scene file in the same location in Studio and use the same app name on SD. Changes to gameplay cells, collisions, win mode, actor behavior or rule logic can require a new save. Older desktop saves can still load with the original scene. Older SD saves were tied to the exact exported app. Keep that app with its saves if you need to continue an old run.</p>
 </body></html>

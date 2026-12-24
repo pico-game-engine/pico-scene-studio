@@ -6,7 +6,7 @@
 <h2 id="clock">Beat the Clock</h2>
 <ol>
 <li>Choose <b>File → Open…</b> and open <b>examples/Beat the Clock.picoscene</b>. Open <b>Gameplay → Node Editor</b>. Zoom in on the last <b>Timer expires</b> node. At the five-second limit, <b>Score equals</b> checks for one gem and <b>Counter below</b> checks for fewer than six moves.</li>
-<li>Choose <a href="05-play.html#inspector">View → Play Inspector</a>, click the map and press <b>F5</b>, then <b>Enter</b>. Move right three times and wait. You should see <b>Two seconds left</b>, then <b>You made it</b>.</li>
+<li>Choose <a href="05-play.html#inspector">View → Play Inspector</a>, click the map and press <b>F5</b>, then <b>Enter</b>. Move right three times and wait. The <code>warning</code> signal plays two high notes. You should see <b>Two seconds left</b>, then <b>You made it</b>.</li>
 <li>Press <b>Enter</b> to try again. Stand still. This time you should see <b>Time up</b>. The inspector records <b>Else fail</b>.</li>
 <li>Stop Play. Change the <b>Start timer</b> value from <code>limit=5000</code> to <code>limit=8000</code>. Change <b>Counter equals</b> to <code>seconds=6</code> so the warning still appears with two seconds left. Choose <b>Check rules</b> and <b>Apply</b>. The next round lasts eight seconds.</li>
 </ol>
@@ -42,8 +42,16 @@
 <li>Choose <b>Scene rules</b>. Find <b>Rival out → Score equals → Restore shield</b>. Keep the score at 2. Change <b>Restore shield</b> to 3 and click <b>Apply</b>.</li>
 <li>Choose <b>File → Save</b> and press <b>F5</b>. The player starts with 12 shield points. After the second rival leaves, the player recovers up to three points without exceeding 12.</li>
 </ol>
-<p><img src="images/arena-nodes.png" width="620" alt="Game Settings showing the three arena nodes at their original values and the connected HUD nodes"></p>
+<p><img src="images/arena-nodes.png" width="620" alt="Game Settings in Target Practice with the Weapon, Game starts and inventory settings"></p>
+<h3 id="weapon">Set fire rate, damage and ammo</h3>
+<ol>
+<li>Open <b>Target Practice.picoscene</b>. Choose <b>Gameplay → Game Settings</b> and <b>Expand Graph</b>. Follow <b>Weapon</b> to <b>Fire cooldown (ms)</b>, <b>Shot damage</b>, <b>Magazine</b> and <b>Reload (ms)</b>.</li>
+<li>Try 160, 2, 2 and 500 respectively. Click <b>Apply</b> after editing. Press <b>F5</b> and tap Space twice about a quarter second apart without turning. The first shot leaves Ace at 1 HP. The second defeats Ace.</li>
+<li>Wait for the cooldown and press Space again. The empty weapon reloads. Wait half a second and fire away from a rival. Check <b>Play Inspector</b> for the shot, hit, defeat, reload and miss counters.</li>
+</ol>
+<p><b>Fire weapon</b> runs for each accepted shot. <b>Shot missed</b> runs on a miss. <b>Hit named rival</b> and <b>Defeat named rival</b> take an instance name such as <code>Ace</code>. Unnamed rivals use their position among rivals, starting with <code>Rival1</code>. Duplicate names gain a numeric suffix. <b>Hit rival</b> and <b>Rival out</b> still work for every rival. <b>Reload weapon</b> runs when firing with an empty magazine after cooldown. Set Magazine to <b>Unlimited</b> to skip reloading.</p>
 <h2 id="tiles">Finish after two gems</h2>
+<p>To build a level without required gems, choose <a href="11-tile-games.html#goal">Rules and the Reach exit preset</a>. Keep <b>Collect all gems</b> for this example.</p>
 <ol>
 <li>In a tile game, open <b>Gameplay → Node Library</b>. Expand <b>Objectives &amp; Scoring</b> and double-click <b>Two gems</b>.</li>
 <li>Click <b>Apply</b>. Press <b>F5</b> and <b>Enter</b>. Collect two gems. The round ends with <b>Two gems found</b>. Press <b>Enter</b> to restart.</li>

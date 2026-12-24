@@ -1,0 +1,118 @@
+#include "midi_ports.hpp"
+#include "midi.hpp"
+#ifdef STUDIO_ALSA_MIDI
+#include <alsa/asoundlib.h>
+#endif
+
+namespace studio_midi {
+struct Ports::Impl {
+#ifdef STUDIO_ALSA_MIDI
+    snd_seq_t *seq=nullptr;
+    snd_midi_event_t *decoder=nullptr,*encoder=nullptr;
+    int port=-1;
+    bool output=false;
+    Impl() {
+        if(snd_seq_open(&seq,"default",SND_SEQ_OPEN_DUPLEX,SND_SEQ_NONBLOCK)<0) {seq=nullptr;return;}
+        snd_seq_set_client_name(seq,"Pico Scene Studio");
+        if(snd_midi_event_new(1024,&decoder)<0 || snd_midi_event_new(1024,&encoder)<0) return;
+        snd_midi_event_no_status(decoder,1);
+        port=snd_seq_create_simple_port(seq,"Audio Studio",SND_SEQ_PORT_CAP_WRITE|SND_SEQ_PORT_CAP_READ,
+                                       SND_SEQ_PORT_TYPE_APPLICATION|SND_SEQ_PORT_TYPE_MIDI_GENERIC);
+    }
+    ~Impl() {
+        if(decoder) snd_midi_event_free(decoder);
+        if(encoder) snd_midi_event_free(encoder);
+        if(seq) snd_seq_close(seq);
+    }
+#endif
+};
+Ports::Ports()=default;
+Ports::~Ports() {panic();}
+
+QJsonObject ports() {
+    QJsonArray inputs,outputs;
+    QString backend="No live backend in this build";
+#ifdef STUDIO_ALSA_MIDI
+    backend="ALSA sequencer unavailable";
+    snd_seq_t *seq=nullptr;
+    if(snd_seq_open(&seq,"default",SND_SEQ_OPEN_DUPLEX,SND_SEQ_NONBLOCK)>=0) {
+        backend="ALSA";
+        snd_seq_client_info_t *client;
+        snd_seq_port_info_t *port;
+        snd_seq_client_info_alloca(&client);
+        snd_seq_port_info_alloca(&port);
+        snd_seq_client_info_set_client(client,-1);
+        while(snd_seq_query_next_client(seq,client)>=0) {
+            int id=snd_seq_client_info_get_client(client);
+            if(!id || id==snd_seq_client_id(seq)) continue;
+            snd_seq_port_info_set_client(port,id);
+            snd_seq_port_info_set_port(port,-1);
+            while(snd_seq_query_next_port(seq,port)>=0) {
+                unsigned caps=snd_seq_port_info_get_capability(port);
+                QString label=QString("%1:%2 · %3").arg(id).arg(snd_seq_port_info_get_port(port))
+                    .arg(QString::fromUtf8(snd_seq_port_info_get_name(port)));
+                if((caps&SND_SEQ_PORT_CAP_SUBS_READ) && (caps&SND_SEQ_PORT_CAP_READ)) inputs.append(label);
+                if((caps&SND_SEQ_PORT_CAP_SUBS_WRITE) && (caps&SND_SEQ_PORT_CAP_WRITE)) outputs.append(label);
+            }
+        }
+        snd_seq_close(seq);
+    }
+#endif
+    return {{"backend",backend},{"inputs",inputs},{"outputs",outputs}};
+}
+
+QString Ports::connect(const QString &input,const QString &output) {
+    panic();state.reset();
+    if(input.isEmpty() && output.isEmpty()) return {};
+#ifdef STUDIO_ALSA_MIDI
+    auto next=std::make_unique<Impl>();
+    if(next->port<0) return "Cannot open the ALSA sequencer.";
+    auto address=[](QString text){return text.section(' ',0,0).toLatin1();};
+    snd_seq_addr_t addr;
+    if(!input.isEmpty() && (snd_seq_parse_address(next->seq,&addr,address(input))<0 ||
+       snd_seq_connect_from(next->seq,next->port,addr.client,addr.port)<0)) return "Cannot connect MIDI input.";
+    if(!output.isEmpty() && (snd_seq_parse_address(next->seq,&addr,address(output))<0 ||
+       snd_seq_connect_to(next->seq,next->port,addr.client,addr.port)<0)) return "Cannot connect MIDI output.";
+    next->output=!output.isEmpty();
+    state=std::move(next);
+    return {};
+#else
+    return "No live MIDI backend in this build.";
+#endif
+}
+
+QByteArray Ports::receive() {
+#ifdef STUDIO_ALSA_MIDI
+    if(!state) return {};
+    snd_seq_event_t *e=nullptr;
+    if(snd_seq_event_input(state->seq,&e)>=0 && e) {
+        unsigned char bytes[16];
+        const long size=snd_midi_event_decode(state->decoder,bytes,sizeof(bytes),e);
+        snd_seq_free_event(e);
+        if(size>0) return QByteArray(reinterpret_cast<char*>(bytes),size);
+    }
+#endif
+    return {};
+}
+bool Ports::send(const QByteArray &data) {
+#ifdef STUDIO_ALSA_MIDI
+    if(!state || !state->output || data.isEmpty()) return false;
+    snd_seq_event_t event;
+    snd_seq_ev_clear(&event);
+    snd_midi_event_reset_encode(state->encoder);
+    if(snd_midi_event_encode(state->encoder,reinterpret_cast<const unsigned char*>(data.constData()),data.size(),&event)!=data.size()
+       || event.type==SND_SEQ_EVENT_NONE) return false;
+    snd_seq_ev_set_source(&event,state->port);
+    snd_seq_ev_set_subs(&event);
+    snd_seq_ev_set_direct(&event);
+    return snd_seq_event_output_direct(state->seq,&event)>=0;
+#else
+    return false;
+#endif
+}
+void Ports::panic() {
+    if(!state) return;
+    for(int channel=0;channel<16;++channel)
+        for(int controller:{64,123,120}) send(QByteArray(1,char(176+channel))+char(controller)+char(0));
+}
+}

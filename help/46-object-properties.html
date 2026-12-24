@@ -2,7 +2,8 @@
 <html lang="en"><head><meta charset="utf-8"><title>Object Properties · Add components, interactions, collision and motion</title></head>
 <body>
 <h1>Edit an object beside the scene</h1>
-<p>Hover over a field to check its purpose, range or shortcut. <b>Audio → Interaction FX…</b> and <b>Contact FX…</b> create separate <a href="23-node-editor.html">Scene rules</a>. An interaction effect can play even when the player lacks a required item. To silence the effect when a key is missing, put <b>Has item</b> before <b>Play sound</b> and enter the key name.</p>
+<p>Hover over a field to check its purpose, range or shortcut. <b>Audio → Interaction FX…</b> and <b>Contact FX…</b> create separate <a href="23-node-editor.html">Scene rules</a>. An interaction effect can play even when the player lacks a required item. Use <b>Success FX…</b> to play only after the item check passes and <b>Denied FX…</b> for a missing item. A failed condition on Object event can block both outcomes.</p>
+<ol><li>Select a locked prop and set its required item.</li><li>Choose <b>Audio → Denied FX…</b>, select a clip and click <b>Use track</b>.</li><li>Open <a href="23-node-editor.html#outcomes">Object Nodes</a>. You should see the clip on the Denied row.</li></ol><p>Use <b>Clear</b> beside a clip to remove that rule.</p>
 <p>Choose <b>View → Object Properties</b> or select a free prop and click <b>Design → Properties ↗</b>. Click a section to fold it. Search properties to reveal matching sections. Clear the search to restore your folds. Drag the title to a highlighted edge to <a href="15-workspace.html">dock the panel</a>.</p>
 <h2 id="pie">Open Object Properties from the pie menu</h2>
 <ol>
@@ -41,4 +42,5 @@
 <li><b>Prefab</b> shows linked overrides. <b>Make unique</b> detaches the selected prop from linked edits. <b>Performance</b> estimates geometry or frame storage. Use <b>Resource budget</b> for the whole scene.</li>
 <li><b>Debug</b> shows live state during Play. Player starts, groups, grid pieces, terrain and arena rivals expose different controls. Tile games use the tile painter.</li>
 </ul>
+<p><a href="51-mcp.html#properties">Give a prop an interaction with MCP tools</a>.</p>
 </body></html>

@@ -1,6 +1,9 @@
 #pragma once
 #include "tool_form.hpp"
-#include "node_graph.hpp"
+#include "subgraphs.hpp"
+#include "node_presets.hpp"
+#include "audio_studio.hpp"
+#include <QMenu>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -11,10 +14,30 @@
 #include <QVBoxLayout>
 
 namespace studio_nodes {
-inline void functionDialog(QWidget *parent,const logic::Graph &graph,int index, std::function<void(QString)> apply) {
+using ClipEditor=std::function<void(audio_studio::Clip,audio_studio::ApplyTrack)>;
+inline void functionDialog(QWidget *parent,const logic::Graph &graph,int index,std::function<void(QString)> apply,
+                           const QString &manifest={},ClipEditor editAudio={}) {
     const auto &node=graph[index];
     const bool entry=node.op=="function";
     const auto parts=node.value.split('|');
+    const int root=logic::subgraphs::root(graph,index);
+    const auto caller=root>=0 && graph[root].op=="function"?graph[root].value:QString();
+    QStringList choices;
+    auto remember=[&](QString arg){
+        if(!choices.contains(arg)) choices.append(arg);
+    };
+    if(!entry) {
+        for(const auto &n:graph) {
+            const auto kind=clip_arg::kind(n.op);
+            if(!kind.isEmpty() && n.value.contains('|')) remember(clip_arg::literal(kind,n.value));
+            if(n.op=="call") for(auto arg:n.value.section('|',1,1).split(','))
+                if(arg.contains('@')) remember(arg);
+        }
+        for(const auto &p:clipPresets(GameKind::Room,manifest)) {
+            const auto clip=logic::decode(p.data.toArray()).last();
+            remember(clip_arg::literal(clip_arg::kind(clip.op),clip.value));
+        }
+    }
     auto &d=*new ToolForm(parent);
     d.setWindowTitle(entry?"Function parameters":"Call arguments");
     d.setMinimumWidth(420);
@@ -40,14 +63,38 @@ inline void functionDialog(QWidget *parent,const logic::Graph &graph,int index, 
         auto *line=new QLineEdit;
         auto *type=new QComboBox;
         auto *label=new QLabel(QString("Parameter %1").arg(i+1));
-        type->addItems({"int","bool"});
+        type->setObjectName(QString("ArgumentType%1").arg(i+1));
+        type->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         if(entry) {
+            type->setMinimumContentsLength(9);
+            type->addItem("int","int");type->addItem("bool","bool");
+            type->addItem("Music","music");type->addItem("Sound FX","fx");
             line->setPlaceholderText("Optional name");
             auto param=parts.value(1).split(',').value(i);
-            line->setText(param.section(':',0,0));type->setCurrentText(param.section(':',1));
+            line->setText(param.section(':',0,0));type->setCurrentIndex(qMax(0,type->findData(param.section(':',1))));
         } else {
             line->setText(parts.value(1).split(',').value(i));
             line->setPlaceholderText("Integer or expression");
+            type->setMinimumContentsLength(20);
+            if(editAudio) {
+                type->setContextMenuPolicy(Qt::ActionsContextMenu);
+                auto *open=type->addAction("Open Audio Studio");
+                type->setToolTip("Right-click to edit this clip in Audio Studio.");
+                QObject::connect(type,&QComboBox::currentIndexChanged,open,[type,open]{
+                    open->setEnabled(type->currentData().toString().contains('@'));
+                });
+                QObject::connect(open,&QAction::triggered,type,[type,editAudio]{
+                    const auto old=type->currentData().toString();
+                    auto kind=old.section('@',0,0);
+                    if(!clip_arg::type(kind)) return;
+                    editAudio({clip_arg::unpack(old),kind=="fx"},[box=QPointer<QComboBox>(type),old,kind](const QString &clip) {
+                        if(!box || box->currentData().toString()!=old) return false;
+                        box->addItem(clip,clip_arg::literal(kind,clip));
+                        box->setCurrentIndex(box->count()-1);
+                        return true;
+                    });
+                });
+            }
         }
         auto *row=new QHBoxLayout;
         row->addWidget(line);row->addWidget(type);
@@ -63,17 +110,32 @@ inline void functionDialog(QWidget *parent,const logic::Graph &graph,int index, 
     layout.addWidget(&hint);
     auto &buttons=d.control<QDialogButtonBox>(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
     layout.addWidget(&buttons);
-    auto refresh=[entry,fields,labels,&function,&hint,&form,&output,&buttons] {
+    auto refresh=[entry,fields,types,labels,choices,caller,&function,&hint,&form,&output,&buttons] {
         if(entry) {
-            hint.setText("Leave all names blank for a plain function. For typed parameters, connect Return value and use arg.name in expressions.");
+            hint.setText("Leave all names blank for a plain function. Connect Return value for typed inputs. Use arg.name in an expression or on a matching audio node.");
             return;
         }
         auto signature=function.currentData().toString();
         const auto params=signature.section('|',1,1).split(',',Qt::SkipEmptyParts);
         for(int i=0;i<4;++i) {
-            fields[i]->setVisible(i<params.size());
+            auto kind=params.value(i).section(':',1);
+            const bool audio=clip_arg::type(kind);
+            fields[i]->setVisible(i<params.size() && !audio);
             labels[i]->setVisible(i<params.size());
-            labels[i]->setText(params.value(i));
+            labels[i]->setText(audio ? params[i].section(':',0,0)+(kind=="fx"?" · Sound FX":" · Music") : params.value(i));
+            auto *box=types[i];
+            box->setVisible(audio);
+            if(!audio) continue;
+            const auto prior=box->currentData().toString();
+            box->clear();
+            for(auto arg:choices) if(arg.startsWith(kind+"@")) box->addItem(clip_arg::unpack(arg),arg);
+            for(auto param:caller.section('|',1,1).split(',')) if(param.section(':',1)==kind) {
+                const auto ref="arg."+param.section(':',0,0);
+                box->addItem(ref,ref);
+            }
+            int pick=box->findData(prior);
+            if(pick<0) pick=box->findData(fields[i]->text());
+            box->setCurrentIndex(qMax(0,pick));
         }
         form.setRowVisible(&output,!params.isEmpty());
         buttons.button(QDialogButtonBox::Ok)->setEnabled(!signature.isEmpty());
@@ -82,12 +144,12 @@ inline void functionDialog(QWidget *parent,const logic::Graph &graph,int index, 
     };
     QObject::connect(&function,&QComboBox::currentIndexChanged,&d,refresh);
     auto &value=d.keep<QString>();
-    QObject::connect(&buttons,&QDialogButtonBox::accepted,&d,[entry,fields,types,&function,&result,&output,&value,&hint,&d]{
+    QObject::connect(&buttons,&QDialogButtonBox::accepted,&d,[entry,fields,types,caller,&function,&result,&output,&value,&hint,&d]{
         QStringList args;
         QString signature=function.currentData().toString();
         if(entry) {
             for(int i=0;i<4;++i) if(!fields[i]->text().trimmed().isEmpty())
-                args<<fields[i]->text().trimmed()+":"+types[i]->currentText();
+                args<<fields[i]->text().trimmed()+":"+types[i]->currentData().toString();
             signature=function.currentText().trimmed();
             if(!args.isEmpty()) signature+="|"+args.join(',')+"|"+result.currentText();
         }
@@ -97,10 +159,14 @@ inline void functionDialog(QWidget *parent,const logic::Graph &graph,int index, 
         if(!entry) {
             value=signature.section('|',0,0);
             if(typed) {
-                for(int i=0;i<4;++i) if(!fields[i]->isHidden()) args<<fields[i]->text().trimmed();
+                for(int i=0;i<4;++i) {
+                    if(!fields[i]->isHidden()) args<<fields[i]->text().trimmed();
+                    else if(!types[i]->isHidden()) args<<types[i]->currentData().toString();
+                }
                 value+="|"+args.join(',')+"|"+output.text().trimmed();
             }
-            rows.append(QJsonArray{"start","always","","call",value});
+            rows.append(QJsonArray{caller.isEmpty()?QString("start"):"function:"+caller,"always","","call",value});
+            if(caller.contains('|')) rows.append(QJsonArray{"function:"+caller,"always","","return","0"});
         }
         auto error=validateRules(rows,GameKind::Room);
         if(!error.isEmpty()) {hint.setText(error);return;}

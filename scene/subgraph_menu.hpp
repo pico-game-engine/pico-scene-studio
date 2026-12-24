@@ -47,7 +47,9 @@ class SubgraphMenu final : public QMenu {
         QString arg=fn;
         if(signature.contains('|')) {
             QStringList defaults;
-            for(auto param:signature.section('|',1,1).split(','))defaults<<"0";
+            for(auto param:signature.section('|',1,1).split(','))
+                defaults<<(param.endsWith(":music")?"music@Loop@125@262.330.392":
+                           param.endsWith(":fx")?"fx@Coin@80@784.1047":"0");
             arg+="|"+defaults.join(',')+"|local.result";
         }
         if(source<0) {
@@ -69,6 +71,7 @@ class SubgraphMenu final : public QMenu {
         for(int j=0;j<graph.size();++j)if(subgraphs::owner(graph,j)==fn)indices<<j;
         if(indices.isEmpty())return;
         auto part=subset(graph,indices);
+        isolateValues(part);
         const auto fresh=subgraphs::unique(fn,subgraphs::reserved(graph));
         subgraphs::rename(part,fn,fresh);
         canvas.checkpoint();
@@ -97,6 +100,32 @@ class SubgraphMenu final : public QMenu {
             if(!definitions.contains(subgraphs::name(graph[n])))definitions.insert(subgraphs::name(graph[n]),n);
         auto *fresh=addAction("New subgraph…",this,[this]{create(false);});
         fresh->setToolTip("Start a shared definition with a chime. Replace the action and add callers in this scene.");
+        auto *split=addAction("Split branches",this,[this,i]{
+            auto next=graph;
+            QString yes,no;
+            auto issue=subgraphs::splitBranches(next,i,yes,no);
+            if(!issue.isEmpty()) {canvas.report(issue);return;}
+            canvas.checkpoint();
+            graph=std::move(next);
+            canvas.refresh();
+            canvas.report("Open "+yes+" or "+no+" to add steps to that branch.");
+        });
+        split->setEnabled(i>=0 && graph[i].type==Condition);
+        split->setToolTip("Turn the Action and Else into separate editable sequences. Check the condition once.");
+        if(call && graph[i].op=="call" && graph[i].value.contains('|')) {
+            auto *route=addAction("Route result",this,[this,i] {
+                auto next=graph;
+                QString wrapper,success,denied;
+                const auto problem=subgraphs::routeResult(next,i,canvas.catalog.kind,wrapper,success,denied);
+                if(!problem.isEmpty()) {canvas.report(problem);return;}
+                canvas.checkpoint();
+                graph=std::move(next);
+                canvas.refresh();
+                canvas.openDefinition(i);
+                canvas.report("Edit "+success+" for a nonzero result or "+denied+" for zero.");
+            });
+            route->setToolTip("Run this call once and branch to two editable subgraphs. Replace the Success and Denied messages.");
+        }
         const auto issue=subgraphs::extractionIssue(graph,canvas.selected);
         auto *extract=addAction("Extract subgraph…",this,[this]{create(true);});
         extract->setEnabled(issue.isEmpty());

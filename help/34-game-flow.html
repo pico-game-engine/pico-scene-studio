@@ -2,6 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><title>Game Flow — connect a logo, start menu, levels and credits</title></head>
 <body>
 <h1>Build a start menu with Game Flow</h1>
+<ol><li>Open the <b>Scenes</b> list in Game Flow and right-click a saved scene.</li><li>Choose <b>Open scene</b> to edit that room without adding a level. Choose <b>Add level</b> to place a new level on the graph.</li></ol>
 <p>Open a <b>.picoproject</b>. For a standalone scene, first choose <b>Project → Create Project from Current Scene…</b>. The first time you open <b>Gameplay → Game Flow</b>, the Node Editor shows <b>Game Start</b>, your opening level and any rooms connected by doors.</p>
 <ol>
 <li>Open <a href="12-exploration.html">Beacon Run</a>. Choose <b>Project → Game Flow</b>, then <b>Add Node → Title Menu Setup</b>. The new menu connects <b>New Game</b> to the level, <b>Credits</b> back to the menu and <b>Quit</b> to <b>Exit</b>.</li>
@@ -42,6 +43,35 @@
 <h2>Navigate and test</h2>
 <p>Drag nodes to move them. Drag empty space to pan, roll the wheel to zoom and press Home or click <b>Frame All</b> to see the graph. Use the Inspector dropdowns to connect outputs, or right-click an output pin to disconnect it. <b>Edit → Delete Node</b> removes the node and its wires. It keeps the scene file. Use <b>Undo</b> or <b>Redo</b> for flow changes. <b>Edit → Revert Flow</b> reloads the project graph.</p>
 <p>Connect every screen to the path from <b>Game Start</b>. Every menu button needs a destination. Cycles must include a menu or level. Hover over the message after <b>Check</b> for the full diagnostic.</p>
+<h2 id="audio">Add screen music and choice sounds</h2>
+<ol>
+<li>Open <a href="52-example-games.html#chest">Locked Chest</a> and choose <b>Project → Game Flow</b>. Follow <b>Game Start → Music → Main Menu</b>. Right-click Music and choose <b>Open Audio Studio</b> to edit Firefly. Menu or Shift+F10 works on the selected node.</li>
+<li>For a new choice sound, choose <b>Add Node → Sound FX</b>. Select a clip in Audio Studio and click <b>Use track</b>. Returning without using the track adds nothing. You can also drop a clip on the canvas to create a new node.</li>
+<li>Wire the menu choice to Sound FX and its <b>Next</b> to the level. Click <b>Check</b>, then <b>Save Flow</b> and <b>Play Game</b>. The effect finishes before the next screen or level opens.</li>
+</ol>
+<p><b>Music</b> loops over menus and transitions. Use another Music node to replace it or <b>Stop Music</b> to silence it. Entering a Level or Exit stops screen music. Use <a href="23-node-editor.html#outcomes">object and scene rules</a> for in-level audio.</p>
+<p><img src="images/kit-flow.png" width="720" alt="Game Start connects through Music to Main Menu, with Sound FX on the Play choice before Level"></p>
+<h2 id="carry">Carry a key and quest progress into another level</h2>
+<ol>
+<li>Open <b>Key Delivery/Key Delivery.picoproject</b>. Choose <b>Project → Game Flow</b>. Select the Branch between the two levels. <b>Quest stage is</b> checks <code>delivery=2</code>.</li>
+<li>Select the Level for <b>grove.picoscene</b>. Its <b>Carry into level</b> field contains <code>item:Key, flag:ready, counter:gold, quest:delivery, quest:watch</code>. In your own project enter the names you want on the destination Level, click <b>Check</b>, then <b>Save Flow</b>.</li>
+<li>Choose <b>Play Game</b>. Press E, then Enter. In the grove, check <b>Play Inspector</b> for Key, ready, three gold and both quests. The local switch is gone. Press E to receive a Medal. Press Enter and choose <b>Play again</b> to start without the key.</li>
+</ol>
+<p>Up to 32 entries can carry over from a different completed level. Item quantities, quest stages and active objective text arrive before <b>Game starts</b>. Use exact names and omit local and per-object variables. A blank list, failure, same-level retry, Main Menu or Game Over resets the transfer. Room doors still share inventory. See <a href="39-beacon-run.html#tracking">Track quest</a> to choose the displayed objective.</p>
+<h2 id="branch">Route a level result with Branch</h2>
+<ol>
+<li>Open <a href="52-example-games.html#chest">Locked Chest</a> and choose <b>Gameplay → Game Flow</b>. Follow <b>Completed</b> from the Level to <b>Branch</b>. Double-click it or use the node menu’s <b>Edit Branch</b>.</li>
+<li>The Inspector shows <b>Has item</b> and <code>Gold</code>. Follow <b>True</b> to the treasure screen and <b>False</b> back to the title sequence. Choose <b>Play Game</b>, collect the key, open the chest and continue after the lid lifts. The result should read <b>Treasure collected</b>.</li>
+<li>In your own game choose <b>Add Node → Branch</b>. Try <b>Variable at least</b> with <code>score=3</code>, <b>Item count at least</b> with <code>Key=2</code> or <b>Flag set</b> with <code>won</code>. Connect both outputs. <b>Check</b> catches missing links and loops through automatic nodes. <b>Undo</b> reverses a draft edit.</li>
+</ol>
+<p>The check reads the last completed or failed level, including across menus. Before the first level, variables are zero, flags are clear and inventory is empty. A new level starts with fresh state unless you choose what to carry.</p>
+<p><img src="images/flow-branch.png" width="720" alt="A new Branch in Game Flow with Has item, Key and two unconnected destinations in the Inspector"></p>
+<p>Right-click the node or use <b>Shift+F10</b> for its menu. Right-clicking an output pin disconnects that wire.</p>
+<h2 id="groups">Reuse a group of screens</h2>
+<ol>
+<li>In a <a href="44-project-assets.html">shared asset project</a>, select a menu and choose <b>Edit → Save Screen Group…</b>. Give the group a unique name. It includes the selected screen and connected screens up to each Level.</li>
+<li>Choose <b>Add Node → Screen Groups</b> and the saved name. Each screen gets a new ID. Internal links remain connected. Reconnect open outputs to Levels, connect the incoming link, then choose <b>Check</b> and <b>Save Flow</b>.</li>
+</ol>
 <h2 id="preview">Preview a draft Game Flow</h2>
 <ol>
 <li>Open a project and enable <a href="23-node-editor.html#live"><b>Options → Live node updates</b></a>. In <b>Project → Game Flow</b>, move a node. Studio checks the links and player starts after you finish editing. You can also click <b>Check</b> at any time.</li>

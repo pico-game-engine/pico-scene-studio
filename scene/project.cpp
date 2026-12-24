@@ -369,6 +369,12 @@ static QByteArray stagedLibrary(const QByteArray &source) {
 // Saved SD actors are indexed by room and object order. Account for all
 // gameplay dependencies while allowing cosmetic edits and runtime rebuilds.
 QByteArray saveSchema(const PlayWorld &world,const Library &library) {
+    if (world.rooms.value(world.entry).tiles) {
+        QJsonArray schema{"tile-slot-1"};
+        for (auto it=world.rooms.cbegin();it!=world.rooms.cend();++it)
+            if (it->tiles) schema.append(QJsonArray{it.key(),it->tiles->saveSchema()});
+        return QCryptographicHash::hash(QJsonDocument(schema).toJson(QJsonDocument::Compact),QCryptographicHash::Sha256).toHex();
+    }
     // Imported keys include textures and editor metadata. Hash collision
     // geometry once so baking identical triangles keeps existing saves.
     QMap<QString,QString> geometry;
@@ -425,7 +431,7 @@ QByteArray buildPicoCalcApp(const PlayWorld &world, const Library &library, QStr
         bytes+="TARGET_GRAYS = "+QByteArray::number(world.target.colors)+"\n";
         bytes+="TARGET_SIZE = "+(world.target.automatic ? QByteArray("None") :
             "("+QByteArray::number(screen.width)+", "+QByteArray::number(screen.height)+")")+"\n";
-        bytes+="\nSAVE_ID = '"+(entry->tiles ? QCryptographicHash::hash(bytes,QCryptographicHash::Sha256).toHex() : saveSchema(world,library))+"'\n";
+        bytes+="\nSAVE_ID = '"+saveSchema(world,library)+"'\n";
         return bytes;
     };
     QFile chime(":/scene/game_chime.py");
@@ -493,7 +499,7 @@ QByteArray buildPicoCalcApp(const PlayWorld &world, const Library &library, QStr
     for (auto room = world.rooms.cbegin(); room != world.rooms.cend(); ++room) {
         out.flush();
         offsets[room.key()] = app.size();
-        for (const auto &row : room->rules) if (usesAction(row.toArray(),"chime") || usesAction(row.toArray(),"sound") || usesAction(row.toArray(),"music")) sound=true;
+        for (const auto &row : room->rules) if (usesAction(row.toArray(),"chime") || usesAction(row.toArray(),"sound") || usesAction(row.toArray(),"music") || usesAction(row.toArray(),"musicOnce") || usesAction(row.toArray(),"soundIdle")) sound=true;
         for (const auto &obj : room->objects)
             if (!obj.event.trigger.isEmpty() && obj.event.sound) sound = true;
         if (!writeRoom(out,room.value(),library,baked,error)) { error.prepend(room.key() + ": "); return {}; }

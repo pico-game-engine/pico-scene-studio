@@ -51,8 +51,36 @@
                 "timer:beat",
                 "equals",
                 "seconds=3",
+                "emit",
+                "warning"
+            ],
+            [
+                "start",
+                "always",
+                "",
+                "music",
+                "Pulse|250|262,0,0,0,330,0,0,0,392,0,0,0,523,0,0,0"
+            ],
+            [
+                "pickup",
+                "always",
+                "",
+                "sound",
+                "Split|65|659,988"
+            ],
+            [
+                "signal:warning",
+                "always",
+                "",
                 "message",
                 "Two seconds left"
+            ],
+            [
+                "signal:warning",
+                "always",
+                "",
+                "sound",
+                "Warning|80|880,0,880"
             ],
             [
                 "timer:limit",

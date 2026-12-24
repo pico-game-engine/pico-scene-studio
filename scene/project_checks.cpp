@@ -42,6 +42,12 @@ QList<Issue> graphIssues(const logic::Graph &graph,const Scene &scene) {
         return out;
     }
     for(auto finding:inspectGraph(rows,scene)) issue(actions.value(finding.row-1,-1),finding.message,true);
+    if(scene.tiles) {
+        const auto check=scene.tiles->check(rows);
+        const auto index=actions.value(check.rule,-1);
+        if(!check.error.isEmpty()) issue(index,check.error);
+        if(!check.warning.isEmpty()) issue(index,check.warning,true);
+    }
     if(!scene.tiles && !scene.arena) {
         const auto error=scene.checkTargets(rows);
         if(!error.isEmpty()) issue(-1,error);
@@ -54,7 +60,6 @@ static void checkLinks(const QJsonObject &graph,const QMap<QString,QStringList> 
     if(graph.isEmpty()) return;
     QHash<QString,QString> levels;
     QHash<QString,QStringList> edges;
-    QSet<QString> automatic;
     auto issue=[&](QString id,QString message,int port=-1,QStringList cycle={}) {
         auto n=graph[id].toObject();
         auto label=flow::name(n["kind"].toString())+" "+id;
@@ -78,7 +83,10 @@ static void checkLinks(const QJsonObject &graph,const QMap<QString,QStringList> 
             if(levels.contains(room)) issue(id,"Duplicate level. Connect to "+levels[room]+" instead.");
             levels[room]=id;
         }
-        if(kind=="start" || kind=="splash" || kind=="credits" || kind=="fade") automatic.insert(id);
+        if(kind=="branch") {
+            const auto problem=flow::branchIssue(n);
+            if(!problem.isEmpty())issue(id,problem);
+        }
         const auto ports=flow::outputs(n);
         if((kind=="menu" || kind=="over") && (ports.isEmpty() || ports.size()>6))issue(id,"Add one to six buttons.");
         if(n["to"].toArray().size()!=ports.size())issue(id,"Reconnect the outputs for this screen.");
@@ -104,20 +112,8 @@ static void checkLinks(const QJsonObject &graph,const QMap<QString,QStringList> 
             queue+=doors.value(path);
         }
     }
-    QSet<QString> done;
-    for(auto id:automatic) {
-        QStringList trail;
-        while(automatic.contains(id) && !done.contains(id)) {
-            if(trail.contains(id)) {
-                const auto cycle=trail.mid(trail.indexOf(id));
-                issue(id,"Automatic loop through "+cycle.join(" → ")+". Connect to a menu, level or exit.",-1,cycle);
-                break;
-            }
-            trail<<id;
-            id=edges.value(id).value(0);
-        }
-        for(const auto &item:trail) done.insert(item);
-    }
+    const auto cycle=flow::automaticLoop(graph);
+    if(!cycle.isEmpty())issue(cycle.first(),"Automatic loop through "+cycle.join(" → ")+". Connect to a menu, level or exit.",-1,cycle);
     QStringList pending{"start"};
     QSet<QString> reachable;
     while(!pending.isEmpty()) {
@@ -143,7 +139,7 @@ QList<Issue> projectIssues(const QString &project,const QString &file,const Scen
         QFile f(project);
         if(f.open(QIODevice::ReadOnly) && f.size()<=flow::manifestLimit) {
             const auto header=QJsonDocument::fromJson(f.readAll()).object();
-            graph=header["flow"].toObject();
+            graph=flow::savedGraph(header);
             if (!graph.isEmpty() && header.contains("assetProject")) {
                 const auto issue=project_assets::Store(QFileInfo(project).absoluteDir()).decodeFlow(graph);
                 if (!issue.isEmpty()) out.append({Issue::General,"Project",issue});
@@ -170,8 +166,12 @@ QList<Issue> projectIssues(const QString &project,const QString &file,const Scen
             }
         }
         if(room.tiles) {
-            auto error=room.tiles->playError();
-            if(!error.isEmpty()) out.append({Issue::Room,path,error,false,-1,{},path});
+            // The open scene is already checked against its live graph draft.
+            if(path!=here) {
+                const auto check=room.tiles->check(room.tiles->rules);
+                if(!check.error.isEmpty()) out.append({Issue::Room,path,check.error,false,-1,{},path});
+                if(!check.warning.isEmpty()) out.append({Issue::Room,path,check.warning,true,-1,{},path});
+            }
             continue;
         }
         const auto start=playerStartError(room,assets);
@@ -195,7 +195,8 @@ QList<Issue> projectIssues(const QString &project,const QString &file,const Scen
             if(!e.required.isEmpty()) requirements.append({Issue::Prop,place,e.required,true,i,{},path});
         }
         if(path!=here && !room.rules.isEmpty()) {
-            auto findings=graphIssues(logic::fromRules(room.rules),room);
+            const auto kind=room.arena?GameKind::Arena:GameKind::Room;
+            auto findings=graphIssues(logic::sceneGraph(room.nodeLayout,room.rules,kind),room);
             for(auto &finding:findings) {
                 finding.location=path+" · "+finding.location;
                 finding.path=path;

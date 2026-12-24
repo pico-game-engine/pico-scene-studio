@@ -1,5 +1,6 @@
 #include "game_flow.hpp"
 #include "viewport.hpp"
+#include "play_media.hpp"
 #include "tile_workspace.hpp"
 #include <QDialog>
 #include <QKeyEvent>
@@ -65,13 +66,19 @@ void paintScreen(QPainter &out,QRect area,GameDisplay display,const QJsonObject 
 
 namespace {
 class GameWindow final : public QDialog {
-    PlayWorld &world;
-    const Library &library;
+    PlayWorld world;
+    Library library;
+    QString screenId;
     QVBoxLayout *stack;
     QWidget *level=nullptr;
     QTimer clock;
+    TrackPlayer player;
+    PlayState audio;
     QElapsedTimer elapsed;
-    QJsonObject screen;
+    QString previousLevel;
+    QJsonObject screen,backdrop,outcome,lastBranch;
+    QImage backdropArt;
+    int backdropChoice=0;
     QString kind;
     QImage art;
     int choice=0;
@@ -79,6 +86,7 @@ class GameWindow final : public QDialog {
 
     void completed(const QString &room,bool failed) {
         if (advancing) return;
+        previousLevel=failed?QString():room;
         advancing=true;
         const auto id=levelId(world.flow,room);
         const auto node=id.isEmpty() ? screen : world.flow[id].toObject();
@@ -90,18 +98,59 @@ class GameWindow final : public QDialog {
     void visit(const QString &id) {
         advancing=false;
         clock.stop();
+        if(level) {
+            auto *view=dynamic_cast<Preview*>(level);
+            const auto data=view ? view->flowState() : tileFlowState(level);
+            outcome={{"bag",data["bag"]},{"flags",data["flags"]},{"counters",data["counters"]},
+                     {"objectives",data["objectives"]},{"tracked",data["tracked"]}};
+        }
         delete level;
         level=nullptr;
+        if(kind!="sound") {
+            backdrop=screen;
+            backdropArt=art;
+            backdropChoice=choice;
+        }
         choice=0;
+        screenId=id;
         screen=world.flow[id].toObject();
         kind=screen["kind"].toString();
+        while(kind=="music" || kind=="stopMusic" || kind=="branch") {
+            int port=0;
+            if(kind=="branch") {
+                const bool passed=branchResult(screen,outcome);
+                lastBranch={{"id",screenId},{"test",screen["test"]},{"value",screen["value"]},{"passed",passed}};
+                port=passed ? 0 : 1;
+            } else {
+                audio.music=screen["clip"].toString();
+                ++audio.musicSerial;
+                player.sync(audio);
+            }
+            screenId=destination(screen,port);
+            screen=world.flow[screenId].toObject();
+            kind=screen["kind"].toString();
+        }
+        if(kind=="over" || kind=="start" || kind=="menu") previousLevel.clear();
+        if(kind=="level" || kind=="exit") {player.stop();audio=PlayState{};}
+        if(kind=="sound") {
+            audio.effect=screen["clip"].toString();
+            ++audio.effectSerial;
+            player.sync(audio);
+            screen["ms"]=int(audio.effect.section('|',1,1).toInt()*(audio.effect.count(',')+1));
+            screen["skip"]=false;
+        }
         art=picture(screen);
         if (kind=="exit") { accept(); return; }
         if (kind=="level") {
             const auto path=screen["scene"].toString();
+            QJsonObject seed;
+            if(!previousLevel.isEmpty() && previousLevel!=path && !screen["carry"].toString().isEmpty()) {
+                seed=outcome;
+                seed["carry"]=screen["carry"];
+            }
             auto &room=world.rooms[path];
             if (room.tiles) {
-                level=playTileLevel(*room.tiles,this,world.target.display,[this,path](bool failed){completed(path,failed);});
+                level=playTileLevel(*room.tiles,this,world.target.display,[this,path](bool failed){completed(path,failed);},seed);
             } else {
                 auto *view=new Preview(room,library);
                 level=view;
@@ -110,6 +159,7 @@ class GameWindow final : public QDialog {
                 view->world=world;
                 view->world.entry=path;
                 view->levelEnded=[this](const QString &room,bool failed){completed(room,failed);};
+                view->carry=seed;
                 view->setMode(Preview::Playing);
             }
             stack->addWidget(level);
@@ -118,7 +168,7 @@ class GameWindow final : public QDialog {
         } else {
             setFocus();
             elapsed.start();
-            if (kind=="fade" || kind=="splash" || kind=="credits") clock.start();
+            if (kind=="sound" || kind=="fade" || kind=="splash" || kind=="credits") clock.start();
         }
         update();
     }
@@ -127,7 +177,7 @@ class GameWindow final : public QDialog {
         if (event->isAutoRepeat()) return;
         const auto key=event->key();
         if (key==Qt::Key_Return || key==Qt::Key_Enter || key==Qt::Key_Space) {
-            if (screen["skip"].toBool(true)) visit(destination(screen,choice));
+            if (kind=="menu" || kind=="over" || screen["skip"].toBool(true)) visit(destination(screen,choice));
         } else if (kind=="menu" || kind=="over") {
             const auto count=outputs(screen).size();
             if (key==Qt::Key_Up || key==Qt::Key_Down) {
@@ -141,12 +191,35 @@ class GameWindow final : public QDialog {
         p.fillRect(rect(),Qt::black);
         if (level) return;
         const double t=qBound(0.,double(elapsed.elapsed())/qMax(1,screen["ms"].toInt()),1.);
-        paintScreen(p,rect(),world.target.display,screen,art,choice,t);
+        if(kind=="sound")paintScreen(p,rect(),world.target.display,backdrop,backdropArt,backdropChoice,1.);
+        else paintScreen(p,rect(),world.target.display,screen,art,choice,t);
     }
 
   public:
-    GameWindow(QWidget *parent,PlayWorld &source,const Library &assets)
-        : QDialog(parent), world(source), library(assets), stack(new QVBoxLayout(this)) {
+    ~GameWindow() override { delete level; }
+    QWidget *target() { return level?level:this; }
+    QJsonObject inspect() const {
+        QJsonObject data{{"screen",screenId},{"kind",kind},{"title",screen["title"].toString()},
+                         {"choice",choice},{"outputs",QJsonArray::fromStringList(outputs(screen))}};
+        if(!lastBranch.isEmpty())data["lastBranch"]=lastBranch;
+        if(!audio.music.isEmpty())data["music"]=audio.music.section('|',0,0);
+        if(kind=="sound")data["sound"]=audio.effect.section('|',0,0);
+        if(level) {
+            data["room"]=screen["scene"];
+            if(auto *view=dynamic_cast<Preview*>(level)) {
+                data["state"]=view->flowState();
+                data["report"]=view->inspectPlay();
+                data["room"]=view->currentRoom;
+            }
+            else {
+                data["state"]=tileFlowState(level);
+                data["report"]=tileLevelReport(level);
+            }
+        }
+        return data;
+    }
+    GameWindow(QWidget *parent,PlayWorld source,Library assets)
+        : QDialog(parent), world(std::move(source)), library(std::move(assets)), stack(new QVBoxLayout(this)) {
         setWindowTitle("Play Game");
         setObjectName("GameFlowPlayer");
         resize(560,560);
@@ -160,6 +233,17 @@ class GameWindow final : public QDialog {
     }
 };
 }
+
+QDialog *startSession(QWidget *parent,PlayWorld world,Library library) {
+    if(world.flow.isEmpty()) world.flow=defaults(world);
+    auto *session=new GameWindow(parent,std::move(world),std::move(library));
+    session->setAttribute(Qt::WA_DeleteOnClose);
+    session->open();
+    return session;
+}
+
+QWidget *inputTarget(QDialog *session) {return static_cast<GameWindow*>(session)->target();}
+QJsonObject sessionInfo(QDialog *session) {return static_cast<GameWindow*>(session)->inspect();}
 
 void play(QWidget *parent, PlayWorld &world, const Library &library) {
     if (world.flow.isEmpty()) world.flow=defaults(world);

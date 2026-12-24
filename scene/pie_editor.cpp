@@ -219,5 +219,9 @@ void editPieMenus(QWidget *parent) {
         for (auto ctx : contexts)
             if (draft[int(ctx)] != original[int(ctx)]) savePie(ctx,draft[int(ctx)]);
     });
-    dialog.present();
+    // A modal settings window blocks the main tool shelf.
+    if(parent && parent->isModal()) {
+        dialog.exec();
+        dialog.deleteLater();
+    } else dialog.present();
 }

@@ -178,6 +178,7 @@ CanvasPanel::CanvasPanel(QMainWindow *host, const QString &title, const QString 
     outer->addWidget(grip, 0, Qt::AlignRight);
     toggle = new QAction(title, this);
     toggle->setCheckable(true);
+    toggle->setProperty("panelToggle",true);
     connect(toggle, &QAction::toggled, this, [this](bool visible) {
         if (visible && firstOpen) {
             firstOpen = false;
@@ -382,10 +383,24 @@ void CanvasPanel::setDefaultSize(QSize size) {
     fitToCanvas();
 }
 
+void CanvasPanel::expandWorkspace(bool expand) {
+    if(fullCanvas==expand)return;
+    fullCanvas=expand;
+    open();
+    if(expand)normalExtent=dock ? dock->size() : size();
+    auto *floating=dock && dock->isFloating() ? static_cast<QWidget*>(dock) : isWindow() ? this : nullptr;
+    if(floating) {
+        if(expand)floating->showMaximized();
+        else floating->showNormal();
+    } else if(dock) restoreDockExtent(expand ? host->size() : normalExtent);
+    else fitToCanvas();
+}
+
 void CanvasPanel::fitToCanvas() {
     if (isWindow() || dock) return;
     const QRect area = canvasBounds();
     if (area.width() <= 0 || area.height() <= 0) return;
+    if(fullCanvas && !collapsed) {setGeometry(area);return;}
     int w = qMin(panelSize.width(), area.width());
     const bool compactLibrary = position == Position::Library && host->width() <= 1100;
     if (!placed && compactLibrary)

@@ -39,7 +39,6 @@ void Editor::setupProblems(QMenu *viewMenu) {
         detail->setText(item?item->text(2):QString());
     });
     go->setEnabled(false);
-    problemList->setContextMenuPolicy(Qt::ActionsContextMenu);
     auto *dismiss=problemList->addAction("Dismiss last failure");
     connect(dismiss,&QAction::triggered,this,[this] {
         retryCommand={};lastFailure.clear();externalFailure=false;retryButton->hide();
@@ -62,7 +61,6 @@ void Editor::setupProblems(QMenu *viewMenu) {
     budgetIndicator->setObjectName("SceneBudget");
     budgetIndicator->setToolTip("Estimated scene startup memory against the PicoCalc reference. Open Resource budget for details.");
     statusBar()->addPermanentWidget(budgetIndicator);
-    connect(budgetIndicator,&QPushButton::clicked,this,[this]{showBudget();});
     budgetDelay.setSingleShot(true);
     connect(&budgetDelay,&QTimer::timeout,this,[this]{
         if(scene.tiles) {
@@ -74,7 +72,6 @@ void Editor::setupProblems(QMenu *viewMenu) {
         }
     });
     statusBar()->addPermanentWidget(health);
-    connect(health,&QPushButton::clicked,show,&QAction::trigger);
     connect(check,&QPushButton::clicked,this,&Editor::scanProblems);
     connect(retryButton,&QPushButton::clicked,this,[this] {
         auto run=retryCommand;
@@ -86,6 +83,11 @@ void Editor::setupProblems(QMenu *viewMenu) {
     connect(problemList,&QTreeWidget::itemActivated,this,[this](QTreeWidgetItem *item,int) {
         const int i=problemList->indexOfTopLevelItem(item);
         if(i>=0 && i<issues.size()) locateIssue(issues.at(i));
+    });
+    itemShortcuts(problemList,[this,dismiss](auto add,auto *item){
+        if(problemList->indexOfTopLevelItem(item)<issues.size())
+            add("Go to source",[this,item]{problemList->itemActivated(item,0);});
+        add(dismiss->text(),[dismiss]{dismiss->trigger();});
     });
     connect(go,&QPushButton::clicked,this,[this] {
         if(auto *item=problemList->currentItem()) problemList->itemActivated(item,0);
@@ -122,11 +124,12 @@ void Editor::refreshHealth() {
         state=(tileWorkspace ? tileWorkspace->paused() : playView()->isPaused()) ? "Paused" :
               (windowView ? "Playing in window" : "Playing");
     else if(recovered) state="Recovered";
-    else if(nodeEditor->pending()) state="Draft";
+    else if(nodeEditor->pending() || nodeEditor->designerPending()) state="Draft";
     else if(!history.isClean()) state="Unsaved";
     else state=file.isEmpty() ? "Untitled" : "Saved";
-    if(nodeEditor->pending() && !state.contains("Draft"))state+=" · draft";
-    if(recoveryRevision==revision && (!history.isClean() || nodeEditor->pending() || recovered)) state+=" · recoverable";
+    if(nodeEditor->designerPending())state+=" · UI Designer draft";
+    else if(nodeEditor->pending() && !state.contains("Draft"))state+=" · draft";
+    if(recoveryRevision==revision && (!history.isClean() || nodeEditor->pending() || nodeEditor->designerPending() || recovered)) state+=" · recoverable";
     if(!lastFailure.isEmpty())state=retryLabel+" blocked";
     if(!retryCommand && lastFailure.isEmpty() && !history.isClean() && !nodeEditor->pending())health->setToolTip("Undo "+history.undoText()+" · View project problems and recovery status");
     else health->setToolTip(lastFailure.isEmpty()?"Show project problems and recovery status":lastFailure);
@@ -156,13 +159,9 @@ void Editor::scanProblems() {
     reviewDelay.stop();
     const auto data=nodeEditor->draftData();
     const auto rows=scene.tiles ? scene.tiles->rules : scene.rules;
-    auto graph=logic::decode(data.value("graph").toArray(),true);
-    if(!data.contains("graph")) {
-        graph=logic::decode(scene.nodeLayout);
-        QJsonArray compiled;
-        if(!logic::compile(graph,scene.tiles ? GameKind::Tiles : scene.arena ? GameKind::Arena : GameKind::Room,compiled).isEmpty()
-            || compiled!=rows) graph=logic::fromRules(rows);
-    }
+    const auto kind=scene.tiles?GameKind::Tiles:scene.arena?GameKind::Arena:GameKind::Room;
+    const auto graph=data.contains("graph") ? logic::decode(data.value("graph").toArray(),true)
+                                            : logic::sceneGraph(scene.nodeLayout,rows,kind);
     issues=graphIssues(graph,scene);
     issues+=projectIssues(project,file,scene,library,nodeEditor->flowEditor->draft());
     if(!lastFailure.isEmpty() && (externalFailure || (!nodeEditor->blockingIssue().isEmpty() && issues.isEmpty())))

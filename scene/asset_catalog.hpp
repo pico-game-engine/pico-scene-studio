@@ -43,11 +43,14 @@ class AssetList final : public QListWidget {
     }
 
     QString currentKey() const { return currentItem() ? currentItem()->data(Qt::UserRole).toString() : QString(); }
-    bool favorite() const { return favorites.contains(currentKey()); }
+    bool isFavorite(const QString &key) const {return favorites.contains(key);}
+    bool favorite() const { return isFavorite(currentKey()); }
     void toggleFavorite() {
-        if (!currentItem()) return;
-        const QString key = currentKey();
-        if (!favorites.remove(key)) favorites.insert(key);
+        if (currentItem()) setFavorite(currentKey(),!favorite());
+    }
+    void setFavorite(const QString &key,bool on) {
+        if(on) favorites.insert(key);
+        else favorites.remove(key);
         QSettings("PicoGameEngine", "SceneStudio").setValue("library/favorites", QStringList(favorites.values()));
     }
 
@@ -376,6 +379,8 @@ class AssetCatalog final : public QWidget {
             if (assets->currentItem()) assets->setFocus();
         });
     }
+    bool showingFavorites() const {return assetType->currentIndex()==AssetList::Favorites;}
+    std::function<void()> filterChanged;
     void favoriteAssets() {
         category->setCurrentIndex(0);
         assetFilter->clear();
@@ -442,6 +447,7 @@ class AssetCatalog final : public QWidget {
     QToolButton *favorite;
     QWidget *emptyAssetSearch;
     void filterAssets(const QString &key, bool preferExact = false) {
+        if(filterChanged)filterChanged();
         std::optional<QString> group;
         if (category->currentIndex() > 0) group = category->currentIndex() == 1 ? QString() : category->currentText();
         int count = assets->filter(assetType->currentIndex(), group, assetFilter->text(), key, preferExact);

@@ -38,7 +38,8 @@
 <li>Open another 3D room. Choose <b>Project → Insert Prop Prefab…</b> and open the file. The group appears two units along X from the current selection or player start. Move the selected props together.</li>
 <li>Open <b>Scene rules</b>. The inserted switch points to its own key. You can insert another group without reusing the first group’s object IDs. <b>Edit → Undo</b> removes the insertion.</li>
 </ol>
-<p>Include all linked targets. The prefab stores assets, prop events, object and contact rules, targeted start actions, and the signal, timer and answer rules they call. Internal callback names are remapped on insertion. Item names, flags and counters stay shared. Project doors stay in their original project. Absolute spawn coordinates stay fixed when you move a group. Use Duplicate prop for relative placement.</p>
+<p><a href="51-mcp.html#prefabs">Save, insert and update linked props with MCP tools</a>.</p>
+<p>Include all linked targets. The prefab stores assets, prop events, object, contact and collision rules, node notes and layout, targeted start actions, and the signal, timer and answer rules they call. Internal callback names are remapped on insertion. For copies in the same room, <a href="03-selection.html#duplicate">Preview Duplicate…</a> shows which links will still refer to the original props. Item names, flags and counters stay shared. Project doors stay in their original project. Absolute spawn coordinates stay fixed when you move a group. Use Duplicate prop for relative placement.</p>
 
 <h2 id="collision">Detect a collision and change health</h2>
 <ol>
@@ -88,4 +89,11 @@
 <li>In <b>Audio Studio</b>, enter notes and click <b>Play</b>. Read the output device and sample rate at the bottom of the audio panel.</li>
 <li>If audio is blocked, select a working system output and click <b>Play</b> again. Listen for the notes before choosing <b>Save track</b>.</li>
 </ol>
+<h2 id="enemy">Reuse a guard with its own health</h2>
+<ol>
+<li>Open <b>Guard Duty.picoscene</b>. Click <b>Play Scene</b>. Press E twice to defeat the nearer guard and collect one Coin. The second guard still has 2 HP. Two more presses give you the second Coin and finish the room.</li>
+<li>Stop Play. In <b>Scene rules</b> select <b>Damage enemy</b>. Pick a prop under <b>Target</b>. The fields in <code>2,1,Coin,defeated</code> give initial HP, damage per strike, drop item and defeat signal. Use <code>-</code> to skip the drop or signal. The last strike removes the prop, gives the drop and sends the signal once.</li>
+<li>To make a contact version, double-click a prop in <b>Scene Objects</b>. Choose <b>Start from… → Combat → Contact enemy</b> and <b>Use preset</b>. Set <b>Enemy HP</b> and <b>Damage per strike</b>. Confirm with <b>OK</b>. Repeat on another prop. Walk into each prop and check both HP values in <b>Play Inspector</b>. Leave contact and return to strike again.</li>
+</ol>
+<p>Use <b>Signal received</b> for a defeat response. A copied behavior brings along its linked response with a private signal name. Use <b>Undo</b> to reverse placement.</p>
 </body></html>

@@ -186,6 +186,41 @@
         "points == 20",
         "message",
         "Halfway!"
+      ],
+      [
+        "start",
+        "always",
+        "",
+        "music",
+        "Skyline|120|262,330,392,523,494,392,330,294,349,440,523,659,587,494,392,294"
+      ],
+      [
+        "pressed:leap",
+        "always",
+        "",
+        "sound",
+        "Spring|50|196,294,440,659"
+      ],
+      [
+        "function:reward",
+        "always",
+        "",
+        "sound",
+        "Star|65|659,784,1047"
+      ],
+      [
+        "signal:Wisp",
+        "always",
+        "",
+        "sound",
+        "Zap|45|440,220,110"
+      ],
+      [
+        "signal:Wisp",
+        "always",
+        "",
+        "message",
+        "Wisp! Jump over it"
       ]
     ],
     "sound": false,
@@ -241,6 +276,17 @@
       "..........#..........#..........",
       "################################",
       "................................"
+    ],
+    "actors": [
+      {
+        "name": "Wisp",
+        "x": 15,
+        "y": 7,
+        "pixels": "0002200000222200022222200212212002222220002222000200202020000002",
+        "behavior": "horizontal",
+        "pace": 2,
+        "damage": 10
+      }
     ]
   },
   "version": 8

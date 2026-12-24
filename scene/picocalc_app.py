@@ -164,7 +164,7 @@ def _capture():
     now = ticks_ms()
     gates = [[i,max(0,ticks_diff(t,now))] for i,t in _open_targets.items()]
     return dict(room=_room, profile=_profile is not None, tools=_rt.snapshot() if _rt else None, gates=gates, dynamic=_actor_snapshot(),pose=[_x,_z,_heading], done=list(_done), inside=list(_inside),
-                arena=[_arena.shield,_arena.score,[r[4] for r in _arena.rivals]] if _arena else None)
+                arena=[_arena.shield,_arena.score,[r[4] for r in _arena.rivals],_arena.ammo,_arena.cooldown] if _arena else None)
 
 
 def _restore(data, vm):
@@ -178,7 +178,7 @@ def _restore(data, vm):
     if room not in ROOMS or max(abs(x),abs(z))>100000:
         raise ValueError()
     if arena:
-        shield, score, hp = arena
+        shield, score, hp = arena[:3]
         if not _arena or len(hp)!=len(_arena.rivals):
             raise ValueError()
     _done.clear()
@@ -200,6 +200,8 @@ def _restore(data, vm):
         _rt.sync_avatar()
     if arena:
         _arena.shield, _arena.score = shield, score
+        _arena.ammo = max(0,min(_arena.magazine,int(arena[3]))) if len(arena)==5 else _arena.magazine
+        _arena.cooldown = max(0,min(10000,int(arena[4]))) if len(arena)==5 else 0
         for i in range(len(hp)):
             _arena.rivals[i][4] = hp[i]
 
@@ -399,9 +401,9 @@ def _load_room(name, vm=None, restoring=False):
             _trigger(vm, "start")
 
 
-def _trigger(vm, event):
+def _trigger(vm, event, instance=None):
     if _logic and not _ending:
-        _rules(vm,event,_logic,_arena.score if _arena else 0,_inventory,_arena)
+        _rules(vm,event,_logic,_arena.score if _arena else 0,_inventory,_arena,instance)
 
 
 def _restart(vm):
@@ -409,6 +411,7 @@ def _restart(vm):
     _failed = False
     _inventory.clear()
     _reset_logic()
+    _inherit(_inventory)
     _done.clear()
     _ending, _message, _prompt = "", "", ""
     _load_room(ENTRY, vm)

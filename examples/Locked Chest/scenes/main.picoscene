@@ -1,0 +1,216 @@
+{
+    "assetProject": "9ba89f0e-cc28-44b1-9d2e-1bb220d12a0a",
+    "nodeLayout": {
+        "$asset": "5cca954aee12520a25b865b95821e6bf4ce63099fd1520e394b43929fba61232"
+    },
+    "objects": [
+        {
+            "angle": 0,
+            "asset": "wall-segment",
+            "objectId": "3e0ded29-8dec-4c23-a4b0-368b042f9256",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                2,
+                1.6,
+                1
+            ],
+            "x": 0,
+            "y": 1.2,
+            "z": -3
+        },
+        {
+            "angle": 0,
+            "asset": "wall-segment",
+            "objectId": "c0727f0e-c9a8-4a8a-ac25-3f030ae63e07",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                2,
+                1.6,
+                1
+            ],
+            "x": 0,
+            "y": 1.2,
+            "z": 3
+        },
+        {
+            "angle": 90,
+            "asset": "wall-segment",
+            "objectId": "bc2d0ba5-7e2b-402d-8d45-1d3a3ba50731",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                1.5,
+                1.6,
+                1
+            ],
+            "x": -4,
+            "y": 1.2,
+            "z": 0
+        },
+        {
+            "angle": 90,
+            "asset": "wall-segment",
+            "objectId": "6fd69694-e622-4205-922f-9a4c196fc6e7",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                1.5,
+                1.6,
+                1
+            ],
+            "x": 4,
+            "y": 1.2,
+            "z": 0
+        },
+        {
+            "angle": 0,
+            "asset": "wooden-table",
+            "objectId": "66c5f3c3-6fb4-420e-8b8d-64c6d8fde25f",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                2,
+                2,
+                2
+            ],
+            "x": 1.8,
+            "y": 0,
+            "z": 0.6
+        },
+        {
+            "angle": 0,
+            "asset": "crate",
+            "event": {
+                "destination": "",
+                "finish": false,
+                "give": "Gold",
+                "id": "c9069b16-eb0e-4ff9-bb93-dc6a97f1ab64",
+                "message": "Found gold",
+                "once": true,
+                "otherwise": "Requires key",
+                "prompt": "Open chest",
+                "remove": false,
+                "required": "Key",
+                "sound": false,
+                "trigger": "interact"
+            },
+            "instanceName": "Locked chest",
+            "objectId": "97f736b1-8277-4b55-a552-40d6a6d47214",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                1,
+                1,
+                1
+            ],
+            "x": 2,
+            "y": 0,
+            "z": -1.5
+        },
+        {
+            "angle": 0,
+            "asset": "brass-key",
+            "event": {
+                "destination": "",
+                "finish": false,
+                "give": "Key",
+                "id": "2812ccb0-66ae-4b5a-80ef-a44ced8fc8e9",
+                "message": "Found key",
+                "once": true,
+                "otherwise": "",
+                "prompt": "",
+                "remove": true,
+                "required": "",
+                "sound": false,
+                "trigger": "touch"
+            },
+            "objectId": "d2bdb8d3-3372-4133-b2fe-e44047249553",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                1,
+                1,
+                1
+            ],
+            "x": 1.190000057220459,
+            "y": 0,
+            "z": -1.5
+        },
+        {
+            "angle": 0,
+            "asset": "crate",
+            "instanceName": "Chest lid",
+            "objectId": "899c7693-736b-4d27-a333-6e6cdd712c35",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                1.05,
+                0.14,
+                1.05
+            ],
+            "x": 2,
+            "y": 1,
+            "z": -1.5
+        }
+    ],
+    "rules": [
+        [
+            "success:97f736b1-8277-4b55-a552-40d6a6d47214",
+            "always",
+            "",
+            "sound",
+            {
+                "$asset": "0566fd7a4f1b0181d0096e20fb4eac69bb728c36b33a29564d98900b47eee3e1"
+            }
+        ],
+        [
+            "success:97f736b1-8277-4b55-a552-40d6a6d47214",
+            "always",
+            "",
+            "particles",
+            "sparks,32,1200,160,210"
+        ],
+        [
+            "denied:97f736b1-8277-4b55-a552-40d6a6d47214",
+            "always",
+            "",
+            "sound",
+            {
+                "$asset": "72148d303b63cc6333452c0a2398dd9a57e659937baf3cc5c6c6c6ea4741b15a"
+            }
+        ],
+        [
+            "success:97f736b1-8277-4b55-a552-40d6a6d47214",
+            "always",
+            "",
+            "timeline",
+            {
+                "$asset": "bb867da8842d201eb08ef22c63ef99e52cde44d170376cb9bf99fa704b317b10"
+            }
+        ],
+        [
+            "success:97f736b1-8277-4b55-a552-40d6a6d47214",
+            "always",
+            "",
+            "after",
+            "step=1500"
+        ],
+        [
+            "timer:step",
+            "always",
+            "",
+            "finish",
+            "Found gold"
+        ]
+    ],
+    "sceneVersion": 7,
+    "shadows": true,
+    "spawn": {
+        "angle": 0,
+        "x": 0.28,
+        "z": -1.5
+    },
+    "version": 11
+}

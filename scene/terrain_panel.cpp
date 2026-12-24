@@ -120,7 +120,7 @@ TerrainPanel::TerrainPanel(QWidget *parent, const Scene &scene, const Library &l
     });
     create->addRow(hint("Generate adds a new object at the origin. Regenerate replaces only the active surface and its paint."));
     auto *tools = page("Sculpt");
-    brush = choice(tools,"Brush",{"Off","Raise","Lower","Smooth","Flatten","Paint","Crater stamp"});
+    brush = choice(tools,"Brush",Terrain::brushes());
     radius = number(tools,"Radius",.25,420,7);
     strength = number(tools,"Strength",.05,16,.5);
     target = number(tools,"Flat height",0,16,0);

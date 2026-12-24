@@ -5,6 +5,9 @@
 - libarchive handles ZIP output. See https://www.libarchive.org/ and the included notices.
 - zlib handles compression. See https://zlib.net/ and the included notice.
 - Picoware Mesh and Billboard Export 1.6.0 by Sprite3D Tools and Picoware contributors, GPL-3.0-or-later. Studio embeds the Picoware extension ZIP including billboard facing metadata support with its Python source and license from Picoware tools/blender_picoware_ai. Blender 5.0 or newer is installed separately.
+- Optional [libopenmpt](https://lib.openmpt.org/) decodes tracker pattern data and playback timing.
+- Optional [Game Music Emu](https://github.com/libgme/game-music-emu) renders generated VGM register logs.
+- Optional [ALSA](https://www.alsa-project.org/) provides Linux MIDI sequencer ports.
 - The optional USB installer runs a separately installed mpremote executable.
 
 Bundled Sprite3D models come from the [Pico Game Engine Studio library](https://github.com/pico-game-engine/studio/tree/5434be5bce533734b5f3fdff8fd6479db2ecc507/library) and Studio starter projects. Imported models remain in the user's library and scenes.

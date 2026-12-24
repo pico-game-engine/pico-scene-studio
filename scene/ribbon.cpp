@@ -11,6 +11,7 @@
 #include <QSettings>
 #include <QTabWidget>
 #include <QTimer>
+#include <QToolBar>
 #include <QActionGroup>
 #include <algorithm>
 
@@ -61,6 +62,8 @@ SceneRibbon::SceneRibbon(QWidget *parent):QWidget(parent) {
     for(int i=0;i<tabs->count();++i) {
         auto *action=tabMenu->menu()->addAction(tabs->tabText(i),this,[this,i] {
             tabs->setCurrentIndex(i);unfolded=true;updateLayout();
+            if(tabMenu->property("keyTips").toBool())
+                QTimer::singleShot(0,this,[this]{keyTips(true);});
         });
         action->setCheckable(true);
     }
@@ -164,8 +167,12 @@ QToolButton *SceneRibbon::Group::action(QAction *source,QString label,QIcon icon
     auto *b=new QToolButton;
     if(icon.isNull())icon=studio_icons::commandIcon(source->text());
     if(!icon.isNull())source->setIcon(icon);
+    // Qt removes a matching default action when setMenu runs after it.
+    if(source->menu()) {
+        b->setMenu(source->menu());
+        b->setPopupMode(QToolButton::InstantPopup);
+    }
     b->setDefaultAction(source);
-    if(source->menu())b->setPopupMode(QToolButton::InstantPopup);
     add(b,primary);
     auto sync=[=] {
         b->setText(label.isEmpty()?source->text().remove('&'):label);
@@ -204,6 +211,10 @@ void SceneRibbon::updatePins() {
         if(!a || !a->isVisible())continue;
         favorites->menu()->addAction(a);
         auto *b=new QToolButton;
+        if(a->menu()) {
+            b->setMenu(a->menu());
+            b->setPopupMode(QToolButton::InstantPopup);
+        }
         b->setDefaultAction(a);
         if(a->icon().isNull()) {
             auto icon=studio_icons::commandIcon(a->text());
@@ -246,6 +257,37 @@ void SceneRibbon::setMode(Mode m) {
 QVariantMap SceneRibbon::state() const {
     return {{"mode",int(mode)},{"order",order},{"hidden",hidden},
             {"pins",QSettings("PicoGameEngine","SceneStudio").value("commands/pins").toStringList()}};
+}
+QStringList SceneRibbon::groupNames() const {
+    QStringList names;
+    for(auto *g:groups)names<<groupKey(g);
+    return names;
+}
+QStringList SceneRibbon::commandNames() const {return index.keys();}
+QString SceneRibbon::configure(const QVariantMap &settings,bool preview) {
+    auto next=state();
+    for(auto it=settings.begin();it!=settings.end();++it) {
+        const auto key=it.key();
+        if(!next.contains(key))return "Unknown ribbon option: "+key;
+        if(key=="mode") {
+            const auto v=it.value();
+            if((v.typeId()!=QMetaType::Int && v.typeId()!=QMetaType::LongLong && v.typeId()!=QMetaType::Double)
+               || v.toDouble()!=v.toInt() || v.toInt()<0 || v.toInt()>2)return "Choose mode 0, 1 or 2.";
+            next[key]=v.toInt();
+            continue;
+        }
+        const auto allowed=key=="pins"?commandNames():groupNames();
+        if(!it.value().canConvert<QVariantList>()) return "Expected a list for "+key;
+        QStringList names;
+        for(const auto &value:it.value().toList()) {
+            const auto name=value.toString();
+            if(!allowed.contains(name) || names.contains(name))return "Unknown or duplicate "+key+" entry: "+name;
+            names<<name;
+        }
+        next[key]=names;
+    }
+    if(!preview) {restore(next);persist();}
+    return {};
 }
 void SceneRibbon::restore(const QVariantMap &s) {
     order=s.value("order").toStringList();
@@ -291,14 +333,14 @@ void SceneRibbon::customize() {
     connect(&buttons,&QDialogButtonBox::accepted,&d,&QDialog::accept);
     connect(&buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);
     if(d.exec()!=QDialog::Accepted)return;
-    order.clear();hidden.clear();
+    QStringList nextOrder,nextHidden;
     for(auto *list:lists)for(int i=0;i<list->count();++i) {
         auto *item=list->item(i);
         auto id=item->data(Qt::UserRole).toString();
-        order<<id;
-        if(item->checkState()!=Qt::Checked)hidden<<id;
+        nextOrder<<id;
+        if(item->checkState()!=Qt::Checked)nextHidden<<id;
     }
-    persist();updateLayout();
+    configure({{"order",nextOrder},{"hidden",nextHidden}},false);
 }
 QSize SceneRibbon::sizeHint() const {
     const int row=qMax(30,fontMetrics().height()+14);
@@ -360,7 +402,18 @@ void SceneRibbon::layoutRibbon() {
     tiles->setVisible(brush);
     tiles->setGeometry(5,0,w-10,h);
     for(auto *g:groups)if(brush || tab!=g->tab || !g->available)g->panel->hide();
-    if(brush){more->hide();return;}
+    if(brush){
+        if(auto *bar=tiles->findChild<QToolBar*>("TileBrushes")) {
+            bar->setToolButtonStyle(w<940?Qt::ToolButtonIconOnly:Qt::ToolButtonTextBesideIcon);
+            // Keep the two menu names beside their icons when brushes shrink.
+            for(auto *a:bar->actions()) {
+                auto *button=qobject_cast<QToolButton*>(bar->widgetForAction(a));
+                if(button && button->menu())
+                    button->setToolButtonStyle(w<620?Qt::ToolButtonIconOnly:Qt::ToolButtonTextBesideIcon);
+            }
+        }
+        more->hide();return;
+    }
     const int row=qMax(30,fontMetrics().height()+14);
     QList<QPair<Group*,int>> widths;
     int total=x;
@@ -382,6 +435,9 @@ void SceneRibbon::layoutRibbon() {
             auto *a=visible[i];
             bool big=expanded && g->large.contains(a);
             styleButton(a,big);
+            const bool keepLabel=g->large.contains(a) && w>=(g->name=="Interface"?900:760);
+            if(!expanded && tab==Gameplay && w<1080 && !a->icon().isNull() && !keepLabel)
+                if(auto *tool=qobject_cast<QToolButton*>(a))tool->setToolButtonStyle(Qt::ToolButtonIconOnly);
             int cw=a->sizeHint().width();
             // Keep the transform tools together on small screens. CompactCommand
             // drops its painted label but retains its tooltip and accessible text.
@@ -444,13 +500,19 @@ void SceneRibbon::keyTips(bool commands) {
         auto *label=new QLabel(c,this);
         label->setStyleSheet("background:#ffe5a0;color:#171c21;border-radius:3px;padding:1px 4px;font-weight:bold");
         label->adjustSize();
+        if(tiles->isVisible() && tiles->isAncestorOf(target) && mode==Expanded)
+            point.ry()-=label->height()+1;
         label->move(target->mapTo(this,point)-QPoint(label->width()/2,0));
         label->show();label->raise();
         hints<<label;keys.insert(c.unicode(),run);
     };
     if(!commands){
         if(tabMenu->isVisible()) {
-            badge(tabMenu,{tabMenu->width()/2,0},'T',[this]{tabMenu->showMenu();});
+            badge(tabMenu,{tabMenu->width()/2,0},'T',[this]{
+                tabMenu->setProperty("keyTips",true);
+                tabMenu->showMenu();
+                tabMenu->setProperty("keyTips",false);
+            });
             badge(modeButton,{modeButton->width()/2,0},'R',[this]{modeButton->showMenu();});
             badge(search,{search->width()/2,0},'S',[this]{search->click();});
             badge(problems,{problems->width()/2,0},'P',[this]{problems->click();});
@@ -471,7 +533,18 @@ void SceneRibbon::keyTips(bool commands) {
                 if(tool && tool->menu())tool->showMenu();else b->click();
             });
         };
-        for(auto *g:ordered(tabs->currentIndex()))for(auto *b:g->buttons)add(b);
+        if(tiles->isVisible()) {
+            if(auto *bar=tiles->findChild<QToolBar*>("TileBrushes")) {
+                for(auto *a:bar->actions()) {
+                    auto *widget=bar->widgetForAction(a);
+                    if(auto *button=qobject_cast<QToolButton*>(widget))add(button);
+                    else if(auto *box=qobject_cast<QComboBox*>(widget);box && box->isVisible() && box->isEnabled())
+                        badge(box,{box->width()/2,0},QChar('A'+int(keys.size())),[box]{box->setFocus();box->showPopup();});
+                }
+                for(auto *b:bar->findChildren<QToolButton*>(QString(),Qt::FindDirectChildrenOnly))
+                    if(!b->defaultAction() && b->menu())add(b);
+            }
+        } else for(auto *g:ordered(tabs->currentIndex()))for(auto *b:g->buttons)add(b);
         add(more);
         if(keys.isEmpty())tabs->setFocus();
     }

@@ -3,6 +3,7 @@
 <title>Problems, draft recovery, Debug Scene and command palette</title></head>
 <body>
 <h1>Find a problem and test the fix</h1>
+<p>Right-click a problem and choose <b>Go to source</b> to jump to the affected item. The same menu offers <b>Dismiss last failure</b>.</p>
 <p>Click the state beside <b>Problems</b> at the bottom of the editor, or use <b>View → Check project</b> (Ctrl+Shift+F7). Use the severity and room or node name to decide where to start. Warnings can remain after a successful check. Right-click the list and choose <b>Dismiss last failure</b> to clear the retry prompt. Current project errors stay visible.</p>
 <h2 id="repair">Repair a disconnected rule</h2>
 <ol>
@@ -14,9 +15,9 @@
 <p><b>Options → Automatically check project</b> schedules another check when you edit. Turn it off to run project checks manually. Play and Build still check their inputs. <b>Options → Live node updates</b> controls when valid scene rules take effect. An invalid edit stays in the graph and the last working rules remain active. Use <b>Apply</b> in manual mode. Restart Play to test startup events again.</p>
 <h2 id="recover">Keep a draft through an interruption</h2>
 <ol>
-<li>Observe the state by <b>Problems</b>. <b>Draft</b> means pending edits. <b>Unsaved</b> means changes are in the scene. The recovery timer runs once a minute. Look for <b>recoverable</b> after it copies the scene and pending scene rules or Game Flow.</li>
-<li>After an interrupted session choose the recovery copy on the welcome screen. Check the restored graph, including unfinished connections.</li>
-<li>Fix any errors. Save the scene to a chosen file and use <b>Save Flow</b> for project flow edits. A deliberate discard clears the recovery copy.</li>
+<li>Observe the state by <b>Problems</b>. <b>Draft</b> means pending edits. <b>Unsaved</b> means changes are in the scene. The recovery timer runs once a minute. Look for <b>recoverable</b> after it copies the scene and drafts from Scene rules, Game Flow, Game Settings and UI Designer.</li>
+<li>After an interrupted session choose the recovery copy on the welcome screen. Check the restored graph, including unfinished connections. If UI Designer opens, review the recovered layers and choose <b>Use layers</b> or <b>Cancel</b> before saving. A changed graph can block applying an older layer draft.</li>
+<li>Review <b>Game Settings</b> and choose <b>Apply</b> or <b>Revert</b>. Fix any errors. Save the scene to a chosen file and use <b>Save Flow</b> for project flow edits. A deliberate discard clears the recovery copy.</li>
 </ol>
 <h2 id="debug">Trace a pickup or door</h2>
 <ol>

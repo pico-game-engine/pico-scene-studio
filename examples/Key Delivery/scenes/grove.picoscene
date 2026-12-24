@@ -1,0 +1,176 @@
+{
+  "objects": [
+    {
+      "angle": 0,
+      "asset": "wall-segment",
+      "objectId": "59e8bd70-f5e1-4f7f-875a-b1e0dfbbc320",
+      "rotationX": 0,
+      "rotationZ": 0,
+      "scale": [
+        2,
+        1.6,
+        1
+      ],
+      "x": 0,
+      "y": 1.2,
+      "z": -3
+    },
+    {
+      "angle": 0,
+      "asset": "wall-segment",
+      "objectId": "b2b3d4fc-5e3a-46d7-8eaa-e913b19fe6d0",
+      "rotationX": 0,
+      "rotationZ": 0,
+      "scale": [
+        2,
+        1.6,
+        1
+      ],
+      "x": 0,
+      "y": 1.2,
+      "z": 3
+    },
+    {
+      "angle": 90,
+      "asset": "wall-segment",
+      "objectId": "650b862e-0b66-4d74-98af-b197b4c8cf43",
+      "rotationX": 0,
+      "rotationZ": 0,
+      "scale": [
+        1.5,
+        1.6,
+        1
+      ],
+      "x": -4,
+      "y": 1.2,
+      "z": 0
+    },
+    {
+      "angle": 90,
+      "asset": "wall-segment",
+      "objectId": "47971dc0-364e-4c1a-8bff-ea8a4653de8f",
+      "rotationX": 0,
+      "rotationZ": 0,
+      "scale": [
+        1.5,
+        1.6,
+        1
+      ],
+      "x": 4,
+      "y": 1.2,
+      "z": 0
+    },
+    {
+      "angle": 0,
+      "asset": "tree",
+      "objectId": "ae9d7970-c7ee-4ba1-bacb-bf5e9e5a52e4",
+      "rotationX": 0,
+      "rotationZ": 0,
+      "scale": [
+        1.2,
+        1.2,
+        1.2
+      ],
+      "x": -0.65,
+      "y": 0,
+      "z": -1.8
+    },
+    {
+      "angle": 0,
+      "asset": "tree",
+      "objectId": "859662a6-ca71-4847-b78a-9976fd8e0e3c",
+      "rotationX": 0,
+      "rotationZ": 0,
+      "scale": [
+        1.2,
+        1.2,
+        1.2
+      ],
+      "x": 0.7,
+      "y": 0,
+      "z": 1.05
+    },
+    {
+      "angle": 0,
+      "asset": "tree",
+      "objectId": "93970839-85cc-4033-9578-a958ae4f08ce",
+      "rotationX": 0,
+      "rotationZ": 0,
+      "scale": [
+        1.2,
+        1.2,
+        1.2
+      ],
+      "x": 2.6,
+      "y": 0,
+      "z": -2
+    },
+    {
+      "angle": 0,
+      "asset": "tree",
+      "objectId": "683abe2c-64b6-4eda-b93e-f5e7b267e301",
+      "rotationX": 0,
+      "rotationZ": 0,
+      "scale": [
+        1.2,
+        1.2,
+        1.2
+      ],
+      "x": 2.5,
+      "y": 0,
+      "z": 1.7
+    },
+    {
+      "angle": 15,
+      "asset": "crate",
+      "event": {
+        "destination": "",
+        "finish": true,
+        "give": "",
+        "id": "parcel",
+        "message": "Delivery complete",
+        "once": false,
+        "otherwise": "Play from the first level",
+        "prompt": "Unlock",
+        "remove": false,
+        "required": "Key",
+        "sound": false,
+        "trigger": "interact"
+      },
+      "objectId": "65556be2-f746-49fd-94b3-e6870bbe6456",
+      "rotationX": 0,
+      "rotationZ": 0,
+      "scale": [
+        0.8,
+        0.8,
+        0.8
+      ],
+      "x": -0.6,
+      "y": 0,
+      "z": 0
+    }
+  ],
+  "shadows": true,
+  "spawn": {
+    "angle": 0,
+    "x": -1.85,
+    "z": 0
+  },
+  "version": 7,
+  "rules": [
+    [
+      "start",
+      "stage",
+      "delivery=2",
+      "message",
+      "Deliver the key"
+    ],
+    [
+      "success:65556be2-f746-49fd-94b3-e6870bbe6456",
+      "always",
+      "",
+      "quest",
+      "delivery|2|3|-|Medal"
+    ]
+  ]
+}

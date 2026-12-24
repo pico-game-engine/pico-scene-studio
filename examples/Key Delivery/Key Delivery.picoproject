@@ -1,0 +1,73 @@
+{
+  "game": {
+    "board": "auto"
+  },
+  "hud": {
+    "corner": "Top left",
+    "item": "Key"
+  },
+  "openingScene": "scenes/main.picoscene",
+  "version": 1,
+  "flow": {
+    "start": {
+      "kind": "start",
+      "to": [
+        "n1"
+      ],
+      "x": 0,
+      "y": 0
+    },
+    "n1": {
+      "kind": "level",
+      "scene": "scenes/main.picoscene",
+      "to": [
+        "n3",
+        ""
+      ],
+      "x": 220,
+      "y": 0
+    },
+    "n3": {
+      "kind": "branch",
+      "test": "stage",
+      "value": "delivery=2",
+      "to": [
+        "n2",
+        "n1"
+      ],
+      "x": 440,
+      "y": 0
+    },
+    "n2": {
+      "kind": "level",
+      "scene": "scenes/grove.picoscene",
+      "carry": "item:Key, flag:ready, counter:gold, quest:delivery, quest:watch",
+      "to": [
+        "n4",
+        ""
+      ],
+      "x": 660,
+      "y": 0
+    },
+    "n4": {
+      "kind": "over",
+      "title": "Parcel delivered",
+      "choices": [
+        "Play again",
+        "Exit"
+      ],
+      "to": [
+        "n1",
+        "n5"
+      ],
+      "x": 880,
+      "y": 0
+    },
+    "n5": {
+      "kind": "exit",
+      "to": [],
+      "x": 1100,
+      "y": 0
+    }
+  }
+}

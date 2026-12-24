@@ -217,6 +217,7 @@ QStringList projectScenes(const QString &manifest) {
 
 void browseScenes(QWidget *parent, const QString &manifest, const QString &current, std::function<void(SceneChoice)> open) {
     auto &d=*new ToolForm(parent);
+    d.setObjectName("projectBrowser");
     d.setWindowTitle("Project Browser");
     auto *layout = new QVBoxLayout(&d);
     const auto root = QFileInfo(manifest).absoluteDir();
@@ -259,6 +260,36 @@ QJsonObject projectInfo(const QString &manifest) {
     if (manifest.isEmpty()) return {};
     return readJson(manifest,flow::manifestLimit).value("game").toObject();
 }
+QString mergeProjectSettings(QJsonObject &info,const QJsonObject &patch) {
+    if(patch.isEmpty()) return "Provide at least one project setting.";
+    auto next=info;
+    for(auto it=patch.begin();it!=patch.end();++it) {
+        const auto key=it.key();
+        const auto value=it.value();
+        if(key=="title" || key=="author" || key=="version") {
+            if(!value.isString() || value.toString().size()>100 || value.toString().contains(QChar(0)))
+                return "Use up to 100 characters for "+key+".";
+            next[key]=value.toString().trimmed();
+            continue;
+        }
+        if(key=="board" || key=="previewBoard") {
+            bool valid=key=="board" && value=="auto";
+            for(const auto &board:gameDisplays)
+                if(value.toInt(-1)==board.id && (key=="previewBoard" || board.id!=22)) valid=true;
+            if(!valid) return "Invalid "+key+". See project.boards.";
+        } else if(key=="grayLevels") {
+            if(!QList<int>{0,2,4,16}.contains(value.toInt(-1))) return "Choose 0, 2, 4 or 16 gray levels.";
+        } else return "Unknown project setting "+key+".";
+        next[key]=value;
+    }
+    if(next["board"]!="auto") {
+        if(patch.contains("previewBoard")) return "Preview board requires automatic board selection.";
+        next.remove("previewBoard");
+    }
+    info=next;
+    return {};
+}
+
 void editProjectInfo(QWidget *parent, QJsonObject info, std::function<void(QJsonObject)> apply) {
     auto &d=*new ToolForm(parent);
     d.setWindowTitle("Project Settings");
@@ -323,18 +354,13 @@ void editProjectInfo(QWidget *parent, QJsonObject info, std::function<void(QJson
     QObject::connect(buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);
     form->addRow(buttons);
     QObject::connect(&d,&QDialog::accepted,&d,[=]() mutable {
-        if (board->currentData().toInt()<0) {
-            info["board"]="auto";
-            info["previewBoard"]=preview->currentData().toInt();
-        } else {
-            info["board"]=board->currentData().toInt();
-            info.remove("previewBoard");
-        }
-        info["grayLevels"]=colors->currentData().toInt();
-        info["title"]=name->text().trimmed();
-        info["version"]=version->text().trimmed();
-        info["author"]=author->text().trimmed();
-        apply(info);
+        QJsonObject patch{{"grayLevels",colors->currentData().toInt()},{"title",name->text()},
+                          {"version",version->text()},{"author",author->text()}};
+        if(board->currentData().toInt()<0) {
+            patch["board"]="auto";
+            patch["previewBoard"]=preview->currentData().toInt();
+        } else patch["board"]=board->currentData().toInt();
+        if(mergeProjectSettings(info,patch).isEmpty()) apply(info);
     });
     d.present();
 

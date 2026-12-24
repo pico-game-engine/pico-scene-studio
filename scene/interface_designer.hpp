@@ -1,11 +1,13 @@
 #pragma once
 #include "node_canvas.hpp"
+#include "interface_layer.hpp"
 #include "studio_icons.hpp"
 #include "play_media.hpp"
 #include <QLabel>
 #include "node_design.hpp"
 #include "room_design.hpp"
 #include <QCheckBox>
+#include <QSettings>
 
 namespace studio_nodes {
 // Edit a copy of the graph. Every layer is an ordinary action, including
@@ -144,6 +146,7 @@ class InterfaceDesigner final : public QWidget {
         auto align=[&](int v,int limit){return qBound(0,snap.isChecked()?qRound(v/8.)*8:v,limit);};
         draft[i].value=properties.value(align(p.x(),x.maximum()),align(p.y(),y.maximum()));
         refresh();
+        if(changed)changed();
     }
     void addLayer() {
         QString trigger=event.currentData().toString();
@@ -156,16 +159,10 @@ class InterfaceDesigner final : public QWidget {
         while(std::any_of(draft.cbegin(),draft.cend(),[&](const auto &node){return node.op=="hud" && node.value.startsWith(label+"|");}));
         QString value=label+"|"+(mode=="hud" ? "bar|HP" : mode=="counter" ? "counter|points" : "text|Objective")+"|8|"+QString::number(8+(n-1)%12*24);
         if(panel) value=mode+"|"+type.currentText()+"|28|51|-"+(mode=="inventory"?"":"|Close=-");
-        QJsonArray rows{QJsonArray{trigger,"always","",panel?"panel":"hud",value}};
-        auto issue=validateRules(rows,kind);
+        auto issue=appendLayer(draft,kind,trigger,panel?"panel":"hud",value);
         if(!issue.isEmpty()) {message(issue);return;}
-        const auto origin=draft.isEmpty()?QPointF():bounds(draft).bottomLeft()+QPointF(0,50);
-        const int base=draft.size();
-        for(auto node:fromRules(rows)) {
-            if(node.input>=0) node.input+=base;
-            node.pos+=origin;draft.append(node);
-        }
         populate(draft.size()-1);
+        if(changed)changed();
     }
     void apply() {
         if(encode(canvas.graph)!=original) {
@@ -191,11 +188,47 @@ class InterfaceDesigner final : public QWidget {
         int i=current();
         if(i>=0) canvas.selected={i};
         canvas.refresh();
+        if(changed)changed();
         done();
         if(i>=0) canvas.focusNode(i);
     }
 public:
+    QAction *snapAction() {
+        auto *action=new QAction(snap.text(),this);
+        action->setCheckable(true);
+        snap.setChecked(QSettings("PicoGameEngine","SceneStudio").value("gameplay/snapLayers",false).toBool());
+        action->setProperty("preferencePath","gameplay/snapLayers");
+        action->setChecked(snap.isChecked());
+        connect(action,&QAction::toggled,&snap,&QCheckBox::setChecked);
+        connect(&snap,&QCheckBox::toggled,action,[action](bool on){
+            action->setChecked(on);
+            QSettings("PicoGameEngine","SceneStudio").setValue("gameplay/snapLayers",on);
+        });
+        return action;
+    }
+    bool pending() const {return encode(draft)!=original;}
+    std::function<void()> changed;
+    QJsonObject draftData() const {
+        return {{"base",original},{"nodes",encode(draft)},{"selected",current()}};
+    }
+    bool restoreDraft(GameKind next,const QJsonObject &data) {
+        if(!data["nodes"].isArray() || !data["base"].isArray())return false;
+        const auto rows=data["nodes"].toArray();
+        auto recovered=decode(rows,true);
+        if(recovered.size()!=rows.size())return false;
+        begin(next,true);
+        original=data["base"].toArray();
+        draft=std::move(recovered);
+        populate(data["selected"].toInt(-1));
+        if(changed)changed();
+        return true;
+    }
     std::function<void()> done;
+    void chooseLayerType(bool panel) {
+        const int index=type.findData(panel?"menu":"hud");
+        if(index>=0) type.setCurrentIndex(index);
+        type.setFocus();
+    }
     void begin(GameKind next,bool reset=false) {
         // Hidden work stays local until Use layers. Don't silently overwrite a changed graph.
         if(!reset && next==kind && encode(draft)!=original) {
@@ -257,7 +290,7 @@ public:
         connect(&layers,&QListWidget::currentRowChanged,this,&InterfaceDesigner::selectLayer);
         connect(&add,&QPushButton::clicked,this,&InterfaceDesigner::addLayer);
         connect(&use,&QPushButton::clicked,this,&InterfaceDesigner::apply);
-        connect(&cancel,&QPushButton::clicked,this,[this]{begin(kind,true);done();});
+        connect(&cancel,&QPushButton::clicked,this,[this]{begin(kind,true);if(changed)changed();done();});
         preview.moveLayer=[this](QPoint p){moveLayer(p);};
         for(auto *spin:{&x,&y}) connect(spin,&QSpinBox::valueChanged,this,[this]{moveLayer({x.value(),y.value()});});
         properties.changed=[this]{
@@ -265,6 +298,7 @@ public:
             draft[i].value=properties.value(properties.bar()?qMin(x.value(),216):x.value(),y.value());
             layers.currentItem()->setText(label(draft[i]));
             refresh();
+            if(changed)changed();
         };
     }
 };

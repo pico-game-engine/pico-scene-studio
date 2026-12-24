@@ -25,6 +25,7 @@ namespace {
 QString fileName;
 QtMessageHandler previous = nullptr;
 QMutex mutex;
+QStringList session;
 constexpr qint64 limit = 1024 * 1024;
 
 void append(const QString &level, const QString &message) {
@@ -32,6 +33,8 @@ void append(const QString &level, const QString &message) {
         .arg(QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs))
         .arg(QCoreApplication::applicationPid()).arg(level, message.left(4096).simplified()).toUtf8();
     QMutexLocker lock(&mutex);
+    session.append(QString::fromUtf8(line).trimmed());
+    if(session.size()>500) session.removeFirst();
     QFile file(fileName);
     if (file.size() + line.size() > limit) {
         const auto old = fileName + ".1";
@@ -67,6 +70,15 @@ class DialogLog final : public QObject {
 
 QString path() { return fileName; }
 
+QStringList sessionLines(int count) {
+    QMutexLocker lock(&mutex);
+    return session.mid(qMax(0,int(session.size())-count));
+}
+bool openFolder() {
+    const QFileInfo log(path());
+    return log.isFile() && QDesktopServices::openUrl(QUrl::fromLocalFile(log.absolutePath()));
+}
+
 void start(const QString &base) {
     if (!fileName.isEmpty()) return;
     if (base.isEmpty() || !QDir(base).mkpath("logs")) {
@@ -88,7 +100,7 @@ void addMenuActions(QMenu *menu) {
         const QFileInfo log(path());
         if (!log.exists()) {
             QMessageBox::warning(menu, "Studio log", "Cannot write the Studio log. " + path());
-        } else if (!QDesktopServices::openUrl(QUrl::fromLocalFile(log.absolutePath()))) {
+        } else if (!StudioLog::openFolder()) {
             QMessageBox::information(menu, "Studio log", QDir::toNativeSeparators(log.absoluteFilePath()));
         }
     };

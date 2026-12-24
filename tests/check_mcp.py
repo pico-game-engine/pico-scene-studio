@@ -1,0 +1,1450 @@
+"""Launch Studio over stdio in an isolated workspace. No user project is touched."""
+import hashlib
+from copy import deepcopy
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import struct
+import sys
+import tempfile
+import time
+
+root = Path(__file__).resolve().parents[1]
+serial = 0
+successful = set()
+
+
+def rpc(method, **params):
+    global serial
+    serial += 1
+    request = dict(jsonrpc="2.0", method=method, params=params, id=serial)
+    server.stdin.write(json.dumps(request) + "\n")
+    server.stdin.flush()
+    reply = json.loads(server.stdout.readline())
+    assert reply["id"] == serial and "result" in reply, reply
+    return reply["result"]
+
+
+def call(name, expect_error=False, /, **args):
+    result = rpc("tools/call", name=name, arguments=args)
+    assert result["isError"] == expect_error, (name, result["content"][0]["text"][:500])
+    if not expect_error:
+        successful.add(name)
+    return result["structuredContent"]
+
+
+def modules():
+    # Original, sample-free test patterns. Four consecutive notes on channel one.
+    xm = b"Extended Module: " + b"Studio".ljust(20) + b"\x1a" + b"Studio".ljust(20)
+    xm += struct.pack("<HI8H", 0x104, 276, 1, 0, 2, 1, 1, 1, 6, 125) + bytes(256)
+    rows = b"".join(bytes([key]) + bytes(9) for key in [49, 53, 56, 61])
+    yield "xm", xm + struct.pack("<IBHH", 9, 0, 4, len(rows)) + rows + bytes([29]) + bytes(28)
+    mod = bytearray(1084 + 1024)
+    mod[950] = 1
+    mod[1080:1084] = b"M.K."
+    for row, period in enumerate([428, 339, 285, 214]):
+        struct.pack_into(">H", mod, 1084 + row*16, period)
+    yield "mod", mod
+    it = bytearray(198)
+    it[:4] = b"IMPM"
+    struct.pack_into("<8H6B", it, 32, 2, 0, 0, 1, 0x214, 0x200, 1, 0, 128, 48, 6, 125, 128, 0)
+    it[64:128] = bytes([32]*64)
+    it[128:192] = bytes([64]*64)
+    it[193] = 255
+    struct.pack_into("<I", it, 194, len(it))
+    rows = b"".join(bytes([129, 1, key, 0]) for key in [60, 64, 67, 72])
+    yield "it", it + struct.pack("<HHI", len(rows), 4, 0) + rows
+    s3m = bytearray(112)
+    s3m[28:30] = bytes([26, 16])
+    struct.pack_into("<6H", s3m, 32, 2, 0, 1, 0, 0x1320, 1)
+    s3m[44:52] = b"SCRM" + bytes([64, 6, 125, 48])
+    s3m[65:96] = bytes([255]*31)
+    s3m[97:100] = bytes([255, 7, 0])
+    rows = b"".join(bytes([32, key, 0, 0]) for key in [80, 84, 87, 96]) + bytes(60)
+    yield "s3m", s3m + struct.pack("<H", len(rows)+2) + rows
+
+
+with tempfile.TemporaryDirectory() as work:
+    folder = Path(work)
+    shutil.copy(root / "examples/Gem Audio.picoscene", folder)
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", XDG_CONFIG_HOME=work,
+               XDG_DATA_HOME=work, HOME=work, APPDATA=work, LOCALAPPDATA=work)
+    server = subprocess.Popen([sys.argv[1], "--mcp", work], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              env=env, encoding="utf-8")
+    try:
+        rpc("initialize", protocolVersion="2025-11-25", capabilities={}, clientInfo={"name": "test", "version": "1"})
+        tools = rpc("tools/list")["tools"]
+        assert len({t["name"] for t in tools}) == len(tools)
+        assert not any(t["name"] == "studio.command" for t in tools)
+        print(len(tools), "tools", flush=True)
+        coverage = call("studio.coverage")
+        assert not coverage["unreviewed"], coverage["unreviewed"]
+        assert not coverage["gaps"], coverage["gaps"]
+        layout = call("studio.layout")
+        assert "4/Audio" in layout["groups"] and "Gameplay › MIDI…" in layout["commands"]
+        changes = dict(mode=1, pins=["Gameplay › MIDI…"], hidden=["4/Interface"], order=["4/Audio", "4/Logic"])
+        def ribbon(settings, error=False, **options):
+            return call("studio.layout", error, operation="ribbon", ribbon=settings, **options)
+        ribbon(changes, True)
+        for bad in [dict(mode=3), dict(pins=["unknown"]), dict(hidden=["4/Missing"]),
+                    dict(order=["4/Audio", "4/Audio"]), dict(pins="bad"), dict(other=True)]:
+            ribbon(bad, True, confirm=True)
+        assert ribbon(changes, preview=True)["ribbon"] == changes
+        assert call("studio.layout")["ribbon"] == layout["ribbon"]
+        assert ribbon(changes, confirm=True)["ribbon"] == changes
+        assert call("studio.layout")["ribbon"] == changes
+        assert ribbon(layout["ribbon"], confirm=True)["ribbon"] == layout["ribbon"]
+        welcome = call("studio.welcome")
+        assert not call("studio.welcome", showOnStartup=False, preview=True)["showOnStartup"]
+        assert call("studio.welcome")==welcome
+        call("studio.welcome", True, showOnStartup=False)
+        assert not call("studio.welcome", showOnStartup=False, confirm=True)["showOnStartup"]
+        call("studio.welcome", showOnStartup=welcome["showOnStartup"], confirm=True)
+        assert len(call("studio.walkthrough")["steps"])==6
+        call("studio.walkthrough", True, step=0)
+        assert call("studio.log", lines=1)["lines"]
+        call("studio.log", True, lines=501)
+        call("studio.log", True, openFolder=True, confirm=True)
+        assert coverage["version"] == 2
+        for key in ("unknownTools", "unmappedTools", "stale"):
+            assert not coverage[key], (key, coverage[key])
+        assert coverage["mapped"] + len(coverage["unavailable"]) == len(coverage["commands"])
+        discovered = {t["name"] for t in tools}
+        entries = coverage["commands"] + coverage["operations"]
+        assert len({item["id"] for item in entries}) == len(entries)
+        assert sum(w["total"] for w in coverage["workspaces"].values()) == len(entries)
+        assert not any(w.get("missing") for w in coverage["workspaces"].values())
+        assert {o["id"] for o in coverage["operations"]} >= {
+            "graph.draft", "workspace.recover", "midi.live", "play.debug", "play.capture", "audio.clip", "build.delivery"
+        }
+        assert {t for item in entries for t in item["tools"]} == discovered
+        assert sum(w.get("partial", 0) for w in coverage["workspaces"].values()) == sum("limit" in i for i in entries)
+        assert all(item.get("limit") or item.get("test") for item in coverage["operations"])
+        commands = call("studio.commands")["commands"]
+        assert {c["commandId"] for c in commands} == {c["id"] for c in coverage["commands"]}
+        print("Palette mappings", coverage["mapped"], "gaps", coverage["gaps"], flush=True)
+        # Prop behavior reuse: both signal names share their first 19 characters.
+        assert call("studio.status",includeDrafts=True)["drafts"]=={}
+        trial=json.loads((root/"examples/Timed Gate.picoscene").read_text())
+        source,partner,target=[o["objectId"] for o in trial["objects"][2:5]]
+        names=["callbackWithPrefix1A","callbackWithPrefix1B"]
+        trial["rules"]=[
+            *[["collision:"+source+"|"+partner,"always","","emit",name] for name in names],
+            *[["signal:"+name,"always","","add","reward="+str(n)] for n,name in enumerate(names,1)],
+            ["contact:"+source,"always","","after","alarm=500"],
+            ["timer:alarm","always","","call","bonus"],
+            ["function:bonus","always","","add","bonus=1"],
+        ]
+        (folder/"reuse.picoscene").write_text(json.dumps(trial))
+        call("scene.open",path="reuse.picoscene")
+        def reuse(tool,**args):
+            return call(tool,revision=call("studio.status")["revision"],**args)
+        snap=call("graph.list")
+        reuse("graph.update_node",nodeId=snap["nodes"][2]["nodeId"],note="Reward signal")
+        assembly=reuse("object.behavior",id=source)["assembly"]
+        before=call("graph.list")
+        call("object.behavior",True,revision=before["revision"],id=partner,assembly=assembly,preview=True)
+        proposal=reuse("object.behavior",id=target,assembly=assembly,preview=True)["changes"]
+        assert call("graph.list")==before
+        assert proposal["retained"]==trial["rules"] and not proposal["removed"]
+        for _ in range(10):
+            changed=reuse("object.behavior",id=target,assembly=assembly,confirm=True)["changes"]
+            assert changed["added"]==proposal["added"]
+        assert changed["removed"]==proposal["added"]
+        result=call("graph.list")
+        assert len(result["rules"])==14 and len({r[4] for r in result["rules"] if r[3]=="emit"})==4
+        assert sum(n.get("note")=="Reward signal" for n in result["nodes"])==2
+        call("scene.select",id=source,also=[partner])
+        proposed=reuse("scene.duplicate",preview=True)
+        # Both selected props' edges move with them. The third prop still
+        # refers to the copied partner through two additional signal branches.
+        assert len(proposed["added"])==11 and len(proposed["ids"])==2,proposed
+        assert sum(r[0]=="collision:"+target+"|"+proposed["ids"][partner] for r in proposed["added"])==2
+        assert call("graph.list")["nodes"]==result["nodes"]
+        reuse("scene.duplicate")
+        assert len(call("graph.list")["rules"])==25
+        reuse("studio.undo")
+        assert call("graph.list")["nodes"]==result["nodes"]
+        reuse("scene.save",overwrite=True)
+        reuse("scene.new")
+        call("scene.open",path="reuse.picoscene")
+        assert call("graph.list")["nodes"]==result["nodes"]
+        print("Collision copies, callback isolation, notes, preview, Undo and reopen passed",flush=True)
+        call("scene.open", True, path="../outside.picoscene")
+        call("scene.open", path="Gem Audio.picoscene")
+        info = call("graph.list")
+        index = next(node["index"] for node in info["nodes"] if node["op"] == "sound")
+        sound_id = info["nodes"][index]["nodeId"]
+        assert len({n["nodeId"] for n in info["nodes"]}) == len(info["nodes"])
+        params = dict(nodeId=sound_id, revision=info["revision"], stepMs=80)
+        call("graph.update_node", True, **params, index=index-1)
+        call("graph.update_node", True, revision=info["revision"], nodeId="missing", stepMs=80)
+        duplicate = [dict(n) for n in info["nodes"]]
+        duplicate[0]["nodeId"] = sound_id
+        call("graph.apply", True, revision=info["revision"], nodes=duplicate)
+        call("graph.update_node", preview=True, **params)
+        call("graph.update_node", **params)
+        call("graph.update_node", True, **params)
+        assert call("graph.check")["valid"]
+        call("play.start")
+        for key in ["Return", "Right", "Right", "Right"]:
+            state = call("play.input", key=key)
+        assert "Score 1" in state["report"] and state["effect"].startswith("Crystal|80|"), state
+        assert state["music"].startswith("Firefly|125|") and state["musicSerial"] == state["effectSerial"] == 1
+        labels = {item["index"]: item["label"] for item in state["liveValues"]}
+        assert labels[index] == f'{state["effectRemainingMs"]} ms left' and "Looping" in labels.values()
+        call("play.set_counter", True, name="bonus", value=7)
+        call("play.pause")
+        paused = call("play.set_counter", name="bonus", value=7)
+        assert "bonus = 7" in paused["report"], paused
+        call("play.stop")
+        call("studio.undo", revision=call("studio.status")["revision"])
+        assert "Crystal|60|" in call("graph.list")["nodes"][index]["value"]
+        call("studio.redo", revision=call("studio.status")["revision"])
+        call("scene.copy", path="edited.picoscene")
+        call("scene.copy", True, path="edited.picoscene")
+        call("studio.undo", revision=call("studio.status")["revision"])
+        call("scene.open", path="edited.picoscene")
+        assert "Crystal|80|" in call("graph.list")["nodes"][index]["value"]
+        print("Gem Audio edit, stale revision, Play, Undo, Redo and reopen passed", flush=True)
+        def edit(command, **fields):
+            return call(command, revision=call("studio.status")["revision"], **fields)
+
+        assert str(folder/"edited.picoscene") in call("studio.welcome")["recent"]
+        call("studio.problems")
+        assert edit("studio.repeat",confirm=True)["tool"]=="studio.problems"
+        call("build.check")
+        assert edit("studio.repeat",confirm=True)["result"]["bytes"]>0
+        for name in ("Guard Duty","Gate Patrol"):
+            shutil.copy(root/"examples"/(name+".picoscene"),folder)
+        call("scene.open",path="Guard Duty.picoscene")
+        preset=next(p["key"] for p in call("graph.presets")["behaviors"] if p["name"]=="Contact enemy")
+        original=call("graph.list")["rules"]
+        for target in [r[0].split(":")[1] for r in original[:2]]:
+            inputs=dict(hp=5,damage=2,drop="Silver",signal="gone")
+            opts=dict(id=target,preset=preset)
+            rev=call("studio.status")["revision"]
+            call("object.behavior",True,revision=rev,**opts,inputs=dict(inputs,hp=0),preview=True)
+            preview=edit("object.behavior",**opts,inputs=inputs,preview=True)["changes"]
+            assert call("studio.status")["revision"]==rev
+            assert edit("object.behavior",**opts,inputs=inputs,confirm=True)["changes"]==preview
+            assert preview["added"][0][4]==target+"|5,2,Silver,gone"
+        edit("studio.undo")
+        edit("studio.undo")
+        assert call("graph.list")["rules"]==original
+        call("scene.open",path="Gate Patrol.picoscene")
+        before=call("tiles.inspect")["actors"]
+        patch=dict(name="Scout",route=[[5,1],[4,2]],radius=3)
+        for bad in [dict(route=[]),dict(route=[[3,1]]),dict(radius=-1),dict(route=[[64,0]])]:
+            call("tiles.actor",True,revision=call("studio.status")["revision"],operation="update",actor=dict(patch,**bad))
+        call("tiles.edit",True,revision=call("studio.status")["revision"],width=6,preview=True)
+        proposed=edit("tiles.actor",operation="update",actor=patch,preview=True)["actors"]
+        assert call("tiles.inspect")["actors"]==before
+        assert edit("tiles.actor",operation="update",actor=patch)["actors"]==proposed
+        edit("studio.undo")
+        assert call("tiles.inspect")["actors"]==before
+        edit("studio.redo")
+        edit("scene.save",overwrite=True)
+        call("scene.open",path="Gate Patrol.picoscene")
+        assert call("tiles.inspect")["actors"]==proposed
+        shutil.copy(root/"examples/Gem Patrol.picoscene",folder)
+        call("scene.open",path="Gem Patrol.picoscene")
+        patrol=call("tiles.inspect")
+        assert [a["name"] for a in patrol["actors"]]==["Scout","Guide","Guard"]
+        rev=patrol["revision"]
+        actor=dict(name="Patrol",x=10,y=1,behavior="vertical",damage=5)
+        for override in [dict(x=5),dict(x=1),dict(y=0),dict(name="Scout"),dict(pixels="0"*64),
+                         dict(pace=17),dict(damage=-1),dict(behavior="unknown")]:
+            call("tiles.actor",True,revision=rev,operation="add",actor=dict(actor,**override))
+        for layer,mark in [("Gameplay","#"),("Collision","#"),("Gameplay","P")]:
+            call("tiles.edit",True,revision=rev,strokes=[dict(layer=layer,mark=mark,x=5,y=1)])
+        call("tiles.edit",True,revision=rev,width=6,confirmCrop=True)
+        assert len(edit("tiles.actor",operation="add",actor=actor,preview=True)["actors"])==4
+        assert call("tiles.inspect")==patrol
+        assert edit("tiles.actor",operation="add",actor=actor)["actors"][3]["behavior"]=="vertical"
+        assert edit("tiles.actor",operation="remove",actor=dict(name="Patrol"))["actors"]==patrol["actors"]
+        edit("studio.undo")
+        edit("studio.undo")
+        call("build.app",path="patrol.py")
+        assert "_actor_step" in (folder/"patrol.py").read_text()
+        call("play.start")
+        initial=call("play.input",key="Return")["actors"]
+        assert call("play.input",key="Up")["actors"]==initial
+        assert call("play.input",key="Right")["actors"][2]["phase"]==1
+        contact=call("play.input",key="Right")
+        assert [(a["x"],a["y"]) for a in contact["actors"]]==[(3,1),(1,3),(8,8)]
+        assert contact["state"]["hp"]==80 and contact["state"]["counters"]["hits"]==1
+        call("play.stop")
+        edit("tiles.actor",operation="update",actor=dict(name="Scout",damage=100))
+        call("play.start")
+        for key in ["Return","Right","Right"]:
+            state=call("play.input",key=key)
+        assert "Finished" in state["report"], state
+        restarted=call("play.input",key="Return")
+        assert restarted["state"]["hp"]==100 and restarted["actors"]==initial
+        call("play.stop")
+        edit("studio.undo")
+        slots=json.loads((folder/"Gem Patrol.picoscene").read_text())
+        slots["tiles"]["rules"]=[["enter:2,1,1,1","always","","save","patrol"],
+                                 ["enter:1,2,1,1","always","","load","patrol"],
+                                 ["enter:3,1,1,1","always","","load","patrol"]]
+        (folder/"Slots.picoscene").write_text(json.dumps(slots))
+        call("scene.open",path="Slots.picoscene")
+        call("play.start")
+        call("play.input",key="Return")
+        saved=call("play.input",key="Right")
+        restored=call("play.input",key="Right")
+        assert saved["actors"][0]["x"]==4 and restored["actors"]==saved["actors"],restored
+        assert restored["state"]["hp"]==100
+        call("play.stop")
+        def exported_id(name):
+            call("build.app",path=name+".py")
+            return (folder/(name+".py")).read_text().split("\nSAVE_ID = '")[-1].split("'")[0]
+        original_slot=exported_id("before")
+        assert len(original_slot)==64
+        edit("tiles.edit",objective="Find the exit",sprites=[dict(frame=1,pixels="1"*64)])
+        assert exported_id("repainted")==original_slot
+        call("play.start")
+        call("play.input",key="Return")
+        state=call("play.input",key="Down")
+        assert "Game loaded" in state["report"] and state["actors"]==saved["actors"]
+        call("play.stop")
+        edit("tiles.edit",goal="rules")
+        assert exported_id("different_goal")!=original_slot
+        edit("studio.undo")
+        edit("studio.undo")
+        print("Actor editing, collision, contact, restart, saves and SD export passed",flush=True)
+        # A question on the only gem must settle before automatic completion.
+        last=json.loads((folder/"Gem Audio.picoscene").read_text())
+        last.pop("nodeLayout",None)
+        last["tiles"].update(rows=["#####","#P*.#","#####"],sound=False,rules=[
+            ["start","always","","grant","Key=2"],
+            ["start","always","","checkpoint",""],
+            ["pickup","has","Key","consume","Key=1"],
+            ["pickup","always","","ask","end|Choose|Continue|Retry"],
+            ["choice:end=2","always","","respawn",""],
+            ["choice:end=1","always","","ask","confirm|Finish?|Yes|No"],
+            ["choice:confirm=1","always","","add","answered=1"],
+            ["choice:confirm=2","always","","fail","Declined"]])
+        (folder/"Last Gem.picoscene").write_text(json.dumps(last))
+        call("scene.open",path="Last Gem.picoscene")
+        call("build.check")
+        call("play.start")
+        def press(key):
+            return call("play.input",key=key)
+        assert press("Return")["state"]["bag"]=={"Key":2}
+        press("Right")
+        assert call("play.inspect")["state"]["bag"]=={"Key":1}
+        press("Down")
+        restored=press("Return")
+        assert restored["state"]["bag"]=={"Key":2} and "Score 0" in restored["report"]
+        press("Right")
+        assert "Finish?" in press("Return")["report"]
+        finished=press("Return")["report"]
+        assert "Finished" in finished and "answered = 1" in finished,finished
+        assert press("Left")["report"]==finished
+        assert press("Return")["state"]["bag"]=={"Key":2}
+        press("Right")
+        press("Return")
+        press("Down")
+        declined=press("Return")["report"]
+        assert "Finished" in declined and "fail Declined" in declined,declined
+        call("play.stop")
+        print("Final pickup dialogue, inventory, respawn and explicit ending passed",flush=True)
+        for event in ("step","pickup","enter:2,1,1,1"):
+            last["tiles"].update(goal="rules",rules=[
+                [event,"always","","ask","first|Ready?|Yes|No"],
+                ["choice:first=1","always","","ask","next|Continue?|Yes|No"],
+                ["choice:next=1","always","","give","Pass"],
+                ["enter:2,1,2,1","has","Pass","finish","Through the gate"]])
+            (folder/"Question.picoscene").write_text(json.dumps(last))
+            call("scene.open",path="Question.picoscene")
+            call("play.start")
+            press("Return")
+            assert "Ready?" in press("Right")["report"]
+            assert "Continue?" in press("Return")["report"]
+            result=press("Return")["report"]
+            assert "Finished" in result and "Score 1" in result and "Through the gate" in result,result
+            call("play.stop")
+        last["tiles"].update(rules=[["start","always","","message","Explore"]])
+        (folder/"Endless.picoscene").write_text(json.dumps(last))
+        call("scene.open",path="Endless.picoscene")
+        assert "End game" in call("tiles.inspect")["goalWarning"]
+        assert call("studio.problems")["issues"][0]["warning"]
+        call("build.check")
+        call("play.start")
+        press("Return")
+        assert "Playing" in press("Right")["report"]
+        call("play.stop")
+        # A broken alternative should not disable the exit that still works.
+        last["tiles"]["rules"]=[["enter:0,1,1,1","always","","finish","Wall"],
+                                ["enter:2,1,1,1","always","","finish","Open"]]
+        (folder/"Alternative.picoscene").write_text(json.dumps(last))
+        call("scene.open",path="Alternative.picoscene")
+        alternative=call("tiles.inspect")
+        assert not alternative["playError"] and "unreachable" in alternative["goalWarning"]
+        call("build.check")
+        call("play.start")
+        press("Return")
+        assert "finish Open" in press("Right")["report"]
+        call("play.stop")
+        shutil.copy(root/"examples/Exit Run.picoscene",folder)
+        call("scene.open",path="Exit Run.picoscene")
+        goal=call("tiles.inspect")
+        assert goal["goal"]=="rules" and not goal["gems"] and not goal["playError"]
+        assert goal["goalText"]=="Take the key to the gate"
+        for bad in [dict(goal="auto"),dict(objective="x"*29),dict(objective="a\nb")]:
+            call("tiles.edit",True,revision=goal["revision"],**bad)
+        assert "at least one Gem" in edit("tiles.edit",goal="collectAll",preview=True)["playError"]
+        assert call("tiles.inspect")==goal
+        edit("tiles.edit",goal="collectAll")
+        for operation in ("play.start","build.check"):
+            assert "at least one Gem" in call(operation,True)["error"]
+        edit("studio.undo")
+        gem=dict(layer="Gameplay",mark="*",x=2,y=1)
+        blocked=dict(layer="Collision",mark="#",x=2,y=7)
+        bonus=[dict(gem,y=7),blocked]
+        assert "unreachable" in edit("tiles.edit",goal="collectAll",strokes=bonus,preview=True)["playError"]
+        assert not edit("tiles.edit",strokes=bonus,preview=True)["playError"]
+        for change in (dict(width=10,confirmCrop=True),dict(strokes=[dict(blocked,x=10,y=1)]),
+                       dict(strokes=[dict(blocked,y=1)])):
+            preview=edit("tiles.edit",preview=True,**change)
+            assert "unreachable" in preview["playError"] and not call("tiles.inspect")["playError"]
+            edit("tiles.edit",**change)
+            assert not call("studio.problems")["issues"][0]["warning"]
+            for operation in ("play.start","build.check"):
+                assert "unreachable" in call(operation,True)["error"]
+            edit("studio.undo")
+        blocked.update(x=1,y=1)
+        assert "Player start" in edit("tiles.edit",strokes=[blocked],preview=True)["playError"]
+        assert edit("tiles.edit",goal="collectAll",strokes=[gem])["goalText"]=="Collect every gem"
+        call("play.start")
+        press("Return")
+        assert "Finished" in press("Right")["report"]
+        call("play.stop")
+        edit("studio.undo")
+        assert call("tiles.inspect")["map"]==goal["map"]
+        edit("tiles.edit",objective="Unlock the gate",strokes=[gem])
+        edit("scene.save",overwrite=True)
+        call("scene.open",path="Exit Run.picoscene")
+        assert call("tiles.inspect")["goalText"]=="Unlock the gate"
+        call("build.check")
+        call("play.start")
+        press("Return")
+        first=press("Right")
+        assert "Playing" in first["report"] and "Score 1" in first["report"]
+        for key in ["Right","Down","Down","Up","Up"]+["Right"]*7:
+            result=press(key)
+        assert "Gate unlocked" in result["report"] and "Finished" in result["report"]
+        call("play.stop")
+        call("scene.open",path="edited.picoscene")
+        original=call("tiles.inspect")
+        assert original["goal"]=="collectAll"
+        exitKey=next(p["key"] for p in call("graph.presets")["presets"] if p["name"]=="Reach exit")
+        edit("graph.insert_preset",key=exitKey)
+        assert ["enter:2,1,1,1","always","","finish","Exit reached"] in call("graph.list")["rules"]
+        edit("studio.undo")
+        original=call("tiles.inspect")
+        assert original["start"]==[1,1] and original["gems"]==4 and len(original["sprites"])==18
+        stages = [dict(layer="Gameplay",mark="P",x=2,y=1), dict(layer="Gameplay",mark="*",x=1,y=1),
+                  dict(layer="Background",mark="2",x=0,y=1,width=3),dict(layer="Foreground",mark="7",x=4,y=1),
+                  dict(layer="Collision",mark="#",x=2,y=1)]
+        tiles = dict(title="Trail",sound=False,width=14,height=11,strokes=stages,
+                     sprites=[dict(frame=0,pixels="1"*64),dict(frame=2,pixels="2"*64),dict(frame=17,pixels="3"*64)])
+        test=edit("tiles.edit",preview=True,**tiles)
+        assert test["start"]==[2,1] and test["gems"]==5 and "collision" in test["playError"]
+        assert test["map"]["layer0"][1][:3]=="222" and test["map"]["layer1"][1][4]=="7"
+        rev=original["revision"]
+        call("tiles.edit",True,revision=rev,strokes=stages+[dict(layer="Gameplay",mark="#",x=-1,y=1)])
+        call("tiles.edit",True,revision=rev,sprites=[dict(frame=0,pixels="4"*64)])
+        call("tiles.edit",True,revision=rev,width=9)
+        assert call("tiles.inspect")==original
+        stages[-1]["x"]=0
+        applied=edit("tiles.edit",**tiles)
+        assert not applied["playError"] and applied["revision"]!=rev
+        call("studio.quit",True,revision=applied["revision"],confirm=True)
+        call("tiles.edit",True,revision=rev,**tiles)
+        assert edit("tiles.edit", width=13, confirmCrop=True)["crop"]
+        edit("studio.undo")
+        call("scene.copy",path="painted.picoscene")
+        edit("studio.undo")
+        assert call("tiles.inspect")["map"]==original["map"]
+        call("scene.open",path="painted.picoscene")
+        assert call("tiles.inspect")["sprites"]==applied["sprites"]
+        assert call("tiles.inspect")["map"]==applied["map"]
+        call("scene.open",path="edited.picoscene")
+        assert call("studio.panels",panel="designer",open=True)["panels"]["designer"]
+        old_layers=call("hud.inspect")["layers"]
+        caption=dict(type="text",label="Goal",content="Four gems",x=8,y=28)
+        created=edit("hud.edit",layers=[caption],preview=True)
+        assert created["layers"][-1]["content"]=="Four gems" and call("hud.inspect")["layers"]==old_layers
+        call("hud.edit",True,revision=created["revision"],layers=[caption,dict(caption,x=400)])
+        call("hud.edit",True,revision=created["revision"],layers=[dict(kind="panel",type="menu",title="Paused")])
+        layer=edit("hud.edit",layers=[caption])["layers"][-1]
+        edit("hud.edit",layers=[dict(nodeId=layer["nodeId"],x=16)])
+        call("play.start")
+        assert call("play.input",key="Return")["state"]["hud"]["Goal"]=="Goal|text|Four gems|16|28"
+        call("play.stop")
+        edit("studio.undo")
+        assert call("hud.inspect")["layers"][-1]==layer
+        edit("studio.undo")
+        assert call("hud.inspect")["layers"]==old_layers
+        assert not call("studio.panels",panel="designer",open=False)["panels"]["designer"]
+        print("Welcome, diagnostics, repeat, tile batches, sprites and HUD playback passed",flush=True)
+        base = call("graph.list")
+        assert base["nodes"][index]["nodeId"] == sound_id
+        presets = {p["name"]: p for p in call("graph.presets")["presets"]}
+        assert presets["Crystal"]["family"] == "Sound FX"
+        assert base["nodes"][index]["executionFrom"] == ["trigger","condition"]
+        assert base["nodes"][index]["editor"] == "Open Audio Studio"
+        coin = dict(family="Sound FX", clip=presets["Coin"]["clip"])
+        call("graph.place_clip", True, revision=base["revision"], index=next(
+            n["index"] for n in base["nodes"] if n["op"]=="music"), **coin)
+        preview = edit("graph.place_clip", preview=True, index=index, **coin)
+        assert preview["nodes"][index]["value"]==coin["clip"] and base==call("graph.list")
+        edit("graph.place_clip", index=index, **coin)
+        edit("studio.undo")
+        assert call("graph.list")["nodes"]==base["nodes"]
+        before_duplicate=call("graph.list")
+        duplicate=edit("graph.duplicate",nodeIds=[sound_id],preview=True)
+        assert duplicate["nodes"][-1]["nodeId"]!=sound_id
+        assert duplicate["nodes"][-1]["inputId"]==base["nodes"][index]["inputId"]
+        assert call("graph.list")==before_duplicate
+        edit("graph.duplicate",indices=[index])
+        assert len(call("graph.list")["nodes"])==len(base["nodes"])+1
+        edit("studio.undo")
+        assert call("graph.list")["nodes"]==base["nodes"]
+        call("graph.duplicate",True,nodeIds=["unknown"],revision=call("studio.status")["revision"])
+        start=len(base["nodes"])
+        branch=[
+            dict(type="trigger",op="pickup",x=0,y=350),
+            dict(type="condition",op="score",value="1",input=start,x=222,y=350),
+            dict(type="action",op="add",value="passed=1",input=start+1,x=444,y=350),
+            dict(type="else",op="add",value="missed=1",input=start+1,x=444,y=460)]
+        edit("graph.append", nodes=branch)
+        delayed=edit("graph.add_step", index=start+3, op="message", value="Try again", delayMs=250, preview=True)
+        assert any(n["op"]=="after" and n["owner"]=="onFalse" for n in delayed["nodes"])
+        assert delayed["nodes"][-2]["op"]=="timer" and call("graph.list")["nodes"][-1]["type"]=="else"
+        split=edit("graph.split_branches", index=start+1)
+        assert split["onTrue"]=="onTrue" and split["onFalse"]=="onFalse"
+        edit("graph.rename", current="onTrue",name="firstGem")
+        nodes=call("graph.list")["nodes"]
+        assert nodes[start+2]["value"]=="firstGem"
+        entry=next(n["index"] for n in nodes if n["op"]=="function" and n["value"]=="firstGem")
+        added=edit("graph.place_clip",index=entry,**coin)["index"]
+        added_id = call("graph.list")["nodes"][added]["nodeId"]
+        moved=edit("graph.reorder",nodeId=added_id,direction="earlier")["index"]
+        assert call("graph.list")["nodes"][moved]["nodeId"] == added_id
+        assert call("graph.list")["nodes"][moved]["value"]==coin["clip"]
+        edit("graph.extract",nodeIds=[added_id],name="ring")
+        assert any(n["owner"]=="ring" and n["nodeId"]==added_id for n in call("graph.list")["nodes"])
+        call("play.start")
+        for key in ["Return", "Right", "Right", "Right"]:
+            state=call("play.input",key=key)
+        assert "passed = 1" in state["report"] and state["effect"]==coin["clip"], state
+        call("play.stop")
+        for _ in range(2):
+            edit("graph.insert_preset",key=presets["Signal or timeout"]["key"])
+        timers = {n["index"]: n["value"] for n in call("graph.list")["nodes"] if n["op"] == "timer"}
+        assert set(timers.values()) == {"delay", "delay_2"}
+        call("play.start")
+        for key in ["Return", "Right", "Right", "Right"]:
+            state = call("play.input", key=key)
+        labels = {item["index"]: item["label"] for item in state["liveValues"]}
+        for node, timer in timers.items():
+            remaining, interval = state["state"]["timers"][timer]
+            assert 0 < remaining <= 3000 and interval == 0
+            assert labels[node] == f"{remaining} ms left"
+        call("play.stop")
+        assert call("build.check")["bytes"] > 0
+        edit("graph.remove",indices=list(range(start,len(call("graph.list")["nodes"]))))
+        assert call("graph.list")["rules"]==base["rules"]
+        edit("scene.save",overwrite=True)
+        print("Graph ports, presets, branches, extraction, clip drops, Play and Undo passed", flush=True)
+        edit("graph.insert_preset", key=presets["Audio reward"]["key"])
+        reward = next(n for n in call("graph.list")["nodes"] if n["op"]=="call" and n["value"].startswith("rewardAudio|"))
+        assert reward["parameters"] == {"theme":"music", "jingle":"fx"} and reward["arguments"]["jingle"]==coin
+        target_id = reward["nodeId"]
+        call("graph.route_result",True,nodeId=target_id,success="same",denied="same",revision=call("studio.status")["revision"])
+        routes = dict(nodeId=target_id,success="Granted",denied="Locked")
+        preview=edit("graph.route_result",preview=True,**routes)
+        assert preview["success"]=="Granted" and preview["denied"]=="Locked"
+        assert call("graph.list")["nodes"][reward["index"]]==reward
+        routed=edit("graph.route_result",**routes)
+        nodes=call("graph.list")["nodes"]
+        assert nodes[reward["index"]]["value"]==routed["wrapper"]
+        assert next(n for n in nodes if n["nodeId"]==target_id)["arguments"]==reward["arguments"]
+        for message,count in [("Success",1),("Denied",2)]:
+            m=next(n for n in nodes if n["op"]=="message" and n["value"]==message)
+            edit("graph.update_node",nodeId=m["nodeId"],op="add",value="outcome="+str(count))
+        for expected in [1,2]:
+            if expected==2:
+                ret=next(n for n in nodes if n["op"]=="return")
+                edit("graph.update_node",nodeId=ret["nodeId"],value="0")
+            call("play.start")
+            for key in ["Return","Right","Right","Right"]:
+                state=call("play.input",key=key)
+            assert state["state"]["counters"]["outcome"]==expected
+            call("play.stop")
+            # Run these exact compiled rules in the SD player without a board or speakers.
+            player = dict(ticks_ms=lambda:0,ticks_add=lambda a,b:a+b,ticks_diff=lambda a,b:a-b,
+                          _ending="",_message="",_room="test")
+            exec((root/"scene/gameplay.py").read_text(), player)
+            assert player["_rules"](None,"pickup",call("graph.list")["rules"],1,set())
+            assert player["_counters"]["outcome"]==expected
+            assert player["_tracks"]["sound"][1]==[784,1047]
+        assert call("build.check")["bytes"]>0
+        for _ in range(4): edit("studio.undo")
+        assert call("graph.list")["nodes"][reward["index"]]==reward
+        print("Named call outcomes, both playback paths, build and Undo passed",flush=True)
+        entry_id = next(n["nodeId"] for n in call("graph.list")["nodes"] if n["op"]=="function")
+        parameters = [dict(name="theme",type="music"),dict(name="jingle",type="fx")]
+        changed = edit("graph.set_parameters",nodeId=entry_id,parameters=parameters,returnType="int",preview=True)
+        assert all(n["returnType"]=="int" for n in changed["nodes"] if n["op"]=="function")
+        call("graph.set_parameters",True,revision=call("studio.status")["revision"],nodeId=entry_id,parameters=parameters[::-1])
+        call("graph.remove",True,revision=call("studio.status")["revision"],nodeIds=["unknown"])
+        call("graph.set_arguments", True, revision=call("studio.status")["revision"], nodeId=target_id, arguments={"theme":coin})
+        change = dict(nodeId=target_id, arguments={"jingle":{"family":"Sound FX","clip":presets["Jump"]["clip"]}})
+        preview = edit("graph.set_arguments", preview=True, **change)
+        assert preview["nodes"][reward["index"]]["arguments"]["jingle"] == change["arguments"]["jingle"]
+        assert call("graph.list")["nodes"][reward["index"]]==reward
+        edit("graph.set_arguments", **change)
+        call("play.start")
+        for key in ["Return", "Right", "Right", "Right"]:
+            state = call("play.input", key=key)
+        assert state["effect"]==presets["Jump"]["clip"] and state["music"].startswith("Loop|125|"), state
+        assert state["state"]["counters"]["local.played"] == 1
+        call("play.stop")
+        edit("studio.undo")
+        assert call("graph.list")["nodes"][reward["index"]]==reward
+        edit("studio.undo")
+        print("Node IDs, typed Music and FX arguments, preview and Undo passed", flush=True)
+
+        clip = "Notes|125|262,0,330,392"
+        song = call("midi.from_clip", clip=clip)["song"]
+        lane=dict(song=song,track=0,channel=0,controller=11)
+        values={"from":0,"to":100}
+        curve=call("midi.lane",**lane,operation="ramp",start=0,end=250,spacing=100,**values)
+        assert curve["points"]==[[0,0],[100,40],[200,80],[250,100]]
+        bend=dict(lane,song=curve["song"],channel=1,controller=-1)
+        pitch=call("midi.lane",**bend,operation="ramp",start=0,end=100,spacing=50,**{"from":1,"to":16383})
+        assert pitch["points"]==[[0,1],[50,8192],[100,16383]]
+        call("midi.write",path="lanes.mid",song=pitch["song"])
+        loaded=call("midi.read",path="lanes.mid")["song"]
+        assert call("midi.lane",**dict(bend,song=loaded))["points"]==pitch["points"]
+        cleared=call("midi.lane",**dict(lane,song=loaded),operation="clear",start=100,end=200)
+        assert cleared["removed"]==2
+        assert call("midi.lane",**dict(lane,song=cleared["song"]))["points"]==[[0,0],[250,100]]
+        assert call("midi.lane",**dict(bend,song=cleared["song"]))["points"]==pitch["points"]
+        for override in [dict(track=99),dict(channel=16),dict(controller=128),dict(operation="clear",start=1),
+                         dict(operation="ramp",start=0,end=5000,**values),
+                         dict(operation="ramp",controller=-1,start=0,end=1,**{"from":16384})]:
+            call("midi.lane",True,**dict(lane,**override))
+        silent=call("midi.lane",**lane,operation="ramp",start=0,end=0,**{"from":0})
+        call("midi.render",song=silent["song"],path="silent.wav")
+        assert not any((folder/"silent.wav").read_bytes()[44:])
+        call("midi.write", path="notes.mid", song=song)
+        assert call("midi.read", path="notes.mid")["song"] == song
+        assert call("midi.convert", song=song, name="Notes", stepMs=125)["clip"] == clip
+        call("midi.render", song=song, path="test.wav")
+        assert (folder / "test.wav").read_bytes()[:4] == b"RIFF"
+        import wave
+        chips = call("audio.chips")["chips"]
+        assert {"studio", "nes", "dmg", "sid"} <= set(chips)
+        renders = set()
+        for chip in chips:
+            call("midi.render", song=song, chip=chip, path=chip+".wav")
+            with wave.open(str(folder / (chip+".wav"))) as stream:
+                assert stream.getnframes() == 11025
+                samples = stream.readframes(11025)
+                assert any(samples) and samples not in renders, chip
+                renders.add(samples)
+        for chip in ("sn76489","ym2413","ym2612"):
+            call("midi.vgm", song=song, chip=chip, path=chip+".vgm")
+            data = (folder / (chip+".vgm")).read_bytes()
+            assert data.startswith(b"Vgm ") and int.from_bytes(data[4:8], "little")==len(data)-4
+            assert int.from_bytes(data[24:28], "little")==22050 and data[-1]==0x66
+        print("Chip rendering passed", chips, flush=True)
+        (folder / "bad.mid").write_bytes((folder / "notes.mid").read_bytes()[:-1])
+        call("midi.read", True, path="bad.mid")
+        for fmt in [1, 2]:
+            song = dict(format=fmt, division=480, tracks=[
+                [[0, "ff5107a120"], [480, "ff510f4240"], [960, "ff2f"]],
+                [[0, "904064"], [0, "90437f"], [240, "b0407f"], [480, "904000"],
+                 [600, "e00060"], [840, "b04000"], [960, "804300"], [960, "ff2f"]]])
+            path = f"type{fmt}.mid"
+            call("midi.write", path=path, song=song)
+            assert call("midi.read", path=path)["song"] == song
+            converted = call("midi.convert", song=song, track=1, name="Gem", stepMs=125, mode="arp")
+            assert converted["steps"] == (12 if fmt == 1 else 8) and converted["warnings"]
+        print("MIDI 0/1/2, timing, polyphony, WAV and truncation passed", flush=True)
+        if any(t["name"] == "tracker.read" for t in tools):
+            for ext, data in modules():
+                path = "Phrase."+ext
+                (folder / path).write_bytes(data)
+                result = call("tracker.read", path=path)
+                reduced = call("midi.convert", song=result["song"], name="Phrase", stepMs=120, track=0)
+                pitches = reduced["clip"].split("|")[2].split(",")
+                expected = ["523", "659", "784", "1047"] if ext == "s3m" else ["262", "330", "392", "523"]
+                assert pitches[:4] == expected, (result, pitches)
+                print(ext, result["report"], pitches[:4], flush=True)
+                if ext=="xm":
+                    clip = reduced["clip"]
+            (folder / "bad.xm").write_bytes(b"bad")
+            call("tracker.read", True, path="bad.xm")
+        # Level and manifest changes never target a user's project.
+        chest = shutil.copytree(root / "examples/Locked Chest", folder / "chest")
+        call("project.open", path="chest/Locked Chest.picoproject")
+        (chest / "graphs" / "unused.picoasset").write_text("damaged")
+        assert call("build.check")["rooms"] == 1
+        index = {x["name"]: x for x in call("project.inspect")["assets"]}
+        assert index["unused.picoasset"]["issue"]
+        step, crystal, music = (index[n]["id"] for n in ("Step","Crystal","Firefly"))
+        def asset(op, **kwargs):
+            return edit("project.asset", operation=op, confirm=True, **kwargs)
+        source = chest / index["Firefly"]["path"]
+        source.rename(folder / "original.picoasset")
+        call("build.check", True)
+        assert any(e["kind"]=="missing" and e["id"]==music for e in asset("inspect")["assets"])
+        asset("restore", id=music, path="original.picoasset")
+        assert call("build.check")["rooms"]==1
+        call("project.asset", True, operation="delete", id=step, confirm=True, revision=call("studio.status")["revision"])
+        asset("rename", id=step, name="Footstep")
+        plan=asset("replace", id=step, replacement=crystal, preview=True)
+        assert len(plan["files"])==3 and len(plan["parents"])==1
+        before={p:(chest / p).read_bytes() for p in plan["files"]}
+        result=asset("replace", id=step, replacement=crystal)
+        for p,original in before.items():
+            assert (chest / result["backup"] / p).read_bytes()==original
+            assert step.encode() not in (chest / p).read_bytes()
+        assert call("build.check")["rooms"]==1
+        assert (chest / asset("delete", id=step)["path"]).exists()
+        (folder / "test.ttf").write_bytes(b"font source")
+        assert (chest / asset("import", path="test.ttf")["path"]).read_bytes()==b"font source"
+        chest_id=next(o["objectId"] for o in call("scene.inspect")["document"]["objects"] if o.get("event",{}).get("give")=="Gold")
+        expected=edit("object.behavior", id=chest_id, saveAs="Reward", preview=True)["key"]
+        assert expected not in {p["key"] for p in call("graph.presets")["behaviors"]}
+        edit("object.behavior", id=chest_id, saveAs="Reward", confirm=True)
+        assert expected in {p["key"] for p in call("graph.presets")["behaviors"]}
+        print("Asset diagnostics, restore, nested replacement, recovery and behavior groups passed", flush=True)
+        call("scene.open", path="Gem Audio.picoscene")
+        edit("project.from_scene", path="gems")
+        assets = call("project.inspect")["assets"]
+        music = next(a for a in assets if a["kind"] == "music")
+        assert call("project.asset_read", id=music["id"])["value"].startswith("Firefly|")
+        call("project.asset_read", True, id="missing")
+        edit("play.project")
+        for key in ["Return", "Right", "Right", "Right"]:
+            state = call("play.input", key=key)
+        assert "Score 1" in state["game"]["report"], state
+        assert not call("play.stop")["playing"]
+        edit("project.create_level", name="Tiles copy", duplicate=True)
+        assert call("scene.inspect")["document"]["tiles"]
+        call("world.inspect", True)
+        old = folder / "legacy"
+        old.mkdir()
+        shutil.copy(folder / "Gem Audio.picoscene", old)
+        original = old / "legacy.picoproject"
+        original.write_text(json.dumps(dict(version=1, openingScene="Gem Audio.picoscene")))
+        saved = {p.name: p.read_bytes() for p in old.iterdir()}
+        call("project.open", path="legacy/legacy.picoproject")
+        assert not call("project.inspect")["sharedAssets"]
+        edit("project.upgrade", path="upgraded")
+        assert call("project.inspect")["sharedAssets"]
+        assert {p.name: p.read_bytes() for p in old.iterdir()} == saved
+
+        assert not call("studio.about")["deviceAccess"]
+        call("build.devices", True)
+        install = edit("build.install")
+        assert not install["installed"] and not install["deviceAccess"]
+        call("build.install", True, confirm=True, digest=install["digest"], port="/dev/mock",
+             revision=call("studio.status")["revision"])
+        out = folder / "packages"
+        out.mkdir()
+        profile = call("build.profile", name="Local", path="packages", confirm=True)
+        assert profile["active"] == "Local" and profile["profiles"]["Local"] == str(out)
+        call("build.profile", True, name="Local", path="packages", confirm=True)
+        package = Path(call("build.package", profile="Local")["path"])
+        assert package.parent == out and package.is_file()
+        call("build.package", True, profile="Local")
+        call("build.package", True, path="confused.zip", profile="Local")
+        edit("scene.new")
+        articles = call("studio.help", query="MCP")["articles"]
+        assert any(a["article"]=="51-mcp.html" for a in articles)
+        assert "graph.list" in call("studio.help", article="51-mcp.html")["text"]
+        for bad in [dict(toggle=True,open=True), dict(toggle=False), {}]:
+            call("studio.panels", True, panel="assets", **bad)
+        call("studio.panels", True, panel="unknown", toggle=True)
+        call("studio.panels", panel="assets", open=False)
+        for opened in (True, False):
+            state = call("studio.panels", panel="addAsset", toggle=True)["panels"]
+            assert state["assets"] == state["addAsset"] == opened
+            assert next(c["checked"] for c in call("studio.commands")["commands"]
+                        if c["command"]=="Design › Add Asset") == opened
+        for key in ("budget", "output"):
+            opened = call("studio.panels", panel=key, open=True)
+            assert opened["panels"][key] and opened["panels"]["tools"]
+            assert call("studio.panels", panel=key, open=True)["tools"] == opened["tools"]
+            assert not call("studio.panels", panel=key, toggle=True)["panels"]["tools"]
+        state = call("studio.panels", panel="fx", toggle=True)["panels"]
+        assert state["fx"] and state["audio"] and not state["music"]
+        state = call("studio.panels", panel="music", toggle=True)["panels"]
+        assert state["music"] and not state["fx"] and state["audio"]
+        assert not call("studio.panels", panel="music", toggle=True)["panels"]["audio"]
+        assert call("studio.panels", panel="audio", open=True)["panels"]["audio"]
+        assert not call("studio.panels", panel="audio", open=False)["panels"]["audio"]
+        pie = call("studio.pie")["contexts"][0]
+        changed_pie = dict(context=pie["context"], commands=pie["commands"][::-1])
+        call("studio.pie", True, **changed_pie)
+        call("studio.pie", True, context=pie["context"], commands=pie["commands"][:1]*2, confirm=True)
+        call("studio.pie", **changed_pie, preview=True)
+        assert call("studio.pie")["contexts"][0] == pie
+        call("studio.pie", **changed_pie, confirm=True)
+        assert call("studio.pie")["contexts"][0]["commands"] == changed_pie["commands"]
+        call("studio.pie", context=pie["context"], commands=pie["commands"], confirm=True)
+        call("studio.view", view="Split")
+        assert "Split preset" in call("studio.layout", operation="save", name="Split preset", confirm=True)["layouts"]
+        call("studio.view", view="3D View")
+        assert call("studio.layout", operation="restore", name="Split preset", confirm=True)["view"]=="Split"
+        call("studio.layout", operation="reset", confirm=True)
+
+        models = folder / "models"
+        models.mkdir()
+        for base in ["house","shop","office","garage","warehouse","road-flat-straight","road-flat-bend",
+                     *["road-flat-hill-"+str(i) for i in range(4)]]:
+            (models / (base+".sprite3d")).write_bytes(struct.pack("<9fHBB",0,0,0,1,0,0,0,1,0,0xffff,0,0))
+        assert len(edit("city.import", path="models", preview=True)["assets"])>=8
+        assert len(call("city.inspect")["missing"])==8
+        edit("city.import", path="models")
+        assert not call("city.inspect")["missing"]
+        assert edit("city.full", preview=True)["objects"] > 220
+        call("city.full", True, revision=call("studio.status")["revision"])
+        road = dict(kind="road", col=0, row=0, axis="X", choice=1)
+        assert edit("city.place", **road, preview=True)["added"]==1
+        assert not call("city.inspect")["placements"]
+        rid = edit("city.place", **road)["id"]
+        call("city.place", True, **road, revision=call("studio.status")["revision"])
+        assert edit("city.place", **dict(road, id=rid, choice=2))["id"]==rid
+        call("scene.new", True, revision=call("studio.status")["revision"])
+        call("scene.copy", path="road.picoscene")
+        edit("studio.undo")
+        assert call("city.inspect")["placements"][0]["choice"]==1
+        edit("studio.undo")
+        call("scene.open", path="road.picoscene")
+        assert call("city.inspect")["placements"][0]["id"]==rid
+        assert edit("city.place", kind="lot", col=1, row=1, lot=1, choice=1)["added"]==1
+        assert edit("city.place", kind="block", col=3, row=3)["added"]>=4
+        edit("studio.undo")
+        assert len(call("city.inspect")["placements"])==2
+        edit("studio.undo")
+        assert edit("city.full", confirm=True)["objects"] == len(call("city.inspect")["placements"])
+        assert not edit("scene.save", path="city.picoscene")["modified"]
+        assert call("studio.status")["scene"]==str(folder/"city.picoscene")
+        print("Workspace, packaging and city workflows passed", flush=True)
+
+        design = call("project.create", path="design", starter="room")
+        call("tiles.inspect",True)
+        buttons=[dict(label="Resume",signal="-"),dict(label="Buy",signal="buy")]
+        panel=edit("hud.edit", layers=[dict(kind="panel",type="shop",title="Trade",trigger="interact",buttons=buttons)])["layers"][-1]
+        assert panel["buttons"]==buttons and panel["trigger"]=="interact"
+        call("hud.edit",True,revision=call("studio.status")["revision"],layers=[dict(nodeId=panel["nodeId"],buttons=[dict(label="a|b")])])
+        patch=edit("hud.edit",layers=[dict(nodeId=panel["nodeId"],title="Shop",portrait="2"*64)])["layers"][-1]
+        assert patch==dict(panel,title="Shop",portrait="2"*64)
+        edit("studio.undo")
+        edit("studio.undo")
+        call("play.focus", True, enabled=True)
+        call("play.start", mode="debug")
+        assert call("play.focus", enabled=True)["enabled"]
+        assert not call("play.focus", enabled=False)["enabled"]
+        call("play.stop")
+        call("play.start", mode="separate")
+        call("play.stop")
+        ports = call("midi.ports")
+        assert ports["backend"] and all(isinstance(ports[k], list) for k in ("inputs","outputs"))
+        def settings_command():
+            return next(c for c in call("studio.commands")["commands"] if c["command"]=="Options › Editor Settings…")
+        command = settings_command()
+        assert command["editable"]
+        new_key = "Ctrl+Alt+Shift+7"
+        cid = command["id"]
+        stable = command["commandId"]
+        assert call("studio.commands", commandId=stable, shortcut=new_key, preview=True)["id"] == cid
+        call("studio.commands", True, commandId=stable, id=cid+1, shortcut=new_key, preview=True)
+        call("studio.commands", True, commandId="unknown", shortcut=new_key, preview=True)
+        call("studio.commands", True, id=cid, shortcut=new_key)
+        call("studio.commands", True, id=cid, shortcut="Ctrl+S", preview=True)
+        call("studio.commands", True, id=cid, shortcut="invalid", confirm=True)
+        assert call("studio.commands", id=cid, shortcut=new_key, preview=True)["shortcuts"]==new_key
+        assert settings_command()==command
+        call("studio.commands", id=cid, shortcut=new_key, confirm=True)
+        assert settings_command()["shortcuts"]==new_key
+        call("studio.commands", id=cid, reset=True, confirm=True)
+        assert settings_command()==command
+        preferences = call("studio.settings")
+        flags = preferences["settings"]
+        assert {"theme","grid2D","grid3D","renderer","liveNodes","expandPlay",
+                "autoCheck","previewLinkedChanges","relinkItems"} <= flags.keys()
+        changed = {key: not flags[key] for key in ("grid2D","grid3D","expandPlay","liveNodes")}
+        assert preferences["defaults"]["midiGrid"]=="1/16" and preferences["ranges"]["midiVelocity"]==[1,127]
+        assert preferences["capabilities"]["mcpMode"]=="--mcp"
+        assert preferences["capabilities"]["tracker"]==any(t["name"]=="tracker.read" for t in tools)
+        assert preferences["choices"]["musicChip"]==preferences["choices"]["fxChip"]
+        changed.update(musicChip="nes",fxChip="dmg",monitorKeys=False,previewEdits=False,
+                       midiGrid="1/8",midiVoice="arp",midiVelocity=87,snapLayers=True,
+                       welcome=not flags["welcome"],ribbonMode="Compact")
+        for bad in [dict(renderer="not a renderer"),dict(midiVelocity=128),dict(midiVelocity=0),
+                    dict(midiVelocity=2.5),dict(midiGrid="1/3"),dict(midiVoice="full"),
+                    dict(musicChip="unknown"),dict(mcpMode="--mcp-device"),dict(blenderPath="/tmp/tool")]:
+            call("studio.settings", True, settings=dict(changed, **bad), confirm=True)
+        assert call("studio.settings")["settings"]==flags
+        call("studio.settings", True, settings=changed)
+        assert call("studio.settings", settings=changed, preview=True)["settings"]["grid3D"] != flags["grid3D"]
+        assert call("studio.settings")["settings"] == flags
+        applied = call("studio.settings", settings=changed, confirm=True)["settings"]
+        assert all(applied[k] == v for k,v in changed.items())
+        assert call("studio.layout")["ribbon"]["mode"]==1
+        assert call("studio.welcome")["showOnStartup"]==changed["welcome"]
+        call("studio.settings", settings={k:flags[k] for k in changed}, confirm=True)
+        assert call("studio.settings")["settings"] == flags
+        for view in ["Quad View","2D Layout","Split","3D View"]:
+            assert call("studio.view", view=view)["view"] == view
+        generators = call("asset.generators")["generators"]
+        assert {g["kind"] for g in generators} == {"Tree","Rock","Building"}
+        for g in generators:
+            assert edit("asset.generate", name=g["kind"], recipe=g["recipe"], preview=True)["triangles"] > 0
+        recipe = next(g["recipe"] for g in generators if g["kind"] == "Tree")
+        recipe["seed"] = 72
+        call("asset.generate",True, name="Bad",recipe=dict(recipe, tiers=22),revision=call("studio.status")["revision"])
+        tree = edit("asset.generate", name="Pine", recipe=recipe, preview=True)["asset"]
+        assert tree not in call("asset.list")["assets"]
+        assert edit("asset.generate", name="Pine", recipe=recipe, saveToLibrary=True)["asset"] == tree
+        edit("asset.organize", asset=tree, category="Grove", favorite=True, confirm=True)
+        model = call("asset.inspect", asset=tree, geometry=True)
+        assert model["category"] == "Grove" and model["favorite"] and model["recipe"] == recipe
+        motion = deepcopy(model["animation"])
+        pose = deepcopy(motion["poses"][0])
+        pose[0][0] = 1
+        motion["poses"].append(pose)
+        motion["fps"] = 6
+        moving = edit("asset.edit", asset=tree, name="Moving", animation=motion)
+        assert moving["animated"]
+        shifted = call("asset.inspect", asset=moving["asset"], pose=1)
+        assert abs(shifted["faces"][0]["vertices"][0][0]-model["faces"][0]["vertices"][0][0]-1)<.0001
+        pose[0][6] = 0
+        call("asset.edit", True, asset=tree, name="Bad", animation=motion, revision=call("studio.status")["revision"])
+        billboard = edit("asset.edit", asset=moving["asset"], name="Baked", bakeBillboard=True)
+        assert call("asset.inspect", asset=billboard["asset"])["poses"]==2
+        texture = dict(width=64, height=64, fill="#ffffff", rects=[dict(x=0,y=0,width=1,height=1,color="#ff0000")])
+        painted = edit("asset.edit", asset=tree, name="Textured", texture=texture, projectUV=-1)
+        textured = call("asset.inspect", asset=painted["asset"], texture=True, geometry=True)
+        assert textured["texture"]["rgb565le"].startswith("00f8ffff") and len(textured["faces"][0]["uv"])==3
+        texture["rects"][0]["x"] = 64
+        call("asset.edit", True, asset=tree, name="Bad", texture=texture, revision=call("studio.status")["revision"])
+        edit("scene.place", asset=painted["asset"], x=3,z=2)
+        header = dict(name="PineScene",path="header")
+        edit("build.header", **header, preview=True)
+        assert not (folder/"header").exists()
+        assert Path(edit("build.header", **header)["path"]).is_file()
+        assert list((folder/"header").rglob("*.rgb565"))
+        call("build.header", True, **header, revision=call("studio.status")["revision"])
+        edit("studio.undo")
+        edit("scene.place",asset=tree,x=3,z=2)
+        pine = call("scene.objects")["objects"][-1]["id"]
+        edit("scene.duplicate")
+        pine2 = call("scene.objects")["objects"][-1]["id"]
+        assert pine2 != pine
+        paint = dict(asset=tree, id=pine, name="Painted Pine", faces=[0], color="#268058")
+        call("asset.edit",True,revision=call("studio.status")["revision"],**dict(paint,faces=[-1]))
+        preview = edit("asset.edit", **paint, preview=True)
+        assert preview["affected"] == [pine] and preview["asset"] not in call("asset.list")["assets"]
+        assert len(edit("asset.edit",**paint,all=True,preview=True)["affected"]) == 2
+        scaled = edit("asset.edit",asset=tree,name="Small Pine",scale=[.8,.8,.8],offset=[1,0,0])
+        assert call("asset.inspect",asset=scaled["asset"],geometry=True)["faces"] != model["faces"]
+        assert call("asset.inspect",asset=tree,geometry=True)["faces"] == model["faces"]
+        painted = edit("asset.edit", **paint)["asset"]
+        assert call("object.inspect", id=pine)["asset"] == painted
+        assert call("object.inspect", id=pine2)["asset"] == tree
+        faces = call("asset.inspect",asset=painted,geometry=True)["faces"]
+        assert faces[0]["color"] != model["faces"][0]["color"] and faces[1:] == model["faces"][1:]
+        edit("studio.undo")
+        assert call("object.inspect",id=pine)["asset"] == tree
+        edit("studio.redo")
+        print("Preferences, view modes, generators, library and mesh edits passed",flush=True)
+
+        props = dict(name="Token pine", tags="forest, pickup", layer="Grove", yaw=45, scale=[1.1,1.2,1.1], ground=True)
+        orig = call("object.inspect",id=pine)
+        edit("object.update",id=pine,properties=props,preview=True)
+        assert call("object.inspect",id=pine) == orig
+        call("object.update",True,revision=orig["revision"],id=pine,properties={"scale":[1,0,1]})
+        assert edit("object.update",id=pine,properties=props)["yaw"] == 45
+        event = dict(trigger="touch",give="Token",once=True)
+        edit("object.event",id=pine,event=event,preview=True)
+        assert not call("object.inspect",id=pine)["event"]["trigger"]
+        edit("object.event",id=pine,event=event)
+        edit("object.event",id=pine2,event=dict(trigger="interact",required="Token"))
+        edit("object.event",id=pine,event=dict(give="Badge"))
+        assert call("object.inspect",id=pine2)["event"]["required"] == "Badge"
+        edit("studio.undo")
+        assert call("object.inspect",id=pine2)["event"]["required"] == "Token"
+        edit("studio.undo")
+        call("object.event",True,id=pine,event=dict(openTarget=pine),revision=call("studio.status")["revision"])
+        call("scene.select",id=pine,also=[pine2])
+        assert edit("object.copy_behavior",preview=True)["affected"] == [pine2]
+        call("object.copy_behavior",True,revision=call("studio.status")["revision"])
+        position = call("studio.history")["position"]
+        edit("object.copy_behavior",confirm=True)
+        assert call("studio.history")["position"] == position+1
+        copied = call("object.inspect",id=pine2)["event"]
+        assert copied["give"] == "Token" and copied["id"] != call("object.inspect",id=pine)["event"]["id"]
+        edit("studio.undo")
+        assert not call("object.inspect",id=pine2)["event"]["trigger"]
+        info=call("graph.list")
+        assert len(info["catalog"])==sum(len(info[key]) for key in ("triggers","conditions","actions"))
+        by_op={b["op"]: b for b in info["catalog"]}
+        assert "contact" in by_op["sound"]["outcomes"] and by_op["allow"]["outcomes"]==["object"]
+        assert by_op["sound"]["family"]=="Sound FX" and by_op["message"]["default"]=="Ready!"
+        call("graph.add_step",True,objectId=pine2,outcome="contact",op="allow",revision=info["revision"])
+        edit("graph.add_step",objectId=pine2,outcome="contact",op="message",value="Here")
+        assembly=edit("object.behavior",id=pine2)["assembly"]
+        assert assembly["event"]=={} and assembly["rules"][-1][0]=="contact:"+pine2
+        assert edit("object.behavior",id=pine,assembly=assembly,preview=True)["id"]==pine
+        assert call("object.inspect",id=pine)["event"]["trigger"]
+        edit("object.behavior",id=pine,assembly=assembly,confirm=True)
+        assert edit("object.behavior",id=pine)["assembly"]["rules"][-1][0]=="contact:"+pine
+        edit("studio.undo")
+        collectible=next(p["key"] for p in call("graph.presets")["behaviors"] if p["name"]=="Collectible")
+        call("object.behavior",True,id=pine2,preset=collectible,revision=call("studio.status")["revision"])
+        edit("object.behavior",id=pine2,preset=collectible,confirm=True)
+        assert edit("object.behavior",id=pine2)["assembly"]["rules"]==[]
+        edit("studio.undo")
+        assert edit("object.behavior",id=pine2)["assembly"]==assembly
+        edit("studio.undo")
+        assert call("graph.list")["nodes"]==info["nodes"]
+        assert edit("graph.add_step",objectId=pine,outcome="success",op="sound",value=coin["clip"],preview=True)["valid"]
+        step=edit("graph.add_step",objectId=pine,outcome="success",op="sound",value=coin["clip"])
+        edit("graph.update_node",nodeId=step["nodeId"],note="Reward")
+        assert call("graph.list")["nodes"][-1]["note"]=="Reward"
+        call("object.event",True,id=pine,event={"trigger":""},revision=call("studio.status")["revision"])
+        assembly=edit("object.behavior",id=pine)["assembly"]
+        assert assembly["rules"][-1][0]=="success:"+pine
+        edit("object.behavior",id=pine2,assembly=assembly,inputs={"give":"Gold"},confirm=True)
+        assert call("object.inspect",id=pine2)["event"]["give"]=="Gold"
+        assert call("graph.list")["rules"][-1][0]=="success:"+pine2
+        edit("studio.undo")
+        edit("object.copy_behavior",confirm=True)
+        assert call("graph.list")["rules"][-1][0]=="success:"+pine2
+        edit("studio.undo")
+        edit("studio.undo")
+        edit("studio.undo")
+        assert call("graph.list")["rules"]==info["rules"]
+        assert edit("scene.player",heading=90,eyeHeight=1.5)["heading"] == 90
+        assert edit("scene.player",heading=0)["eyeHeight"] == 1.5
+        print("Object labels, transforms, interactions, copy behavior and player start passed", flush=True)
+
+        land = dict(preset=6,seed=42,cells=16)
+        proposed = edit("terrain.generate", settings=land,preview=True)
+        assert not call("terrain.inspect")["surfaces"]
+        call("terrain.generate",True,revision=proposed["revision"],settings=dict(cells=256))
+        surface = edit("terrain.generate",settings=land)
+        assert proposed["terrain"] == surface["terrain"]
+        tid = surface["id"]
+        def terrain():
+            return call("terrain.inspect",id=tid)["terrain"]
+        stroke = dict(id=tid,brush="Raise",x=0,z=0,radius=7)
+        call("terrain.sculpt",True,revision=surface["revision"],**dict(stroke,brush="Bad"))
+        raised = edit("terrain.sculpt",**stroke,preview=True)["terrain"]
+        assert raised["heights"] != surface["terrain"]["heights"] and terrain() == surface["terrain"]
+        edit("terrain.sculpt",**stroke)
+        assert terrain() == raised
+        edit("terrain.sculpt",**dict(stroke,brush="Paint",material=5))
+        assert 5 in terrain()["paint"]
+        edit("studio.undo")
+        assert terrain() == raised
+        edit("terrain.generate",id=tid,settings=dict(seed=12))
+        assert terrain()["seed"] == 12
+        edit("studio.undo")
+        assert terrain() == raised
+        scatter = dict(id=tid,asset=tree,seed=28,count=5)
+        before = call("scene.objects")["objects"]
+        assert edit("terrain.scatter",**scatter,preview=True)["placed"] == 5
+        assert call("scene.objects")["objects"] == before
+        edit("terrain.scatter",**scatter)
+        group = call("scene.objects")["objects"][-5:]
+        edit("studio.undo")
+        assert len(call("scene.objects")["objects"]) == len(before)
+        edit("terrain.scatter",**scatter)
+        assert call("scene.objects")["objects"][-5:] == group
+        edit("studio.undo")
+        name = "Pine meadow"
+        call("terrain.save",True,revision=call("studio.status")["revision"],id=tid,name=name)
+        saved_land = edit("terrain.save",id=tid,name=name,confirm=True)["asset"]
+        assert call("asset.inspect",asset=saved_land)["terrain"] == raised
+        edit("scene.save",overwrite=True)
+        call("project.open",path=design["project"])
+        assert terrain() == raised
+        assert edit("terrain.scatter",**scatter)["placed"] == 5
+        assert call("scene.objects")["objects"][-5:] == group
+        edit("studio.undo")
+        prop = call("object.inspect",id=pine)
+        assert prop["name"] == "Token pine" and prop["event"]["give"] == "Token" and prop["asset"] == painted
+        print("Terrain preview, painting, seeded scatter, Undo, library save and project round trip passed", flush=True)
+
+        call("project.create", path="prefab-test", starter="room")
+        assert "Project" not in coverage["gaps"]
+        assert call("project.dashboard")["counts"]["Connected levels"] == 1
+        props = call("scene.objects")["objects"]
+        crate = next(o for o in props if o["asset"] == "crate")
+        call("scene.select", id=crate["id"])
+        part = "prefab-test/prefabs/Crate.picoprefab"
+        edit("prefab.save", path=part)
+        other = "prefab-test/prefabs/Alternate.picoprefab"
+        edit("prefab.save", path=other)
+        alternate = edit("prefab.insert", path=other, linked=True, preview=True)["inserted"][0]
+        call("prefab.save", True, path=part, revision=call("studio.status")["revision"])
+        assert len(edit("prefab.insert", path=part, linked=True, preview=True)["inserted"]) == 1
+        assert len(call("scene.objects")["objects"]) == len(props)
+        edit("prefab.insert", path=part)
+        assert not call("scene.objects")["objects"][-1]["prefabSource"]
+        edit("studio.undo")
+        call("scene.select", id=crate["id"])
+        first = edit("prefab.insert", path=part, linked=True)["objects"][-1]
+        second = edit("prefab.insert", path=part, linked=True)["objects"][-1]
+        assert alternate["prefabSource"] != first["prefabSource"]
+        assert first["prefabSource"] == second["prefabSource"] and first["prefabSource"]
+        assert first["id"] != second["id"] and second["x"] == first["x"] + 2
+        document = call("scene.inspect")["document"]
+        document["objects"][-1]["scale"] = [1.5]*3
+        edit("scene.apply", document=document)
+        call("scene.select", id=second["id"])
+        affected = edit("prefab.update", operation="apply", preview=True)["affected"]
+        assert affected == [first["id"], second["id"]]
+        call("prefab.update", True, operation="apply", revision=call("studio.status")["revision"])
+        assert call("scene.objects")["objects"][-2]["scale"] == first["scale"]
+        assert "sx" in call("scene.objects")["objects"][-1]["prefabOverrides"]
+        call("prefab.update", True, operation="refresh", path=other, preview=True, revision=call("studio.status")["revision"])
+        edit("prefab.update", operation="apply", confirm=True)
+        call("scene.select",id=second["id"])
+        edit("prefab.update", operation="refresh", path=part, property="sx", confirm=True)
+        assert call("scene.objects")["objects"][-2]["scale"] == [first["scale"][0],1.5,1.5]
+        edit("studio.undo")
+        call("scene.select",id=second["id"])
+        edit("prefab.update", operation="unlink", confirm=True)
+        assert not call("scene.objects")["objects"][-1]["prefabSource"]
+        edit("studio.undo")
+        assert call("scene.objects")["objects"][-2]["scale"] == [1.5]*3
+        edit("studio.undo")
+        call("scene.select", id=second["id"])
+        assert edit("prefab.update", operation="revert", confirm=True)["affected"] == [second["id"]]
+        assert call("scene.objects")["objects"][-1]["scale"] == second["scale"]
+        edit("scene.save", overwrite=True)
+        print("Independent and linked prefabs, propagation, preview, Undo and revert passed", flush=True)
+
+        created = call("project.create", path="rooms", starter="room")
+        manifest = Path(created["project"])
+        initial = manifest.read_bytes()
+        room = call("project.inspect")["currentRoom"]
+        revision = created["revision"]
+        assert any(b["id"] == 22 and b["previewOnly"] for b in call("project.boards")["boards"])
+        settings = dict(title="  My Game ", author="Ada", board="auto", previewBoard=22, grayLevels=4)
+        assert edit("project.settings", settings=settings, preview=True)["settings"]["title"] == "My Game"
+        for patch in [dict(board=22), dict(board=3, previewBoard=9), dict(grayLevels=3), dict(extra=1)]:
+            call("project.settings", True, revision=revision, settings=patch, overwrite=True)
+        call("project.settings", True, revision=revision, settings=settings)
+        assert initial == manifest.read_bytes()
+        edit("project.settings", settings=settings, overwrite=True)
+        call("project.settings", True, revision=revision, settings=settings, overwrite=True)
+        fixed = edit("project.settings", settings=dict(board=9), overwrite=True)["settings"]
+        assert "previewBoard" not in fixed and fixed["author"] == "Ada"
+        hud = dict(item="Token", corner="Top right")
+        edit("game.settings", hud=hud, overwrite=True)
+        assert edit("game.settings")["hud"] == hud
+        assert call("project.inspect")["settings"] == fixed
+        proposed = edit("project.create_level", name="Vault", preview=True)["room"]
+        assert not (manifest.parent / proposed).exists()
+        for bad in ["../bad", " ", ".hidden", "a/b"]:
+            call("project.create_level", True, revision=call("studio.status")["revision"], name=bad)
+        edit("project.create_level", name="Vault")
+        info = call("project.inspect")
+        assert info["entry"] == room and info["unreachable"] == [proposed]
+        assert info["currentRoom"] == proposed
+        call("project.create_level", True, revision=info["revision"], name="Vault")
+        call("project.open_level", True, revision=info["revision"], room="../Gem Audio.picoscene")
+        edit("project.open_level", room=room)
+        mapping = call("world.inspect")
+        door = next(d["id"] for d in mapping["doors"] if d["asset"] == "crate")
+        link = dict(door=door, destination=proposed, heading=45)
+        assert edit("world.update", **link, preview=True)["links"][room] == [proposed]
+        assert call("world.inspect") == mapping
+        call("world.update", True, revision=mapping["revision"], door=door, destination=room)
+        call("world.update", True, revision=mapping["revision"], heading=361)
+        edit("world.update", **link)
+        call("project.open_level", True, revision=call("studio.status")["revision"], room=proposed)
+        assert not call("project.inspect")["unreachable"]
+        edit("studio.undo")
+        assert call("world.inspect")["links"] == mapping["links"]
+        assert len(call("build.budget")["rooms"]) == 2
+        assert call("build.check")["includedRooms"] == [room]
+        assert "Build check passed" in call("build.output")["report"]
+        progress = call("project.dashboard")["pages"][0]["tasks"]
+        assert next(t for t in progress if t["name"] == "Compatibility check")["state"] == "done"
+        graph = {"start": dict(kind="start", to=["n1"]),
+                 "n1": dict(kind="menu", title="Choose", choices=["Play", "Exit"], to=["n2", "n3"]),
+                 "n2": dict(kind="level", scene=room, to=["", ""]), "n3": dict(kind="exit", to=[])}
+        for bad in [dict(skip=False),dict(choices=[1,2]),dict(ms=-1),dict(condition="Key")]:
+            call("flow.check",True,graph={**graph,"n1":{**graph["n1"],**bad}})
+        call("flow.check",True,graph={**graph,"n2":dict(kind="level",scene=room,to=[1,False])})
+        for bad in ["flag:local.switch","item:Key,item:Key","gold",["Key"]]:
+            call("flow.check",True,graph={**graph,"n2":dict(graph["n2"],carry=bad)})
+        carry="item:Brass Key,flag:ready,counter:gold,quest:watch"
+        graph=edit("flow.edit",graph=graph,operation="put",id="n2",node=dict(graph["n2"],carry=carry))["graph"]
+        assert graph["n2"]["carry"]==carry
+        draft=edit("flow.edit",graph=graph,operation="put",id="n4",node=dict(kind="branch",test="has",value="Key",to=["n3","n1"]))["graph"]
+        draft=edit("flow.edit",graph=draft,operation="connect",id="start",port=0,target="n4")["graph"]
+        cycle=deepcopy(draft)
+        cycle["n4"]["to"][1]="n4"
+        call("flow.check",True,graph=cycle)
+        group=edit("flow.edit",graph=draft,operation="group",id="n1",saveAs="Welcome",confirm=True)["group"]
+        pasted=edit("flow.edit",graph=draft,operation="insertGroup",group=group)
+        assert set(pasted["mapping"])=={"n1","n3"} and pasted["graph"][pasted["id"]]["to"][0]==""
+        edit("flow.save",graph=draft,overwrite=True)
+        edit("play.project")
+        assert call("play.inspect")["game"]["lastBranch"]["passed"] is False
+        assert call("play.input",key="Enter")["game"]["kind"]=="level"
+        call("play.stop")
+        edit("flow.save", graph=graph, overwrite=True)
+        prior = manifest.read_bytes()
+        edit("project.set_opening", room=proposed, preview=True)
+        call("project.set_opening", True, revision=call("studio.status")["revision"], room=proposed)
+        assert manifest.read_bytes() == prior
+        edit("project.set_opening", room=proposed, overwrite=True)
+        info = call("project.inspect")
+        assert info["openingRoom"] == info["currentRoom"] == proposed and info["entry"] == room
+        assert info["flowConfigured"] and call("build.check")["entry"] == room
+        edit("play.project")
+        assert call("play.inspect")["game"]["kind"] == "menu"
+        call("project.create_level", True, revision=info["revision"], name="Blocked")
+        assert call("play.input", key="Down")["game"]["choice"] == 1
+        call("play.input", key="Up")
+        assert call("play.input", key="Enter")["game"]["room"] == room
+        call("play.stop")
+        assert not call("studio.status")["playing"]
+        edit("play.project")
+        call("play.input", key="Down")
+        assert not call("play.input", key="Enter")["playing"]
+        call("project.create", path="arena", starter="arena")
+        before_arena = edit("game.settings")["arena"]
+        arena = dict(enemyHP=8, shield=5, interval=2000,cooldown=125,magazine=3,reload=500,damage=2)
+        for bad in [dict(cooldown=0),dict(magazine=-2),dict(damage=1.5),dict(reload=10001)]:
+            call("game.settings",True,revision=call("studio.status")["revision"],arena=dict(arena,**bad))
+        assert edit("game.settings",arena=arena,preview=True)["arena"]==arena
+        assert edit("game.settings")["arena"]==before_arena
+        edit("game.settings", arena=arena)
+        assert edit("game.settings")["arena"] == arena
+        edit("studio.undo")
+        assert edit("game.settings")["arena"] == before_arena
+        print("Project upgrade, settings, levels, world links, budgets and project playback passed", flush=True)
+
+        for starter in ("tiles", "exploration"):
+            call("project.create", path=starter, starter=starter)
+            assert call("project.inspect")["rooms"]
+            if starter=="exploration":
+                before = call("scene.objects")["objects"]
+                ids = [o["id"] for o in before if not o["grid"]][:3]
+                assert len(ids)==3
+                call("scene.select", id=ids[0], also=ids[1:])
+                selected = call("scene.objects")["objects"]
+                assert sum(o["selected"] for o in selected)==3
+                edit("scene.arrange", operation="alignX", preview=True)
+                assert call("scene.objects")["objects"] == selected
+                call("scene.arrange",True,revision=call("studio.status")["revision"],operation="transform",factor=-1)
+                result = edit("scene.arrange",operation="transform",factor=1.1,yaw=15)
+                assert result["objects"]!=selected
+                edit("studio.undo")
+                assert [(o["x"],o["z"]) for o in call("scene.objects")["objects"]]==[(o["x"],o["z"]) for o in before]
+                call("scene.select",id=ids[0],also=ids[1:])
+                assert sum(o["hidden"] for o in edit("scene.visibility",operation="hide")["objects"])==3
+                assert not any(o["hidden"] for o in edit("scene.visibility",operation="showAll")["objects"])
+                print("Group selection, transform, Undo and visibility passed",flush=True)
+            flow = call("flow.inspect")
+            assert flow["ports"]["start"]==["Next"]
+            graph=flow["graph"]
+            call("flow.check",True,graph={"start":graph["start"]})
+            graph["start"]["x"]=77
+            target=graph["start"]["to"]
+            graph["start"]["to"]=["n801"]
+            graph["n801"]=dict(kind="music",clip=presets["Meadow"]["clip"],to=["n802"])
+            graph["n802"]=dict(kind="sound",clip=coin["clip"],to=["n801"])
+            call("flow.check",True,graph=graph)
+            graph["n802"]["to"]=target
+            call("flow.check",True,graph={**graph,"n802":dict(kind="sound",clip="bad",to=target)})
+            call("flow.check",graph=graph)
+            call("flow.save",True,revision=flow["revision"],graph=graph,overwrite=False)
+            edit("flow.save",graph=graph,overwrite=True)
+            assert call("flow.inspect")["graph"]["start"]["x"]==77
+            edit("graph.insert_preset", key=presets["Audio reward"]["key"])
+            for kind in ("music", "fx"):
+                call("audio."+kind+".add", revision=call("studio.status")["revision"], clip=clip)
+            call("audio.fx.add", revision=call("studio.status")["revision"], clip="Ding|120|500")
+            info = call("graph.list")
+            nodes = info["nodes"]
+            fx1, fx2 = [n["index"] for n in nodes if n["op"]=="sound"][-2:]
+            music = next(n["index"] for n in nodes if n["op"]=="music")
+            call("graph.update_node", True, revision=info["revision"], index=fx2, shareFrom=music)
+            call("graph.update_node", revision=info["revision"], nodeId=nodes[fx2]["nodeId"], shareFromId=nodes[fx1]["nodeId"])
+            call("graph.update_node", revision=call("studio.status")["revision"], index=fx1, stepMs=95)
+            info = call("graph.list")
+            a, b = [info["nodes"][i] for i in [fx1, fx2]]
+            assert a["sharedValue"] and a["sharedValue"]==b["sharedValue"]
+            assert "|95|" in a["value"] and a["value"]==b["value"]
+            call("graph.check", nodes=info["nodes"])
+            call("scene.save", revision=info["revision"], overwrite=True)
+            call("project.open", path=call("studio.status")["project"])
+            info = call("graph.list")
+            assert info["nodes"][fx2]["sharedValue"] == a["sharedValue"]
+            assert info["nodes"][fx2]["nodeId"] == b["nodeId"]
+            assert any(n["op"]=="sound" and n["value"]=="arg.jingle" for n in info["nodes"])
+            assert not any(a["kind"] in ("music","sound") and "arg." in a["path"] for a in call("project.inspect")["assets"])
+            call("graph.update_node", revision=info["revision"], index=fx2, shareFrom=-1, stepMs=110)
+            nodes = call("graph.list")["nodes"]
+            assert "|95|" in nodes[fx1]["value"] and "|110|" in nodes[fx2]["value"]
+            call("scene.save", revision=call("studio.status")["revision"], overwrite=True)
+            assert call("build.check")["bytes"] > 0
+            call("build.app", path=starter+".py")
+            call("build.package", path=starter+".zip")
+            assert Path(call("build.output")["path"]) == folder / (starter+".zip")
+            call("project.archive", path=starter+"-source.zip")
+            print(starter, "built and archived", flush=True)
+        assert call("studio.walkthrough", step=3)["visible"]
+        assert edit("studio.quit",confirm=True)["queued"]
+        assert server.wait(timeout=5)==0
+    finally:
+        server.stdin.close()
+        try:
+            assert server.wait(timeout=5) == 0
+        except subprocess.TimeoutExpired:
+            server.kill()
+            raise
+
+    if os.name=="posix":
+        # Only the test double is on PATH. The generated installer runs on a temporary card.
+        mockbin = folder / "test-bin"
+        mockbin.mkdir()
+        card = folder / "sd"
+        card.mkdir()
+        marker = mockbin / "contact"
+        remote = mockbin / "mpremote"
+        remote.write_text(f"""#!{sys.executable}
+from pathlib import Path
+import sys
+sys.path.insert(0, {str(root / 'tests')!r})
+from check_install import run
+Path({str(marker)!r}).touch()
+if sys.argv[1:] == ["connect","list"]:
+    print("/dev/mock TEST123 2e8a:0005 PicoCalc")
+else:
+    assert sys.argv[1:3] == ["connect","id:TEST123"]
+    if sys.argv[3:] != ["resume","reset"]:
+        run(Path(sys.argv[sys.argv.index("run")+1]).read_text(),Path({str(card)!r}),Path(sys.argv[sys.argv.index("mount")+1]))
+""")
+        remote.chmod(0o700)
+        server = subprocess.Popen([str(Path(sys.argv[1]).resolve()), "--mcp-device", work],
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8",
+                                  env=dict(env, PATH=str(mockbin), PYTHONDONTWRITEBYTECODE="1"))
+        try:
+            rpc("initialize", protocolVersion="2025-11-25", capabilities={}, clientInfo={"name": "test", "version": "1"})
+            call("scene.open", path="Gem Audio.picoscene")
+            plan = edit("build.install")
+            assert plan["deviceAccess"] and not plan["installed"] and not marker.exists()
+            request = dict(confirm=True,port="/dev/mock",digest=plan["digest"])
+            rev = call("studio.status")["revision"]
+            call("build.install", True, revision=rev, **dict(request,digest="stale"))
+            assert not marker.exists()
+            assert call("build.devices")["ports"] == ["/dev/mock"] and marker.exists()
+            assert edit("build.install", **request)["verified"]
+            dest = folder / plan["sdPath"].lstrip("/")
+            assert hashlib.sha256(dest.read_bytes()).hexdigest()==plan["digest"]
+            dest.write_bytes(b"other game")
+            conflict = call("build.install", True, revision=rev, **request)["conflict"]
+            assert dest.read_bytes()==b"other game" and hashlib.sha256(dest.read_bytes()).hexdigest()==conflict
+            call("build.install", True, revision=rev, approved="bad", **request)
+            old = dest.parent.parent / dest.name
+            old.write_bytes(b"old game")
+            legacy = call("build.install", True, revision=rev, approved=conflict, **request)["legacy"]
+            assert old.read_bytes()==b"old game" and dest.read_bytes()==b"other game"
+            assert edit("build.install", approved=conflict, legacyApproved=legacy, **request)["verified"]
+            assert old.with_suffix(".py.studio-previous").read_bytes()==b"old game" and not old.exists()
+            assert hashlib.sha256(dest.read_bytes()).hexdigest()==plan["digest"]
+            print("Simulated install, conflict, backup and SD verification passed", flush=True)
+        finally:
+            server.stdin.close()
+            try:
+                assert server.wait(timeout=5) == 0
+            except subprocess.TimeoutExpired:
+                server.kill()
+                raise
+
+    # Opt-in commands address only this isolated, offscreen editor.
+    server = subprocess.Popen([sys.argv[1], "--mcp-ui", work], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              env=env, encoding="utf-8")
+    try:
+        rpc("initialize", protocolVersion="2025-11-25", capabilities={}, clientInfo={"name": "test", "version": "1"})
+        assert call("studio.commands")["commands"]
+        call("scene.open", path="Gem Audio.picoscene")
+        music = next(n for n in call("graph.list")["nodes"] if n["op"]=="music")
+        call("graph.open_editor",index=music["index"])
+        time.sleep(.2)
+        def control(**fields):
+            for i in range(10):
+                items=call("ui.list")["controls"]
+                for c in items:
+                    if all(c.get(k)==v for k,v in fields.items()):
+                        return c
+                time.sleep(.1)
+            raise AssertionError((fields, [c["name"] for c in items if c["name"]][-30:]))
+        assert control(name="TrackName")["text"]=="Firefly"
+        call("ui.invoke",id=control(name="MidiEditor")["id"])
+        r=control(name="MidiRecord")
+        call("ui.pointer",id=r["id"],x=10,y=10)
+        time.sleep(.1)
+        assert control(name="MidiRecord")["text"]=="End take"
+        call("ui.invoke",id=control(text="C4")["id"])
+        call("ui.invoke",id=control(name="MidiRecord")["id"])
+        assert len(control(name="MidiTrack")["items"])==3
+        call("ui.key",id=control(name="MidiStudio")["id"],key="Esc")
+        assert control(name="TrackName")["text"]=="Firefly"
+        print("UI controls, input, and Escape passed")
+    finally:
+        server.stdin.close()
+        try:
+            assert server.wait(timeout=5) == 0
+        except subprocess.TimeoutExpired:
+            server.kill()
+            raise
+
+
+# These operations run in mcp-delivery against saved games. The device mock
+# above uses a POSIX executable and never opens a physical USB connection.
+delivery = {"audio.fx.edit", "audio.music.edit", "graph.apply", "play.breakpoint", "studio.capture"}
+untested = discovered - successful - delivery
+if os.name != "posix":
+    untested.discard("build.devices")
+assert not untested, sorted(untested)
+
+
+# A directory in place of the preferences file simulates a failed write even as root.
+if sys.platform.startswith("linux"):
+    with tempfile.TemporaryDirectory() as work:
+        (Path(work) / "PicoGameEngine" / "SceneStudio.conf").mkdir(parents=True)
+        env = dict(os.environ, QT_QPA_PLATFORM="offscreen", XDG_CONFIG_HOME=work,
+                   XDG_DATA_HOME=work, HOME=work)
+        with subprocess.Popen([sys.argv[1], "--mcp", work], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              env=env, encoding="utf-8") as server:
+            rpc("initialize", protocolVersion="2025-11-25", capabilities={}, clientInfo={"name":"test","version":"1"})
+            before = call("studio.settings")["settings"]
+            failed = call("studio.settings", True, settings=dict(theme="Forest",midiVelocity=85,
+                          ribbonMode="Compact",snapLayers=True), confirm=True)
+            assert "Could not save" in failed["error"]
+            assert call("studio.settings")["settings"]==before
+            server.stdin.close()

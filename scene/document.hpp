@@ -53,7 +53,16 @@ struct Object {
 };
 struct ArenaRules {
     int enemyHP = 3, shield = 10, interval = 2400;
-    QJsonObject json() const { return {{"enemyHP",enemyHP},{"shield",shield},{"interval",interval}}; }
+    int cooldown=240, damage=1, magazine=0, reload=900;
+    QJsonObject json() const {
+        QJsonObject data{{"enemyHP",enemyHP},{"shield",shield},{"interval",interval}};
+        if(cooldown!=240 || damage!=1 || magazine || reload!=900) {
+            data["cooldown"]=cooldown; data["damage"]=damage;
+            data["magazine"]=magazine; data["reload"]=reload;
+        }
+        return data;
+    }
+    static bool read(const QJsonObject &data,ArenaRules &result);
 };
 struct Scene {
     int objectIndex(const QUuid &id) const;
@@ -118,7 +127,7 @@ bool storeAsset(const Asset &asset, Library &library, QString &error);
 bool bundledAsset(const QString &key);
 bool deleteLibraryCopy(const QString &key, const Asset &asset, QString &error);
 bool readBillboard(const QString &path, Asset &asset, QString &error, QStringList *warnings = nullptr);
-QStringList importAssets(const QStringList &paths, Library &library, QStringList &errors, QStringList *warnings = nullptr);
+QStringList importAssets(const QStringList &paths, Library &library, QStringList &errors, QStringList *warnings = nullptr, bool persist=true);
 bool applyMaterial(Sprite3D &sprite, const Asset &asset);
 bool writeMaterials(const QString &directory, const Scene &scene, const Library &library, QString &error);
 constexpr int worldRadius = 420;

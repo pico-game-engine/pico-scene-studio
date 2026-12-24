@@ -1,5 +1,6 @@
 #include "project_assets.hpp"
 #include "game_flow.hpp"
+#include "gameplay.hpp"
 #include "asset_document.hpp"
 #include <QDir>
 #include <QFile>
@@ -10,13 +11,14 @@
 namespace flow {
 QString name(const QString &kind) {
     static const QMap<QString,QString> names{{"start","Game Start"},{"splash","Splash Screen"},
-        {"menu","Main Menu"},{"level","Level"},{"over","Game Over"},{"credits","Credits"},
-        {"fade","Transition"},{"exit","Exit"}};
+        {"branch","Branch"},{"menu","Main Menu"},{"level","Level"},{"over","Game Over"},{"credits","Credits"},
+        {"music","Music"},{"sound","Sound FX"},{"stopMusic","Stop Music"},{"fade","Transition"},{"exit","Exit"}};
     return names.value(kind);
 }
 
 QStringList outputs(const QJsonObject &node) {
     const auto kind=node["kind"].toString();
+    if (kind=="branch") return {"True","False"};
     if (kind=="exit") return {};
     if (kind=="level") return {"Completed","Failed"};
     if (kind=="menu" || kind=="over") return node["choices"].toVariant().toStringList();
@@ -31,6 +33,20 @@ QString levelId(const QJsonObject &graph, const QString &path) {
     for (auto it=graph.begin();it!=graph.end();++it)
         if (it.value().toObject()["scene"]==path && it.value().toObject()["kind"]=="level") return it.key();
     return {};
+}
+
+QJsonObject savedGraph(const QJsonObject &header) {
+    auto graph=header["flow"].toObject();
+    // Early clients wrote the timed-screen skip flag on menus. It never
+    // controlled the exported menu. Normalize in memory until the next save.
+    for(auto it=graph.begin();it!=graph.end();++it) {
+        auto n=it.value().toObject();
+        if((n["kind"]=="menu" || n["kind"]=="over") && n["skip"].isBool()) {
+            n.remove("skip");
+            it.value()=n;
+        }
+    }
+    return graph;
 }
 
 QJsonObject defaults(const PlayWorld &world) {
@@ -48,6 +64,53 @@ QJsonObject defaults(const PlayWorld &world) {
     return result;
 }
 
+const QMap<QString,QString> &branchTests() {
+    static const QMap<QString,QString> labels{{"equals","Variable equals"},{"atleast","Variable at least"},
+        {"below","Variable below"},{"has","Has item"},{"lacks","Missing item"},{"count","Item count at least"},{"flag","Flag set"},{"stage","Quest stage is"}};
+    return labels;
+}
+
+bool branchResult(const QJsonObject &node,const QJsonObject &state) {
+    const auto test=node["test"].toString(),value=node["value"].toString();
+    const auto key=value.section('=',0,0);
+    const int limit=value.section('=',1).toInt();
+    const auto bag=state["bag"].toObject();
+    if(test=="has")return bag.contains(value);
+    if(test=="lacks")return !bag.contains(value);
+    if(test=="count")return bag[key].toInt()>=limit;
+    if(test=="flag")return state["flags"].toArray().contains(value);
+    if(test=="stage")return state["counters"].toObject()["$"+key].toInt()==limit;
+    const int number=state["counters"].toObject()[key].toInt();
+    return test=="equals" ? number==limit : test=="below" ? number<limit : number>=limit;
+}
+
+QString branchIssue(const QJsonObject &node) {
+    const auto test=node["test"].toString(),value=node["value"].toString();
+    if(!branchTests().contains(test) || value.startsWith("self.") ||
+       !validateRules(QJsonArray{QJsonArray{"start",test,value,"chime",""}},GameKind::Room).isEmpty())
+        return "Branch needs a valid test and value such as equals and score=1 or has and Key.";
+    return {};
+}
+
+QStringList automaticLoop(const QJsonObject &graph) {
+    QStringList trail;
+    QSet<QString> finished;
+    std::function<bool(QString)> cycle=[&](QString id) {
+        if(finished.contains(id) || !graph.contains(id))return false;
+        if(trail.contains(id)) {trail=trail.mid(trail.indexOf(id));return true;}
+        const auto step=graph[id].toObject();
+        const auto type=step["kind"].toString();
+        if(type=="menu" || type=="over" || type=="level" || type=="exit")return false;
+        trail.append(id);
+        for(auto next:step["to"].toArray())if(cycle(next.toString()))return true;
+        trail.removeLast();
+        finished.insert(id);
+        return false;
+    };
+    if(graph.size()<=128)for(auto id:graph.keys())if(cycle(id))return trail;
+    return {};
+}
+
 QString validate(const QJsonObject &graph) {
     if (graph.size()>128 || graph["start"].toObject()["kind"]!="start")
         return "Use one Game Start and up to 128 nodes.";
@@ -59,6 +122,43 @@ QString validate(const QJsonObject &graph) {
         const auto label=name(kind);
         if (!idPattern.match(it.key()).hasMatch() || label.isEmpty() || (kind=="start")!=(it.key()=="start"))
             return "Unknown Game Flow node or invalid ID.";
+        const bool menu=kind=="menu" || kind=="over";
+        const bool timed=kind=="splash" || kind=="fade" || kind=="credits";
+        if(!n["to"].isArray())return label+" needs an array of output IDs.";
+        for(auto target:n["to"].toArray())if(!target.isString())return label+" needs text output IDs.";
+        if(menu) {
+            if(!n["choices"].isArray())return label+" needs button labels.";
+            for(auto choice:n["choices"].toArray())if(!choice.isString())return label+" needs text button labels.";
+        }
+        if((n.contains("x") && !n["x"].isDouble()) || (n.contains("y") && !n["y"].isDouble()) ||
+           qAbs(n["x"].toDouble())>1000000 || qAbs(n["y"].toDouble())>1000000)return label+" has invalid coordinates.";
+        if(n.contains("carry")) {
+            static const QRegularExpression allowed(R"(\A(?:(flag|counter|quest):[A-Za-z_][A-Za-z0-9_]{0,19}|item:[^,\s:][^,\r\n:]{0,27})\z)");
+            if(kind!="level" || !n["carry"].isString()) return "Only a Level accepts a carry list.";
+            QSet<QString> entries;
+            for(auto entry:n["carry"].toString().split(',',Qt::SkipEmptyParts)) {
+                entry=entry.trimmed();
+                if(entries.size()>=32 || entries.contains(entry) || !allowed.match(entry).hasMatch())
+                    return "Use up to 32 unique entries such as item:Key, flag:ready, counter:gold, quest:courier.";
+                entries.insert(entry);
+            }
+        }
+        if((!menu && n.contains("choices")) || (!timed && (n.contains("ms") || n.contains("skip"))) ||
+           (n.contains("skip") && !n["skip"].isBool()) || (n.contains("title") && !n["title"].isString()) ||
+           (kind!="level" && n.contains("scene")) || n.contains("condition") ||
+           (kind!="branch" && (n.contains("test") || n.contains("value"))))
+            return label+" has invalid fields. Use Branch for conditions and timed screens for duration or skip.";
+        if(kind=="branch") {
+            const auto issue=branchIssue(n);
+            if(!issue.isEmpty())return issue;
+        }
+        if(n.contains("music") || n.contains("sound") || (n.contains("clip") && kind!="music" && kind!="sound"))
+            return "Use a separate Music or Sound FX node with a clip.";
+        if(kind=="music" || kind=="sound") {
+            const auto clip=n["clip"].toString();
+            const auto issue=validateRules(QJsonArray{QJsonArray{"start","always","",kind,clip}},GameKind::Room);
+            if(!issue.isEmpty() || clip.count('|')!=2) return label+" needs a valid clip. "+issue;
+        }
         if (kind=="level") {
             const auto path=n["scene"].toString();
             if (path.isEmpty()) return "Choose a scene for each Level.";
@@ -83,18 +183,109 @@ QString validate(const QJsonObject &graph) {
         if ((kind=="splash" || kind=="fade" || kind=="credits") &&
             (n["ms"].toInt()<100 || n["ms"].toInt()>60000)) return label+" needs a duration of 100–60000 ms.";
         if (n.contains("art") && picture(n).isNull()) return label+" has an invalid image.";
-        QSet<QString> visited;
-        auto id=it.key();
-        while (true) {
-            const auto step=graph[id].toObject();
-            const auto type=step["kind"].toString();
-            if (type!="start" && type!="fade" && type!="splash" && type!="credits") break;
-            if (visited.contains(id)) return "An automatic screen loop never reaches a menu, level or exit.";
-            visited.insert(id);
-            id=destination(step,0);
-        }
     }
+    if(!automaticLoop(graph).isEmpty())return "An automatic screen loop never reaches a menu, level or exit.";
     return scenes.isEmpty() ? "Add a Level to the game." : QString();
+}
+
+// Validate the open ports of a reusable group against a temporary level.
+static QString validateGroup(QJsonObject nodes,const QString &entry) {
+    if(!nodes.contains(entry) || nodes.size()>126)return "Choose a group of up to 126 screens.";
+    int i=0;
+    while(nodes.contains("n"+QString::number(i)))++i;
+    const auto level="n"+QString::number(i);
+    for(auto it=nodes.begin();it!=nodes.end();++it) {
+        auto n=it.value().toObject();
+        if(n["kind"]=="level" || n["kind"]=="start" || !n["to"].isArray())return "Invalid screen group.";
+        auto links=n["to"].toArray();
+        for(int p=0;p<links.size();++p) {
+            if(links[p]=="")links[p]=level;
+            else if(!links[p].isString() || !nodes.contains(links[p].toString()))return "Invalid group connection.";
+        }
+        n["to"]=links;
+        it.value()=n;
+    }
+    nodes["start"]=QJsonObject{{"kind","start"},{"to",QJsonArray{entry}}};
+    nodes[level]=QJsonObject{{"kind","level"},{"scene","target"},{"to",QJsonArray{"",""}}};
+    return validate(nodes);
+}
+
+// A group ends at level boundaries. Its external ports stay open on insertion.
+QString edit(QJsonObject &graph,const QJsonObject &request,QJsonObject &result) {
+    const auto op=request["operation"].toString(),id=request["id"].toString();
+    auto node=graph.value(id).toObject();
+    if(op=="insertGroup") {
+        const auto group=request["group"].toObject(),nodes=group["nodes"].toObject();
+        const auto entry=group["entry"].toString();
+        const auto issue=validateGroup(nodes,entry);
+        if(!issue.isEmpty())return issue;
+        if(graph.size()+nodes.size()>128)return "Choose a screen group that fits this graph.";
+        QJsonObject mapping;
+        int i=0;
+        for(auto key:nodes.keys()) {
+            do {++i;} while(graph.contains("n"+QString::number(i)));
+            mapping[key]="n"+QString::number(i);
+        }
+        auto draft=graph;
+        const auto origin=nodes[entry].toObject();
+        for(auto key:nodes.keys()) {
+            auto n=nodes[key].toObject();
+            auto links=n["to"].toArray();
+            for(int j=0;j<links.size();++j)links[j]=mapping.value(links.at(j).toString()).toString();
+            n["to"]=links;
+            for(auto axis:{"x","y"})n[axis]=request[axis].toDouble()+n[axis].toDouble()-origin[axis].toDouble();
+            draft[mapping[key].toString()]=n;
+        }
+        graph=draft;
+        result["id"]=mapping[entry];
+        result["mapping"]=mapping;
+    } else if(op=="group") {
+        QJsonObject nodes;
+        QStringList todo{id};
+        while(!todo.isEmpty()) {
+            const auto key=todo.takeFirst();
+            if(nodes.contains(key))continue;
+            auto n=graph.value(key).toObject();
+            if(n.isEmpty() || !n["to"].isArray() || n["kind"]=="level" || n["kind"]=="start")return "Choose a screen. Groups end before Levels.";
+            auto links=n["to"].toArray();
+            for(int j=0;j<links.size();++j) {
+                const auto next=links.at(j).toString();
+                if(!links.at(j).isString())return "Invalid output ID.";
+                if(next.isEmpty() || graph.value(next).toObject()["kind"]=="level")links[j]="";
+                else todo<<next;
+            }
+            n["to"]=links;
+            nodes[key]=n;
+        }
+        const auto issue=validateGroup(nodes,id);
+        if(!issue.isEmpty())return issue;
+        result["group"]=QJsonObject{{"entry",id},{"nodes",nodes}};
+    } else if(op=="put") {
+        auto updated=request["node"].toObject();
+        if((id!="start" && !QRegularExpression("^n[0-9]{1,6}$").match(id).hasMatch()) ||
+           name(updated["kind"].toString()).isEmpty() || (id=="start")!=(updated["kind"]=="start") ||
+           (!graph.contains(id) && graph.size()>=128))return "Choose a valid node and ID.";
+        graph[id]=updated;
+    } else if(node.isEmpty())return "Select an existing Game Flow node.";
+    else if(op=="connect") {
+        const int port=request["port"].toInt(-1);
+        auto links=node["to"].toArray();
+        const auto target=request["target"].toString();
+        if(!request["target"].isString() || target=="start" || (!target.isEmpty() && !graph.contains(target)) ||
+           port<0 || port>=links.size())return "Choose an output and a valid destination.";
+        links[port]=target;
+        node["to"]=links;
+        graph[id]=node;
+    } else if(op=="remove" && id!="start") {
+        graph.remove(id);
+        for(auto it=graph.begin();it!=graph.end();++it) {
+            auto n=it.value().toObject();
+            auto links=n["to"].toArray();
+            for(int i=0;i<links.size();++i) if(links[i]==id) links[i]="";
+            n["to"]=links;it.value()=n;
+        }
+    } else return "Choose put, connect, remove, group or insertGroup. Game Start is required.";
+    return {};
 }
 
 // Walk both kinds of links. Doors retain the scene's existing requirements and inventory.
@@ -107,7 +298,7 @@ QString load(const QString &manifest, const QString &editedPath, const Scene &ed
     if (!file.open(QIODevice::ReadOnly)) return file.errorString();
     const auto header=QJsonDocument::fromJson(file.readAll()).object();
     const bool configured=draft || header.contains("flow");
-    auto graph=draft ? *draft : header["flow"].toObject();
+    auto graph=draft ? *draft : savedGraph(header);
     if (!draft && !graph.isEmpty() && header.contains("assetProject")) {
         error=project_assets::Store(QFileInfo(manifest).absoluteDir()).decodeFlow(graph);
         if (!error.isEmpty()) return error;
@@ -119,6 +310,7 @@ QString load(const QString &manifest, const QString &editedPath, const Scene &ed
             auto issue=readSceneFile(path,library,first);
             if (!issue.isEmpty()) return QFileInfo(path).fileName()+": "+issue;
         }
+        if (first.tiles) first.tiles->saveFile=path;
         return loadPlayWorld(manifest,path,first,editedPath,edited,library,rooms);
     };
     if (!configured) return loadRoom(opening,world);
@@ -223,7 +415,11 @@ QByteArray appendPlayer(QByteArray app,const PlayWorld &world,QString &error) {
         if (node["kind"]=="level") {
             auto path=node["scene"].toString();
             levels[path]=it.key();
-            if (tiles) node["map"]=store(world.rooms.value(path).tiles->json());
+            if (tiles) {
+                auto map=world.rooms.value(path).tiles->json();
+                map["levelId"]=path;
+                node["map"]=store(map);
+            }
         }
         offsets[it.key()]=store(node);
     }

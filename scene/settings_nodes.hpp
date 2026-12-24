@@ -20,7 +20,7 @@ class SettingsNodes final : public QGraphicsView {
     const Scene &source;
     QGraphicsScene graph;
     QComboBox *item, *corner;
-    QSpinBox *hp, *shield, *interval;
+    QSpinBox *hp, *shield, *interval, *cooldown, *damage, *magazine, *reloadTime;
     QList<QGraphicsProxyWidget*> arenaNodes;
     QList<QPair<QGraphicsProxyWidget*,QGraphicsProxyWidget*>> links;
     QString manifest;
@@ -92,11 +92,19 @@ class SettingsNodes final : public QGraphicsView {
         hp=number(2,20);
         shield=number(1,50);
         interval=number(500,10000);
-        auto *start=node(466,74,"Game starts",new QLabel("Arena"),"#63d6bd");
-        arenaNodes<<start<<node(710,0,"Enemy HP",hp,"#a9afff")
-                  <<node(710,76,"Attack interval (ms)",interval,"#a9afff")
-                  <<node(710,152,"Player shield",shield,"#a9afff");
-        for (int i=1;i<arenaNodes.size();++i) links.append(qMakePair(start,arenaNodes[i]));
+        cooldown=number(50,5000); damage=number(1,20); magazine=number(0,99); reloadTime=number(100,10000);
+        magazine->setSpecialValueText("Unlimited");
+        auto *start=node(0,188,"Game starts",new QLabel("Arena"),"#63d6bd");
+        arenaNodes<<start<<node(240,112,"Enemy HP",hp,"#a9afff")
+                  <<node(240,188,"Attack interval (ms)",interval,"#a9afff")
+                  <<node(240,264,"Player shield",shield,"#a9afff")
+                  <<node(480,114,"Weapon",new QLabel("Fire / Reload"),"#63d6bd")
+                  <<node(720,0,"Fire cooldown (ms)",cooldown,"#ffc778")
+                  <<node(720,76,"Shot damage",damage,"#ffc778")
+                  <<node(720,152,"Magazine",magazine,"#ffc778")
+                  <<node(720,228,"Reload (ms)",reloadTime,"#ffc778");
+        for(int i=1;i<4;++i) links.append(qMakePair(start,arenaNodes[i]));
+        for(int i=5;i<arenaNodes.size();++i) links.append(qMakePair(arenaNodes[4],arenaNodes[i]));
     }
     void frame() {
         const auto bounds=sceneRect();
@@ -111,11 +119,37 @@ class SettingsNodes final : public QGraphicsView {
     ItemIndicator hud() const {return {item->currentText().trimmed(),corner->currentText()};}
     std::optional<ArenaRules> arena() const {
         if (!originalArena) return {};
-        return ArenaRules{hp->value(),shield->value(),interval->value()};
+        return ArenaRules{hp->value(),shield->value(),interval->value(),cooldown->value(),damage->value(),magazine->value(),reloadTime->value()};
     }
     bool arenaChanged() const {return originalArena && arena()->json()!=originalArena->json();}
     bool hudChanged() const {return hud().json()!=original.json();}
     bool pending() const {return !loading && (arenaChanged() || hudChanged());}
+    QJsonObject draftData() const {
+        QJsonObject data;
+        if(hudChanged())data["hud"]=QJsonObject{{"item",item->currentText()},{"corner",corner->currentText()}};
+        if(arenaChanged())data["arena"]=arena()->json();
+        return data;
+    }
+    void restoreDraft(const QJsonObject &data) {
+        loading=true;
+        const auto indicator=data["hud"].toObject();
+        if(indicator["item"].isString() && corner->findText(indicator["corner"].toString())>=0) {
+            item->setEditText(indicator["item"].toString());
+            corner->setCurrentText(indicator["corner"].toString());
+        }
+        const auto options=data["arena"].toObject();
+        if(originalArena && !options.isEmpty()) {
+            hp->setValue(options["enemyHP"].toInt(hp->value()));
+            shield->setValue(options["shield"].toInt(shield->value()));
+            interval->setValue(options["interval"].toInt(interval->value()));
+            cooldown->setValue(options["cooldown"].toInt(ArenaRules{}.cooldown));
+            damage->setValue(options["damage"].toInt(ArenaRules{}.damage));
+            magazine->setValue(options["magazine"].toInt(ArenaRules{}.magazine));
+            reloadTime->setValue(options["reload"].toInt(ArenaRules{}.reload));
+        }
+        loading=false;
+        if(changed)changed();
+    }
     bool stale() const {
         return source.arena.has_value()!=originalArena.has_value() ||
             (source.arena && source.arena->json()!=originalArena->json()) ||
@@ -141,13 +175,17 @@ class SettingsNodes final : public QGraphicsView {
             hp->setValue(originalArena->enemyHP);
             shield->setValue(originalArena->shield);
             interval->setValue(originalArena->interval);
+            cooldown->setValue(originalArena->cooldown);
+            damage->setValue(originalArena->damage);
+            magazine->setValue(originalArena->magazine);
+            reloadTime->setValue(originalArena->reload);
         }
         itemChoices(*item,source,original.item);
         item->lineEdit()->setPlaceholderText("Empty disables the HUD");
         corner->setCurrentText(original.corner);
         item->setEnabled(error.isEmpty());
         corner->setEnabled(error.isEmpty());
-        setSceneRect(originalArena ? QRectF(-14,-8,922,236) : QRectF(-14,-8,452,84));
+        setSceneRect(originalArena ? QRectF(-14,-8,932,348) : QRectF(-14,-8,452,84));
         frame();
         loading=false;
         return error;

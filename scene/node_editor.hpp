@@ -12,11 +12,13 @@ struct PlayState;
 struct ObjectEvent;
 
 // The panel owns its working graph. Only validated edits enter scene history.
+class QMenu;
 class NodeEditor : public QWidget {
   public:
     static NodeEditor *create(const Scene &scene,const Library &library);
     virtual void target(int index, const QString &name, const QString &manifest, bool reveal=false) = 0;
     virtual int ruleForProp(const QUuid &id) const = 0;
+    virtual bool applyObjectPreset(const studio_nodes::Preset &preset)=0;
     virtual void showLibrary() = 0;
     FlowEditor *flowEditor = nullptr;
     virtual void showFlow() = 0;
@@ -24,12 +26,16 @@ class NodeEditor : public QWidget {
     virtual void trace(int row,const PlayState *state=nullptr,int breakpoint=0) = 0;
     std::function<void(int)> setBreakpoint;
     virtual void showSettings() = 0;
+    enum class Page { Rules, Object, Flow, Settings };
+    virtual Page page() const=0;
+    virtual bool libraryActive() const=0;
     virtual void showSceneRules() = 0;
     virtual void refreshObjects() = 0;
     virtual void reload() = 0;
     virtual void sync() = 0;
     virtual QJsonObject draftData() const=0;
     virtual void restoreDraft(const QJsonObject &data)=0;
+    virtual void openNodeEditor(int index)=0;
     virtual void locateNode(int index,QUuid prop={})=0;
     virtual bool pending() const = 0;
     virtual bool apply() = 0;
@@ -40,14 +46,19 @@ class NodeEditor : public QWidget {
     std::function<void(const QJsonArray &, const QJsonArray &,const std::optional<ArenaRules> &)> commit;
     std::function<void()> pendingChanged,graphChanged,ribbonChanged;
     QList<QAction *> sceneCommands;
+    QAction *snapLayers=nullptr,*minimap=nullptr,*expandGraph=nullptr;
+    QMenu *addNodeMenu=nullptr,*subgraphsMenu=nullptr;
+    virtual void chooseLayerType(bool panel)=0;
     virtual bool sceneRulesVisible() const=0;
     static QIcon presetPreview(const studio_nodes::Preset &preset);
     std::function<void(audio_studio::Clip,audio_studio::ApplyTrack)> editAudio;
+    virtual bool designerPending() const=0;
     virtual QWidget *interfaceDesigner()=0;
     virtual void prepareDesigner(bool reset=false)=0;
     std::function<void()> openDesigner,returnToGraph;
     virtual void insertAudio(const QString &track,bool effect)=0;
     virtual void insertPreset(const studio_nodes::Preset &preset)=0;
+    std::function<QString(int,ObjectEvent,QUuid,QJsonArray,QJsonArray,QJsonObject*)> pasteBehavior;
     std::function<void(int,const ObjectEvent &,bool,bool)> commitObject;
     std::function<void()> frameTarget;
     std::function<void(int)> selectObject;

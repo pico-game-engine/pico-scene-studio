@@ -1,3 +1,6 @@
+#include "tracker.hpp"
+#include "clip_drag.hpp"
+#include "item_shortcuts.hpp"
 #include "project_assets.hpp"
 #include "studio_tools.hpp"
 #include "tool_form.hpp"
@@ -7,6 +10,8 @@
 #include <QHeaderView>
 #include <QInputDialog>
 #include <QLabel>
+#include <QMessageBox>
+#include <QToolButton>
 #include <QLineEdit>
 #include <QPushButton>
 #include <QTreeWidget>
@@ -15,14 +20,23 @@
 
 namespace project_assets {
 namespace {
+class AssetTree final : public QTreeWidget {
+public:
+    std::function<QMimeData *(int)> dragClip;
+    QMimeData *mimeData(const QList<QTreeWidgetItem *> &items) const override {
+        if(!dragClip || items.size()!=1) return nullptr;
+        return dragClip(items.first()->data(0,Qt::UserRole).toInt());
+    }
+};
 class Browser final : public ToolForm {
     QString manifest;
     QDir root;
     std::function<void(const Entry &,const QJsonValue &)> use;
     QList<Entry> entries;
     QLineEdit *search=new QLineEdit;
+    AssetCommand command;
     QComboBox *filter=new QComboBox;
-    QTreeWidget *tree=new QTreeWidget;
+    AssetTree *tree=new AssetTree;
     QLabel *summary=new QLabel,*detail=new QLabel;
     QPushButton *load=new QPushButton("Open"),*rename=new QPushButton("Rename file…");
     const Entry *selected() const {
@@ -31,17 +45,20 @@ class Browser final : public ToolForm {
     }
     void describe() {
         auto *item=selected();
-        rename->setEnabled(item && !item->id.isEmpty());
-        load->setEnabled(item);
+        rename->setEnabled(item && item->issue.isEmpty() && !item->id.isEmpty());
+        load->setEnabled(item && item->issue.isEmpty());
         if (!item) {detail->setText("Select a file to see its saved dependencies.");return;}
+        const bool midi=studio_tracker::isSequence(item->path);
         const bool audio=item->kind=="music" || item->kind=="sound";
         const bool model=item->kind=="model" || item->kind=="sprite";
-        load->setText(audio ? "Audio Studio" : model ? "Asset Library" : (item->kind=="group" || item->kind=="behavior") ? "Node Library" : "Show folder");
+        load->setText(midi ? (studio_tracker::isModule(item->path)?"Open tracker…":"Open MIDI…") : audio ? "Audio Studio" : model ? "Asset Library" : (item->kind=="group" || item->kind=="behavior") ? "Node Library" : "Show folder");
         QString text=item->path;
         if (!item->id.isEmpty()) {
             text+="\nID  "+item->id.left(12);
             text+=item->uses.isEmpty() ? "   ·   Unused in saved scenes" : "\nUsed in  "+item->uses.join(", ");
         } else text+="\nSource file · Kept in the project archive";
+        if(!item->parents.isEmpty())text+="\nReferenced by  "+item->parents.join(", ");
+        if(!item->issue.isEmpty())text+="\n"+item->issue;
         if (item->duplicate) text+="\nDuplicate content";
         detail->setText(text);
         detail->setToolTip(item->id);
@@ -51,11 +68,11 @@ class Browser final : public ToolForm {
         int duplicates=0,unused=0;
         for (int i=0;i<entries.size();++i) {
             const auto &entry=entries[i];
-            const bool orphan=!entry.id.isEmpty() && entry.uses.isEmpty();
+            const bool orphan=!entry.id.isEmpty() && entry.issue.isEmpty() && entry.uses.isEmpty() && entry.parents.isEmpty();
             duplicates+=entry.duplicate;
             unused+=orphan;
-            if ((filter->currentIndex()==1 && !orphan) || (filter->currentIndex()==2 && !entry.duplicate)) continue;
-            const auto text=entry.path+" "+entry.kind+" "+entry.name+" "+entry.id+" "+entry.uses.join(" ");
+            if ((filter->currentIndex()==1 && !orphan) || (filter->currentIndex()==2 && !entry.duplicate) || (filter->currentIndex()==3 && entry.issue.isEmpty())) continue;
+            const auto text=entry.path+" "+entry.kind+" "+entry.name+" "+entry.id+" "+entry.uses.join(" ")+" "+entry.parents.join(" ");
             if (!text.contains(search->text().trimmed(),Qt::CaseInsensitive)) continue;
             auto label=entry.kind;
             if (label=="sound") label="Sound FX";
@@ -63,7 +80,10 @@ class Browser final : public ToolForm {
             label[0]=label[0].toUpper();
             auto *row=new QTreeWidgetItem(tree,{entry.name,label,entry.id.isEmpty() ? "–" : QString::number(entry.uses.size())});
             row->setData(0,Qt::UserRole,i);
-            row->setToolTip(0,entry.path);
+            if(entry.id.isEmpty() || (entry.kind!="music" && entry.kind!="sound")) {
+                row->setFlags(row->flags() & ~Qt::ItemIsDragEnabled);
+                row->setToolTip(0,entry.path);
+            } else row->setToolTip(0,entry.path+"\nDrag to Scene rules to add a copy of the clip.");
             row->setTextAlignment(2,Qt::AlignCenter);
             if (entry.path==preferred) tree->setCurrentItem(row);
         }
@@ -79,47 +99,87 @@ class Browser final : public ToolForm {
         populate(preferred);
         if (!error.isEmpty()) detail->setText(error);
     }
-    void addSource() {
-        const auto path=QFileDialog::getOpenFileName(this,"Add source file",{},
-            "Source files (*.png *.jpg *.jpeg *.bmp *.svg *.ttf *.otf *.wav *.ogg *.mid *.midi *.mp3 *.blend *.obj *.gltf *.glb *.picoprefab)");
-        if (path.isEmpty()) return;
-        const QFileInfo file(path);
-        const auto suffix=file.suffix().toLower();
-        QString folder;
-        if (QStringList{"ttf","otf"}.contains(suffix)) folder="assets/fonts";
-        else if (QStringList{"ogg","mp3","mid","midi"}.contains(suffix)) folder="assets/audio/music";
-        else if (suffix=="wav") folder="assets/audio/sfx";
-        else if (suffix=="picoprefab") folder="prefabs";
-        else if (QStringList{"blend","obj","gltf","glb"}.contains(suffix)) folder="assets/models";
-        else if (QStringList{"png","jpg","jpeg","bmp","svg"}.contains(suffix)) folder="assets/textures";
-        else {detail->setText("Unsupported source file.");return;}
-        const auto dir=directory(manifest,folder);
-        if (dir.isEmpty() || file.fileName().startsWith('.') || !QFile::copy(path,QDir(dir).filePath(file.fileName()))) {
-            detail->setText("Could not copy the source. Check the folder and choose a unique file name.");return;
+    void execute(QJsonObject request,bool review=true) {
+        QJsonObject result;
+        if(review) {
+            request["preview"]=true;
+            auto issue=command(request,result);
+            if(!issue.isEmpty()){detail->setText(issue);return;}
+            auto files=result["files"].toVariant().toStringList();
+            QString text=request["operation"]=="delete" ? "Move the unused file to .studio/recovery?" :
+                request["operation"]=="restore" ? "Restore the original asset from this file?" :
+                QString("Replace references in %1 saved files? Affected scenes reload and their Undo history resets. Originals go to .studio/recovery.").arg(files.size());
+            QMessageBox box(QMessageBox::Question,"Project Assets",text,QMessageBox::Ok|QMessageBox::Cancel,this);
+            box.setDefaultButton(QMessageBox::Cancel);
+            box.setDetailedText(files.join('\n'));
+            if(box.exec()!=QMessageBox::Ok)return;
         }
+        request["preview"]=false;
+        request["confirm"]=true;
+        auto issue=command(request,result);
+        if(!issue.isEmpty()){detail->setText(issue);return;}
         search->clear();
         filter->setCurrentIndex(0);
-        refresh(folder+"/"+file.fileName());
+        refresh(result["path"].toString());
+        if(result.contains("backup"))detail->setText("Original files saved in "+result["backup"].toString());
+    }
+    void manageSelected(QString op) {
+        if(!selected())return;
+        auto entry=*selected();
+        QJsonObject request{{"id",entry.id},{"operation",op}};
+        if(op=="restore") {
+            auto path=QFileDialog::getOpenFileName(this,"Restore asset",{},"Studio asset (*.picoasset)");
+            if(path.isEmpty())return;
+            request["path"]=path;
+        }
+        if(op=="replace") {
+            QStringList options,ids;
+            for(const auto &candidate:entries) {
+                if(candidate.id==entry.id || candidate.id.isEmpty() || !candidate.issue.isEmpty() ||
+                   (entry.kind!="missing" && entry.kind!=candidate.kind))continue;
+                options<<candidate.name+" · "+candidate.kind+" · "+candidate.path;
+                ids<<candidate.id;
+            }
+            if(options.isEmpty()){detail->setText("Import another compatible .picoasset with Add source… first.");return;}
+            bool ok=false;
+            auto item=QInputDialog::getItem(this,"Replace References",entry.name+" →",options,0,false,&ok);
+            if(!ok)return;
+            request["replacement"]=ids.at(options.indexOf(item));
+        }
+        execute(request);
+    }
+    void actionsForSelection(std::function<void(QString,std::function<void()>)> add) {
+        auto *e=selected();
+        if(!e || e->id.isEmpty())return;
+        if(!e->issue.isEmpty())add("Restore Original…",[this]{manageSelected("restore");});
+        if(!e->uses.isEmpty() || !e->parents.isEmpty())add("Replace References…",[this]{manageSelected("replace");});
+        else if(e->issue.isEmpty())add("Delete Unused…",[this]{manageSelected("delete");});
+    }
+    void addSource() {
+        const auto path=QFileDialog::getOpenFileName(this,"Add source file",{},
+            "Source files (*.png *.jpg *.jpeg *.bmp *.svg *.ttf *.otf *.wav *.ogg *.mid *.midi *.xm *.mod *.s3m *.it *.mptm *.mtm *.669 *.stm *.far *.okt *.med *.mp3 *.blend *.obj *.gltf *.glb *.picoprefab *.picoasset)");
+        if (path.isEmpty()) return;
+        execute({{"operation","import"},{"path",path}},false);
     }
     void renameFile() {
         auto *item=selected();
         if (!item || item->id.isEmpty()) return;
+        const auto id=item->id;
         const QFileInfo original(root.filePath(item->path));
         bool ok=false;
         const auto name=QInputDialog::getText(this,"Rename file","File name without extension",QLineEdit::Normal,
                                               original.completeBaseName(),&ok).trimmed();
         if (!ok || name==original.completeBaseName()) return;
-        if (name.isEmpty() || name.startsWith('.') || name.contains('/') || name.contains('\\') || name.contains(':')) {
-            detail->setText("Enter a file name without a path.");return;
-        }
-        const auto target=original.dir().filePath(name+".picoasset");
-        if (!QFile::rename(original.filePath(),target)) {detail->setText("Cannot rename this file. Check the name and folder permissions.");return;}
-        refresh(root.relativeFilePath(target));
+        execute({{"operation","rename"},{"id",id},{"name",name}},false);
     }
     void openEntry() {
         const auto *selectedEntry=selected();
-        if (!selectedEntry) return;
+        if (!selectedEntry || !selectedEntry->issue.isEmpty()) return;
         const auto item=*selectedEntry;
+        if(studio_tracker::isSequence(item.path)) {
+            use(item,"music");
+            return;
+        }
         if (!QStringList{"music","sound","model","sprite","group","behavior"}.contains(item.kind)) {
             QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(root.filePath(item.path)).absolutePath()));
             return;
@@ -133,8 +193,8 @@ class Browser final : public ToolForm {
         use(item,data);
     }
 public:
-    Browser(QWidget *host,QString path,decltype(use) callback)
-        : ToolForm(host),manifest(path),root(QFileInfo(path).absoluteDir()),use(std::move(callback)) {
+    Browser(QWidget *host,QString path,decltype(use) callback,AssetCommand run)
+        : ToolForm(host),manifest(path),root(QFileInfo(path).absoluteDir()),use(std::move(callback)),command(std::move(run)) {
         setWindowTitle("Project Assets");
         auto *body=new QVBoxLayout(this);
         auto *bar=new QHBoxLayout;
@@ -142,7 +202,7 @@ public:
         search->setPlaceholderText("Find asset, scene or ID…");
         search->setClearButtonEnabled(true);
         filter->setObjectName("ProjectAssetFilter");
-        filter->addItems({"All files","Unused","Duplicates"});
+        filter->addItems({"All files","Unused","Duplicates","Missing or damaged"});
         auto *reload=new QPushButton("Refresh");
         auto *source=new QPushButton("Add source…");
         source->setToolTip("Keep a source file in the editable project. The device build uses Studio assets.");
@@ -166,11 +226,41 @@ public:
         body->addWidget(detail);
         auto *buttons=new QHBoxLayout;
         auto *folder=new QPushButton("Project folder");
+        auto *manage=new QToolButton;
+        auto *menu=new QMenu(manage);
+        manage->setMenu(menu);manage->setText("Manage");
+        manage->setToolTip("Replace saved references, restore missing files or remove unused assets.");
+        manage->setPopupMode(QToolButton::InstantPopup);
+        connect(menu,&QMenu::aboutToShow,this,[this,menu]{
+            menu->clear();
+            actionsForSelection([this,menu](QString label,std::function<void()> run){menu->addAction(label,this,run);});
+            if(menu->isEmpty())menu->addAction("Select a Studio asset")->setEnabled(false);
+        });
+        buttons->addWidget(manage);
         buttons->addWidget(load);buttons->addWidget(rename);buttons->addWidget(folder);
         body->addLayout(buttons);
         connect(search,&QLineEdit::textChanged,this,[this]{populate();});
         connect(filter,&QComboBox::currentIndexChanged,this,[this]{populate();});
         connect(tree,&QTreeWidget::currentItemChanged,this,[this]{describe();});
+        tree->setDragEnabled(true);
+        tree->setDefaultDropAction(Qt::CopyAction);
+        tree->dragClip=[this](int i)->QMimeData*{
+            if(i<0 || i>=entries.size()) return nullptr;
+            const auto &entry=entries[i];
+            QJsonValue data;
+            if(entry.id.isEmpty() || (entry.kind!="music" && entry.kind!="sound") ||
+               !Store(root).read(entry.id,data).isEmpty() || !data.isString()) return nullptr;
+            return new audio_studio::ClipDrag({data.toString(),entry.kind=="sound"});
+        };
+        itemShortcuts(tree,[this](auto add,auto*){
+            if(selected() && studio_tracker::isSequence(selected()->path)) {
+                const QString prefix=studio_tracker::isModule(selected()->path)?"Open tracker":"Open MIDI";
+                add(prefix+" as Music",[this]{openEntry();});
+                add(prefix+" as Sound FX",[this,entry=*selected()]{use(entry,"sound");});
+            } else if(load->isEnabled()) add(load->text(),[this]{openEntry();});
+            if(rename->isEnabled()) add(rename->text(),[this]{renameFile();});
+            actionsForSelection(add);
+        });
         connect(tree,&QTreeWidget::itemActivated,this,[this]{openEntry();});
         connect(load,&QPushButton::clicked,this,[this]{openEntry();});
         connect(rename,&QPushButton::clicked,this,[this]{renameFile();});
@@ -181,8 +271,8 @@ public:
 };
 }
 
-void browse(QWidget *parent,const QString &manifest,std::function<void(const Entry &,const QJsonValue &)> use) {
-    auto *browser=new Browser(parent,manifest,std::move(use));
+void browse(QWidget *parent,const QString &manifest,std::function<void(const Entry &,const QJsonValue &)> use,AssetCommand command) {
+    auto *browser=new Browser(parent,manifest,std::move(use),std::move(command));
     browser->present();
 }
 }

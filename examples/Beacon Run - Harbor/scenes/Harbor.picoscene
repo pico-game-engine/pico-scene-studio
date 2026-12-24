@@ -236,6 +236,34 @@
       "beacon=4",
       "finish",
       "You restored the light"
+    ],
+    [
+      "start",
+      "always",
+      "",
+      "call",
+      "harborTheme"
+    ],
+    [
+      "revisit",
+      "always",
+      "",
+      "call",
+      "harborTheme"
+    ],
+    [
+      "function:harborTheme",
+      "always",
+      "",
+      "music",
+      "HomePort|180|262,0,330,392,440,392,330,0,294,0,349,440,392,330,294,0"
+    ],
+    [
+      "revisit",
+      "stage",
+      "beacon=4",
+      "sound",
+      "Medal|100|523,659,784,1047"
     ]
   ]
 }

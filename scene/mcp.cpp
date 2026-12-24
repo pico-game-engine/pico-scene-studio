@@ -1,0 +1,322 @@
+#include "mcp.hpp"
+#include "tracker.hpp"
+#include <QApplication>
+#include <QBuffer>
+#include <QDir>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QTimer>
+#include <QWidget>
+#include <cstdio>
+#ifdef Q_OS_WIN
+#include <windows.h>
+#include <io.h>
+#include <fcntl.h>
+#else
+#include <poll.h>
+#include <unistd.h>
+#endif
+
+namespace studio_mcp {
+using Object=QJsonObject;
+using Array=QJsonArray;
+Object error(const QString &message) {return {{"error",message}};}
+
+QString path(const QString &root,const QString &requested) {
+    if(requested.isEmpty() || requested.contains(QChar(0))) return {};
+    QFileInfo file(QDir(root),requested);
+    if(file.isSymLink() || file.fileName()==".." || file.fileName()==".") return {};
+    const auto parent=file.absoluteDir().canonicalPath();
+    if(parent.isEmpty()) return {};
+    const auto result=QDir(parent).filePath(file.fileName());
+    const auto relative=QDir(root).relativeFilePath(result);
+    if(relative==".." || relative.startsWith("../") || QDir::isAbsolutePath(relative)) return {};
+    return result;
+}
+
+Object writeNew(const QString &path,const QByteArray &data) {
+    QFile output(path);
+    if(path.isEmpty() || data.isEmpty() || !output.open(QIODevice::NewOnly|QIODevice::WriteOnly))
+        return error("Choose a new file in the workspace.");
+    if(output.write(data)!=data.size() || !output.flush()) {
+        output.remove();
+        return error("Incomplete write.");
+    }
+    return {{"path",path},{"bytes",data.size()}};
+}
+
+static Array catalogue(bool ui) {
+    Array tools;
+    auto add=[&](QString name,QString description,QString parameters={}) {
+        Object properties;
+        Array required;
+        for(auto field:parameters.split(' ',Qt::SkipEmptyParts)) {
+            const bool optional=field.startsWith('?');
+            if(optional) field.remove(0,1);
+            const auto key=field.section(':',0,0);
+            const auto type=field.contains(':')?field.section(':',1):"string";
+            if(!optional) required<<key;
+            Object schema{{"type",type}};
+            if(type=="array") schema["items"]=Object{};
+            properties[key]=schema;
+        }
+        tools.append(Object{{"name",name},{"description",description},
+            {"inputSchema",Object{{"type","object"},{"properties",properties},{"required",required},{"additionalProperties",false}}},
+            {"outputSchema",Object{{"type","object"},{"additionalProperties",true}}}});
+    };
+    add("studio.status","Inspect workspace, selection, pending edits, history, file, project and revision. includeDrafts returns pending graph, flow, settings and designer recovery data.","?includeDrafts:boolean");
+    add("studio.coverage","Audit palette commands and other editor operations against discovered tools. Includes stable commandId values, workspace counts, access limits and verification gaps.");
+    add("studio.welcome","Read workspace recent files and startup preference. Changing showOnStartup requires confirm=true.","?showOnStartup:boolean ?preview:boolean ?confirm:boolean");
+    add("studio.walkthrough","Read the First game walkthrough or show a step by one-based number without launching its action.","?step:integer");
+    add("studio.log","Read up to 500 log lines from this session. Opening the desktop log folder requires --mcp-ui and confirm=true.","?lines:integer ?openFolder:boolean ?confirm:boolean");
+    add("studio.repeat","Inspect the last repeatable project check, build check or debug command. Pass confirm=true to repeat.","revision:integer ?confirm:boolean");
+    add("studio.quit","Close this clean, stopped MCP editor with confirm=true. Refuses unsaved edits.","revision:integer confirm:boolean");
+    add("studio.commands","List editor commands, availability and shortcuts. Set shortcut by commandId or numeric id (empty clears) or reset=true. Preview or confirm=true. Interactive dispatch requires --mcp-ui.","?commandId ?id:integer ?shortcut ?reset:boolean ?preview:boolean ?confirm:boolean");
+    add("studio.problems","Run editor checks and return source locations.");
+    add("studio.undo","Undo the last scene edit.","revision:integer");
+    add("studio.redo","Redo a scene edit.","revision:integer");
+    add("studio.capture","Capture a new PNG. target=game captures active Play, editor (default) captures Studio or the active dialog.","path ?target");
+    add("project.create","Create and open a project in a new folder. Starter: room, tiles, exploration, keydoor, arena, maze, dungeon, escape, quest, mystery.","path starter");
+    add("project.open","Open a .picoproject in this workspace.","path");
+    add("project.dashboard","Read Project Dashboard counts, task states, progress and warnings without opening a window.");
+    add("prefab.save","Save selected free props and their logic in a new .picoprefab file.","revision:integer path");
+    add("prefab.insert","Insert a .picoprefab two units along X from selection or spawn. Set linked=true to inherit properties.","revision:integer path ?linked:boolean ?preview:boolean");
+    add("prefab.update","Apply, revert, unlink or refresh a linked prop from its original path. Use lowercase operation, optional property (yaw, pitch, roll, sx, sy, sz, height or interaction fields). Preview changes before confirm=true.","revision:integer operation ?property ?path ?preview:boolean ?confirm:boolean");
+    add("build.output","Read the latest Build Output report and path.");
+    add("project.inspect","List levels, currentRoom, openingRoom, Game Flow entry, unreachable levels, settings and shared assets.");
+    add("project.from_scene","Create and open a new project from the current scene and its linked rooms.","revision:integer path");
+    add("project.upgrade","Upgrade an older project into a new folder and open the copy.","revision:integer path");
+    add("project.create_level","Create and open a same-type starter level, or duplicate the current saved level. Preview checks the name only.","revision:integer name ?duplicate:boolean ?preview:boolean");
+    add("project.open_level","Open a relative room listed by project.inspect.","revision:integer room");
+    add("project.set_opening","Set and open a project room. Saved Game Flow takes precedence. Confirm with overwrite=true.","revision:integer room ?preview:boolean ?overwrite:boolean");
+    add("project.boards","List stable board IDs, display sizes and preview-only targets.");
+    add("project.settings","Patch title, author, version, board (ID or auto), previewBoard (auto only) or grayLevels (0/2/4/16). Confirm with overwrite=true.","revision:integer settings:object ?preview:boolean ?overwrite:boolean");
+    add("project.asset","Inspect or change saved project assets. Use operation inspect, import (path), rename (id, name without extension), replace (id, replacement ID), restore (id, original .picoasset path), delete (unused id to recovery). Optional manifest for repair before opening. Use preview=true then confirm=true. Replacement reloads affected scenes.","revision:integer operation ?manifest ?id ?path ?name ?replacement ?preview:boolean ?confirm:boolean");
+    add("project.asset_read","Read a shared asset by project.inspect ID.","id");
+    add("game.settings","Inspect HUD and Arena settings. Supply hud (item, corner) or arena (enemyHP, shield, interval, optional cooldown and reload in ms, damage, magazine with 0 for unlimited) to edit one. Project HUD writes require overwrite=true.","revision:integer ?hud:object ?arena:object ?preview:boolean ?overwrite:boolean");
+    add("world.inspect","List 3D rooms, outgoing links, eligible door IDs and current player start.");
+    add("world.update","Set door destination (relative room or empty to stay) or player start as one undoable edit.","revision:integer ?door ?destination ?x:number ?z:number ?heading:number ?preview:boolean");
+    add("play.project","Start Play Game with the saved Game Flow. Use play.inspect, play.input and play.stop.","revision:integer");
+    add("build.budget","Report estimated peak bytes and resource details per 3D room, including disconnected rooms.");
+    add("flow.inspect","Read the project Game Flow graph and its output port labels.");
+    add("flow.edit","Level nodes accept carry such as item:Key,flag:ready,counter:gold,quest:courier. Branch test stage takes courier=1. Return a draft from the current or supplied graph. Use put (id, node), connect (id, zero-based port, target), remove (id), group (id, optional saveAs with confirm), insertGroup (group, x, y). Branch uses test equals/atleast/below/count with value name=N or has/lacks/flag with a name. Outputs True then False. Use flow.check and flow.save to commit.","revision:integer operation ?graph:object ?node:object ?id ?port:integer ?target ?group:object ?x:integer ?y:integer ?saveAs ?confirm:boolean");
+    add("flow.check","Validate Game Flow. Separate music and sound nodes take clip strings from graph.presets and one to target. Music loops across screens, stopMusic ends it, sound waits for completion.","graph:object");
+    add("flow.save","Validate and write Game Flow to the current project manifest. Requires overwrite=true. Use flow.check first.","revision:integer graph:object overwrite:boolean");
+    add("project.archive","Write a new editable ZIP from saved project files.","path");
+    add("scene.new","Open an empty standalone 3D scene if all edits have been saved.","revision:integer");
+    add("city.inspect","Inspect grid addresses, object IDs, model availability and allowed choices.");
+    add("city.import","Import the standard city .sprite3d models from a workspace folder into the session. saveToLibrary=true persists them.","revision:integer path ?preview:boolean ?saveToLibrary:boolean");
+    add("city.place","Place a road, lot or block, or edit an existing road or lot by ID. Use axis X or Z for roads and lot 1–20 for buildings. Choice is a zero-based index.","revision:integer kind col:integer row:integer ?axis ?lot:integer ?choice:integer ?id ?preview:boolean");
+    add("city.full","Generate a standalone city using available models. Preview counts first. Requires confirm=true and saved edits.","revision:integer ?preview:boolean ?confirm:boolean");
+    add("scene.open","Open an existing .picoscene in this workspace.","path");
+    add("scene.inspect","Return editable scene JSON, including tile art, transforms, events and rules.");
+    add("scene.apply","Validate a complete scene.inspect document and apply as one undoable edit. Keep the game type.","revision:integer document:object ?preview:boolean");
+    add("scene.save","Save a new standalone scene with path or update the current file with overwrite=true. Use scene.copy for a separate copy.","revision:integer ?path ?overwrite:boolean");
+    add("scene.copy","Write a new portable .picoscene without changing the open file.","path");
+    add("scene.objects","List object IDs, positions, rotations, scales, selection, visibility and locks.");
+    add("scene.select","Select an active prop by UUID, optionally including additional object IDs.","id ?also:array");
+    add("scene.arrange","Arrange the current selection. Use alignX/Y/Z, distributeX/Y/Z or transform with optional pitch, yaw, roll in degrees and scale factor. Preview returns proposed objects.","revision:integer operation ?pitch:number ?yaw:number ?roll:number ?factor:number ?preview:boolean");
+    add("scene.visibility","Apply hide, isolate or lock to the selection, or showAll or unlockAll. Session only. Inspect with scene.objects.","revision:integer operation");
+    add("studio.settings","Inspect editor settings, defaults, choices, ranges and capabilities including ribbonMode, Music and FX chips, MIDI and tracker conversion. Patch settings with preview=true or persist with confirm=true. No device connections or execution permissions.","?settings:object ?preview:boolean ?confirm:boolean");
+    add("studio.view","List viewport modes or switch to a listed view in the 3D editor.","?view");
+    add("studio.layout","List layouts, ribbon groups and pins. Use operation ribbon with ribbon {mode: 0 expanded, 1 compact, 2 collapsed, order: group IDs, hidden: group IDs, pins: command names}. Preview or confirm=true. Layouts support save, restore and reset with confirm=true, plus overwrite=true to replace.","?operation ?name ?ribbon:object ?preview:boolean ?confirm:boolean ?overwrite:boolean");
+    add("studio.panels","List panel keys and tool tabs. Set open or use toggle=true for a panel or ribbon shortcut.","?panel ?open:boolean ?toggle:boolean ?expanded:boolean ?minimap:boolean");
+    add("studio.pie","List contexts, available commands and slice order. Supply context and 2–8 unique command keys to save an order. Use confirm=true to persist.","?context ?commands:array ?preview:boolean ?confirm:boolean");
+    add("studio.help","Search the offline guide or read a listed HTML article as text.","?query ?article");
+    add("studio.about","Inspect the Studio version and supported access mode.");
+    add("studio.history","Inspect scene Undo history and current position.");
+    add("scene.duplicate","Duplicate props and linked rules in one Undo step. Preview returns temporary ids and added rules.","revision:integer ?preview:boolean");
+    add("object.inspect","Read a prop by scene.objects ID, including labels, transform, interaction and rule references.","id");
+    add("object.update","Patch name, tags, layer, x, y, z, pitch, yaw, roll or scale [x,y,z]. Use ground=true to snap.","revision:integer id properties:object ?preview:boolean");
+    add("object.event","Patch interaction fields from object.inspect. Set trigger to touch, interact or empty to clear. Set openTarget to empty to unlink.","revision:integer id event:object ?preview:boolean");
+    add("object.behavior","Read behavior by prop ID. Use saveAs to save the current behavior as a reusable project group. Supply assembly or preset from graph.presets with optional prompt, required, give, message, otherwise inputs. A single Damage enemy accepts integer hp and damage plus text drop and signal. A portal requires inputs.destination. Preview changes (added, removed, shared and retained rules) before confirm=true replaces interaction, contact and matching collision rules. Include layout to keep notes.","revision:integer id ?saveAs ?assembly:object ?preset ?inputs:object ?preview:boolean ?confirm:boolean");
+    add("object.copy_behavior","Copy active behavior to the other selected props. Preview affected IDs and rule changes before confirm=true.","revision:integer ?preview:boolean ?confirm:boolean");
+    add("scene.player","Inspect or change the 3D player start, heading and eye height.","revision:integer ?x:number ?z:number ?heading:number ?eyeHeight:number ?preview:boolean");
+    add("asset.list","List available asset keys, names, categories and favorites for scene.place.");
+    add("asset.organize","Change a library category or favorite flag. confirm=true persists local preferences.","revision:integer asset ?category ?favorite:boolean ?preview:boolean ?confirm:boolean");
+    add("asset.inspect","Inspect mesh animation, optional geometry with UVs or RGB565-LE texture hex. Supply pose for posed vertices.","asset ?geometry:boolean ?texture:boolean ?pose:integer");
+    add("asset.generators","List procedural recipes, defaults and valid ranges for Tree, Rock and Building.");
+    add("asset.generate","Compile a recipe from asset.generators into a new session model. saveToLibrary=true also saves to your user library.","revision:integer name recipe:object ?preview:boolean ?saveToLibrary:boolean");
+    add("asset.edit","Copy and edit a mesh. Use color (#RRGGBB), scale or offset [x,y,z], optional face indices, animation from asset.inspect, texture (width, height, fill, rects), projectUV (-1 auto or 0–2) or bakeBillboard. Supply id for undoable replacement, all=true for matching instances. saveToLibrary=true persists.","revision:integer asset name ?id ?all:boolean ?faces:array ?color ?scale:array ?offset:array ?animation:object ?texture:object ?projectUV:integer ?bakeBillboard:boolean ?preview:boolean ?saveToLibrary:boolean");
+    add("terrain.inspect","List terrain IDs, presets, brush names and materials, or read a surface and samples by ID.","?id");
+    add("terrain.generate","Generate terrain or replace the specified surface. Settings include preset index, seed, width, depth, cells (8/16/32), frequency, water, roughness and elevation.","revision:integer ?id ?settings:object ?preview:boolean");
+    add("terrain.sculpt","Apply a brush at world x,z. Paint uses a material index. Flatten uses target height.","revision:integer id brush x:number z:number ?radius:number ?strength:number ?target:number ?material:integer ?preview:boolean");
+    add("terrain.scatter","Scatter an asset or its category on dry terrain, using reproducible placement and one Undo step.","revision:integer id asset ?category:boolean ?seed:integer ?count:integer ?low:number ?high:number ?slope:number ?preview:boolean");
+    add("terrain.save","Save terrain to your user library and associate this instance. Requires confirm=true. Undo restores the instance only.","revision:integer id name ?preview:boolean ?confirm:boolean");
+    add("scene.place","Place an asset at x,z in the active 3D room.","revision:integer asset x:number z:number");
+    add("tiles.actor","Add, update or remove a tile actor by unique signal name. Actor fields: name, x, y, behavior (still, horizontal, vertical, chase, navigate, route), route ([[x,y],...] 1–32 points), radius (0–64 pursuit cells), pace (1–16 steps), damage (0–100), pixels (64 palette digits). Inspect live positions with play.inspect.","revision:integer operation actor:object ?preview:boolean");
+    add("tiles.inspect","Read the map, goal, objective, displayed goalText, layers, player start, sprite pixels, blocking playError, nonblocking goalWarning and available brushes.");
+    add("tiles.edit","Edit a tile game as one undo step. Set goal to collectAll (default) or rules (optional gems, use finish in the graph). Set objective to up to 28 characters for rules mode. Apply strokes [{layer,x,y,mark,width?,height?}] and sprites [{frame,pixels}] with zero-based coordinates and frame indices. Cropping requires confirmCrop=true.","revision:integer ?title ?goal ?objective ?sound:boolean ?width:integer ?height:integer ?strokes:array ?sprites:array ?preview:boolean ?confirmCrop:boolean");
+    add("hud.inspect","List UI Designer layers with their triggers, node IDs, coordinates, content and panel buttons.");
+    add("hud.edit","Add or patch UI Designer layers in one edit. Use nodeId for updates. New HUD fields: label, type, content, x, y. Panels: type, title, portrait, buttons [{label,signal}]. Optional trigger start, interact or signal:name on creation.","revision:integer layers:array ?preview:boolean");
+    add("graph.route_result","Route a typed call to editable success (nonzero) and denied (zero) functions. Optional unused names. Keeps the caller condition and original typed node ID.","revision:integer ?index:integer ?nodeId ?success ?denied ?wrapper ?preview:boolean");
+    add("graph.list","Return searchable catalog, notes, persistent nodeId, revision-scoped index, parameters, arguments, ports and rule order. Use input or shareFrom in graph.update_node to connect.");
+    add("graph.presets","List built-in and project groups, clips and prop behaviors. Use keys for graph.insert_preset or object.behavior and clip and family for graph.place_clip.");
+    add("graph.insert_preset","Insert a built-in or project group by key from graph.presets, isolating its definitions and timers.","revision:integer key ?preview:boolean");
+    add("graph.append","Append a connected set of nodes. Same shape as graph.apply. Input indices refer to the combined graph.","revision:integer nodes:array ?preview:boolean");
+    add("graph.duplicate","Duplicate selected nodes with fresh IDs, preserving internal links and action order.","revision:integer ?indices:array ?nodeIds:array ?preview:boolean");
+    add("graph.remove","Remove nodes by nodeIds or indices. Include disconnected parents and dependents or validation will fail.","revision:integer ?indices:array ?nodeIds:array ?preview:boolean");
+    add("graph.reorder","Move an action earlier or later by one rule without changing its inputs or coordinates.","revision:integer ?index:integer ?nodeId direction ?preview:boolean");
+    add("graph.add_step","Append an action to a node branch or objectId outcome (object, success, denied, contact). Optional delayMs creates a timer. Prop actions on outcomes take just the payload.","revision:integer op ?value ?nodeId ?index:integer ?objectId ?outcome ?delayMs:integer ?preview:boolean");
+    add("graph.split_branches","Turn a condition with Action and Else into calls to two named, editable subgraphs.","revision:integer ?index:integer ?nodeId ?preview:boolean");
+    add("graph.extract","Extract consecutive actions by nodeIds or indices into one subgraph and leave a call at their original position.","revision:integer ?indices:array ?nodeIds:array name ?preview:boolean");
+    add("graph.rename","Rename a subgraph and its callers.","revision:integer current name ?preview:boolean");
+    add("graph.place_clip","Drop a clip of family Music or Sound FX on a trigger, condition or same-type clip by index. Omit index to add a rule. x and y position new rules.","revision:integer family clip ?index:integer ?nodeId ?x:number ?y:number ?preview:boolean");
+    add("graph.check","Validate current or supplied nodes and report graph diagnostics.","?nodes:array");
+    add("graph.apply","Replace nodes as one edit. Each node has type (trigger/condition/action/else), op, value, input (index), x, y. Read graph.list first.","revision:integer nodes:array ?preview:boolean");
+    add("graph.set_parameters","Edit all matching Function entries. Pass an ordered array of {name,type} with int, bool, music or fx. Return type is int or bool. Calls and bodies must still validate. Use graph.apply for simultaneous changes.","revision:integer ?nodeId ?index:integer parameters:array ?returnType ?preview:boolean");
+    add("graph.set_arguments","Edit a typed call by nodeId or index. Pass arguments keyed by parameter name. Use {family: Music or Sound FX, clip: Name|ms|Hz,Hz} or an integer, bool or expression.","revision:integer ?index:integer ?nodeId arguments:object ?resultCounter ?preview:boolean");
+    add("graph.update_node","Address by nodeId or index. Use inputId and shareFromId for persistent connections. stepMs sets clip timing. shareFrom links to a compatible node index, -1 detaches.","revision:integer ?index:integer ?nodeId ?op ?value ?note ?stepMs:integer ?shareFrom:integer ?shareFromId ?input:integer ?inputId ?preview:boolean");
+    add("graph.open_editor","Select a node by nodeId or index and open its editor.","?index:integer ?nodeId");
+    for(auto kind:{"music","fx"}) {
+        const auto prefix=QString("audio.")+kind;
+        add(prefix+".add","Append a rule using Name|stepMs|comma-separated-Hz. Trigger defaults to start for music, pickup for FX.","revision:integer clip ?trigger ?once:boolean ?preview:boolean");
+        add(prefix+".edit","Supply nodeId and revision to replace an existing same-family clip, optionally with preview=true. Supplying clip alone opens Audio Studio.","clip ?nodeId ?revision:integer ?preview:boolean");
+    }
+    if(studio_tracker::available()) add("tracker.read","Import XM, MOD, S3M, IT or another module as one MIDI track per column. Pass song to midi.convert.","path");
+    add("midi.lane","Inspect or edit one MIDI controller lane on a zero-based track and channel. Use controller 0–127 or -1 for pitch bend. Set operation to inspect, ramp or clear. Inclusive tick range, values 0–127 or 0–16383 for bend. Returns a new song.","song:object track:integer channel:integer controller:integer ?operation ?start:integer ?end:integer ?from:integer ?to:integer ?spacing:integer");
+    add("midi.read","Read a .mid or .midi as tracks of [absolute tick, hexadecimal event] pairs.","path");
+    add("midi.write","Write an editable MIDI document to a new file.","path song:object");
+    add("midi.convert","Preview conversion to a tone clip. track and channel are zero-based, -1 mixes all. mode: high, low or arp.","song:object name stepMs:integer ?track:integer ?channel:integer ?mode ?startMs:integer");
+    add("midi.from_clip","Convert Name|stepMs|Hz,... to an editable MIDI document.","clip");
+    add("audio.chips","List available synth and emulated chip IDs.");
+    add("midi.render","Render a song to a new PCM WAV using an ID from audio.chips.","song:object path ?track:integer ?channel:integer ?chip");
+    add("midi.vgm","Write chip register commands to VGM for sn76489, ym2413 or ym2612.","song:object path chip ?track:integer ?channel:integer");
+    add("midi.ports","List live MIDI input and output ports.");
+    add("play.breakpoint","Inspect the scene breakpoint. Set row (1-based graph.list rule, 0 clears) with revision and optional preview. At a break use operation step, resume or clear. Armed input/start returns queued, poll play.inspect for debug state.","?revision:integer ?row:integer ?operation ?preview:boolean");
+    add("play.set_counter","Edit a gameplay counter in paused Play only. Does not change the scene.","name value:integer");
+    add("play.start","Start or resume Play Scene. For a fresh session use mode debug or separate. When queued, poll play.inspect for debug.paused or completion.","?mode");
+    add("play.focus","Enable or disable Focus game for an active 3D scene in the main window.","enabled:boolean");
+    add("play.pause","Pause scene playback.");
+    add("play.stop","Stop scene playback.");
+    add("play.input","Send a game key such as Return, Right, Space or E. mode: press, release or tap. When queued, poll play.inspect for debug.paused or completion.","key ?mode");
+    add("play.inspect","Read debug state, tile mode, position and score, recent rules, active clips, remaining FX time, variables, timers and liveValues by graph index. During scene play, state.bag maps inventory names to quantities.");
+    add("build.check","Build in memory and return errors and output size.");
+    add("build.package","Write a new playable ZIP using path or a named profile. Returns the output path. Review any memory warning before allowLarge=true.","?path ?profile ?allowLarge:boolean");
+    add("build.profile","List workspace package profiles or save and activate a named folder. Use confirm=true and overwrite=true to replace.","?name ?path ?confirm:boolean ?overwrite:boolean");
+    add("build.header","Export the current 3D scene and any materials in a new folder. Use a simple C++ identifier for name.","revision:integer path name ?preview:boolean");
+    add("build.devices","List connected PicoCalc USB ports. Requires --mcp-device.");
+    add("build.install","Preview a PicoCalc build without USB access. Installation requires --mcp-device, port, digest from preview and confirm=true. Only approve a specific replacement or legacy backup by its returned checksum.","revision:integer ?port ?digest ?confirm:boolean ?approved ?legacyApproved ?allowLarge:boolean");
+    add("build.app","Write a new MicroPython game. Review any memory warning before allowLarge=true.","path ?allowLarge:boolean");
+    if(ui) {
+        add("studio.command","Queue an interactive editor command by ID, including dialog-based commands.","id:integer");
+        add("ui.list","List visible controls in the active window. IDs expire with their widgets.");
+        add("ui.key","Queue a key combination, such as Shift+F10, for a visible control.","id:integer key");
+        add("ui.pointer","Click or drag within a visible control. Coordinates are relative to that control.","id:integer x:integer y:integer ?endX:integer ?endY:integer ?right:boolean ?shift:boolean");
+        add("ui.invoke","Click a button or set a field by ID. For lists and combos pass a zero-based row.","id:integer ?text ?row:integer ?number:number");
+    }
+    return tools;
+}
+
+QSet<QString> toolNames(bool ui) {
+    QSet<QString> result;
+    for(const auto &item:catalogue(ui)) result.insert(item.toObject()["name"].toString());
+    return result;
+}
+
+static QString validate(const Object &schema,const Object &args) {
+    const auto fields=schema["properties"].toObject();
+    for(auto key:schema["required"].toArray())
+        if(!args.contains(key.toString())) return "Missing "+key.toString();
+    for(auto i=args.begin();i!=args.end();++i) {
+        auto type=fields[i.key()].toObject()["type"].toString();
+        const auto v=i.value();
+        if((type=="string" && v.isString()) || (type=="number" && v.isDouble()) ||
+           (type=="integer" && v.isDouble() && v.toDouble()==v.toInt()) ||
+           (type=="array" && v.isArray()) || (type=="boolean" && v.isBool()) ||
+           (type=="object" && v.isObject())) continue;
+        return "Invalid argument "+i.key();
+    }
+    return {};
+}
+
+class Server : public QObject {
+    Array tools;
+    Handler dispatch;
+    QByteArray buffer;
+    bool initialized=false,discard=false;
+    void send(const Object &response) {
+        auto bytes=QJsonDocument(response).toJson(QJsonDocument::Compact)+'\n';
+        if(std::fwrite(bytes.constData(),1,bytes.size(),stdout)!=size_t(bytes.size()) || std::fflush(stdout))
+            QCoreApplication::quit();
+    }
+    void request(const QByteArray &line) {
+        QJsonParseError parse;
+        auto body=QJsonDocument::fromJson(line,&parse).object();
+        const auto id=body.value("id");
+        Object response{{"jsonrpc","2.0"},{"id",id.isUndefined()?QJsonValue(QJsonValue::Null):id}};
+        auto fail=[&](int code,const QString &message){
+            response["error"]=Object{{"code",code},{"message",message}};
+            send(response);
+        };
+        if(parse.error) return fail(-32700,"Invalid JSON");
+        if(body["jsonrpc"]!="2.0" || !body["method"].isString()) return fail(-32600,"Invalid request");
+        if(id.isUndefined()) return;
+        const auto method=body["method"].toString();
+        const auto params=body["params"].toObject();
+        Object result;
+        if(method=="initialize") {
+            auto version=params["protocolVersion"].toString();
+            if(!QStringList{"2024-11-05","2025-03-26","2025-06-18","2025-11-25"}.contains(version)) version="2025-11-25";
+            result={{"protocolVersion",version},{"capabilities",Object{{"tools",Object{}}}},
+                    {"serverInfo",Object{{"name","pico-scene-studio"},{"version",STUDIO_VERSION}}}};
+            initialized=true;
+        } else if(method=="ping") {}
+        else if(!initialized) return fail(-32002,"Initialize first");
+        else if(method=="tools/list") result={{"tools",tools}};
+        else if(method=="tools/call") {
+            auto name=params["name"].toString();
+            auto args=params["arguments"].toObject();
+            Object schema;
+            for(const auto tool:tools) if(tool.toObject()["name"]==name) schema=tool.toObject()["inputSchema"].toObject();
+            if(schema.isEmpty()) return fail(-32602,"Unknown tool");
+            auto issue=validate(schema,args);
+            if(!issue.isEmpty() || (params.contains("arguments") && !params["arguments"].isObject()))
+                return fail(-32602,issue.isEmpty()?"Expected arguments object":issue);
+            auto data=dispatch(name,args);
+            result={{"structuredContent",data},{"isError",data.contains("error")},
+                    {"content",Array{Object{{"type","text"},{"text",QString::fromUtf8(QJsonDocument(data).toJson(QJsonDocument::Compact))}}}}};
+        } else return fail(-32601,"Method not found");
+        response["result"]=result;
+        send(response);
+    }
+    void read() {
+        // Poll without blocking Qt or running an editor operation on a worker.
+        char chunk[65536];
+#ifdef Q_OS_WIN
+        DWORD available=0;
+        if(!PeekNamedPipe(GetStdHandle(STD_INPUT_HANDLE),nullptr,0,nullptr,&available,nullptr)) return QCoreApplication::quit();
+        if(!available) return;
+        int n=_read(0,chunk,qMin<DWORD>(sizeof(chunk),available));
+#else
+        pollfd input{0,POLLIN,0};
+        if(poll(&input,1,0)<=0) return;
+        auto n=::read(0,chunk,sizeof(chunk));
+        if(n<0 && errno==EINTR) return;
+#endif
+        if(n<=0) return QCoreApplication::quit();
+        for(int i=0;i<n;++i) {
+            if(chunk[i]=='\n') {
+                auto line=std::exchange(buffer,{});
+                const bool skip=std::exchange(discard,false);
+                if(!skip && !line.trimmed().isEmpty()) request(line);
+            } else if(!discard) {
+                if(buffer.size()>=32*1024*1024) {buffer.clear();discard=true;request("{");}
+                else buffer.append(chunk[i]);
+            }
+        }
+    }
+public:
+    Server(QWidget *window,Handler handler,bool ui):QObject(window),tools(catalogue(ui)),dispatch(handler) {
+#ifdef Q_OS_WIN
+        _setmode(0,_O_BINARY);
+        _setmode(1,_O_BINARY);
+#endif
+        auto *timer=new QTimer(this);
+        connect(timer,&QTimer::timeout,this,[this]{read();});
+        timer->start(10);
+    }
+};
+void serve(QWidget *window,Handler handler,bool ui) {new Server(window,handler,ui);}
+}

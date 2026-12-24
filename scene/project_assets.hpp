@@ -10,6 +10,8 @@ struct Entry {
     QString id,kind,name,path;
     QStringList uses;
     bool duplicate=false;
+    QString issue;
+    QStringList parents;
 };
 QString projectId(const QString &manifest);
 QString manifestFor(const QString &path,const QString &id);
@@ -23,13 +25,13 @@ class Store {
     QMap<QString,QString> files;
     QHash<QString,QString> kinds;
     QMap<QString,QJsonValue> resolved;
-    QMap<QString,QSet<QString>> dependencies;
     QString error;
     QJsonValue put(const QString &kind,const QString &name,const QJsonValue &value);
     QJsonValue model(QJsonObject data);
     QJsonValue action(const QString &op,const QJsonValue &value);
     QJsonArray layout(QJsonArray nodes);
-    QJsonValue expand(QJsonValue value,int depth,qint64 &budget,QSet<QString> *refs);
+    QJsonArray encodeRules(QJsonArray rules);
+    QJsonValue expand(QJsonValue value,int depth,qint64 &budget);
     QJsonObject record(const QString &relative);
 public:
     explicit Store(const QDir &dir);
@@ -43,5 +45,7 @@ public:
     QString read(const QString &id,QJsonValue &value);
     QList<QPair<QString,QJsonValue>> values(const QString &kind);
 };
-void browse(QWidget *parent,const QString &manifest,std::function<void(const Entry &,const QJsonValue &)> use);
+using AssetCommand=std::function<QString(const QJsonObject &,QJsonObject &)>;
+QString manage(const QString &manifest,const QJsonObject &request,QJsonObject &result);
+void browse(QWidget *parent,const QString &manifest,std::function<void(const Entry &,const QJsonValue &)> use,AssetCommand command);
 }

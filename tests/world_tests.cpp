@@ -97,6 +97,24 @@ int main(int argc,char **argv) {
     RuleContext ctx{bag,notice,ending};
     CHECK(ctx.run(typed,"start",calc) && calc.counters.value("points")==10 && calc.counters.value("rich")==1);
     CHECK(logic::inspectGraph(typed,harbor).isEmpty());
+    const QJsonArray audioCalls{
+        QJsonArray{"pickup","always","","call","rewardAudio|music@Loop@125@262.0.330.392,fx@Coin@80@784.1047|local.played"},
+        QJsonArray{"function:rewardAudio|theme:music,jingle:fx|bool","always","","music","arg.theme"},
+        QJsonArray{"function:rewardAudio|theme:music,jingle:fx|bool","always","","call","ring|arg.jingle|local.rang"},
+        QJsonArray{"function:rewardAudio|theme:music,jingle:fx|bool","always","","return","1"},
+        QJsonArray{"function:ring|cue:fx|int","always","","sound","arg.cue"},
+        QJsonArray{"function:ring|cue:fx|int","always","","return","2"}};
+    CHECK(validateRules(audioCalls,GameKind::Room).isEmpty());
+    PlayState sounds;
+    CHECK(ctx.run(audioCalls,"pickup",sounds));
+    CHECK(sounds.music=="Loop|125|262,0,330,392" && sounds.effect=="Coin|80|784,1047");
+    CHECK(sounds.counters.value("local.rang")==2 && sounds.counters.value("local.played")==1);
+    auto wrong=audioCalls;
+    wrong[1]=QJsonArray{"function:rewardAudio|theme:music,jingle:fx|bool","always","","music","arg.jingle"};
+    CHECK(!validateRules(wrong,GameKind::Room).isEmpty());
+    wrong=audioCalls;
+    wrong[2]=QJsonArray{"function:rewardAudio|theme:music,jingle:fx|bool","always","","call","ring|arg.theme|local.rang"};
+    CHECK(!validateRules(wrong,GameKind::Room).isEmpty());
     const QJsonArray bad{
         QJsonArray{"start","always","","call","absent"},
         QJsonArray{"function:loop","always","","call","loop"},
@@ -243,6 +261,20 @@ int main(int argc,char **argv) {
     studio_nodes::functionDialog(&tools,reward,2,readValue);
     capture("arguments");
     CHECK(value==reward[2].value);
+    const auto audioGraph=logic::fromRules(audioCalls);
+    studio_nodes::functionDialog(&tools,audioGraph,3,readValue);
+    capture("audio-parameters");
+    CHECK(value==audioGraph[3].value);
+    studio_nodes::functionDialog(&tools,audioGraph,2,readValue);
+    auto *theme=shelf->form(0)->findChild<QComboBox*>("ArgumentType1");
+    auto *effect=shelf->form(0)->findChild<QComboBox*>("ArgumentType2");
+    CHECK(theme && effect && theme->currentText()=="Loop|125|262,0,330,392" && effect->currentText()=="Coin|80|784,1047");
+    for(int i=0;i<effect->count();++i) CHECK(effect->itemData(i).toString().startsWith("fx@"));
+    const int jump=effect->findData("fx@Jump@45@196.247.330.440.587.784.1047.1319");
+    CHECK(jump>=0);
+    effect->setCurrentIndex(jump);
+    capture("audio-arguments");
+    CHECK(value.startsWith("rewardAudio|music@Loop@125@262.0.330.392,fx@Jump@45@"));
     studio_nodes::editRoute(&tools,lookout,config,true,readValue);
     capture("guard-patrol");
     CHECK(value==config);

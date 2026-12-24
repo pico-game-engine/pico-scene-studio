@@ -80,7 +80,7 @@ static void prepare(QProcess &process, const QTemporaryDir &session, const Asset
     const auto configured = QSettings("PicoGameEngine", "SceneStudio").value(setting).toString();
     const auto path = executable(configured);
     qInfo().noquote() << "Blender executable:" << (path.isEmpty() ? "not found " + configured : path);
-    if (path.isEmpty()) throw QString("Choose Blender in Options → Editor Settings… → Blender before editing.");
+    if (path.isEmpty()) throw QString("Choose Blender in Options → Editor Settings… → Integrations before editing.");
     if (!session.isValid()) throw session.errorString();
     write(session, "draft.sprite3d", draft.mesh);
     if (!draft.uv.isEmpty()) write(session, "draft.sprite3d.uv", draft.uv);

@@ -4,6 +4,7 @@ import os
 import time
 import gc
 sys.path.insert(0,sys.argv[1]+"/src/MicroPython")
+sys.path.insert(0,sys.argv[1]+"/simulator/hardware")
 import sim_runtime
 sim_runtime.configure(sys.argv[1],".","",1,"picocalc-pico2w",0,True,False,False,False,"")
 from picoware.gui.draw import Draw
@@ -34,8 +35,9 @@ import Beacon as g
 g.ticks_ms = lambda:now
 assert g.start(vm)
 stage(1)
+assert g._music.startswith("HomePort|")
 tap(g.BUTTON_CENTER)
-assert g._room.endswith("Lookout.picoscene")
+assert g._room.endswith("Lookout.picoscene") and g._music.startswith("Watch|")
 for _ in range(18):
     frame(g.BUTTON_UP)
 stage(2)
@@ -60,12 +62,15 @@ assert g._restored or g._message=="Game loaded"
 assert 1 in g._invisible and g._rt.machines[1][1]=="taken"
 tap(g.BUTTON_CENTER)
 stage(3)
+assert g._music.startswith("Kindle|")
 for _ in range(34):
     frame()
+assert g._music.startswith("FirstLight|")
 assert g._rt.camera[0]=="eye" and not g._rt.keys
 assert abs(g._scale[1]-1.2)<.01 and g._message=="Beacon lit"
 tap(g.BUTTON_CENTER)
 stage(4)
+assert g._music.startswith("HomePort|")
 assert g._quantity(g._inventory,"Medal")==1
 g._trigger(vm,"revisit")
 assert g._quantity(g._inventory,"Medal")==1

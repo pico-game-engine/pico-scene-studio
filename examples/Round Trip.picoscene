@@ -74,6 +74,27 @@
       "",
       "message",
       "Coming over!"
+    ],
+    [
+      "start",
+      "always",
+      "",
+      "musicOnce",
+      "Depart|125|262,330,392,523"
+    ],
+    [
+      "musicEnd",
+      "always",
+      "",
+      "music",
+      "Travelling|160|262,0,392,330,294,330,392,0,247,0,392,330,294,247,262,0"
+    ],
+    [
+      "pressed:recall",
+      "always",
+      "",
+      "sound",
+      "Whistle|80|784,880,1047,880"
     ]
   ],
   "shadows": true,

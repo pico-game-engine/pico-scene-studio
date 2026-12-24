@@ -71,8 +71,60 @@ _flags, _zones, _invisible, _disabled = set(), set(), set(), set()
 _dialogue, _checkpoint, _restored, _random = [], None, False, 1
 _hp = _max_hp = 100
 _hud = {}
+_objectives = {}
+_tracked = ""
+_carry_next = None
+
+
+def _track(name):
+    global _tracked
+    _tracked = name if name in _objectives else min(_objectives) if _objectives else ""
+    if _tracked:
+        _hud["Objective"] = "Objective|text|"+_objectives[_tracked]+"|4|28"
+    else:
+        _hud.pop("Objective",None)
+
+
+def _inherit(items):
+    global _carry_next
+    if not _carry_next:
+        return
+    entries,(counts,flags,bag),journal,tracked = _carry_next
+    _carry_next = None
+    for entry in entries.split(","):
+        if not entry:
+            continue
+        kind,name = entry.strip().split(":")
+        if kind=="item" and name in bag:
+            _give(items,name,bag[name])
+        if kind=="flag" and name in flags:
+            _flags.add(name)
+        if kind=="counter" and name in counts:
+            _counters[name] = counts[name]
+        if kind=="quest" and "$"+name in counts:
+            _counters["$"+name] = counts["$"+name]
+            if name in journal:
+                _objectives[name] = journal[name]
+    if _objectives:
+        _track(tracked)
+
 _music = ""
 _tracks = {}
+# Logical audio state also advances on silent devices. Hardware tones may
+# interrupt each other, but animation and reward rules use the game clock.
+_audio_clock = {}
+
+
+def _begin_music(value, once=False, paused=False):
+    global _music
+    _music = value
+    _tracks.pop("music", None)
+    _audio_clock.pop("music", None)
+    if value:
+        track = _track_data(value)
+        _tracks["music"] = track
+        _audio_clock["music"] = [track[3], 0, track[0], len(track[1]), once, paused]
+
 _bindings, _down = {}, None
 _rt = _profile = None
 _visits = {}
@@ -101,10 +153,14 @@ def _leave_room():
 def _reset_logic():
     global _checkpoint, _restored, _random, _hp, _max_hp, _music
     _hp = _max_hp = 100
+    global _tracked
+    _tracked = ""
+    _objectives.clear()
     _visits.clear()
     _hud.clear()
     _music = ""
     _tracks.clear()
+    _audio_clock.clear()
     _flags.clear()
     _counters.clear()
     _quantities.clear()
@@ -260,6 +316,7 @@ def _read_save(path):
 
 
 def _progress(vm, action, slot, items):
+    global _tracked
     global _checkpoint, _restored, _hp, _max_hp, _music, _remember
     from gc import collect
     collect()
@@ -269,7 +326,7 @@ def _progress(vm, action, slot, items):
         if action in ("checkpoint", "save"):
             now = ticks_ms()
             timers = {k:[max(1,ticks_diff(v[0],now)),v[1]] for k,v in _timers.items()}
-            data = dict(version=1, visits=dict(_visits), remember=_remember, bindings=dict(_bindings), hp=_hp, maximum=_max_hp, hud=dict(_hud), music=_music, game=_game_id(), level=_capture(), seed=_random, timers=timers,
+            data = dict(version=1, objectives=dict(_objectives), tracked=_tracked, visits=dict(_visits), remember=_remember, bindings=dict(_bindings), hp=_hp, maximum=_max_hp, hud=dict(_hud), music=_music, musicMode=_audio_clock["music"][4:] if "music" in _audio_clock else [False,False], game=_game_id(), level=_capture(), seed=_random, timers=timers,
                         counters=dict(_counters) if action=="checkpoint" else _counters,
                         flags=list(_flags), zones=list(_zones),
                         bag={k:_quantity(items,k) for k in items}, hidden=list(_invisible),
@@ -297,6 +354,10 @@ def _progress(vm, action, slot, items):
         values = [set(data[k]) for k in ("flags","zones","hidden","disabled")]
         timers = data["timers"]
         for k, (remaining, interval) in timers.items():
+            if k.startswith("@"):
+                owner,event = k[1:].split(".",1)
+                if not event or int(owner)<0:
+                    raise ValueError()
             if not (1<=remaining<=3600000 and 0<=interval<=3600000):
                 raise ValueError()
         maximum = max(1,min(9999,int(data.get("maximum",100))))
@@ -317,9 +378,14 @@ def _progress(vm, action, slot, items):
         _hp, _max_hp, _music = hp,maximum,music
         _hud.clear()
         _hud.update(widgets)
+        _objectives.clear()
+        _objectives.update(data.get("objectives",{}))
+        _tracked = data.get("tracked","")
         _tracks.clear()
+        _audio_clock.clear()
         if music:
-            _tracks["music"] = _track_data(music)
+            mode = data.get("musicMode", [False,False])
+            _begin_music(music, bool(mode[0]), bool(mode[1]))
         _reset_after_load(items, seed, counts, bag, solid, values)
         now = ticks_ms()
         for k, (remaining, interval) in timers.items():
@@ -347,9 +413,43 @@ def _reset_after_load(items, seed, counts, bag, solid, values):
         _give(items, name, bag[name])
 
 
+def _advance_audio_clock(vm):
+    now = ticks_ms()
+    events = []
+    end = _audio_clock.get("sound")
+    if end is not None and ticks_diff(now,end)>=0:
+        del _audio_clock["sound"]
+        events.append("fxEnd")
+    music = _audio_clock.get("music")
+    if music and not music[5]:
+        last, elapsed, step, count, once, paused = music
+        length = step*count
+        end = elapsed + max(0,ticks_diff(now,last))
+        if once:
+            end = min(end,length)
+        for beat in range(elapsed//(4*step)+1,end//(4*step)+1):
+            if len(events)>=16:
+                break
+            events.append("musicBeat")
+            if beat%4==0:
+                events.append("musicBar")
+        music[0], music[1] = now, end%(length*16)
+        if once and end==length:
+            _begin_music("")
+            events.append("musicEnd")
+    for event in events:
+        _trigger(vm,event)
+        if _ending or _dialogue or _restored or (_rt and _rt.panel):
+            break
+    return bool(events)
+
+
 def _tick_timers(vm):
+    changed = bool(_audio_clock) and _advance_audio_clock(vm)
+    if changed and (_ending or _dialogue or _restored or (_rt and _rt.panel)):
+        return True
     if not _timers:
-        return False
+        return changed
     now = ticks_ms()
     due = None
     for name in _timers:
@@ -359,7 +459,7 @@ def _tick_timers(vm):
                 due = []
             due.append((delta, name))
     if due is None:
-        return False
+        return changed
     due.sort()
     for _, name in due:
         if name not in _timers:
@@ -372,7 +472,11 @@ def _tick_timers(vm):
             _timers[name] = (ticks_add(now, interval - late % interval), interval)
         else:
             del _timers[name]
-        _trigger(vm, "timer:" + name)
+        if name.startswith("@"):
+            owner,event = name[1:].split(".",1)
+            _trigger(vm,"timer:"+event,int(owner))
+        else:
+            _trigger(vm, "timer:" + name)
         if _ending or _dialogue or _restored or (_rt and _rt.panel):
             break
     return bool(due)
@@ -380,6 +484,10 @@ def _tick_timers(vm):
 
 def _scoped(key,i):
     return "@%d."%i+key[5:] if i is not None and key.startswith("self.") else key
+
+
+def _timer_key(name,instance):
+    return name if instance is None else "@%d."%instance+name
 
 
 def _matches(test, value, score, items, arena, instance=None, args=None):
@@ -394,6 +502,7 @@ def _matches(test, value, score, items, arena, instance=None, args=None):
         return not _counters.get(_scoped(value,instance),0)
     if test=="cooldown":
         name,ms = value.split("=")
+        name = _timer_key(name,instance)
         if name in _timers:
             return False
         _timers[name] = (ticks_add(ticks_ms(),int(ms)),0)
@@ -409,8 +518,12 @@ def _matches(test, value, score, items, arena, instance=None, args=None):
     if test=="count":
         name, amount = value.split("=")
         return _quantity(items,name)>=int(amount)
+    if test=="musicPlaying":
+        return "music" in _audio_clock and not _audio_clock["music"][5]
+    if test=="fxPlaying":
+        return "sound" in _audio_clock
     if test=="running":
-        return value in _timers
+        return _timer_key(value,instance) in _timers or value in _timers
     if test=="has":
         return value in items
     if test=="lacks":
@@ -479,6 +592,9 @@ def _call(vm,arg,rows,score,items,arena,events,instance,budget,args):
         params = {}
         for spec,expr in zip(signature.split("|")[1].split(","),values.split(",")):
             key,kind = spec.split(":")
+            if kind in ("music","fx"):
+                params[key] = args[expr[4:]] if expr.startswith("arg.") else expr.split("@",1)[1].replace("@","|").replace(".",",")
+                continue
             value = _expression(expr,False,instance,args)
             params[key] = int(value!=0) if kind=="bool" else value
         result = _dispatch(vm,signature,rows,score,items,arena,events,instance,budget,params)
@@ -486,6 +602,55 @@ def _call(vm,arg,rows,score,items,arena,events,instance,budget,args):
             return False
         _counters[_scoped(target,instance)] = int(result!=0) if signature.endswith("|bool") else result
     return True
+
+
+def _audio_action(vm, action, arg):
+    if action in ("music","musicOnce","stopMusic"):
+        _begin_music(arg,action=="musicOnce")
+        if arg:
+            _tick_audio(vm)
+    elif action in ("pauseMusic","resumeMusic"):
+        music = _audio_clock.get("music")
+        if music and music[5] != (action=="pauseMusic"):
+            music[0],music[5] = ticks_ms(),action=="pauseMusic"
+    elif action=="stopSound":
+        _tracks.pop("sound",None)
+        _audio_clock.pop("sound",None)
+    elif action=="sound" or (action=="soundIdle" and "sound" not in _audio_clock):
+        track = _track_data(arg)
+        _tracks["sound"] = track
+        _audio_clock["sound"] = ticks_add(track[3],track[0]*len(track[1]))
+        _tick_audio(vm)
+
+
+def _advance_quest(arg,items):
+    name,previous,stage,label,item = arg.split("|")
+    key = "$"+name
+    if _counters.get(key,0)==int(previous):
+        _counters[key] = int(stage)
+        if label=="-":
+            _objectives.pop(name,None)
+        else:
+            _objectives[name] = label
+        _track(_tracked)
+        if item!="-":
+            _give(items,item)
+
+
+def _strike(i,params,items,events):
+    maximum,damage,drop,signal = params.split(",")
+    key = "@"+str(i)+".$hp"
+    hp = _counters.get(key,int(maximum))
+    if hp>0:
+        _counters[key] = max(0,hp-int(damage))
+        if not _counters[key]:
+            _actor("destroy",i,"")
+            if drop!="-":
+                _give(items,drop)
+            if signal!="-":
+                if len(events)>=32:
+                    return False
+                events.append("signal:"+signal)
 
 
 def _dispatch(vm, trigger, rows, score, items, arena, events, instance, budget, args=None):
@@ -525,16 +690,10 @@ def _dispatch(vm, trigger, rows, score, items, arena, events, instance, budget, 
                     if not budget[0] or _dispatch(vm,"function:"+fn,rows,score,items,arena,events,i,budget) is False:
                         return False
             elif action=="quest":
-                name,previous,stage,label,item = arg.split("|")
-                key = "$"+name
-                if _counters.get(key,0)==int(previous):
-                    _counters[key] = int(stage)
-                    if label=="-":
-                        _hud.pop("Objective",None)
-                    else:
-                        _hud["Objective"] = "Objective|text|"+label+"|4|28"
-                    if item!="-":
-                        _give(items,item)
+                _advance_quest(arg,items)
+            elif action=="trackQuest":
+                if arg in _objectives:
+                    _track(arg)
             elif action=="remember":
                 _remember = True
             elif action=="cameraPath":
@@ -572,24 +731,25 @@ def _dispatch(vm, trigger, rows, score, items, arena, events, instance, budget, 
                 _hud[arg.split("|")[0]] = arg
             elif action=="clearHud":
                 _hud.pop(arg,None)
-            elif action in ("music","sound"):
-                if action=="music":
-                    _music = arg
-                _tracks[action] = _track_data(arg)
-                _tick_audio(vm)
-            elif action=="stopMusic":
-                _music = ""
-                _tracks.pop("music",None)
-            elif action in ("guard","timeline","navigate","route","move","rotate","patrol","follow","idle","wander","chase","flee","spawn","duplicate","destroy"):
+            elif action in ("music","musicOnce","stopMusic","pauseMusic","resumeMusic","stopSound","sound","soundIdle"):
+                _audio_action(vm, action, args[arg[4:]] if arg.startswith("arg.") else arg)
+            elif action in ("strike","guard","timeline","navigate","route","move","rotate","patrol","follow","idle","wander","chase","flee","spawn","duplicate","destroy"):
                 i,params = arg
                 if instance is not None and _copies.get(instance,instance)==i:
                     i = instance
-                _actor(action,i,params)
+                if action=="strike":
+                    if _strike(i,params,items,events) is False:
+                        return False
+                else:
+                    _actor(action,i,params)
             elif action in ("after", "every"):
                 name, number = arg.split("=")
                 ms = int(number)
-                _timers[name] = (ticks_add(ticks_ms(), ms), ms if action=="every" else 0)
+                _timers[_timer_key(name,instance)] = (ticks_add(ticks_ms(), ms), ms if action=="every" else 0)
             elif action=="cancel":
+                key = _timer_key(arg,instance)
+                if key in _timers:
+                    arg = key
                 if arg in _timers:
                     del _timers[arg]
             elif action in ("set", "add"):
@@ -701,6 +861,10 @@ def _tick_audio(vm):
     channel = "sound" if "sound" in _tracks else "music"
     track = _tracks[channel]
     now = ticks_ms()
+    if channel=="music":
+        music = _audio_clock.get("music")
+        if music and (music[5] or (music[4] and music[1]+ticks_diff(now,music[0])>=music[2]*music[3])):
+            return
     if ticks_diff(now,track[3])<0:
         return
     ms,notes,index,_ = track

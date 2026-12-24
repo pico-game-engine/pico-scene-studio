@@ -2,6 +2,7 @@
 #include "gameplay.hpp"
 #include <QHash>
 #include <QJsonObject>
+#include <QJsonDocument>
 #include <QPointF>
 #include <QVector>
 #include <cmath>
@@ -17,6 +18,9 @@ struct Node {
     int group = 0;
     QString name;
     QString join="AND";
+    QUuid sharedValue; // Editor only. Compile shared inputs to ordinary rule operands.
+    QUuid id=QUuid::createUuid(); // Scene-local identity, independent of execution order.
+    QString note;
     bool takesValue() const {
         return namedTrigger(op) || op=="prompt" || (type!=Trigger && needsValue(op));
     }
@@ -31,9 +35,125 @@ inline bool accepts(Type from, Type to) {
            (from == Condition && (to == Condition || to == Action || to == Else));
 }
 
+inline bool allowedOnOutcome(const QString &op,const QString &outcome) {
+    if(outcome.isEmpty())return true;
+    return op!="return" && op!="budget" && op!="stream" && op!="remember" &&
+        (op!="allow" || outcome=="object");
+}
+inline bool musicClip(const QString &op) {return op=="music" || op=="musicOnce";}
+inline bool effectClip(const QString &op) {return op=="sound" || op=="soundIdle";}
+inline QString audioFamily(const QString &op) {
+    if(musicClip(op) || op=="stopMusic" || op=="resumeMusic" || op=="pauseMusic") return "Music";
+    if(effectClip(op) || op=="stopSound" || op=="chime") return "Sound FX";
+    return {};
+}
+
+inline QString designerLabel(const Node &node) {
+    const auto &op=node.op;
+    if(!clip_arg::kind(op).isEmpty() && node.value.startsWith("arg.")) return "Choose caller…";
+    static const QHash<QString,QString> labels{
+        {"hud","Open UI Designer"},{"panel","Open UI Designer"},
+        {"function","Function parameters"},{"call","Call arguments"},
+        {"invoke","Edit function"},{"box","Collision box"},
+        {"timeline","Edit timeline"},{"cameraPath","Edit timeline"},
+        {"route","Edit waypoints"},{"guard","Guard patrol"},{"machine","Edit states"}};
+    return musicClip(op) || effectClip(op) ? QString("Open Audio Studio") : labels.value(op);
+}
+
+// Shared inputs are typed and local to one scene. Sharing never merges
+// execution flow, so a change in canvas position cannot reorder actions.
+inline QString valueType(const QString &op) {
+    if(musicClip(op)) return "Music";
+    if(effectClip(op)) return "Sound FX";
+    if(op=="flag" || op=="setFlag" || op=="clearFlag") return "Flag";
+    if(op=="health" || op=="healthBelow" || op=="recover" || op=="hurtPlayer" ||
+       op=="score" || op=="shield" || op=="heal") return "Integer";
+    if(interactionTrigger(op) || op=="contact" || (objectAction(op) && !actorAction(op))) return "Object";
+    if(op=="has" || op=="lacks" || op=="give" || op=="take") return "Item";
+    if(op=="signal" || op=="emit") return "Signal";
+    return {};
+}
+// The editor and play.inspect report the same runtime values. Compare
+// complete clips because two different arrangements can share a name.
+inline QString liveValue(const Node &n,const PlayState &s,const QUuid &owner={}) {
+    const auto &op=n.op;
+    if((musicClip(op) || effectClip(op)) && n.value.startsWith("arg.")) return n.value;
+    if(musicClip(op)) {
+        if(s.music.isEmpty() || s.music!=n.value) return "Idle";
+        if(s.musicPaused) return "Paused";
+        return s.musicOnce ? "Playing once" : "Looping";
+    }
+    if(effectClip(op)) {
+        if(s.effectLeft<=0 || s.effect!=n.value) return "Idle";
+        return QString::number(s.effectLeft)+" ms left";
+    }
+    if(op=="musicPlaying") return !s.music.isEmpty() && !s.musicPaused?"Yes":"No";
+    if(op=="fxPlaying") return s.effectLeft>0?"Yes":"No";
+    if(op=="flag" || op=="setFlag" || op=="clearFlag") return s.flags.contains(n.value)?"Set":"Clear";
+    if(op=="timer" || op=="after" || op=="every" || op=="cancel" || op=="running" || op=="cooldown") {
+        auto it=s.timers.constFind(s.activeTimer(n.value.section('=',0,0),owner));
+        if(it==s.timers.cend()) return "Stopped";
+        return QString::number(it->remaining)+" ms left";
+    }
+    QString key;
+    if(op=="set" || op=="add" || op=="calc" || op=="equals" || op=="below" || op=="atleast")
+        key=n.value.section('=',0,0);
+    if(op=="call") key=n.value.section('|',2);
+    if(op=="once") key=n.value;
+    if(key.isEmpty()) return {};
+    const auto display=key.left(12);
+    if(key.startsWith("self.") && !owner.isNull())
+        key="@"+owner.toString(QUuid::WithoutBraces)+"."+key.mid(5);
+    if(!s.counters.contains(key)) return {};
+    return display+" = "+QString::number(s.counters.value(key));
+}
+inline bool compatibleValue(const Node &a,const Node &b) {
+    auto type=valueType(a.op);
+    return !type.isEmpty() && type==valueType(b.op);
+}
+inline void assignValue(Graph &g,int index,QString value) {
+    const auto id=g[index].sharedValue;
+    if(id.isNull()) g[index].value=value;
+    else for(auto &node:g) if(node.sharedValue==id) node.value=value;
+}
+inline QString shareValue(Graph &g,int target,int source) {
+    if(target<0 || target>=g.size() || source< -1 || source>=g.size() || source==target)
+        return "Choose two different nodes.";
+    if(source<0) {g[target].sharedValue={};return {};}
+    auto &from=g[source];
+    if(!compatibleValue(from,g[target])) return "Choose a matching value type.";
+    if(from.value.isEmpty()) return "Set the source value before sharing it.";
+    if(from.sharedValue.isNull()) from.sharedValue=QUuid::createUuid();
+    g[target].sharedValue=from.sharedValue;
+    g[target].value=from.value;
+    return {};
+}
+inline void isolateValues(Graph &part) {
+    QHash<QUuid,QUuid> replacements;
+    for(auto &n:part) {
+        n.id=QUuid::createUuid();
+        if(n.sharedValue.isNull()) continue;
+        auto &id=replacements[n.sharedValue];
+        if(id.isNull()) id=QUuid::createUuid();
+        n.sharedValue=id;
+    }
+}
+
 inline QString caption(const QString &op) {
     static const QHash<QString,QString> labels{
-        {"revisit","Room revisited"},{"remember","Remember room"},{"guard","Watch for player"},{"quest","Advance quest"},{"stage","Quest stage is"},
+        {"musicEnd","Music finished"},
+        {"fxEnd","Sound FX finished"},
+        {"musicBeat","Music beat"},
+        {"musicBar","Music bar"},
+        {"musicPlaying","Music playing"},
+        {"fxPlaying","Sound FX playing"},
+        {"musicOnce","Play music once"},
+        {"pauseMusic","Pause music"},
+        {"resumeMusic","Resume music"},
+        {"stopSound","Stop sound FX"},
+        {"soundIdle","Play if quiet"},
+        {"fire","Fire weapon"},{"reload","Reload weapon"},{"miss","Shot missed"},{"rivalHit","Hit named rival"},{"rivalOut","Defeat named rival"},
+        {"strike","Damage enemy"},{"trackQuest","Track quest"},{"revisit","Room revisited"},{"remember","Remember room"},{"guard","Watch for player"},{"quest","Advance quest"},{"stage","Quest stage is"},
         {"timeline","Animate prop"},{"cameraPath","Camera timeline"},
         {"machine","State machine"},{"notify","Send state event"},{"invoke","Run prop function"},{"inState","Prop state is"},
         {"box","Collision box"},{"body","Player physics"},{"leap","Jump in 3D"},{"avatar","Player model"},
@@ -81,9 +201,20 @@ inline QString compile(const Graph &graph, GameKind kind, QJsonArray &rows, int 
     rows = {};
     QSet<int> used;
     QHash<int,int> alternatives,actions;
+    QHash<QUuid,int> bindings;
+    QSet<QUuid> ids;
     for (int i = 0; i < graph.size(); ++i) {
         if (problemNode) *problemNode=i;
         const auto &node = graph[i];
+        if(node.id.isNull() || ids.contains(node.id)) return "Each node needs its own ID.";
+        ids.insert(node.id);
+        if(!node.sharedValue.isNull()) {
+            const auto &prior=graph[bindings.value(node.sharedValue,i)];
+            const auto type=valueType(node.op);
+            if(type.isEmpty() || type!=valueType(prior.op) || node.value!=prior.value)
+                return "Shared inputs must have the same type and value. Make the input unique or reconnect it.";
+            bindings.insert(node.sharedValue,i);
+        }
         if (node.type == Trigger) continue;
         if (node.input < 0 || node.input >= graph.size() || !accepts(graph[node.input].type, node.type))
             return QString("Connect the red input on %1.").arg(caption(node.op));
@@ -167,30 +298,100 @@ inline Graph fromRules(const QJsonArray &rows) {
     return graph;
 }
 
+// Empty space creates a self-contained rule. A trigger or condition
+// supplies the execution input. A clip of the same family is replaced in place.
+inline QPointF nextClipPosition(const Graph &graph) {
+    double y=0;
+    for(const auto &n:graph)y=qMax(y,n.pos.y()+164);
+    return {444,y};
+}
+inline QString placeClip(Graph &graph,GameKind kind,const QString &value,bool fx,int &target,QPointF position,
+                         QString trigger={},bool once=false) {
+    if(target< -1 || target>=graph.size()) return "Unknown clip destination.";
+    const QString op=fx?"sound":once?"musicOnce":"music";
+    if(trigger.isNull())trigger=fx?(kind==GameKind::Arena?"hit":"pickup"):"start";
+    const QJsonArray rows{QJsonArray{trigger,"always","",op,value}};
+    auto issue=validateRules(rows,kind);
+    if(!issue.isEmpty()) return issue;
+    if(target>=0 && graph[target].type>=Action) {
+        if(valueType(op)!=valueType(graph[target].op)) return "Choose a clip of the same type, a trigger, a condition or empty space.";
+        assignValue(graph,target,value);
+        return {};
+    }
+    Graph part;
+    if(target<0) {
+        part=fromRules(rows);
+        const auto shift=position-part.last().pos;
+        for(auto &n:part) {
+            n.pos+=shift;
+            if(n.input>=0) n.input+=graph.size();
+        }
+    } else {
+        for(const auto &n:graph) if(n.input==target && n.type==Else)
+            return "Open a branch to add another action to this condition.";
+        position=graph[target].pos+QPointF(222,0);
+        part.append(Node{Action,op,value,position,target});
+    }
+    bool overlap;
+    do {
+        overlap=false;
+        for(const auto &n:std::as_const(part)) for(const auto &old:std::as_const(graph))
+            if(std::abs(n.pos.x()-old.pos.x())<180 && std::abs(n.pos.y()-old.pos.y())<104) overlap=true;
+        if(overlap) for(auto &n:part) n.pos.ry()+=118;
+    } while(overlap);
+    graph+=part;
+    target=graph.size()-1;
+    return {};
+}
+
 inline QJsonArray encode(const Graph &graph) {
     QJsonArray nodes;
     for (const auto &n : graph) {
         QJsonArray row{int(n.type), n.op, n.value, n.pos.x(), n.pos.y(), n.input, n.group, n.name};
-        if (n.type==Condition && n.join!="AND") row.append(n.join);
+        row.append(n.join);
+        row.append(n.sharedValue.isNull()?QString():n.sharedValue.toString(QUuid::WithoutBraces));
+        row.append(n.id.toString(QUuid::WithoutBraces));
+        if(!n.note.isEmpty())row.append(n.note);
         nodes.append(row);
     }
     return nodes;
+}
+
+// Normalize the optional metadata introduced after the first eight layout
+// columns. Older rows still need repeatable identities across UI and MCP reads.
+inline bool readLayoutMetadata(Node &node,const QJsonArray &r,int ordinal) {
+    if(r.size()>=9)node.join=r[8].toString();
+    if(r.size()==10 || (r.size()>=11 && r[9]!=QString(""))) {
+        node.sharedValue=QUuid(r[9].toString());
+        if(node.sharedValue.isNull())return false;
+    }
+    if(r.size()==12) {
+        if(!r[11].isString() || r[11].toString().size()>240)return false;
+        node.note=r[11].toString();
+    }
+    if(r.size()>=11)node.id=QUuid(r[10].toString());
+    else node.id=QUuid::createUuidV5(QUuid(),QByteArray::number(ordinal)+QJsonDocument(r).toJson(QJsonDocument::Compact));
+    return !node.id.isNull();
 }
 
 // Layouts and local presets can come from older editors. Never execute them
 // directly or let a stale layout replace a scene's actual rules.
 inline Graph decode(const QJsonArray &nodes, bool allowDisconnected=false) {
     Graph graph;
+    QSet<QUuid> seen;
     for (const auto &value : nodes) {
         const auto r = value.toArray();
         int type = r[0].toInt(-1), input = r[5].toInt(-2), group = r[6].toInt(-1);
-        if ((r.size()!=8 && r.size()!=9) || type<Trigger || type>Else || !r[1].isString() || !r[2].isString() ||
+        if ((r.size()<8 || r.size()>12) || type<Trigger || type>Else || !r[1].isString() || !r[2].isString() ||
             !r[3].isDouble() || !r[4].isDouble() || std::abs(r[3].toDouble())>1e7 ||
             std::abs(r[4].toDouble())>1e7 || group<0 || group>nodes.size() || !r[7].isString() ||
             (type==Trigger ? input!=-1 : input<(allowDisconnected ? -1 : 0) || input>=nodes.size())) return {};
         graph << Node{Type(type), r[1].toString(), r[2].toString(),
                       {r[3].toDouble(),r[4].toDouble()}, input, group, r[7].toString()};
-        if (r.size()==9) graph.last().join=r[8].toString();
+        if(!readLayoutMetadata(graph.last(),r,graph.size()))return {};
+        const auto id=graph.last().id;
+        if(seen.contains(id))return {};
+        seen.insert(id);
     }
     return graph;
 }
@@ -210,6 +411,114 @@ inline Graph subset(const Graph &graph, const QList<int> &order) {
         result << n;
     }
     return result;
+}
+
+// Rule order follows Action nodes, including when several actions share a wire.
+inline Graph ruleSubset(const Graph &graph,const QSet<int> &rows) {
+    QSet<int> actions;
+    int row=0;
+    for(int i=0;i<graph.size();++i)
+        if(graph[i].type==Action && rows.contains(row++)) actions.insert(i);
+    if(actions.isEmpty())return {};
+    QSet<int> keep=actions,parents;
+    for(int i:actions) {
+        parents.insert(graph[i].input);
+        for(int p=graph[i].input;p>=0 && !keep.contains(p);p=graph[p].input) keep.insert(p);
+    }
+    QList<int> order;
+    for(int i=0;i<graph.size();++i)
+        if(keep.contains(i) || (graph[i].type==Else && parents.contains(graph[i].input)))order<<i;
+    return subset(graph,order);
+}
+
+// Rewrite only operands on a compiled layout. This preserves shared wires,
+// groups, coordinates and notes when an instance gets fresh prop IDs.
+inline bool rebindRows(Graph &graph,const QJsonArray &rows,GameKind kind) {
+    int index=0;
+    QHash<int,int> alternatives;
+    for(int i=0;i<graph.size();++i) if(graph[i].type==Else)alternatives.insert(graph[i].input,i);
+    for(auto &action:graph) {
+        if(action.type!=Action)continue;
+        if(index>=rows.size())return false;
+        const auto row=rows[index++].toArray();
+        if(action.op!=row[3].toString())return false;
+        action.value=row[4].toString();
+        if(row.size()==7) {
+            if(!alternatives.contains(action.input))return false;
+            graph[alternatives.value(action.input)].value=row[6].toString();
+        }
+        auto tests=row[1]=="chain" ? row[2].toArray() : QJsonArray{QJsonArray{"AND",row[1],row[2]}};
+        int root=action.input;
+        while(graph[root].type==Condition) {
+            if(tests.isEmpty())return false;
+            graph[root].value=tests.takeAt(tests.size()-1).toArray()[2].toString();
+            root=graph[root].input;
+        }
+        graph[root].value=row[0].toString().section(':',1);
+    }
+    QJsonArray check;
+    return compile(graph,kind,check).isEmpty() && check==rows;
+}
+
+inline Graph sceneGraph(const QJsonArray &layout,const QJsonArray &rows,GameKind kind) {
+    auto graph=decode(layout);
+    QJsonArray check;
+    const bool valid=compile(graph,kind,check).isEmpty();
+    if(valid && check==rows)return graph;
+    // Keep an edited operand's annotation only if the corresponding operation
+    // and trigger still match. Never promote a stale rule into the scene.
+    if(valid && check.size()==rows.size()) {
+        bool compatible=true;
+        for(int i=0;i<rows.size();++i) {
+            if(check[i]==rows[i])continue;
+            if(check[i].toArray()[0]!=rows[i].toArray()[0] || check.contains(rows[i])) {
+                compatible=false;
+                break;
+            }
+        }
+        if(compatible) {
+            auto amended=graph;
+            if(rebindRows(amended,rows,kind))return amended;
+        }
+    }
+    auto rebuilt=fromRules(rows);
+    const auto ns=QUuid::createUuidV5(QUuid(),QJsonDocument(rows).toJson(QJsonDocument::Compact));
+    for(int i=0;i<rebuilt.size();++i) rebuilt[i].id=QUuid::createUuidV5(ns,QByteArray::number(i));
+    if(!valid || graph.isEmpty())return rebuilt;
+    // Added, removed or reordered rows: reclaim metadata for exact matches.
+    QHash<QByteArray,QList<int>> matches;
+    auto key=[](QJsonValue v){return QJsonDocument(v.toArray()).toJson(QJsonDocument::Compact);};
+    for(int i=0;i<check.size();++i)matches[key(check[i])].append(i);
+    QSet<QUuid> used;
+    int offset=0;
+    for(const auto &row:rows) {
+        auto &old=matches[key(row)];
+        auto path=fromRules(QJsonArray{row});
+        if(!old.isEmpty()) {
+            auto prior=ruleSubset(graph,{old.takeFirst()});
+            for(int j=0;j<path.size();++j) {
+                auto &n=rebuilt[offset+j];
+                for(const auto &p:prior)if(p.type==n.type && p.op==n.op && p.value==n.value && !used.contains(p.id)) {
+                    n.pos=p.pos;n.note=p.note;n.id=p.id;n.sharedValue=p.sharedValue;
+                    used.insert(p.id);break;
+                }
+            }
+        }
+        offset+=path.size();
+    }
+    return rebuilt;
+}
+
+inline int nextAction(const Graph &graph,int i,int step) {
+    if(i<0 || i>=graph.size() || graph[i].type!=Action || (step!=-1 && step!=1)) return -1;
+    for(i+=step;i>=0 && i<graph.size();i+=step) if(graph[i].type==Action) return i;
+    return -1;
+}
+inline void swapActions(Graph &graph,int a,int b) {
+    QList<int> order;
+    for(int i=0;i<graph.size();++i) order<<i;
+    order.swapItemsAt(a,b);
+    graph=subset(graph,order);
 }
 
 inline Graph selectedRules(const Graph &graph, const QSet<int> &selected) {

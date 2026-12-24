@@ -225,6 +225,34 @@
       "",
       "message",
       "Keeper heading home"
+    ],
+    [
+      "start",
+      "always",
+      "",
+      "music",
+      "Watch|150|220,0,330,0,247,262,330,0,196,0,294,0,220,247,294,0"
+    ],
+    [
+      "function:collect",
+      "always",
+      "",
+      "sound",
+      "Key|80|587,740,880"
+    ],
+    [
+      "signal:spotted",
+      "always",
+      "",
+      "sound",
+      "Alert|95|880,0,880"
+    ],
+    [
+      "signal:escaped",
+      "always",
+      "",
+      "sound",
+      "Safe|100|440,330,220"
     ]
   ]
 }

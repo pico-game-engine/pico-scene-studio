@@ -11,6 +11,7 @@ struct Terrain {
     enum Brush { Off, Raise, Lower, Smooth, Flatten, Paint, Stamp };
     static constexpr int chunkCells = 8;
     static QStringList presets();
+    static QStringList brushes() { return {"Off","Raise","Lower","Smooth","Flatten","Paint","Crater stamp"}; }
     static QStringList materials();
     int cells = 16, width = 64, depth = 64, elevation = 6, roughness = 45, frequency = 3, water = 0;
     int seed = 42, preset = 0;
@@ -25,6 +26,7 @@ struct Terrain {
     QVector3D normal(QPointF p) const;
     std::optional<QVector3D> intersect(QVector3D origin, QVector3D direction, float nearDepth) const;
     void generate();
+    static bool readSettings(const QJsonObject &obj,Terrain &result);
     bool sculpt(QPointF p, Brush tool, double radius, double strength, double target, int material, double sx=1, double sz=1);
     void rebuild();
     QJsonObject json() const;

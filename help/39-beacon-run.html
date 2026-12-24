@@ -10,6 +10,7 @@
 <li>Press <b>Down</b> to open the menu. Choose <b>Save game</b> with Enter or Center. Wait for <b>Game saved</b>. Stop and play again from Harbor, then press Down, Down, Enter or Center to choose <b>Load game</b>. You should be back in Lookout with the key.</li>
 <li>Use the crate. Watch the beacon rise and turn. Once the view settles, interact again to sail home. You should earn one Medal. Use the Harbor crate once more to finish.</li>
 </ol>
+<p>Listen for the different room themes. Watch starts in Lookout, with Alert and Safe linked to the keeper’s signals. In Tower the bell follows the beacon timeline and FirstLight starts when the camera releases. To edit a cue, right-click its <b>Play sound</b> node and choose <b>Open Audio Studio</b>.</p>
 <h2 id="map">Connect rooms in World Map</h2>
 <ol>
 <li>Open Harbor. Choose <b>Project → World Map…</b>. In the <a href="15-workspace.html#tools">Tools dock</a>, select the first crate in the door list.</li>
@@ -21,10 +22,16 @@
 <h2 id="quest">Keep quest progress between rooms</h2>
 <ol>
 <li>In the Node Editor, open Harbor’s <b>Scene rules</b>. Connect <b>Game starts → Always → Remember room</b> in each room whose state you want to keep. On return, <b>Room revisited</b> runs in place of Game starts. Local timers resume. Moved props, switches, local counters, hidden objects and machine states persist.</li>
-<li>Inspect <b>Advance quest</b>. In <code>beacon|0|1|Find the key|-</code> the fields are the name, required stage, new stage, objective and reward item. Quests start at zero and advance only from the required stage. Use a dash to clear the objective or skip a reward. The most recent objective uses the <b>Objective</b> HUD label.</li>
+<li>Inspect <b>Advance quest</b>. In <code>beacon|0|1|Find the key|-</code> the fields are the name, required stage, new stage, objective and reward item. Quests start at zero and advance only from the required stage. Use a dash to clear the objective or skip a reward. The first active objective uses the <b>Objective</b> HUD label until you change it or finish it.</li>
 <li>Open Lookout. The key’s function advances the quest from 1 to 2 and gives Key. Tower advances it to 3. Harbor uses <b>Room revisited</b> to advance from 3 to 4 and give Medal. Use <b>Quest stage is</b> with <code>beacon=4</code> to check completion. A second visit cannot repeat that reward.</li>
 </ol>
 <p>Save slots include remembered rooms and have a 64 KiB limit. Keep the same app name and entry room for updates. Try editing the Harbor door prompt, rebuilding and loading the slot. The new prompt and previous progress should coexist. Changes to room membership, prop order, transforms or gameplay logic may require a new game. Saves from the earlier build-specific format cannot be migrated automatically.</p>
+<h3 id="tracking">Track one of several quests</h3>
+<ol>
+<li>Open <a href="34-game-flow.html#carry">Key Delivery</a>. In the opening scene, find both <b>Advance quest</b> actions in <b>Scene rules</b>. Each uses its own name and stage.</li>
+<li>Set the following <b>Track quest</b> action to <code>watch</code> and click <b>Apply</b>. Start <b>Play Scene</b>. You should see <b>Watch the road</b> and both entries in <b>Play Inspector</b>.</li>
+<li>Undo the edit after stopping. Play the full project. When delivery ends with <code>delivery|2|3|-|Medal</code>, the other objective returns to the HUD. Repeating the step cannot give another Medal because the stage has already changed.</li>
+</ol>
 <h2 id="box">Resize a sensor and give the keeper sight</h2>
 <ol>
 <li>In Lookout select the key’s <b>Collision box</b> node. Pick the brass key and click <b>Edit collision box…</b>. Drag the gold Width, Height, Depth and Offset handles in the 3D detail view. Select <b>sensor</b> to allow passage. Click <b>OK</b>.</li>
@@ -39,6 +46,13 @@
 <li>Select object 5 and choose <b>Project → Revert Linked Prop</b>. Its rotation should return to the shared value.</li>
 </ol>
 <p>Each part shares scale, rotation, height, event text, item requirements, grants and sound settings in the current room. X and Z placement, destinations and node graphs stay independent. The original prefab file stays unchanged.</p>
+<h2>Refresh one linked property</h2>
+<ol>
+<li>Insert two linked copies of the same file. Change the rotation of the first copy. In <b>Object Properties → Prefab</b> the rotation appears under <b>Overrides</b>.</li>
+<li>Choose <b>Project → Linked Properties…</b>, then <b>Refresh from Prefab</b>. Choose <b>yaw</b> and the original file. The unchanged instance follows the source. Your local rotation stays in place. Choose <b>Revert Linked Prop</b> and <b>yaw</b> in the same dialog to discard that override.</li>
+<li>Choose <b>Make unique</b> to detach only the selected prop. <b>Undo</b> restores its link.</li>
+</ol>
+<p>New links use the source path and part ID. Two files saved from the same prop stay independent. Keep the original filename and location. Inside a project the path is relative, so the project can move as a unit. Older links still work together within a room. They have no file identity for a source refresh.</p>
 <h2 id="timeline">Animate a prop, a camera and a sound cue</h2>
 <ol>
 <li>In Tower select <b>Animate prop</b> and click <b>Edit timeline…</b>. Start at 0 ms. Use <b>Add keyframe</b> to add poses up to 60 seconds. X, Z, height and yaw are relative to the starting pose. Scale is a multiplier. Drag the slider to read interpolated values.</li>
