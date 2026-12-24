@@ -305,6 +305,24 @@ inline QPointF nextClipPosition(const Graph &graph) {
     for(const auto &n:graph)y=qMax(y,n.pos.y()+164);
     return {444,y};
 }
+// Only simple unconditional rules have a unique destination for the Studio shortcut.
+inline QString clipDestination(const Graph &graph,const QString &trigger,bool fx,int &target) {
+    target=-1;
+    for(int i=0;i<graph.size();++i) {
+        const auto &n=graph[i];
+        if(n.type!=Action || !(fx?effectClip(n.op):musicClip(n.op))) continue;
+        int parent=n.input;
+        if(parent<0 || parent>=graph.size()) continue;
+        if(graph[parent].type==Condition && graph[parent].op=="always") parent=graph[parent].input;
+        if(parent<0 || parent>=graph.size()) continue;
+        const auto &t=graph[parent];
+        if(t.type!=Trigger || t.op!=trigger.section(':',0,0) || t.value!=trigger.section(':',1)) continue;
+        if(target>=0 || !n.sharedValue.isNull() || n.value.startsWith("arg."))
+            return "Multiple or shared clips. Open the intended node in Audio Studio.";
+        target=i;
+    }
+    return {};
+}
 inline QString placeClip(Graph &graph,GameKind kind,const QString &value,bool fx,int &target,QPointF position,
                          QString trigger={},bool once=false) {
     if(target< -1 || target>=graph.size()) return "Unknown clip destination.";
@@ -342,6 +360,18 @@ inline QString placeClip(Graph &graph,GameKind kind,const QString &value,bool fx
     graph+=part;
     target=graph.size()-1;
     return {};
+}
+
+inline QString setClip(Graph &graph,GameKind kind,const QString &clip,bool fx,const QString &trigger,
+                       bool once,bool replace,int &dest) {
+    dest=-1;
+    if(replace || (!fx && trigger=="start")) {
+        auto issue=clipDestination(graph,trigger,fx,dest);
+        if(!issue.isEmpty()) return issue;
+        if(dest>=0 && !replace) return "Music already starts here. Use replace=true or edit its node.";
+    }
+    if(dest>=0 && !fx) graph[dest].op=once?"musicOnce":"music";
+    return placeClip(graph,kind,clip,fx,dest,nextClipPosition(graph),trigger,once);
 }
 
 inline QJsonArray encode(const Graph &graph) {

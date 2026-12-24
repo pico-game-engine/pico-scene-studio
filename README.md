@@ -86,9 +86,13 @@ Only USB installation needs [mpremote](https://pypi.org/project/mpremote/). USB 
 
 ## Editor shortcuts, MIDI and trackers
 
+Click a track name on a music or sound node for a searchable list, or use the matching selector in **Properties**. **Advanced** reveals the stored clip. The [named choices guide](help/23-node-editor.html#choose) covers existing items, signals and timers too.
+
+For a [quick soundtrack](help/43-audio-studio.html#quick), choose **Gameplay → Music → Import…**, open a MIDI or tracker file, check **Game preview** and choose **Set music & save**. The editor keeps the source tracks and conversion settings. Reopen them from the music node with **Open Audio Studio → MIDI…**. Sound FX has matching pickup and hit actions. The [MCP guide](help/51-mcp.html#save-music) covers preview, replacement, source inspection and explicit scene saving.
+
 Choose **Gameplay → Music** or **Sound FX** to open that draft directly. **MIDI…** and **Tracker…** use the active tab. **Scene rules** reveals **Add Node** and **Subgraphs**. Right-click a command to pin it, or use [the ribbon guide](help/42-ribbon.html#gameplay) for keyboard access and customization.
 
-Right-click **Loop music** or **Play sound** and choose **Open Audio Studio**. Both tabs include [MIDI…](help/50-midi.html) for recording, chip audition, WAV rendering and conversion. Use **Tracker…** for XM, MOD, IT and S3M. Choose a track and phrase, then **Use tones** for up to 32 steps. **Export MIDI…** keeps the full edited arrangement. The [shortcut rule](AGENTS.md) and [shortcut audit](ROADMAP.md#direct-access-audit) apply across workspaces.
+Right-click **Loop music** or **Play sound** and choose **Open Audio Studio**. Both tabs open [MIDI…](help/50-midi.html) inside the dock for recording, chip audition, WAV rendering and conversion. Roll the wheel to zoom, middle-drag to pan, and drag a piano-roll note or either edge to move or resize it. Use **Tracker…** for XM, MOD, IT and S3M. Choose a track and phrase, then **Use tones** for up to 32 steps. **Export MIDI…** keeps the full edited arrangement. The [shortcut rule](AGENTS.md) and [shortcut audit](ROADMAP.md#direct-access-audit) apply across workspaces.
 
 ## Local MCP server
 
@@ -106,6 +110,8 @@ Launch the built executable directly from the MCP client. Use an existing workin
 ```
 
 Use [the installation preview](help/51-mcp.html#delivery) to inspect an app without USB access. For a trusted client that needs to install on a PicoCalc, launch with `--mcp-device`, choose a port and confirm the preview digest. The installer checks the SD copy and asks for separate checksum approvals before replacing a game or backing up an older Apps copy.
+
+Agents can [resolve a scene graph draft](help/51-mcp.html#draft) or [recover an interrupted session](help/51-mcp.html#recovery) with preview and confirmation. For [live MIDI](help/51-mcp.html#live-midi), use virtual input for a hardware-free test. Physical ports require a trusted client launched with --mcp-device and explicit port selection.
 
 Use [the coverage report](help/51-mcp.html#coverage) to find tools by editor command or workflow. The [delivery test](tests/check_mcp_delivery.py) creates two games, checks breakpoints and clip edits, replays both games after reopening and builds standalone ZIPs. Run it with the editor executable as its first argument. An optional second argument names an existing empty directory for the two ZIPs.
 

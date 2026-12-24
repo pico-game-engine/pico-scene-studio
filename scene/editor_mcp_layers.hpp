@@ -1,6 +1,7 @@
 #pragma once
 #include "tile_edit.hpp"
 #include "interface_layer.hpp"
+#include "node_commands.hpp"
 #include "subgraphs.hpp"
 
 namespace studio_mcp {
@@ -49,6 +50,14 @@ inline QString editLayers(logic::Graph &graph,GameKind kind,const QJsonArray &pa
             if(i<0 || (graph.at(i).op!="hud" && graph.at(i).op!="panel") || changed.contains(id))
                 return "Choose each existing layer once by nodeId.";
             changed.insert(id);
+        }
+        if(patch.contains("remove")) {
+            if(i<0 || patch.size()!=1 || !patch["remove"].toBool())return "Supply only nodeId and remove=true.";
+            QSet<int> drop{i};
+            auto issue=studio_nodes::removalPlan(graph,drop);
+            if(!issue.isEmpty())return issue;
+            studio_nodes::removeNodes(graph,drop);
+            continue;
         }
         const auto old=i<0?QStringList{}:graph.at(i).value.split('|');
         const auto op=i<0?patch.value("kind").toString("hud"):graph.at(i).op;

@@ -2,6 +2,7 @@
 #include "game_flow.hpp"
 #include "studio_tools.hpp"
 #include "tracker.hpp"
+#include "midi.hpp"
 #include <QCryptographicHash>
 #include <QDirIterator>
 #include <QJsonDocument>
@@ -56,6 +57,46 @@ QString projectId(const QString &manifest) {
     const auto header=QJsonDocument::fromJson(readBytes(manifest,flow::manifestLimit)).object();
     const auto id=header.value("assetProject").toString();
     return header["version"]==1 && !QUuid(id).isNull() ? id : QString();
+}
+
+static QString arrangementPath(const QString &clip,bool fx) {
+    return "assets/audio/sources/"+identity(fx?"sound":"music",clip)+".json";
+}
+
+QJsonObject audioSource(const QString &manifest,const QString &clip,bool fx) {
+    if(projectId(manifest).isEmpty()) return {};
+    const auto root=QFileInfo(manifest).absoluteDir();
+    const QFileInfo path(root,arrangementPath(clip,fx));
+    if(path.isSymLink() || path.canonicalFilePath()!=path.absoluteFilePath()) return {};
+    auto record=QJsonDocument::fromJson(readBytes(path.filePath())).object();
+    if(record["clip"]!=clip || record["effect"]!=fx) return {};
+    return record["source"].toObject();
+}
+
+QString storeAudioSource(const QString &manifest,const QString &clip,bool fx,const QJsonObject &source,bool preview) {
+    if(source.isEmpty()) return {};
+    for(const auto key:{"track","channel","startMs"})
+        if(source.contains(key) && source[key].toInt(-2)<(QString(key)=="startMs"?0:-1)) return "Check MIDI source options.";
+    if(source.contains("mode") && !source["mode"].isString()) return "Choose a MIDI voice mode.";
+    studio_midi::Song song;
+    const auto issue=song.fromJson(source["song"].toObject());
+    if(!issue.isEmpty()) return issue;
+    const auto converted=song.reduce(clip.section('|',0,0),clip.section('|',1,1).toInt(),
+        source["track"].toInt(-1),source["channel"].toInt(-1),source["mode"].toString("high"),source["startMs"].toInt());
+    if(!converted["audible"].toBool() || converted["clip"]!=clip)
+        return "The MIDI source and game clip differ. Convert the selected track again.";
+    if(projectId(manifest).isEmpty()) return {};
+    const auto root=QFileInfo(manifest).absoluteDir();
+    const QFileInfo path(root,arrangementPath(clip,fx));
+    if(path.exists() || path.isSymLink()) {
+        if(audioSource(manifest,clip,fx)==source) return {};
+        return "Another arrangement uses these exact tones. Rename this track to keep both.";
+    }
+    const auto data=QJsonDocument(QJsonObject{{"clip",clip},{"effect",fx},{"source",source}}).toJson(QJsonDocument::Compact);
+    if(data.size()>limit) return "The editable source exceeds 32 MiB.";
+    if(preview) return {};
+    if(!ensure(root,"assets/audio/sources")) return "Cannot create a safe audio source directory.";
+    return writeFile(path.filePath(),data);
 }
 
 QString manifestFor(const QString &path,const QString &id) {
@@ -438,12 +479,65 @@ QString Store::inspect(const QStringList &scenes,QList<Entry> &entries) {
     return {};
 }
 
+// Only indexed project files can be moved. Check saved document strings,
+// including references nested in shared assets and alternate manifests.
+QString moveUnused(const QString &manifest,const QString &relative,bool level,bool preview,QJsonObject &result) {
+    const auto root=QFileInfo(manifest).absoluteDir();
+    const auto scenes=projectScenes(manifest),files=sources(root);
+    const QFileInfo target(root.filePath(relative));
+    if(relative.isEmpty() || !safe(relative) || target.isSymLink() || !target.isFile() ||
+       (!level && !files.contains(relative)) || (level && !scenes.contains(relative)))
+        return "Choose a regular file listed in this project.";
+    if(level) {
+        QString opening;
+        auto issue=projectOpeningScene(manifest,opening);
+        if(!issue.isEmpty())return issue;
+        if(target==QFileInfo(opening))return "Set a different opening scene first.";
+    } else {
+        const auto suffix=target.suffix().toLower();
+        if(!studio_tracker::isSequence(relative) &&
+           !QStringList{"ttf","otf","ogg","mp3","wav","picoprefab","blend","obj","gltf","glb","png","jpg","jpeg","bmp","svg"}.contains(suffix))
+            return "Choose an imported source file. Internal records are managed with their assets.";
+    }
+    auto documents=scenes+root.entryList({"*.picoproject"},QDir::Files|QDir::NoSymLinks);
+    for(const auto &path:files)if(path.endsWith(".picoasset",Qt::CaseInsensitive) ||
+        path.endsWith(".picoprefab",Qt::CaseInsensitive) || path.endsWith(".gltf",Qt::CaseInsensitive))documents<<path;
+    for(const auto &path:documents) {
+        if(path==relative)continue;
+        const auto doc=QJsonDocument::fromJson(readBytes(root.filePath(path)));
+        if(doc.isNull())return "Repair "+path+" before checking references.";
+        std::function<bool(const QJsonValue &)> referencesFile=[&](const QJsonValue &v) {
+            if(v.isString()) {
+                auto text=v.toString();
+                if(!text.contains(target.fileName(),Qt::CaseInsensitive))return false;
+                text.replace('\\','/');
+                return root.absoluteFilePath(relative)==QDir::cleanPath(root.absoluteFilePath(text)) ||
+                    QDir::cleanPath(QFileInfo(root.filePath(path)).absoluteDir().absoluteFilePath(text))==target.absoluteFilePath() ||
+                    text.contains(relative,Qt::CaseInsensitive);
+            }
+            if(v.isArray())for(auto item:v.toArray())if(referencesFile(item))return true;
+            if(v.isObject())for(auto item:v.toObject())if(referencesFile(item))return true;
+            return false;
+        };
+        if(referencesFile(doc.isArray()?QJsonValue(doc.array()):QJsonValue(doc.object())))
+            return "Still used by "+path+". Remove or retarget that link first.";
+    }
+    result={{"source",relative},{"preview",preview}};
+    if(preview)return {};
+    const auto backup=".studio/recovery/"+QUuid::createUuid().toString(QUuid::Id128)+"-"+target.fileName()+".removed";
+    if(!ensure(root,".studio/recovery") || !QFile::rename(target.absoluteFilePath(),root.filePath(backup)))
+        return "Could not move the file to recovery.";
+    result["backup"]=backup;
+    return {};
+}
+
 QString manage(const QString &manifest,const QJsonObject &request,QJsonObject &result) {
     const auto root=QFileInfo(manifest).absoluteDir();
     if(projectId(manifest).isEmpty())return "Open a shared asset project.";
     const auto op=request["operation"].toString(),id=request["id"].toString();
     const bool preview=request["preview"].toBool();
     if(!preview && !request["confirm"].toBool())return "Preview the files first and set confirm=true to change saved assets.";
+    if(op=="removeSource")return moveUnused(manifest,request["source"].toString(),false,preview,result);
     const auto scenes=projectScenes(manifest);
     QList<Entry> entries;
     Store store(root);

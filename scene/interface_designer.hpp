@@ -1,5 +1,7 @@
 #pragma once
 #include "node_canvas.hpp"
+#include "item_shortcuts.hpp"
+#include <QShortcut>
 #include "interface_layer.hpp"
 #include "studio_icons.hpp"
 #include "play_media.hpp"
@@ -63,7 +65,7 @@ class InterfaceDesigner final : public QWidget {
     GameKind kind=GameKind::Room;
     QComboBox type,event;
     QLineEdit signal;
-    QPushButton add{"Add layer"},use{"Use layers"},cancel{"Cancel"};
+    QPushButton remove{"Remove Layer"},add{"Add layer"},use{"Use layers"},cancel{"Cancel"};
     InterfacePreview preview;
     LayerProperties properties;
     QListWidget layers;
@@ -86,6 +88,7 @@ class InterfaceDesigner final : public QWidget {
     }
     void refresh() {
         int i=current();
+        remove.setEnabled(i>=0);
         x.setEnabled(i>=0);y.setEnabled(i>=0);
         auto &state=preview.sample;
         state.hp=72;state.counters.clear();state.room.selected=properties.selectedButton();state.hud.clear();state.room.panel.clear();preview.items={"Coin","Key","Pass"};
@@ -183,6 +186,9 @@ class InterfaceDesigner final : public QWidget {
         if(original!=encode(draft)) {
             canvas.checkpoint();
             canvas.graph=draft;
+            ++canvas.indexGeneration;
+            canvas.selected.clear();
+            canvas.visibleNodes.clear();
             original=encode(draft);
         }
         int i=current();
@@ -270,6 +276,25 @@ public:
         layers.setObjectName("InterfaceLayers");layers.setMinimumWidth(196);
         layers.setIconSize({18,18});
         sidebar->addWidget(&layers,1);
+        sidebar->addWidget(&remove);
+        remove.setObjectName("RemoveLayer");
+        auto erase=[this](int i) {
+            if(i<0 || i>=draft.size() || (draft[i].op!="panel" && draft[i].op!="hud"))return;
+            QSet<int> drop{i};
+            auto issue=removalPlan(draft,drop);
+            if(!issue.isEmpty()){message(issue);return;}
+            removeNodes(draft,drop);
+            populate(-1);
+            if(changed)changed();
+        };
+        connect(&remove,&QPushButton::clicked,this,[this,erase]{erase(current());});
+        auto *del=new QShortcut(QKeySequence::Delete,&layers);
+        del->setContext(Qt::WidgetShortcut);
+        connect(del,&QShortcut::activated,&remove,&QPushButton::click);
+        itemShortcuts(&layers,[this,erase](auto action,auto *item){
+            const int i=item->data(Qt::UserRole).toInt();
+            action("Remove Layer",[this,i,id=draft.at(i).id,erase]{if(i<draft.size() && draft.at(i).id==id)erase(i);});
+        });
         auto *position=new QHBoxLayout;
         x.setPrefix("X   ");y.setPrefix("Y   ");
         x.setObjectName("LayerX");y.setObjectName("LayerY");

@@ -3,26 +3,50 @@
 <title>MIDI in Audio Studio — import, play, record a keyboard and export Music or Sound FX</title></head>
 <body>
 <h1>Use MIDI in Music and Sound FX</h1>
-<p>Choose <b>Gameplay → Audio Studio</b>, select <b>Music</b> or <b>Sound FX</b> and click <b>MIDI…</b>. The window starts with a MIDI copy of the current tone clip. <b>Cancel</b> leaves the clip as you found it. Use <b>Export MIDI…</b> before closing to keep your full arrangement.</p>
+<h2>Delete a note, track or saved take</h2>
+<ol>
+<li>In the piano roll, right-click a note and choose <b>Delete Note</b>, or click the note and press Delete. Both note events disappear. In <b>Events</b>, selecting either end and clicking <b>Delete Note</b> does the same. <b>Delete event</b> removes only one event.</li>
+<li>Select a specific track and click <b>Remove Track</b> beside the selector or in <b>Files</b>. Confirm to remove its events, including any tempo changes. Keep at least one track. <b>Undo</b> restores notes and tracks.</li>
+<li>Stop recording. Under <b>Files</b>, select a local recovery entry and click <b>Delete Saved Take…</b>. The entry moves to the local recovery folder’s <code>removed</code> subfolder. The open song and exported files stay unchanged.</li>
+</ol>
+
+<p>Choose <b>Gameplay → Audio Studio</b>, select <b>Music</b> or <b>Sound FX</b> and click <b>MIDI…</b>. The recorder opens inside the Audio Studio dock. You can also use <b>Gameplay → MIDI…</b>. Click the highlighted ribbon button again to hide the dock. Drag the divider to give the piano roll more space.</p>
+<h2 id="quick">Record straight into a game</h2>
+<ol>
+<li>In a saved scene choose <b>Gameplay → Music</b>. Use <b>New</b> for a blank draft, then <b>MIDI…</b>. For an existing draft you can go directly to <b>Gameplay → MIDI…</b>.</li>
+<li>Press <b>Record</b>, play the keyboard and press <b>End take</b>. Watch the note count and the growing notes. The new track becomes the conversion selection.</li>
+<li>Use <b>Game preview</b> to hear the single game voice. Check <b>Conversion</b> for omissions and timing changes. Use <b>Set music &amp; save</b> or <b>Update node &amp; save</b> to apply the clip and save the scene. The full arrangement is kept for editing.</li>
+<li>Right-click <b>Loop music</b> in the Node Editor, choose <b>Open Audio Studio</b> and click <b>MIDI…</b>. The original tracks and conversion selection should return. Choose <b>Cancel</b> in the tone grid to leave the node as it was.</li>
+</ol>
+<p>For a clip without saved MIDI the editor starts with its tones. Four game steps make one beat. <b>Import…</b> suggests a name from the file and a step length when a majority of note intervals repeat. Tracker imports start on Track 1. You can change these choices under <b>Conversion</b> and with the track selector.</p>
+<p><b>← Music</b>, <b>← Sound FX</b> or Escape returns to the draft without replacing its tones. Leaving MIDI ends a take and releases the ports. After editing the tones, choose <b>Resume MIDI</b> to return to a modified arrangement, <b>Use changed tones</b> to start again or <b>Cancel</b> to stay on the grid. <b>Use tones</b> puts the conversion in the draft. <b>Conversion → Cancel</b> asks before discarding edited MIDI. <b>Files → Recover take</b> also lists local copies of edited arrangements saved when leaving MIDI. <b>Export MIDI…</b> writes an independent file.</p>
 <p>Set <a href="16-appearance.html#midi">MIDI and Tracker defaults</a> before opening MIDI… to choose the starting grid, note length, velocity, key monitoring and chord conversion. The grid follows the division of each imported song. To check for a keyboard before opening MIDI…, choose <b>Editor Settings… → MIDI and Tracker → Refresh ports</b>. This lists inputs and outputs without connecting.</p>
+<h2 id="resize">Move, shorten or lengthen a note</h2>
+<ol>
+<li>Open Firefly in <b>Music → MIDI…</b>. In <b>Piano roll</b>, drag the first note’s right edge one grid cell to the right. It should fill the following gap. Drag the edge back to shorten it. The left edge adjusts the start.</li>
+<li>Drag the center to change time and pitch together. Edits snap by <b>Grid</b> increments. Hold Alt for tick precision. Escape cancels a drag. Use <b>Undo</b> to reverse a completed gesture. The event pair keeps its original velocity, track and channel.</li>
+<li>Middle-drag to pan time and pitch. Roll the mouse wheel to zoom around the pointer. Shift+wheel scrolls time and Alt+wheel scrolls pitch. Home returns to the first 32 steps. Check <b>Events</b> to see the updated ticks.</li>
+</ol>
+<p>Right-click a note and choose <b>Edit note start…</b> or <b>Edit note end…</b> to change its event. With the roll focused, Menu or Shift+F10 opens the same choices for the last clicked note, or the first visible note.</p>
+<p>Choose one track or channel to isolate overlapping parts. Leave space between notes of the same pitch on that channel. Unpaired events can be edited directly in <b>Events</b>.</p>
 <h2 id="sources">Try the included source tracks</h2>
 <ol>
-<li>Choose <b>Import MIDI…</b> in Music and open <code>examples/Audio/Firefly.mid</code>. Set <b>Step ms</b> to 125. The report shows 16 steps. Right-click a CC 11 event and choose <b>Open controller lane…</b> to inspect its expression value.</li>
+<li>Choose <b>Files → Import MIDI…</b> in Music’s MIDI editor and open <code>examples/Audio/Firefly.mid</code>. In <b>Conversion</b> set <b>Step ms</b> to 125. The report shows 16 steps. Right-click a CC 11 event and choose <b>Open controller lane…</b> to inspect its expression value.</li>
 <li>In Sound FX import <code>examples/Audio/Crystal.mid</code> with <b>Step ms</b> set to 60. The twelve steps match the pickup in <b>Gem Audio</b>.</li>
-<li>With tracker support, use <b>Tracker…</b> to open <code>examples/Audio/Skyline.xm</code>. Choose <b>Track 1</b>, <b>Start ms</b> 0 and <b>Step ms</b> 120. The sixteen steps match <a href="37-game-mechanics.html#platform">Cloud Run</a>. Switch to <b>Track 2</b> to hear the bass.</li>
+<li>With tracker support, use <b>Files → Tracker…</b> to open <code>examples/Audio/Skyline.xm</code>. Choose <b>Track 1</b>, <b>Start ms</b> 0 and <b>Step ms</b> 120. The sixteen steps match <a href="37-game-mechanics.html#platform">Cloud Run</a>. Switch to <b>Track 2</b> to hear the bass.</li>
 </ol>
 <h2>Turn a song into a pickup sound</h2>
 <ol>
-<li>Open <b>Gem Audio.picoscene</b>. In <b>Gameplay → Node Editor → Scene rules</b>, right-click <b>Loop music</b> and choose <b>Open Audio Studio</b>. Click <b>MIDI…</b>. Check that the event table opens with Firefly. Choose <b>Export MIDI…</b>, save as <code>Firefly.mid</code> and cancel both editors.</li>
-<li>Right-click <b>Play sound</b> and choose <b>Open Audio Studio → MIDI…</b>. Choose <b>Import MIDI…</b> and open the saved file. Click a row to inspect the event. Right-click it and choose <b>Edit MIDI event…</b> to change its tick or data. <b>Undo</b> reverses a change.</li>
-<li>Set <b>Start ms</b> to 250 and <b>Step ms</b> to 125. Choose <b>Highest note</b>, <b>Lowest note</b> or <b>Arpeggio</b> when notes overlap. Check the conversion report and hover over it for the actual pitches. Click <b>Use tones</b> and audition the resulting steps with <b>Play</b>.</li>
+<li>Open <b>Gem Audio.picoscene</b>. In <b>Gameplay → Node Editor → Scene rules</b>, right-click <b>Loop music</b> and choose <b>Open Audio Studio</b>. Click <b>MIDI…</b>. Check Firefly in <b>Events</b>. Choose <b>Files → Export MIDI…</b>, save as <code>Firefly.mid</code>, then return to Music and cancel the node edit.</li>
+<li>Right-click <b>Play sound</b> and choose <b>Open Audio Studio → MIDI…</b>. Choose <b>Files → Import MIDI…</b> and open the saved file. In <b>Events</b>, click a row to inspect the event. Right-click it and choose <b>Edit MIDI event…</b> to change its tick or data. <b>Undo</b> reverses a change.</li>
+<li>In <b>Conversion</b>, set <b>Start ms</b> to 250 and <b>Step ms</b> to 125. Choose <b>Highest note</b>, <b>Lowest note</b> or <b>Arpeggio</b> when notes overlap. Check the conversion report and hover over it for the actual pitches. Click <b>Use tones</b> and audition the resulting steps with <b>Play</b>.</li>
 <li>Click <b>Use track</b> and <b>Apply</b>. Press <b>F5</b>, then Enter. Walk three steps right. The pickup uses the new phrase and the background loop keeps its original notes.</li>
 </ol>
-<p><img src="images/midi-studio.png" width="680" alt="MIDI window for Firefly with the timeline, keyboard, events and tone conversion controls"></p>
-<p>The grid spans 32 steps in ticks. Set <b>Grid</b>, <b>Length</b>, <b>Velocity</b> and <b>Base</b>, then click to add notes. Choose a track and channel to limit playback, transpose and quantization. New notes go to the first track or channel when all are selected. The event table shows the first 5,000 events. The full MIDI export includes all tracks. Use one sequence at a time for format 2. MIDI files are limited to 8 MiB, 256 tracks and 100,000 events.</p>
+<p><img src="images/midi-studio.png" width="680" alt="Audio Studio dock with the Firefly MIDI piano roll, keyboard and recorder below the scene"></p>
+<p>The grid initially shows 32 steps in ticks. Set <b>Grid</b>, <b>Length</b>, <b>Velocity</b> and <b>Base</b>, then click to add notes. Choose a track and channel to limit playback, transpose and quantization. New notes go to the first track or channel when all are selected. The event table shows the first 5,000 events. The full MIDI export includes all tracks. Use one sequence at a time for format 2. MIDI files are limited to 8 MiB, 256 tracks and 100,000 events.</p>
 <h2 id="controllers">Draw a controller or pitch bend ramp</h2>
 <ol>
-<li>In the Firefly MIDI window, click <b>Controller lane…</b>. Choose <b>Track</b> 1, <b>Channel</b> 1 and <b>CC 11 · Expression</b>.</li>
+<li>In the Firefly MIDI editor, choose <b>Events → Controller lane…</b>. Choose <b>Track</b> 1, <b>Channel</b> 1 and <b>CC 11 · Expression</b>.</li>
 <li>Set <b>Start tick</b> to 0, <b>End tick</b> to 1000 and <b>Spacing</b> to 125. Set <b>From</b> to 12 and <b>To</b> to 120, or drag the ends of the teal line. Gray shows existing points. The preview should show nine replacement points.</li>
 <li>Click <b>Apply ramp</b> and <b>Play</b> through <b>Desktop synth</b>. The opening notes get louder. Right-click a CC event and choose <b>Open controller lane…</b> to reopen its track, channel and controller. You can also select a row and press <b>Shift+F10</b>.</li>
 <li>Use <b>Clear range</b> to delete events in that lane between the two ticks, including both endpoints. <b>Undo</b> reverses a whole edit. Choose <b>Export MIDI…</b> to keep the controller data.</li>
@@ -31,24 +55,40 @@
 <p>A ramp replaces only the selected lane in that range. Set the same start and end tick to insert a single point. CC values run from 0 to 127. <b>Pitch bend</b> runs from 0 to 16383 with 8192 at rest. Each ramp can have up to 4,096 points. The desktop synth responds to volume, expression, sustain and bend. Other controllers depend on the receiving instrument. <b>Use tones</b> converts notes to a game clip and discards controller events. An agent can <a href="51-mcp.html#lanes">edit lanes with MCP</a>.</p>
 <h2 id="tracker">Convert a tracker module for a game</h2>
 <ol>
-<li>Choose <b>Gameplay → Music</b>, then <b>Tracker…</b> on the ribbon or beside <b>MIDI…</b> in Audio Studio. You can also choose <b>Tracker…</b> inside MIDI. Select an XM, MOD, IT or S3M file. Builds with libopenmpt also accept MPTM, MTM, 669, STM, FAR, OKT and MED. The importer reads up to 8 MiB and follows the first three minutes of playback.</li>
+<li>Choose <b>Gameplay → Music</b>, then <b>Tracker…</b> on the ribbon or beside <b>MIDI…</b> in Audio Studio. You can also choose <b>Files → Tracker…</b> inside MIDI. Select an XM, MOD, IT or S3M file. Builds with libopenmpt also accept MPTM, MTM, 669, STM, FAR, OKT and MED. The importer reads up to 8 MiB and follows the first three minutes of playback.</li>
 <li>Choose <b>Track 1</b> and press <b>Play</b>. Each tracker channel has a separate track. Change tracks to find the melody, or use <b>All tracks</b> and <b>Arpeggio</b>. Use the event times to set <b>Start ms</b>. For rows 120 ms apart, try <b>Step ms</b> of 120.</li>
 <li>Check the step and warning report. Click <b>Use tones</b>. You should see the phrase in the piano roll. Choose <b>Add on start</b> and <b>Apply</b> to hear it when Play starts. For a pickup instead, start in <b>Sound FX</b> and use <b>Add on pickup</b>.</li>
 </ol>
 <p>The conversion uses written notes, key releases and row timing. Notes sustain until another note, a cut or a release. Sample tuning, envelopes, volume, slides and tracker effects can sound different or be absent. Save the original module in <a href="44-project-assets.html">Project Assets</a>. <b>Export MIDI…</b> saves the extracted arrangement.</p>
 <h2 id="chip">Try a chiptune voice</h2>
 <ol>
-<li>Open Firefly in <b>MIDI…</b>, choose <b>NES · Pulse</b> under <b>Chip</b>, then press <b>Play</b>. Try <b>Game Boy · Wave</b> and <b>SID · Saw</b>. These are synthesized approximations.</li>
+<li>Open Firefly in <b>MIDI… → Files</b>, choose <b>NES · Pulse</b> under <b>Chip</b>, then press <b>Play</b>. Try <b>Game Boy · Wave</b> and <b>SID · Saw</b>. These are synthesized approximations.</li>
 <li>Where available, select <b>SN76489 · PSG</b>, <b>YM2612 · FM</b> or <b>YM2413 · OPLL</b>. These use register writes and an emulator. <b>Export VGM…</b> saves the register log for these voices. <b>Render WAV…</b> saves what the desktop synth plays.</li>
 </ol>
 <p>The chip choice is for desktop audition and export. The game receives the converted tone steps. Repeat the selection in the main Audio Studio window for its own preview and WAV export.</p>
-<h2>Record a keyboard</h2>
+<h2 id="record">Record a keyboard</h2>
+<p>Agents can <a href="51-mcp.html#live-midi">record a take through MIDI tools</a> with an explicitly selected input.</p>
 <ol>
-<li>On Linux with ALSA MIDI support, connect the keyboard. Click <b>Refresh ports</b> and select its input. Play a note. Check the channel, note name and velocity beside <b>Record</b>. Without a keyboard, try the on-screen C4 key.</li>
-<li>Click <b>Record</b>. Play and release a few notes, then click <b>End take</b>. A new track appears and is selected. Choose <b>Play</b> to hear it. Recording uses the tempo map of a format 0 or 1 song with musical ticks.</li>
-<li>Choose <b>Export MIDI…</b> to save every track, or <b>Render WAV…</b> for the current selection. WAV and the desktop synth preview support up to three minutes. The simple synth approximates instruments.</li>
+<li>On Linux with ALSA MIDI support, choose <b>Devices → Refresh ports</b> and select your keyboard under <b>Input</b>. Studio remembers it across sessions for both Music and Sound FX. If it is unavailable, the on-screen keys work until the keyboard returns. Choosing <b>On-screen keys</b> yourself clears the preference.</li>
+<li>Switch to <b>Piano roll</b> and hold a key. Its pitch row lights up in amber. The buttons from C4 to B4 also light up for those pitches. Check the channel, note and velocity beside <b>Record</b>. To hear incoming notes, enable <b>Monitor keys</b> in <a href="16-appearance.html#midi">Editor Settings…</a> and select <b>Desktop synth</b> as output. The preview follows key presses, releases and velocity for up to eight simultaneous pitches. Recording keeps all incoming notes even when monitoring is muted.</li>
+<li>Press <b>Record</b>. The red REC display counts time and notes. The red line shows the current tick. Held notes grow in amber and turn pink on release. The roll follows the take. If you see <b>Waiting for clock</b> with a regular keyboard, end the take and turn off <b>Devices → Record clock</b>.</li>
+<li>Press <b>End take</b>. Studio closes any held notes, selects the new track and shows the note and event counts. Choose <b>Play</b> to hear it or <b>Undo</b> to remove the take. An empty take leaves the track list unchanged. Recording uses the tempo map of a format 0 or 1 song with musical ticks.</li>
+<li>Choose <b>Files → Export MIDI…</b> to save every track, or <b>Render WAV…</b> for the current selection. WAV and the desktop synth preview support up to three minutes. The simple synth approximates instruments.</li>
 </ol>
-<p>To assign a pad, choose <b>MIDI Learn → Learn Record</b> and press a key, pad or CC button. When the assignment appears, press it again to begin a take. Press it once more to finish. Mappings are saved for the selected input. Choose <b>Clear mappings</b> to release the keys. <b>Record clock</b> follows incoming Start, Stop and timing pulses for a take. Leave it off for an ordinary keyboard without a clock source.</p>
-<p>Choose an output for an external instrument. <b>Thru</b> forwards live input to that output. Avoid routing it back to the input. <b>Send clock</b> sends transport and timing to the selected output. <b>Panic</b> stops playback and sends note releases. Refresh and reselect ports after reconnecting a device. Other builds can still edit MIDI files and record the on-screen keys.</p>
+<p><img src="images/midi-recording.png" width="680" alt="The docked recorder showing a red recording timer, playhead and a held C4 in amber on the Gem Trail piano roll"></p>
+<p>The velocity meter responds to key presses. <b>Pedal</b> appears while sustain is down. The saved input is local to this computer. Studio first looks for the same port, then a unique matching name if Linux renumbers it. If the input disappears during a take, Studio ends the recording and saves any captured events. It looks for the keyboard again when idle, including when you have chosen an external output. An external output must be selected explicitly.</p>
+<p>To assign a pad, choose <b>MIDI Learn → Learn Record</b> and press a key, pad or CC button. When the assignment appears, press it again to begin a take. Press it once more to finish. Mappings follow a uniquely named input when Linux renumbers it. If two devices share a name, check their mappings after reconnecting. Choose <b>Clear mappings</b> to release the keys. <b>Record clock</b> follows incoming Start, Stop and timing pulses for a take. With no clock pulses, new notes wait for timing. <b>Clock lost</b> appears after 750 ms without a pulse. Leave it off for an ordinary keyboard without a clock source.</p>
+<p>Choose an output for an external instrument. <b>Thru</b> forwards live input to that output. Avoid routing it back to the input. <b>Send clock</b> sends transport and timing to the selected output. <b>Panic</b> stops playback and sends note releases. Use <b>Refresh ports</b> to rescan manually and reset the output to <b>Desktop synth</b>. Other builds can still edit MIDI files and record the on-screen keys.</p>
+<h2 id="takes">Record another pass and recover a take</h2>
+<ol>
+<li>Open <b>Recording</b>. Choose <b>New track</b> and enable <b>First note</b>. Press <b>Record</b>. The timer waits for your first key press. On-screen keys work in <b>Piano roll</b>.</li>
+<li>Play, then press <b>End take</b>. The new track is selected. <b>Events</b> shows only matching rows. <b>Quantize</b> snaps paired notes to the grid and keeps at least one grid interval. <b>Undo</b> reverses it.</li>
+<li>Choose <b>Overdub</b> and select the target under <b>Record to</b>. Desktop monitoring follows existing notes on unmuted tracks during the take. It never records the backing notes as new input. Set <b>Loop ticks</b> to the length of one pass. Each pass adds events to the same range. Held notes end at the boundary. The separate <b>Loop</b> button repeats playback. <b>Replace track</b> replaces the chosen track’s channel events when a nonempty take ends. One <b>Undo</b> restores the previous version.</li>
+<li>Click the ruler to set the playback cursor or use <b>Play from tick</b>. Press <b>Play</b> to follow the playhead and lit keys. Clear <b>Solo selection</b> to hear other tracks. Use the track selector and <b>Mute track</b> to silence a track in playback. The full MIDI export keeps all tracks.</li>
+<li>Choose a dated copy in <b>Files</b> and press <b>Recover take</b>. Studio opens that arrangement and keeps the previous one in Undo. It saves local recovery copies at the end of each take and checks for new events every two seconds during recording. Use <b>Save to project…</b> in a project to save a portable MIDI source under the project’s audio assets.</li>
+</ol>
+<p><img src="images/midi-options.png" width="680" alt="Recording tab with the take mode, first note trigger, loop length, count-in and track controls"></p>
+<p><b>Count-in beats</b> delays recording by up to 16 beats. <b>Metronome</b> uses the system bell, which can be muted by the desktop. Positive <b>Latency ms</b> moves captured events earlier, up to 500 ms. External <b>Record clock</b> controls its own timing and switches off count-in, latency adjustment and the first-note trigger.</p>
+<p>For a new or replacement take, conversion starts at the first note. Short strikes can fill otherwise empty steps. Coral notes on the piano roll indicate a missing or changed pitch in the conversion. Check <b>Conversion</b> and adjust <b>Start ms</b> or <b>Step ms</b>. <b>Use tones</b> is disabled for a silent result.</p>
 <p>A game clip holds one pitch per step, up to 32 steps. Controllers, instrument changes and the full source remain in the MIDI export. Keep the source in <a href="44-project-assets.html">Project Assets</a> for your editable archive. See <a href="43-audio-studio.html">Audio Studio</a> for tone playback limits.</p>
 </body></html>

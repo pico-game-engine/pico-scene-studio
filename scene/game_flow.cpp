@@ -276,15 +276,29 @@ QString edit(QJsonObject &graph,const QJsonObject &request,QJsonObject &result) 
         links[port]=target;
         node["to"]=links;
         graph[id]=node;
+    } else if(op=="removeButton") {
+        auto choices=node["choices"].toArray(),links=node["to"].toArray();
+        const int port=request["port"].toInt(-1);
+        if(choices.size()<2 || choices.size()!=links.size() || port<0 || port>=choices.size())
+            return "Choose an existing button and keep at least one.";
+        choices.removeAt(port);links.removeAt(port);
+        node["choices"]=choices;node["to"]=links;graph[id]=node;
     } else if(op=="remove" && id!="start") {
+        QString replace;
+        if(request["reconnect"].toBool()) {
+            auto links=node["to"].toArray();
+            replace=links.at(0).toString();
+            if(links.size()!=1 || replace==id || replace=="start" || !graph.contains(replace))
+                return "Reconnect requires one valid outgoing destination.";
+        }
         graph.remove(id);
         for(auto it=graph.begin();it!=graph.end();++it) {
             auto n=it.value().toObject();
             auto links=n["to"].toArray();
-            for(int i=0;i<links.size();++i) if(links[i]==id) links[i]="";
+            for(int i=0;i<links.size();++i) if(links[i]==id) links[i]=replace;
             n["to"]=links;it.value()=n;
         }
-    } else return "Choose put, connect, remove, group or insertGroup. Game Start is required.";
+    } else return "Choose put, connect, remove, removeButton, group or insertGroup. Game Start is required.";
     return {};
 }
 

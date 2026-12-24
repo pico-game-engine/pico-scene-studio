@@ -59,7 +59,7 @@ struct RuleIndex {
             }
             auto &part=branches[owner[i]];
             const auto &n=graph[i];
-            QString value=n.value;
+            QString value=displayValue(n);
             if (propReference(n.op)) {
                 QStringList names;
                 for (int k=0;k<(n.op=="collision" ? 2 : 1);++k) {
@@ -376,6 +376,9 @@ public:
             add("Show in graph",[this,item]{activate(item);});
             const int i=item->data(0,Qt::UserRole).toInt();
             if(i<0 || i>=canvas.graph.size()) return;
+            add("Remove Rule…",[this,i,id=canvas.graph.at(i).id]{
+                if(i<canvas.graph.size() && canvas.graph.at(i).id==id)canvas.removeSelection({i},"rule");
+            });
             auto title=designerLabel(canvas.graph.at(i));
             if(title.isEmpty()) title="Node actions…";
             add(title,[this,item,i]{

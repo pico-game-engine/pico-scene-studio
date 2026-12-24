@@ -38,6 +38,7 @@ class Browser final : public ToolForm {
     QComboBox *filter=new QComboBox;
     AssetTree *tree=new AssetTree;
     QLabel *summary=new QLabel,*detail=new QLabel;
+    QPushButton *remove=new QPushButton("Remove…");
     QPushButton *load=new QPushButton("Open"),*rename=new QPushButton("Rename file…");
     const Entry *selected() const {
         auto *item=tree->currentItem();
@@ -45,6 +46,9 @@ class Browser final : public ToolForm {
     }
     void describe() {
         auto *item=selected();
+        const bool source=item && (item->kind=="source" || item->kind=="prefab") && !item->path.startsWith("assets/audio/sources/");
+        remove->setEnabled(item && item->issue.isEmpty() && (source || (!item->id.isEmpty() && item->uses.isEmpty() && item->parents.isEmpty())));
+        remove->setToolTip(remove->isEnabled()?"Move the selected source or unused asset to project recovery.":"Choose a source or an unused asset. Replace references before removal.");
         rename->setEnabled(item && item->issue.isEmpty() && !item->id.isEmpty());
         load->setEnabled(item && item->issue.isEmpty());
         if (!item) {detail->setText("Select a file to see its saved dependencies.");return;}
@@ -106,7 +110,9 @@ class Browser final : public ToolForm {
             auto issue=command(request,result);
             if(!issue.isEmpty()){detail->setText(issue);return;}
             auto files=result["files"].toVariant().toStringList();
-            QString text=request["operation"]=="delete" ? "Move the unused file to .studio/recovery?" :
+            QString text=request["operation"]=="removeSource" ?
+                "Move "+request["source"].toString()+" to .studio/recovery? Check external projects before continuing." :
+                request["operation"]=="delete" ? "Move the unused file to .studio/recovery?" :
                 request["operation"]=="restore" ? "Restore the original asset from this file?" :
                 QString("Replace references in %1 saved files? Affected scenes reload and their Undo history resets. Originals go to .studio/recovery.").arg(files.size());
             QMessageBox box(QMessageBox::Question,"Project Assets",text,QMessageBox::Ok|QMessageBox::Cancel,this);
@@ -127,6 +133,7 @@ class Browser final : public ToolForm {
         if(!selected())return;
         auto entry=*selected();
         QJsonObject request{{"id",entry.id},{"operation",op}};
+        if(op=="removeSource")request["source"]=entry.path;
         if(op=="restore") {
             auto path=QFileDialog::getOpenFileName(this,"Restore asset",{},"Studio asset (*.picoasset)");
             if(path.isEmpty())return;
@@ -150,7 +157,12 @@ class Browser final : public ToolForm {
     }
     void actionsForSelection(std::function<void(QString,std::function<void()>)> add) {
         auto *e=selected();
-        if(!e || e->id.isEmpty())return;
+        if(!e)return;
+        if(e->id.isEmpty()) {
+            if((e->kind=="source" || e->kind=="prefab") && !e->path.startsWith("assets/audio/sources/"))
+                add("Move Source to Recovery…",[this]{manageSelected("removeSource");});
+            return;
+        }
         if(!e->issue.isEmpty())add("Restore Original…",[this]{manageSelected("restore");});
         if(!e->uses.isEmpty() || !e->parents.isEmpty())add("Replace References…",[this]{manageSelected("replace");});
         else if(e->issue.isEmpty())add("Delete Unused…",[this]{manageSelected("delete");});
@@ -206,7 +218,14 @@ public:
         auto *reload=new QPushButton("Refresh");
         auto *source=new QPushButton("Add source…");
         source->setToolTip("Keep a source file in the editable project. The device build uses Studio assets.");
-        bar->addWidget(search,1);bar->addWidget(filter);bar->addWidget(source);bar->addWidget(reload);
+        bar->addWidget(search,1);bar->addWidget(filter);bar->addWidget(source);bar->addWidget(remove);bar->addWidget(reload);
+        remove->setObjectName("RemoveProjectAsset");
+        connect(remove,&QPushButton::clicked,this,[this]{
+            if(selected())manageSelected(selected()->id.isEmpty()?"removeSource":"delete");
+        });
+        auto *del=new QShortcut(QKeySequence::Delete,tree);
+        del->setContext(Qt::WidgetShortcut);
+        connect(del,&QShortcut::activated,remove,&QPushButton::click);
         connect(source,&QPushButton::clicked,this,[this]{addSource();});
         body->addLayout(bar);
         body->addWidget(summary);

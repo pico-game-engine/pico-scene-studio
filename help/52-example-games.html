@@ -48,10 +48,11 @@
 <h2>Beacon Run – Harbor</h2>
 <p>Open the <a href="39-beacon-run.html">three-room project</a> using its <code>.picoproject</code> file. Follow the quest from Harbor to Lookout to Tower and back. HomePort introduces Harbor. At Lookout the keeper plays Alert on sight and Safe when you escape. At Tower the bell matches the rising beacon. FirstLight starts when the camera releases. Return home for the Medal cue.</p>
 <h2 id="sources">Play the source tracks</h2>
+<p>Gem Audio embeds the Firefly and Crystal arrangements. Cloud Run embeds the MIDI tracks converted from Skyline. Right-click a music or sound node, choose <b>Open Audio Studio → MIDI…</b>, then compare <b>Play</b> and <b>Game preview</b>. Choose <b>← Music</b> or <b>← Sound FX</b>, then <b>Cancel</b> to leave the sample unchanged. To start from the original files, follow the steps below.</p>
 <ol>
-<li>Open <b>Gem Audio</b>. In <b>Gameplay → Audio Studio → Music → MIDI…</b>, use <b>Import MIDI…</b> on <code>examples/Audio/Firefly.mid</code>. Choose <b>Controller lane…</b> and <b>CC 11 · Expression</b>. The first 1000 ticks contain nine points. Use <b>Cancel</b> to keep them.</li>
-<li>In <b>Sound FX → MIDI…</b>, import <code>Crystal.mid</code> from the same folder. Set <b>Step ms</b> to 60 for the twelve-step pickup sound.</li>
-<li>In <b>Music → MIDI… → Tracker…</b>, open <code>Skyline.xm</code>. Select <b>Track 1</b>, set <b>Step ms</b> to 120 and choose <b>Game Boy · Wave</b> under <b>Chip</b>. Press <b>Play</b>. You should recognize Cloud Run’s sixteen-step melody. <b>Track 2</b> contains the bass part.</li>
+<li>Open <b>Gem Audio</b>. In <b>Gameplay → Audio Studio → Music → MIDI…</b>, use <b>Files → Import MIDI…</b> on <code>examples/Audio/Firefly.mid</code>. Choose <b>Events → Controller lane…</b> and <b>CC 11 · Expression</b>. The first 1000 ticks contain nine points. Use <b>Cancel</b> to keep them.</li>
+<li>In <b>Sound FX → MIDI…</b>, import <code>Crystal.mid</code> from the same folder. Set <b>Conversion → Step ms</b> to 60 for the twelve-step pickup sound.</li>
+<li>In <b>Music → MIDI… → Files → Tracker…</b>, open <code>Skyline.xm</code>. Select <b>Track 1</b>, set <b>Conversion → Step ms</b> to 120 and choose <b>Game Boy · Wave</b> under <b>Files → Chip</b>. Press <b>Play</b>. You should recognize Cloud Run’s sixteen-step melody. <b>Track 2</b> contains the bass part.</li>
 </ol>
 <p>Tracker import requires libopenmpt. The <a href="50-midi.html#chip">chip voice</a> affects desktop preview and rendering. Game clips store timed pitches. Keep the source files for their extra tracks and controllers.</p>
 <h2 id="mcp">Run the examples with MCP</h2>

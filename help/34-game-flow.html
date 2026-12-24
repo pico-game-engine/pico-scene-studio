@@ -2,6 +2,13 @@
 <html lang="en"><head><meta charset="utf-8"><title>Game Flow — connect a logo, start menu, levels and credits</title></head>
 <body>
 <h1>Build a start menu with Game Flow</h1>
+<h2>Remove a step or a single menu button</h2>
+<ol>
+<li>Select the <b>Music</b> node in <b>Locked Chest</b> and click <b>Remove Node</b> beside <b>Add Node</b>. Game Start must stay in the flow.</li>
+<li>When there is one destination, choose <b>Yes</b> to reconnect incoming links to it or <b>No</b> to leave those links open. Choose <b>Cancel</b> to keep the graph. Repair any open links before <b>Save Flow</b>.</li>
+<li>Select a menu. Click <b>−</b> beside the unwanted button. Its destination goes with it. Other buttons keep their destinations and at least one must remain. Use <b>Undo</b> to restore it.</li>
+</ol>
+
 <ol><li>Open the <b>Scenes</b> list in Game Flow and right-click a saved scene.</li><li>Choose <b>Open scene</b> to edit that room without adding a level. Choose <b>Add level</b> to place a new level on the graph.</li></ol>
 <p>Open a <b>.picoproject</b>. For a standalone scene, first choose <b>Project → Create Project from Current Scene…</b>. The first time you open <b>Gameplay → Game Flow</b>, the Node Editor shows <b>Game Start</b>, your opening level and any rooms connected by doors.</p>
 <ol>
@@ -49,8 +56,10 @@
 <li>For a new choice sound, choose <b>Add Node → Sound FX</b>. Select a clip in Audio Studio and click <b>Use track</b>. Returning without using the track adds nothing. You can also drop a clip on the canvas to create a new node.</li>
 <li>Wire the menu choice to Sound FX and its <b>Next</b> to the level. Click <b>Check</b>, then <b>Save Flow</b> and <b>Play Game</b>. The effect finishes before the next screen or level opens.</li>
 </ol>
+<h3>Reuse a track in Game Flow</h3>
+<ol><li>Select a <b>Music</b> or <b>Sound FX</b> node.</li><li>Choose a track by name in the side panel. Right-click the selector for <b>Open Audio Studio</b> if you want to edit the clip.</li><li>Check the new title on the node. Choose <b>Undo</b> to restore the previous track or <b>Save Flow</b> to keep the draft.</li></ol>
 <p><b>Music</b> loops over menus and transitions. Use another Music node to replace it or <b>Stop Music</b> to silence it. Entering a Level or Exit stops screen music. Use <a href="23-node-editor.html#outcomes">object and scene rules</a> for in-level audio.</p>
-<p><img src="images/kit-flow.png" width="720" alt="Game Start connects through Music to Main Menu, with Sound FX on the Play choice before Level"></p>
+<p><img src="images/kit-flow.png" width="720" alt="Locked Chest with the Music node selected and Firefly in the track selector"></p>
 <h2 id="carry">Carry a key and quest progress into another level</h2>
 <ol>
 <li>Open <b>Key Delivery/Key Delivery.picoproject</b>. Choose <b>Project → Game Flow</b>. Select the Branch between the two levels. <b>Quest stage is</b> checks <code>delivery=2</code>.</li>

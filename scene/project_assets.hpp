@@ -6,6 +6,7 @@
 class QWidget;
 
 namespace project_assets {
+QString moveUnused(const QString &manifest,const QString &relative,bool level,bool preview,QJsonObject &result);
 struct Entry {
     QString id,kind,name,path;
     QStringList uses;
@@ -15,6 +16,10 @@ struct Entry {
 };
 QString projectId(const QString &manifest);
 QString manifestFor(const QString &path,const QString &id);
+// Editable arrangements are project sources. Runtime assets keep their compact identity.
+inline QString audioKey(const QString &clip,bool fx) {return (fx?"fx:":"music:")+clip;}
+QJsonObject audioSource(const QString &manifest,const QString &clip,bool fx);
+QString storeAudioSource(const QString &manifest,const QString &clip,bool fx,const QJsonObject &source,bool preview=false);
 QString prepare(const QDir &root);
 QString directory(const QString &manifest,const QString &relative);
 QStringList sources(const QDir &root);

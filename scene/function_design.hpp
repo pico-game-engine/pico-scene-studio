@@ -5,6 +5,7 @@
 #include "audio_studio.hpp"
 #include <QMenu>
 #include <QComboBox>
+#include "node_choices.hpp"
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFormLayout>
@@ -89,7 +90,7 @@ inline void functionDialog(QWidget *parent,const logic::Graph &graph,int index,s
                     if(!clip_arg::type(kind)) return;
                     editAudio({clip_arg::unpack(old),kind=="fx"},[box=QPointer<QComboBox>(type),old,kind](const QString &clip) {
                         if(!box || box->currentData().toString()!=old) return false;
-                        box->addItem(clip,clip_arg::literal(kind,clip));
+                        box->addItem(clipName(clip)+" · Edited",clip_arg::literal(kind,clip));
                         box->setCurrentIndex(box->count()-1);
                         return true;
                     });
@@ -128,7 +129,13 @@ inline void functionDialog(QWidget *parent,const logic::Graph &graph,int index,s
             if(!audio) continue;
             const auto prior=box->currentData().toString();
             box->clear();
-            for(auto arg:choices) if(arg.startsWith(kind+"@")) box->addItem(clip_arg::unpack(arg),arg);
+            for(auto arg:choices) if(arg.startsWith(kind+"@")) {
+                const auto clip=clip_arg::unpack(arg);
+                const auto base=clipName(clip);
+                auto label=base;
+                for(int v=2;box->findText(label)>=0;++v) label=base+QString(" (%1)").arg(v);
+                box->addItem(label,arg);
+            }
             for(auto param:caller.section('|',1,1).split(',')) if(param.section(':',1)==kind) {
                 const auto ref="arg."+param.section(':',0,0);
                 box->addItem(ref,ref);

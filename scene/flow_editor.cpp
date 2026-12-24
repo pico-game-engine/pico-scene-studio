@@ -1,9 +1,11 @@
 #include "item_shortcuts.hpp"
 #include "clip_drag.hpp"
+#include "node_choices.hpp"
 #include "studio_hints.hpp"
 #include "project_assets.hpp"
 #include <cmath>
 #include "flow_editor.hpp"
+#include <QMessageBox>
 #include "pie_menu.hpp"
 #include <QContextMenuEvent>
 #include "game_flow.hpp"
@@ -302,7 +304,7 @@ class FlowPanel final : public FlowEditor {
     QScrollArea *side=new QScrollArea;
     QLabel *status=new QLabel;
     QToolButton *add=new QToolButton;
-    QPushButton *save,*undo,*redo;
+    QPushButton *save,*undo,*redo,*removeNode=nullptr;
     QString manifest;
     QJsonObject initial;
     QList<QJsonObject> past,future;
@@ -359,7 +361,23 @@ class FlowPanel final : public FlowEditor {
     void link(int port,const QString &to) {
         editDraft({{"operation","connect"},{"port",port},{"target",to}});
     }
-    void erase() { editDraft({{"operation","remove"}}); }
+    void erase() {
+        const auto id=canvas->current;
+        const auto graph=canvas->graph;
+        if(id=="start" || !graph.contains(id)){message("Game Start is required.");return;}
+        const auto links=graph[id].toObject()["to"].toArray();
+        bool incoming=false;
+        for(auto it=graph.begin();it!=graph.end();++it)incoming|=it.value().toObject()["to"].toArray().contains(id);
+        bool reconnect=false;
+        if(incoming && links.size()==1 && links.first()!=id && graph.contains(links.first().toString())) {
+            auto choice=QMessageBox::question(this,"Remove Node","Reconnect incoming links to "+
+                caption(graph[links.first().toString()].toObject())+"? Choose No to disconnect them.",
+                QMessageBox::Yes|QMessageBox::No|QMessageBox::Cancel,QMessageBox::Cancel);
+            if(choice==QMessageBox::Cancel || graph!=canvas->graph || id!=canvas->current)return;
+            reconnect=choice==QMessageBox::Yes;
+        }
+        editDraft({{"operation","remove"},{"reconnect",reconnect}});
+    }
     void saveScreens() {
         QJsonObject result;
         auto issue=flow::edit(canvas->graph,{{"operation","group"},{"id",canvas->current}},result);
@@ -548,6 +566,7 @@ class FlowPanel final : public FlowEditor {
         if (!canvas->graph.contains(canvas->current)) canvas->current="start";
         const auto node=canvas->graph[canvas->current].toObject();
         const auto kind=node["kind"].toString();
+        if(removeNode)removeNode->setEnabled(kind!="start");
         if (auto *old=side->takeWidget()) {old->hide();old->deleteLater();}
         auto *panel=new QWidget;
         auto *layout=new QVBoxLayout(panel);
@@ -583,7 +602,27 @@ class FlowPanel final : public FlowEditor {
             label("End game → Completed\nFail level → Failed\nUnwired outcomes restart this level.");
             for (auto path:canvas->doors.value(node["scene"].toString())) label("Door → "+path);
         }
-        if(kind=="music" || kind=="sound" || kind=="stopMusic")label(subtitle(node)+" · "+studio_hints::flow(kind));
+        if(kind=="music" || kind=="sound") {
+            const auto target=canvas->current;
+            logic::Graph clips{{logic::Action,kind,node["clip"].toString()}};
+            for(auto it=canvas->graph.constBegin();it!=canvas->graph.constEnd();++it) {
+                const auto other=it.value().toObject();
+                if(other["kind"]==kind) clips.append({logic::Action,kind,other["clip"].toString()});
+            }
+            auto *tracks=combo();
+            tracks->setObjectName("FlowClipChoices");
+            tracks->setAccessibleName(kind=="music"?"Music":"Sound FX");
+            studio_nodes::fillChoices(tracks,studio_nodes::valueChoices(clips,0,manifest,nullptr,true),node["clip"].toString());
+            connect(tracks,&QComboBox::activated,tracks,[this,tracks,target]{
+                if(canvas->current==target) field("clip",tracks->currentData().toString(),true);
+            });
+            tracks->setContextMenuPolicy(Qt::ActionsContextMenu);
+            auto *open=tracks->addAction("Open Audio Studio");
+            open->setShortcuts({QKeySequence(Qt::Key_Menu),QKeySequence(Qt::SHIFT|Qt::Key_F10)});
+            open->setShortcutContext(Qt::WidgetShortcut);
+            connect(open,&QAction::triggered,tracks,[this,target]{if(canvas->current==target)canvas->open();});
+            label(studio_hints::flow(kind));
+        } else if(kind=="stopMusic") label(studio_hints::flow(kind));
         if(kind=="branch") {
             label("Check the last level result. Before the first level, variables are zero and inventory is empty.");
             auto *test=combo();
@@ -631,7 +670,15 @@ class FlowPanel final : public FlowEditor {
             if (node.contains("choices")) {
                 auto *line=new QLineEdit(labels[i]);line->setMaxLength(26);
                 line->setAccessibleName("Button "+QString::number(i+1));
-                layout->addWidget(line);
+                auto *row=new QHBoxLayout;
+                layout->addLayout(row);row->addWidget(line,1);
+                auto *remove=new QToolButton;
+                remove->setText("−");remove->setToolTip("Remove button "+QString::number(i+1)+" and its link");
+                remove->setAccessibleName(remove->toolTip());remove->setEnabled(labels.size()>1);
+                row->addWidget(remove);
+                connect(remove,&QToolButton::clicked,remove,[this,i]{
+                    editDraft({{"operation","removeButton"},{"port",i}});
+                });
                 connect(line,&QLineEdit::textEdited,line,[this,i](QString text){
                     auto a=canvas->graph[canvas->current].toObject()["choices"].toArray();
                     a[i]=text;field("choices",a);
@@ -646,16 +693,16 @@ class FlowPanel final : public FlowEditor {
             connect(dest,&QComboBox::activated,dest,[this,dest,i]{link(i,dest->currentData().toString());});
         }
         if (node.contains("choices")) {
-            auto resize=[this](bool more) {
-                auto g=canvas->graph;
-                auto n=g[canvas->current].toObject();
+            if (labels.size()<6) button("Add Button",[this]{
+                auto n=canvas->graph[canvas->current].toObject();
                 auto a=n["choices"].toArray(),links=n["to"].toArray();
-                if (more) {a.append("New button");links.append("");}
-                else {a.removeLast();links.removeLast();}
-                n["choices"]=a;n["to"]=links;g[canvas->current]=n;change(g);
-            };
-            if (labels.size()<6) button("Add Button",[=]{resize(true);});
-            if (labels.size()>1) button("Remove Last Button",[=]{resize(false);});
+                a.append("New button");links.append("");
+                n["choices"]=a;n["to"]=links;
+                editDraft({{"operation","put"},{"node",n}});
+            });
+            if (labels.size()>1) button("Remove Last Button",[this,port=int(labels.size()-1)]{
+                editDraft({{"operation","removeButton"},{"port",port}});
+            });
         }
         if (kind=="start") button("Title Menu Setup",[this]{titleMenu();});
         if (kind=="exit") label("Close Play Game or return to Picoware.");
@@ -680,6 +727,9 @@ class FlowPanel final : public FlowEditor {
         add->setMenu(popup);add->setText("Add Node");add->setPopupMode(QToolButton::InstantPopup);
         add->setToolTip("Add a screen, transition or level. Connect an output to enter it during play.");
         bar->addWidget(add);
+        removeNode=button(bar,"Remove Node",[this]{erase();});
+        removeNode->setObjectName("RemoveFlowNode");
+        removeNode->setToolTip("Remove the selected node. Game Start is required.");
         connect(popup,&QMenu::aboutToShow,this,[this,popup]{
             popup->clear();
             populate(popup,position(canvas->graph[canvas->current].toObject())+QPointF(230,0));

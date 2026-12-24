@@ -92,6 +92,60 @@ void TrackPlayer::sync(const PlayState &state) {
     if (state.effectSerial!=effect.serial) effect.play(state.effect,state.effectSerial,false);
 }
 void TrackPlayer::preview(const QString &value,QString chip) {effect.play(value,effect.serial+1,false,chip);}
+KeyMonitor::KeyMonitor() {
+    pump.setTimerType(Qt::PreciseTimer);
+    QObject::connect(&pump,&QTimer::timeout,&pump,[this]{fill();});
+}
+void KeyMonitor::clear() {
+    pump.stop();voices.clear();stream=nullptr;sink.reset();
+}
+void KeyMonitor::release(int id) {
+    voices.removeIf([=](const auto &v){return v.id==id;});
+}
+void KeyMonitor::press(int id,int velocity,const QString &chip) {
+    if(QGuiApplication::platformName()=="offscreen") return;
+    if(!sink) {
+        const auto device=QMediaDevices::defaultAudioOutput();
+        auto format=device.preferredFormat();
+        format.setSampleFormat(QAudioFormat::Int16);
+        if(device.isNull() || !device.isFormatSupported(format)) return;
+        sink=std::make_unique<QAudioSink>(device,format);
+        sink->setBufferSize(format.bytesForDuration(24000));
+        stream=sink->start();
+        if(!stream) {clear();return;}
+    }
+    const int hz=qRound(440*std::exp2((id%128-69)/12.));
+    const auto value="Key|1000|"+QString::number(hz);
+    const int rate=sink->format().sampleRate();
+    auto data=chip=="studio"?TrackPlayer::render(value,rate,1):
+        studio_midi::Song::fromClip(value).render(-1,-1,chip,rate).mid(44);
+    if(data.size()<512) return;
+    release(id);
+    if(voices.size()==8) voices.removeFirst();
+    voices.append({id,velocity,0,data});
+    if(!pump.isActive()) {pump.start(5);fill();}
+}
+void KeyMonitor::fill() {
+    if(voices.isEmpty()) {pump.stop();return;}
+    if(!sink || sink->state()==QAudio::StoppedState) {clear();return;}
+    const auto format=sink->format();
+    const int frames=qMin<int>(format.framesForBytes(sink->bytesFree()),format.sampleRate()/60);
+    if(frames<=0) return;
+    QList<qint16> samples(frames*format.channelCount());
+    for(int i=0;i<frames;++i) {
+        int mix=0;
+        for(auto &v:voices) {
+            qint16 sample;
+            memcpy(&sample,v.data.constData()+2*v.frame,sizeof sample);
+            mix+=int(sample)*v.velocity/127;
+            if(++v.frame>=v.data.size()/2-96) v.frame=96;
+        }
+        for(int ch=0;ch<format.channelCount();++ch)
+            samples[i*format.channelCount()+ch]=qBound(-32767,mix,32767);
+    }
+    if(stream->write(reinterpret_cast<const char*>(samples.constData()),samples.size()*2)<0) clear();
+}
+
 void TrackPlayer::stop() {music.play({},0,false);effect.play({},0,false);}
 
 void drawWidgets(QPainter &p,const QRect &area,const PlayState &state,const QSet<QString> &items,bool native) {

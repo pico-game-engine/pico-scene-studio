@@ -3,8 +3,15 @@
 <title>Subgraphs — share gameplay mechanics and build nested calls</title></head>
 <body>
 <h1>Share a mechanic between objects</h1>
+<h2>Remove a subgraph</h2>
+<ol>
+<li>In <b>Scene rules</b>, select a function and use <b>Subgraphs → Find callers</b>. Retarget or remove callers that still use it.</li>
+<li>Choose the function by name under <b>Subgraphs → Remove Subgraph…</b>. Review its nodes and confirm. Other definitions stay in the graph.</li>
+</ol>
+
 <p>A subgraph collects all the <b>Function entry</b> rules with one name in a scene. Edit it once and every call uses the change. The Node Editor shows the definition in the same dock as the calling rule.</p>
 <h2 id="audio">Pass Music and Sound FX to a function</h2>
+<p>Choose tracks by name in <b>Call arguments</b>. Click the clip field on a music or sound node inside a function to pick a compatible parameter or a specific track. A parameter uses the caller’s selection. A specific track is the same for every call.</p>
 <p>For a finished example open <b>Gem Rewards.picoscene</b>. The first three gems use Loop and Coin. The last gem calls the same function with Victory and Crystal. To build a call yourself, start with Gem Audio.</p>
 <ol>
 <li>Open <b>Gem Audio.picoscene</b>. In <b>Gameplay → Node Editor</b> open <b>Node Library → Mechanics</b>. Choose <b>Audio reward</b> and click <b>Insert Group</b>.</li>

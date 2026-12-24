@@ -1,9 +1,14 @@
+#include "saved_items.hpp"
+#include <QShortcut>
 #include "audio_preferences.hpp"
 #include "item_shortcuts.hpp"
 #include "studio_hints.hpp"
 #include "project_assets.hpp"
 #include "audio_studio.hpp"
 #include "midi.hpp"
+#include "midi_editor.hpp"
+#include <QStackedLayout>
+#include <QWheelEvent>
 #include "tracker.hpp"
 #include "chip_audio.hpp"
 #include <QComboBox>
@@ -23,6 +28,9 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
+#include <QMenu>
+#include <QFileDialog>
+#include <QToolButton>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -71,6 +79,25 @@ struct Pattern {
     int length() const {return notes.size()*ms;}
 };
 
+struct Span {int start,end,hz;};
+Span span(const QList<int> &notes,int step) {
+    Span n{step,step+1,notes[step]};
+    while(n.start>0 && notes[n.start-1]==n.hz) --n.start;
+    while(n.end<notes.size() && notes[n.end]==n.hz) ++n.end;
+    return n;
+}
+QString adjust(QList<int> &notes,int step,Span target) {
+    if(target.start<0 || target.end<=target.start || target.end>32 || target.hz<40 || target.hz>5000)
+        return "Choose at least one step within the 32-step clip and 40–5000 Hz.";
+    const auto old=span(notes,step);
+    for(int i=target.start;i<target.end && i<notes.size();++i)
+        if((i<old.start || i>=old.end) && notes[i]) return "Another pitch occupies this step.";
+    if(target.end>notes.size()) notes.resize(target.end);
+    std::fill(notes.begin()+old.start,notes.begin()+old.end,0);
+    std::fill(notes.begin()+target.start,notes.begin()+target.end,target.hz);
+    return {};
+}
+
 // Some platform styles draw dark arrows on dark spin buttons. Use the same
 // icon engine and palette as the ribbon, keeping Qt's native hit areas.
 class StepField final : public QSpinBox {
@@ -97,27 +124,93 @@ class Roll final : public QWidget {
     int last=-1, lastPitch=0, origin=-1;
     QList<int> beforeDrag;
     bool erase=false;
-    int index(int x) const {return qBound(0,int((x-gutter)/stepWidth()),int(notes.size())-1);}
-    double stepWidth() const {return double(width()-gutter)/notes.size();}
+    enum Gesture { None,Pan,Move,Left,Right } gesture=None;
+    QPoint originPoint;
+    int firstStep=0,zoom=0,baseStep=0,baseKey=0,grabbed=0;
+    double zoomPitch=1,low=0,baseLow=0,dragWidth=0;
+    QList<int> previewNotes;
+    int previewIndex=0;
+    int visibleCount() const {return zoom?qMin(zoom,int(notes.size())):int(notes.size());}
+    int first() const {return qBound(0,firstStep,int(notes.size())-visibleCount());}
+    int index(int x) const {return first()+qBound(0,int((x-gutter)/stepWidth()),visibleCount()-1);}
+    double stepWidth() const {return double(width()-gutter)/visibleCount();}
     double rowHeight() const {return double(height()-header)/rows;}
     int pitch(int y) const {
-        if(fx) return qBound(40,qRound(40*std::pow(125.0,double(height()-y)/(height()-header))),5000);
+        if(fx) return qBound(40,qRound(40*std::pow(125.0,low+double(height()-y)/(height()-header)/zoomPitch)),5000);
         return frequency(bottom+qBound(0,int((height()-y)/rowHeight()),rows-1));
     }
     int pitchY(int hz) const {
-        return height()-qRound(std::log(qMax(40,hz)/40.)/std::log(125.)*(height()-header));
+        return height()-qRound((std::log(qMax(40,hz)/40.)/std::log(125.)-low)*zoomPitch*(height()-header));
+    }
+    Gesture hit(QPoint pt) const {
+        if(pt.x()<gutter || pt.y()<header) return None;
+        const int n=index(pt.x()),hz=notes[n];
+        if(!hz) return None;
+        if(fx ? qAbs(pitchY(hz)-pt.y())>6 : midi(hz)!=midi(pitch(pt.y()))) return None;
+        const auto run=span(notes,n);
+        const double w=stepWidth(),edge=qMin(7.,w*.28);
+        if(pt.x()-gutter-(run.start-first())*w<=edge) return Left;
+        if(gutter+(run.end-first())*w-pt.x()<=edge) return Right;
+        return fx?None:Move;
+    }
+    void cursorAt(QPoint pt) {
+        const auto h=hit(pt);
+        setCursor(h==Left || h==Right ? Qt::SizeHorCursor : h==Move ? Qt::OpenHandCursor : Qt::CrossCursor);
+    }
+    void dragTo(QPoint pt) {
+        const int delta=qRound((pt.x()-originPoint.x())/dragWidth);
+        if(gesture==Pan) {
+            firstStep=qBound(0,baseStep-delta,int(notes.size())-visibleCount());
+            if(fx) low=qBound(0.,baseLow+(pt.y()-originPoint.y())/double(height()-header)/zoomPitch,1.-1./zoomPitch);
+            else bottom=qBound(27,baseKey+qRound((pt.y()-originPoint.y())/rowHeight()),highestBase());
+        } else {
+            auto run=span(notes,grabbed);
+            if(gesture==Left) run.start=qBound(0,run.start+delta,run.end-1);
+            if(gesture==Right) run.end=qBound(run.start+1,run.end+delta,32);
+            if(gesture==Move) {
+                int shift=qBound(-run.start,delta,32-run.end);
+                run.start+=shift;run.end+=shift;
+                const int dy=qRound((originPoint.y()-pt.y())/rowHeight());
+                if(dy) run.hz=frequency(qBound(27,midi(run.hz)+dy,111));
+            }
+            auto proposed=notes;
+            auto issue=adjust(proposed,grabbed,run);
+            previewNotes=issue.isEmpty()?proposed:notes;
+            previewIndex=issue.isEmpty()?(gesture==Right?run.end-1:run.start):grabbed;
+            message(issue.isEmpty()?QString("Steps %1–%2  ·  %3 Hz").arg(run.start+1).arg(run.end).arg(run.hz):issue);
+        }
+        update();
+    }
+    int wheelDelta=0;
+    void hideEvent(QHideEvent *) override {resetGesture();}
+    void wheelEvent(QWheelEvent *e) override {
+        if(gesture!=None || last>=0) return;
+        wheelDelta+=e->angleDelta().y();
+        const int n=wheelDelta/120;
+        wheelDelta%=120;
+        if(e->modifiers()&Qt::ShiftModifier) firstStep=qBound(0,first()-n,int(notes.size())-visibleCount());
+        else if(e->modifiers()&Qt::AltModifier) {
+            if(fx) low=qBound(0.,low+n*.1,1.-1./zoomPitch);
+            else bottom=qBound(27,bottom+2*n,highestBase());
+        } else {
+            const double at=qBound(0.,(e->position().x()-gutter)/(width()-gutter),1.);
+            int old=visibleCount(),left=first();
+            zoom=qBound(qMin(2,int(notes.size())),old-n*2,int(notes.size()));
+            if(zoom==notes.size()) zoom=0;
+            firstStep=qBound(0,left+qRound((old-visibleCount())*at),int(notes.size())-visibleCount());
+            if(fx) {
+                const double y=qBound(0.,(height()-e->position().y())/(height()-header),1.);
+                const double saved=low+y/zoomPitch;
+                zoomPitch=qBound(1.,zoomPitch+n*.5,6.);
+                low=qBound(0.,saved-y/zoomPitch,1.-1./zoomPitch);
+            }
+        }
+        update();e->accept();
     }
     void stroke(QPoint pt,bool start) {
-        int n=index(pt.x()), hz=erase ? 0 : pitch(pt.y());
+        int n=index(pt.x()),hz=erase?0:pitch(pt.y());
         if(start) {
-            checkpoint();
-            anchor=n;
-            origin=n;
-            beforeDrag=notes;
-            if(!erase && !fx && midi(notes[n])==midi(hz)) {
-                // Pick up this note for a drag. A click alone auditions it.
-                hz=notes[n];
-            }
+            checkpoint();anchor=origin=n;beforeDrag=notes;
         } else if(n==last && hz==lastPitch) return;
         if(!start && (fx || erase) && last!=n) {
             const int direction=n>last?1:-1;
@@ -136,8 +229,13 @@ class Roll final : public QWidget {
         update();
     }
     void mousePressEvent(QMouseEvent *e) override {
-        if(e->button()!=Qt::LeftButton && e->button()!=Qt::RightButton) return;
+        if(gesture!=None || last>=0) return;
         setFocus();
+        if(e->button()==Qt::MiddleButton) {
+            gesture=Pan;originPoint=e->pos();baseStep=first();baseKey=bottom;baseLow=low;dragWidth=stepWidth();
+            setCursor(Qt::ClosedHandCursor);return;
+        }
+        if(e->button()!=Qt::LeftButton && e->button()!=Qt::RightButton) return;
         if(e->pos().y()<header) {
             selected=index(e->pos().x());
             if(!(e->modifiers()&Qt::ShiftModifier)) anchor=selected;
@@ -145,12 +243,31 @@ class Roll final : public QWidget {
         }
         if(e->pos().x()<gutter) {audition(pitch(e->pos().y()));return;}
         erase=e->button()==Qt::RightButton;
+        if(!erase && (gesture=hit(e->pos()))!=None) {
+            grabbed=index(e->pos().x());originPoint=e->pos();dragWidth=stepWidth();
+            setCursor(gesture==Move?Qt::ClosedHandCursor:Qt::SizeHorCursor);return;
+        }
         stroke(e->pos(),true);
     }
     void mouseMoveEvent(QMouseEvent *e) override {
-        if(last>=0 && e->buttons()) stroke(e->pos(),false);
+        if(gesture!=None) dragTo(e->pos());
+        else if(last>=0 && e->buttons()) stroke(e->pos(),false);
+        else cursorAt(e->pos());
     }
     void mouseReleaseEvent(QMouseEvent *e) override {
+        if(gesture!=None) {
+            if(e->button()!=(gesture==Pan?Qt::MiddleButton:Qt::LeftButton)) return;
+            dragTo(e->pos());
+            if(gesture!=Pan) {
+                if(previewNotes!=notes) {
+                    checkpoint();notes=previewNotes;
+                    anchor=selected=previewIndex;
+                    reveal();
+                } else anchor=selected=grabbed;
+                changed(notes[selected]);
+            }
+            resetGesture();cursorAt(e->pos());return;
+        }
         if(last>=0 && index(e->pos().x())!=last) stroke(e->pos(),false);
         last=-1;
     }
@@ -169,7 +286,8 @@ class Roll final : public QWidget {
             if(pt.y()<header)return studio_hints::show(this,help,title,"Click to select this step. Shift-click to extend the selection.");
             const auto pitchName=fx?QString("%1 Hz").arg(hz):noteName(midi(hz))+QString(" · %1 Hz").arg(hz);
             if(pt.x()<gutter)return studio_hints::show(this,help,pitchName,"Click to audition this pitch without changing the pattern.");
-            return studio_hints::show(this,help,title,pitchName+" here. "+(fx?"Drag to draw a pitch curve. Right-click to erase.":"Click to place or hear a note. Drag to move it. Right-click for a rest."));
+            return studio_hints::show(this,help,title,pitchName+" here. "+(fx?"Drag to draw a curve. ":"Drag a note to move it. ")+
+                "Drag either edge to resize. Right-drag erases. Middle-drag pans. Wheel zooms. Shift+wheel scrolls time. Alt+wheel scrolls pitch. Home resets.");
         }
         if(event->type()==QEvent::ShortcutOverride) {
             auto *key=static_cast<QKeyEvent*>(event);
@@ -183,6 +301,9 @@ class Roll final : public QWidget {
         return QWidget::event(event);
     }
     void keyPressEvent(QKeyEvent *e) override {
+        if(e->key()==Qt::Key_Escape && gesture!=None) {resetGesture();return;}
+        if(e->key()==Qt::Key_Home) {resetView();reveal();update();return;}
+        if(gesture!=None) return;
         const int from=qMin(selected,anchor),to=qMax(selected,anchor);
         if(e->matches(QKeySequence::Copy)) {
             QStringList values;
@@ -218,7 +339,7 @@ class Roll final : public QWidget {
         default: QWidget::keyPressEvent(e);return;
         }
         if(!(e->modifiers()&Qt::ShiftModifier)) anchor=selected;
-        changed(notes[selected]);update();
+        reveal();changed(notes[selected]);update();
     }
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);
@@ -231,6 +352,7 @@ class Roll final : public QWidget {
         p.fillRect(rect(),base);
         p.setRenderHint(QPainter::Antialiasing);
         const auto w=stepWidth(),h=rowHeight();
+        const auto &shown=previewNotes.isEmpty()?notes:previewNotes;
         auto font=p.font();
         font.setPixelSize(qBound(10,qRound(h*.58),fontMetrics().height()));
         font.setBold(true);
@@ -249,6 +371,7 @@ class Roll final : public QWidget {
         } else {
             for(int hz:{40,80,160,320,640,1280,2560,5000}) {
                 int y=pitchY(hz);
+                if(y<header || y>height()) continue;
                 p.setPen(tint(line,120));
                 p.drawLine(gutter,y,width(),y);
                 p.setPen(ink);
@@ -257,8 +380,8 @@ class Roll final : public QWidget {
         }
         p.setPen(ink);
         p.drawText(0,0,gutter,header,Qt::AlignCenter,fx?"Hz":"Note");
-        for(int i=0;i<notes.size();++i) {
-            double x=gutter+i*w;
+        for(int i=first();i<first()+visibleCount();++i) {
+            double x=gutter+(i-first())*w;
             bool beat=i%4==0;
             p.setPen(beat ? line : tint(line,85));
             p.drawLine(QPointF(x,header),QPointF(x,height()));
@@ -267,30 +390,47 @@ class Roll final : public QWidget {
             if(i==selected) p.fillRect(QRectF(x,0,w,header-1),accent);
             p.setPen(i==selected ? onAccent : beat ? accent : ink);
             p.drawText(QRectF(x,0,w,header),Qt::AlignCenter,QString::number(i+1));
-            if(!notes[i]) continue;
+        }
+        p.save();
+        p.setClipRect(gutter,header,width()-gutter,height()-header);
+        for(int i=first();i<first()+visibleCount();++i) {
+            if(!shown[i]) continue;
+            const auto run=span(shown,i);
+            double x=gutter+(i-first())*w;
             if(fx) {
-                int y=pitchY(notes[i]);
+                int y=pitchY(shown[i]);
                 QLinearGradient g(0,y,0,height());
                 g.setColorAt(0,tint(accent,155));
                 g.setColorAt(1,tint(accent,15));
                 p.fillRect(QRectF(x+1,y,w-2,height()-y),g);
                 p.setPen(QPen(accent,3));
                 p.drawLine(QPointF(x,y),QPointF(x+w,y));
-                if(i && notes[i-1]) p.drawLine(QPointF(x,pitchY(notes[i-1])),QPointF(x,y));
+                if(i && shown[i-1]) p.drawLine(QPointF(x,pitchY(shown[i-1])),QPointF(x,y));
+                p.setPen(QPen(ink,2));
+                if(i==run.start) p.drawLine(QPointF(x+2,y-4),QPointF(x+2,y+4));
+                if(i==run.end-1) p.drawLine(QPointF(x+w-2,y-4),QPointF(x+w-2,y+4));
                 p.setPen(Qt::NoPen);p.setBrush(accent);p.drawEllipse(QPointF(x+w/2,y),4,4);
             } else {
-                int key=midi(notes[i]), row=key-bottom;
+                int key=midi(shown[i]), row=key-bottom;
                 bool outside=row<0 || row>=rows;
-                const QRectF cell(x+2,height()-(qBound(0,row,rows-1)+1)*h+1,w-4,h-2);
+                const QRectF cell(gutter+(run.start-first())*w+2,height()-(qBound(0,row,rows-1)+1)*h+1,
+                                  (run.end-run.start)*w-4,h-2);
+                i=run.end-1;
                 p.setPen(Qt::NoPen);p.setBrush(outside?ink:accent);
                 p.drawRoundedRect(cell,4,4);
                 p.setPen(outside ? base : onAccent);
                 QString label=outside ? (row<0?"↓":"↑") : noteName(key);
-                if(cell.width()>p.fontMetrics().horizontalAdvance(label)) p.drawText(cell,Qt::AlignCenter,label);
+                if(cell.width()>p.fontMetrics().horizontalAdvance(label)+12) p.drawText(cell,Qt::AlignCenter,label);
+                if(!outside && cell.width()>10) {
+                    p.setPen(tint(onAccent,180));
+                    for(auto edge:{cell.left()+3,cell.right()-3})
+                        p.drawLine(QPointF(edge,cell.top()+3),QPointF(edge,cell.bottom()-3));
+                }
             }
         }
-        if(position>=0) {
-            double x=gutter+w*position;
+        p.restore();
+        if(position>=first() && position<first()+visibleCount()) {
+            double x=gutter+w*(position-first());
             p.setPen(QPen(base,4));
             p.drawLine(QPointF(x,header),QPointF(x,height()));
             p.setPen(QPen(ink,2));
@@ -314,16 +454,22 @@ public:
         setMinimumSize(320,160);
         setObjectName("PianoRoll");
         setAccessibleName("Note and pitch grid");
-        setCursor(Qt::CrossCursor);setFocusPolicy(Qt::StrongFocus);
+        setCursor(Qt::CrossCursor);setFocusPolicy(Qt::StrongFocus);setMouseTracking(true);
     }
+    void resetGesture() {gesture=None;last=-1;previewNotes.clear();setCursor(Qt::CrossCursor);update();}
+    void resetView() {resetGesture();zoom=firstStep=0;zoomPitch=1;low=0;}
     void reveal() {
+        firstStep=qBound(qMax(0,selected-visibleCount()+1),first(),selected);
         int key=midi(notes[selected]);
         if(key>=0 && (key<bottom || key>=bottom+rows)) bottom=qBound(27,key-6,highestBase());
     }
 };
 
 class Composer final : public Workspace {
-    QString project;
+    QString project,scope;
+    QPushButton *quick=nullptr,*saveTrack=nullptr;
+    QToolButton *destinations=new QToolButton;
+    int serial=0;
     QSettings library{"PicoGameEngine","SceneStudio"};
     QListWidget *list=new QListWidget;
     Roll *roll=new Roll;
@@ -351,13 +497,43 @@ class Composer final : public Workspace {
     ApplyTrack applyNode;
     bool nodeEffect=false, previousMode=false;
 
+    // CanvasPanel supplies scrolling for the active page. Hidden MIDI tools
+    // must not impose their minimum dimensions on the step editor.
+    struct Pages final : QStackedLayout {
+        using QStackedLayout::QStackedLayout;
+        QSize minimumSize() const override {
+            return currentWidget()?currentWidget()->minimumSizeHint():QSize();
+        }
+    };
+    Pages *pages=new Pages(this);
+    QWidget *tonePage=new QWidget;
     struct Buffer {
         QString value;
         QStringList past, future;
         bool loop;
+        studio_midi::Editor *page=nullptr;
+        QString source;
+        QString converted;
+        QJsonObject arrangement;
     };
+    void forgetMidi(Buffer &b) {
+        if(!b.page) return;
+        pages->removeWidget(b.page);
+        b.page->deleteLater();
+        b.page=nullptr;b.source.clear();
+    }
+    bool recordingTake() const override {
+        for(const auto &b:buffers)if(b.page && b.page->recordingTake())return true;
+        return false;
+    }
+    void reloadLibrary() override {
+        fillLibrary();
+        for(auto &b:buffers)if(b.page)b.page->reloadTakes();
+    }
+    bool midiActive() const override {return pages->currentWidget()!=tonePage;}
     Buffer buffers[2]={{theme,{},{},true},{chime,{},{},false}};
     Buffer nodeBuffer;
+    QString nodeTarget,nodeSource;
     Buffer &buffer(bool fx){return applyNode && fx==nodeEffect ? nodeBuffer : buffers[fx];}
     Buffer &current(){return buffer(roll->fx);}
     Pattern pattern() const {
@@ -383,14 +559,15 @@ class Composer final : public Workspace {
         auto &b=current();
         b.value=clip.value();
         roll->anchor=qMin(int(clip.notes.size())-1,roll->anchor);
-        list->clearSelection();
+        // A saved copy can have the same sound as a built-in. Keep the
+        // exact row as both the visible selection and the removal target.
+        QListWidgetItem *match=nullptr;
         for(int j=0;j<list->count();++j) {
             auto *item=list->item(j);
-            if(item->data(Qt::UserRole)==b.value && item->data(Qt::UserRole+1).toBool()==roll->fx) {
-                item->setSelected(true);
-                break;
-            }
+            if(item->data(Qt::UserRole)!=b.value || item->data(Qt::UserRole+1).toBool()!=roll->fx)continue;
+            if(!match || item==list->currentItem())match=item;
         }
+        list->setCurrentItem(match,QItemSelectionModel::ClearAndSelect);
         int i=roll->selected;
         steps->setValue(clip.notes.size());
         hz->setValue(clip.notes[i]);
@@ -398,6 +575,11 @@ class Composer final : public Workspace {
         bpm->setValue(qRound(15000./clip.ms));
         const QString timing=roll->fx ? "Pitch curve" : QString("%1 BPM").arg(15000./clip.ms,0,'f',1);
         duration->setText(timing+QString("    ·    %1 s").arg(clip.length()/1000.,0,'f',3));
+        const bool usable=audible(b.value) && (!applyNode || roll->fx==nodeEffect);
+        quick->setEnabled(usable);
+        saveTrack->setEnabled(audible(b.value));
+        insert->setEnabled(usable);
+        destinations->setEnabled(usable);
         undo->setEnabled(!b.past.isEmpty());
         redo->setEnabled(!b.future.isEmpty());
         roll->update();
@@ -409,7 +591,7 @@ class Composer final : public Workspace {
         updating=true;
         name->setText(p.name);
         ms->setValue(p.ms);
-        roll->notes=p.notes;
+        roll->resetView();roll->notes=p.notes;
         roll->anchor=roll->selected=qMin(roll->selected,int(p.notes.size())-1);
         auto voiced=p.notes;
         voiced.removeAll(0);
@@ -420,6 +602,8 @@ class Composer final : public Workspace {
         sync();
     }
     void mode(bool fx) {
+        pages->setCurrentWidget(tonePage);
+        updateGeometry();
         roll->fx=fx;
         chip->setCurrentIndex(chip->findData(chips[fx]));
         const QSignalBlocker block(tabs);
@@ -433,11 +617,16 @@ class Composer final : public Workspace {
         roll->selected=0;
         load(current().value);
         if(!list->selectedItems().isEmpty()) list->scrollToItem(list->selectedItems().first());
-        message(fx?"Draw the pitch with a drag. Right-click for silence.":"Click to place a note. Drag to move it. Right-click to erase.");
+        message(fx?"Drag to draw · Edge to resize · Right-click to erase":"Drag to move · Edge to resize · Middle-drag to pan");
     }
     void updateAction() {
         const bool fx=roll->fx;
         cancel->setVisible(bool(applyNode));
+        destinations->setVisible(!applyNode);
+        quick->setText(publishLabel());
+        quick->setAccessibleName(publishLabel().replace("&&","and"));
+        quick->setToolTip(applyNode?"Update this node, apply the graph and save the scene":
+            "Set or replace the matching unconditional clip, then save the scene. Use the arrow for other destinations.");
         insert->setText(applyNode?"Use track":fx?(arena?"Add on hit":"Add on pickup"):"Add on start");
         insert->setIcon(commandIcon(insert->text()));
         insert->setEnabled(!applyNode || fx==nodeEffect);
@@ -445,6 +634,7 @@ class Composer final : public Workspace {
     }
     void fillLibrary() {
         list->clear();
+        QHash<QString,int> versions;
         auto section=[this](QString text) {
             auto *item=new QListWidgetItem(text,list);
             item->setFlags(Qt::ItemIsEnabled);
@@ -453,13 +643,16 @@ class Composer final : public Workspace {
             font.setBold(true);
             item->setFont(font);
         };
-        auto add=[this](QString s,bool fx) {
+        auto add=[this,&versions](QString s,bool fx,QString local={}) {
             if(!valid(s)) return;
             Pattern p(s);
             auto *item=new QListWidgetItem(fx ? icon() : studio_icons::glyph(studio_icons::Mark::Music),p.name,list);
+            const auto version=++versions[p.name];
+            if(version>1) item->setText(p.name+" · v"+QString::number(version));
             item->setData(Qt::UserRole,s);
             item->setData(Qt::UserRole+1,fx);
-            item->setToolTip(QString("%1 steps · %2 ms").arg(p.notes.size()).arg(p.length()));
+            item->setData(Qt::UserRole+2,local);
+            item->setToolTip(QString("%1 steps · %2 ms").arg(p.notes.size()).arg(p.length())+"\n"+s);
         };
         for(bool fx:{false,true}) {
             section(fx?"Sound FX":"Music");
@@ -475,7 +668,7 @@ class Composer final : public Workspace {
         }
         if(!library.childKeys().isEmpty()) section("My Tracks");
         for(auto key:library.childKeys())
-            add(library.value(key).toString(),library.value("effects/"+key,false).toBool());
+            add(library.value(key).toString(),library.value("effects/"+key,false).toBool(),key);
     }
     void message(const QString &text) {
         feedback->setText(text);
@@ -487,8 +680,56 @@ class Composer final : public Workspace {
         name->setFocus();
         return false;
     }
-    void save() {
+    QString publishLabel() const {
+        if(applyNode) return "Update node && save";
+        return roll->fx?(arena?"Set hit && save":"Set pickup && save"):"Set music && save";
+    }
+    QJsonObject arrangement() {
+        auto &b=current();
+        if(b.converted.section('|',1)==b.value.section('|',1)) return b.arrangement;
+        return {};
+    }
+    bool rememberSource() {
+        const auto source=arrangement();
+        if(source.isEmpty()) return true;
+        const auto issue=project_assets::storeAudioSource(project,current().value,roll->fx,source);
+        if(issue.isEmpty() && project.isEmpty()) stagedSources[project_assets::audioKey(current().value,roll->fx)]=source;
+        if(!issue.isEmpty()) message(issue);
+        return issue.isEmpty();
+    }
+    QString publishClip(QString clip,QJsonObject source,QString action={}) {
+        const bool fx=roll->fx;
+        if(!audible(clip) || (applyNode && fx!=nodeEffect)) return "Choose an audible clip in the correct tab.";
+        if(applyNode) {
+            if(!source.isEmpty()) {
+                auto issue=project_assets::storeAudioSource(project,clip,fx,source);
+                if(!issue.isEmpty()) return issue;
+                if(project.isEmpty()) stagedSources[project_assets::audioKey(clip,fx)]=source;
+            }
+            if(!applyNode(clip)) return "Rule changed. Reopen this node before saving.";
+            finishNode();
+            back();
+            if(!saveScene()) return "Applied but unsaved. Retry Save or Undo.";
+            return {};
+        }
+        const auto issue=publish({clip,fx},source,action);
+        if(!issue.isEmpty()) return issue;
+        if(midiActive()) {
+            mode(fx);checkpoint();load(clip);
+            current().source=clip;current().converted=clip;current().arrangement=source;
+        }
+        fillLibrary();sync();
+        message("Scene saved · "+clip.section('|',0,0)+" · F5 to test");
+        return {};
+    }
+    void publishCurrent(QString action={}) {
         if(!check()) return;
+        stop();
+        auto issue=publishClip(current().value,arrangement(),action);
+        if(!issue.isEmpty()) message(issue);
+    }
+    void save() {
+        if(!check() || !rememberSource()) return;
         auto key=name->text();
         if (!project.isEmpty()) {
             auto error=project_assets::Store(QFileInfo(project).absoluteDir()).save(roll->fx ? "sound" : "music",key,current().value);
@@ -502,7 +743,10 @@ class Composer final : public Workspace {
         library.setValue(key,current().value);
         library.setValue("effects/"+key,roll->fx);
         library.sync();
-        fillLibrary();sync();
+        fillLibrary();
+        for(int i=0;i<list->count();++i)
+            if(list->item(i)->data(Qt::UserRole+2).toString()==key)list->setCurrentRow(i);
+        sync();
         message(library.status()==QSettings::NoError?"Saved to My Tracks on this computer. Existing nodes keep their copies.":"Could not save your local library.");
     }
     void exportWave() {
@@ -540,6 +784,8 @@ class Composer final : public Workspace {
     int first=0, resume=-1;
     bool interrupted=false;
     void stop() override {
+        if(midiActive() && current().page)
+            current().page->suspend();
         tick.stop();player.stop();
         interrupted=false;resume=-1;
         roll->position=-1;roll->update();
@@ -599,6 +845,12 @@ class Composer final : public Workspace {
         // Keep scene commands available, but route editing keys to the focused workspace.
         if(event->type()==QEvent::ShortcutOverride || event->type()==QEvent::KeyPress) {
             auto *key=static_cast<QKeyEvent*>(event);
+            if(midiActive()) {
+                if(key->key()==Qt::Key_Escape || key->key()==Qt::Key_Space ||
+                   key->matches(QKeySequence::Undo) || key->matches(QKeySequence::Redo))
+                    return QApplication::sendEvent(current().page,event);
+                return QWidget::event(event);
+            }
             const bool back=key->matches(QKeySequence::Undo), forward=key->matches(QKeySequence::Redo);
             if(back || forward || key->key()==Qt::Key_Space || key->key()==Qt::Key_Escape) {
                 key->accept();
@@ -612,9 +864,19 @@ class Composer final : public Workspace {
         }
         return QWidget::event(event);
     }
-    void setProject(const QString &manifest) override {
-        project=project_assets::projectId(manifest).isEmpty() ? QString() : manifest;
+    void setProject(const QString &manifest,const QString &sceneKey) override {
+        const auto next=project_assets::projectId(manifest).isEmpty() ? QString() : manifest;
+        const auto key=manifest.isEmpty()?sceneKey:manifest;
+        const bool reset=scope!=key && (!scope.isEmpty() || !manifest.isEmpty());
+        if(reset) {
+            stop();finishNode();
+            if(midiActive()) mode(roll->fx);
+            for(auto &b:buffers) forgetMidi(b);
+            buffers[0]={theme,{},{},true};buffers[1]={chime,{},{},false};serial=0;
+        }
+        project=next;scope=key;
         fillLibrary();
+        if(reset) mode(roll->fx);
     }
     void openTrack(Clip clip) override {
         if (!valid(clip.value)) {message("Invalid project track.");return;}
@@ -623,7 +885,10 @@ class Composer final : public Workspace {
         checkpoint();load(clip.value);
     }
     bool effectTab() const override {return roll->fx;}
-    void selectTab(bool effect) override {tabs->setCurrentIndex(effect?1:0);}
+    void selectTab(bool effect) override {
+        if(midiActive()) mode(effect);
+        else tabs->setCurrentIndex(effect?1:0);
+    }
     void editSequence(bool tracker) override {
         if(!check() || (tracker && !studio_tracker::available())) return;
         const auto path=tracker?studio_midi::chooseTracker(this):QString();
@@ -635,20 +900,68 @@ class Composer final : public Workspace {
     }
     void convert(const QString &path,bool fx,bool projectFile) {
         stop();
-        const auto initial=buffer(fx).value;
-        const auto value=studio_midi::editor(this,initial,fx,path,chips[fx]);
-        if(value.isEmpty()) return;
         if(projectFile) finishNode();
-        mode(fx);
-        checkpoint();load(value);
-        message("Converted to tones. The source stays unchanged.");
+        if(fx!=roll->fx) mode(fx);
+        auto &b=buffer(fx);
+        if(b.page && b.source!=b.value) {
+            if(b.source.section('|',1)==b.value.section('|',1)) {
+                b.page->renameClip(b.value.section('|',0,0));b.source=b.value;
+            } else if(b.page->hasEdits() && path.isEmpty()) {
+                QMessageBox ask(QMessageBox::Question,"Reopen MIDI","The game tones changed. Choose which version to edit.",QMessageBox::Cancel,this);
+                auto *resume=ask.addButton("Resume MIDI",QMessageBox::AcceptRole);
+                auto *rebuild=ask.addButton("Use changed tones",QMessageBox::ActionRole);
+                ask.setDefaultButton(QMessageBox::Cancel);
+                ask.exec();
+                if(ask.clickedButton()==rebuild) forgetMidi(b);
+                else if(ask.clickedButton()==resume) b.page->renameClip(b.value.section('|',0,0));
+                else return;
+            } else forgetMidi(b);
+        }
+        if(!b.page) {
+            b.source=b.value;
+            auto *editor=studio_midi::createEditor(this,b.value,fx,path,chips[fx],project);
+            b.page=editor;
+            pages->addWidget(b.page);
+            if(path.isEmpty()) {
+                auto data=arrangement();
+                if(data.isEmpty() && sourceFor) data=sourceFor(b.value,fx);
+                if(!data.isEmpty()) editor->restoreSource(data);
+            }
+            editor->publish=[this,editor,fx](QString value,QJsonObject data) -> QString {
+                if(current().page!=editor || roll->fx!=fx) return "Reopen the intended clip.";
+                return publishClip(value,data);
+            };
+            editor->done=[this,fx,editor](const QString &value,bool discard) {
+                if(!midiActive() || current().page!=editor) return;
+                mode(fx);
+                if(discard) forgetMidi(current());
+                else if(!value.isEmpty()) {
+                    checkpoint();load(value);current().source=value;
+                    current().converted=value;current().arrangement=editor->source();
+                    message("Converted to tones. Use a save action to keep the arrangement.");
+                }
+                roll->setFocus();
+            };
+        } else if(!path.isEmpty()) b.page->importFile(path);
+        b.page->configurePublish(!applyNode || fx==nodeEffect ? publishLabel() : QString());
+        pages->setCurrentWidget(b.page);
+        updateGeometry();
+        b.page->setFocus();
+        if(tabChanged) tabChanged();
     }
     void setArena(bool enabled) override {arena=enabled;updateAction();}
     void editNode(Clip initial,ApplyTrack apply) override {
+        if(applyNode && !initial.target.isEmpty() && initial.target==nodeTarget && initial.value==nodeSource) {
+            applyNode=std::move(apply);
+            if(!midiActive()) mode(initial.effect);
+            return;
+        }
+        nodeTarget=initial.target;nodeSource=initial.value;
         if(!applyNode) previousMode=roll->fx;
         applyNode=std::move(apply);
         nodeEffect=initial.effect;
         const bool ok=valid(initial.value);
+        forgetMidi(nodeBuffer);
         nodeBuffer={ok ? initial.value : (nodeEffect?chime:theme),{},{},!nodeEffect};
         mode(nodeEffect);
         if(!ok) message("Invalid track. Use track replaces it with the displayed pattern. Cancel keeps the original.");
@@ -657,13 +970,16 @@ class Composer final : public Workspace {
         if(!applyNode) return;
         applyNode={};
         mode(previousMode);
+        forgetMidi(nodeBuffer);
     }
 public:
     QSize sizeHint() const override {return {1000,380};}
     Composer() {
         setObjectName("AudioStudio");
         library.beginGroup("gameplay/tracks");
-        auto *page=new QVBoxLayout(this);
+        pages->setContentsMargins(0,0,0,0);
+        pages->addWidget(tonePage);
+        auto *page=new QVBoxLayout(tonePage);
         page->setContentsMargins(5,2,5,4);
         page->setSpacing(2);
         auto row=[](QVBoxLayout *box) {
@@ -675,6 +991,7 @@ public:
         auto button=[this](QHBoxLayout *line,QString title,auto run,QString id="",QIcon glyph={}) {
             auto *b=new CompactCommand(glyph.isNull()?commandIcon(title):glyph,title);
             b->setObjectName(id);
+            b->setAccessibleName(title);
             b->setAutoDefault(false);
             line->addWidget(b);
             connect(b,&QPushButton::clicked,this,run);
@@ -690,8 +1007,23 @@ public:
         tabs->addTab("Music");
         tabs->addTab("Sound FX");
         top->addWidget(tabs);
+        button(top,"New",[this]{
+            stop();checkpoint();
+            QString title;
+            do {
+                title=(roll->fx?"Effect":"Music")+QString::number(++serial);
+            } while(!list->findItems(title,Qt::MatchExactly).isEmpty());
+            load(Pattern(title,roll->fx?60:125,QList<int>(roll->fx?8:16,0)).value());
+            message("Blank draft · Draw a note or open MIDI to record.");
+        },"NewClip")->setToolTip("Start a named blank draft. Undo restores the previous clip.");
         button(top,"MIDI…",[this]{editSequence(false);},"MidiEditor")
             ->setToolTip("Record or edit MIDI and import tracker modules such as XM, MOD, IT and S3M.");
+        button(top,"Import…",[this]{
+            if(!check()) return;
+            const auto filters=studio_tracker::available()?"Music files (*.mid *.midi *.xm *.it *.s3m *.mod *.mptm *.mtm *.669 *.stm *.far *.okt *.med)":"MIDI (*.mid *.midi)";
+            const auto path=QFileDialog::getOpenFileName(this,"Import music",{},filters);
+            if(!path.isEmpty()) convert(path,roll->fx,false);
+        },"ImportClip")->setToolTip("Open MIDI or tracker music for editing and game preview.");
         auto *tracker=button(top,"Tracker…",[this]{editSequence(true);},"TrackerImport");
         tracker->setEnabled(studio_tracker::available());
         tracker->setToolTip(studio_tracker::available()?"Import tracker notes into the current Music or Sound FX draft.":"Requires libopenmpt.");
@@ -752,6 +1084,29 @@ public:
         list->setAccessibleName(heading->text());
         list->setFixedWidth(fontMetrics().horizontalAdvance("MMMMMMMMMMMM")+34);
         side->addWidget(list,1);
+        auto *forget=new QPushButton("Remove from My Tracks");
+        forget->setObjectName("RemoveMyTrack");
+        forget->setToolTip("Remove the selected personal copy. Built-ins and project assets stay in their libraries.");
+        forget->setEnabled(false);
+        side->addWidget(forget);
+        connect(list,&QListWidget::currentItemChanged,this,[forget](QListWidgetItem *item){
+            forget->setEnabled(item && !item->data(Qt::UserRole+2).toString().isEmpty());
+        });
+        connect(forget,&QPushButton::clicked,this,[this]{
+            auto *item=list->currentItem();
+            if(!item || !item->isSelected())return;
+            const auto key=item->data(Qt::UserRole+2).toString();
+            const auto value=item->data(Qt::UserRole).toString();
+            if(key.isEmpty() || QMessageBox::question(this,"Remove from My Tracks",
+               "Remove "+key+" from My Tracks? Existing nodes keep their copies.",
+               QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes)return;
+            if(library.value(key).toString()!=value){message("The saved track changed. Select it again.");fillLibrary();return;}
+            auto issue=saved_items::forget("track",key);
+            fillLibrary();message(issue.isEmpty()?"Removed from My Tracks.":issue);
+        });
+        auto *del=new QShortcut(QKeySequence::Delete,list);
+        del->setContext(Qt::WidgetShortcut);
+        connect(del,&QShortcut::activated,forget,&QPushButton::click);
         fillLibrary();
         connect(list,&QListWidget::itemClicked,this,[this](QListWidgetItem *item){
             auto s=item->data(Qt::UserRole).toString();
@@ -759,11 +1114,14 @@ public:
             mode(item->data(Qt::UserRole+1).toBool());
             checkpoint();load(s);
         });
-        itemShortcuts(list,[this](auto add,auto *item){
+        itemShortcuts(list,[this,forget](auto add,auto *item){
             if(item->data(Qt::UserRole).toString().isEmpty()) return;
             add(item->data(Qt::UserRole+1).toBool()?"Edit Sound FX":"Edit Music",
                 [this,item]{list->itemClicked(item);});
+            add("Open MIDI editor",[this,item]{list->itemClicked(item);editSequence(false);});
             add("Preview",[this,item]{list->itemClicked(item);start();});
+            if(!item->data(Qt::UserRole+2).toString().isEmpty())
+                add("Remove from My Tracks",[forget]{forget->click();});
         });
         connect(list,&QListWidget::itemActivated,list,&QListWidget::itemClicked);
 
@@ -830,18 +1188,36 @@ public:
         bottom->addWidget(chip);
         bottom->addWidget(feedback,1);
         button(bottom,"Export WAV…",[this]{exportWave();});
-        button(bottom,"Save track",[this]{save();},"SaveTrack")->setToolTip("Save to Project tracks or to My Tracks in a standalone scene");
+        saveTrack=button(bottom,"Save track",[this]{save();},"SaveTrack");
+        saveTrack->setToolTip("Save to Project tracks or to My Tracks in a standalone scene");
         bottom->addWidget(commandDivider());
-        cancel=button(bottom,"Cancel",[this]{back();},"CancelNode");
+        cancel=button(bottom,"Cancel",[this]{finishNode();back();},"CancelNode");
         insert=new QPushButton;
         insert->setAutoDefault(false);
         insert->setObjectName("Main");
         bottom->addWidget(insert);
+        quick=button(bottom,"Set music && save",[this]{publishCurrent();},"PublishClip");
+        destinations->setObjectName("AudioDestinations");
+        destinations->setArrowType(Qt::DownArrow);
+        destinations->setAccessibleName("Other audio destinations");
+        destinations->setToolTip("Play once, attach to the selected object or keep a library copy");
+        destinations->setPopupMode(QToolButton::InstantPopup);
+        auto *menu=new QMenu(destinations);
+        destinations->setMenu(menu);
+        bottom->addWidget(destinations);
+        connect(menu,&QMenu::aboutToShow,this,[this,menu]{
+            menu->clear();
+            if(!roll->fx) menu->addAction("Play once on start && save",this,[this]{publishCurrent("once");});
+            auto *object=menu->addAction("Set selected object success clip && save",this,[this]{publishCurrent("object");});
+            object->setEnabled(selectedTrigger && !selectedTrigger().isEmpty());
+            menu->addAction("Save to library",this,[this]{save();});
+            menu->addAction(insert->text()+" in Node Editor",insert,&QPushButton::click);
+        });
         connect(insert,&QPushButton::clicked,this,[this]{
-            if(!check()) return;
+            if(!check() || !rememberSource()) return;
             stop();
             if(!applyNode) {add({current().value,roll->fx});return;}
-            if(applyNode(current().value)) back();
+            if(applyNode(current().value)) {finishNode();back();}
             else message("The rule changed. Save this track, then reopen the node to edit it.");
         });
         tick.setInterval(12);tick.setTimerType(Qt::PreciseTimer);
@@ -868,6 +1244,27 @@ public:
         mode(false);
     }
 };
+}
+
+bool audible(const QString &clip) {
+    if(!valid(clip)) return false;
+    const Pattern pattern(clip);
+    for(auto hz:pattern.notes) if(hz>0) return true;
+    return false;
+}
+QJsonObject noteEdit(const QJsonObject &args) {
+    const auto clip=args["clip"].toString();
+    if(!valid(clip)) return {{"error","Choose a valid game clip."}};
+    Pattern p(clip);
+    int step=args["step"].toInt(-1);
+    if(step<0 || step>=p.notes.size() || !p.notes[step]) return {{"error","Choose a voiced step."}};
+    const auto old=span(p.notes,step);
+    int start=args["start"].toInt(old.start),length=args["length"].toInt(old.end-old.start);
+    if(start<0 || start>=32 || length<1 || length>32) return {{"error","Use steps 0–31 and length 1–32."}};
+    const auto issue=adjust(p.notes,step,{start,start+length,args["hz"].toInt(old.hz)});
+    if(!issue.isEmpty()) return {{"error",issue}};
+    const auto result=span(p.notes,start);
+    return {{"clip",p.value()},{"start",result.start},{"length",result.end-result.start},{"hz",result.hz}};
 }
 
 QList<Clip> factoryClips() {

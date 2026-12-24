@@ -39,6 +39,7 @@ class NodeEditor : public QWidget {
     virtual void locateNode(int index,QUuid prop={})=0;
     virtual bool pending() const = 0;
     virtual bool apply() = 0;
+    virtual QString resolveGraphDraft(bool discard,bool preview,QJsonArray &rules)=0;
     virtual void setLiveUpdates(bool enabled) = 0;
     virtual QString blockingIssue() const = 0;
     std::function<void(const QJsonArray &, const QJsonArray &)> publishRules;

@@ -12,7 +12,13 @@ Group commands by task and keep common editor entry points visible as space shri
 
 Make toolbar buttons for panels checkable. Highlight the open panel, hide it on a second click and synchronize every copy when a panel closes, opens elsewhere or is restored. For a shared dock, switch to a different requested tab and hide the dock only when the active shortcut is pressed again. Keep direct links to items and commands that perform work as open or run actions.
 
+# Removing items
+
+Pair Add with a visible, clearly named removal control in the same workspace. Keep it reachable in narrow docks, by keyboard and in item menus. Explain protected items. Target the exact selection, separate removing one use from deleting its source, and review dependent changes before applying them. Preserve Undo and shared references. Check cancellation, invalid targets, saved projects and MCP parity.
+
 # Construction Kit
+
+For references to existing items, show human-readable names and compatible choices on the node and in Properties. Keep serialized values behind Advanced. Preserve the exact identity when names repeat and keep opening or dismissing a selector free of edits.
 
 Define scene operations in the runtime vocabulary and put editor defaults, descriptions and eligibility in the shared catalog. Generate menus, compatible wire choices, outcome pickers, library results and MCP listings from those definitions. Share graph commands between the editor and MCP. Keep older scene and preset formats behind the loading functions. Test both a rules-only scene and a saved layout when changing graph persistence.
 

@@ -285,12 +285,20 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
         auto *action=gameplay(fx?"Sound FX":"Music",fx?"Open Sound FX in Audio Studio.":"Open Music in Audio Studio.",
             nullptr);
         syncAudio<<bindPanel(fx?"fx":"music",action,compose,
-            [this,fx]{audioPanel->open();audio->selectTab(fx);},[this,fx]{return audio->effectTab()==fx;});
+            [this,fx]{audioPanel->open();audio->selectTab(fx);},[this,fx]{return !audio->midiActive() && audio->effectTab()==fx;});
         sound->action(action);
     }
-    audio->tabChanged=[syncAudio]{for(auto &sync:syncAudio)sync();};
-    auto *midi=gameplay("MIDI…","Open MIDI for the active Music or Sound FX draft.",
-        [this]{audioPanel->open();audio->editSequence(false);});
+    auto *midi=gameplay("MIDI…","Open the MIDI recorder in Audio Studio for the current draft.",nullptr);
+    syncAudio<<bindPanel("midi",midi,compose,[this]{audioPanel->open();audio->editSequence(false);},
+                        [this]{return audio->midiActive();});
+    audio->tabChanged=[this,syncAudio]{
+        for(auto &sync:syncAudio) sync();
+        if(audio->midiActive()) QTimer::singleShot(0,audio,[this]{
+            if(!audio->midiActive() || !audioPanel->isVisible()) return;
+            const int height=audio->minimumSizeHint().height()+52;
+            if(audioPanel->height()<height) audioPanel->restoreDockExtent({audioPanel->width(),height});
+        });
+    };
     auto *tracker=gameplay("Tracker…","Import a tracker module into the active Music or Sound FX draft.",
         [this]{audioPanel->open();audio->editSequence(true);});
     tracker->setEnabled(studio_tracker::available());

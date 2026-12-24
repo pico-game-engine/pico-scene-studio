@@ -78,6 +78,11 @@ def source_music(studio, title, rules):
         return
     melody = studio.call("midi.convert", song=song, name=name, stepMs=step, track=0)["clip"]
     assert ["start", "always", "", "music", melody] in rules, melody
+    node=next(n for n in studio.call("graph.list")["nodes"] if n["op"]=="music" and n["value"]==melody)
+    saved=studio.call("audio.music.edit",nodeId=node["nodeId"])
+    assert saved["source"]["song"]==song and saved["clip"]==melody
+    preview=studio.edit("audio.music.add",clip=melody,source=saved["source"],replace=True,preview=True)
+    assert preview["replaced"] and preview["nodeId"]==node["nodeId"]
     studio.call("midi.render", song=song, chip="dmg", path=name+".wav")
 
 

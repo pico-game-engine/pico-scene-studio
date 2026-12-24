@@ -139,7 +139,7 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
                 if(pick.items.isEmpty()) return error("Choose at least one face.");
             } else pick.all(doc.mesh);
             if(!args.contains("scale") && !args.contains("offset") && !args.contains("color") &&
-               !args.contains("animation") && !args.contains("texture") && !args.contains("projectUV") && !args["bakeBillboard"].toBool())
+               !args.contains("removePart") && !args.contains("animation") && !args.contains("texture") && !args.contains("projectUV") && !args["bakeBillboard"].toBool())
                 return error("Supply a model edit or request a billboard bake.");
             if(args.contains("scale") || args.contains("offset")) {
                 if(doc.clip.active()) return error("Use part transforms for animated models.");
@@ -164,6 +164,7 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
                 author::modelTool(doc,pick,"Paint faces",0,0,author::pack565(QColor(color).rgb()));
             }
             if(args.contains("animation")) doc.setAnimation(args["animation"].toObject());
+            if(args.contains("removePart"))doc.removePart(args["removePart"].toInt(-1));
             if(args.contains("texture")) studio_mcp::paintTexture(doc,args["texture"].toObject());
             if(args.contains("projectUV")) {
                 const int axis=args["projectUV"].toInt(-2);
@@ -211,6 +212,7 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
             if(!affected.isEmpty()) assignModel(key,saved,index,all);
         }
         auto result=info(saved,checked);
+        if(args.contains("removePart"))result["animation"]=doc.animation();
         result["affected"]=affected;
         result["revision"]=revision;
         return result;

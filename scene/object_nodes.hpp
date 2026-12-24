@@ -24,6 +24,7 @@ class ObjectNodes final : public QWidget {
     void trace(const QSet<int> &path);
     std::function<void(QUuid,QString,QString,QString)> addOutcome;
     std::function<void(int,bool)> openRule;
+    std::function<QString(const QSet<int>&)> removeLinked;
     std::function<bool()> pendingRules;
     QList<studio_nodes::Preset> libraryEntries() const;
     bool applyPreset(const studio_nodes::Preset &preset);
@@ -55,7 +56,7 @@ class ObjectNodes final : public QWidget {
     QComboBox *when, *need, *give, *dest;
     QLineEdit *prompt, *message, *otherwise;
     QCheckBox *once, *remove, *finish, *sound;
-    QPushButton *copy, *paste, *related, *savePreset;
+    QPushButton *copy, *paste, *related, *savePreset, *removeNode;
     QMap<int,QString> ports;
     QMap<int,int> linked;
     QMap<QString,QToolButton*> outcomes;

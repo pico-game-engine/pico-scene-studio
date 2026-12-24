@@ -1,11 +1,37 @@
+#include "saved_items.hpp"
 #pragma once
 #include <QKeySequenceEdit>
 #include <QCryptographicHash>
 #include <QUndoView>
 
 namespace studio_commands {
-inline QString key(const QString &name) {
-    return QCryptographicHash::hash(name.toUtf8(),QCryptographicHash::Sha256).toHex();
+using saved_items::key;
+inline QString chooseSaved(QWidget *parent,QString title,QString kind,bool editable,int row=0) {
+    QDialog d(parent);d.setWindowTitle(title);
+    QVBoxLayout layout(&d);
+    QComboBox names;names.setEditable(editable);
+    names.setInsertPolicy(QComboBox::NoInsert);
+    names.addItems(saved_items::names(kind));names.setCurrentIndex(row);
+    names.setAccessibleName(kind=="layout"?"Layout name":"Package profile");
+    layout.addWidget(new QLabel(editable?"Choose an entry or enter a new name":"Choose an entry"));
+    layout.addWidget(&names);
+    QDialogButtonBox buttons(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
+    layout.addWidget(&buttons);
+    auto *remove=buttons.addButton(kind=="layout"?"Forget Layout…":"Forget Profile…",QDialogButtonBox::ActionRole);
+    auto update=[&]{remove->setEnabled(names.findText(names.currentText(),Qt::MatchExactly)>=0);};
+    QObject::connect(&names,&QComboBox::currentTextChanged,&d,update);
+    update();
+    QObject::connect(remove,&QPushButton::clicked,&d,[&]{
+        const auto name=names.currentText();
+        if(QMessageBox::question(&d,"Forget "+kind,"Forget "+name+"? No project or output files will be removed.",
+            QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes)return;
+        auto issue=saved_items::forget(kind,name);
+        if(!issue.isEmpty())QMessageBox::warning(&d,title,issue);
+        else d.reject();
+    });
+    QObject::connect(&buttons,&QDialogButtonBox::accepted,&d,&QDialog::accept);
+    QObject::connect(&buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);
+    return d.exec()==QDialog::Accepted?names.currentText().trimmed():QString();
 }
 inline QString conflict(QWidget *host,QAction *current,const QKeySequence &keys) {
     if(keys.isEmpty()) return {};
@@ -132,9 +158,8 @@ void Editor::setupCommands(QMenu *files,QMenu *projects,QMenu *editMenu,QMenu *v
         QSettings prefs("PicoGameEngine","SceneStudio");prefs.beginGroup("workspaces");
         auto names=prefs.value("names").toStringList();
         if(!save && names.isEmpty()) {statusBar()->showMessage("Use Save layout first.",4500);return;}
-        bool ok=false;
-        auto name=QInputDialog::getItem(this,save?"Save layout":"Restore layout","Layout name",names,0,save,&ok).trimmed();
-        if(!ok || name.isEmpty())return;
+        auto name=chooseSaved(this,save?"Save layout":"Restore layout","layout",save);
+        if(name.isEmpty())return;
         if(save && names.contains(name) && QMessageBox::question(this,"Save layout","Replace "+name+"?")!=QMessageBox::Yes)return;
         auto issue=useLayout(name,save);
         if(!issue.isEmpty()) {statusBar()->showMessage(issue,6000);return;}
@@ -179,10 +204,10 @@ void Editor::setupCommands(QMenu *files,QMenu *projects,QMenu *editMenu,QMenu *v
     toolsForRibbon.budget=buildMenu->addAction("Resource budget…");
     toolsForRibbon.profile=buildMenu->addAction("Package profile…",this,[this] {
         QSettings prefs("PicoGameEngine","SceneStudio");prefs.beginGroup("packages");
-        auto names=prefs.value("names").toStringList();bool ok=false;
-        const auto name=QInputDialog::getItem(this,"Package profile","Choose or name a profile",names,
-            qMax(0,names.indexOf(prefs.value("active").toString())),true,&ok).trimmed();
-        if(!ok || name.isEmpty())return;
+        auto names=prefs.value("names").toStringList();
+        const auto name=chooseSaved(this,"Package profile","profile",true,
+            qMax(0,names.indexOf(prefs.value("active").toString())));
+        if(name.isEmpty())return;
         auto path=prefs.value(key(name)).toString();
         if(path.isEmpty() || QMessageBox::question(this,"Package profile","Use "+path+"?\nChoose No to change the output folder.")==QMessageBox::No)
             path=QFileDialog::getExistingDirectory(this,"Package output",path);

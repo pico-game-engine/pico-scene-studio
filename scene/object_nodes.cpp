@@ -207,6 +207,10 @@ ObjectNodes::ObjectNodes(const Scene &source,const Library &assets) : scene(sour
     related->setIcon(studio_icons::glyph(studio_icons::Mark::Link));
     auto *links=new QHBoxLayout;
     footer->addLayout(links);
+    removeNode=new QPushButton("Remove Node");
+    removeNode->setObjectName("RemoveObjectNode");
+    links->addWidget(removeNode);
+    connect(removeNode,&QPushButton::clicked,this,&ObjectNodes::removeSelected);
     links->addWidget(related);
     connect(related,&QPushButton::clicked,this,[this]{
         if (linkedIndex>=0 && selectObject) selectObject(linkedIndex);
@@ -220,7 +224,11 @@ ObjectNodes::ObjectNodes(const Scene &source,const Library &assets) : scene(sour
             actions[PieCommand::NodeDesigner]=menu.addAction(label.isEmpty()?QString("Open Scene rules"):label,this,
                 [this,rule,label]{if(openRule)openRule(rule,!label.isEmpty());});
         }
-        if(linked.contains(i) || ports.contains(i))actions[PieCommand::Delete]->setEnabled(false);
+        if(i>=0) {
+            auto *action=actions[PieCommand::Delete];
+            action->setEnabled(removeNode->isEnabled());
+            if(removeNode->isEnabled())action->setText(removeNode->text());
+        }
         using C=PieCommand;
         auto button=[&](C cmd,QPushButton *source) {
             auto *action=menu.addAction(source->text(),source,&QPushButton::click);
@@ -374,6 +382,22 @@ void ObjectNodes::populate() {
 }
 
 void ObjectNodes::updateState() {
+    bool removable=false,local=false,remote=false,clear=false,port=false;
+    for(int i:canvas->selected) {
+        const auto &n=canvas->graph.at(i);
+        if(ports.contains(i))port=true;
+        else if(linked.contains(i)){remote=true;removable=true;}
+        else {
+            local=true;
+            clear|=n.type==Trigger;
+            removable|=n.op!="always" && n.op!="empty";
+        }
+    }
+    removeNode->setText(clear?"Clear Event":remote?"Remove Linked Action":"Remove Node");
+    removeNode->setEnabled(removable && !port && !(local && remote));
+    removeNode->setToolTip(port?"Outcome connectors stay in the graph. Select an action instead.":
+        local && remote?"Select local or linked actions separately.":clear?"Clear the interaction on this prop.":
+        removable?"Remove the selection from this interaction. Undo restores the change.":"Select a condition or action to remove.");
     const bool active=!event.trigger.isEmpty();
     for(auto it=outcomes.begin();it!=outcomes.end();++it) {
         it.value()->setVisible(!scene.arena);
@@ -759,8 +783,15 @@ void ObjectNodes::chooseNode(int i,QPoint where) {
 
 void ObjectNodes::removeSelected() {
     if (canvas->selected.isEmpty()) return;
-    for(int i:canvas->selected) if(linked.contains(i) || ports.contains(i)) {
-        summary->setText("Edit linked actions in Scene rules.");
+    updateState();
+    if(!removeNode->isEnabled()) {summary->setText(removeNode->toolTip());return;}
+    QSet<int> requested;
+    for(int i:canvas->selected)if(linked.contains(i))requested.insert(linked.value(i));
+    if(!requested.isEmpty()) {
+        const auto before=scene.nodeLayout,prior=scene.rules;
+        auto issue=removeLinked ? removeLinked(requested) : QString("Open Scene rules.");
+        if(!issue.isEmpty())summary->setText(issue);
+        else if(before!=scene.nodeLayout || prior!=scene.rules) {refreshGraph(true);updateState();}
         return;
     }
     auto next=event;

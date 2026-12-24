@@ -3,9 +3,20 @@
 <title>Project Assets, shared files, unused assets, duplicates and Upgrade Project</title></head>
 <body>
 <h1>Organize and share project assets</h1>
+<h2>Remove an imported source</h2>
+<ol>
+<li>Save your edits. In <b>Project Assets</b>, select an imported source such as a MIDI file and click <b>Remove…</b> or right-click and choose <b>Move Source to Recovery…</b>.</li>
+<li>Review any references and check outside tools that may use the file. Confirm to move it to <code>.studio/recovery</code>. The recovery copy has a unique prefix and a <code>.removed</code> suffix. To restore it, copy it back to its original location under its original name.</li>
+</ol>
+
+<h2>Keep an arrangement with a game clip</h2>
+<ol><li>In an asset project choose <b>Gameplay → Music → Import…</b> and open <code>examples/Audio/Firefly.mid</code>.</li>
+<li>Choose <b>Set music &amp; save</b>. The compact game clip appears under <b>Project tracks</b>. The arrangement and conversion options are in <code>assets/audio/sources</code> and travel with a project archive.</li>
+<li>Right-click the project track and choose <b>Open MIDI editor</b>. Look in <b>Events</b> for the expression changes. If another arrangement produces the same named clip, give it a different name under <b>Conversion</b> to keep both.</li></ol>
+<p>Standalone scenes embed the editable arrangement when you assign and save the clip. <b>My Tracks</b> holds local tones. Keep the original module or MIDI file for independent editing. Changing the game tones directly creates a different version.</p>
 <h2>Open a MIDI source</h2><ol>
 <li>Use <b>Add source…</b> to copy a <code>.mid</code> file into the project.</li>
-<li>Right-click its row and choose <b>Open MIDI as Music</b> or <b>Open MIDI as Sound FX</b>. You should see the source events in the <a href="50-midi.html">MIDI window</a>. Cancel to leave the clip unchanged.</li></ol>
+<li>Right-click its row and choose <b>Open MIDI as Music</b> or <b>Open MIDI as Sound FX</b>. You should see the source events in the <a href="50-midi.html">MIDI editor</a>. Cancel to leave the clip unchanged.</li></ol>
 <p>Choose <b>Project → Project Assets…</b> to see saved files in the <a href="15-workspace.html#tools">Tools dock</a>. Search by name, type, scene, folder or ID. Select a row to see its relative path and where it is used. Click <b>Refresh</b> after saving changes or moving files.</p>
 <p>For a tracker module such as <code>.xm</code>, use <b>Add source…</b> and right-click the new row. Choose <b>Open tracker as Music</b> or <b>Open tracker as Sound FX</b>. The <a href="50-midi.html#tracker">tracker conversion guide</a> explains how to choose a channel and phrase.</p>
 <p>To <a href="23-node-editor.html#clips">drag a saved track into a rule</a>, open the Node Library and look under <b>Music clips</b> or <b>Sound FX clips</b>. When both panels are visible, drag the track directly from Project Assets.</p>

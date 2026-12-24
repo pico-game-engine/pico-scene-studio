@@ -1,9 +1,12 @@
 #include "tracker.hpp"
 #include "midi.hpp"
+#include "midi_ports.hpp"
+#include <QCoreApplication>
 #include "chip_audio.hpp"
 #include "mcp.hpp"
 #include "gameplay.hpp"
 #include <QFile>
+#include <QMap>
 #include <QDataStream>
 #include <QRegularExpression>
 #include <QtEndian>
@@ -167,6 +170,78 @@ QString Song::prepare() {
     return {};
 }
 
+QList<NoteSpan> Song::notes() const {
+    // Match overlapping strikes in onset order, independently for each voice.
+    QHash<int,QList<int>> active;
+    QList<NoteSpan> result;
+    for(int i=0;i<events.size();++i) {
+        const auto &e=events[i];
+        const int status=quint8(e.data[0]),channel=status&15;
+        if((status&224)!=128) continue;
+        const int key=e.data[1],id=(e.track*16+channel)*128+key;
+        if(status>=144 && e.data[2]) active[id].append(i);
+        else if(active.contains(id)) {
+            const int on=active[id].takeFirst();
+            if(active[id].isEmpty()) active.remove(id);
+            result.append({on,i,e.track,channel,key,events[on].tick,e.tick});
+        }
+    }
+    return result;
+}
+
+QString Song::quantize(int grid,int track,int channel) {
+    if(grid<1 || grid>65535 || track< -1 || track>=tracks || channel< -1 || channel>15)
+        return "Choose a grid of 1–65535 ticks and an existing track and channel.";
+    auto snapped=[grid](int tick){return qMin(maxTicks,qRound(double(tick)/grid)*grid);};
+    for(const auto &n:notes()) {
+        if((track>=0 && n.track!=track) || (channel>=0 && n.channel!=channel)) continue;
+        const int start=qMin(maxTicks-1,snapped(n.start));
+        events[n.on].tick=start;
+        events[n.off].tick=qMax(snapped(n.end),qMin(maxTicks,start+grid));
+    }
+    return prepare();
+}
+
+QString Song::removeNote(int index) {
+    for(const auto &n:notes())if(n.on==index) {
+        events.removeAt(n.off);
+        events.removeAt(n.on);
+        return prepare();
+    }
+    return "Choose an existing paired note.";
+}
+
+QString Song::removeTrack(int index) {
+    if(index<0 || index>=tracks || tracks<=1)return "Select one track and keep at least one.";
+    events.removeIf([index](const Event &e){return e.track==index;});
+    for(auto &e:events)if(e.track>index)--e.track;
+    --tracks;
+    return prepare();
+}
+
+QString Song::adjustNote(int index,int start,int end,int key) {
+    if(start<0 || end<=start || end>maxTicks || key<0 || key>127)
+        return "Choose a valid pitch and a positive duration inside the timeline.";
+    const auto pairs=notes();
+    auto found=std::find_if(pairs.begin(),pairs.end(),[index](const auto &n){return n.on==index;});
+    if(found==pairs.end()) return "Choose an existing paired note.";
+    for(const auto &n:pairs) {
+        if(n.on==index || n.track!=found->track || n.channel!=found->channel) continue;
+        if(n.key==key && start<n.end && end>n.start) return "This pitch is occupied on the same channel.";
+    }
+    // Insert after existing releases and before any new onset at the end tick.
+    Event on=events[index],off=events[found->off];
+    on.tick=start;off.tick=end;
+    on.data[1]=off.data[1]=char(key);
+    events.removeAt(found->off);
+    events.removeAt(index);
+    auto at=std::lower_bound(events.begin(),events.end(),end,[](const Event &e,int tick){return e.tick<tick;});
+    events.insert(at,off);
+    events.append(on);
+    for(auto &e:events) if(e.track==found->track && isEnd(e.data)) e.tick=qMax(e.tick,end);
+    return prepare();
+}
+
 Obj Song::lane(const Obj &args) const {
     const int track=args["track"].toInt(-1),channel=args["channel"].toInt(-1),cc=args["controller"].toInt(-2);
     const int start=args["start"].toInt(),end=args["end"].toInt(maxTicks);
@@ -251,9 +326,10 @@ QByteArray Song::bytes() const {
 
 Song Song::fromClip(const QString &clip) {
     Song song;
-    // 500 ticks per beat at 120 BPM gives one tick per millisecond.
-    song.division=500;
     int tick=0,step=clip.section('|',1,1).toInt();
+    // Four game steps per beat. Keep absolute tick offsets in milliseconds.
+    song.division=4*step;
+    if(step!=125) song.events.append(Event{0,0,QByteArray::fromHex("ff51")+number(4000*step,3)});
     song.events.append(Event{0,0,QByteArray::fromHex("ff03")+clip.section('|',0,0).toUtf8()});
     for(auto pitch:clip.section('|',2).split(',')) {
         int hz=pitch.toInt();
@@ -319,6 +395,24 @@ QList<Event> selection(const Song &song,int track,int channel) {
 }
 }
 
+int Song::suggestedStep(int track,int fallback) const {
+    // Use a repeated onset interval only when a clear majority agree.
+    QMap<int,int> counts;
+    int last=-1,total=0;
+    for(const auto &event:events) {
+        if((track>=0 && event.track!=track) || (quint8(event.data[0])&240)!=144 || !event.data[2]) continue;
+        const int time=qRound(event.ms);
+        if(last>=0 && time>last) {
+            ++total;
+            ++counts[time-last];
+        }
+        last=time;
+    }
+    for(auto i=counts.cbegin();i!=counts.cend();++i)
+        if(i.key()>=40 && i.key()<=2000 && i.value()>=3 && i.value()*2>total) return i.key();
+    return fallback;
+}
+
 Obj Song::reduce(QString name,int step,int track,int channel,QString mode,int start) const {
     if(step<40 || step>2000 || start<0 || track< -1 || track>=tracks || channel< -1 || channel>15 ||
        (mode!="high" && mode!="low" && mode!="arp")) return studio_mcp::error("Check step, range, track, channel and voice selection.");
@@ -329,6 +423,17 @@ Obj Song::reduce(QString name,int step,int track,int channel,QString mode,int st
     Synth synth;
     QStringList pitches,warnings;
     if(input.last().ms-start>32*step+1e-6) warnings<<"Trimmed after 32 steps.";
+    // A strike wholly between sample points still deserves an empty step.
+    // Keep source event indices so the roll can mark any omitted notes.
+    QMap<int,QList<int>> strikes;
+    QJsonArray omitted;
+    for(int j=0;j<events.size();++j) {
+        const auto &e=events[j];
+        if((track>=0 && track!=e.track) || (channel>=0 && channel!=(e.data[0]&15)) ||
+           (quint8(e.data[0])&240)!=144 || !e.data[2]) continue;
+        if(e.ms<start || e.ms>=start+count*step) continue;
+        strikes[int((e.ms-start+.00001)/step)].append(j);
+    }
     int pos=0,peak=0,clipped=0,lost=0,changes=0;
     double timing=0;
     for(int i=0;i<count;++i) {
@@ -346,6 +451,21 @@ Obj Song::reduce(QString name,int step,int track,int channel,QString mode,int st
         peak=qMax(peak,int(values.size()));
         std::sort(values.begin(),values.end());
         int pitch=values.isEmpty()?0:qRound(mode=="arp"?values[i%values.size()]:mode=="low"?values.first():values.last());
+        if(!pitch && !strikes.value(i).isEmpty()) {
+            const auto &e=events[strikes.value(i).first()];
+            const double late=e.ms-now;
+            if(late>.00001) {
+                auto ahead=synth;
+                for(int j=pos;j<input.size() && input[j].ms<=e.ms+.00001;++j) ahead.message(input[j].data);
+                QList<double> candidates;
+                for(const auto &v:ahead.voices) candidates.append(ahead.hz(v));
+                if(!candidates.isEmpty()) {
+                    std::sort(candidates.begin(),candidates.end());
+                    pitch=qRound(mode=="low"?candidates.first():candidates.last());
+                    ++changes;
+                }
+            }
+        }
         if(pitch && (pitch<40 || pitch>5000)) {++clipped;pitch=0;}
         pitches<<QString::number(pitch);
     }
@@ -353,6 +473,20 @@ Obj Song::reduce(QString name,int step,int track,int channel,QString mode,int st
         auto s=quint8(e.data[0]);
         if(s>=160 && s<240 && s!=224) ++lost;
     }
+    bool any=false;
+    for(const auto &p:pitches) if(p!="0") any=true;
+    for(const auto &n:notes()) {
+        if((track>=0 && n.track!=track) || (channel>=0 && n.channel!=channel)) continue;
+        const double a=events[n.on].ms-start,b=events[n.off].ms-start;
+        bool found=false;
+        for(int i=qMax(0,int(std::floor(a/step)));i<count && i*step<b;++i) {
+            const double hz=pitches[i].toDouble();
+            if(hz>0 && qAbs(69+12*std::log2(hz/440.)-n.key)<.55) {found=true;break;}
+        }
+        if(!found) omitted.append(n.on);
+    }
+    if(!any) warnings<<"No audible steps. Adjust Start ms or Step ms.";
+    if(!omitted.isEmpty()) warnings<<QString("%1 notes missing or shifted in pitch.").arg(omitted.size());
     if(peak>1) warnings<<QString("%1 simultaneous voices reduced to one.").arg(peak);
     if(clipped) warnings<<QString("%1 steps outside 40–5000 Hz muted.").arg(clipped);
     if(lost) warnings<<"Instruments and controller data are not stored in tone clips.";
@@ -360,7 +494,7 @@ Obj Song::reduce(QString name,int step,int track,int channel,QString mode,int st
     auto clip=name+"|"+QString::number(step)+"|"+pitches.join(',');
     auto issue=validateRules(Arr{Arr{"start","always","","music",clip}},GameKind::Tiles);
     if(!issue.isEmpty()) return studio_mcp::error(issue);
-    return {{"clip",clip},{"warnings",Arr::fromStringList(warnings)},{"maxOnsetDelayMs",timing},{"steps",count},{"bytes",clip.toUtf8().size()}};
+    return {{"clip",clip},{"audible",any},{"omitted",omitted},{"warnings",Arr::fromStringList(warnings)},{"maxOnsetDelayMs",timing},{"steps",count},{"bytes",clip.toUtf8().size()}};
 }
 
 QByteArray Song::vgm(int track,int channel,QString chip) const {
@@ -454,7 +588,17 @@ QByteArray Song::render(int track,int channel,QString chip,int rate) const {
 }
 
 Obj tool(const QString &name,const Obj &args,const QString &target) {
-    if(name=="midi.ports") return ports();
+    if(name=="midi.ports") {
+        auto result=ports();
+        if(!args.contains("remember")) return result;
+        if(!args["confirm"].toBool()) return studio_mcp::error("Saving a MIDI preference requires confirm=true.");
+        auto label=args["remember"].toString();
+        if(label!="virtual" && QCoreApplication::arguments().value(1)!="--mcp-device")
+            return studio_mcp::error("Remembering a physical keyboard requires --mcp-device.");
+        auto error=rememberInput(result["inputs"].toArray(),label);
+        if(!error.isEmpty()) return studio_mcp::error(error);
+        return ports();
+    }
     if(name=="audio.chips") return {{"chips",Arr::fromStringList(studio_chip::chips())}};
     Song song;
     QString issue;
@@ -475,9 +619,45 @@ Obj tool(const QString &name,const Obj &args,const QString &target) {
     } else issue=song.fromJson(args["song"].toObject());
     if(!issue.isEmpty()) return studio_mcp::error(issue);
     int track=args["track"].toInt(-1),channel=args["channel"].toInt(-1);
+    if(name=="midi.notes") {
+        if(args.contains("remove")) {
+            const bool note=args["remove"]=="note";
+            if((!note && args["remove"]!="track") || args.contains("grid") || args.contains("channel") ||
+               args.contains("start") || args.contains("end") || args.contains("key") || args.contains(note?"track":"index"))
+                return studio_mcp::error("Choose remove=note with index or remove=track with track.");
+            issue=note?song.removeNote(args["index"].toInt(-1)):song.removeTrack(track);
+            if(!issue.isEmpty())return studio_mcp::error(issue);
+        }
+        if(args.contains("grid")) {
+            for(auto key:{"index","start","end","key"}) if(args.contains(key))
+                return studio_mcp::error("Quantize separately from editing a note.");
+            issue=song.quantize(args["grid"].toInt(),track,channel);
+            if(!issue.isEmpty()) return studio_mcp::error(issue);
+        }
+        if(!args.contains("remove") && args.contains("index")) {
+            int index=args["index"].toInt(-1);
+            const auto notes=song.notes();
+            auto it=std::find_if(notes.begin(),notes.end(),[index](const auto &n){return n.on==index;});
+            if(it==notes.end()) return studio_mcp::error("Choose a note index from midi.notes.");
+            issue=song.adjustNote(index,args["start"].toInt(it->start),args["end"].toInt(it->end),args["key"].toInt(it->key));
+            if(!issue.isEmpty()) return studio_mcp::error(issue);
+        } else if(args.contains("start") || args.contains("end") || args.contains("key"))
+            return studio_mcp::error("Choose a note index to edit.");
+        Arr result;
+        for(const auto &n:song.notes())
+            result.append(Obj{{"index",n.on},{"track",n.track},{"channel",n.channel},{"key",n.key},{"start",n.start},{"end",n.end}});
+        return {{"notes",result},{"song",song.json()}};
+    }
     if(name=="midi.lane") return song.lane(args);
-    if(name=="midi.convert") return song.reduce(args["name"].toString(),args["stepMs"].toInt(),track,channel,
-                                               args["mode"].toString("high"),args["startMs"].toInt());
+    if(name=="midi.convert") {
+        const auto mode=args["mode"].toString("high");
+        const int start=args["startMs"].toInt();
+        const int step=args.contains("stepMs")?args["stepMs"].toInt():song.suggestedStep(track,125);
+        auto result=song.reduce(args["name"].toString(),step,track,channel,mode,start);
+        if(args["includeSource"].toBool() && !result.contains("error"))
+            result["source"]=Obj{{"song",song.json()},{"track",track},{"channel",channel},{"mode",mode},{"startMs",start}};
+        return result;
+    }
     if(name=="midi.write" && (target.endsWith(".mid",Qt::CaseInsensitive) || target.endsWith(".midi",Qt::CaseInsensitive)))
         return studio_mcp::writeNew(target,song.bytes());
     if(name=="midi.render" && target.endsWith(".wav",Qt::CaseInsensitive)) {

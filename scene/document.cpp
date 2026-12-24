@@ -83,6 +83,7 @@ static QJsonObject pose(QPointF p, double angle) {
 QByteArray serialize(const Scene &s, const Library &library) {
     if (s.tiles) {
         QJsonObject root{{"version", 8}, {"tiles", s.tiles->json()}};
+        if (!s.audioSources.isEmpty()) root.insert("audioSources",s.audioSources);
         if (!s.nodeLayout.isEmpty()) root.insert("nodeLayout",s.nodeLayout);
         return QJsonDocument(root).toJson();
     }
@@ -135,6 +136,7 @@ QByteArray serialize(const Scene &s, const Library &library) {
                      {"spawn", pose(s.spawn, s.heading)},
                      {"objects", objects}};
     if (!s.rules.isEmpty()) root.insert("rules",s.rules);
+    if (!s.audioSources.isEmpty()) root.insert("audioSources",s.audioSources);
     if (!s.nodeLayout.isEmpty()) root.insert("nodeLayout",s.nodeLayout);
     if (s.arena) root.insert("arena",s.arena->json());
     if (s.eyeHeight != 1.4) root.insert("eyeHeight", s.eyeHeight);
@@ -158,6 +160,7 @@ static bool readPose(QJsonObject j, QPointF &position, double &angle) {
 bool deserialize(const QByteArray &bytes, Library &library, Scene &scene, QString &error) {
     const auto root = QJsonDocument::fromJson(bytes).object();
     Scene result;
+    result.audioSources=root["audioSources"].toObject();
     result.nodeLayout = root["nodeLayout"].toArray();
     Terrain legacyLand;
     const bool instances = root["version"] == QJsonValue(10);

@@ -3,6 +3,7 @@
 #include "clip_drag.hpp"
 #include "node_commands.hpp"
 #include "node_presets.hpp"
+#include "node_choices.hpp"
 #include "pie_menu.hpp"
 #include <QContextMenuEvent>
 #include <QApplication>
@@ -11,6 +12,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QMessageBox>
 #include <QWidgetAction>
 #include <QMouseEvent>
 #include <QPainter>
@@ -88,6 +90,14 @@ class Canvas final : public QWidget {
     }
     std::function<void()> changed;
     std::function<void(int)> designer;
+    std::function<ValueChoices(int)> choices;
+    std::function<void(int)> newName;
+    void selectValue(int i,const QString &value) {
+        if(i<0 || i>=graph.size() || graph[i].value==value) return;
+        checkpoint();
+        chooseValue(graph,i,value);
+        refresh();
+    }
     std::function<void(QMenu &,QHash<PieCommand,QAction *> &,QPoint,int)> addPieCommands;
     std::function<void(QString)> report;
     // A prop is a projection of one ObjectEvent. Its host supplies the
@@ -269,8 +279,43 @@ class Canvas final : public QWidget {
     void erase() {
         if (selected.isEmpty()) return;
         if (eventTools) {eventTools->remove();return;}
+        removeSelection(selected);
+    }
+    static bool confirmRemoval(QWidget *parent,const Graph &source,QSet<int> &drop,QString scope,QString &issue) {
+        const auto snapshot=encode(source);
+        issue=removalPlan(source,drop,scope);
+        if(!issue.isEmpty() && scope=="node" && issue.contains("Remove Rule")) {
+            scope="rule";
+            issue=removalPlan(source,drop,scope);
+        }
+        if(!issue.isEmpty())return false;
+        if(scope=="node" && drop.size()==1 && bypassCondition(source,*drop.begin())) {
+            const auto &condition=source[*drop.begin()];
+            if(QMessageBox::question(parent,"Remove Condition","Remove "+caption(condition.op)+
+                " and keep the following steps? They will run without this check.",
+                QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes)return false;
+        }
+        if(scope!="node") {
+            QStringList names;
+            for(int i=0;i<source.size();++i)if(drop.contains(i)) {
+                const auto &n=source[i];
+                auto label=caption(n.op);
+                if(audioValue(n.op))label+=" · "+clipName(n.value);
+                names<<label;
+            }
+            if(QMessageBox::question(parent,"Review removal",QString("Remove the following nodes?\n%1").arg(names.join(", ")),
+                QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes)return false;
+        }
+        return snapshot==encode(source);
+    }
+    void removeSelection(QSet<int> drop,QString scope="node") {
+        QString issue;
+        if(!confirmRemoval(this,graph,drop,scope,issue)) {
+            if(!issue.isEmpty() && report)report(issue);
+            return;
+        }
         checkpoint();
-        removeNodes(graph,selected,&visibleNodes);
+        removeNodes(graph,drop,&visibleNodes);
         ++indexGeneration;
         selected.clear();
         refresh();
@@ -319,6 +364,37 @@ class Canvas final : public QWidget {
                           std::clamp(int(center.y())-h/2,0,height()-h),w,h);
     }
     void editValue(int i) {
+        if(!eventTools && choices && namedValue(graph[i].op)) {
+            if(current()!=i) {selected={i};refresh();}
+            const auto node=graph[i];
+            const auto valid=[this,i,node]{
+                return i<graph.size() && current()==i && graph[i].id==node.id &&
+                       graph[i].op==node.op && graph[i].value==node.value;
+            };
+            picker->clear();
+            QString section;
+            for(const auto &choice:choices(i)) {
+                if(section!=choice.source) picker->addSection(section=choice.source);
+                auto *action=picker->addAction(QString(choice.label).replace("&","&&"),this,[this,i,valid,value=choice.value]{
+                    if(valid()) selectValue(i,value);
+                });
+                action->setCheckable(true);action->setChecked(choice.value==node.value);
+                action->setToolTip(choice.source+" · "+choice.label);
+            }
+            picker->addSeparator();
+            if(audioValue(node.op)) {
+                picker->addAction(designerLabel(node),this,[this,i,valid]{if(valid() && designer) designer(i);});
+            } else picker->addAction("New "+choiceType(node.op).toLower()+"…",this,[this,i,valid]{
+                if(valid() && newName) newName(i);
+            });
+            const auto position=mapToGlobal((offset+(node.pos+valueBox.bottomLeft())*zoom).toPoint());
+            showNodePicker(picker,position,"Find "+choiceType(node.op).toLower()+"…");
+            return;
+        }
+        if(!eventTools && designer && (graph[i].op=="function" || graph[i].op=="call" ||
+           graph[i].op=="cameraPath" || graph[i].op=="hud" || graph[i].op=="panel")) {
+            selected={i};refresh();designer(i);return;
+        }
         if (propName && propReference(graph[i].op)) {
             selected={i};
             refresh();
@@ -667,7 +743,7 @@ class Canvas final : public QWidget {
             if(outcome(i))
                 field(valueBox,"Add action…",true);
             else if (n.takesValue()) field(valueBox,n.value.isEmpty() ? valueHint(n) :
-                propName && propReference(n.op) ? propName(n.value) : n.value,false);
+                propName && propReference(n.op) ? propName(n.value) : displayValue(n),!eventTools && namedValue(n.op));
             p.restore();
             auto drawSocket=[&](bool input,QColor fill,bool loose) {
                 const auto center=socket(i,input);
@@ -1011,8 +1087,8 @@ class Canvas final : public QWidget {
                 detail="Click to set or clear a breakpoint on this rule for Debug Scene.";
             else if(outcome(i) && valueBox.contains(pt-n.pos))detail="Choose an action for this outcome.";
             else if(n.takesValue() && valueBox.contains(pt-n.pos)) {
-                if(!n.value.isEmpty())detail+="\nCurrent value · "+n.value.left(150);
-                detail+="\nClick to edit this value.";
+                if(!n.value.isEmpty())detail+="\nCurrent value · "+displayValue(n).left(150);
+                detail+=!eventTools && namedValue(n.op) ? "\nClick to choose by name." : "\nClick to edit this value.";
             } else if(operationBox(i).contains(pt-n.pos))detail+="\nClick to change the operation.";
             if((n.op=="call" || n.op=="invoke") && in<0 && out<0 && !detail.contains("breakpoint"))
                 detail+="\nDouble-click the left side of the header to open this subgraph.";
@@ -1043,7 +1119,7 @@ class Canvas final : public QWidget {
         if (e->matches(QKeySequence::SelectAll)) {
             for (int i=0;i<graph.size();++i) if (shown(i)) selected.insert(i);
             refresh();
-        } else if (e->key()==Qt::Key_Delete || e->key()==Qt::Key_X) erase();
+        } else if (e->matches(QKeySequence::Delete) || (e->key()==Qt::Key_X && !e->modifiers())) erase();
         else if (e->key()==Qt::Key_F) focusNode(current());
         else if (e->key()==Qt::Key_Home) frameAll();
         else QWidget::keyPressEvent(e);

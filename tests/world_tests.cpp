@@ -268,7 +268,8 @@ int main(int argc,char **argv) {
     studio_nodes::functionDialog(&tools,audioGraph,2,readValue);
     auto *theme=shelf->form(0)->findChild<QComboBox*>("ArgumentType1");
     auto *effect=shelf->form(0)->findChild<QComboBox*>("ArgumentType2");
-    CHECK(theme && effect && theme->currentText()=="Loop|125|262,0,330,392" && effect->currentText()=="Coin|80|784,1047");
+    CHECK(theme && effect && theme->currentText()=="Loop" && effect->currentText()=="Coin");
+    CHECK(theme->currentData()=="music@Loop@125@262.0.330.392" && effect->currentData()=="fx@Coin@80@784.1047");
     for(int i=0;i<effect->count();++i) CHECK(effect->itemData(i).toString().startsWith("fx@"));
     const int jump=effect->findData("fx@Jump@45@196.247.330.440.587.784.1047.1319");
     CHECK(jump>=0);

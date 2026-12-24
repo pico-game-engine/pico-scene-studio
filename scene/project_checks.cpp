@@ -8,6 +8,7 @@
 #include <QRegularExpression>
 #include <QDir>
 #include <QJsonDocument>
+#include "audio_studio.hpp"
 
 namespace studio_checks {
 QList<Issue> graphIssues(const logic::Graph &graph,const Scene &scene) {
@@ -40,6 +41,11 @@ QList<Issue> graphIssues(const logic::Graph &graph,const Scene &scene) {
             issue(bad,error);
         }
         return out;
+    }
+    for(int i=0;i<graph.size();++i) {
+        const auto &n=graph[i];
+        if((musicClip(n.op) || effectClip(n.op)) && !n.value.startsWith("arg.") && !audio_studio::audible(n.value))
+            issue(i,"Silent track. Open Audio Studio and add a note.",true);
     }
     for(auto finding:inspectGraph(rows,scene)) issue(actions.value(finding.row-1,-1),finding.message,true);
     if(scene.tiles) {

@@ -3,6 +3,24 @@
 <title>Audio Studio — compose a music loop and a pickup sound with the piano roll and Sound FX</title></head>
 <body>
 <h1>Compose music and sound effects</h1>
+<h2>Remove a personal track</h2>
+<ol>
+<li>In the Track Library scroll to <b>My Tracks</b> and select your saved copy.</li>
+<li>Choose <b>Remove from My Tracks</b> and confirm. The entry leaves your personal library. Nodes keep their embedded clips. <b>Clear</b> only empties the note grid.</li>
+<li>For a project track use <a href="44-project-assets.html">Project Assets</a>. Use <a href="23-node-editor.html">Remove Node</a> to stop using it in a rule.</li>
+</ol>
+
+<h2 id="quick">Set background music or a sound in one pass</h2>
+<ol>
+<li>Open a saved Gem Trail scene and choose <b>Gameplay → Music</b>. Choose <b>New</b> for a named, empty grid or <b>Import…</b> to open <code>examples/Audio/Firefly.mid</code>.</li>
+<li>Draw notes in the grid, or check an import with <b>Game preview</b>. In <b>Conversion</b> check the name, step length and warnings. <b>Play</b> auditions the MIDI arrangement. Game preview uses the compact clip and the desktop game voice.</li>
+<li>Choose <b>Set music &amp; save</b>. Press <b>F5</b>, then <b>Enter</b>. The scene now has one start rule for the loop. Repeat with another track to update that rule. Scene Undo restores the previous rule. Save again to keep the reversal on disk.</li>
+</ol>
+<p>In <b>Sound FX</b> use <b>Set pickup &amp; save</b> or, for an arena, <b>Set hit &amp; save</b>. These commands apply the matching rule and save the entire scene. A new scene needs a filename. Silent drafts cannot be assigned. Resolve pending graph edits first. For multiple matching rules or a shared clip, open the exact node instead.</p>
+<p>The arrow beside the save action in the tone grid offers <b>Play once on start &amp; save</b> for music and <b>Set selected object success clip &amp; save</b> for a selected prop with a Touch or Interact event. Use <b>Use tones</b> to return from MIDI to the grid. <b>Save to library</b> keeps a reusable copy. The Node Editor choice lets you wire a custom trigger.</p>
+<p>Right-click a track in the Track Library and choose <b>Open MIDI editor</b>. With keyboard focus on the row, <b>Menu</b> or <b>Shift+F10</b> opens the same choices. An editable track restores its arrangement. An older tone clip starts with a MIDI copy of its steps. When a name repeats, an extra label distinguishes the entries. Hover to check the timing and pitches.</p>
+<p>Already have the right clip? In <a href="23-node-editor.html#choose">Scene rules</a>, click the track name on a music or sound node. Choose a saved clip and apply the graph.</p>
+<h2>Wire a sound to an interaction</h2>
 <ol><li>Open <b>Object Nodes</b> on a prop with an interaction.</li><li>Choose <b>Success → Play sound…</b> and click <b>Use track</b>.</li><li>Apply the scene draft. The clip appears on the <a href="23-node-editor.html#outcomes">Success branch</a>. For menus and transitions use <a href="34-game-flow.html#audio">Game Flow audio nodes</a>.</li></ol>
 <p>Right-click a music or effect clip in the Node Editor and choose <b>Open Audio Studio</b>. Choose <b>MIDI…</b> in either tab to <a href="50-midi.html">record, import or export MIDI</a>. In the Track Library, right-click a track to edit it or choose <b>Preview</b> to load and play it.</p>
 <p>Set <a href="16-appearance.html#audio">Music chip and Sound FX chip</a> separately in Editor Settings. Switch off <b>Preview edits</b> there to draw notes silently.</p>
@@ -11,7 +29,7 @@
 <ol>
 <li>Choose <b>Gameplay → Sound FX</b>. The sound effect grid opens. Choose <b>Music</b> to return to the music draft.</li>
 <li>Choose <b>MIDI…</b> for the current draft or <b>Tracker…</b> to import a module. In a narrow window the keyboard icon opens MIDI and the grid icon opens Tracker.</li>
-<li>Choose <b>Cancel</b> to keep the draft, or <b>Use tones</b> to return the converted notes. In a node edit, <b>Use track</b> applies them to the node.</li>
+<li>Choose <b>← Music</b> or <b>← Sound FX</b> to keep the MIDI draft, or <b>Use tones</b> to return the converted notes. In a node edit, <b>Use track</b> applies them to the node.</li>
 </ol>
 <h2>Control music and effects separately</h2>
 <ol>
@@ -30,7 +48,13 @@
 <li>Enter <code>GemLoop</code> under <b>Track name</b> and click <b>Save track</b> to keep the loop under <b>Project tracks</b>. Click <b>Add on start</b> and then <b>Apply</b> in the <a href="23-node-editor.html">Node Editor</a>. A <b>Game starts</b> rule now runs <b>Loop music</b>.</li>
 </ol>
 <p><img src="images/audio-studio.png" width="680" alt="Audio Studio docked below the Gem Trail map with the Firefly piano roll at 120 BPM"></p>
-<p>Drag a note to move it. Right-click to erase. <b>Oct −</b> and <b>Oct +</b> change the visible octave. Arrows mark notes outside the view. Click a step number to inspect its exact Hz value or choose <b>Rest</b>. With the grid focused, use Left and Right to select a step, Up and Down to change pitch, and Delete to erase. Hold Shift while moving left or right to select a range. Copy and paste steps with Ctrl+C and Ctrl+V (Command on macOS). A comma-separated list such as <code>392,494,587,0</code> also works.</p>
+<h2 id="resize">Move and resize notes in a game clip</h2>
+<ol>
+<li>Open <b>Music</b> and choose <b>Firefly</b>. Drag the right grip of the first note over the empty second step. It now covers two steps. Drag the edge back to shorten it. You can also drag the left edge.</li>
+<li>Drag the middle of the note to move the entire block. A game clip groups identical adjacent frequencies. Each block needs at least one step. Extend into rests or past the final step up to step 32. An occupied step blocks the change. Press Escape during a drag to cancel or <b>Undo</b> after release.</li>
+<li>Middle-drag to pan pitch. Roll the mouse wheel to zoom around the pointer, then middle-drag to pan across steps. Shift+wheel scrolls time and Alt+wheel scrolls pitch. Home resets the view. In <b>Sound FX</b> drag the edge at the top of a bar to resize a constant pitch. Drag elsewhere to draw a curve.</li>
+</ol>
+<p>Use the <a href="50-midi.html#resize">MIDI piano roll</a> for finer timing. See <a href="50-midi.html#takes">recording modes, playback and recovery</a> for a second pass. Right-click to erase a game step. <b>Oct −</b> and <b>Oct +</b> change the visible octave. Arrows mark notes outside the view. Click a step number to inspect its exact Hz value or choose <b>Rest</b>. With the grid focused, use Left and Right to select a step, Up and Down to change pitch, and Delete to erase. Hold Shift while moving left or right to select a range. Copy and paste steps with Ctrl+C and Ctrl+V (Command on macOS). A comma-separated list such as <code>392,494,587,0</code> also works.</p>
 <h2 id="fx">Make a pickup sound</h2>
 <ol>
 <li>Under <b>Tile Map → Game and sprites…</b>, clear <b>Play pickup sound</b> and click <b>OK</b> to silence the built-in chime.</li>

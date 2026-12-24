@@ -3,6 +3,13 @@
 <title>MCP tools — let an agent edit a scene, test Play and package a game</title></head>
 <body>
 <h1>Use Studio with an MCP client</h1>
+<h2>Remove items through MCP</h2>
+<ol>
+<li>Read <code>graph.list</code>. Send <code>graph.remove</code> with <code>revision</code>, <code>nodeIds</code> and <code>preview=true</code>. Inspect <code>removedNodeIds</code> and the remaining rules. Use <code>scope=rule</code> for connected steps or <code>scope=subgraph</code> on an unused Function entry.</li>
+<li>Repeat without preview to apply. Read <code>graph.list</code> again. <code>studio.undo</code> restores the change. Use <code>scene.remove</code> for selected props and <code>hud.edit</code> with a layer containing <code>nodeId</code> and <code>remove=true</code> for UI layers.</li>
+</ol>
+<p><code>flow.edit</code> supports <code>remove</code> with optional <code>reconnect=true</code> and <code>removeButton</code> with a zero-based port. Check and save the draft. <code>asset.edit</code> takes a non-root <code>removePart</code> index. <code>midi.notes</code> returns an edited copy for <code>remove=note</code> with an index or <code>remove=track</code> with a track number, both zero-based.</p>
+<p>Preview saved changes with <code>preview=true</code>, then repeat with <code>confirm=true</code> and no preview. Use <code>project.remove_level</code> with a relative room, <code>project.asset</code> with <code>operation=removeSource</code> and a relative source, <code>studio.layout</code> with <code>operation=remove</code> and name, or <code>build.profile</code> with <code>remove=true</code> and name. Personal collections require <code>--mcp-ui</code>. Call <code>studio.saved_items</code> with kind <code>track</code>, <code>preset</code> or <code>take</code>, then pass the exact listed name as <code>remove</code>.</p>
 <p>Start a separate editor from a trusted local MCP client. Set the server command to the full path of the Studio executable. Give it two arguments, <code>--mcp</code> and the absolute path of an existing working folder. The client talks over standard input and output. A normal editor launch does not start the server.</p>
 <p>For a working client, <a href="52-example-games.html#mcp">run the example games with MCP</a>. The script uses a temporary workspace.</p>
 <h2>Toggle a ribbon panel</h2>
@@ -19,8 +26,43 @@
 <li>Call <code>play.start</code>. With <code>play.input</code> send Return and three Right presses. <code>play.inspect</code> should report Score 1, Firefly at 125 ms and Crystal at 80 ms. Call <code>play.stop</code>.</li>
 <li>Choose <b>Undo</b> to restore Crystal at 60 ms or use <code>scene.copy</code> to write the edit to a new file. Save before closing the session. Use <code>build.check</code> and <code>build.package</code> to create a playable ZIP.</li>
 </ol>
-<p>Use <code>tools/list</code> for available calls. Node indexes are valid for one revision. Apply or revert pending graph edits in Studio first. Use <code>studio.problems</code> to inspect failed checks. <code>midi.read</code> and <code>midi.convert</code> let an agent inspect a MIDI file and preview its tone conversion before adding a rule with <code>audio.music.add</code> or <code>audio.fx.add</code>.</p>
+<p>Use <code>tools/list</code> for available calls. Node indexes are valid for one revision. Resolve pending graph edits with <a href="#draft"><code>graph.draft</code></a> or use <b>Apply</b> or <b>Revert</b> in Studio. Use <code>studio.problems</code> to inspect failed checks. <code>midi.read</code> and <code>midi.convert</code> let an agent inspect a MIDI file and preview its tone conversion before adding a rule with <code>audio.music.add</code> or <code>audio.fx.add</code>.</p>
 <p>For an XM or MOD file use <code>tracker.read</code> when available. Pass its song to <code>midi.convert</code> with a zero-based track, name and stepMs. Use <code>audio.chips</code> to discover voices for <code>midi.render</code>. Use <code>midi.vgm</code> for register logs. To share a clip, pass the other compatible node index as <code>shareFrom</code> to <code>graph.update_node</code>. Pass -1 to detach.</p>
+<h2 id="notes">Move and resize notes through MCP</h2>
+<ol>
+<li>Use <code>studio.panels</code> with <code>panel=midi</code> and <code>open=true</code> to show the recorder inside Audio Studio. A client can also work directly on a supplied song or clip without opening the panel.</li>
+<li>Pass a <code>song</code> from <code>midi.read</code> or <code>midi.live</code> to <code>midi.notes</code>. Find the note’s <code>index</code> and repeat with the same song, that index and an updated <code>start</code>, exclusive <code>end</code> or MIDI <code>key</code>. The returned song contains the change. Read fresh indices after every edit.</li>
+<li>For Firefly’s game clip, call <code>audio.note</code> with <code>clip</code>, <code>step=0</code> and <code>length=2</code>. The first pitch extends into the following rest. Use <code>start</code> to move the block and <code>hz</code> to change its pitch. Steps are zero-based. Inspect the returned clip before applying it with <a href="#clip-edit">the matching audio tool</a>.</li>
+</ol>
+<h2 id="choices">Choose a named node value</h2>
+<ol><li>Open Gem Audio and read <code>graph.list</code>. Pass the <code>nodeId</code> of <b>Loop music</b> to <code>graph.presets</code>. The result includes the current value and compatible choices with labels and sources. Local My Tracks stay in the desktop editor.</li>
+<li>Use <code>graph.update_node</code> with the revision, node ID, <code>choice=Meadow</code> and <code>preview=true</code>. Check the returned nodes, including any shared inputs. A Sound FX label such as Coin is rejected here.</li>
+<li>Repeat without preview to apply the choice. Use <code>studio.undo</code> with the new revision to restore Firefly. See the <a href="23-node-editor.html#choose">visual selector</a>.</li></ol>
+<h2 id="save-music">Set music and preserve the source</h2>
+<ol>
+<li>Call <code>midi.read</code> or <code>tracker.read</code>. Pass its <code>song</code> to <code>midi.convert</code> with <code>name=Firefly</code>, <code>track=0</code> and <code>includeSource=true</code>. Omit <code>stepMs</code> to detect a repeated interval with a fallback of 125 ms. Check <code>audible</code>, <code>omitted</code> and <code>warnings</code>.</li>
+<li>For the Game preview WAV use <code>midi.render</code> with only <code>clip</code> and a new <code>path</code>. For an arrangement preview supply the song instead.</li>
+<li>Pass the returned <code>clip</code> and <code>source</code> objects with the current revision, <code>replace=true</code> and <code>preview=true</code> to <code>audio.music.add</code>. Check the target node and <code>replaced</code>. Repeat without preview to apply. Include <code>saveScene=true</code> only to explicitly save the current scene. Use <code>once=true</code> for a single pass or <code>trigger=success:UUID</code> for a prop. The matching Sound FX operation is <code>audio.fx.add</code>.</li>
+<li>Call <code>audio.music.edit</code> or <code>audio.fx.edit</code> with just <code>nodeId</code> to read back the clip and source. An empty source means only tones are available. To update that node include a revision, clip and optional source. <code>studio.undo</code> restores the scene. Saving the reversal is separate.</li>
+</ol>
+<p>In <code>midi.live</code> an overdub with desktop output monitors existing notes. Pass a zero-based <code>mute</code> array to record. Inspect <code>backingNotes</code> separately from <code>recordedNotes</code>.</p>
+<h2 id="live-midi">Record and audition a MIDI take</h2>
+<ol>
+<li>For a physical keyboard start Studio with <code>--mcp-device</code> and the workspace. Call <code>midi.ports</code> and copy the exact input label. The result includes <code>preferredInput</code> and <code>availableInput</code>. To set the desktop editor’s preference, call <code>midi.ports</code> with <code>remember</code> set to that label and <code>confirm=true</code>. Choose <code>virtual</code> to clear it. This saves the choice without opening a port. A live session still needs an explicit input. For a test with no hardware use <code>--mcp</code> and input <code>virtual</code>.</li>
+<li>Call <code>midi.live</code> with <code>operation=open</code>, <code>input</code>, <code>output=desktop</code> and <code>confirm=true</code>. Optionally supply a format 0 or 1 <code>song</code> and a preview <code>chip</code>. Set <code>monitorKeys=true</code> on open to hear held notes with desktop output. Use <code>output=silent</code> for timing checks without sound. This is the default. An exact external output label requires device mode.</li>
+<li>Use <code>operation=record</code> with confirmation, play and release a key, then check <code>operation=status</code>. Check <code>held</code> for currently pressed keys, velocities and zero-based channels. During a take, <code>elapsedMs</code>, <code>tick</code>, <code>events</code> and <code>recordedNotes</code> report progress. Stopping releases any unfinished notes in the take. A virtual input accepts <code>operation=event</code> and a single channel message in <code>hex</code>. Input monitoring never forwards messages to external MIDI outputs.</li>
+<li>Use <code>operation=stop</code> for <b>End take</b>. A nonempty take adds a track to the returned <code>song</code>. Check <code>truncated</code> before using it. Use <code>cancel</code> during recording to discard the take. Use <code>undo</code> or <code>redo</code> to review completed takes.</li>
+<li>Choose <code>operation=play</code> with <code>confirm=true</code> to audition the song. Check <code>playing</code> and <code>lastError</code>. Use <code>stop</code> to end playback or <code>panic</code> to release notes. Pass the stopped song to <code>midi.write</code> to keep it or to <code>midi.convert</code> to preview game tones.</li>
+<li>Use <code>operation=close</code> with <code>confirm=true</code> to release both ports and clear session history. Check that <code>open</code> is false. To reconnect, list ports again and select the new label.</li>
+</ol>
+<h3>Record, preview and save a second pass</h3>
+<ol>
+<li>On <code>midi.live</code> use <code>operation=record</code>, <code>confirm=true</code> and <code>mode=new</code>. Use <code>firstNote=true</code> to wait for a strike. Optionally set <code>countIn</code> in beats, <code>metronome</code> and <code>latencyMs</code> from −500 to 500. For external sync, use <code>clock=true</code> instead of first-note, count-in and latency. A virtual input accepts an F8 timing pulse. Check <code>waitingForClock</code>, <code>waitingForNote</code>, <code>beatsLeft</code> and <code>sustain</code>.</li>
+<li>Use <code>operation=snapshot</code> for a copy without stopping. Save the returned song to a new workspace file with <code>midi.write</code> and reload it with <code>midi.read</code>. Stop the take before changing recording modes.</li>
+<li>Record again with <code>mode=overdub</code> or <code>mode=replace</code> and the zero-based <code>track</code>. Set <code>loopTicks</code> to repeat that interval and check <code>pass</code>. Stop commits one undoable change. Cancel drops only the current pass group.</li>
+<li>On <code>play</code>, set <code>startTick</code>, an optional solo <code>track</code> and <code>channel</code>, and an array of muted track numbers in <code>mute</code>. The status includes the playback tick and held keys. Use <code>midi.notes</code> with <code>grid</code> ticks to quantize a copy. Inspect <code>audible</code> and <code>omitted</code> from <code>midi.convert</code> before applying game tones.</li>
+</ol>
+<p>This session uses the <a href="50-midi.html#takes">MIDI editor’s</a> recording and playback engine. It has its own song and Undo history. The clock follows the song tempo. Use <b>Devices</b> in the docked recorder for MIDI Learn and Thru.</p>
 <h2 id="clip-edit">Replace a clip on one node</h2>
 <ol>
 <li>Open <b>Gem Audio</b> and call <code>graph.list</code>. Find the <b>Play sound</b> action for Crystal and keep its <code>nodeId</code>, clip value and the graph revision.</li>
@@ -263,6 +305,19 @@
 <li>Run <code>build.check</code>, then call <code>studio.repeat</code> with the current revision. Inspect the returned tool, then repeat with <code>confirm</code> set to true. The result should show the checked build size. <b>Check project</b> and <b>Debug Scene</b> also support repeat.</li>
 <li>Call <code>studio.log</code> with <code>lines</code> set to 20 for recent entries from this process. The session buffer holds up to 500 lines. <b>Open Log Folder</b> needs trusted <code>--mcp-ui</code> mode with <code>openFolder</code> and <code>confirm</code> both true.</li>
 <li>Stop Play, finish any open forms and save edits. Call <code>studio.quit</code> with the current revision and <code>confirm</code> set to true. The MCP editor should close after returning its reply.</li>
+</ol>
+<h2 id="recovery">Recover an interrupted session</h2>
+<ol>
+<li>Call <code>studio.recovery</code>. The <code>snapshots</code> list shows unlocked workspace copies. For a project, open it first to include its <code>.studio/recovery</code> folder. Use <a href="28-project-tools.html">Welcome</a> for copies outside the workspace.</li>
+<li>Repeat with a listed <code>path</code>. Inspect <code>document</code>, <code>drafts</code> and the original scene name. Stop here to leave the editor unchanged.</li>
+<li>Save current edits and close active tools. Repeat with the path, preview <code>revision</code>, <code>digest</code> and <code>confirm=true</code>. Expect <code>recovered=true</code>. If the snapshot or revision changed, preview again.</li>
+<li>Review pending edits before saving. Use <code>graph.draft</code> for scene rules and the corresponding editor for other pending drafts. Call <code>scene.save</code> with the current revision and a new path such as <code>rescued.picoscene</code>. Saving clears the recovery copy and keeps the original file intact.</li>
+</ol>
+<h2 id="draft">Apply or revert pending scene rules</h2>
+<ol>
+<li>Call <code>studio.status</code> with <code>includeDrafts=true</code>. If <code>drafts.graph</code> exists, call <code>graph.draft</code> with <code>operation=apply</code> to validate it and preview the resulting rules. Use <code>operation=discard</code> to preview <b>Revert</b>, even for an incomplete graph.</li>
+<li>Check the rules and draft. Repeat the same operation with the returned <code>revision</code>, <code>digest</code> and <code>confirm=true</code>. A changed draft or revision requires another preview. <b>Apply</b> refuses conflicts and waits for other pending editors.</li>
+<li>Inspect <code>graph.list</code> after resolving pending edits. A successful apply creates a scene Undo step. Discard removes only the pending scene graph and leaves the applied rules unchanged.</li>
 </ol>
 <h2 id="coverage">Check command coverage</h2>
 <ol>

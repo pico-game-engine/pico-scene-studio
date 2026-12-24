@@ -1,5 +1,6 @@
 #include "midi_ports.hpp"
 #include "midi.hpp"
+#include <QSettings>
 #ifdef STUDIO_ALSA_MIDI
 #include <alsa/asoundlib.h>
 #endif
@@ -28,6 +29,27 @@ struct Ports::Impl {
 };
 Ports::Ports()=default;
 Ports::~Ports() {panic();}
+
+QString resolveInput(const QJsonArray &inputs,const QString &saved) {
+    if(saved.isEmpty() || saved=="virtual") return "virtual";
+    if(inputs.contains(saved)) return saved;
+    // ALSA can renumber clients after a reboot. Only follow a unique name.
+    const auto name=saved.section(" · ",1);
+    QString match;
+    for(const auto &v:inputs) if(!name.isEmpty() && v.toString().section(" · ",1)==name) {
+        if(!match.isEmpty()) return "virtual";
+        match=v.toString();
+    }
+    return match.isEmpty()?QStringLiteral("virtual"):match;
+}
+static constexpr auto inputSetting="midi/preferredInput";
+QString rememberInput(const QJsonArray &inputs,const QString &label) {
+    if(label!="virtual" && !inputs.contains(label)) return "Choose an exact input from midi.ports or virtual.";
+    QSettings settings("PicoGameEngine","SceneStudio");
+    settings.setValue(inputSetting,label);
+    settings.sync();
+    return settings.status()==QSettings::NoError?QString():"Cannot save the MIDI input preference.";
+}
 
 QJsonObject ports() {
     QJsonArray inputs,outputs;
@@ -58,7 +80,9 @@ QJsonObject ports() {
         snd_seq_close(seq);
     }
 #endif
-    return {{"backend",backend},{"inputs",inputs},{"outputs",outputs}};
+    const auto saved=QSettings("PicoGameEngine","SceneStudio").value(inputSetting,"virtual").toString();
+    return {{"backend",backend},{"inputs",inputs},{"outputs",outputs},
+            {"preferredInput",saved},{"availableInput",resolveInput(inputs,saved)}};
 }
 
 QString Ports::connect(const QString &input,const QString &output) {
@@ -81,11 +105,28 @@ QString Ports::connect(const QString &input,const QString &output) {
 #endif
 }
 
+bool Ports::subscribed(const QString &input) const {
+#ifdef STUDIO_ALSA_MIDI
+    if(!state || input.isEmpty()) return false;
+    snd_seq_addr_t sender;
+    if(snd_seq_parse_address(state->seq,&sender,input.section(' ',0,0).toLatin1())<0) return false;
+    snd_seq_addr_t dest{static_cast<unsigned char>(snd_seq_client_id(state->seq)),static_cast<unsigned char>(state->port)};
+    snd_seq_port_subscribe_t *subscription;
+    snd_seq_port_subscribe_alloca(&subscription);
+    snd_seq_port_subscribe_set_sender(subscription,&sender);
+    snd_seq_port_subscribe_set_dest(subscription,&dest);
+    return snd_seq_get_port_subscription(state->seq,subscription)>=0;
+#else
+    Q_UNUSED(input);
+    return false;
+#endif
+}
+
 QByteArray Ports::receive() {
 #ifdef STUDIO_ALSA_MIDI
     if(!state) return {};
     snd_seq_event_t *e=nullptr;
-    if(snd_seq_event_input(state->seq,&e)>=0 && e) {
+    for(int i=0;i<128 && snd_seq_event_input(state->seq,&e)>=0 && e;++i) {
         unsigned char bytes[16];
         const long size=snd_midi_event_decode(state->decoder,bytes,sizeof(bytes),e);
         snd_seq_free_event(e);

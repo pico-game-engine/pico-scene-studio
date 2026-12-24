@@ -1,3 +1,4 @@
+#include "saved_items.hpp"
 #pragma once
 #include "mcp.hpp"
 #include "editor_mcp_project.hpp"
@@ -9,6 +10,7 @@
 #include "editor_mcp_city.hpp"
 #include <QCryptographicHash>
 #include "subgraphs.hpp"
+#include "node_choices.hpp"
 #include "midi.hpp"
 #include <QBuffer>
 #include <QPlainTextEdit>
@@ -190,7 +192,7 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
     auto target=studio_mcp::path(root,args["path"].toString());
     auto status=[&]() -> Obj {
         return {{"workspace",root},{"revision",revision},{"scene",file},{"project",project},
-            {"pending",nodeEditor->pending()},{"designerPending",nodeEditor->designerPending()},{"modified",isWindowModified()},{"selection",selected},
+            {"pending",nodeEditor->pending()},{"designerPending",nodeEditor->designerPending()},{"modified",isWindowModified()},{"recovered",recovered},{"selection",selected},
             {"canUndo",history.canUndo()},{"canRedo",history.canRedo()},{"playing",stop->isEnabled() || bool(projectPlayer)},{"playingProject",bool(projectPlayer)}};
     };
     auto debugStatus=[&]() -> Obj {
@@ -202,6 +204,10 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
         if(args["includeDrafts"].toBool())result["drafts"]=nodeEditor->draftData();
         return result;
     }
+    // An open dialog or a paused rule must never prevent stopping a live device.
+    if(name=="midi.live" && liveMidi && liveMidi->active() &&
+       QStringList{"status","stop","panic","cancel","close"}.contains(args["operation"].toString()))
+        return liveMidi->command(args,mcpDevice);
     // A suspended interpreter still owns references into the current level.
     if((debugger.paused || debugDispatch) && name!="play.inspect" && name!="play.breakpoint" &&
        name!="studio.capture" && !(debugger.paused && name=="play.set_counter"))
@@ -333,6 +339,34 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
     if(args.contains("revision") && args["revision"].toInt()!=revision)
         return error("Stale revision. Inspect the scene again.");
     if(args.contains("path") && target.isEmpty()) return error("Choose a path inside the workspace.");
+    if(name=="midi.live") {
+        if(!liveMidi) liveMidi=studio_midi::liveSession();
+        return liveMidi->command(args,mcpDevice);
+    }
+    if(name=="studio.saved_items") {
+        if(!mcpLocal)return error("Personal libraries require --mcp-ui.");
+        const auto kind=args["kind"].toString(),item=args["remove"].toString();
+        if(kind!="preset" && kind!="track" && kind!="take")return error("Choose preset, track or take.");
+        const auto manifest=project_assets::projectId(project).isEmpty()?QString():project;
+        const bool preview=args["preview"].toBool();
+        if(args.contains("remove")) {
+            if(!preview && !args["confirm"].toBool())return error("Preview or confirm removal.");
+            if(kind=="take" && audio->recordingTake())return error("Stop recording first.");
+            auto issue=saved_items::forget(kind,item,preview,manifest);
+            if(!issue.isEmpty())return error(issue);
+            if(!preview)audio->reloadLibrary();
+        }
+        return {{"items",Arr::fromStringList(saved_items::names(kind,manifest))},{"preview",preview}};
+    }
+    if(name=="studio.quit" && liveMidi && liveMidi->active()) return error("Close midi.live before quitting.");
+    if(name=="audio.note") return audio_studio::noteEdit(args);
+    if(name=="midi.render" && args.contains("clip")) {
+        const auto clip=args["clip"].toString();
+        if(args.contains("song") || args.contains("track") || args.contains("channel") || args.contains("chip") ||
+           !target.endsWith(".wav",Qt::CaseInsensitive) || !audio_studio::audible(clip))
+            return error("For Game preview supply an audible clip and a new WAV path only.");
+        return writeNew(target,audio_studio::wav(clip));
+    }
     if(name=="tracker.read" || name=="audio.chips" || name.startsWith("midi.")) return studio_midi::tool(name,args,target);
     if(name=="studio.problems" || name=="build.check") {
         for(auto action:commandsIndex) if(action && action->property("repeatTool").toString()==name) {
@@ -494,6 +528,65 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
     }
     if(name=="studio.log" || name=="studio.walkthrough" || name=="studio.about" || name=="studio.help")
         return workspaceTool(name,args,root);
+    if(name=="graph.draft") {
+        if(stop->isEnabled()) return error("Stop Play first.");
+        const auto op=args["operation"].toString();
+        if(op!="apply" && op!="discard") return error("Choose apply or discard.");
+        const auto draft=nodeEditor->draftData();
+        if(!draft.contains("graph")) return error("No pending scene graph.");
+        const auto bytes=QJsonDocument(Arr{op,revision,draft["graph"]}).toJson(QJsonDocument::Compact);
+        const auto digest=QString::fromLatin1(QCryptographicHash::hash(bytes,QCryptographicHash::Sha256).toHex());
+        const bool confirm=args["confirm"].toBool();
+        if(confirm && (!args.contains("revision") || args["digest"].toString()!=digest))
+            return error("Preview this operation on the current draft first.");
+        Arr rows;
+        const auto issue=nodeEditor->resolveGraphDraft(op=="discard",!confirm,rows);
+        if(!issue.isEmpty()) return error(issue);
+        auto result=status();
+        result["operation"]=op;
+        result["confirmed"]=confirm;
+        result["rules"]=rows;
+        result["draft"]=draft["graph"];
+        if(!confirm) result["digest"]=digest;
+        return result;
+    }
+    if(name=="studio.recovery") {
+        const auto copies=SceneRecovery::available(root,project);
+        const bool confirm=args["confirm"].toBool();
+        if(!args.contains("path")) {
+            if(confirm || args.contains("digest")) return error("Choose a recovery path.");
+            return {{"snapshots",Arr::fromStringList(copies)},{"revision",revision}};
+        }
+        if(!copies.contains(target)) return error("Choose an unlocked snapshot in this workspace.");
+        if(confirm && (isWindowModified() || !history.isClean() || nodeEditor->pending() ||
+                       nodeEditor->designerPending() || stop->isEnabled() || toolShelf->count()))
+            return error("Stop Play, close tools and save current edits before recovery.");
+        SceneRecovery copy;
+        auto assets=library;
+        Scene incoming;
+        QString original,manifest,issue,digest;
+        Obj draft;
+        if(!copy.claim(target,original,manifest,assets,incoming,issue,&draft,root,&digest)) return error(issue);
+        auto readable=[](const QJsonValue &layout) {
+            return layout.isArray() && logic::decode(layout.toArray(),true).size()==layout.toArray().size();
+        };
+        if(draft.contains("graph") && !readable(draft["graph"])) return error("Damaged graph draft.");
+        if(draft.contains("designer")) {
+            const auto designer=draft["designer"].toObject();
+            if(!readable(designer["nodes"]) || !readable(designer["base"])) return error("Damaged layer draft.");
+        }
+        if(draft.contains("flow") && (manifest.isEmpty() || !draft["flow"].toObject().contains("start")))
+            return error("Cannot recover this Game Flow without its project.");
+        if(draft.contains("settings") && (incoming.tiles || !draft["settings"].isObject()))
+            return error("Cannot recover Game Settings for this scene.");
+        if(!confirm) return {{"revision",revision},{"path",target},{"digest",digest},{"scene",original},
+            {"project",manifest},{"drafts",draft},{"document",QJsonDocument::fromJson(serialize(incoming,assets)).object()}};
+        if(!args.contains("revision") || args["digest"].toString()!=digest)
+            return error("Preview this recovery copy again before restoring.");
+        library=std::move(assets);
+        recoverScene(std::move(copy),std::move(incoming),original,manifest,draft);
+        return status();
+    }
     if(nodeEditor->pending()) return error("Apply or revert the graph draft first.");
     if(name=="play.focus") {
         if(args["enabled"].toBool() && (tileWorkspace || !preview->isPlaying()))
@@ -547,6 +640,23 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
     if(name.startsWith("asset.")) return assetTool(name,args);
     if(name.startsWith("object.") || name=="scene.player" || name=="studio.settings" || name=="studio.view")
         return designTool(name,args);
+    if(name=="scene.remove") {
+        const bool preview=args["preview"].toBool();
+        const int count=selection.size();
+        auto issue=removeProps(preview);
+        if(!issue.isEmpty())return error(issue);
+        return {{"count",count},{"preview",preview},{"revision",revision},{"remaining",scene.objects.size()}};
+    }
+    if(name=="project.remove_level") {
+        const bool preview=args["preview"].toBool();
+        if(path(root,project).isEmpty() || (!preview && !args["confirm"].toBool()))
+            return error("Open a workspace project and preview before setting confirm=true.");
+        Obj result;
+        auto issue=removeLevel(args["room"].toString(),preview,result);
+        if(!issue.isEmpty())return error(issue);
+        result["revision"]=revision;
+        return result;
+    }
     if(name=="scene.duplicate") {
         Obj plan;
         const bool preview=args["preview"].toBool();
@@ -692,7 +802,7 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
     }
     if(name=="scene.copy" || (name=="scene.save" && args.contains("path"))) {
         if(!target.endsWith(".picoscene")) return error("Expected .picoscene");
-        if(name=="scene.save" && (!file.isEmpty() || !project.isEmpty())) return error("Use scene.copy for a separate copy.");
+        if(name=="scene.save" && !recovered && (!file.isEmpty() || !project.isEmpty())) return error("Use scene.copy for a separate copy.");
         const auto bytes=serialize(scene,library);
         if(bytes.size()>32*1024*1024) return error("The embedded scene exceeds 32 MiB.");
         auto result=writeNew(target,bytes);
@@ -701,6 +811,7 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
         return status();
     }
     if(name=="scene.save") {
+        if(recovered) return error("Save the recovered scene to a new path.");
         if(file.isEmpty() || path(root,file).isEmpty() || !args["overwrite"].toBool()) return error("Use scene.copy or confirm overwrite.");
         if(!save(false)) return error("Save failed.");
         return status();
@@ -946,7 +1057,7 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
         return {{"catalog",catalog},{"revision",revision},{"nodes",nodes},{"rules",rows},{"triggers",Arr::fromStringList(v.triggers)},
                 {"conditions",Arr::fromStringList(v.tests)},{"actions",Arr::fromStringList(v.actions)}};
     }
-    if(name=="graph.presets") {
+    if(name=="graph.presets" && !args.contains("nodeId") && !args.contains("index")) {
         Arr presets;
         auto entries=studio_nodes::sceneLibrary(kind,project);
         for(const auto &p:entries) if(p.available) {
@@ -974,6 +1085,14 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
         const int byId=resolve("nodeId");
         if(byId<0 || (args.contains("index") && byId!=targetIndex)) return error("Unknown or conflicting node ID.");
         targetIndex=byId;
+    }
+    if(name=="graph.presets") {
+        if(targetIndex<0 || targetIndex>=graph.size()) return error("No such node.");
+        Arr choices;
+        for(const auto &entry:studio_nodes::valueChoices(graph,targetIndex,project,&scene,false))
+            choices.append(Obj{{"label",entry.label},{"value",entry.value},{"source",entry.source}});
+        const auto &n=graph[targetIndex];
+        return {{"revision",revision},{"type",studio_nodes::choiceType(n.op)},{"current",n.value},{"choices",choices}};
     }
     if(name=="hud.inspect") return {{"revision",revision},{"layers",inspectLayers(graph)}};
     if(name=="hud.edit") {
@@ -1108,6 +1227,11 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
             graph=logic::subgraphs::extract(graph,indices,fn,call);
             details["index"]=call;
         } else if(name=="graph.remove") {
+            auto issue=studio_nodes::removalPlan(graph,indices,args["scope"].toString("node"));
+            if(!issue.isEmpty())return error(issue);
+            QJsonArray removed;
+            for(int i=0;i<graph.size();++i)if(indices.contains(i))removed.append(graph[i].id.toString(QUuid::WithoutBraces));
+            details["removedNodeIds"]=removed;
             studio_nodes::removeNodes(graph,indices);
         } else if(name=="graph.duplicate") {
             details["firstIndex"]=int(graph.size());
@@ -1121,25 +1245,36 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
         const bool fx=name.startsWith("audio.fx.");
         const auto clip=args["clip"].toString();
         if(args.contains("trigger") && args["trigger"].toString().isEmpty())return error("Choose a trigger.");
-        if(name.endsWith(".edit") && args.contains("nodeId")) {
-            if(!args.contains("revision") || targetIndex<0) return error("Supply nodeId and revision together.");
-            auto &node=graph[targetIndex];
+        const bool edit=name.endsWith(".edit");
+        if(edit && targetIndex>=0) {
+            const auto &node=graph[targetIndex];
             if(!(fx ? logic::effectClip(node.op) : logic::musicClip(node.op)) || node.value.startsWith("arg."))
                 return error("Choose a literal clip in the same family.");
-            return tool("graph.update_node",{{"revision",revision},{"nodeId",args["nodeId"]},{"value",clip},
-                {"preview",args["preview"].toBool()}},root);
+            if(!args.contains("clip")) {
+                if(args.contains("source") || args.contains("saveScene")) return error("Supply a clip to update.");
+                return {{"revision",revision},{"clip",node.value},{"source",audio->sourceFor(node.value,fx)}};
+            }
+            if(!args.contains("revision")) return error("Supply nodeId and revision together.");
+            logic::assignValue(graph,targetIndex,clip);
+            details["index"]=targetIndex;
+        } else {
+            if(edit && (args.contains("revision") || args.contains("preview") || args.contains("source") || args.contains("saveScene")))
+                return error("Supply nodeId and revision together.");
+            if(fx && args["once"].toBool()) return error("Use once for Music only.");
+            int dest=-1;
+            const auto trigger=args["trigger"].toString(fx?(kind==GameKind::Arena?"hit":"pickup"):"start");
+            const int before=graph.size();
+            auto issue=edit ? logic::placeClip(graph,kind,clip,fx,dest,logic::nextClipPosition(graph),trigger) :
+                logic::setClip(graph,kind,clip,fx,trigger,args["once"].toBool(),args["replace"].toBool(),dest);
+            details["replaced"]=dest>=0 && dest<before;
+            if(!issue.isEmpty()) return error(issue);
+            if(edit) {audio->openTrack({clip,fx});audioPanel->open();return status();}
+            details["index"]=dest;
         }
-        if(name.endsWith(".edit") && (args.contains("revision") || args.contains("preview")))
-            return error("Supply nodeId and revision together.");
-        if(fx && args["once"].toBool()) return error("Use once for Music only.");
-        int target=-1;
-        auto issue=logic::placeClip(graph,kind,clip,fx,target,logic::nextClipPosition(graph),
-                                    args["trigger"].toString(),args["once"].toBool());
-        if(!issue.isEmpty()) return error(issue);
-        if(name.endsWith(".edit")) {
-            audio->openTrack({clip,fx});audioPanel->open();return status();
-        }
-        details["index"]=target;
+        if(!audio_studio::audible(clip)) return error("Add a note before using this track.");
+        if(args["saveScene"].toBool() && (recovered || path(root,file).isEmpty()))
+            return error("Save to a workspace scene first.");
+        if(args.contains("source") && args["source"].toObject().isEmpty()) return error("Supply the MIDI source and conversion settings.");
     } else if(name=="graph.update_node" || name=="graph.open_editor") {
         int i=targetIndex;
         if(i<0 || i>=graph.size()) return error("No such node.");
@@ -1153,6 +1288,14 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
             return {{"queued",true}};
         }
         auto &node=graph[i];
+        if(args.contains("choice")) {
+            for(const auto key:{"value","op","stepMs","shareFrom","shareFromId","input","inputId"})
+                if(args.contains(key)) return error("Choose a named value separately from changing the operation or connection.");
+            const auto options=studio_nodes::valueChoices(graph,i,project,&scene,false);
+            auto match=std::find_if(options.begin(),options.end(),[&](const auto &v){return v.label==args["choice"].toString();});
+            if(match==options.end()) return error("Choose a matching label from graph.presets for this node.");
+            studio_nodes::chooseValue(graph,i,match->value);
+        }
         if(args.contains("note")) {
             node.note=args["note"].toString();
             if(node.note.size()>240)return error("Use up to 240 characters for a node note.");
@@ -1197,6 +1340,13 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
     if(issue.isEmpty()) issue=scene.checkTargets(rows);
     if(!issue.isEmpty()) return {{"error",issue},{"index",index}};
     if(details.contains("index")) details["nodeId"]=graph[details["index"].toInt()].id.toString(QUuid::WithoutBraces);
+    if(name.startsWith("audio.") && args.contains("source")) {
+        if(nodeEditor->designerPending() || (!project.isEmpty() && path(root,project).isEmpty())) return error("Choose a workspace project and finish UI Designer first.");
+        issue=project_assets::storeAudioSource(project,args["clip"].toString(),name.startsWith("audio.fx."),
+            args["source"].toObject(),args["preview"].toBool());
+        if(!issue.isEmpty()) return error(issue);
+        details["editable"]=true;
+    }
     if(name=="graph.check" || args["preview"].toBool()) {
         details["valid"]=true;details["revision"]=revision;
         details["issues"]=diagnostics(studio_checks::graphIssues(graph,scene));
@@ -1206,8 +1356,12 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
     }
     if(nodeEditor->designerPending()) return error("Use layers or Cancel in UI Designer before changing scene rules.");
     commitGameplay(rows,logic::encode(graph),scene.arena);
+    if(details.value("editable").toBool() && project_assets::projectId(project).isEmpty())
+        scene.audioSources[project_assets::audioKey(args["clip"].toString(),name.startsWith("audio.fx."))]=args["source"];
     nodeEditor->reload();
     if(designerPanel->isVisible()) nodeEditor->prepareDesigner();
+    if(name.startsWith("audio.") && args["saveScene"].toBool() && !save(false))
+        return error("Audio applied but the file could not be saved. Retry Save or Undo.");
     auto result=status();
     for(auto it=details.begin();it!=details.end();++it) result[it.key()]=it.value();
     return result;

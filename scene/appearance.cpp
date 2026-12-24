@@ -58,7 +58,7 @@ void applyTheme(int index) {
         QToolButton::menu-indicator { image:none; width:0px; height:0px; }
         QPushButton { border-color:%7; padding:6px 12px; }
         QPushButton:hover,QToolButton:hover,QPushButton:focus,QToolButton:focus,QLineEdit:focus { border-color:%5; }
-        QToolButton:checked:enabled,QPushButton:checked:enabled,QToolButton#play:enabled { background:%5; color:%6; }
+        QToolButton:checked:enabled,QPushButton:checked:enabled,QToolButton#play:enabled,QPushButton#MidiPublish:enabled,QPushButton#PublishClip:enabled { background:%5; color:%6; }
         QToolButton#play { padding:6px 12px; }
         QToolBar#AssetTools QToolButton#play { padding:6px; }
         QTabBar#CommandTabs::tab { background:%2; color:%1; padding:2px 12px; border-bottom:2px solid transparent; }

@@ -1,3 +1,4 @@
+#include "saved_items.hpp"
 #pragma once
 #include "pie_layout.hpp"
 #include <QTemporaryDir>
@@ -188,7 +189,14 @@ QJsonObject Editor::workspaceTool(const QString &name,const QJsonObject &args,co
     if(name=="build.profile") {
         prefs.beginGroup("packages");
         auto names=prefs.value("names").toStringList();
-        if(args.contains("name") || args.contains("path")) {
+        if(args["remove"].toBool()) {
+            if(args.contains("path") || (!confirm && !preview) || !names.contains(label) ||
+                path(root,prefs.value(studio_commands::key(label)).toString()).isEmpty())return error("Choose a workspace profile and preview or confirm.");
+            auto issue=saved_items::forget("profile",label,preview);
+            if(!issue.isEmpty())return error(issue);
+            names=prefs.value("names").toStringList();
+        } else if(args.contains("name") || args.contains("path")) {
+            if(preview)return error("Use preview with remove=true.");
             if(label.isEmpty() || label.size()>100 || target.isEmpty() || !QFileInfo(target).isDir())
                 return error("Supply a profile name and an existing workspace folder.");
             if(!confirm || (names.contains(label) && !args["overwrite"].toBool()))
@@ -208,6 +216,12 @@ QJsonObject Editor::workspaceTool(const QString &name,const QJsonObject &args,co
     prefs.beginGroup("workspaces");
     const auto operation=args["operation"].toString("list");
     const auto names=prefs.value("names").toStringList();
+    if(operation=="remove") {
+        if(args.contains("ribbon") || (!confirm && !preview))return error("Preview or confirm the layout removal.");
+        auto issue=saved_items::forget("layout",label,preview);
+        if(!issue.isEmpty())return error(issue);
+        return {{"layouts",Arr::fromStringList(saved_items::names("layout"))},{"preview",preview}};
+    }
     if(operation!="ribbon" && (args.contains("ribbon") || preview))
         return error("Use operation ribbon to customize or preview the ribbon.");
     if(operation=="ribbon") {

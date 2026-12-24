@@ -3,6 +3,15 @@
 <body>
 <p><a href="38-sky-ferry.html#functions">Give props separate counters and state machines</a> or <a href="38-sky-ferry.html#panel">design an interactive panel</a> from Scene rules.</p>
 <h1>Build a gameplay rule and reuse it in another project</h1>
+<h2>Remove a node, rule or linked action</h2>
+<ol>
+<li>In <b>Gem Audio</b>, open <b>Gameplay → Scene rules</b>. Click the header of <b>Loop music</b>.</li>
+<li>Choose <b>Remove Node</b> in Properties or <b>Delete</b> beside <b>Add Node</b>. The unused <b>Always</b> and <b>Game starts</b> nodes disappear with the music action. The pickup effect stays connected.</li>
+<li>Choose <b>Apply</b> for a pending graph. Use the graph’s <b>Undo</b> before applying, or <b>Edit → Undo</b> after the scene changes.</li>
+<li>Select a single condition and choose <b>Remove Node</b> to keep its following steps without that check when the wires allow it. For a complete branch choose <b>Remove Rule…</b> in Properties or right-click its entry in the rule list. Review connected steps and any Else outcome. Choose <b>Cancel</b> to keep them. Shared inputs used by other branches stay in place.</li>
+</ol>
+<p>In <b>Object Nodes</b>, select the action itself. Use <b>Remove Linked Action</b> for a scene action, <b>Remove Node</b> for a local action or <b>Clear Event</b> for the interaction trigger. Object changes take effect immediately. Outcome connectors stay in place. The <b>Remove object</b> button in Scene Objects deletes the prop. Retarget dependent rules and events first.</p>
+<p><img src="images/remove-linked.png" width="720" alt="Twin Locks with the linked Send signal action and the Remove Linked Action button"></p>
 <p>Choose <b>Gameplay → Scene rules</b> for the current graph. The ribbon shows the same <b>Add Node</b> and <b>Subgraphs</b> menus as the Node Editor. Right-click either command to pin it. Use <b>More…</b> for groups that do not fit. <a href="42-ribbon.html#gameplay">Switch between logic, audio and interface tools</a>.</p>
 <h2 id="shortcuts">Open the editor for a node</h2>
 <ol>
@@ -13,7 +22,17 @@
 <p><img src="images/node-audio-menu.png" width="680" alt="The node wheel in the editor offers Open Audio Studio for the music node"></p>
 <p>With a node selected, press the Menu key or Shift+F10 for the wheel. HUD and panel nodes offer <b>Open UI Designer</b>. Other nodes offer their own commands for timelines, guard patrols, waypoints, states, collision boxes, function parameters and call arguments. Use <b>Edit</b> for ordinary values.</p>
 <p>Pause over a node to see what it does or over a connection point to see how to wire it. Check the <a href="48-node-reference.html">Scene node reference</a> for the operations available in each game type, or <a href="47-hover-help.html">try hover help on a sound rule</a>.</p>
-<p><a href="43-audio-studio.html">Compose music and sound effects in Audio Studio</a> and add them to the scene. To revise a node, select <b>Loop music</b> or <b>Play sound</b> and click <b>Audio Studio…</b>. The audio panel takes the place of the graph. <b>Use track</b> or <b>Cancel</b> brings you back.</p>
+<p><a href="43-audio-studio.html">Compose music and sound effects in Audio Studio</a> and add them to the scene. To revise a node, select <b>Loop music</b> or <b>Play sound</b> and click <b>Audio Studio…</b>. The audio panel takes the place of the graph. <b>Use track</b> returns to the graph draft. <b>Cancel</b> leaves the node unchanged. To apply and save in one step, choose <b>Update node &amp; save</b>. This applies the graph and saves the whole scene. To reopen the editable arrangement choose <b>MIDI…</b> in Audio Studio. See <a href="43-audio-studio.html#quick">quick music and sound actions</a>.</p>
+<h2 id="choose">Choose a track by name</h2>
+<ol>
+<li>Open <b>Gem Audio</b> and choose <b>Gameplay → Node Editor → Scene rules</b>. Click <b>Firefly</b> on the <b>Loop music</b> node. The arrow opens a searchable menu. Type <b>Meadow</b> and press <b>Enter</b>. Press <b>Esc</b> instead to leave the clip unchanged.</li>
+<li>Alternatively, select the node and choose <b>Meadow</b> from <b>Music</b> in <b>Properties</b>. The node and Rule Explorer now show Meadow. Select <b>Play sound</b> and choose <b>Coin</b> under <b>Sound FX</b>. Music and effects have separate lists.</li>
+<li>Choose <b>Apply</b> and press <b>F5</b>, then <b>Enter</b>. Meadow starts with the level. Walk right three steps to trigger Coin. Before applying, use <b>Undo</b> to reverse one choice or <b>Revert</b> to discard the graph draft.</li>
+</ol>
+<p><img src="images/named-clips.png" width="720" alt="The Firefly music selector in Properties and the matching named music and sound choices on the graph"></p>
+<p>The selector includes compatible clips used in the scene, saved project tracks, local My Tracks, built-in clips and matching function parameters. If titles repeat, use the source and step length to distinguish them. Changing a shared input updates all linked nodes. Use <b>Make unique</b> first to change just one.</p>
+<p>Right-click the selected track in Properties or focus the selector and press <b>Menu</b> or <b>Shift+F10</b> to open its editor. Choose <b>Audio Studio…</b> to compose a track. A function parameter offers <b>Choose caller…</b>. The <b>Advanced</b> checkbox reveals the stored value for manual edits.</p>
+<p>Items, flags, signals, timers, input names, quests and HUD references also offer existing names. For a new name, choose the last entry in the list. A new reference needs a matching action or definition before it can have an effect.</p>
 <h2 id="clips">Drag a clip into Scene rules</h2>
 <ol>
 <li>Open <b>Gem Audio.picoscene</b>. Choose <b>Gameplay → Node Editor → Scene rules</b> and open <b>Node Library</b>. Search for Coin under <b>Sound FX clips</b>. Right-click it and choose <b>Open Audio Studio</b> to hear it with <b>Play</b>. Return to the Node Library.</li>
@@ -36,7 +55,7 @@
 <li>Ask the agent to find that <code>nodeId</code> with <a href="51-mcp.html#ports">graph.list</a>. Confirm the operation and value before editing.</li>
 <li>Move the action with <b>Earlier</b> or <b>Later</b>, apply changes and save. Its ID stays the same when you reopen the scene, even if its rule number changed. A duplicate receives a new ID.</li>
 </ol>
-<p>IDs belong to a scene. Apply pending graph edits before using tools. Older scenes receive IDs when loaded and store them on the next graph edit. A full graph replacement can create new IDs.</p>
+<p>IDs belong to a scene. Use <b>Apply</b> or <b>Revert</b> before working on the applied graph. Agents can <a href="51-mcp.html#draft">preview and resolve a draft</a>. Older scenes receive IDs when loaded and store them on the next graph edit. A full graph replacement can create new IDs.</p>
 <h2 id="playback">Watch sounds and timers during Play</h2>
 <ol>
 <li>Open <b>Gem Audio.picoscene</b>. In <b>Scene rules</b> choose <b>Frame All</b>. Leave the graph open.</li>
@@ -76,7 +95,7 @@
 </ol>
 <p><img src="images/ribbon-presets.png" width="445" alt="Scene preset gallery with miniature node graphs and their categories"></p>
 <h2 id="pies">Use the Node Editor pies</h2>
-<p>If you add <b>Delete</b> to the <b>Object node</b> wheel in the <a href="17-pie-menus.html">Pie Menu Editor</a>, check which node you selected. On an object trigger it reads <b>Clear event</b> and removes the entire interaction. On <b>Always</b> or an empty <b>Add action</b> placeholder alone, it is disabled.</p>
+<p>The default <b>Object node</b> wheel includes <b>Delete</b>. For a customized wheel, add it in the <a href="17-pie-menus.html">Pie Menu Editor</a>. On an object trigger it reads <b>Clear Event</b> and removes the entire interaction. On <b>Always</b> or an empty <b>Add action</b> placeholder alone, it is disabled.</p>
 <ol>
 <li>Open <a href="12-exploration.html">Beacon Run</a>. Right-click the brass key in the 3D view and choose <b>Nodes</b>. The dock opens on <b>Object · brass-key #7</b>.</li>
 <li>Right-click the <b>Give item</b> header and choose <b>Copy logic</b>. Select the crate. Right-click the empty object graph and choose <b>Paste logic</b>. The crate gets its own pickup event. Choose <b>Edit → Undo</b> to restore the crate.</li>
@@ -277,7 +296,7 @@
 <li>Drag a node header to move it. Click the header once to select it and use <b>Operation</b> or <b>Value</b> in <b>Properties</b>. Editing a value in one visit to the field takes one <b>Undo</b> step. Drag a group title to move its nodes together. Drag a box on empty canvas or Shift-click to select several nodes. Click empty canvas to clear the selection.</li>
 <li>Use <b>Save Group</b> or <b>Ctrl+G</b> to save every rule that passes through a selected node. Clear the selection to save all complete rules.</li>
 <li>Double-click a node header or select one node and press <b>F</b> to zoom in. Scroll to zoom around the pointer. Middle-drag to pan. <b>Frame All</b> or <b>Home</b> brings all nodes back into view. <b>Shift+A</b> opens <b>Add Node</b>.</li>
-<li>Use <b>Delete</b> to remove selected nodes. Reconnect loose ends or delete unused nodes before clicking <b>Apply</b>. <b>Undo</b> and <b>Redo</b> work on pending node edits. After <b>Apply</b>, <b>Edit → Undo</b> reverses the whole scene edit.</li>
+<li>Use <b>Delete</b> to remove selected nodes. Review any connected steps before confirming removal. <b>Undo</b> and <b>Redo</b> work on pending node edits. After <b>Apply</b>, <b>Edit → Undo</b> reverses the whole scene edit.</li>
 </ul>
 <p>See <a href="22-gameplay.html">Gameplay nodes</a> for examples with counters, timers, AND, OR and NOT. For a door or another single prop, switch to <a href="#objects">object logic</a>.</p>
 <p><a href="39-beacon-run.html#timeline">Animate props and cameras with keyframes and signal cues</a></p>

@@ -2,9 +2,9 @@
 
 [Completed](#completed) · [Awaiting verification](#implemented-awaiting-verification) · [Remaining development](#remaining-development) · [Future ideas](#future-ideas)
 
-**Milestone 15 is in progress.** An MCP client created, tested, reopened and packaged a 2D and a 3D game. Both packages passed in the silent Picoware simulator. All 23 automated tests passed. See the [coverage report and remaining gaps](#coverage).
+**Milestone 15 passed its desktop workflow checks.** MCP clients can resolve a pending scene graph, recover a workspace snapshot and record a MIDI take. Both the 2D and 3D delivery tests passed. See the [tool coverage report](#coverage) and [keyboard results](#keyboard).
 
-**Next step** · Let an agent preview, apply or discard a pending scene graph draft with a conflict check. The [physical MIDI keyboard test](#keyboard) can run separately.
+**Next step** · Milestone 23 extends [graph routing](#more-versatile-game-logic) with multiple integer exits and forwarding of outer parameters.
 
 Each milestone has one permanent ID. When its status changes, move the row and keep the number. The 2D and 3D starters share ID 4.
 
@@ -28,9 +28,10 @@ These capabilities are available in the stated environments. Device checks for n
 | 7 | Placement and editing | Asset search, transforms, tile brushes, [editor shortcuts](#direct-access-audit), panel toggles and [preferences](help/16-appearance.html) are available. |
 | 8 | Play and Build controls | Both Play modes, packaging and the Build menu’s simulated transfer passed desktop checks. |
 | 10 | Editor operations through MCP | The [stdio test](tests/check_mcp.py) covers project, graph, asset, Play, history and delivery operations. See the [tool mapping](#node-editor-and-mcp-progress). |
-| 11 | Separate Music and Sound FX nodes | [Audio Studio](help/43-audio-studio.html) supports editing, audition, project tracks and typed clip inputs. [Gem Audio](examples/Gem%20Audio.picoscene) exercises independent triggers. |
-| 12 | Desktop MIDI editing and conversion | [MIDI files](help/50-midi.html) in formats 0, 1 and 2, track and event edits, controller lanes, MIDI export, WAV rendering and tone conversion. |
+| 11 | Separate Music and Sound FX nodes | [Audio Studio](help/43-audio-studio.html) supports [direct assignment and scene saving](help/43-audio-studio.html#quick), editable arrangements, game preview, project tracks and typed clip inputs. [Gem Audio](examples/Gem%20Audio.picoscene) exercises independent triggers. |
+| 12 | Desktop MIDI editing and conversion | Docked recorder, [piano roll](help/50-midi.html#resize) with pan, wheel zoom, move and resize, [MIDI files](help/50-midi.html) in formats 0, 1 and 2, track and event edits, controller lanes, MIDI export, WAV rendering and tone conversion. |
 | 13 | Reusable game logic | [Construction Kit](#node-construction-kit) covers object outcomes, ordered actions, typed calls, groups, breakpoints, stable node IDs and graph recovery. |
+| 15 | [MCP workflow audit](#coverage) | The desktop tests cover draft conflicts and Undo, workspace recovery, MIDI takes, and creating, testing, reopening and packaging both game types. Physical keyboard input also passed on Linux. |
 | 16 | Gameplay audit fixes | [Exit Run](examples/Exit%20Run.picoscene), [Gate Patrol](examples/Gate%20Patrol.picoscene), [Key Delivery](examples/Key%20Delivery/Key%20Delivery.picoproject), [Guard Duty](examples/Guard%20Duty.picoscene) and [Target Practice](examples/Target%20Practice.picoscene) cover all six gameplay tasks. |
 | 17 | Desktop chiptune previews and tracker conversion | [Chip voices](help/50-midi.html#chip) and [XM, MOD, IT and S3M conversion](help/50-midi.html#tracker) depend on the available libraries. Games play compact tones. |
 
@@ -39,7 +40,7 @@ These capabilities are available in the stated environments. Device checks for n
 | ID | Check | What would close it |
 | --- | --- | --- |
 | 9 | First-time creator walkthrough | Observe someone using both starters on fresh and customized layouts. Try a prop, a pickup rule, a gem, Quad View, keyboard navigation, layout restore and installation. Record where they hesitate and retest. |
-| 14 | Linux MIDI input, recording and playback | Run the [physical keyboard test](#keyboard) for both clip types. Compare virtual and physical timing, held notes, sustain, controller input, clock and reconnect behavior. |
+| 14 | Linux MIDI input, recording and playback | Both clip types passed [physical input and conversion](#keyboard). Check sustain, controllers, clock, reconnect, external playback and timing during game play. |
 | 18 | Current installation paths | Use an authorized physical PicoCalc to verify the Build menu and MCP installer separately. Check the SD file, launch, update and relaunch. The newer paths have simulated transfer evidence. |
 | 19 | Audio responsiveness on PicoCalc | Run the [speaker and timing checks](#physical-audio) and record input latency, sound, drift, frame time and heap. Compare chip previews with the relevant hardware separately. |
 | 20 | Exported gameplay and large scenes | Run the newer Construction Kit examples on a board. Check [streaming and save budgets](#runtime-stress-test) on the full city, including roads, collision and returning to an edited block. Stop on a Back stall. |
@@ -51,13 +52,12 @@ These capabilities are available in the stated environments. Device checks for n
 | ID | Work | Acceptance check |
 | --- | --- | --- |
 | 2 | Finish large-world loading | Add bounded activation to C++ header exports. Check stable IDs, picking, collision across blocks, save and return. Report active and placed counts separately. Desktop Play and the SD player already stream selected content. |
-| 15 | Close [MCP coverage gaps](#coverage) | The 2D and 3D workflows passed. Finish pending graph edits, session recovery and live MIDI control through structured tools. Keep checking gestures and dialog fields as the inventory grows. |
 | 23 | Extend [graph routing](#more-versatile-game-logic) | Route integer results to several exits and forward outer parameters. Verify execution order, typed audio references and trace parity after reuse in another scene. |
 | 24 | Link clips across rooms | Give shared clips stable IDs, support independent copies and [verify archives](#shared-clips) with an empty preset library. |
 | 25 | Save editable arrangements and longer songs | Preserve sources and event timing, arrange patterns and marker loops, expose target limits and keep older fixed-step clips readable. See [arrangement checks](#arrangements). |
 | 26 | Extend playback controls | Add fades, queued changes, marker events, room continuity and effect priority, cooldown and interruption controls. Test [overlapping requests](#playback-controls) with sound enabled and disabled. |
 | 27 | Improve MIDI editing and rendering | Extend the drum grid, selection and automation tools, instrument fidelity and [conversion reports](#conversion). Preserve the source when reducing to game tones. |
-| 28 | Extend live MIDI | Handle clock loss and reconnection, calibrate latency, add loop overdub and expand [port and recording support](#live-midi) to Windows and macOS. |
+| 28 | Extend live MIDI | Verify clock loss and reconnection on physical devices, measure input latency, test loop overdub on hardware and expand [port and recording support](#live-midi) to Windows and macOS. |
 | 29 | Resolve the physical Back stall | Reproduce the deferred device issue in isolation, fix the cause and verify return to the desktop and relaunch. Keep physical evidence separate from simulator timings. |
 
 ## Future ideas
@@ -109,7 +109,7 @@ Use the same screen-space HUD in 2D and 3D. Preview the prompt, message and item
 | Personal defaults across projects | [Editor Settings](help/16-appearance.html) and `studio.settings` cover appearance, workspace, display, node updates, reference checks, HUD snapping, separate Music and Sound FX preview chips, edit audition, MIDI grid and velocity, monitoring and chord conversion. |
 | Workspace customization | Ribbon groups, pins, shortcuts and pie menus keep their dedicated editors. Changing ribbon size preserves the arrangement. |
 | Game and clip content | Rules, node targets, track assignments, tracker ranges, conversion timing and individual clip edits stay in their respective editors. A preference change leaves scene data intact. |
-| Hardware and access | MIDI ports require explicit selection. Learn mappings stay per input. Blender and graphics card selection stay local. Settings reports tracker availability and MCP launch mode. |
+| Hardware and access | Studio remembers the chosen MIDI input locally and falls back to on-screen keys while it is missing. External outputs and live MCP sessions require explicit selection. Learn mappings stay per input. Blender and graphics card selection stay local. Settings reports tracker availability and MCP launch mode. |
 
 **Direct access audit**
 
@@ -223,6 +223,7 @@ Use [studio.coverage](help/51-mcp.html) to check the running build. Tracker tool
 | Creator action | MCP operation |
 | --- | --- |
 | [Create a friendly actor or enemy and test contact](help/51-mcp.html#actors) | `tiles.actor`, `tiles.inspect`, `play.inspect` |
+| Move and resize notes in Music, Sound FX and MIDI | `audio.note`, `midi.notes`, `studio.panels` |
 | [Draw a MIDI controller or pitch bend ramp](help/51-mcp.html#lanes) | `midi.lane`, `midi.write` |
 | [Route a typed call to named success and denial paths](help/49-subgraphs.html#result) | `graph.route_result` |
 | [Paint tile maps, resize layers and edit sprite frames](help/51-mcp.html#tiles) | `tiles.inspect`, `tiles.edit` |
@@ -246,6 +247,9 @@ Use [studio.coverage](help/51-mcp.html) to check the running build. Tracker tool
 | Choose a function’s Music and Sound FX inputs and change the clips on a call | `graph.set_parameters`, `graph.set_arguments` |
 | Copy a node ID, follow it across edits, and connect by ID | `graph.list`, `graph.update_node` with `nodeId`, `inputId` or `shareFromId` |
 | Select, arrange, hide, isolate and lock props | `scene.objects`, `scene.select`, `scene.arrange`, `scene.visibility` |
+| [Resolve a pending scene graph](help/51-mcp.html#draft) | `studio.status`, `graph.draft`, `studio.undo` |
+| [Restore an unsaved workspace copy](help/51-mcp.html#recovery) | `studio.recovery`, `scene.save` |
+| [Record and audition a take](help/51-mcp.html#live-midi) | `midi.ports`, `midi.live`, `midi.convert`, `midi.write` |
 | Look up command mappings, stable IDs and gaps by workspace | [`studio.coverage`](help/51-mcp.html#coverage), `studio.commands` |
 | [Preview, add and replace clips by node ID](help/51-mcp.html#clip-edit) | `audio.music.add`, `audio.fx.add`, `audio.music.edit`, `audio.fx.edit` |
 | [Set a breakpoint, step, read the final score and capture the game view](help/51-mcp.html#debug) | `play.breakpoint`, `play.inspect`, `play.set_counter`, `studio.capture` |
@@ -273,14 +277,14 @@ A mapping can cover part of a workflow. Welcome lists only recent workspace docu
 
 **Desktop audit results**
 
-The tracker-enabled build reported 130 palette commands, 20 additional workflows and 133 standard tools. The [inventory](scene/command_coverage.json) links every palette command and every standard tool. The [MCP tests](tests/check_mcp.py) flag stale commands, missing links, duplicate IDs and unknown tools. The extra workflows are a manual inventory. Add entries for new context menus, gestures and dialog operations when shipping a feature.
+The tracker-enabled build reported 130 palette commands, 21 additional workflows and 138 standard tools. The [inventory](scene/command_coverage.json) links every palette command and every standard tool. The [MCP tests](tests/check_mcp.py) flag stale commands, missing links, duplicate IDs and unknown tools. The extra workflows are a manual inventory. Add entries for new context menus, gestures and dialog operations when shipping a feature.
 
-| Partial workflow | What the client can do now | Remaining check |
+| Workflow | Verified behavior | Scope |
 | --- | --- | --- |
-| Scene graph drafts | Read pending edits with `studio.status` and `includeDrafts=true`. Preview changes to applied rules through graph tools. | Match the current draft and scene revision before applying or discarding. Protect unrelated edits. |
-| Live MIDI | List ports and edit recorded MIDI data. | Explicitly select a port, record and stop a take, audition it and release the port. Verify with a physical keyboard. |
-| Session recovery | Inspect the current session’s pending drafts. | Preview a recoverable session inside the approved workspace and confirm restoration without replacing newer work. |
-| Package and Reveal | Build a ZIP and return its path. | The client handles opening the folder. Keep desktop access explicit. |
+| [Scene graph drafts](help/51-mcp.html#draft) | Preview and confirm Apply or Revert. Reject stale, invalid or mismatched edits. Undo and Redo the applied graph. | Other pending edits remain separate. Finish them before applying the graph. |
+| [Live MIDI](help/51-mcp.html#live-midi) | Monitor a selected port, record or cancel a take, audition, undo, redo and release ports. | Physical ports require explicit selection in device mode. See [keyboard results](#keyboard). |
+| [Session recovery](help/51-mcp.html#recovery) | List and preview unlocked workspace copies. Confirm an unchanged snapshot and save to a new path. | The original remains intact. Welcome handles copies outside the workspace. Review recovered layer, flow and settings drafts in their editors. |
+| Package and Reveal | Build a ZIP and return its path. | This palette link remains partial. Opening the desktop folder is up to the client. |
 
 **Coverage criteria**
 
@@ -396,7 +400,16 @@ With each editor change, update [Audio Studio](help/43-audio-studio.html), the [
 <details>
 <summary>Physical MIDI keyboard and live recording checks</summary>
 
+**Linux results, 24 December 2026**
+
+- A physical Digital Keyboard connected through ALSA delivered 32 note presses and 32 releases to Studio. The recorded take converted into separate Music and Sound FX edits on a disposable Gem Audio scene. Both edits passed graph checks and Undo. The session released its input.
+- A separate isolated ALSA receiver captured two controller messages from the playback path. The recorded interval was 90 ms and the received interval was 89 ms in this run. This checks software routing only.
+- The docked recorder restored the selected Digital Keyboard after leaving and reopening MIDI. The input was connected during a 90-second check, with no physical key presses captured in this run. An isolated ALSA source delivered a press and release to the dock. Reopening its temporary MIDI export showed a complete note with positive duration on track 2.
+- External instrument playback, audible output, sustain and other keyboard controls, clock sync and physical unplug and reconnect behavior still need verification.
+
 Open Gem Audio, right-click Play sound and choose Open Audio Studio → MIDI…. Pick the input, check channel and velocity, then record and release a chord. End the take, choose Arpeggio and use the tones. Apply the change and collect a gem. Repeat on the Music node and verify the effect stays independent. Test replugging with Refresh ports.
+
+**Recorder audit follow-up** · The [Recording tab](help/50-midi.html#takes) and MCP transport support first-note start, count-in, manual latency compensation, a system-bell metronome, loop passes, overdub and replacement. Local recovery copies protect recorded takes. Export MIDI or Save to project keeps a portable source. Test coverage includes missing clock pulses, held-key releases, quantization, filtered event editing, silent conversion and reopening a node draft. Physical checks below remain separate.
 
 **Live recording acceptance criteria**
 

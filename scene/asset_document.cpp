@@ -15,6 +15,23 @@ namespace author {
 void require(bool ok, const QString &message) {
     if (!ok) throw message;
 }
+void Document::removePart(int index) {
+    require(index>0 && index<clip.parts.size(),"Choose an animation part. Model is required.");
+    const auto parent=clip.parts[index].parent;
+    auto remap=[&](int i) {
+        if(i==index)i=parent;
+        return i>index ? i-1 : i;
+    };
+    for(auto &face:mesh)face.owner=remap(face.owner);
+    clip.parts.removeAt(index);
+    for(auto &part:clip.parts)part.parent=remap(part.parent);
+    for(auto &pose:clip.poses)pose.removeAt(index);
+    if(!clip.mirror.isEmpty()) {
+        if(clip.mirror["source"]==index || clip.mirror["target"]==index)clip.mirror={};
+        else for(auto key:{"source","target"})clip.mirror[key]=remap(clip.mirror.value(key).toInt());
+    }
+}
+
 quint16 pack565(QRgb c) {
     return (qRed(c) * 31 + 127) / 255 << 11 | (qGreen(c) * 63 + 127) / 255 << 5 | (qBlue(c) * 31 + 127) / 255;
 }

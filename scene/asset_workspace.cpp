@@ -1,3 +1,4 @@
+#include "saved_items.hpp"
 #include "tool_form.hpp"
 #include "studio_icons.hpp"
 #include "save_path.hpp"
@@ -737,6 +738,14 @@ void Workspace::generatorUi(QVBoxLayout *layout) {
             entries.insert(text, state.doc.generator.toVariantMap());
             QSettings("PicoGameEngine", "SceneStudio").setValue(path, entries);
         });
+        if(!saved.isEmpty()) {
+            auto *remove=presets->addMenu("Remove Preset…");
+            for(const auto &key:saved.keys())remove->addAction(QString(key).replace("&","&&"),this,[this,key]{
+                if(!confirm(this,"Remove the saved generator preset "+key+"?"))return;
+                auto issue=saved_items::forget("preset",key);
+                if(!issue.isEmpty())message(issue);
+            });
+        }
         presets->addAction("Reset to Defaults", this, [this] {
             if (auto *g = generatorFor(state.doc.generator)) regenerate(g->defaults());
         });
@@ -1462,6 +1471,18 @@ void Workspace::animationUi(QHBoxLayout *page, QVBoxLayout *l, QVBoxLayout *r) {
                 p.pivot[j] = pivot[j]->value();
             displayedPart = -1;
         });
+    });
+    button(l,"Remove Part…",[this] {
+        const int index=state.part;
+        const auto &clip=state.doc.clip;
+        if(index<=0 || index>=clip.parts.size()){message("Choose an animation part. Model is required.");return;}
+        const auto parent=clip.parts[clip.parts[index].parent].name;
+        int faces=0,children=0;
+        for(const auto &face:state.doc.mesh)faces+=face.owner==index;
+        for(const auto &p:clip.parts)children+=p.parent==index;
+        if(!confirm(this,QString("Remove %1 and its motion? Reassign %2 faces and %3 children to %4.")
+            .arg(clip.parts[index].name).arg(faces).arg(children).arg(parent)))return;
+        change([&]{state.doc.removePart(index);displayedPart=-1;state.part=0;});
     });
     button(l, "Clear parts and poses", [this] {
         if (!confirm(this, "Reset the animation and all part assignments?")) return;

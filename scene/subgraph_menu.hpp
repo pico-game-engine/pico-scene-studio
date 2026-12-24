@@ -132,6 +132,7 @@ class SubgraphMenu final : public QMenu {
         extract->setToolTip(issue.isEmpty()?"Replace selected actions with a call. Keep their order and original trigger.":issue);
         if(!definitions.isEmpty()) {
             auto *open=addMenu("Open subgraph");
+            auto *remove=addMenu("Remove Subgraph…");
             open->menuAction()->setToolTip("Edit every rule belonging to a shared function in this scene.");
             auto *use=addMenu(source<0?"Call on Game starts":"Add call");
             use->menuAction()->setToolTip(source<0?"Add a new Game starts rule. Select a trigger or condition to call from it instead.":
@@ -140,6 +141,9 @@ class SubgraphMenu final : public QMenu {
             for(auto it=definitions.cbegin();it!=definitions.cend();++it) {
                 const auto key=it.key();
                 const int dest=it.value();
+                remove->addAction(key,this,[this,dest,key]{
+                    if(subgraphs::entry(graph,key)==dest)canvas.removeSelection({dest},"subgraph");
+                });
                 open->addAction(key,this,[this,dest]{explorer.locate(dest,explorer.activeProp(),true);})
                     ->setToolTip("Edit "+graph[dest].value+" for every caller in this scene.");
                 auto *insert=use->addAction(key,this,[this,source,key]{addCall(source,key);});

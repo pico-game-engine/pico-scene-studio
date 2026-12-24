@@ -6,6 +6,9 @@
 #include <QFileInfo>
 #include "event_dialog.hpp"
 #include "node_catalog.hpp"
+#include "node_choices.hpp"
+#include "subgraphs.hpp"
+#include <QSignalBlocker>
 #include "prefabs.hpp"
 #include <QComboBox>
 #include <QSpinBox>
@@ -110,6 +113,89 @@ QList<Preset> clipPresets(GameKind kind,const QString &manifest) {
             add({entry.second.toString(),QString(type)=="sound"},"Project");
     }
     return result;
+}
+
+ValueChoices valueChoices(const logic::Graph &graph,int index,const QString &manifest,const Scene *scene,bool local) {
+    ValueChoices result;
+    if(index<0 || index>=graph.size()) return result;
+    const auto &node=graph[index];
+    const auto type=choiceType(node.op);
+    if(type.isEmpty()) return result;
+    const bool audio=audioValue(node.op),fx=logic::effectClip(node.op);
+    QSet<QString> seen;
+    auto add=[&](QString value,const QString &source) {
+        if(value.isEmpty() || seen.contains(value)) return;
+        if(audio && !value.startsWith("arg.") && !audio_studio::audible(value)) return;
+        seen.insert(value);
+        result.append({audio?clipName(value):value,value,source});
+    };
+    if(audio) {
+        const auto kind=clip_arg::kind(node.op);
+        const int root=logic::subgraphs::root(graph,index);
+        if(root>=0 && graph[root].op=="function")
+            for(auto spec:graph[root].value.section('|',1,1).split(','))
+                if(spec.section(':',1)==kind) add("arg."+spec.section(':',0,0),"Function");
+        for(const auto &n:graph) {
+            if(choiceType(n.op)==type && !n.value.startsWith("arg.")) add(n.value,"Scene");
+            if(n.op=="call") for(auto arg:n.value.section('|',1,1).split(','))
+                if(arg.startsWith(kind+"@")) add(clip_arg::unpack(arg),"Scene");
+        }
+        if(!project_assets::projectId(manifest).isEmpty()) {
+            project_assets::Store store(QFileInfo(manifest).absoluteDir());
+            for(auto entry:store.values(fx?"sound":"music")) add(entry.second.toString(),"Project");
+        }
+        if(local) {
+            QSettings library("PicoGameEngine","SceneStudio");
+            library.beginGroup("gameplay/tracks");
+            for(auto key:library.childKeys())
+                if(library.value("effects/"+key,false).toBool()==fx) add(library.value(key).toString(),"My Tracks");
+        }
+        for(const auto &clip:audio_studio::factoryClips()) if(clip.effect==fx) add(clip.value,"Built-in");
+    } else {
+        for(const auto &n:graph) {
+            if(choiceType(n.op)==type) add(n.value,"Scene");
+            if((type=="Timer" && (n.op=="after" || n.op=="every")) ||
+               (type=="Input" && (n.op=="bind" || n.op=="cooldown")) ||
+               (type=="Item" && (n.op=="count" || n.op=="grant" || n.op=="consume")) ||
+               (type=="Quest" && n.op=="stage")) add(n.value.section('=',0,0),"Scene");
+            if(type=="HUD" && n.op=="hud") add(n.value.section('|',0,0),"Scene");
+            if(type=="Quest" && n.op=="quest") add(n.value.section('|',0,0),"Scene");
+            if(type=="Item" && n.op=="loot") for(auto item:n.value.split('|')) add(item,"Scene");
+        }
+        if(scene && type=="Item") {
+            add(scene->hud.item,"Scene");
+            for(const auto &obj:scene->objects) {
+                add(obj.event.required,"Scene");add(obj.event.give,"Scene");
+            }
+        }
+    }
+    // The full clip is the identity. Names can coincide across projects or versions.
+    QHash<QString,int> names;
+    for(const auto &entry:result) ++names[entry.label];
+    QSet<QString> labels;
+    for(auto &entry:result) {
+        if(names[entry.label]>1) {
+            const auto base=entry.label+" · "+entry.source+" · "+entry.value.section('|',1,1)+" ms";
+            entry.label=base;
+            for(int i=2;labels.contains(entry.label);++i) entry.label=base+QString(" (%1)").arg(i);
+        }
+        labels.insert(entry.label);
+    }
+    return result;
+}
+
+void fillChoices(QComboBox *box,const ValueChoices &choices,const QString &current) {
+    QSignalBlocker guard(box);
+    box->clear();
+    box->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    box->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
+    box->setMinimumContentsLength(8);
+    for(const auto &choice:choices) {
+        box->addItem(choice.label,choice.value);
+        box->setItemData(box->count()-1,choice.source+" · "+choice.label,Qt::ToolTipRole);
+    }
+    box->setPlaceholderText("Choose…");
+    box->setCurrentIndex(box->findData(current));
 }
 
 QList<Preset> scenePresets(GameKind kind) {

@@ -5,6 +5,7 @@
 #include "studio_tools.hpp"
 #include <QCheckBox>
 #include <QDateTime>
+#include <QCryptographicHash>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDirIterator>
@@ -75,15 +76,34 @@ void SceneRecovery::clear() {
     path.clear();
 }
 
-QStringList SceneRecovery::available() {
+static bool insideWorkspace(const QString &root,const QString &path) {
+    if(root.isEmpty()) return true;
+    QFileInfo info(path);
+    if(!info.isAbsolute() || info.isSymLink() || info.fileName().isEmpty() ||
+       info.fileName()==".." || info.fileName()=="." || path.contains(QChar(0))) return false;
+    const auto parent=info.absoluteDir().canonicalPath();
+    if(parent.isEmpty()) return false;
+    const auto relative=QDir(root).relativeFilePath(QDir(parent).filePath(info.fileName()));
+    return !QDir::isAbsolutePath(relative) && relative!=".." && !relative.startsWith("../");
+}
+
+QStringList SceneRecovery::available(const QString &workspace,const QString &project) {
     QStringList result;
     QSettings settings("PicoGameEngine","SceneStudio");
     auto folders=settings.value("files/recoveryFolders").toStringList();
     folders.prepend(recoveryDir().absolutePath());
+    if(!workspace.isEmpty()) {
+        folders.prepend(QDir(workspace).filePath(".studio/recovery"));
+        if(!project.isEmpty() && insideWorkspace(workspace,project))
+            folders.prepend(QFileInfo(project).absoluteDir().filePath(".studio/recovery"));
+    }
+    folders.removeDuplicates();
     for (const auto &folder:folders) {
         const QDir dir(folder);
         if (!dir.exists() || QFileInfo(folder).isSymLink()) continue;
+        if(!insideWorkspace(workspace,dir.filePath("session.snapshot"))) continue;
         for (const auto &f:dir.entryInfoList({"*.snapshot"},QDir::Files|QDir::NoSymLinks,QDir::Time)) {
+            if(QFileInfo(f.filePath()+".lock").isSymLink()) continue;
             QLockFile guard(f.filePath()+".lock");
             guard.setStaleLockTime(0);
             if (guard.tryLock()) result << f.filePath();
@@ -93,7 +113,11 @@ QStringList SceneRecovery::available() {
 }
 
 bool SceneRecovery::claim(const QString &record, QString &file, QString &project, Library &library,
-                          Scene &scene, QString &error,QJsonObject *draft) {
+                          Scene &scene, QString &error,QJsonObject *draft,const QString &workspace,QString *digest) {
+    if(!insideWorkspace(workspace,record) || QFileInfo(record+".lock").isSymLink()) {
+        error="Invalid recovery path.";
+        return false;
+    }
     auto guard = std::make_unique<QLockFile>(record+".lock");
     guard->setStaleLockTime(0);
     QFile f(record);
@@ -101,15 +125,32 @@ bool SceneRecovery::claim(const QString &record, QString &file, QString &project
         error = "This recovery copy is no longer available.";
         return false;
     }
-    const auto header = QJsonDocument::fromJson(f.readLine(65536)).object();
-    const int size=header["draftBytes"].toInt();
+    const auto line=f.readLine(65536);
+    const auto header=QJsonDocument::fromJson(line).object();
+    if(!workspace.isEmpty()) {
+        for(auto key:{"file","project"}) {
+            const auto value=header[key];
+            if(!value.isString() || (!value.toString().isEmpty() && !insideWorkspace(workspace,value.toString()))) {
+                error="Recovery refers to a file outside the workspace.";
+                return false;
+            }
+        }
+    }
+    const int size=header.contains("draftBytes") ? header["draftBytes"].toInt(-1) : 0;
     if (!header.contains("file") || size<0 || size>16*1024*1024 || f.size()-f.pos()-size>32*1024*1024) {
         error = "Invalid recovery copy.";
         return false;
     }
-    const auto edits=QJsonDocument::fromJson(f.read(size)).object();
+    const auto raw=f.read(size);
+    const auto edits=QJsonDocument::fromJson(raw).object();
     if (size && edits.isEmpty()) {error="The recovery draft is damaged.";return false;}
-    if (!deserialize(f.readAll(),library,scene,error)) return false;
+    const auto bytes=f.readAll();
+    if (!deserialize(bytes,library,scene,error)) return false;
+    if(digest) {
+        QCryptographicHash hash(QCryptographicHash::Sha256);
+        hash.addData(line);hash.addData(raw);hash.addData(bytes);
+        *digest=QString::fromLatin1(hash.result().toHex());
+    }
     if (draft) *draft=edits;
     file = header["file"].toString();
     project = header["project"].toString();
@@ -240,6 +281,14 @@ void browseScenes(QWidget *parent, const QString &manifest, const QString &curre
     layout->addWidget(new QLabel("Use File → Save as… inside this folder to add a scene."));
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Open|QDialogButtonBox::Cancel);
     auto *set = buttons->addButton("Set as opening scene",QDialogButtonBox::ActionRole);
+    auto *remove=buttons->addButton("Remove Level…",QDialogButtonBox::ActionRole);
+    remove->setToolTip("Move an unused level to recovery. Open a different level first.");
+    QObject::connect(remove,&QPushButton::clicked,&d,[list,&d,open]{
+        if(auto *item=list->currentItem()) {
+            SceneChoice choice{item->data(Qt::UserRole).toString(),false,true};
+            d.accept();open(choice);
+        }
+    });
     layout->addWidget(buttons);
     auto select = [list,&d,open](bool change) {
         if (auto *item = list->currentItem()) {

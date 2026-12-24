@@ -22,4 +22,18 @@ class TrackPlayer {
     void preview(const QString &value,QString chip="studio");
     void stop();
 };
+// One device stream for all held MIDI keys.
+class KeyMonitor {
+    struct Voice {int id,velocity,frame;QByteArray data;};
+    QList<Voice> voices;
+    QTimer pump;
+    std::unique_ptr<QAudioSink> sink;
+    QIODevice *stream=nullptr;
+    void fill();
+public:
+    KeyMonitor();
+    void press(int id,int velocity,const QString &chip);
+    void release(int id);
+    void clear();
+};
 void drawWidgets(QPainter &p,const QRect &area,const PlayState &state,const QSet<QString> &items,bool native=false);
