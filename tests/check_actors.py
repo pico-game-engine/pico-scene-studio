@@ -167,3 +167,34 @@ assert env["_cues"]==["seen","lost"]
 watch(0,guard,0,0,3,now+1000,.8)
 assert watch(0,guard,0,0,3,now+1200,.2)==(0,2)
 assert env["_cues"]==["seen","lost"]
+
+# The late contact test uses current counters. Changing a lane mid-flight
+# changes the outcome without changing the sampled path.
+env["_clear_actors"]()
+env["_models"].update({0:0,1:0})
+objects[:] = [(x,0,(-.5,0,-.5),(.5,1,.5),0,None) for x in (0,2)]
+env["_buffers"][0] = (None,objects[0])
+env["_children"][0]=[1]
+env["_counters"].update(Lane=2, Ball=1)
+env["_lob"](0,"Lane*100,300,0,100,1000,60,Lane==Ball,hit,miss",None,None)
+flight=env["_motions"][0]
+assert not env["_animate"](0,flight,.3)
+assert math.isclose(objects[0][4],1) and math.isclose(objects[1][4],1)
+assert not env["_animate"](0,flight,.3) and math.isclose(objects[0][4],0)
+env["_counters"]["Ball"]=2
+assert env["_animate"](0,flight,.4)
+test,hit,miss=env["_cues"].pop()[1:].split("~")
+assert (hit if env["_expression"](test,True) else miss)=="hit"
+assert objects[0][:2]==(2,3) and objects[1][:2]==(4,3)
+env["_pose"](0,2,3,math.pi/2)
+assert math.isclose(objects[1][0],2) and math.isclose(objects[1][1],5)
+
+# The mask is MSB first. A scaled transparent gap must never reach the LCD.
+env["Vector"]=lambda x,y:SimpleNamespace(x=x,y=y)
+runs=[]
+screen=SimpleNamespace(image_bytearray=lambda p,size,data:runs.append((p.x,p.y,bytes(data))))
+env["_blit_mask"](screen,(0,0,4,4,2,bytes([1,2,3,4,0x90])),0,0,4,4)
+assert runs==[(0,0,b'\1\1'),(0,1,b'\1\1'),(2,2,b'\4\4'),(2,3,b'\4\4')]
+profile.render(1,now*1000-13)
+profile.render(1,now*1000-10)
+assert profile.draws=={1:23}

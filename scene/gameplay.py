@@ -1,15 +1,18 @@
 # Screen geometry comes from the live display, including custom firmware sizes.
+_pico_tones = False
+_tone = None
 _mono = False
 _levels = 0
 _safe = (0, 0, 320, 320)
 
 
 def _configure_display(draw):
-    global _safe, _mono, _levels
+    global _safe, _mono, _levels, _pico_tones
     import picoware_boards as boards
     w, h = int(draw.size.x), int(draw.size.y)
     if TARGET_SIZE and (w, h) != TARGET_SIZE:
         raise ValueError("Game needs %dx%d. Rebuild with Automatic for this screen." % TARGET_SIZE)
+    _pico_tones = boards.BOARD_ID == 3
     board = boards.BOARD_ID if TARGET_BOARD < 0 else TARGET_BOARD
     # Flipper Zero and POOM always use their one-bit displays.
     _levels = 2 if board in (12,17) else TARGET_GRAYS
@@ -606,17 +609,21 @@ def _call(vm,arg,rows,score,items,arena,events,instance,budget,args):
 
 def _audio_action(vm, action, arg):
     if action in ("music","musicOnce","stopMusic"):
+        _quiet(vm,"music")
         _begin_music(arg,action=="musicOnce")
         if arg:
             _tick_audio(vm)
     elif action in ("pauseMusic","resumeMusic"):
         music = _audio_clock.get("music")
         if music and music[5] != (action=="pauseMusic"):
+            _quiet(vm,"music")
             music[0],music[5] = ticks_ms(),action=="pauseMusic"
     elif action=="stopSound":
+        _quiet(vm,"sound")
         _tracks.pop("sound",None)
         _audio_clock.pop("sound",None)
     elif action=="sound" or (action=="soundIdle" and "sound" not in _audio_clock):
+        _quiet(vm)
         track = _track_data(arg)
         _tracks["sound"] = track
         _audio_clock["sound"] = ticks_add(track[3],track[0]*len(track[1]))
@@ -733,11 +740,13 @@ def _dispatch(vm, trigger, rows, score, items, arena, events, instance, budget, 
                 _hud.pop(arg,None)
             elif action in ("music","musicOnce","stopMusic","pauseMusic","resumeMusic","stopSound","sound","soundIdle"):
                 _audio_action(vm, action, args[arg[4:]] if arg.startswith("arg.") else arg)
-            elif action in ("strike","guard","timeline","navigate","route","move","rotate","patrol","follow","idle","wander","chase","flee","spawn","duplicate","destroy"):
+            elif action in ("lob","strike","guard","timeline","navigate","route","move","rotate","patrol","follow","idle","wander","chase","flee","spawn","duplicate","destroy"):
                 i,params = arg
                 if instance is not None and _copies.get(instance,instance)==i:
                     i = instance
-                if action=="strike":
+                if action=="lob":
+                    _lob(i,params,instance,args)
+                elif action=="strike":
                     if _strike(i,params,items,events) is False:
                         return False
                 else:
@@ -855,7 +864,21 @@ def _track_data(value):
     return [int(ms),list(map(int,notes.split(","))),0,ticks_ms()]
 
 
+def _quiet(vm, channel=None):
+    global _tone
+    if _tone and (not channel or _tone[0]==channel):
+        _tone = None
+        try:
+            from picoware.system.audio import AudioNote
+            vm.audio.play_note(AudioNote(0,0,0))
+        except (RuntimeError,MemoryError,OSError,ImportError,AttributeError):
+            pass
+
+
 def _tick_audio(vm):
+    global _tone
+    if _tone and ticks_diff(ticks_ms(),_tone[1])>=0:
+        _quiet(vm)
     if not _tracks:
         return
     channel = "sound" if "sound" in _tracks else "music"
@@ -874,7 +897,13 @@ def _tick_audio(vm):
             if vm.audio is None:
                 return _advance_track(channel,track,now)
             from picoware.system.audio import AudioNote
-            vm.audio.play_note(AudioNote(hz,hz,ms))
+            # RP2350 Picoware starts PWM immediately with duration zero.
+            # The track clock owns release, rests and channel preemption.
+            if _pico_tones:
+                vm.audio.play_note(AudioNote(hz,hz,0))
+                _tone = (channel,ticks_add(now,ms))
+            else:
+                vm.audio.play_note(AudioNote(hz,hz,ms))
         except (RuntimeError,MemoryError,OSError,ImportError):
             pass
     _advance_track(channel,track,now)

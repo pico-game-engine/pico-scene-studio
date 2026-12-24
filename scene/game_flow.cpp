@@ -210,10 +210,44 @@ static QString validateGroup(QJsonObject nodes,const QString &entry) {
     return validate(nodes);
 }
 
+void paintStroke(QImage &image,QPoint start,QPoint end,QColor ink,int width) {
+    QPainter painter(&image);
+    painter.setPen(QPen(ink,width,Qt::SolidLine,Qt::RoundCap));
+    if(start==end) painter.drawPoint(start);
+    else painter.drawLine(start,end);
+}
+
 // A group ends at level boundaries. Its external ports stay open on insertion.
 QString edit(QJsonObject &graph,const QJsonObject &request,QJsonObject &result) {
     const auto op=request["operation"].toString(),id=request["id"].toString();
     auto node=graph.value(id).toObject();
+    if(op=="paint") {
+        const auto kind=node["kind"].toString();
+        if(kind!="menu" && kind!="splash" && kind!="over") return "Select a menu, splash or game over screen.";
+        if(request.contains("strokes") && !request["strokes"].isArray()) return "Expected an array of strokes.";
+        const auto strokes=request["strokes"].toArray();
+        if(strokes.size()>2048 || (strokes.isEmpty() && !request.contains("art"))) return "Provide artwork or 1 to 2048 strokes.";
+        auto image=picture(request.contains("art")?request:node);
+        if(image.isNull()) {
+            if(request.contains("art")) return "Invalid artwork.";
+            image=QImage(320,320,QImage::Format_RGB32);
+            image.fill(Qt::black);
+        }
+        for(const auto &item:strokes) {
+            const auto v=item.toObject();
+            QPoint a(v.value("x").toInt(-1),v.value("y").toInt(-1));
+            QPoint b(v.value("toX").toInt(-1),v.value("toY").toInt(-1));
+            if(!v.contains("toX") && !v.contains("toY")) b=a;
+            const int width=v.contains("width")?v["width"].toInt():6;
+            QColor color(v["color"].toString());
+            if(!image.valid(a) || !image.valid(b) || width<1 || width>80 || !color.isValid())
+                return "Each stroke needs a color, coordinates within 0 to 319 and width 1 to 80.";
+            paintStroke(image,a,b,color,width);
+        }
+        node["art"]=encodePicture(image);
+        graph[id]=node;
+        return {};
+    }
     if(op=="insertGroup") {
         const auto group=request["group"].toObject(),nodes=group["nodes"].toObject();
         const auto entry=group["entry"].toString();

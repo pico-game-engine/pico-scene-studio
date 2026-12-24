@@ -1,3 +1,8 @@
+#include <QUuid>
+#include <QImage>
+#include <QBuffer>
+#include <QJsonDocument>
+#include <QJsonArray>
 #include "game_package.hpp"
 #include "device_install.hpp"
 #include <QCryptographicHash>
@@ -229,4 +234,64 @@ InstallResult installOnPicoCalc(QWidget *parent,const QString &name,const QByteA
         }
         approval = conflict;
     }
+}
+
+QString testInstalledGame(QWidget *parent,const QString &app,const QString &digest,
+                          const QJsonObject &request,QJsonObject &result) {
+    if(!QRegularExpression("^Game_[A-Za-z0-9_]+\\z").match(app).hasMatch() ||
+       !QRegularExpression("^[a-f0-9]{64}\\z").match(digest).hasMatch()) return "Invalid game identity.";
+    QJsonArray steps;
+    int total=0;
+    for(const auto &part:request["keys"].toString().simplified().toUpper().split(' ',Qt::SkipEmptyParts)) {
+        const auto key=part.section(':',0,0);
+        bool ok=true;
+        const int ms=part.contains(':')?part.section(':',1).toInt(&ok):0;
+        if(!QStringList{"LEFT","RIGHT","UP","DOWN","CENTER","WAIT"}.contains(key) ||
+           !ok || ms<0 || ms>5000 || (total+=ms)>20000 || steps.size()>=64)
+            return "Use up to 64 keys, optional holds of 0–5000 ms and 20 s total. Example: center right:500 wait:250";
+        steps.append(QJsonArray{key,ms});
+    }
+    result["steps"]=steps;
+    result["launched"]=false;
+    if(!request["confirm"].toBool()) return {};
+    if(request["digest"].toString()!=digest) return "Review this build first.";
+    QString tool;
+    QStringList ports,devices,serials;
+    const auto issue=findPicoCalcs(parent,tool,ports,devices,serials);
+    if(!issue.isEmpty()) return issue;
+    const auto port=request["port"].toString();
+    if(ports.count(port)!=1) return "Choose one connected PicoCalc port.";
+    const auto serial=serials.at(ports.indexOf(port));
+    const auto selector=serial!="None" && serials.count(serial)==1?"id:"+serial:"port:"+port;
+    QTemporaryDir tmp;
+    QFile source(":/scene/device_play.py");
+    if(!tmp.isValid() || !source.open(QIODevice::ReadOnly)) return "Cannot read the device test.";
+    const auto script=tmp.filePath("play.py");
+    const QByteArray shot=request["capture"].toBool()?("Studio"+QUuid::createUuid().toByteArray(QUuid::Id128).left(12)+".bmp"):QByteArray();
+    const auto prefix="APP='"+app.toLatin1()+"'\nEXPECTED='"+digest.toLatin1()+"'\nSHOT='"+shot+
+        "'\nSTEPS="+QJsonDocument(steps).toJson(QJsonDocument::Compact)+"\n";
+    if(!store(script,prefix+source.readAll())) return "Cannot prepare the device test.";
+    auto cmd=run(parent,tool,{"connect",selector,"soft-reset","run",script},"Testing "+app+" on "+port);
+    const auto reset=run(parent,tool,{"connect",selector,"resume","reset"},"Restarting Picoware…");
+    if(!cmd.error.isEmpty()) return commandError(cmd);
+    if(!reset.error.isEmpty()) return commandError(reset);
+    QByteArray bmp;
+    QJsonObject stats;
+    bool done=false;
+    for(auto line:cmd.output.split('\n')) {
+        line=line.trimmed();
+        if(line.startsWith("STUDIO_PLAY ")) stats=QJsonDocument::fromJson(line.mid(12).toUtf8()).object();
+        if(line.startsWith("STUDIO_BMP ")) bmp+=QByteArray::fromBase64(line.mid(11).toLatin1());
+        if(line=="STUDIO_DONE "+digest) done=true;
+    }
+    if(!done || stats.isEmpty()) return "Device test incomplete. "+cmd.output.right(800);
+    if(!shot.isEmpty()) {
+        QBuffer png;
+        png.open(QIODevice::WriteOnly);
+        if(!QImage::fromData(bmp,"BMP").save(&png,"PNG")) return "Cannot read the device screenshot.";
+        result["png"]=QString::fromLatin1(png.data().toBase64());
+    }
+    result["stats"]=stats;
+    result["launched"]=true;
+    return {};
 }

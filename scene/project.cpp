@@ -10,11 +10,13 @@
 #include <QDataStream>
 #include <QCryptographicHash>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QTemporaryDir>
 #include <QTextStream>
+#include <QtEndian>
 #include <algorithm>
 
 QString readSceneFile(const QString &path, Library &library, Scene &scene,QString *assetManifest) {
@@ -34,6 +36,41 @@ QString readSceneFile(const QString &path, Library &library, Scene &scene,QStrin
     }
     deserialize(bytes, library, scene, error);
     return error;
+}
+
+QString createTennisExample(const QString &folder, QString &manifest) {
+    const QFileInfo target(folder);
+    if(target.exists() || target.isSymLink()) return "Choose a new folder name for the project.";
+    QTemporaryDir stage(target.dir().filePath(".studio-project-XXXXXX"));
+    if(!stage.isValid()) return "Cannot create a temporary project.";
+    const auto issue=project_assets::prepare(QDir(stage.path()));
+    if(!issue.isEmpty()) return issue;
+    const auto id=QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const QString prefix=":/examples/PicoTennis/";
+    const QString name=target.fileName()+".picoproject";
+    QDirIterator files(prefix,QDir::Files,QDirIterator::Subdirectories);
+    while(files.hasNext()) {
+        QFile input(files.next());
+        if(!input.open(QIODevice::ReadOnly)) return input.errorString();
+        QString relative=input.fileName().mid(prefix.size());
+        auto bytes=input.readAll();
+        if(!relative.endsWith(".picoasset")) {
+            auto doc=QJsonDocument::fromJson(bytes).object();
+            doc["assetProject"]=id;
+            bytes=QJsonDocument(doc).toJson();
+            if(relative.endsWith(".picoproject")) relative=name;
+        }
+        QFile output(stage.filePath(relative));
+        if(!QDir().mkpath(QFileInfo(output).absolutePath()) || !output.open(QIODevice::NewOnly|QIODevice::WriteOnly)
+            || output.write(bytes)!=bytes.size() || !output.flush()) return "Cannot copy "+relative;
+    }
+    QString opening;
+    const auto error=projectOpeningScene(stage.filePath(name),opening);
+    if(!error.isEmpty()) return error;
+    if(!QDir().rename(stage.path(),target.absoluteFilePath())) return "Cannot publish the new project folder.";
+    stage.setAutoRemove(false);
+    manifest=QDir(folder).absoluteFilePath(name);
+    return {};
 }
 
 QString createProject(const QString &folder, const PlayWorld &world, const Library &library, QString &manifest,
@@ -213,6 +250,13 @@ static bool writeRoom(QTextStream &out, const Scene &scene, const Library &libra
             targets.insert(id);
             if (actorAction(row.at(i).toString())) {
                 movable.insert(id);
+                if(row[i]=="attach") {
+                    const QUuid parent(arg.section('|',1));
+                    targets.insert(parent);
+                    movable.insert(parent);
+                    row[i+1]=QJsonArray{scene.objectIndex(id),scene.objectIndex(parent)};
+                    continue;
+                }
                 row[i+1]=QJsonArray{scene.objectIndex(id),arg.section('|',1)};
             } else row[i+1]=scene.objectIndex(id);
         }
@@ -366,6 +410,50 @@ static QByteArray stagedLibrary(const QByteArray &source) {
     return result;
 }
 
+// Measure packed records after export. Avoid attributing the entire SD file
+// (including comments and other rooms) to a single MicroPython parse tree.
+QStringList runtimeBudget(const QByteArray &app) {
+    qint64 source=0,staged=0,largest=0,window=0,record=0,nodes=0,parts=0,peak=0;
+    auto packed=[&](QByteArray text) {
+        const auto header=QByteArray::fromBase64(text.left(8));
+        if(header.size()<4) return qint64(0);
+        const qint64 bytes=qFromBigEndian<quint32>(header.constData());
+        largest=qMax(largest,bytes);
+        qint64 w=32;
+        while(w<bytes && w<32768) w*=2;
+        window=qMax(window,w);
+        return bytes;
+    };
+    const QByteArray prefix="exec(_unpack(b'";
+    for(const auto &line:app.split('\n')) {
+        if(!line.startsWith("#@")) {
+            source+=line.size();
+            if(line.startsWith(prefix)) staged+=packed(line.mid(prefix.size()));
+            continue;
+        }
+        if(line.startsWith("#@flow ")) continue;
+        record=qMax<qint64>(record,line.size());
+        const auto tag=line.left(line.indexOf(' '));
+        if(tag=="#@start") {parts=0;nodes=0;}
+        if(tag=="#@node" || tag=="#@ground") {
+            auto rows=QJsonDocument::fromJson(line.mid(tag.size()+1)).array();
+            if(tag=="#@node") {++nodes;rows=rows.last().toArray();}
+            for(auto batch:rows) parts+=packed(batch.toArray().last().toString().toLatin1())+48;
+            peak=qMax(peak,parts+nodes*112);
+        } else if(tag=="#@shape" || tag=="#@mesh" || tag=="#@land" || tag=="#@frame" || tag=="#@heights") {
+            packed(QJsonDocument::fromJson(line.mid(tag.size()+1)).array().last().toString().toLatin1());
+        }
+    }
+    QStringList report{
+        QString("MicroPython parser input · %1 bytes including packed literals · %2 staged source bytes").arg(source).arg(staged),
+        QString("Largest room record %1 bytes · largest inflate buffer %2 · window up to %3").arg(record).arg(largest).arg(window),
+        QString("Static partitions and batches · up to %1 bytes per room before native overhead").arg(peak),
+        QString("Planning allowance · parser %1 bytes · largest temporary block %2 bytes").arg(source*2).arg(qMax(record,qMax(window,largest)))};
+    if(qMax(record,largest)>=8192 || source*2>196608)
+        report<<"Memory risk · large contiguous allocations can fail even with free heap. Use Test Installed Game.";
+    return report;
+}
+
 // Saved SD actors are indexed by room and object order. Account for all
 // gameplay dependencies while allowing cosmetic edits and runtime rebuilds.
 QByteArray saveSchema(const PlayWorld &world,const Library &library) {
@@ -459,7 +547,7 @@ QByteArray buildPicoCalcApp(const PlayWorld &world, const Library &library, QStr
     const QStringList tools{"cameraPath","machine","notify","invoke","avatar","box","body","leap","rig","particles","panel"};
     for(const auto &room:world.rooms) for(auto v:room.rules) {
         const auto row=v.toArray();
-        adventure|=usesAction(row,"guard") || usesAction(row,"timeline") || usesAction(row,"cameraPath");
+        adventure|=usesAction(row,"lob") || usesAction(row,"guard") || usesAction(row,"timeline") || usesAction(row,"cameraPath");
         profile|=usesAction(row,"profile");
         for(int i=3;i<row.size();i+=2) extended|=tools.contains(row[i].toString());
     }
@@ -477,12 +565,12 @@ QByteArray buildPicoCalcApp(const PlayWorld &world, const Library &library, QStr
     if(profile) {
         QFile timing(":/scene/frame_profile.py");
         if(!timing.open(QIODevice::ReadOnly)) {error=timing.errorString();return {};}
-        app+="\n"+timing.readAll();
+        app+=stagedLibrary(timing.readAll());
     }
     if(extended) {
         QFile extra(":/scene/room_tools.py");
         if(!extra.open(QIODevice::ReadOnly)) {error=extra.errorString();return {};}
-        app+="\n"+extra.readAll();
+        app+=stagedLibrary(extra.readAll());
     }
     // Change the prompt before computing byte offsets into the self-contained SD app.
     if (!world.flow.isEmpty()) app.replace("Center to play again","Center to continue");

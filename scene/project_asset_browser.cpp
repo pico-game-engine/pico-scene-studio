@@ -115,6 +115,12 @@ class Browser final : public ToolForm {
                 request["operation"]=="delete" ? "Move the unused file to .studio/recovery?" :
                 request["operation"]=="restore" ? "Restore the original asset from this file?" :
                 QString("Replace references in %1 saved files? Affected scenes reload and their Undo history resets. Originals go to .studio/recovery.").arg(files.size());
+            if(request["operation"]=="cleanup") {
+                if(files.isEmpty()) {detail->setText("No unused assets eligible for recovery.");return;}
+                request["digest"]=result["digest"];
+                text=QString("Move %1 unused assets and dependencies (%2 bytes) to .studio/recovery? Review the file list under Details. Loose sources and reusable presets stay in the project.")
+                    .arg(files.size()).arg(result["bytes"].toInteger());
+            }
             QMessageBox box(QMessageBox::Question,"Project Assets",text,QMessageBox::Ok|QMessageBox::Cancel,this);
             box.setDefaultButton(QMessageBox::Cancel);
             box.setDetailedText(files.join('\n'));
@@ -228,7 +234,12 @@ public:
         connect(del,&QShortcut::activated,remove,&QPushButton::click);
         connect(source,&QPushButton::clicked,this,[this]{addSource();});
         body->addLayout(bar);
-        body->addWidget(summary);
+        auto *cleanup=new QPushButton("Review Unused Assets…");
+        connect(cleanup,&QPushButton::clicked,this,[this]{execute({{"operation","cleanup"}});});
+        auto *review=new QHBoxLayout;
+        review->addWidget(summary,1);
+        review->addWidget(cleanup);
+        body->addLayout(review);
         tree->setObjectName("ProjectAssetList");
         tree->setRootIsDecorated(false);
         tree->setHeaderLabels({"Asset","Type","Uses"});

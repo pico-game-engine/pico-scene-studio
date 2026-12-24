@@ -14,6 +14,7 @@
 
 static const QStringList controls{"show","hide","toggleVisible","solid","passable","toggleSolid","enable","disable","toggleEnabled"};
 static const QMap<QString,QString> actors{
+    {"attach",""},{"lob","0,400,0,150,1200,75,Player==Ball,contact,miss"},
     {"strike","3,1,Coin,defeated"},
     {"guard","8,100,0,2,seen,lost"},
     {"timeline","0,0,0,0,0,1,-;1000,1,0,0,90,1,arrived"},
@@ -51,7 +52,7 @@ RuleVocabulary::RuleVocabulary(GameKind kind) {
         actions<<"health"<<"hurtPlayer"<<"recover";
     }
     if (kind==GameKind::Room) {
-        actions<<"strike"<<"trackQuest"<<"quest"<<"remember"<<"guard"<<"timeline"<<"cameraPath";
+        actions<<"lob"<<"attach"<<"strike"<<"trackQuest"<<"quest"<<"remember"<<"guard"<<"timeline"<<"cameraPath";
         tests<<"stage";
         actions<<"box"<<"machine"<<"notify"<<"invoke"<<"avatar"<<"body"<<"leap"<<"rig"<<"panel"<<"particles"<<"profile";
         tests<<"inState";
@@ -271,7 +272,7 @@ QString checkOperand(const QString &op,const QString &value) {
             if (pitch!="0" && !number(pitch,40,5000)) return "Use 40–5000 Hz or 0 for a rest.";
         return {};
     }
-    if (op=="collision") {
+    if (op=="collision" || op=="attach") {
         const auto ids=value.split('|');
         if (ids.size()!=2 || ids[0]==ids[1] || !checkOperand("contact",ids[0]).isEmpty() ||
             !checkOperand("contact",ids[1]).isEmpty()) return "Pick two different props.";
@@ -280,6 +281,16 @@ QString checkOperand(const QString &op,const QString &value) {
     if (actorAction(op) && !actorDefault(op).isEmpty()) {
         const auto parts=value.split('|');
         if (parts.size()!=2 || !checkOperand("contact",parts.first()).isEmpty()) return "Pick a target and set its motion.";
+        if(op=="lob") {
+            const auto f=parts[1].split(',');
+            if(f.size()!=9) return "Provide X, Z, rise, arc, time, bounce, contact test, hit and miss.";
+            int result;
+            for(int j=0;j<7;++j)
+                if(!CounterExpression(f[j],{}).evaluate(j==6,result)) return "Check the lob expression in field "+QString::number(j+1)+".";
+            if(f[6].contains("arg.") || f[6].contains("self.") || !identifier(f[7]) || !identifier(f[8]))
+                return "Use global counters for contact and two signal names.";
+            return {};
+        }
         if(op=="strike") {
             const auto f=parts[1].split(',');
             if(f.size()!=4 || !number(f[0],1,9999) || !number(f[1],1,9999) ||
@@ -464,11 +475,21 @@ QString validateRules(const QJsonArray &rules, GameKind kind) {
     const RuleVocabulary v(kind);
     QHash<QString,QString> signatures;
     QSet<QString> returns;
+    QSet<QUuid> parents,children;
     for (int i=0;i<rules.size();++i) {
         const auto row=rules.at(i).toArray();
         const auto error=checkRow(row,v);
         if (!error.isEmpty()) return QString("Rule %1 — %2").arg(i+1).arg(error);
         const auto event=row[0].toString();
+        for(int j=3;j<row.size();j+=2) if(row[j]=="attach") {
+            const auto pair=row[j+1].toString().split('|');
+            const QUuid child(pair.first()),parent(pair.last());
+            if(event!="start" || row[1]!="always" || child==parent || parents.contains(child) ||
+               children.contains(child) || children.contains(parent))
+                return "Attach each child once at unconditional Start. Nested attachments are unavailable.";
+            children.insert(child);
+            parents.insert(parent);
+        }
         const auto spec=event.section(':',1);
         if(event.startsWith("function:")) {
             auto name=spec.section('|',0,0);
@@ -930,6 +951,27 @@ bool RuleContext::run(const QJsonArray &rules, const QString &trigger, PlayState
                     instance=old;source=owner;
                     if(!ok) return false;
                 }
+                continue;
+            }
+            if(action=="lob") {
+                const auto f=arg.section('|',1).split(',');
+                int n[6]={};
+                for(int j=0;j<6;++j) CounterExpression(f[j],counters,prefix(),parameters).evaluate(false,n[j]);
+                const int ms=qBound(100,n[4],60000),bounce=n[5]>0?qBound(10,n[5],90):100;
+                QStringList keys;
+                auto segment=[&](int from,int to,double arc) {
+                    for(int j=from?1:0;j<=4;++j) {
+                        const double t=j/4.,p=(from+(to-from)*t)/100.;
+                        keys<<QStringList{QString::number(int(ms*p+.5)),QString::number(qBound(-42000,n[0],42000)*p/100.),
+                            QString::number(qBound(-42000,n[1],42000)*p/100.),
+                            QString::number((qBound(-5000,n[2],5000)*p+4*t*(1-t)*arc)/100.),"0","1",
+                            j==4 && to==100 ? "?"+f[6]+"~"+f[7]+"~"+f[8] : QString("-")}.join(',');
+                    }
+                };
+                const auto arc=qBound(0,n[3],5000);
+                segment(0,bounce,arc);
+                if(bounce<100) segment(bounce,100,arc*.35);
+                commands.append({"timeline",id.toString(QUuid::WithoutBraces)+"|"+keys.join(';')});
                 continue;
             }
             if (actorAction(action)) {

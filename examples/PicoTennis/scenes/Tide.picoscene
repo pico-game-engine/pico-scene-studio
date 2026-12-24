@@ -1,0 +1,1933 @@
+{
+    "assetProject": "925a2412-aa24-4c87-aa11-0cfaaa1e0700",
+    "eyeHeight": 1.6,
+    "imports": {
+        "import-24cda327ace56c031a85bbb9b630ea6e8d6121f9adc3524df68e02259b68c76d": {
+            "$asset": "aed2efb18fad7f08b8685d4dab67afacb35e4a4f56a8a20a4f74d9e2cded2459"
+        },
+        "import-257c666f6793d221d072513e22bffd98fe6b13acd22892ca0fe1f2e6085349c0": {
+            "$asset": "5569a4ac7b1ea0123c38ac6abb9fa86e4d747d1434155ca3f2e6c2dd95bad1aa"
+        },
+        "import-28b892c0df40b4acb94d68e56920b00f04bd2d10905784db3a9267558884b941": {
+            "$asset": "667485edfc32855e4ca9eda313f8b56baa991deb07924f6fada257f83c4f42d2"
+        },
+        "import-29bbd77baac3e501dd4cfdeed4e6236f2a508e665db9c687ad2694c93b41001a": {
+            "$asset": "825488be2a10343ad41569af2a19c8f55b4cb7b3e4acd44b43faa57c43970d62"
+        },
+        "import-2e8d7f89771bdb173fd7afead906112fa6a64ff1c7bba983d836a3cb3f07f031": {
+            "$asset": "43ced2835be9d832a9060a10b6830564a2a38816506d9a0d7c5908d14fcaaa4c"
+        },
+        "import-408450aaeb6dc6ecb975f44a83dbbdde17c9b3a766f8ea468464a8fac489a253": {
+            "$asset": "1a4ee30604765d52539731e7ec7aac4e99bc5c6c192c6f485f2a1d40e2e4f310"
+        },
+        "import-434aacb9c657955b72a8c113afe54ec148055cb463b7ad1f44b3a7401cb20c9f": {
+            "$asset": "442399881805b4141103d56491776c3fa0e35939d0022abd3d22b0b73761c11a"
+        },
+        "import-5d24cd94446b6fe8097ab7b2e85989b917acd70def1d8e48f8b8d3108c819ffd": {
+            "$asset": "6a0e854551a81d05ba5c611748dcd07c0c567b68ac6a4e3d51754200842488aa"
+        },
+        "import-675c4d266dbbf0b8cfb6a26946547805a41cf454fd8b5d904454ea40f6110887": {
+            "$asset": "caa01d36ace5f7a54829a95489020e214e6020f4143deb4807450c7cccb5c529"
+        },
+        "import-73fe888228032c0118c5c5ea69ce0b3e927b65cb2b1595d7aa8c36627dbdfa8d": {
+            "$asset": "1d1cbbdb0aaa3b8be2e31d1e677015506a403c55380b45acb48cec2f30288271"
+        },
+        "import-8e48c1ab1b65a94870b297637215545ffd04077e540e2f0336353d388f7ba584": {
+            "$asset": "272344682dde21e33f8c70567caf5bd849b75c3b25e3ba1f1f4a3dc1798e0f55"
+        },
+        "import-8f7c012ce415684c75588c90c34c8d3cca42792df97467384d5c33cf6a43a285": {
+            "$asset": "046e41b4c81702ff3c43672031fb7432f2baccef5aa48e23a167b68a26fc7838"
+        },
+        "import-929d489577465baf268e0a1fe09232a12bb784b44e6aae0c473dcea8f2a2d509": {
+            "$asset": "c8c2051a667495dbc5aa54a94577a24af58438fbb12693e5aeb8504f796984bb"
+        },
+        "import-be890696ecd7a3423bd573065035171ebee7a2c5476dd449890180541c3eeb9e": {
+            "$asset": "f6288c27f1ef8fb36416758386073cfe079d839dcb0e913802dde74c464a144f"
+        },
+        "import-c2955ceabcac2265b95f7b2bbe32099159f9b1aa27e91c3d955350f22d3ed442": {
+            "$asset": "8d5fceda1d983560385f6a2aa22611235c71a9c40107bcfc9367c7e5375c8ae3"
+        },
+        "import-f1a561cbd5ad428283754150ef859e3f1bc6a72634bc4e7d53ca94f1ff757bb8": {
+            "$asset": "3ab48f638423b1e265a506ab8dcc1d01d4f4c38c754823ef3b4f097a76b7b219"
+        },
+        "import-fe3310b47b0a16c696bff42c9465d7ded61ad5d861a13d6fbf136b8af3d7f629": {
+            "$asset": "59df764b53be9cbeaa1b8560dde267c7adab44c301f27c8708f56b28c5d9b831"
+        }
+    },
+    "nodeLayout": {
+        "$asset": "9fff8b6c8e01b7d4b6ecd83ffca4057bbd9d4eac6d788a247ebb0111389cb43b"
+    },
+    "objects": [
+        {
+            "angle": 0,
+            "asset": "import-28b892c0df40b4acb94d68e56920b00f04bd2d10905784db3a9267558884b941",
+            "instanceName": "Stripe 1",
+            "objectId": "057b4452-f434-4e23-b43f-2ae83bc62b25",
+            "rotationX": 0,
+            "rotationZ": 45,
+            "scale": [
+                7.353910524340095,
+                0.12,
+                1.04
+            ],
+            "x": 28.6,
+            "y": 1.6,
+            "z": -8.32
+        },
+        {
+            "angle": 0,
+            "asset": "import-fe3310b47b0a16c696bff42c9465d7ded61ad5d861a13d6fbf136b8af3d7f629",
+            "instanceName": "Stripe 2",
+            "objectId": "c67a8bd2-6b8f-48d1-8973-1f399a2e98d9",
+            "rotationX": 0,
+            "rotationZ": 45,
+            "scale": [
+                7.353910524340095,
+                0.12,
+                1.04
+            ],
+            "x": 28.6,
+            "y": 1.6,
+            "z": -6.240000000000001
+        },
+        {
+            "angle": 0,
+            "asset": "import-28b892c0df40b4acb94d68e56920b00f04bd2d10905784db3a9267558884b941",
+            "instanceName": "Stripe 3",
+            "objectId": "51909cfb-e471-4060-a666-2b5fc9886c3c",
+            "rotationX": 0,
+            "rotationZ": 45,
+            "scale": [
+                7.353910524340095,
+                0.12,
+                1.04
+            ],
+            "x": 28.6,
+            "y": 1.6,
+            "z": -4.16
+        },
+        {
+            "angle": 0,
+            "asset": "import-fe3310b47b0a16c696bff42c9465d7ded61ad5d861a13d6fbf136b8af3d7f629",
+            "instanceName": "Stripe 4",
+            "objectId": "3db7289b-a466-4d96-bf2e-7de1de63de5a",
+            "rotationX": 0,
+            "rotationZ": 45,
+            "scale": [
+                7.353910524340095,
+                0.12,
+                1.04
+            ],
+            "x": 28.6,
+            "y": 1.6,
+            "z": -2.08
+        },
+        {
+            "angle": 0,
+            "asset": "import-28b892c0df40b4acb94d68e56920b00f04bd2d10905784db3a9267558884b941",
+            "instanceName": "Stripe 5",
+            "objectId": "1bec519d-f931-45cd-b77d-f63a58fa2989",
+            "rotationX": 0,
+            "rotationZ": 45,
+            "scale": [
+                7.353910524340095,
+                0.12,
+                1.04
+            ],
+            "x": 28.6,
+            "y": 1.6,
+            "z": 0
+        },
+        {
+            "angle": 0,
+            "asset": "import-fe3310b47b0a16c696bff42c9465d7ded61ad5d861a13d6fbf136b8af3d7f629",
+            "instanceName": "Stripe 6",
+            "objectId": "0950a71c-07b6-4c7e-a25d-55f78dd13c57",
+            "rotationX": 0,
+            "rotationZ": 45,
+            "scale": [
+                7.353910524340095,
+                0.12,
+                1.04
+            ],
+            "x": 28.6,
+            "y": 1.6,
+            "z": 2.08
+        },
+        {
+            "angle": 0,
+            "asset": "import-28b892c0df40b4acb94d68e56920b00f04bd2d10905784db3a9267558884b941",
+            "instanceName": "Stripe 7",
+            "objectId": "a36ad6e7-36bf-468c-96f4-582dc9eba339",
+            "rotationX": 0,
+            "rotationZ": 45,
+            "scale": [
+                7.353910524340095,
+                0.12,
+                1.04
+            ],
+            "x": 28.6,
+            "y": 1.6,
+            "z": 4.16
+        },
+        {
+            "angle": 0,
+            "asset": "import-fe3310b47b0a16c696bff42c9465d7ded61ad5d861a13d6fbf136b8af3d7f629",
+            "instanceName": "Stripe 8",
+            "objectId": "4b3ee349-363a-4952-9e6e-f54680798a03",
+            "rotationX": 0,
+            "rotationZ": 45,
+            "scale": [
+                7.353910524340095,
+                0.12,
+                1.04
+            ],
+            "x": 28.6,
+            "y": 1.6,
+            "z": 6.240000000000001
+        },
+        {
+            "angle": 0,
+            "asset": "import-28b892c0df40b4acb94d68e56920b00f04bd2d10905784db3a9267558884b941",
+            "instanceName": "Stripe 9",
+            "objectId": "e4144f20-c6c6-4ff2-91c5-622be8624807",
+            "rotationX": 0,
+            "rotationZ": 45,
+            "scale": [
+                7.353910524340095,
+                0.12,
+                1.04
+            ],
+            "x": 28.6,
+            "y": 1.6,
+            "z": 8.32
+        },
+        {
+            "angle": 0,
+            "asset": "import-929d489577465baf268e0a1fe09232a12bb784b44e6aae0c473dcea8f2a2d509",
+            "instanceName": "Surround",
+            "objectId": "15a14788-c922-4728-9bde-c24a8083520b",
+            "rotationX": 0,
+            "rotationZ": 45,
+            "scale": [
+                7.353910524340095,
+                0.12,
+                5.2
+            ],
+            "x": 28.6,
+            "y": 1.6,
+            "z": -14.559999999999999
+        },
+        {
+            "angle": 0,
+            "asset": "import-929d489577465baf268e0a1fe09232a12bb784b44e6aae0c473dcea8f2a2d509",
+            "instanceName": "Surround",
+            "objectId": "5161e013-dbf6-42af-9dad-b7f393c0e95c",
+            "rotationX": 0,
+            "rotationZ": 45,
+            "scale": [
+                7.353910524340095,
+                0.12,
+                5.2
+            ],
+            "x": 28.6,
+            "y": 1.6,
+            "z": 14.559999999999999
+        },
+        {
+            "angle": 0,
+            "asset": "import-8f7c012ce415684c75588c90c34c8d3cca42792df97467384d5c33cf6a43a285",
+            "instanceName": "Sideline",
+            "objectId": "6468c673-4f1c-4143-9962-a95332cb95c6",
+            "rotationX": 0,
+            "rotationZ": 45,
+            "scale": [
+                4.497199128346443,
+                0.12,
+                0.10600000000000001
+            ],
+            "x": 23.32,
+            "y": 1.653,
+            "z": -7.526
+        },
+        {
+            "angle": 0,
+            "asset": "import-8f7c012ce415684c75588c90c34c8d3cca42792df97467384d5c33cf6a43a285",
+            "instanceName": "Sideline",
+            "objectId": "852c15ba-80e7-4183-9588-96b04bbe98ae",
+            "rotationX": 0,
+            "rotationZ": 45,
+            "scale": [
+                4.497199128346443,
+                0.12,
+                0.10600000000000001
+            ],
+            "x": 23.32,
+            "y": 1.653,
+            "z": -6.36
+        },
+        {
+            "angle": 0,
+            "asset": "import-8f7c012ce415684c75588c90c34c8d3cca42792df97467384d5c33cf6a43a285",
+            "instanceName": "Sideline",
+            "objectId": "0457f334-c21d-4cc7-b43f-1404d241da8e",
+            "rotationX": 0,
+            "rotationZ": 45,
+            "scale": [
+                4.497199128346443,
+                0.12,
+                0.10600000000000001
+            ],
+            "x": 23.32,
+            "y": 1.653,
+            "z": 6.36
+        },
+        {
+            "angle": 0,
+            "asset": "import-8f7c012ce415684c75588c90c34c8d3cca42792df97467384d5c33cf6a43a285",
+            "instanceName": "Sideline",
+            "objectId": "7934bfca-b504-41ae-b1a2-89a9503c22ca",
+            "rotationX": 0,
+            "rotationZ": 45,
+            "scale": [
+                4.497199128346443,
+                0.12,
+                0.10600000000000001
+            ],
+            "x": 23.32,
+            "y": 1.653,
+            "z": 7.526
+        },
+        {
+            "angle": 0,
+            "asset": "import-8f7c012ce415684c75588c90c34c8d3cca42792df97467384d5c33cf6a43a285",
+            "instanceName": "Court line",
+            "objectId": "b74bba7e-9ecc-4357-8cd9-01507dad1801",
+            "rotationX": 0,
+            "rotationZ": 45,
+            "scale": [
+                0.1221739096534117,
+                0.12,
+                7.632000000000001
+            ],
+            "x": 16.96,
+            "y": -4.6858,
+            "z": 0
+        },
+        {
+            "angle": 0,
+            "asset": "import-8f7c012ce415684c75588c90c34c8d3cca42792df97467384d5c33cf6a43a285",
+            "instanceName": "Court line",
+            "objectId": "3927df7e-23d3-4433-9176-a2bff0ed4d2b",
+            "rotationX": 0,
+            "rotationZ": 45,
+            "scale": [
+                0.1221739096534117,
+                0.12,
+                6.36
+            ],
+            "x": 19.716,
+            "y": -1.9297999999999988,
+            "z": 0
+        },
+        {
+            "angle": 0,
+            "asset": "import-8f7c012ce415684c75588c90c34c8d3cca42792df97467384d5c33cf6a43a285",
+            "instanceName": "Court line",
+            "objectId": "a7394590-8da2-468d-a267-ddfc7ad6bb16",
+            "rotationX": 0,
+            "rotationZ": 45,
+            "scale": [
+                0.10200368872006542,
+                0.12,
+                5.3100000000000005
+            ],
+            "x": 22.479,
+            "y": 4.670949999999998,
+            "z": 0
+        },
+        {
+            "angle": 0,
+            "asset": "import-8f7c012ce415684c75588c90c34c8d3cca42792df97467384d5c33cf6a43a285",
+            "instanceName": "Court line",
+            "objectId": "11c82a28-d00e-41a9-9a9d-78152d64a470",
+            "rotationX": 0,
+            "rotationZ": 45,
+            "scale": [
+                0.10200368872006542,
+                0.12,
+                6.372
+            ],
+            "x": 24.78,
+            "y": 6.97195,
+            "z": 0
+        },
+        {
+            "angle": 0,
+            "asset": "import-8f7c012ce415684c75588c90c34c8d3cca42792df97467384d5c33cf6a43a285",
+            "instanceName": "Service split",
+            "objectId": "2cca9d5b-5d34-4966-9ff7-38596cfdcdde",
+            "rotationX": 0,
+            "rotationZ": 45,
+            "scale": [
+                2.5484128393963177,
+                0.12,
+                0.1272
+            ],
+            "x": 23.32,
+            "y": 1.6636000000000002,
+            "z": 0
+        },
+        {
+            "angle": 0,
+            "asset": "import-257c666f6793d221d072513e22bffd98fe6b13acd22892ca0fe1f2e6085349c0",
+            "instanceName": "Net",
+            "objectId": "af8ea877-a849-4fc4-8bbf-47eba933af6d",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                0.1,
+                0.46,
+                7.6
+            ],
+            "x": 11,
+            "y": 1.6,
+            "z": 0
+        },
+        {
+            "angle": 0,
+            "asset": "import-2e8d7f89771bdb173fd7afead906112fa6a64ff1c7bba983d836a3cb3f07f031",
+            "instanceName": "Net tape",
+            "objectId": "5e2b189e-d70e-4d27-b9de-abdac4f301e3",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                0.1,
+                0.115,
+                7.6
+            ],
+            "x": 10.84,
+            "y": 2.0500000000000003,
+            "z": 0
+        },
+        {
+            "angle": 0,
+            "asset": "import-257c666f6793d221d072513e22bffd98fe6b13acd22892ca0fe1f2e6085349c0",
+            "instanceName": "Post",
+            "objectId": "0e28d215-3ecc-4ac0-9414-c9fe144e1696",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                0.16,
+                0.75,
+                0.16
+            ],
+            "x": 11,
+            "y": 1.6,
+            "z": -3.78
+        },
+        {
+            "angle": 0,
+            "asset": "import-257c666f6793d221d072513e22bffd98fe6b13acd22892ca0fe1f2e6085349c0",
+            "instanceName": "Post",
+            "objectId": "b0361484-10c3-419d-ac74-300a863251dc",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                0.16,
+                0.75,
+                0.16
+            ],
+            "x": 11,
+            "y": 1.6,
+            "z": 3.78
+        },
+        {
+            "angle": 0,
+            "asset": "import-8f7c012ce415684c75588c90c34c8d3cca42792df97467384d5c33cf6a43a285",
+            "instanceName": "Foot mark",
+            "objectId": "e9257f1d-50df-4815-9597-c622e4ed030a",
+            "rotationX": 0,
+            "rotationZ": 45,
+            "scale": [
+                0.11242997820866106,
+                0.12,
+                0.265
+            ],
+            "x": 16.387600000000003,
+            "y": -5.258199999999999,
+            "z": -5.300000000000001
+        },
+        {
+            "angle": 0,
+            "asset": "import-8f7c012ce415684c75588c90c34c8d3cca42792df97467384d5c33cf6a43a285",
+            "instanceName": "Foot mark",
+            "objectId": "a7e2c81e-04d3-4d21-ae40-d49cca155410",
+            "rotationX": 0,
+            "rotationZ": 45,
+            "scale": [
+                0.11242997820866106,
+                0.12,
+                0.265
+            ],
+            "x": 16.387600000000003,
+            "y": -5.258199999999999,
+            "z": -2.6500000000000004
+        },
+        {
+            "angle": 0,
+            "asset": "import-8f7c012ce415684c75588c90c34c8d3cca42792df97467384d5c33cf6a43a285",
+            "instanceName": "Foot mark",
+            "objectId": "7d57dd0c-80fa-412b-87cd-2c284b1a46e1",
+            "rotationX": 0,
+            "rotationZ": 45,
+            "scale": [
+                0.11242997820866106,
+                0.12,
+                0.265
+            ],
+            "x": 16.387600000000003,
+            "y": -5.258199999999999,
+            "z": 0
+        },
+        {
+            "angle": 0,
+            "asset": "import-8f7c012ce415684c75588c90c34c8d3cca42792df97467384d5c33cf6a43a285",
+            "instanceName": "Foot mark",
+            "objectId": "9aaef398-af5a-4b47-8ee9-43999d63f811",
+            "rotationX": 0,
+            "rotationZ": 45,
+            "scale": [
+                0.11242997820866106,
+                0.12,
+                0.265
+            ],
+            "x": 16.387600000000003,
+            "y": -5.258199999999999,
+            "z": 2.6500000000000004
+        },
+        {
+            "angle": 0,
+            "asset": "import-8f7c012ce415684c75588c90c34c8d3cca42792df97467384d5c33cf6a43a285",
+            "instanceName": "Foot mark",
+            "objectId": "0f2203ee-d9c1-43e8-be5e-89fac812b815",
+            "rotationX": 0,
+            "rotationZ": 45,
+            "scale": [
+                0.11242997820866106,
+                0.12,
+                0.265
+            ],
+            "x": 16.387600000000003,
+            "y": -5.258199999999999,
+            "z": 5.300000000000001
+        },
+        {
+            "angle": 0,
+            "asset": "import-f1a561cbd5ad428283754150ef859e3f1bc6a72634bc4e7d53ca94f1ff757bb8",
+            "instanceName": "Pavilion",
+            "objectId": "89464267-79b2-4d98-8583-829a33a4f740",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                0.4,
+                4.2,
+                6
+            ],
+            "x": 16,
+            "y": 5.6,
+            "z": 0
+        },
+        {
+            "angle": 0,
+            "asset": "import-8e48c1ab1b65a94870b297637215545ffd04077e540e2f0336353d388f7ba584",
+            "instanceName": "Rail",
+            "objectId": "b7e87e13-63a0-4d9c-858e-efe9a4d48977",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                0.1,
+                0.12,
+                6
+            ],
+            "x": 15.69,
+            "y": 5.949999999999999,
+            "z": 0
+        },
+        {
+            "angle": 0,
+            "asset": "import-24cda327ace56c031a85bbb9b630ea6e8d6121f9adc3524df68e02259b68c76d",
+            "instanceName": "Supporter",
+            "objectId": "152f49ff-4ebe-4b38-9027-b3fe04f259cf",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                0.15,
+                0.84,
+                0.8
+            ],
+            "x": 15.58,
+            "y": 6.15,
+            "z": -7.5
+        },
+        {
+            "angle": 0,
+            "asset": "import-5d24cd94446b6fe8097ab7b2e85989b917acd70def1d8e48f8b8d3108c819ffd",
+            "instanceName": "Face",
+            "objectId": "97d10b5c-a2e4-4877-bd1d-a49acb7ac341",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                0.15,
+                0.48,
+                0.54
+            ],
+            "x": 15.59,
+            "y": 7.02,
+            "z": -7.5
+        },
+        {
+            "angle": 0,
+            "asset": "import-434aacb9c657955b72a8c113afe54ec148055cb463b7ad1f44b3a7401cb20c9f",
+            "instanceName": "Supporter",
+            "objectId": "1ca06dba-c4f5-4185-a136-abd7eda0f124",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                0.15,
+                0.84,
+                0.8
+            ],
+            "x": 15.58,
+            "y": 6.15,
+            "z": -6.5
+        },
+        {
+            "angle": 0,
+            "asset": "import-5d24cd94446b6fe8097ab7b2e85989b917acd70def1d8e48f8b8d3108c819ffd",
+            "instanceName": "Face",
+            "objectId": "95165d2c-675e-41e7-bdd7-c37693e79b0c",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                0.15,
+                0.48,
+                0.54
+            ],
+            "x": 15.59,
+            "y": 7.02,
+            "z": -6.5
+        },
+        {
+            "angle": 0,
+            "asset": "import-675c4d266dbbf0b8cfb6a26946547805a41cf454fd8b5d904454ea40f6110887",
+            "instanceName": "Supporter",
+            "objectId": "4c1ead7c-9027-4996-9550-c9f10dc16c0f",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                0.15,
+                0.84,
+                0.8
+            ],
+            "x": 15.58,
+            "y": 6.15,
+            "z": -5.5
+        },
+        {
+            "angle": 0,
+            "asset": "import-5d24cd94446b6fe8097ab7b2e85989b917acd70def1d8e48f8b8d3108c819ffd",
+            "instanceName": "Face",
+            "objectId": "b292c232-3b92-4e61-b1ea-5fcd90c72d50",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                0.15,
+                0.48,
+                0.54
+            ],
+            "x": 15.59,
+            "y": 7.02,
+            "z": -5.5
+        },
+        {
+            "angle": 0,
+            "asset": "import-408450aaeb6dc6ecb975f44a83dbbdde17c9b3a766f8ea468464a8fac489a253",
+            "instanceName": "Supporter",
+            "objectId": "c1123f2b-56b8-40c7-bdb8-e2846e46c605",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                0.15,
+                0.84,
+                0.8
+            ],
+            "x": 15.58,
+            "y": 6.15,
+            "z": -4.5
+        },
+        {
+            "angle": 0,
+            "asset": "import-5d24cd94446b6fe8097ab7b2e85989b917acd70def1d8e48f8b8d3108c819ffd",
+            "instanceName": "Face",
+            "objectId": "19a4f759-6d0a-44cb-9360-f395de6fa5a4",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                0.15,
+                0.48,
+                0.54
+            ],
+            "x": 15.59,
+            "y": 7.02,
+            "z": -4.5
+        },
+        {
+            "angle": 0,
+            "asset": "import-408450aaeb6dc6ecb975f44a83dbbdde17c9b3a766f8ea468464a8fac489a253",
+            "instanceName": "Supporter",
+            "objectId": "c6e6edce-ba7a-43b5-9664-220e26a17663",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                0.15,
+                0.84,
+                0.8
+            ],
+            "x": 15.58,
+            "y": 6.15,
+            "z": -3.5
+        },
+        {
+            "angle": 0,
+            "asset": "import-5d24cd94446b6fe8097ab7b2e85989b917acd70def1d8e48f8b8d3108c819ffd",
+            "instanceName": "Face",
+            "objectId": "d10ce819-b023-4176-9f46-61904404df80",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                0.15,
+                0.48,
+                0.54
+            ],
+            "x": 15.59,
+            "y": 7.02,
+            "z": -3.5
+        },
+        {
+            "angle": 0,
+            "asset": "import-24cda327ace56c031a85bbb9b630ea6e8d6121f9adc3524df68e02259b68c76d",
+            "instanceName": "Supporter",
+            "objectId": "d2969b1e-1232-4e16-8c28-aa7a2ffab8d7",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                0.15,
+                0.84,
+                0.8
+            ],
+            "x": 15.58,
+            "y": 6.15,
+            "z": -2.5
+        },
+        {
+            "angle": 0,
+            "asset": "import-5d24cd94446b6fe8097ab7b2e85989b917acd70def1d8e48f8b8d3108c819ffd",
+            "instanceName": "Face",
+            "objectId": "73bbf261-aa2b-4a3f-b46d-79109c57f8d0",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                0.15,
+                0.48,
+                0.54
+            ],
+            "x": 15.59,
+            "y": 7.02,
+            "z": -2.5
+        },
+        {
+            "angle": 0,
+            "asset": "import-434aacb9c657955b72a8c113afe54ec148055cb463b7ad1f44b3a7401cb20c9f",
+            "instanceName": "Supporter",
+            "objectId": "f84aadc6-c22d-488c-841f-61d919184d03",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                0.15,
+                0.84,
+                0.8
+            ],
+            "x": 15.58,
+            "y": 6.15,
+            "z": -1.5
+        },
+        {
+            "angle": 0,
+            "asset": "import-5d24cd94446b6fe8097ab7b2e85989b917acd70def1d8e48f8b8d3108c819ffd",
+            "instanceName": "Face",
+            "objectId": "f7f233f9-7cbb-426f-a6d1-b9a406424a91",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                0.15,
+                0.48,
+                0.54
+            ],
+            "x": 15.59,
+            "y": 7.02,
+            "z": -1.5
+        },
+        {
+            "angle": 0,
+            "asset": "import-675c4d266dbbf0b8cfb6a26946547805a41cf454fd8b5d904454ea40f6110887",
+            "instanceName": "Supporter",
+            "objectId": "15306006-0b04-4a78-9da8-03aba373b5e2",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                0.15,
+                0.84,
+                0.8
+            ],
+            "x": 15.58,
+            "y": 6.15,
+            "z": -0.5
+        },
+        {
+            "angle": 0,
+            "asset": "import-5d24cd94446b6fe8097ab7b2e85989b917acd70def1d8e48f8b8d3108c819ffd",
+            "instanceName": "Face",
+            "objectId": "fd16089d-8a3e-4d6c-8e07-0bb905a5d10a",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                0.15,
+                0.48,
+                0.54
+            ],
+            "x": 15.59,
+            "y": 7.02,
+            "z": -0.5
+        },
+        {
+            "angle": 0,
+            "asset": "import-675c4d266dbbf0b8cfb6a26946547805a41cf454fd8b5d904454ea40f6110887",
+            "instanceName": "Supporter",
+            "objectId": "bd413e95-5c22-4e2e-ab8d-0f693814e22b",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                0.15,
+                0.84,
+                0.8
+            ],
+            "x": 15.58,
+            "y": 6.15,
+            "z": 0.5
+        },
+        {
+            "angle": 0,
+            "asset": "import-5d24cd94446b6fe8097ab7b2e85989b917acd70def1d8e48f8b8d3108c819ffd",
+            "instanceName": "Face",
+            "objectId": "3249e2a3-387a-4584-aa82-cd8252927f9f",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                0.15,
+                0.48,
+                0.54
+            ],
+            "x": 15.59,
+            "y": 7.02,
+            "z": 0.5
+        },
+        {
+            "angle": 0,
+            "asset": "import-408450aaeb6dc6ecb975f44a83dbbdde17c9b3a766f8ea468464a8fac489a253",
+            "instanceName": "Supporter",
+            "objectId": "9521af7f-2eee-4db0-b966-cf27cecd8acb",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                0.15,
+                0.84,
+                0.8
+            ],
+            "x": 15.58,
+            "y": 6.15,
+            "z": 1.5
+        },
+        {
+            "angle": 0,
+            "asset": "import-5d24cd94446b6fe8097ab7b2e85989b917acd70def1d8e48f8b8d3108c819ffd",
+            "instanceName": "Face",
+            "objectId": "3cf239b8-a795-4984-aadf-36a95cebba52",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                0.15,
+                0.48,
+                0.54
+            ],
+            "x": 15.59,
+            "y": 7.02,
+            "z": 1.5
+        },
+        {
+            "angle": 0,
+            "asset": "import-24cda327ace56c031a85bbb9b630ea6e8d6121f9adc3524df68e02259b68c76d",
+            "instanceName": "Supporter",
+            "objectId": "21e10264-1766-43d5-be71-36f220c84fcf",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                0.15,
+                0.84,
+                0.8
+            ],
+            "x": 15.58,
+            "y": 6.15,
+            "z": 2.5
+        },
+        {
+            "angle": 0,
+            "asset": "import-5d24cd94446b6fe8097ab7b2e85989b917acd70def1d8e48f8b8d3108c819ffd",
+            "instanceName": "Face",
+            "objectId": "3bd485c9-5384-4e77-b59e-0c8299da5688",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                0.15,
+                0.48,
+                0.54
+            ],
+            "x": 15.59,
+            "y": 7.02,
+            "z": 2.5
+        },
+        {
+            "angle": 0,
+            "asset": "import-434aacb9c657955b72a8c113afe54ec148055cb463b7ad1f44b3a7401cb20c9f",
+            "instanceName": "Supporter",
+            "objectId": "742fbfe8-4400-4a63-ad6f-7bd07ebb0f54",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                0.15,
+                0.84,
+                0.8
+            ],
+            "x": 15.58,
+            "y": 6.15,
+            "z": 3.5
+        },
+        {
+            "angle": 0,
+            "asset": "import-5d24cd94446b6fe8097ab7b2e85989b917acd70def1d8e48f8b8d3108c819ffd",
+            "instanceName": "Face",
+            "objectId": "f578f0b2-c065-4b19-adec-3d50e1420fb5",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                0.15,
+                0.48,
+                0.54
+            ],
+            "x": 15.59,
+            "y": 7.02,
+            "z": 3.5
+        },
+        {
+            "angle": 0,
+            "asset": "import-434aacb9c657955b72a8c113afe54ec148055cb463b7ad1f44b3a7401cb20c9f",
+            "instanceName": "Supporter",
+            "objectId": "890153be-b42b-4908-a156-563861ceaaef",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                0.15,
+                0.84,
+                0.8
+            ],
+            "x": 15.58,
+            "y": 6.15,
+            "z": 4.5
+        },
+        {
+            "angle": 0,
+            "asset": "import-5d24cd94446b6fe8097ab7b2e85989b917acd70def1d8e48f8b8d3108c819ffd",
+            "instanceName": "Face",
+            "objectId": "5c5b87b2-ce27-4cc9-82d7-2521dc36d469",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                0.15,
+                0.48,
+                0.54
+            ],
+            "x": 15.59,
+            "y": 7.02,
+            "z": 4.5
+        },
+        {
+            "angle": 0,
+            "asset": "import-675c4d266dbbf0b8cfb6a26946547805a41cf454fd8b5d904454ea40f6110887",
+            "instanceName": "Supporter",
+            "objectId": "ccd2fcc0-63dc-40e3-b824-0ffd4b2d3ca8",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                0.15,
+                0.84,
+                0.8
+            ],
+            "x": 15.58,
+            "y": 6.15,
+            "z": 5.5
+        },
+        {
+            "angle": 0,
+            "asset": "import-5d24cd94446b6fe8097ab7b2e85989b917acd70def1d8e48f8b8d3108c819ffd",
+            "instanceName": "Face",
+            "objectId": "b20e4a34-b0db-44d5-a5f8-a3b089a6abd3",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                0.15,
+                0.48,
+                0.54
+            ],
+            "x": 15.59,
+            "y": 7.02,
+            "z": 5.5
+        },
+        {
+            "angle": 0,
+            "asset": "import-408450aaeb6dc6ecb975f44a83dbbdde17c9b3a766f8ea468464a8fac489a253",
+            "instanceName": "Supporter",
+            "objectId": "3ea26f3b-cbbb-4463-af4d-5b1741dd415a",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                0.15,
+                0.84,
+                0.8
+            ],
+            "x": 15.58,
+            "y": 6.15,
+            "z": 6.5
+        },
+        {
+            "angle": 0,
+            "asset": "import-5d24cd94446b6fe8097ab7b2e85989b917acd70def1d8e48f8b8d3108c819ffd",
+            "instanceName": "Face",
+            "objectId": "b5197792-7ac8-4eff-abe0-d74e32fe5a1b",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                0.15,
+                0.48,
+                0.54
+            ],
+            "x": 15.59,
+            "y": 7.02,
+            "z": 6.5
+        },
+        {
+            "angle": 0,
+            "asset": "import-24cda327ace56c031a85bbb9b630ea6e8d6121f9adc3524df68e02259b68c76d",
+            "instanceName": "Supporter",
+            "objectId": "33ec3da5-07f9-40ff-92f6-3a7bad88b72b",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                0.15,
+                0.84,
+                0.8
+            ],
+            "x": 15.58,
+            "y": 6.15,
+            "z": 7.5
+        },
+        {
+            "angle": 0,
+            "asset": "import-5d24cd94446b6fe8097ab7b2e85989b917acd70def1d8e48f8b8d3108c819ffd",
+            "instanceName": "Face",
+            "objectId": "2dc61c69-8173-45f9-acd9-9cf4e5f1042b",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                0.15,
+                0.48,
+                0.54
+            ],
+            "x": 15.59,
+            "y": 7.02,
+            "z": 7.5
+        },
+        {
+            "angle": 90,
+            "asset": "import-c2955ceabcac2265b95f7b2bbe32099159f9b1aa27e91c3d955350f22d3ed442",
+            "instanceName": "Ace",
+            "objectId": "1dd25502-ced2-49ed-9bcc-69a5ea7c4ee8",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                1,
+                0.82,
+                0.92
+            ],
+            "x": 7.8,
+            "y": -1.63,
+            "z": -0.27
+        },
+        {
+            "angle": 90,
+            "asset": "import-73fe888228032c0118c5c5ea69ce0b3e927b65cb2b1595d7aa8c36627dbdfa8d",
+            "instanceName": "Rival",
+            "objectId": "16d1a777-2806-49fb-a6f8-b545e265bba8",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                1,
+                0.82,
+                0.92
+            ],
+            "x": 14.25,
+            "y": 4.609999999999999,
+            "z": -0.27
+        },
+        {
+            "angle": 0,
+            "asset": "import-be890696ecd7a3423bd573065035171ebee7a2c5476dd449890180541c3eeb9e",
+            "instanceName": "Ball",
+            "objectId": "ea04d5d2-64a4-47d2-a775-f6afec1724c7",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                0.3,
+                0.3,
+                0.3
+            ],
+            "x": 14,
+            "y": 5.33,
+            "z": 0
+        },
+        {
+            "angle": 0,
+            "asset": "import-29bbd77baac3e501dd4cfdeed4e6236f2a508e665db9c687ad2694c93b41001a",
+            "instanceName": "Ace racket",
+            "objectId": "b0e9651e-7c66-4dce-898d-7377d7886256",
+            "rotationX": 0,
+            "rotationZ": 90,
+            "scale": [
+                0.69,
+                0.25,
+                0.41
+            ],
+            "x": 7.73,
+            "y": -0.8299999999999998,
+            "z": 0.35
+        },
+        {
+            "angle": 0,
+            "asset": "import-29bbd77baac3e501dd4cfdeed4e6236f2a508e665db9c687ad2694c93b41001a",
+            "instanceName": "Rival racket",
+            "objectId": "916b9d40-16d4-41e9-bda7-d0fde675c805",
+            "rotationX": 0,
+            "rotationZ": 90,
+            "scale": [
+                0.69,
+                0.25,
+                0.41
+            ],
+            "x": 14.08,
+            "y": 5.390000000000001,
+            "z": 0.35
+        }
+    ],
+    "rules": [
+        [
+            "start",
+            "always",
+            "",
+            "stream",
+            "50"
+        ],
+        [
+            "start",
+            "always",
+            "",
+            "music",
+            {
+                "$asset": "2a1a8152d6409f5acaf94d8d2164a7ef49be4cdbd9d4d119f7ae18d120051947"
+            }
+        ],
+        [
+            "start",
+            "always",
+            "",
+            "bind",
+            "west=Left"
+        ],
+        [
+            "start",
+            "always",
+            "",
+            "bind",
+            "east=Right"
+        ],
+        [
+            "start",
+            "always",
+            "",
+            "bind",
+            "line=Center"
+        ],
+        [
+            "start",
+            "always",
+            "",
+            "bind",
+            "aimUp=Up"
+        ],
+        [
+            "start",
+            "always",
+            "",
+            "bind",
+            "aimDown=Down"
+        ],
+        [
+            "start",
+            "always",
+            "",
+            "hud",
+            {
+                "$asset": "e1c79134ffd8992d3cb6f7c8878ac2d3b20b62d794dbd61fd6181ca8455cf931"
+            }
+        ],
+        [
+            "start",
+            "always",
+            "",
+            "hud",
+            {
+                "$asset": "e5eb3f00ebbdf7b6aa3a5ec059baab289c5f7ce2e55acf5ef84d025f69f81715"
+            }
+        ],
+        [
+            "start",
+            "always",
+            "",
+            "hud",
+            {
+                "$asset": "01240cfa3ca1210b4d12b38fba1113ba761128b3f9c986e3621203097ac8710c"
+            }
+        ],
+        [
+            "start",
+            "always",
+            "",
+            "hud",
+            {
+                "$asset": "7d621c7821063ccbf3c8ef0a6c517380d3a4e78adab12251b9006ec78a041d41"
+            }
+        ],
+        [
+            "start",
+            "always",
+            "",
+            "set",
+            "Ready=1"
+        ],
+        [
+            "pressed:west",
+            "always",
+            "",
+            "after",
+            "westHold=245"
+        ],
+        [
+            "pressed:west",
+            "always",
+            "",
+            "call",
+            "west"
+        ],
+        [
+            "held:west",
+            "cooldown",
+            "westHold=180",
+            "call",
+            "west"
+        ],
+        [
+            "function:west",
+            "compare",
+            "Player>-2",
+            "move",
+            "1dd25502-ced2-49ed-9bcc-69a5ea7c4ee8|0,-1.25"
+        ],
+        [
+            "function:west",
+            "compare",
+            "Player>-2",
+            "move",
+            "b0e9651e-7c66-4dce-898d-7377d7886256|0,-1.25"
+        ],
+        [
+            "function:west",
+            "compare",
+            "Player>-2",
+            "add",
+            "Player=-1"
+        ],
+        [
+            "pressed:east",
+            "always",
+            "",
+            "after",
+            "eastHold=245"
+        ],
+        [
+            "pressed:east",
+            "always",
+            "",
+            "call",
+            "east"
+        ],
+        [
+            "held:east",
+            "cooldown",
+            "eastHold=180",
+            "call",
+            "east"
+        ],
+        [
+            "function:east",
+            "compare",
+            "Player<2",
+            "move",
+            "1dd25502-ced2-49ed-9bcc-69a5ea7c4ee8|0,1.25"
+        ],
+        [
+            "function:east",
+            "compare",
+            "Player<2",
+            "move",
+            "b0e9651e-7c66-4dce-898d-7377d7886256|0,1.25"
+        ],
+        [
+            "function:east",
+            "compare",
+            "Player<2",
+            "add",
+            "Player=1"
+        ],
+        [
+            "pressed:aimUp",
+            "compare",
+            "Ready==0",
+            "set",
+            "Line=1"
+        ],
+        [
+            "pressed:aimUp",
+            "compare",
+            "Ready==0",
+            "hud",
+            {
+                "$asset": "6127c44b470eb66c9d304c8017ef98001a64cd0d51f5e348a938a617c52df3ab"
+            }
+        ],
+        [
+            "pressed:aimDown",
+            "compare",
+            "Ready==0",
+            "set",
+            "Line=0"
+        ],
+        [
+            "pressed:aimDown",
+            "compare",
+            "Ready==0",
+            "hud",
+            {
+                "$asset": "826e66b1cf78574b0f7571c37e4dd2d7128d87f91fb509903871e37fd20683a3"
+            }
+        ],
+        [
+            "pressed:line",
+            "compare",
+            "Ready==0",
+            "set",
+            "Line=1"
+        ],
+        [
+            "pressed:line",
+            "compare",
+            "Ready==0",
+            "hud",
+            {
+                "$asset": "6127c44b470eb66c9d304c8017ef98001a64cd0d51f5e348a938a617c52df3ab"
+            }
+        ],
+        [
+            "pressed:line",
+            "compare",
+            "Ready==1",
+            "emit",
+            "serve"
+        ],
+        [
+            "signal:serve",
+            "always",
+            "",
+            "pauseMusic",
+            ""
+        ],
+        [
+            "signal:serve",
+            "always",
+            "",
+            "set",
+            "Ready=0"
+        ],
+        [
+            "signal:serve",
+            "always",
+            "",
+            "set",
+            "Line=0"
+        ],
+        [
+            "signal:serve",
+            "always",
+            "",
+            "set",
+            "Hits=0"
+        ],
+        [
+            "signal:serve",
+            "always",
+            "",
+            "emit",
+            "incoming"
+        ],
+        [
+            "signal:incoming",
+            "always",
+            "",
+            "move",
+            "916b9d40-16d4-41e9-bda7-d0fde675c805|-0.55,-0.23"
+        ],
+        [
+            "signal:incoming",
+            "always",
+            "",
+            "after",
+            "recoverFar=185"
+        ],
+        [
+            "signal:incoming",
+            "always",
+            "",
+            "clearHud",
+            "Cue"
+        ],
+        [
+            "signal:incoming",
+            "always",
+            "",
+            "set",
+            "Side=-2"
+        ],
+        [
+            "signal:incoming",
+            "chance",
+            "50",
+            "set",
+            "Side=2"
+        ],
+        [
+            "signal:incoming",
+            "chance",
+            "35",
+            "calc",
+            "Side=Side/2"
+        ],
+        [
+            "signal:incoming",
+            "compare",
+            "Hits>1",
+            "call",
+            "vary"
+        ],
+        [
+            "function:vary",
+            "compare",
+            "Side==Player",
+            "calc",
+            "Side=-Side"
+        ],
+        [
+            "signal:incoming",
+            "always",
+            "",
+            "calc",
+            "Travel=Side-Ball"
+        ],
+        [
+            "signal:incoming",
+            "always",
+            "",
+            "calc",
+            "Ball=Side"
+        ],
+        [
+            "signal:incoming",
+            "always",
+            "",
+            "emit",
+            "flyIn"
+        ],
+        [
+            "signal:near",
+            "compare",
+            "Player==Ball",
+            "emit",
+            "strike"
+        ],
+        [
+            "signal:near",
+            "compare",
+            "Player!=Ball",
+            "emit",
+            "miss"
+        ],
+        [
+            "timer:recoverFar",
+            "always",
+            "",
+            "move",
+            "916b9d40-16d4-41e9-bda7-d0fde675c805|0.55,0.23"
+        ],
+        [
+            "timer:recoverNear",
+            "always",
+            "",
+            "move",
+            "b0e9651e-7c66-4dce-898d-7377d7886256|-0.49,-0.21"
+        ],
+        [
+            "signal:strike",
+            "always",
+            "",
+            "move",
+            "b0e9651e-7c66-4dce-898d-7377d7886256|0.49,0.21"
+        ],
+        [
+            "signal:strike",
+            "always",
+            "",
+            "after",
+            "recoverNear=175"
+        ],
+        [
+            "signal:strike",
+            "always",
+            "",
+            "add",
+            "Hits=1"
+        ],
+        [
+            "signal:strike",
+            "always",
+            "",
+            "calc",
+            "Aim=-Player"
+        ],
+        [
+            "signal:strike",
+            "compare",
+            "Line==1",
+            "calc",
+            "Aim=Player"
+        ],
+        [
+            "signal:strike",
+            "always",
+            "",
+            "clearHud",
+            "Cue"
+        ],
+        [
+            "signal:strike",
+            "always",
+            "",
+            "set",
+            "Line=0"
+        ],
+        [
+            "signal:strike",
+            "always",
+            "",
+            "calc",
+            "Travel=Aim-Ball"
+        ],
+        [
+            "signal:strike",
+            "always",
+            "",
+            "calc",
+            "Ball=Aim"
+        ],
+        [
+            "signal:strike",
+            "always",
+            "",
+            "emit",
+            "flyOut"
+        ],
+        [
+            "function:chase",
+            "compare",
+            "Bot<Ball",
+            "move",
+            "16d1a777-2806-49fb-a6f8-b545e265bba8|0,1.25"
+        ],
+        [
+            "function:chase",
+            "compare",
+            "Bot<Ball",
+            "move",
+            "916b9d40-16d4-41e9-bda7-d0fde675c805|0,1.25"
+        ],
+        [
+            "function:chase",
+            "compare",
+            "Bot<Ball",
+            "add",
+            "Bot=1"
+        ],
+        [
+            "function:chase",
+            "compare",
+            "Bot>Ball",
+            "move",
+            "16d1a777-2806-49fb-a6f8-b545e265bba8|0,-1.25"
+        ],
+        [
+            "function:chase",
+            "compare",
+            "Bot>Ball",
+            "move",
+            "916b9d40-16d4-41e9-bda7-d0fde675c805|0,-1.25"
+        ],
+        [
+            "function:chase",
+            "compare",
+            "Bot>Ball",
+            "add",
+            "Bot=-1"
+        ],
+        [
+            "signal:run",
+            "compare",
+            "Hits<5",
+            "call",
+            "chase"
+        ],
+        [
+            "signal:far",
+            "compare",
+            "Bot==Ball",
+            "emit",
+            "incoming"
+        ],
+        [
+            "signal:far",
+            "compare",
+            "Bot!=Ball",
+            "emit",
+            "point"
+        ],
+        [
+            "signal:point",
+            "always",
+            "",
+            "add",
+            "YOU=1"
+        ],
+        [
+            "signal:point",
+            "always",
+            "",
+            "set",
+            "Ready=2"
+        ],
+        [
+            "signal:point",
+            "always",
+            "",
+            "resumeMusic",
+            ""
+        ],
+        [
+            "signal:point",
+            "compare",
+            "YOU>=3",
+            "finish",
+            "Tide won!"
+        ],
+        [
+            "signal:point",
+            "always",
+            "",
+            "hud",
+            {
+                "$asset": "c03999cea5dce9600019f50181ba411f2b8b0b5a2baa8fd47569114b2d6c80ed"
+            }
+        ],
+        [
+            "signal:point",
+            "always",
+            "",
+            "after",
+            "again=950"
+        ],
+        [
+            "signal:miss",
+            "always",
+            "",
+            "add",
+            "CPU=1"
+        ],
+        [
+            "signal:miss",
+            "always",
+            "",
+            "set",
+            "Ready=2"
+        ],
+        [
+            "signal:miss",
+            "compare",
+            "CPU>=3",
+            "fail",
+            "Match lost"
+        ],
+        [
+            "signal:miss",
+            "always",
+            "",
+            "hud",
+            {
+                "$asset": "2340cce5db158c1d41fdecb4863ea7fff3b6dbf48f2db4cd497487e6adaadb5e"
+            }
+        ],
+        [
+            "signal:miss",
+            "always",
+            "",
+            "timeline",
+            {
+                "$asset": "8ffb7f7008468095e29a5a8c879dd9ca02cd7b70518098f59b8440158060420d"
+            }
+        ],
+        [
+            "signal:ready",
+            "always",
+            "",
+            "resumeMusic",
+            ""
+        ],
+        [
+            "signal:ready",
+            "always",
+            "",
+            "after",
+            "again=460"
+        ],
+        [
+            "timer:again",
+            "always",
+            "",
+            "call",
+            "chase"
+        ],
+        [
+            "timer:again",
+            "always",
+            "",
+            "call",
+            "chase"
+        ],
+        [
+            "timer:again",
+            "always",
+            "",
+            "call",
+            "chase"
+        ],
+        [
+            "timer:again",
+            "always",
+            "",
+            "call",
+            "chase"
+        ],
+        [
+            "timer:again",
+            "always",
+            "",
+            "set",
+            "Ready=1"
+        ],
+        [
+            "timer:again",
+            "always",
+            "",
+            "hud",
+            {
+                "$asset": "7d621c7821063ccbf3c8ef0a6c517380d3a4e78adab12251b9006ec78a041d41"
+            }
+        ],
+        [
+            "signal:flyIn",
+            "compare",
+            "Travel==-4",
+            "timeline",
+            {
+                "$asset": "1e3f29e2911b4636f2431604baf555c5711bdf0fa690f4a30d51838a42675bd4"
+            }
+        ],
+        [
+            "signal:flyIn",
+            "compare",
+            "Travel==-3",
+            "timeline",
+            {
+                "$asset": "ec9c28a79a28b3f3a7ef3d4328421c75f07c2a8c7364977dd4c83e2564499c8c"
+            }
+        ],
+        [
+            "signal:flyIn",
+            "compare",
+            "Travel==-2",
+            "timeline",
+            {
+                "$asset": "ee77d1e4e8860debf3b1b0367dc1acee179274a3ffd0fbb1464041f8958cdeb8"
+            }
+        ],
+        [
+            "signal:flyIn",
+            "compare",
+            "Travel==-1",
+            "timeline",
+            {
+                "$asset": "2f2fff3db7632b72448831232d2fedb99e004818415070acdc9ee2c218c53f01"
+            }
+        ],
+        [
+            "signal:flyIn",
+            "compare",
+            "Travel==0",
+            "timeline",
+            {
+                "$asset": "89d3a6281a45df71d773c863e295c93d096059ba279917cb38caf1f41681911b"
+            }
+        ],
+        [
+            "signal:flyIn",
+            "compare",
+            "Travel==1",
+            "timeline",
+            {
+                "$asset": "e6f84dad02b6fc1806506937932a454dc0dda1e2af2b1b829a54195700421d14"
+            }
+        ],
+        [
+            "signal:flyIn",
+            "compare",
+            "Travel==2",
+            "timeline",
+            {
+                "$asset": "f5f1d2c32a7be419bf13e7150a1a20b4266e5ca90166c22f8710481484ab7587"
+            }
+        ],
+        [
+            "signal:flyIn",
+            "compare",
+            "Travel==3",
+            "timeline",
+            {
+                "$asset": "c2dcf76f8c3286e61ce0ef7f2b358379596802870929a22a59b74c7d073092d8"
+            }
+        ],
+        [
+            "signal:flyIn",
+            "compare",
+            "Travel==4",
+            "timeline",
+            {
+                "$asset": "c19f80c7dd487f7bab6c1841876018ed2675cbc0dd95bf23081125084bb67eba"
+            }
+        ],
+        [
+            "signal:flyOut",
+            "compare",
+            "Travel==-4",
+            "timeline",
+            {
+                "$asset": "0a6834dac1c73b2a983f0ec2c4764b8de5df32cbfe616de818bf6b922ffe86fb"
+            }
+        ],
+        [
+            "signal:flyOut",
+            "compare",
+            "Travel==-2",
+            "timeline",
+            {
+                "$asset": "1fb815df31152729defdb35bf09755f2cd46436123c74d6eb1aa32883bff15e6"
+            }
+        ],
+        [
+            "signal:flyOut",
+            "compare",
+            "Travel==0",
+            "timeline",
+            {
+                "$asset": "b09a1be83c1148fb399547d1e9a2378d3c4ff2c14d45abbc0e116998dcf6bf17"
+            }
+        ],
+        [
+            "signal:flyOut",
+            "compare",
+            "Travel==2",
+            "timeline",
+            {
+                "$asset": "98bd061da11300cec6be3cc4c42b93401229fed118ad807d40ab9cd6d336a297"
+            }
+        ],
+        [
+            "signal:flyOut",
+            "compare",
+            "Travel==4",
+            "timeline",
+            {
+                "$asset": "0c4796bb89e9ec45be93c21a0462720ae560b3e6ad4b39d8161eeef3edabd687"
+            }
+        ]
+    ],
+    "sceneVersion": 5,
+    "shadows": false,
+    "spawn": {
+        "angle": 0,
+        "x": 0,
+        "z": 0
+    },
+    "version": 11
+}

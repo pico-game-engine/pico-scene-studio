@@ -1,4 +1,5 @@
 #pragma once
+#include <QJsonObject>
 #include <QString>
 #include <QByteArray>
 #include <QStringList>
@@ -18,3 +19,6 @@ struct InstallRequest {
 QStringList picoCalcPorts(QString &error);
 InstallResult installOnPicoCalc(QWidget *parent, const QString &name, const QByteArray &app,
                                 const InstallRequest *request=nullptr);
+
+QString testInstalledGame(QWidget *parent, const QString &app, const QString &digest,
+                          const QJsonObject &request, QJsonObject &result);

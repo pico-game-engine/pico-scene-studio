@@ -222,6 +222,22 @@ def tour(studio, folder):
         assert build["bytes"] > 0
     for project in sorted(folder.glob("*/*.picoproject")):
         studio.call("project.open", path=project.relative_to(folder).as_posix())
+        if project.stem=="PicoTennis":
+            studio.edit("play.project")
+            try:
+                assert studio.call("play.inspect")["game"]["kind"]=="splash"
+                for kind in ("menu","fade","level"):
+                    studio.call("play.input",key="Return")
+                    time.sleep(.08)
+                    game=studio.call("play.inspect")["game"]
+                    assert game["kind"]==kind, game["kind"]
+                assert game["state"]["counters"]["Ready"]==1
+                studio.call("play.input",key="Return")
+                time.sleep(.08)
+                assert studio.call("play.inspect")["game"]["state"]["counters"]["Ready"]==0
+                print("PicoTennis          Splash, menu, court and serve")
+            finally:
+                studio.call("play.stop")
         if project.stem=="Key Delivery":
             studio.edit("play.project")
             try:

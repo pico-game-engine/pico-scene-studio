@@ -1,4 +1,5 @@
 #include "tool_form.hpp"
+#include "asset_document.hpp"
 #include "world_editor.hpp"
 #include "studio_tools.hpp"
 #include "gameplay.hpp"
@@ -41,9 +42,16 @@ QStringList resourceBudget(const Scene &room,const Library &assets,qint64 *peak)
             QUuid id(arg.section('|',0,0));
             if(objectAction(op)) pinned.insert(id);
             if(actorAction(op)) moving.insert(id);
+            if(op=="attach") {
+                const QUuid parent(arg.section('|',1));
+                moving.insert(parent);
+                pinned.insert(parent);
+            }
         }
     }
     for(const auto &o:room.objects) pinned.insert(o.event.openTarget);
+    QMap<int,QSet<quint16>> palette;
+    QSet<QString> scanned;
     QMap<QString,qint64> costs;
     int paged=0,active=0,roads=0;
     QHash<QString,int> directions;
@@ -66,6 +74,11 @@ QStringList resourceBudget(const Scene &room,const Library &assets,qint64 *peak)
                 if(!sprites.contains(o.asset)) costs[asset->name]+=asset->directions*asset->poses*4;
                 sprites.insert(o.asset);
                 continue;
+            }
+            if(!scanned.contains(o.asset)) {
+                scanned.insert(o.asset);
+                for(const auto &face:asset->faces)
+                    palette[GameDisplay::paletteIndex(author::unpack565(face.color))].insert(face.color);
             }
             bool page=radius && o.event.trigger.isEmpty() && !pinned.contains(o.id);
             if(page) {
@@ -111,6 +124,14 @@ QStringList resourceBudget(const Scene &room,const Library &assets,qint64 *peak)
         "    Node execution "+kib(logic)+" · object records "+kib(objects)+" · loading workspace "+kib(scratch),
         QString("    Estimated startup peak %1 · %2 of %3 pages active · %4 road segments").arg(kib(estimate)).arg(active).arg(paged).arg(roads),
         "    Planning estimate only. Excludes VM, dynamic spawns and save snapshots. Verify with Device budget."};
+    int collisions=0;
+    for(auto i=palette.cbegin();i!=palette.cend();++i) if(i->size()>1 && ++collisions<=5) {
+        QStringList colors;
+        for(auto c:*i) colors<<QColor(author::unpack565(c)).name();
+        colors.sort();
+        lines<<QString("    RGB332 collision · %1 share index %2").arg(colors.mid(0,6).join(", ")).arg(i.key());
+    }
+    if(collisions>5) lines<<QString("    %1 more palette collisions").arg(collisions-5);
     for(auto name:names.mid(0,3)) lines<<"    "+name+"   "+kib(costs[name]);
     return lines;
 }

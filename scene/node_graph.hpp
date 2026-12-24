@@ -55,7 +55,7 @@ inline QString designerLabel(const Node &node) {
         {"hud","Open UI Designer"},{"panel","Open UI Designer"},
         {"function","Function parameters"},{"call","Call arguments"},
         {"invoke","Edit function"},{"box","Collision box"},
-        {"timeline","Edit timeline"},{"cameraPath","Edit timeline"},
+        {"lob","Edit lob"},{"timeline","Edit timeline"},{"cameraPath","Edit timeline"},
         {"route","Edit waypoints"},{"guard","Guard patrol"},{"machine","Edit states"}};
     return musicClip(op) || effectClip(op) ? QString("Open Audio Studio") : labels.value(op);
 }
@@ -154,7 +154,7 @@ inline QString caption(const QString &op) {
         {"soundIdle","Play if quiet"},
         {"fire","Fire weapon"},{"reload","Reload weapon"},{"miss","Shot missed"},{"rivalHit","Hit named rival"},{"rivalOut","Defeat named rival"},
         {"strike","Damage enemy"},{"trackQuest","Track quest"},{"revisit","Room revisited"},{"remember","Remember room"},{"guard","Watch for player"},{"quest","Advance quest"},{"stage","Quest stage is"},
-        {"timeline","Animate prop"},{"cameraPath","Camera timeline"},
+        {"lob","Lob projectile"},{"attach","Attach prop"},{"timeline","Animate prop"},{"cameraPath","Camera timeline"},
         {"machine","State machine"},{"notify","Send state event"},{"invoke","Run prop function"},{"inState","Prop state is"},
         {"box","Collision box"},{"body","Player physics"},{"leap","Jump in 3D"},{"avatar","Player model"},
         {"rig","3D camera"},{"particles","Particles"},{"panel","Open panel"},{"profile","Performance profiler"},

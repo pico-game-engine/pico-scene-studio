@@ -93,4 +93,6 @@
 <li>Choose <b>Title Menu Setup</b>. Inspect the check result before <b>Save Flow</b>.</li>
 <li>Open <b>View → Check project</b> to find disconnected screens or automatic loops. Choose <b>Show issue</b> to frame the affected branch. Repair the link and press F9 to play the project.</li>
 </ol>
+<h2>Use a texture as a logo</h2><ol><li>Drag a textured model or billboard onto a splash in Game Flow. Studio copies its texture or first frame.</li><li>Open <b>Edit Logo</b> and draw with Brush. Cancel discards the drawing. Apply to keep the draft, then save Game Flow.</li></ol>
+<p>For MCP use <code>flow.edit</code> with operation <code>paint</code>, screen id, optional texture asset key and an array of strokes. A stroke has x, y, optional toX and toY, color and width (1–80). Coordinates run from 0 to 319. Inspect the returned graph before <code>flow.save</code>.</p>
 </body></html>

@@ -11,6 +11,10 @@ struct GameDisplay {
     int width, height;
     bool round = false;
     int levels = 0;
+    bool preview332 = false;
+    static int paletteIndex(QRgb c) {
+        return (qRed(c)&224) | ((qGreen(c)&224)>>3) | (qBlue(c)>>6);
+    }
     bool monochrome() const { return levels==2; }
 
     QSize size() const { return {width,height}; }
@@ -26,6 +30,16 @@ struct GameDisplay {
                 scaled.width(),scaled.height()};
     }
     void present(QPainter &out,QRect area,QImage image) const {
+        if(preview332 && !levels) {
+            image=image.convertToFormat(QImage::Format_RGB32);
+            for(int y=0;y<image.height();++y) {
+                auto pixels=reinterpret_cast<QRgb *>(image.scanLine(y));
+                for(int x=0;x<image.width();++x) {
+                    const auto code=paletteIndex(pixels[x]);
+                    pixels[x]=qRgb((code>>5)*255/7,((code>>2)&7)*255/7,(code&3)*85);
+                }
+            }
+        }
         if (levels) {
             for (int y=0;y<image.height();++y) {
                 auto *pixels=reinterpret_cast<QRgb *>(image.scanLine(y));
@@ -87,6 +101,7 @@ struct GameTarget {
         const int levels=info.value("grayLevels").toInt();
         const int colors=levels==2 || levels==4 || levels==16 ? levels : 0;
         if (!display.monochrome()) display.levels=colors;
+        display.preview332=info["preview332"].toBool();
         return {automatic,display,colors};
     }
     QString label() const {

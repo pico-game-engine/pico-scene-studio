@@ -177,7 +177,7 @@ class Canvas final : public QWidget {
         if(valueType(n.op)!=valueType(op)) n.sharedValue={};
         n.op=op;
         if (!n.takesValue()) n.value.clear();
-        else if (sameTarget) n.value=id+(op=="collision" ? "|" : actorDefault(op).isEmpty() ? QString() : "|"+actorDefault(op));
+        else if (sameTarget) n.value=id+((op=="collision" || op=="attach") ? "|" : actorDefault(op).isEmpty() ? QString() : "|"+actorDefault(op));
         else if (!keep && n.sharedValue.isNull()) n.value=defaultValue(op);
         refresh();
     }

@@ -62,7 +62,7 @@ struct RuleIndex {
             QString value=displayValue(n);
             if (propReference(n.op)) {
                 QStringList names;
-                for (int k=0;k<(n.op=="collision" ? 2 : 1);++k) {
+                for (int k=0;k<((n.op=="collision" || n.op=="attach") ? 2 : 1);++k) {
                     const QUuid id(n.value.section('|',k,k));
                     const int index=scene.objectIndex(id);
                     if (id.isNull() || index<0) { names<<"Missing prop"; continue; }

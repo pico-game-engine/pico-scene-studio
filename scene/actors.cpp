@@ -1,6 +1,7 @@
 #include "actors.hpp"
 #include "navigation.hpp"
 #include <QLineF>
+#include <QScopeGuard>
 #include <cmath>
 
 bool ActorRoom::start(const Scene &room,const Library &library) {
@@ -17,6 +18,11 @@ bool ActorRoom::start(const Scene &room,const Library &library) {
             const auto op=row[i].toString(),arg=row[i+1].toString();
             if (op=="stream") radius=arg.toInt();
             if (op=="budget") {fps=arg.section(',',0,0).toInt();minKB=arg.section(',',1).toInt();}
+            if(op=="attach") {
+                const QUuid parent(arg.section('|',1));
+                pinned.insert(parent);
+                children.insert(parent,QUuid(arg.section('|',0,0)));
+            }
             if (objectAction(op)) pinned.insert(QUuid(arg.section('|',0,0)));
             if(op=="machine" && arg.contains(",touch,")) {
                 auto name="contact:"+arg.section('|',0,0);
@@ -57,11 +63,33 @@ bool ActorRoom::stream(QPointF eye) {
     return true;
 }
 
+void ActorRoom::inherit(const Object &before) {
+    const auto &after=level.objects.at(level.objectIndex(before.id));
+    const auto turn=after.angle-before.angle,a=qDegreesToRadians(turn);
+    for(const auto &id:children.values(before.id)) {
+        const int index=level.objectIndex(id);
+        if(index<0 || destroyed.contains(id)) continue;
+        auto &child=level.objects[index];
+        auto d=child.position-before.position;
+        child.position=after.position+QPointF(d.x()*cos(a)-d.y()*sin(a),d.x()*sin(a)+d.y()*cos(a));
+        child.height+=after.height-before.height;
+        child.angle+=turn;
+        changed.insert(id);
+    }
+}
+
 bool ActorRoom::command(const QString &action,const QString &arg,PlayState &state) {
     const QUuid id(arg.section('|',0,0));
     const auto index=level.objectIndex(id);
     if (index<0) return false;
     auto &obj=level.objects[index];
+    if(action=="attach") {
+        const QUuid parent(arg.section('|',1));
+        if(!children.contains(parent,id)) children.insert(parent,id);
+        return false;
+    }
+    const auto before=children.contains(id)?std::optional<Object>(obj):std::nullopt;
+    auto sync=qScopeGuard([&]{if(before) inherit(*before);});
     const auto args=arg.section('|',1).split(',');
     const QPointF delta(args.value(0).toDouble(),args.value(1).toDouble());
     if (action=="duplicate" || action=="spawn") {
@@ -133,6 +161,8 @@ void ActorRoom::advance(double dt,QPointF player) {
         const int i=level.objectIndex(it.key());
         if (i<0) continue;
         auto &obj=level.objects[i];
+        const auto before=children.contains(obj.id)?std::optional<Object>(obj):std::nullopt;
+        auto sync=qScopeGuard([&]{if(before) inherit(*before);});
         auto &m=it.value();
         QPointF goal=player;
         const double distance=QLineF(obj.position,player).length();

@@ -211,7 +211,7 @@ class Editor : public QMainWindow {
     QString writeManifest(const QString &manifest,const QString &key,QJsonValue value);
     bool updateManifest(const QString &manifest, const QString &key, QJsonValue value);
     QPushButton *objectNodes;
-    enum class BuildTarget { AppFile, Package, Device, Check };
+    enum class BuildTarget { AppFile, Package, Device, Test, Check };
     QDockWidget *problems=nullptr,*roomsDock=nullptr;
     QTreeWidget *problemList=nullptr;
     QLabel *problemSummary=nullptr;
@@ -279,6 +279,8 @@ class Editor : public QMainWindow {
     QList<QAction *> projectActions;
     void archiveProject();
     void showProjectAssets(const QString &source);
+    QString shareGraph(const QJsonObject &request,QJsonObject &result);
+    void shareGraphDialog();
     QString manageAsset(const QString &source,const QJsonObject &request,QJsonObject &result);
     void upgradeProject();
     void storeModels(const QStringList &keys);
@@ -557,6 +559,15 @@ Editor::Editor() {
         }
     });
     projects->addSeparator();
+    projects->addAction("Share Scene Rules…",this,[this]{shareGraphDialog();});
+    projects->addAction("PicoTennis Example…",this,[this] {
+        const auto folder=QFileDialog::getSaveFileName(this,"Name the new tennis project folder","PicoTennis");
+        if(folder.isEmpty() || !canReplace()) return;
+        QString manifest;
+        const auto issue=createTennisExample(folder,manifest);
+        if(!issue.isEmpty()) QMessageBox::warning(this,"PicoTennis",issue);
+        else openDocument(manifest);
+    });
     projects->addAction("New One-Room Project…", this, [this] { newProject(false); });
     projects->addAction("New Key and Door Project…", this, [this] { newProject(false, Starter::KeyDoor); });
     projects->addAction("New 2D Collection Game…", this, [this] { newProject(false, Starter::Tiles); });
@@ -667,6 +678,7 @@ Editor::Editor() {
     auto *buildMenu = new QMenu("Build",this);
     actions.checkDevice=buildMenu->addAction("Check Game Compatibility",this,[this]{buildApp(BuildTarget::Check);});
     actions.install=buildMenu->addAction("Install on PicoCalc…", this, [this] { buildApp(BuildTarget::Device); });
+    buildMenu->addAction("Test Installed Game…",this,[this]{buildApp(BuildTarget::Test);});
     actions.package=buildMenu->addAction("Package Game…", this, [this] { buildApp(BuildTarget::Package); });
     buildMenu->addSeparator();
     actions.buildApp=buildMenu->addAction("Build Picoware App…", this, [this] { buildApp(); });
@@ -3950,11 +3962,96 @@ void Editor::welcome(bool startup) {
     }
 }
 
+QString Editor::shareGraph(const QJsonObject &request,QJsonObject &result) {
+    if(project.isEmpty() || stop->isEnabled() || projectPlayer || isWindowModified() ||
+       nodeEditor->pending() || nodeEditor->designerPending() || nodeEditor->flowEditor->pending())
+        return "Stop Play and save the project and all drafts before sharing rules.";
+    const auto issue=project_assets::shareRules(project,relativeProjectScene(project,file),request,result);
+    if(issue.isEmpty() && !request["preview"].toBool()) ++revision;
+    return issue;
+}
+
+void Editor::shareGraphDialog() {
+    const auto current=relativeProjectScene(project,file);
+    auto rooms=projectScenes(project);
+    rooms.removeAll(current);
+    if(current.isEmpty() || rooms.isEmpty()) {
+        QMessageBox::information(this,"Share Scene Rules","Open a shared project with two or more 3D rooms.");
+        return;
+    }
+    QFile manifest(project);
+    if(!manifest.open(QIODevice::ReadOnly)) return;
+    const auto previous=QJsonDocument::fromJson(manifest.readAll()).object()["sharedGraph"].toObject();
+    const auto saved=previous["source"]==current?previous["targets"].toObject():QJsonObject();
+    QDialog d(this);
+    d.setWindowTitle("Share Scene Rules");
+    QVBoxLayout layout(&d);
+    auto *hint=new QLabel("Publish the saved graph from "+current+". Choose rooms and optional Start counters (Speed=3, Height=50). Each publish replaces the selected graphs. The original files go to recovery.");
+    hint->setWordWrap(true);
+    layout.addWidget(hint);
+    auto *list=new QTreeWidget;
+    list->setHeaderLabels({"Replace scene rules in","Start counters"});
+    list->setMinimumSize(420,180);
+    for(const auto &room:rooms) {
+        auto *row=new QTreeWidgetItem(list,{room});
+        row->setCheckState(0,saved.contains(room)?Qt::Checked:Qt::Unchecked);
+        auto params=saved[room].toObject();
+        QStringList values;
+        for(auto key:params.keys()) values<<key+"="+QString::number(params[key].toInt());
+        auto *input=new QLineEdit(values.join(", "));
+        input->setAccessibleName(room+" Start counters");
+        list->setItemWidget(row,1,input);
+    }
+    list->resizeColumnToContents(0);
+    layout.addWidget(list);
+    QDialogButtonBox buttons(QDialogButtonBox::Cancel);
+    layout.addWidget(&buttons);
+    connect(&buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);
+    connect(buttons.addButton("Preview…",QDialogButtonBox::ActionRole),&QPushButton::clicked,&d,[&]{
+        QJsonObject targets,result;
+        for(int i=0;i<list->topLevelItemCount();++i) {
+            auto *row=list->topLevelItem(i);
+            if(row->checkState(0)!=Qt::Checked) continue;
+            QJsonObject params;
+            for(auto pair:static_cast<QLineEdit *>(list->itemWidget(row,1))->text().split(',',Qt::SkipEmptyParts)) {
+                bool ok=false;
+                int value=pair.section('=',1).toInt(&ok);
+                auto key=pair.section('=',0,0).trimmed();
+                if(!ok || key.isEmpty() || params.contains(key)) {
+                    QMessageBox::warning(&d,"Start counters","Use each counter once, for example Speed=3.");return;
+                }
+                params[key]=value;
+            }
+            targets[row->text(0)]=params;
+        }
+        QJsonObject request{{"targets",targets},{"preview",true}};
+        auto issue=shareGraph(request,result);
+        if(!issue.isEmpty()) {QMessageBox::warning(&d,"Share Scene Rules",issue);return;}
+        QStringList rows;
+        for(auto v:result["rooms"].toArray()) {
+            auto row=v.toObject();
+            rows<<QString("%1 · %2 → %3 rules").arg(row["room"].toString()).arg(row["before"].toInt()).arg(row["after"].toInt());
+        }
+        QMessageBox box(QMessageBox::Question,"Replace saved rules?","Review the affected rooms in Details.",QMessageBox::Apply|QMessageBox::Cancel,&d);
+        box.setDefaultButton(QMessageBox::Cancel);
+        box.setDetailedText(rows.join('\n'));
+        if(box.exec()!=QMessageBox::Apply) return;
+        request["preview"]=false;
+        request["confirm"]=true;
+        request["digest"]=result["digest"];
+        issue=shareGraph(request,result);
+        if(!issue.isEmpty()) {QMessageBox::warning(&d,"Share Scene Rules",issue);return;}
+        statusBar()->showMessage("Original scenes saved in "+result["backup"].toString());
+        d.accept();
+    });
+    d.exec();
+}
+
 QString Editor::manageAsset(const QString &source,const QJsonObject &request,QJsonObject &result) {
     const bool current=!project.isEmpty() && QFileInfo(project).canonicalPath()==QFileInfo(source).canonicalPath();
     if(stop->isEnabled() || projectPlayer)return "Stop Play first.";
     const bool replace=request["operation"]=="replace";
-    if(current && (replace || request["operation"]=="removeSource") && (isWindowModified() || nodeEditor->pending() || nodeEditor->designerPending()))
+    if(current && (replace || request["operation"]=="removeSource" || request["operation"]=="cleanup") && (nodeEditor->flowEditor->pending() || isWindowModified() || nodeEditor->pending() || nodeEditor->designerPending()))
         return "Save scene and editor drafts before replacing references.";
     auto issue=project_assets::manage(source,request,result);
     if(!issue.isEmpty() || request["preview"].toBool())return issue;
@@ -4178,7 +4275,7 @@ static QStringList buildRooms(const PlayWorld &world,const Library &assets) {
 
 void Editor::buildApp(BuildTarget targetKind) {
     if(targetKind==BuildTarget::Check) checkRevision=-1;
-    recordBuild(targetKind==BuildTarget::Check ? "Check" : targetKind==BuildTarget::Device ? "Install" :
+    recordBuild(targetKind==BuildTarget::Test ? "Device Play" : targetKind==BuildTarget::Check ? "Check" : targetKind==BuildTarget::Device ? "Install" :
         targetKind==BuildTarget::Package ? "Package" : "App");
     if (!applyNodes(false,"Build")) {
         const auto quick=quickPackage;
@@ -4236,6 +4333,7 @@ void Editor::buildApp(BuildTarget targetKind) {
     QStringList bakedAssets;
     const auto bytes = buildPicoCalcApp(world, assets, error, &bakedAssets);
     if (!error.isEmpty()) { fail(error); return; }
+    report<<runtimeBudget(bytes);
     if (!bakedAssets.isEmpty()) {
         report << "" << "Textures baked to face colors" << bakedAssets;
         qInfo().noquote() << "PicoCalc textures baked to face colors:" << bakedAssets.join(", ");
@@ -4250,18 +4348,46 @@ void Editor::buildApp(BuildTarget targetKind) {
         showBuildOutput();
         return;
     }
-    if (targetKind == BuildTarget::Device) {
+    if (targetKind == BuildTarget::Device || targetKind == BuildTarget::Test) {
         if (!world.target.automatic && world.target.display.id!=3) {
             fail("Install on PicoCalc requires PicoCalc (Pico 2 W) or Automatic. Use Package Game for another board.");
             return;
         }
         const QString app = GamePackage::appName(name);
+        if(targetKind==BuildTarget::Test) {
+            if(QCoreApplication::arguments().contains("--mcp") || QCoreApplication::arguments().contains("--mcp-ui")) { fail("Device access is disabled.");return; }
+            bool ok=false;
+            const auto keys=QInputDialog::getText(this,"Test Installed Game",
+                "Keys separated by spaces (center, left, right, up, down, wait). Add :ms to hold.\n"
+                "Studio verifies the SD copy, runs it, captures the screen and restarts Picoware.\n"
+                "Playing can change game saves.",QLineEdit::Normal,"wait:250",&ok);
+            if(!ok) return;
+            QString issue;
+            const auto ports=picoCalcPorts(issue);
+            if(!issue.isEmpty()) { fail(issue);return; }
+            const auto port=QInputDialog::getItem(this,"Test Installed Game","Run "+app+" and restart this PicoCalc?",ports,0,false,&ok);
+            if(!ok) return;
+            const auto digest=QString::fromLatin1(QCryptographicHash::hash(bytes,QCryptographicHash::Sha256).toHex());
+            QJsonObject result;
+            issue=testInstalledGame(this,app,digest,{{"keys",keys},{"port",port},{"digest",digest},{"confirm",true},{"capture",true}},result);
+            if(!issue.isEmpty()) {fail(issue);return;}
+            report<<"Device Play · "+port<<QString::fromUtf8(QJsonDocument(result["stats"].toObject()).toJson());
+            buildLog=report.join('\n');
+            lastOutput.clear();
+            showBuildOutput();
+            QPixmap image;
+            image.loadFromData(QByteArray::fromBase64(result["png"].toString().toLatin1()));
+            QMessageBox box(QMessageBox::Information,"PicoCalc screen","Device timings are in Build Output.",QMessageBox::Ok,this);
+            box.setIconPixmap(image);
+            box.exec();
+            return;
+        }
         const auto install = installOnPicoCalc(this,app,bytes);
         if (install.cancelled) {attempt.clear();return;}
         if (!install.device.isEmpty()) report << "Device   " + install.device;
         lastOutput.clear();
         if (install.error.isEmpty()) {
-            report << "" << "Installed and verified" << "SD checksum matched. Launch the game on the device to test gameplay." << "SD game   " + QString::fromLatin1(GamePackage::gamesDir) + app + ".py"
+            report << "" << "Installed and verified" << "SD checksum matched. Use Build → Test Installed Game… for a separate launch check." << "SD game   " + QString::fromLatin1(GamePackage::gamesDir) + app + ".py"
                    << "Open " + app + " under Applications → Games.";
             statusBar()->showMessage("Installed. Open " + app + " under Applications → Games.");
         } else {

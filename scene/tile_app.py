@@ -236,13 +236,13 @@ def run(vm):
             _trigger(vm,"start")
             _draw(vm)
         return
+    _tick_audio(vm)
     if _dialogue:
         _last_motion = now
         if _choose(vm,key,confirm):
             _resume_tile(vm)
             _draw(vm)
         return
-    _tick_audio(vm)
     changed = _tick_timers(vm)
     if _mode != "walking" or _dialogue or (changed and _restored):
         _draw(vm)
@@ -276,6 +276,7 @@ def run(vm):
 
 
 def stop(vm):
+    _quiet(vm)
     global _sprites, _gems
     _timers.clear()
     _tracks.clear()

@@ -64,7 +64,10 @@ if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${bridge}")
     set(bridge "${CMAKE_CURRENT_SOURCE_DIR}/../tools/blender_picoware_ai/picoware-blender-1.6.0.zip")
 endif()
 set_source_files_properties("${bridge}" PROPERTIES QT_RESOURCE_ALIAS "scene/bridge.zip")
-qt_add_resources(studio-core studio_assets PREFIX "/" FILES scene/command_coverage.json "${bridge}" scene/blender_session.py packaging/studio.png ${assets} ${previews} scene/raster.comp library/exit-beacon.bin scene/install_app.py scene/game_chime.py scene/tile_app.py scene/gem.wav scene/picocalc_app.py scene/arena.py scene/gameplay.py scene/actors.py scene/adventure.py scene/room_tools.py scene/frame_profile.py scene/flow_app.py scene/city_grid.hpp scene/scene_mesh.hpp scene/scene_billboard.hpp scene/scene_shadows.hpp)
+file(GLOB_RECURSE tennis_files CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
+    "examples/PicoTennis/assets/*.picoasset" "examples/PicoTennis/graphs/*.picoasset"
+    "examples/PicoTennis/scenes/*.picoscene")
+qt_add_resources(studio-core studio_assets PREFIX "/" FILES ${tennis_files} "examples/PicoTennis/PicoTennis.picoproject" scene/command_coverage.json "${bridge}" scene/blender_session.py packaging/studio.png ${assets} ${previews} scene/raster.comp library/exit-beacon.bin scene/device_play.py scene/install_app.py scene/game_chime.py scene/tile_app.py scene/gem.wav scene/picocalc_app.py scene/arena.py scene/gameplay.py scene/actors.py scene/adventure.py scene/room_tools.py scene/frame_profile.py scene/flow_app.py scene/city_grid.hpp scene/scene_mesh.hpp scene/scene_billboard.hpp scene/scene_shadows.hpp)
 
 file(GLOB help_pages RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/help/*.html" "${CMAKE_CURRENT_SOURCE_DIR}/help/images/*.png")

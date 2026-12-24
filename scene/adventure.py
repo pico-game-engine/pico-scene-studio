@@ -7,6 +7,27 @@ def _keys(text):
     return rows
 
 
+def _lob(i,params,instance,args):
+    if i in _destroyed:
+        return
+    f = params.split(",")
+    x,z,y,arc,ms,b = [_expression(v,False,instance,args) for v in f[:6]]
+    ms = max(100,min(ms,60000))
+    arc = max(0,min(arc,5000))
+    b = max(10,min(90,b)) if b>0 else 100
+    keys = []
+    for start,end,h in ((0,b,arc),(b,100,arc*.35)):
+        if start==end:
+            break
+        for j in range(1 if start else 0,5):
+            t = j/4
+            p = (start+(end-start)*t)/100
+            keys.append([int(ms*p+.5),max(-42000,min(x,42000))*p/100,max(-42000,min(z,42000))*p/100,
+                         (max(-5000,min(y,5000))*p+4*t*(1-t)*h)/100,0,1,"-"])
+    keys[-1][6] = "?"+"~".join(f[6:])
+    _begin_motion("timeline",i,keys,*_objects[i][:2])
+
+
 def _sample(keys, before, now):
     a = keys[0]
     for b in keys:
@@ -71,7 +92,7 @@ def _begin_motion(action,i,arg,x,z):
             _motions[i].extend([float(fields[6]) if len(fields)>6 else 0,0,x,z,path,0])
     else:
         yaw = _billboards[i][4] if i in _billboards else _yaw.get(i,0)
-        _motions[i] = [action,x,z,0,0,0,0,0,False,_keys(arg),_objects[i][4],yaw,_scale.get(i,1)]
+        _motions[i] = [action,x,z,0,0,0,0,0,False,arg if isinstance(arg,list) else _keys(arg),_objects[i][4],yaw,_scale.get(i,1)]
     _changed.add(i)
 
 

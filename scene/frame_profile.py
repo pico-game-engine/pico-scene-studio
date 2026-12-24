@@ -8,6 +8,11 @@ class _Profile:
         self.costs = {}
         self.last = ticks_ms()
         self.hot = 0
+        self.draws = {}
+
+    def render(self,index,start):
+        if index is not None and index>=0 and (index in self.draws or len(self.draws)<96):
+            self.draws[index] = self.draws.get(index,0)+ticks_diff(ticks_us(),start)
 
     def action(self,index,start):
         us = ticks_diff(ticks_us(),start)
@@ -35,6 +40,12 @@ class _Profile:
             cost,n = self.costs[self.hot]
             label += " #%d %dus"%(self.hot,cost//n)
         draw.text(Vector(x+4,y+2),_fit_text(draw,label,w-8),0xffff)
+        if self.draws:
+            top = sorted(self.draws,key=self.draws.get,reverse=True)[:3]
+            label = " ".join("#%d %dus"%(i+1,self.draws[i]) for i in top)
+            draw.fill_rectangle(Vector(x,y+40),Vector(w,19),0x10e4)
+            draw.text(Vector(x+4,y+41),_fit_text(draw,label,w-8),0xffff)
+            self.draws.clear()
         for i,(ms,kb) in enumerate(self.history[-((w-2)//13):]):
             a,b = min(19,1+ms//6),min(19,1+kb//10)
             draw.fill_rectangle(Vector(x+4+13*i,y+39-a),Vector(5,a),0xfac0)

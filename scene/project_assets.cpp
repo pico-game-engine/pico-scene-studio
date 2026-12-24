@@ -1,4 +1,5 @@
 #include "project_assets.hpp"
+#include "node_graph.hpp"
 #include "game_flow.hpp"
 #include "studio_tools.hpp"
 #include "tracker.hpp"
@@ -531,6 +532,125 @@ QString moveUnused(const QString &manifest,const QString &relative,bool level,bo
     return {};
 }
 
+static QString publishFiles(const QDir &root,const QMap<QString,QByteArray> &original,
+                            const QMap<QString,QByteArray> &changed,QJsonObject &result) {
+    QString issue;
+    const auto recovery=".studio/recovery/"+QUuid::createUuid().toString(QUuid::WithoutBraces);
+    for(auto path:changed.keys()) {
+        if(!ensure(root,QDir::cleanPath(recovery+"/"+QFileInfo(path).path())))return "Cannot create recovery folder.";
+        if(readBytes(root.filePath(path))!=original[path] ||
+           !QFile::copy(root.filePath(path),root.filePath(recovery+"/"+path)))return "Cannot back up "+path;
+    }
+    result["backup"]=recovery;
+    QStringList written;
+    for(auto path:changed.keys()) {
+        issue=writeFile(root.filePath(path),changed.value(path));
+        if(!issue.isEmpty()) {
+            for(auto previous:written)if(!writeFile(root.filePath(previous),original.value(previous)).isEmpty())
+                issue+=" Restore "+previous+" from "+recovery;
+            return issue;
+        }
+        written<<path;
+    }
+    return {};
+}
+
+// Explicitly publish a saved source graph. The selected rooms stay independent
+// between publishes, so opening the project never changes another document.
+QString shareRules(const QString &manifest,const QString &source,const QJsonObject &request,QJsonObject &result) {
+    const auto root=QFileInfo(manifest).absoluteDir();
+    const auto scenes=projectScenes(manifest);
+    const auto id=projectId(manifest);
+    const auto targets=request["targets"].toObject();
+    if(id.isEmpty() || !scenes.contains(source) || targets.isEmpty()) return "Choose a shared project and at least one other room.";
+    auto library=readLibrary();
+    Scene level;
+    auto issue=readSceneFile(root.filePath(source),library,level);
+    if(!issue.isEmpty()) return issue;
+    if(level.tiles || level.arena || level.rules.isEmpty()) return "Save a 3D room with rules first.";
+    const auto base=logic::sceneGraph(level.nodeLayout,level.rules,GameKind::Room);
+    QJsonArray rows;
+    QMap<QString,QByteArray> original,changed;
+    QMap<QString,QJsonObject> drafts;
+    QByteArray review=source.toUtf8()+QJsonDocument(targets).toJson()+readBytes(root.filePath(source));
+    const auto header=QFileInfo(manifest).fileName();
+    original[header]=readBytes(manifest);
+    auto doc=QJsonDocument::fromJson(original[header]).object();
+    if(doc["assetProject"]!=id || QFileInfo(manifest).isSymLink()) return "Choose the original shared project manifest.";
+    doc["sharedGraph"]=QJsonObject{{"source",source},{"targets",targets}};
+    changed[header]=QJsonDocument(doc).toJson();
+    if(changed[header].size()>flow::manifestLimit) return "The project manifest would be too large.";
+    review+=original[header];
+    for(const auto &path:targets.keys()) {
+        if(path==source || !scenes.contains(path) || !targets[path].isObject()) return "Choose another project scene and its counter values.";
+        Scene room;
+        const auto file=root.filePath(path);
+        if(QFileInfo(file).isSymLink() || relativeProjectScene(manifest,file)!=path) return "Invalid scene path.";
+        issue=readSceneFile(file,library,room);
+        if(!issue.isEmpty()) return issue;
+        original[path]=readBytes(file);
+        auto saved=QJsonDocument::fromJson(original[path]).object();
+        if(room.tiles || room.arena || saved["assetProject"]!=id) return path+" needs a shared 3D room.";
+        review+=original[path];
+        const auto params=targets[path].toObject();
+        auto unused=params.keys();
+        auto graph=base;
+        for(auto &node:graph) {
+            int trigger=node.input;
+            if(trigger>=0 && graph[trigger].op=="always") trigger=graph[trigger].input;
+            if(node.op=="set" && trigger>=0 && graph[trigger].op=="start") {
+                const auto key=node.value.section('=',0,0);
+                if(params.contains(key)) {
+                    const int value=params[key].toInt(1000000);
+                    if(value< -999999 || value>999999 || !unused.removeOne(key)) return "Choose a unique Start counter and an integer from -999999 to 999999.";
+                    node.value=key+"="+QString::number(value);
+                }
+            }
+            if(!objectAction(node.op) && !interactionTrigger(node.op) && node.op!="contact" && node.op!="collision") continue;
+            auto parts=node.value.split('|');
+            const int count=(node.op=="collision" || node.op=="attach")?2:1;
+            if(parts.size()<count) return "Choose the source props first.";
+            for(int i=0;i<count;++i) {
+                const int old=level.objectIndex(QUuid(parts[i]));
+                if(old<0) return "Missing source prop.";
+                if(room.objectIndex(level.objects[old].id)>=0) continue;
+                const auto label=level.objects[old].instanceName;
+                QList<QUuid> matches;
+                for(const auto &o:room.objects) if(o.instanceName==label) matches<<o.id;
+                if(label.isEmpty() || matches.size()!=1 ||
+                   std::count_if(level.objects.begin(),level.objects.end(),[&](const Object &o){return o.instanceName==label;})!=1)
+                    return path+" needs one uniquely named match for "+(label.isEmpty()?parts[i]:label);
+                parts[i]=matches.first().toString(QUuid::WithoutBraces);
+            }
+            node.value=parts.join('|');
+        }
+        if(!unused.isEmpty()) return path+" has unknown Start counters · "+unused.join(", ");
+        QJsonArray rules;
+        issue=logic::compile(graph,GameKind::Room,rules);
+        if(issue.isEmpty()) issue=room.checkTargets(rules);
+        if(!issue.isEmpty()) return path+" · "+issue;
+        rows.append(QJsonObject{{"room",path},{"before",room.rules.size()},{"after",rules.size()},{"parameters",params}});
+        drafts[path]={{"rules",rules},{"nodeLayout",logic::encode(graph)}};
+        review+=QJsonDocument(drafts[path]).toJson();
+    }
+    const auto hash=digest(review);
+    result={{"rooms",rows},{"digest",hash},{"source",source}};
+    if(request["preview"].toBool()) return {};
+    if(!request["confirm"].toBool() || request["digest"]!=hash) return "Review the current graph and all target scenes first.";
+    Store store(root);
+    for(const auto &path:targets.keys()) {
+        auto bytes=QJsonDocument(drafts[path]).toJson();
+        issue=store.encodeScene(bytes,id,QFileInfo(path).completeBaseName());
+        if(!issue.isEmpty()) return issue;
+        const auto fields=QJsonDocument::fromJson(bytes).object();
+        auto saved=QJsonDocument::fromJson(original[path]).object();
+        for(auto key:{"rules","nodeLayout"}) saved[key]=fields[key];
+        changed[path]=QJsonDocument(saved).toJson();
+        if(changed[path].size()>limit) return path+" exceeds the scene size limit.";
+    }
+    return publishFiles(root,original,changed,result);
+}
+
 QString manage(const QString &manifest,const QJsonObject &request,QJsonObject &result) {
     const auto root=QFileInfo(manifest).absoluteDir();
     if(projectId(manifest).isEmpty())return "Open a shared asset project.";
@@ -548,6 +668,53 @@ QString manage(const QString &manifest,const QJsonObject &request,QJsonObject &r
     for(const auto &item:entries)if(!item.id.isEmpty()) {
         if(assets.contains(item.id))duplicates.insert(item.id);
         assets[item.id]=item;
+    }
+    if(op=="cleanup") {
+        // inspect() already propagated saved references through every parent.
+        // Leave authored presets, loose sources and ambiguous records alone.
+        QMap<QString,QString> candidates;
+        for(const auto &item:entries) {
+            if(!item.issue.isEmpty()) return "Repair missing or damaged assets before bulk cleanup.";
+            if(!item.id.isEmpty() && item.uses.isEmpty() && !duplicates.contains(item.id)
+               && item.kind!="group" && item.kind!="screenGroup" && item.kind!="behavior")
+                candidates.insert(item.path,item.id);
+        }
+        bool changed;
+        do {
+            changed=false;
+            for(const auto &path:candidates.keys())
+                for(const auto &parent:assets.value(candidates.value(path)).parents)
+                    if(!candidates.contains(parent)) {candidates.remove(path); changed=true; break;}
+        } while(changed);
+        QCryptographicHash hash(QCryptographicHash::Sha256);
+        qint64 bytes=0;
+        for(const auto &path:candidates.keys()) {
+            QFile f(root.filePath(path));
+            if(!f.open(QIODevice::ReadOnly)) return f.errorString();
+            hash.addData(path.toUtf8());
+            hash.addData(QByteArray(1,0));
+            if(!hash.addData(&f)) return f.errorString();
+            bytes+=f.size();
+        }
+        const auto digest=QString::fromLatin1(hash.result().toHex());
+        result={{"files",QJsonArray::fromStringList(candidates.keys())},{"bytes",bytes},{"digest",digest},{"preview",preview}};
+        if(preview) return {};
+        if(digest!=request["digest"].toString()) return "Review the current cleanup list first.";
+        if(candidates.isEmpty()) return {};
+        const auto backup=".studio/recovery/"+QUuid::createUuid().toString(QUuid::WithoutBraces);
+        QStringList moved;
+        for(const auto &path:candidates.keys()) {
+            const auto dest=backup+"/"+path;
+            if(!ensure(root,QFileInfo(dest).path()) || !QFile::rename(root.filePath(path),root.filePath(dest))) {
+                QStringList failed;
+                for(const auto &old:moved)
+                    if(!QFile::rename(root.filePath(backup+"/"+old),root.filePath(old))) failed<<old;
+                return failed.isEmpty()?"Cleanup cancelled at "+path:"Restore these files from "+backup+"\n"+failed.join('\n');
+            }
+            moved<<path;
+        }
+        result["backup"]=backup;
+        return {};
     }
     const auto selected=assets.value(id);
     const auto path=selected.path;
@@ -706,24 +873,7 @@ QString manage(const QString &manifest,const QJsonObject &request,QJsonObject &r
         if(!issue.isEmpty())return doc+" · "+issue;
     }
     if(preview)return {};
-    const auto recovery=".studio/recovery/"+QUuid::createUuid().toString(QUuid::WithoutBraces);
-    for(auto path:changed.keys()) {
-        if(!ensure(root,QDir::cleanPath(recovery+"/"+QFileInfo(path).path())))return "Cannot create recovery folder.";
-        if(readBytes(root.filePath(path))!=original[path] ||
-           !QFile::copy(root.filePath(path),root.filePath(recovery+"/"+path)))return "Cannot back up "+path;
-    }
-    result["backup"]=recovery;
-    QStringList written;
-    for(auto path:changed.keys()) {
-        issue=writeFile(root.filePath(path),changed.value(path));
-        if(!issue.isEmpty()) {
-            for(auto previous:written)if(!writeFile(root.filePath(previous),original.value(previous)).isEmpty())
-                issue+=" Restore "+previous+" from "+recovery;
-            return issue;
-        }
-        written<<path;
-    }
-    return {};
+    return publishFiles(root,original,changed,result);
 }
 
 QString upgrade(const QString &manifest,const QString &folder,Library library,QString &result) {

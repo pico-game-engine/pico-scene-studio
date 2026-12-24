@@ -667,6 +667,14 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
     }
     if(name=="project.settings" || name=="world.update" || name=="game.settings" || name=="play.project")
         return projectTool(name,args,root);
+    if(name=="project.share_rules") {
+        if(project.isEmpty() || path(root,project).isEmpty()) return error("Open a workspace project.");
+        Obj result;
+        const auto issue=shareGraph(args,result);
+        if(!issue.isEmpty()) return error(issue);
+        result["revision"]=revision;
+        return result;
+    }
     if(name=="project.asset") {
         auto source=path(root,args.contains("manifest")?args["manifest"].toString():project);
         if(!source.endsWith(".picoproject",Qt::CaseInsensitive))return error("Choose a workspace project.");
@@ -702,7 +710,13 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
         if(name=="flow.edit") {
             if(!args.contains("graph"))graph=editor->document();
             Obj result;
-            auto issue=flow::edit(graph,args,result);
+            auto request=args;
+            if(args["operation"]=="paint" && args.contains("texture")) {
+                const auto art=flow::encodePicture(editor->assetImage(args["texture"].toString()));
+                if(art.isEmpty()) return error("Choose a billboard or a textured model.");
+                request["art"]=art;
+            }
+            auto issue=flow::edit(graph,request,result);
             if(!issue.isEmpty())return error(issue);
             if(args.contains("saveAs")) {
                 if(!result.contains("group") || project_assets::projectId(project).isEmpty())return error("Save a screen group in a shared asset project.");
@@ -765,8 +779,8 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
         } else if(name=="project.create") {
             const QStringList starters{"room","keydoor","tiles","exploration","maze","escape","dungeon","quest","mystery","arena"};
             int id=starters.indexOf(args["starter"].toString());
-            if(id<0) return error("Unknown starter.");
-            auto issue=createProject(target,starterWorld(Starter(id)),library,manifest);
+            if(id<0 && args["starter"]!="picoTennis") return error("Unknown starter.");
+            auto issue=id<0?createTennisExample(target,manifest):createProject(target,starterWorld(Starter(id)),library,manifest);
             if(!issue.isEmpty()) return error(issue);
         } else if(name=="project.open") manifest=target;
         if(!level && !manifest.isEmpty()) {
@@ -974,23 +988,34 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
         QStringList baked;
         const auto bytes=buildPicoCalcApp(world,assets,issue,&baked);
         if(!issue.isEmpty() || bytes.isEmpty()) return failed(issue.isEmpty()?"Empty game":issue);
+        report<<runtimeBudget(bytes);
         if(!baked.isEmpty()) report<<"Textures baked to face colors"<<baked;
         report<<QString("SD app size   %1 bytes").arg(bytes.size());
         if(check) {
             checkRevision=revision;
             report<<"Build check passed"<<"Device heap and frame time require testing on hardware.";
             buildLog=report.join('\n');
-            return {{"bytes",bytes.size()},{"rooms",world.rooms.size()},
+            return {{"runtime",Arr::fromStringList(runtimeBudget(bytes))},{"bytes",bytes.size()},{"rooms",world.rooms.size()},
                 {"entry",world.entry},{"includedRooms",Arr::fromStringList(world.rooms.keys())}};
         }
         auto base=QFileInfo(project.isEmpty()?file:project).completeBaseName();
         if(base.isEmpty()) base="Untitled";
-        if(name=="build.install") {
+        if(name=="build.install" || name=="build.play") {
             if(!world.target.automatic && world.target.display.id!=3) return failed("Select a PicoCalc target first.");
             const auto app=GamePackage::appName(base);
             const auto digest=QString::fromLatin1(QCryptographicHash::hash(bytes,QCryptographicHash::Sha256).toHex());
             Obj result{{"app",app},{"digest",digest},{"bytes",bytes.size()},{"installed",false},{"deviceAccess",mcpDevice},
                        {"sdPath","/sd/"+QString::fromLatin1(GamePackage::gamesDir)+app+".py"}};
+            if(name=="build.play") {
+                result.remove("installed");
+                if(args["confirm"].toBool() && (!mcpDevice || args["port"].toString().isEmpty()))
+                    return failed("Device Play requires --mcp-device and a port.");
+                const auto problem=testInstalledGame(this,app,digest,args,result);
+                if(!problem.isEmpty()) return failed(problem);
+                report<<(result["launched"].toBool()?QString::fromUtf8(QJsonDocument(result["stats"].toObject()).toJson()):"Device Play preview");
+                buildLog=report.join('\n');
+                return result;
+            }
             if(args["confirm"].toBool()) {
                 const auto port=args["port"].toString();
                 if(!mcpDevice || port.isEmpty() || args["digest"].toString()!=digest)

@@ -151,6 +151,7 @@ def _visit(vm, target):
     kind = _screen["kind"]
     _previous = vm.button
     if kind in ("exit","level"):
+        _quiet(vm)
         _tracks.clear()
         _audio_clock.clear()
     if kind=="sound":
@@ -212,6 +213,8 @@ def run(vm):
     confirm = press and key==BUTTON_CENTER
     if kind=="level":
         done = _mode=="won" if TILES else bool(_ending)
+        if done:
+            _quiet(vm)
         if not done:
             _level_run(vm)
         elif confirm:
@@ -236,6 +239,7 @@ def run(vm):
 
 
 def stop(vm):
+    _quiet(vm)
     global _screen, GAME, _outcome
     _outcome = None
     if _screen and _screen["kind"]=="level":

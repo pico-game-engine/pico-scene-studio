@@ -2,6 +2,7 @@
 #include "gameplay.hpp"
 #include "play_collision.hpp"
 #include "viewport.hpp"
+#include "expression.hpp"
 #include "pickup_sound.hpp"
 #include <QApplication>
 #include <QRandomGenerator>
@@ -766,7 +767,13 @@ void Preview::step() {
     }
     const auto cues=tools.cues;
     tools.cues.clear();
-    for(const auto &cue:cues) {
+    for(auto cue:cues) {
+        if(cue.startsWith('?')) {
+            const auto f=cue.mid(1).split('~');
+            int hit=0;
+            if(f.size()!=3 || !CounterExpression(f[0],state.counters).evaluate(true,hit)) continue;
+            cue=f[hit?1:2];
+        }
         state.record("Animation cue · "+cue);
         runRules("signal:"+cue);
         if(restored || !ending.isEmpty() || !state.dialogue.isEmpty() || !tools.panel.isEmpty()) {render();return;}

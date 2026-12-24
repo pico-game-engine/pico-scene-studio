@@ -42,7 +42,7 @@ inline QString valueHint(const Node &n) {
         {"gravity","24"},{"jump","10"},{"velocity","5,*"},{"acceleration","12,*"},{"friction","15"},
         {"zoom","150"},{"shake","1,350"},{"pan","12,4,1500"},{"animation","walk=12,160"},{"pose","interact,400"}};
     if(examples.contains(n.op)) return examples.value(n.op);
-    if (n.op=="collision") return "Pick two props";
+    if (n.op=="collision" || n.op=="attach") return "Pick two props";
     if (propReference(n.op)) return "Pick a prop";
     if (n.op=="health") return "100";
     if (n.op=="healthBelow" || n.op=="recover" || n.op=="hurtPlayer") return "10";
@@ -80,7 +80,7 @@ inline QString defaultValue(const QString &op) {
     if (op=="message") return "Ready!";
     if (op=="fail") return "Game over";
     if (op=="finish") return "You win!";
-    if (op=="collision") return "|";
+    if (op=="collision" || op=="attach") return "|";
     if (!actorDefault(op).isEmpty()) return "|"+actorDefault(op);
     if (propReference(op)) return {};
     const auto hint=valueHint(Node{Action,op});

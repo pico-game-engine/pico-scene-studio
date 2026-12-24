@@ -23,6 +23,8 @@ struct ActorRoom {
     Scene level;
     QVector<Object> scenery;
     QMap<QUuid,Motion> motion;
+    QMultiMap<QUuid,QUuid> children;
+    void inherit(const Object &before);
     QMap<QUuid,QUuid> prototypes;
     QSet<QUuid> destroyed, changed;
     QSet<QString> contacts;

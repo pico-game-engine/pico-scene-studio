@@ -39,14 +39,12 @@ class ScreenCanvas final : public QWidget {
         return ((p-frame().topLeft())*(320./frame().width())).toPoint();
     }
     void stroke(QPoint point) {
-        QPainter p(&image);
         if (move) {
+            QPainter p(&image);
             p.fillRect(image.rect(),Qt::black);
             p.drawImage(point-last,original);
         } else {
-            p.setPen(QPen(ink,brush,Qt::SolidLine,Qt::RoundCap));
-            if (point==last) p.drawPoint(point);
-            else p.drawLine(last,point);
+            paintStroke(image,last,point,ink,brush);
             last=point;
         }
         update();

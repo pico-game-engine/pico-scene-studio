@@ -1503,6 +1503,32 @@ with tempfile.TemporaryDirectory() as work:
         edit("play.project")
         call("play.input", key="Down")
         assert not call("play.input", key="Enter")["playing"]
+        call("project.create", path="PicoTennis", starter="picoTennis")
+        assert call("build.check")["rooms"]==3
+        assert edit("build.play",keys="center right:350")["steps"]==[["CENTER",0],["RIGHT",350]]
+        rev=call("studio.status")["revision"]
+        call("build.play",True,revision=rev,keys="center:99999")
+        call("build.play",True,revision=rev,confirm=True,port="/dev/mock",digest=edit("build.install")["digest"])
+        flow=call("flow.inspect")["graph"]
+        stroke=dict(x=24,y=15,toX=120,toY=160,width=6,color="#efee44")
+        draft=edit("flow.edit",operation="paint",id="n2",strokes=[stroke])
+        assert draft["graph"]["n2"]["art"]!=flow["n2"]["art"] and call("flow.inspect")["graph"]==flow
+        call("flow.edit",True,revision=rev,operation="paint",id="n2",strokes=[dict(stroke,x=320)])
+        targets={"scenes/Clay.picoscene":{"Ready":2},"scenes/Tide.picoscene":{}}
+        plan=edit("project.share_rules",targets=targets,preview=True)
+        assert len(plan["rooms"])==2 and call("studio.status")["revision"]==rev
+        call("project.share_rules",True,revision=rev,targets=targets,confirm=True,digest="stale")
+        shared=edit("project.share_rules",targets=targets,confirm=True,digest=plan["digest"])
+        assert shared["backup"].startswith(".studio/recovery/")
+        assert call("project.inspect")["sharedGraph"]["targets"]==targets
+        edit("project.open_level",room="scenes/Clay.picoscene")
+        assert any(row[4]=="Ready=2" for row in call("graph.list")["rules"])
+        before=edit("build.install")["digest"]
+        trash=edit("project.asset",operation="cleanup",preview=True)
+        assert trash["files"] and trash["bytes"]>0
+        call("project.asset",True,revision=trash["revision"],operation="cleanup",confirm=True,digest="stale")
+        edit("project.asset",operation="cleanup",confirm=True,digest=trash["digest"])
+        assert edit("build.install")["digest"]==before
         call("project.create", path="arena", starter="arena")
         before_arena = edit("game.settings")["arena"]
         arena = dict(enemyHP=8, shield=5, interval=2000,cooldown=125,magazine=3,reload=500,damage=2)

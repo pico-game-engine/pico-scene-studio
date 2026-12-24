@@ -368,6 +368,9 @@ def _load_room(name, vm=None, restoring=False):
         if rule[3]=="budget":
             _budget = tuple(map(int,rule[4].split(",")))
         for k in range(3,len(rule),2):
+            if rule[k]=="attach":
+                child,parent = rule[k+1]
+                _children.setdefault(parent,[]).append(child)
             if rule[k]=="machine" and ",touch," in rule[k+1][1]:
                 i = rule[k+1][0]
                 name2 = "contact:"+str(i)
@@ -745,7 +748,7 @@ def _sprite_views(draw, fx, fz):
         ox = _x + fx*depth + fz*width/(2*scale)
         oz = _z + fz*depth - fx*width/(2*scale)
         oy = _eye_height + height/(2*scale)
-        views.append((depth, (left,top,w,h,side,sampled[key],ox,oy,oz,scale),
+        views.append((depth, (left,top,w,h,side,sampled[key],ox,oy,oz,scale,index),
                       [(l,t),(r,t),(r,b),(l,b)]))
     views.sort(key=lambda view: -view[0])
     return views
@@ -755,6 +758,11 @@ def _draw_sprite_part(draw, info, poly):
     left, top, w, h, side, frame = info[:6]
     xmin, xmax = min(p[0] for p in poly), max(p[0] for p in poly)
     ymin, ymax = min(p[1] for p in poly), max(p[1] for p in poly)
+    # An unclipped rectangle needs no polygon work. Send each opaque span
+    # to the native RGB332 blitter. Never paint across a mask hole or BSP cut.
+    if not _levels and len(poly)==4 and all(x in (xmin,xmax) and y in (ymin,ymax) for x,y in poly) and hasattr(draw,"image_bytearray"):
+        _blit_mask(draw,info,int(xmin),int(ymin),int(xmax),int(ymax))
+        return
     first = max(0, int((xmin-left)*side/w))
     last = min(side, ceil((xmax-left)*side/w))
     for row in range(max(0,int((ymin-top)*side/h)), min(side,ceil((ymax-top)*side/h))):
@@ -798,7 +806,7 @@ def _split_views(views, node, fx, fz):
             side = nx*(x+(a[0]+b[0])/2)+ny*(h+(a[1]+b[1])/2)+nz*(z+(a[2]+b[2])/2)-offset
             (front if side>=0 else back).append((depth,info,None))
             continue
-        ox, oy, oz, scale = info[6:]
+        ox, oy, oz, scale = info[6:10]
         a, b, c = (-nx*fz+nz*fx)/scale, -ny/scale, nx*ox+ny*oy+nz*oz-offset
         distances = [a*x+b*y+c for x,y in poly]
         if min(distances) >= 0:
@@ -837,7 +845,11 @@ def _draw_scene(draw):
     def render_batches(groups):
         for owner, caster, mesh in groups:
             if owner not in _hidden and caster not in _hidden and owner not in _invisible and caster not in _invisible:
+                if _profile:
+                    start = ticks_us()
                 _level.render_3d_sprite(mesh, eye, direction, _eye_height)
+                if _profile:
+                    _profile.render(owner,start)
     if _ground:
         render_batches(_ground)
     if _terrain:
@@ -851,10 +863,14 @@ def _draw_scene(draw):
         index, parts = stack.pop()
         if index == -1:
             for _, info, poly in parts:
+                if _profile:
+                    start = ticks_us()
                 if poly is None:
                     _draw_model(info,eye,direction)
                 else:
                     _draw_sprite_part(draw, info, poly)
+                if _profile:
+                    _profile.render(info if poly is None else info[10],start)
             continue
         if index < -1:
             render_batches(_batches[-index-2][6])
@@ -890,6 +906,7 @@ def run(vm):
     if button == BUTTON_BACK:
         vm.back()
         return
+    _tick_audio(vm)
     interact = button == BUTTON_CENTER and not _held
     _held = button == BUTTON_CENTER
     if _ending:
@@ -905,7 +922,6 @@ def run(vm):
         if _choose(vm,button,interact):
             _draw(vm.draw)
         return
-    _tick_audio(vm)
     timed = _tick_timers(vm)
     if _ending or _dialogue or (_rt and _rt.panel) or (timed and _restored):
         _draw(vm.draw)
@@ -951,6 +967,9 @@ def run(vm):
         pending = list(_cues)
         _cues.clear()
         for cue in pending:
+            if cue.startswith("?"):
+                test,hit,miss = cue[1:].split("~")
+                cue = hit if _expression(test,True) else miss
             _trigger(vm,"signal:"+cue)
             if _restored or _ending or _dialogue or (_rt and _rt.panel):
                 _draw(vm.draw)
@@ -966,6 +985,7 @@ def run(vm):
 
 
 def stop(vm):
+    _quiet(vm)
     global _game, _level, _objects, _batches, _ground, _arena, _terrain
     _arena = None
     _objects = []

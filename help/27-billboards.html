@@ -31,4 +31,6 @@
 <li>Set <b>Height</b> in world units, <b>View zero °</b> for facing, <b>FPS</b> and <b>Loop</b>. Choose <b>File → Export…</b> for a PWBB v1 <b>.bin</b>. Keep the matching <b>.bin.json</b> for facing calibration.</li>
 </ol>
 <p>PWBB stores RGB332 pixels and a one-bit mask. Use 1, 4 or 8 directions, 1–8 poses, and 8, 16, 32, 64, 96 or 128 pixels per side. Larger frames use more memory. Use <a href="30-compatibility.html">Check Game Compatibility</a> to review the room estimate. On slow displays the game advances one pose per redraw so a short loop stays visible. The Picoware Sprite3D Editor’s project settings accept 8 or 16 pixels for capture. Studio remembers a larger setting separately and supplies 16 for that editor.</p>
+<h2>Measure sprite drawing</h2><ol><li>Enable <b>Performance profiler</b> in a room and install the game.</li><li>On the device, check the top three draw times in microseconds by object number. These include rendering of visible fragments. The profiler tracks up to 96 object IDs per frame.</li></ol>
+<p>Rectangular color billboards use native image writes for opaque spans. Fragments cut by angled geometry use polygon clipping.</p>
 </body></html>

@@ -110,7 +110,11 @@ class NodeWorkspace final : public NodeEditor {
         }
         if (value.isEmpty()) return "Pick prop";
         const int i=scene.objectIndex(QUuid(value));
-        return i<0 ? "Missing prop" : QString("%1 · %2").arg(i+1).arg(scene.objects[i].asset);
+        if(i<0) return "Missing prop";
+        const auto &obj=scene.objects[i];
+        const auto asset=assets.constFind(obj.asset);
+        const auto label=!obj.instanceName.isEmpty()?obj.instanceName:asset!=assets.end()?asset->name:obj.asset;
+        return QString("%1 · %2").arg(i+1).arg(label);
     }
     bool eligible(int node,int i) const {
         return scene.canOpen(-1,i) && (!interactionTrigger(canvas->graph[node].op) || !scene.objects[i].event.trigger.isEmpty());
@@ -130,7 +134,7 @@ class NodeWorkspace final : public NodeEditor {
         canvas->checkpoint();
         auto &node=canvas->graph[picking];
         const auto id=scene.objects[i].id.toString(QUuid::WithoutBraces);
-        if (pickSecond && node.op=="collision") node.value=node.value.section('|',0,0)+"|"+id;
+        if (pickSecond && (node.op=="collision" || node.op=="attach")) node.value=node.value.section('|',0,0)+"|"+id;
         else node.value=id+(node.value.contains('|') ? "|"+node.value.section('|',1) : QString());
         assignValue(canvas->graph,picking,node.value);
         pickSecond=false;
@@ -304,11 +308,10 @@ class NodeWorkspace final : public NodeEditor {
                         parts[field]=targets->currentData().toString();
                         node.value=parts.join('|');
                     };
-                    assign();
                     connect(targets,&QComboBox::currentIndexChanged,&dialog,assign);
                 };
                 targetBox(0);
-                if (node.op=="collision") targetBox(1);
+                if (node.op=="collision" || node.op=="attach") targetBox(1);
                 if (!actorDefault(node.op).isEmpty()) {
                     auto *params=new QLineEdit(node.value.section('|',1));
                     form->addRow("Value",params);
@@ -1109,6 +1112,7 @@ class NodeWorkspace final : public NodeEditor {
             };
             if(node.op=="function" || node.op=="call") functionDialog(this,canvas->graph,i,apply,manifestPath,editAudio);
             else if(node.op=="box") boxDialog(this,scene,assets,node.value,apply);
+            else if(node.op=="lob") lobDialog(this,node.value,apply);
             else if(node.op=="timeline" || node.op=="cameraPath") timelineDialog(this,node.op,node.value,apply);
             else if(node.op=="route" || node.op=="guard") editRoute(this,scene,node.value,node.op=="guard",apply);
             else if(node.op=="machine") machineDialog(this,node.value,apply);
@@ -1250,8 +1254,8 @@ class NodeWorkspace final : public NodeEditor {
             if (propReference(n.op)) {
                 form->setRowVisible(props,true);
                 form->setRowVisible(pick,true);
-                if(n.op=="box" || n.op=="timeline" || n.op=="guard" || n.op=="route" || n.op=="machine" || n.op=="invoke") {
-                    design->setText(n.op=="guard" ? "Guard patrol…" : n.op=="box" ? "Edit collision box…" : n.op=="timeline" ? "Edit timeline…" : n.op=="machine" ? "Edit states…" : n.op=="invoke" ? "Edit function…" : "Edit waypoints…");
+                if(n.op=="lob" || n.op=="box" || n.op=="timeline" || n.op=="guard" || n.op=="route" || n.op=="machine" || n.op=="invoke") {
+                    design->setText(n.op=="lob" ? "Edit lob…" : n.op=="guard" ? "Guard patrol…" : n.op=="box" ? "Edit collision box…" : n.op=="timeline" ? "Edit timeline…" : n.op=="machine" ? "Edit states…" : n.op=="invoke" ? "Edit function…" : "Edit waypoints…");
                     form->setRowVisible(design,true);
                 }
                 const auto param=actorDefault(n.op);
@@ -1259,7 +1263,7 @@ class NodeWorkspace final : public NodeEditor {
                 form->setRowVisible(advanced,structured);
                 form->setRowVisible(argument,!param.isEmpty() && !structured);
                 if (!param.isEmpty()) {
-                    auto hint=n.op=="strike" ? "HP, damage per strike, drop item or -, defeat signal or -" :
+                    auto hint=n.op=="lob" ? "X, Z, rise, arc (cm), time (ms), bounce %, contact test, hit, miss" : n.op=="strike" ? "HP, damage per strike, drop item or -, defeat signal or -" :
                         n.op=="guard" ? "Distance, cone, facing, speed, seen signal, lost signal" :
                         n.op=="timeline" ? "Time, X, Z, height, yaw, scale, signal" : n.op=="machine" ? "Initial state and transitions" : n.op=="invoke" ? "Function name" :
                         n.op=="box" ? "Layer, mask, width, height, depth, Y offset, type" : n.op=="notify" ? "Event name" :
@@ -1274,8 +1278,9 @@ class NodeWorkspace final : public NodeEditor {
                 for (int j=0;j<scene.objects.size();++j)
                     if (eligible(i,j)) props->addItem(propName(scene.objects[j].id.toString()),j);
                 props->setCurrentIndex(props->findData(scene.objectIndex(QUuid(n.value.section('|',0,0)))));
-                if (n.op=="collision") {
+                if (n.op=="collision" || n.op=="attach") {
                     form->setRowVisible(other,true);form->setRowVisible(pickOther,true);
+                    if(n.op=="attach") status->setText("Target is the child. Other is the parent. Place them at the desired offset.");
                     other->clear();
                     for (int k=0;k<props->count();++k) other->addItem(props->itemText(k),props->itemData(k));
                     other->setCurrentIndex(other->findData(scene.objectIndex(QUuid(n.value.section('|',1)))));
@@ -1401,7 +1406,7 @@ class NodeWorkspace final : public NodeEditor {
             const auto &node=canvas->graph[i];
             if (!propReference(node.op)) continue;
             if (QUuid(node.value.section('|',0,0))!=id &&
-                !(node.op=="collision" && QUuid(node.value.section('|',1,1))==id)) continue;
+                !((node.op=="collision" || node.op=="attach") && QUuid(node.value.section('|',1,1))==id)) continue;
             if (node.type==Trigger) return i;
             if (action<0) action=i;
         }

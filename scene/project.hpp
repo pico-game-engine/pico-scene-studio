@@ -17,9 +17,11 @@ struct PlayWorld {
     QJsonObject flow;
     GameTarget target;
 };
+QStringList runtimeBudget(const QByteArray &app);
 QByteArray saveSchema(const PlayWorld &world,const Library &library);
 QString checkPlayerStarts(const PlayWorld &world, const Library &library, bool includeEntry);
 PlayWorld starterWorld(Starter starter);
+QString createTennisExample(const QString &folder, QString &manifest);
 QString createProject(const QString &folder, const PlayWorld &world, const Library &library, QString &manifest,
                       const QJsonObject &metadata = {{"board","auto"}});
 QString loadPlayWorld(const QString &manifest, const QString &entryPath, const Scene &entry,

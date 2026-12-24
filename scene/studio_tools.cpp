@@ -326,6 +326,8 @@ QString mergeProjectSettings(QJsonObject &info,const QJsonObject &patch) {
             for(const auto &board:gameDisplays)
                 if(value.toInt(-1)==board.id && (key=="previewBoard" || board.id!=22)) valid=true;
             if(!valid) return "Invalid "+key+". See project.boards.";
+        } else if(key=="preview332") {
+            if(!value.isBool()) return "RGB332 preview requires a boolean.";
         } else if(key=="grayLevels") {
             if(!QList<int>{0,2,4,16}.contains(value.toInt(-1))) return "Choose 0, 2, 4 or 16 gray levels.";
         } else return "Unknown project setting "+key+".";
@@ -374,6 +376,9 @@ void editProjectInfo(QWidget *parent, QJsonObject info, std::function<void(QJson
     colors->addItem("Grayscale · 16 shades",16);
     colors->setCurrentIndex(colors->findData(target.colors));
     form->addRow("Output colors",colors);
+    auto *palette=new QCheckBox("Preview PicoCalc RGB332 in Play");
+    palette->setChecked(target.display.preview332);
+    form->addRow(palette);
     board->setMinimumWidth(310);
     auto *details=new QLabel;
     details->setObjectName("GameScreen");
@@ -388,6 +393,7 @@ void editProjectInfo(QWidget *parent, QJsonObject info, std::function<void(QJson
         const auto screen=gameDisplays[preview->findData(id)];
         colors->setEnabled(automatic || !screen.monochrome());
         const int levels=screen.monochrome() ? 2 : colors->currentData().toInt();
+        palette->setEnabled(!levels);
         const auto color=levels==0 ? QString("Color") : levels==2 ? QString("Black and white") :
                          QString("%1 grays").arg(levels);
         details->setText(screen.dimensions()+" px · "+(screen.round ? "Round" : "Rectangular")+" · "+color);
@@ -403,7 +409,7 @@ void editProjectInfo(QWidget *parent, QJsonObject info, std::function<void(QJson
     QObject::connect(buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);
     form->addRow(buttons);
     QObject::connect(&d,&QDialog::accepted,&d,[=]() mutable {
-        QJsonObject patch{{"grayLevels",colors->currentData().toInt()},{"title",name->text()},
+        QJsonObject patch{{"preview332",palette->isChecked()},{"grayLevels",colors->currentData().toInt()},{"title",name->text()},
                           {"version",version->text()},{"author",author->text()}};
         if(board->currentData().toInt()<0) {
             patch["board"]="auto";

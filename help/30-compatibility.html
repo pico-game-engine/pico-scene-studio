@@ -25,4 +25,10 @@
 <li>Press F8 for <b>Check Game Compatibility</b>. Open the history list in <b>Build Output</b> to compare target, source, revision and results from this session.</li>
 <li>Click <b>Budget</b>. In the <b>Resource budget</b> tab, expand a room to compare estimated startup peak, node costs and large assets. Double-click to open the room. Use <b>Problems</b> to locate an error.</li>
 </ol>
+<h2>Test Installed Game</h2><ol>
+<li>In <b>Project Settings</b> select <b>Preview PicoCalc RGB332 in Play</b> to see the reduced color palette. Grayscale takes priority. Check Build Output for mesh face colors that share a palette entry.</li>
+<li>Run <b>Check Game Compatibility</b>. Inspect parser input, staged source, static partitions, the largest room record and decompression window. The parser allowance uses twice the source size as a planning estimate. Runtime heap and fragmentation vary.</li>
+<li>Use <b>Install on PicoCalc…</b> first. Then choose <b>Build → Test Installed Game…</b>. For PicoTennis enter <code>center center center right:500</code> and choose the connected Pico 2 W. The game must match the current build.</li>
+<li>Studio launches the app, sends simulated buttons, captures the display and restarts Picoware. You should see the player on the right. Build Output shows free heap, display mode, load time and game loop costs. Held time measures software calls while a key is down. It excludes physical keyboard latency.</li></ol>
+<p>This interrupts the running board session and can change game saves. Studio removes the temporary screenshot after reading it. A launch failure remains separate from SD transfer verification.</p>
 </body></html>

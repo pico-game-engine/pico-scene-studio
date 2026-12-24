@@ -4705,7 +4705,6 @@ struct StudioTest {
                     QJsonArray{"timer:beat","always","","add","beats=1"}};
         const auto app=buildPicoCalcApp(room,host.library,error);
         CHECK(error.isEmpty() && app.count("#@page ")==625);
-        CHECK(app.contains("class _Profile") && !app.contains("class _RoomTools"));
         const auto start=app.indexOf("#@start ");
         CHECK(start>=0);
         auto header=QJsonDocument::fromJson(app.mid(start+8,app.indexOf('\n',start)-start-8)).array();
@@ -4726,7 +4725,10 @@ struct StudioTest {
         }
         QFile logic(":/scene/gameplay.py"), actors(":/scene/actors.py");
         CHECK(logic.open(QIODevice::ReadOnly) && actors.open(QIODevice::ReadOnly));
-        CHECK(decoded==logic.readAll()+actors.readAll());
+        QFile profile(":/scene/frame_profile.py");
+        CHECK(profile.open(QIODevice::ReadOnly));
+        CHECK(decoded==logic.readAll()+actors.readAll()+profile.readAll());
+        CHECK(decoded.contains("class _Profile") && !decoded.contains("class _RoomTools"));
     }
 
     static void roomTools(Editor &host) {
@@ -4738,13 +4740,42 @@ struct StudioTest {
         CHECK(logic::compile(logic::decode(logic::encode(logic::fromRules(ferry.rules))),GameKind::Room,rows).isEmpty());
         CHECK(rows==ferry.rules);
         auto app=buildPicoCalcApp(ferry,host.library,error);
-        CHECK(error.isEmpty() && app.contains("class _RoomTools") && app.contains("#@actor "));
+        QFile tools(":/scene/room_tools.py");
+        CHECK(tools.open(QIODevice::ReadOnly));
+        CHECK(error.isEmpty() && app.contains(qCompress(tools.readAll(),9).toBase64()) && app.contains("#@actor "));
         const auto key=ferry.objects[2].id,post=ferry.objects[3].id;
         auto id=[](QUuid prop){return prop.toString(QUuid::WithoutBraces);};
         auto invalid=[&](QString action,QString value) {
             const QJsonArray rule{"start","always","",action,value};
             return !validateRules(QJsonArray{rule},GameKind::Room).isEmpty();
         };
+        CHECK(invalid("attach",id(key)+"|"+id(key)));
+        CHECK(!invalid("attach",id(key)+"|"+id(post)));
+        CHECK(invalid("lob",id(key)+"|1,2"));
+        CHECK(!invalid("lob",id(key)+"|"+actorDefault("lob")));
+        {
+            auto shot=ferry;
+            shot.rules={QJsonArray{"start","always","","attach",id(post)+"|"+id(key)},
+                        QJsonArray{"start","always","","lob",id(key)+"|Lane*100,300,0,100,1000,60,Lane==Ball,hit,miss"}};
+            CHECK(shot.checkTargets().isEmpty());
+            auto g=logic::sceneGraph({},shot.rules,GameKind::Room);
+            QJsonArray compiled;
+            CHECK(logic::compile(logic::sceneGraph(logic::encode(g),shot.rules,GameKind::Room),GameKind::Room,compiled).isEmpty());
+            CHECK(compiled==shot.rules);
+            ActorRoom actors;
+            CHECK(actors.start(shot,host.library));
+            PlayState state;
+            state.counters["Lane"]=2;
+            QSet<QString> bag;
+            RuleContext ctx{bag,notice,ending};
+            CHECK(ctx.run(shot.rules,"start",state));
+            for(auto cmd:ctx.commands) actors.command(cmd.first,cmd.second,state);
+            actors.advance(.3,{});
+            CHECK(qAbs(actors.level.objects[3].height-shot.objects[3].height-1)<.001);
+            actors.advance(.7,{});
+            CHECK(actors.cues==QStringList{"?Lane==Ball~hit~miss"});
+            CHECK(actors.level.objects[3].position==shot.objects[3].position+QPointF(2,3));
+        }
         CHECK(invalid("box",id(key)+"|1,256,1,1,1,0,sensor"));
         CHECK(invalid("machine",id(key)+"|idle;idle,use,open,-,0;idle,use,closed,-,0"));
         CHECK(invalid("body","18,0,10,5") && invalid("particles","rain,65,0,1,1"));
@@ -4912,7 +4943,9 @@ struct StudioTest {
         CHECK(rows==yard.rules);
         const auto app=buildPicoCalcApp(yard,host.library,error);
         CHECK(error.isEmpty() && app.contains("#@page ") && app.contains("#@actor ") && app.contains("collision:9|1"));
-        CHECK(!app.contains("class _RoomTools"));
+        QFile optionalTools(":/scene/room_tools.py");
+        CHECK(optionalTools.open(QIODevice::ReadOnly));
+        CHECK(!app.contains(qCompress(optionalTools.readAll(),9).toBase64()));
         Scene part,placed;
         CHECK(!makePrefab(yard,{0},part).isEmpty());
         CHECK(makePrefab(yard,{0,8},part).isEmpty() && part.objects.size()==2);
@@ -5355,7 +5388,7 @@ struct StudioTest {
         auto *search = reader->findChild<QLineEdit*>();
         auto *topics = reader->findChild<QListWidget*>();
         CHECK(topics->count()>=28);
-        for (auto term : {"Example games","Skyline.xm","Firefly.mid","Controller lane","Gem Patrol","tiles.actor","midi.lane","midi.live","graph.draft","studio.recovery","Route result","tiles.edit","hud.edit","studio.log","city.place","studio.pie","build.install","asset.generate","object.event","terrain.sculpt","studio.settings","prefab.update","project.dashboard","project.create_level","world.update","play.project","Copy node ID","Audio reward","graph.set_arguments","studio.coverage","Split branches","Signal or timeout","graph.place_clip","MIDI","tracker","Share input","VGM","Open Audio Studio","MCP","Subgraphs","Shield Practice","Interaction denied","Wait Then","Collect N","Object Properties","Open Object Properties from the pie menu","Add components","Link scale axes","Fit box to model","Project Assets","Upgrade Project","Project tracks","Rule Explorer","object tabs","Use layers","Tools dock","Audio Studio","piano roll","Sound FX","music loop","pickup sound","Target board","Preview board","Customize ribbon","key tips","Space X","divider between them","Resize the Node Editor","Command palette","Debug Scene","Package and Reveal","Create and Play","Solo selected layer","Live node updates","Preview a draft Game Flow","Build did not run","Guard patrol","Graph diagnostics","Typed reward","UI Designer","First game walkthrough","Estimated startup peak","Beacon Run","World Map","Advance quest","Remember room","Watch for player","Edit collision box","Camera timeline","Insert Linked Prefab","Sky Ferry","Run prop function","Collision box","State machine","Performance profiler","Design panel","Cloud Run","Round Trip","Edit waypoints","Bind control","Input cooldown","Calculate variable","Camera pan","Animation state","Breakpoint","Switchyard","Track manager","Design HUD","Stream scenery","Props collide","Save Prop Prefab","Pick in view","Trade items","Answer chosen","Set checkpoint","Market Day","Random item","Game Settings","HUD item indicator","AND NOT","Timer expires","Repeat timer","Beat the Clock","Open target","Play Inspector","Set counter","Game Flow","Title Menu Setup","Fail level","Back Up and Install","Applications → Games","Logo Editor","Edit Logo","Game Flow canvas","Project Browser","Recover scene","Check Game Compatibility","Archive Project","Customize pie menus","Hover help","Scene node reference","Play sound","Project Dashboard","Duplicate level","Save, check and package",
+        for (auto term : {"PicoTennis","Lob projectile","Test Installed Game","Review Unused Assets","Share Scene Rules","Example games","Skyline.xm","Firefly.mid","Controller lane","Gem Patrol","tiles.actor","midi.lane","midi.live","graph.draft","studio.recovery","Route result","tiles.edit","hud.edit","studio.log","city.place","studio.pie","build.install","asset.generate","object.event","terrain.sculpt","studio.settings","prefab.update","project.dashboard","project.create_level","world.update","play.project","Copy node ID","Audio reward","graph.set_arguments","studio.coverage","Split branches","Signal or timeout","graph.place_clip","MIDI","tracker","Share input","VGM","Open Audio Studio","MCP","Subgraphs","Shield Practice","Interaction denied","Wait Then","Collect N","Object Properties","Open Object Properties from the pie menu","Add components","Link scale axes","Fit box to model","Project Assets","Upgrade Project","Project tracks","Rule Explorer","object tabs","Use layers","Tools dock","Audio Studio","piano roll","Sound FX","music loop","pickup sound","Target board","Preview board","Customize ribbon","key tips","Space X","divider between them","Resize the Node Editor","Command palette","Debug Scene","Package and Reveal","Create and Play","Solo selected layer","Live node updates","Preview a draft Game Flow","Build did not run","Guard patrol","Graph diagnostics","Typed reward","UI Designer","First game walkthrough","Estimated startup peak","Beacon Run","World Map","Advance quest","Remember room","Watch for player","Edit collision box","Camera timeline","Insert Linked Prefab","Sky Ferry","Run prop function","Collision box","State machine","Performance profiler","Design panel","Cloud Run","Round Trip","Edit waypoints","Bind control","Input cooldown","Calculate variable","Camera pan","Animation state","Breakpoint","Switchyard","Track manager","Design HUD","Stream scenery","Props collide","Save Prop Prefab","Pick in view","Trade items","Answer chosen","Set checkpoint","Market Day","Random item","Game Settings","HUD item indicator","AND NOT","Timer expires","Repeat timer","Beat the Clock","Open target","Play Inspector","Set counter","Game Flow","Title Menu Setup","Fail level","Back Up and Install","Applications → Games","Logo Editor","Edit Logo","Game Flow canvas","Project Browser","Recover scene","Check Game Compatibility","Archive Project","Customize pie menus","Hover help","Scene node reference","Play sound","Project Dashboard","Duplicate level","Save, check and package",
                           "Set category", "Blender executable", "Send to Studio", "Cancel a Blender edit", "Bake in Blender",
                           "Save to Library and Return to Scene", "compact library", "Quad View", "Review bake",
                           "Delete from Library", "Rename in Library", "Select in Scene",

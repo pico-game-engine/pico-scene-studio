@@ -97,6 +97,8 @@
 {"quest","Move a quest from the expected stage to the next specified stage."},
 {"remember","Restore this room on a later visit. Connect to Game starts with Always."},
 {"guard","Watch a cone in front of a prop and send signals when the player is spotted or lost."},
+{"lob","Arc a prop. X, Z and rise are relative centimetres. Use expressions for distance, arc, time and bounce. Test counters at arrival to send a hit or miss signal."},
+{"attach","At Start, attach the target child to the second prop (parent). Placement defines the offset. Follow translation, height and yaw."},
 {"timeline","Animate the prop relative to its starting pose. Timeline cues can send signals."},
 {"cameraPath","Move the camera through timed poses. Add cues to synchronize other actions."},
 {"box","Set the prop’s box dimensions, offset, collision layer and mask. Choose solid, sensor or platform."},

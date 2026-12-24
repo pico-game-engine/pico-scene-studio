@@ -53,7 +53,8 @@ QString Scene::checkTargets(const QJsonArray &rows) const {
                 return QString("Rule %1 needs a prop with a touch or interact event. Pick it again.").arg(n+1);
         }
         for (int i=3;i<row.size();i+=2)
-            if (objectAction(row[i].toString()) && !canOpen(-1,objectIndex(QUuid(row[i+1].toString().section('|',0,0)))))
+            if ((row[i]=="attach" && !canOpen(-1,objectIndex(QUuid(row[i+1].toString().section('|',1))))) ||
+                (objectAction(row[i].toString()) && !canOpen(-1,objectIndex(QUuid(row[i+1].toString().section('|',0,0))))))
                 return QString("Rule %1 has a missing target. Pick a free prop.").arg(n+1);
     }
     for (int i=0;i<objects.size();++i) {

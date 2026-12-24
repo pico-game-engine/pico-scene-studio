@@ -116,6 +116,40 @@ inline void boxDialog(QWidget *parent,const Scene &scene,const Library &assets,Q
     d.present();
 }
 
+inline void lobDialog(QWidget *parent,QString arg,std::function<void(QString)> apply) {
+    auto &d=*new ToolForm(parent);
+    d.setWindowTitle("Edit lob");
+    auto *form=new QFormLayout(&d);
+    auto *hint=new QLabel("Offsets are relative to the starting pose. Use integer expressions. "
+                          "A bounce of 0 gives one arc. Contact checks global counters at arrival.");
+    hint->setWordWrap(true);
+    form->addRow(hint);
+    QStringList names{"X offset (cm)","Z offset (cm)","Rise (cm)","Arc height (cm)","Duration (ms)",
+                      "Bounce (%)","Contact test","Hit signal","Miss signal"};
+    const auto parts=arg.section('|',1).split(',');
+    QList<QLineEdit *> fields;
+    for(int i=0;i<names.size();++i) {
+        fields<<new QLineEdit(parts.value(i));
+        form->addRow(names[i],fields.last());
+    }
+    auto *error=new QLabel;
+    error->setWordWrap(true);
+    form->addRow(error);
+    auto *buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
+    form->addRow(buttons);
+    QObject::connect(buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);
+    QObject::connect(buttons,&QDialogButtonBox::accepted,&d,[=,&d] {
+        QStringList values;
+        for(auto *field:fields) values<<field->text().trimmed();
+        const auto value=arg.section('|',0,0)+"|"+values.join(',');
+        const auto issue=validateRules(QJsonArray{QJsonArray{"start","always","","lob",value}},GameKind::Room);
+        if(!issue.isEmpty()) {error->setText(issue);return;}
+        d.accept();
+        apply(value);
+    });
+    d.present();
+}
+
 inline void timelineDialog(QWidget *parent,QString op,QString arg, std::function<void(QString)> apply) {
     const bool prop=op=="timeline";
     auto &d=*new ToolForm(parent);d.setWindowTitle(prop?"Animate prop":"Camera timeline");

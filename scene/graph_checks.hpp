@@ -47,6 +47,7 @@ inline QList<Finding> inspectGraph(const QJsonArray &rows,const Scene &scene,int
             if(op=="ask") for(int j=1;j<=v.count('|')-1;++j) link("choice:"+key+"="+QString::number(j));
             if(op=="guard") for(int j:{4,5}) link("signal:"+v.section(';',0,0).section(',',j,j));
             if(op=="machine") for(auto line:v.split(';').mid(1)) link("function:"+line.section(',',3,3));
+            if(op=="lob") {link("signal:"+v.section(',',7,7));link("signal:"+v.section(',',8,8));}
             if(op=="timeline" || op=="cameraPath") for(auto line:v.split(';')) link("signal:"+line.section(',',6,6));
             if(row[1]!="always") continue;
             if(QStringList{"finish","fail","return","panel","ask","checkpoint","save","load","respawn"}.contains(op))

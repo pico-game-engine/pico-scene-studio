@@ -58,6 +58,7 @@ _shapes, _pages, _models, _buffers = [], _PageGrid(), {}, {}
 _motions, _copies, _yaw = {}, {}, {}
 _destroyed, _contacts, _changed = set(), set(), set()
 _pairs, _cues, _scale = [], [], {}
+_children = {}
 _obstacles,_legs = [],{}
 _radius, _budget, _frame_cost, _actor_time = 0, None, 0, 0
 _page_origin = None
@@ -65,7 +66,7 @@ _page_origin = None
 
 def _clear_actors():
     global _radius, _budget, _page_origin, _actor_time, _frame_cost
-    for table in (_scale,_cues,_obstacles,_legs,_shapes,_pages,_models,_buffers,_motions,_copies,_yaw,_destroyed,_contacts,_changed,_pairs):
+    for table in (_children,_scale,_cues,_obstacles,_legs,_shapes,_pages,_models,_buffers,_motions,_copies,_yaw,_destroyed,_contacts,_changed,_pairs):
         table.clear()
     _radius, _budget, _page_origin, _actor_time, _frame_cost = 0, None, None, ticks_ms(), 0
 
@@ -162,7 +163,15 @@ def _active_indices():
         yield from range(len(_objects))
 
 
-def _pose(i,x,z,turn=0,height=None,size=None):
+def _pose(i,x,z,turn=0,height=None,size=None,inherit=True):
+    if inherit and i in _children:
+        ox,oz,_,_,oh,_ = _objects[i]
+        c,s = cos(turn),sin(turn)
+        for child in _children[i]:
+            if child not in _destroyed:
+                cx,cz,_,_,ch,_ = _objects[child]
+                dx,dz = cx-ox,cz-oz
+                _pose(child,x+dx*c-dz*s,z+dx*s+dz*c,turn,ch if height is None else ch+height-oh)
     _,_,lo,hi,h,data = _objects[i]
     if height is not None:
         h = height
@@ -390,7 +399,7 @@ def _restore_actors(value):
         if base>=0:
             _copy_actor(base,x,z,i)
         current = _billboards[i][4] if i in _billboards else _yaw.get(i,0)
-        _pose(i,x,z,angle-current,*row[7:])
+        _pose(i,x,z,angle-current,*row[7:],inherit=False)
         if dead:
             _actor("destroy",i,"")
         elif motion:
@@ -426,6 +435,31 @@ def _draw_model(i,eye,direction):
     if k!=1:
         eye = Vector(x+(eye.x-x)/k,z+(eye.y-z)/k)
     _level.render_3d_sprite(mesh,eye,direction,h+(_eye_height-h)/k)
+
+
+def _blit_mask(draw,info,x0,y0,x1,y1):
+    left,top,w,h,side,frame = info[:6]
+    cols = [max(0,min(side-1,int((x+.5-left)*side/w))) for x in range(x0,x1)]
+    mask = side*side
+    y = y0
+    while y<y1:
+        row = max(0,min(side-1,int((y+.5-top)*side/h)))
+        bottom = min(y1,max(y+1,ceil(top+(row+1)*h/side-.5)))
+        run = bytearray()
+        for x in range(x0,x1+1):
+            if x<x1:
+                i = row*side+cols[x-x0]
+                if frame[mask+i//8] & (128 >> (i%8)):
+                    run.append(frame[i])
+                    continue
+            if run:
+                pos = Vector(x-len(run),y)
+                size = Vector(len(run),1)
+                for line in range(y,bottom):
+                    pos.y = line
+                    draw.image_bytearray(pos,size,run)
+                run = bytearray()
+        y = bottom
 
 
 def _draw_budget(draw):

@@ -21,6 +21,7 @@ bool branchResult(const QJsonObject &node,const QJsonObject &state);
 QString edit(QJsonObject &graph,const QJsonObject &request,QJsonObject &result);
 QString load(const QString &manifest, const QString &editedPath, const Scene &edited,
              Library &library, PlayWorld &world, const QJsonObject *draft = nullptr);
+void paintStroke(QImage &image,QPoint start,QPoint end,QColor ink,int width);
 QImage picture(const QJsonObject &node);
 QString encodePicture(const QImage &source);
 QByteArray appendPlayer(QByteArray app, const PlayWorld &world, QString &error);

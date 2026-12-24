@@ -1,0 +1,248 @@
+{
+    "assetProject": "925a2412-aa24-4c87-aa11-0cfaaa1e0700",
+    "flow": {
+        "n1": {
+            "clip": {
+                "$asset": "2a1a8152d6409f5acaf94d8d2164a7ef49be4cdbd9d4d119f7ae18d120051947"
+            },
+            "kind": "music",
+            "to": [
+                "n2"
+            ],
+            "x": 250,
+            "y": 0
+        },
+        "n10": {
+            "kind": "fade",
+            "ms": 1300,
+            "skip": true,
+            "title": "02   /   Tidal Blue",
+            "to": [
+                "n12"
+            ],
+            "x": 1500,
+            "y": 0
+        },
+        "n12": {
+            "kind": "level",
+            "scene": "scenes/Tide.picoscene",
+            "to": [
+                "n15",
+                "n13"
+            ],
+            "x": 1750,
+            "y": 0
+        },
+        "n13": {
+            "clip": {
+                "$asset": "2a1a8152d6409f5acaf94d8d2164a7ef49be4cdbd9d4d119f7ae18d120051947"
+            },
+            "kind": "music",
+            "to": [
+                "n14"
+            ],
+            "x": 1750,
+            "y": 220
+        },
+        "n14": {
+            "choices": [
+                "Retry court",
+                "Main menu"
+            ],
+            "kind": "over",
+            "title": "Defeat  /  Court 2",
+            "to": [
+                "n12",
+                "n3"
+            ],
+            "x": 1500,
+            "y": 220
+        },
+        "n15": {
+            "kind": "fade",
+            "ms": 1300,
+            "skip": true,
+            "title": "03   /   Sunset Clay",
+            "to": [
+                "n17"
+            ],
+            "x": 2000,
+            "y": 0
+        },
+        "n17": {
+            "kind": "level",
+            "scene": "scenes/Clay.picoscene",
+            "to": [
+                "n20",
+                "n18"
+            ],
+            "x": 2250,
+            "y": 0
+        },
+        "n18": {
+            "clip": {
+                "$asset": "2a1a8152d6409f5acaf94d8d2164a7ef49be4cdbd9d4d119f7ae18d120051947"
+            },
+            "kind": "music",
+            "to": [
+                "n19"
+            ],
+            "x": 2250,
+            "y": 220
+        },
+        "n19": {
+            "choices": [
+                "Retry court",
+                "Main menu"
+            ],
+            "kind": "over",
+            "title": "Defeat  /  Court 3",
+            "to": [
+                "n17",
+                "n3"
+            ],
+            "x": 2000,
+            "y": 220
+        },
+        "n2": {
+            "art": {
+                "$asset": "99fe902496bc5e60194a7be1aab102f326acc685d2dc72c1766d6a7d58447e1a"
+            },
+            "kind": "splash",
+            "ms": 2750,
+            "skip": true,
+            "title": "",
+            "to": [
+                "n3"
+            ],
+            "x": 500,
+            "y": 0
+        },
+        "n20": {
+            "clip": {
+                "$asset": "2a1a8152d6409f5acaf94d8d2164a7ef49be4cdbd9d4d119f7ae18d120051947"
+            },
+            "kind": "music",
+            "to": [
+                "n21"
+            ],
+            "x": 2500,
+            "y": 0
+        },
+        "n21": {
+            "choices": [
+                "Play again",
+                "Main menu",
+                "Quit"
+            ],
+            "kind": "menu",
+            "title": "Victory!  Tour champion",
+            "to": [
+                "n5",
+                "n3",
+                "n6"
+            ],
+            "x": 2750,
+            "y": 0
+        },
+        "n3": {
+            "choices": [
+                "Play tour",
+                "How to play",
+                "Quit"
+            ],
+            "kind": "menu",
+            "title": "PicoTennis",
+            "to": [
+                "n5",
+                "n4",
+                "n6"
+            ],
+            "x": 750,
+            "y": 0
+        },
+        "n4": {
+            "kind": "credits",
+            "ms": 14500,
+            "skip": true,
+            "title": "PicoTennis\n\nWin three points per court\nCenter starts each serve\n\nLeft / Right to move\nLine up with the ball\nYour racket hits automatically\n\nDefault shot is crosscourt\nCenter or Up for a line shot\nDown restores crosscourt\n\nWin all three courts!",
+            "to": [
+                "n3"
+            ],
+            "x": 750,
+            "y": -220
+        },
+        "n5": {
+            "kind": "fade",
+            "ms": 1300,
+            "skip": true,
+            "title": "01   /   Lawn Club",
+            "to": [
+                "n7"
+            ],
+            "x": 1000,
+            "y": 0
+        },
+        "n6": {
+            "kind": "exit",
+            "to": [
+            ],
+            "x": 1000,
+            "y": -220
+        },
+        "n7": {
+            "kind": "level",
+            "scene": "scenes/main.picoscene",
+            "to": [
+                "n10",
+                "n8"
+            ],
+            "x": 1250,
+            "y": 0
+        },
+        "n8": {
+            "clip": {
+                "$asset": "2a1a8152d6409f5acaf94d8d2164a7ef49be4cdbd9d4d119f7ae18d120051947"
+            },
+            "kind": "music",
+            "to": [
+                "n9"
+            ],
+            "x": 1250,
+            "y": 220
+        },
+        "n9": {
+            "choices": [
+                "Retry court",
+                "Main menu"
+            ],
+            "kind": "over",
+            "title": "Defeat  /  Court 1",
+            "to": [
+                "n7",
+                "n3"
+            ],
+            "x": 1000,
+            "y": 220
+        },
+        "start": {
+            "kind": "start",
+            "to": [
+                "n1"
+            ],
+            "x": 0,
+            "y": 0
+        }
+    },
+    "game": {
+        "board": 3,
+        "preview332": true,
+        "title": "PicoTennis"
+    },
+    "hud": {
+        "corner": "Top left",
+        "item": ""
+    },
+    "openingScene": "scenes/main.picoscene",
+    "version": 1
+}

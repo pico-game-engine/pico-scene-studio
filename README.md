@@ -6,9 +6,11 @@
 
 ## Try the example games
 
+Choose **Project → PicoTennis Example…** to make an editable copy of [PicoTennis](examples/PicoTennis/PicoTennis.picoproject). Press **F9** for the three-court tour. Use **Enter** to serve and **Left / Right** to line up your return. See the [controls and editor walkthrough](help/52-example-games.html#tennis).
+
 Open [Locked Chest](examples/Locked%20Chest/Locked%20Chest.picoproject) and choose **Play Game**. Start the level, press **E** and listen for the locked sound. Walk forward to collect the key, then press **E** again. The lid lifts, sparks appear and you receive Gold. After 1.5 seconds, press **Enter** to follow the [Game Flow inventory check](help/34-game-flow.html#branch) to **Treasure collected**. [Inspect both branches](help/23-node-editor.html#outcomes) in Object Nodes.
 
-The [example guide](help/52-example-games.html) covers all 23 scenes and the [Courier prefab](examples/Courier.picoprefab). [Exit Run](examples/Exit%20Run.picoscene) uses a key and a locked gate to demonstrate [custom tile objectives](help/11-tile-games.html#goal). Open [Gem Patrol](examples/Gem%20Patrol.picoscene), press **F5**, **Enter**, then Right twice. Scout deals 20 damage. Stop and Shift + right-click Scout to edit its sprite and behavior. Scout and Guard share a Bump sound, so changing one effect updates both.
+The [example guide](help/52-example-games.html) covers the sample scenes and the [Courier prefab](examples/Courier.picoprefab). [Exit Run](examples/Exit%20Run.picoscene) uses a key and a locked gate to demonstrate [custom tile objectives](help/11-tile-games.html#goal). Open [Gem Patrol](examples/Gem%20Patrol.picoscene), press **F5**, **Enter**, then Right twice. Scout deals 20 damage. Stop and Shift + right-click Scout to edit its sprite and behavior. Scout and Guard share a Bump sound, so changing one effect updates both.
 
 Try the [Construction Kit examples](help/52-example-games.html#kit) for tile patrols, two-level quests, independent guard health and arena weapons. The [MCP guide](help/51-mcp.html#kit) shows the matching tool calls.
 

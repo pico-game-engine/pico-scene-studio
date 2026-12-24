@@ -96,4 +96,8 @@
 <li>To make a contact version, double-click a prop in <b>Scene Objects</b>. Choose <b>Start from… → Combat → Contact enemy</b> and <b>Use preset</b>. Set <b>Enemy HP</b> and <b>Damage per strike</b>. Confirm with <b>OK</b>. Repeat on another prop. Walk into each prop and check both HP values in <b>Play Inspector</b>. Leave contact and return to strike again.</li>
 </ol>
 <p>Use <b>Signal received</b> for a defeat response. A copied behavior brings along its linked response with a private signal name. Use <b>Undo</b> to reverse placement.</p>
+<h2 id="lob">Lob projectile and Attach prop</h2><ol>
+<li>Place a ball, a player and a racket in a 3D room. Add <b>Attach prop</b> to unconditional Start. Select the racket as Target and the player as Other. The starting offset follows movement, height and yaw. A child can have one parent. Nested attachments are unavailable.</li>
+<li>Add <b>Lob projectile</b> for the ball and choose <b>Edit lob…</b>. Try X offset <code>Lane*100</code>, Z offset 400, rise 0, arc height 150, duration 1200 and bounce 75. Distances are relative centimetres. Duration is clamped to 100–60000 ms. Zero disables the bounce. Positive values are clamped to 10–90 percent.</li>
+<li>Use <code>Player==Ball</code> for contact and name two signals, hit and miss. On arrival the game checks the current counters and emits one signal. Connect signal triggers to update the score. Cancel discards the edit. Apply Scene rules to play.</li></ol>
 </body></html>

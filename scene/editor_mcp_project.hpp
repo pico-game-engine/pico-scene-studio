@@ -91,7 +91,7 @@ QJsonObject Editor::projectTool(const QString &name,const QJsonObject &args,cons
         Arr data;
         for(const auto &r:records) data.append(Obj{{"id",r.id},{"path",r.path},{"kind",r.kind},
             {"name",r.name},{"issue",r.issue},{"parents",Arr::fromStringList(r.parents)},{"duplicate",r.duplicate},{"uses",Arr::fromStringList(r.uses)}});
-        Obj result{{"rooms",Arr::fromStringList(rooms)},{"settings",header["game"].toObject()},{"assets",data},
+        Obj result{{"rooms",Arr::fromStringList(rooms)},{"sharedGraph",header["sharedGraph"].toObject()},{"settings",header["game"].toObject()},{"assets",data},
             {"revision",revision},{"currentRoom",current},{"openingRoom",header["openingScene"]},
             {"flowConfigured",header.contains("flow")},{"sharedAssets",!project_assets::projectId(project).isEmpty()}};
         PlayWorld world;
