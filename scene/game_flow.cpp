@@ -158,7 +158,7 @@ QString validate(const QJsonObject &graph) {
         if(kind=="music" || kind=="sound") {
             const auto clip=n["clip"].toString();
             const auto issue=validateRules(QJsonArray{QJsonArray{"start","always","",kind,clip}},GameKind::Room);
-            if(!issue.isEmpty() || clip.count('|')!=2) return label+" needs a valid clip. "+issue;
+            if(!issue.isEmpty() || clip.startsWith("arg.")) return label+" needs a valid clip. "+issue;
         }
         if (kind=="level") {
             const auto path=n["scene"].toString();

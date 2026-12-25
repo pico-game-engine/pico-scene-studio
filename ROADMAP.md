@@ -4,7 +4,7 @@
 
 **Milestone 2 passed desktop checks.** With [Stream scenery](help/06-files.html#stream) set to 24, a compiled C++ export of the full city loaded 6 of 1,939 placements at spawn. The largest count across 1,681 sampled positions was 12. Physical PicoCalc checks remain under milestone 20.
 
-**Next step** · Milestone 25 covers [editable arrangements and longer songs](#arrangements).
+**Next step** · Verify the [milestone 25 archive](#arrangements) on a second computer without MIDI devices. The next development milestone is [26 · Playback controls](#playback-controls).
 
 Each milestone has one permanent ID. When its status changes, move the row and keep the number. The 2D and 3D starters share ID 4.
 
@@ -24,10 +24,10 @@ These capabilities are available in the stated environments. Device checks for n
 | 2 | Large-world loading | Desktop Play, the SD player and [C++ level exports](help/06-files.html#stream) support nearby scenery. [Desktop checks](#runtime-stress-test) cover stable IDs, picking, collision, save and return, and separate active and placed counts. |
 | 3 | Interaction rules and player feedback | Key and Door passed pickup, prompt, HUD, travel and restart checks on PicoCalc. |
 | 4 | 2D and 3D authoring | [Gem Trail](help/11-tile-games.html) and [Beacon Run](help/12-exploration.html) passed desktop, simulator and PicoCalc playthroughs. |
-| 5 | Packaging and direct USB installation | [Package Game](help/13-packaging.html) creates a standalone ZIP. Packaged Beacon Run passed a physical [USB installation](help/14-usb-install.html) on PicoCalc with Pico 2 W. |
+| 5 | Packaging and direct USB installation | [Package Game](help/13-packaging.html) and [USB installation](help/14-usb-install.html) put assets in a separate `.dat` file. Studio uses `.mpy` bytecode when it finds `mpy-cross` and reports a `.py` fallback otherwise. [Build Picoware App](help/09-projects.html) still exports one Python source file. |
 | 6 | Canvas and workspace layout | [Canvas overlays](help/15-workspace.html), saved layouts and detachable views preserve camera and selection. |
 | 7 | Placement and editing | Asset search, transforms, tile brushes, [editor shortcuts](#direct-access-audit), panel toggles and [preferences](help/16-appearance.html) are available. |
-| 8 | Play and Build controls | Both Play modes, packaging and the Build menu’s simulated transfer passed desktop checks. |
+| 8 | Play and Build controls | Both Play modes and packaging passed desktop checks. The [Build menu](#installation-checks) also passed installation and launch checks on PicoCalc. |
 | 10 | Editor operations through MCP | The [stdio test](tests/check_mcp.py) covers project, graph, asset, Play, history and delivery operations. See the [tool mapping](#node-editor-and-mcp-progress). |
 | 11 | Separate Music and Sound FX nodes | [Audio Studio](help/43-audio-studio.html) supports [direct assignment and scene saving](help/43-audio-studio.html#quick), editable arrangements, game preview, project tracks and typed clip inputs. [Gem Audio](examples/Gem%20Audio.picoscene) exercises independent triggers. |
 | 12 | Desktop MIDI editing and conversion | Docked recorder, [piano roll](help/50-midi.html#resize) with pan, wheel zoom, move and resize, [MIDI files](help/50-midi.html) in formats 0, 1 and 2, track and event edits, controller lanes, MIDI export, WAV rendering and tone conversion. |
@@ -35,6 +35,7 @@ These capabilities are available in the stated environments. Device checks for n
 | 15 | [MCP workflow audit](#coverage) | The desktop tests cover draft conflicts and Undo, workspace recovery, MIDI takes, and creating, testing, reopening and packaging both game types. Physical keyboard input also passed on Linux. |
 | 16 | Gameplay audit fixes | [Exit Run](examples/Exit%20Run.picoscene), [Gate Patrol](examples/Gate%20Patrol.picoscene), [Key Delivery](examples/Key%20Delivery/Key%20Delivery.picoproject), [Guard Duty](examples/Guard%20Duty.picoscene) and [Target Practice](examples/Target%20Practice.picoscene) cover all six gameplay tasks. |
 | 17 | Desktop chiptune previews and tracker conversion | [Chip voices](help/50-midi.html#chip) and [XM, MOD, IT and S3M conversion](help/50-midi.html#tracker) depend on the available libraries. Games play compact tones. |
+| 18 | Current installation paths | [Build menu and MCP](#installation-checks) each passed a fresh install, SD verification, launch, update and relaunch on PicoCalc. |
 | 23 | [Graph routing](#more-versatile-game-logic) | [Route integer result](help/49-subgraphs.html#integer) forwards typed inputs. [Reuse and trace checks](tests/check_mcp.py) passed in a second level. The [exported reward](tests/routing_sim.py) passed in the Picoware simulator with and without audio. |
 | 24 | [Shared clips](help/43-audio-studio.html#shared) | Stable IDs, linked edits, independent copies, archive recovery and deduplicated room tones passed [desktop and simulator checks](#shared-clips). |
 
@@ -44,17 +45,16 @@ These capabilities are available in the stated environments. Device checks for n
 | --- | --- | --- |
 | 9 | First-time creator walkthrough | Observe someone using both starters on fresh and customized layouts. Try a prop, a pickup rule, a gem, Quad View, keyboard navigation, layout restore and installation. Record where they hesitate and retest. |
 | 14 | Linux MIDI input, recording and playback | Both clip types passed [physical input and conversion](#keyboard). Check sustain, controllers, clock, reconnect, external playback and timing during game play. |
-| 18 | Current installation paths | Use an authorized physical PicoCalc to verify the Build menu and MCP installer separately. Check the SD file, launch, update and relaunch. The newer paths have simulated transfer evidence. |
 | 19 | Audio responsiveness on PicoCalc | Run the [speaker and timing checks](#physical-audio) and record input latency, sound, drift, frame time and heap. Compare chip previews with the relevant hardware separately. |
 | 20 | Exported gameplay and large scenes | Run the newer Construction Kit examples on a board. Check [streaming and save budgets](#runtime-stress-test) on the full city, including roads, collision and returning to an edited block. Stop on a Back stall. |
 | 21 | Additional display profiles | Measure contrast, controls and memory on Flipper Zero and POOM with the applicable monochrome or grayscale [board profiles](help/29-project-browser.html#board). |
 | 22 | File compatibility | Compare [MIDI round trips](#file-checks) with an independent reader. Check additional tracker dialects with real projects and document conversion losses. |
+| 25 | Editable arrangements and longer songs | The [timeline, playback and budget checks](#arrangements) passed. Verify the original Music and Sound FX files on a second computer without MIDI devices. |
 
 ## Remaining development
 
 | ID | Work | Acceptance check |
 | --- | --- | --- |
-| 25 | Save editable arrangements and longer songs | Preserve sources and event timing, arrange patterns and marker loops, expose target limits and keep older fixed-step clips readable. See [arrangement checks](#arrangements). |
 | 26 | Extend playback controls | Add fades, queued changes, marker events, room continuity and effect priority, cooldown and interruption controls. Test [overlapping requests](#playback-controls) with sound enabled and disabled. |
 | 27 | Improve MIDI editing and rendering | Extend the drum grid, selection and automation tools, instrument fidelity and [conversion reports](#conversion). Preserve the source when reducing to game tones. |
 | 28 | Extend live MIDI | Verify clock loss and reconnection on physical devices, measure input latency, test loop overdub on hardware and expand [port and recording support](#live-midi) to Windows and macOS. |
@@ -93,6 +93,32 @@ The [first game walkthrough](help/40-studio-workflows.html#tour) covers the comm
 On a fresh layout at 1280 × 720, Beacon Run’s 3D canvas grew from 422 × 490 to 1077 × 611 at the same camera framing. With Scene Objects, Asset Library and Transform now floating over the canvas, Beacon Run uses the full 1280 × 611 viewport even with all three panels open. Gem Trail opens directly in a 1280 × 630 tile painter. Desktop checks covered selection and camera retention across all four layouts, detaching a view, restoring a saved layout, editing a prop from its overlay, brush and object pies, undo, both Play modes and ZIP packaging.
 
 Earlier hardware runs used PicoCalc with Pico 2 W and Picoware MicroPython. The one-room project passed walking, turning, collision, exit and relaunch with scripted input. Key and Door passed locked-door, pickup, inventory, travel, exit and relaunch checks. Gem Trail passed a four-gem playthrough and restart. Beacon Run passed key, door, exit and restart checks. Both packaged starters ran on clean simulated cards. Packaged Beacon Run also passed physical installation, completion, restart and relaunch.
+
+<a id="installation-checks"></a>
+
+**Milestone 18 · Installation and updates on PicoCalc · 25 December 2026**
+
+Studio [a8c14fb](https://github.com/pico-game-engine/pico-scene-studio/commit/a8c14fb79f236c1bbef07e40361f322d3a817ca3) installed two temporary tile games on a physical PicoCalc with Pico 2 W running Picoware MicroPython 1.30.0-preview in **Heap** mode. Each update changed the title and added a fifth gem. Studio verified both the `.mpy` player and the `.dat` assets on SD before each launch.
+
+| Path | Replacement check | Captured title screens |
+| --- | --- | --- |
+| **Build → Install on PicoCalc…** and [**Test Installed Game…**](help/30-compatibility.html) via offscreen Qt automation | **Cancel** was the default. Both SD checksums still matched v1 after cancellation. **Replace** installed v2. | `Build menu v1` → `Build menu v2` |
+| MCP `build.install` and `build.play` | The first update returned the installed v1 digest. Approving that exact digest allowed the update. | `MCP v1` → `MCP v2` |
+
+All four launches used `wait:250` to capture the title screen. A separate SD read confirmed both v2 file pairs matched the build hashes. After cleanup and reboot, no test files remained and the original [PicoTennis](#picotennis-install) checksum was unchanged.
+
+<a id="picotennis-install"></a>
+
+**PicoTennis on PicoCalc · 25 December 2026**
+
+Studio [a8c14fb](https://github.com/pico-game-engine/pico-scene-studio/commit/a8c14fb79f236c1bbef07e40361f322d3a817ca3) installed the [PicoTennis example](examples/PicoTennis/PicoTennis.picoproject) under a separate test name through `build.install`. Studio verified the 44,992-byte player and 188,548-byte data file on the SD card. The Pico 2 W ran Picoware MicroPython 1.30.0-preview with LCD mode set to **Heap** throughout.
+
+| One run per build | Launch via AppLoader | Free heap on first court | Longest game call during held Right |
+| --- | ---: | ---: | ---: |
+| Previous single-file Python build | 4,076 ms | 40,928 bytes | 107 ms |
+| Precompiled player and separate SD data | 2,317 ms | 72,736 bytes | 104 ms |
+
+Both runs used `center center center right:1100` and reached the far-right lane at the serve prompt. [Device Play](help/30-compatibility.html) captured the compiled game on the first court. These timings cover scripted input. Physical key latency, speaker quality and long-loop drift remain open under milestone 19. The test files were removed and the original game's checksum was unchanged.
 
 **Player feedback check**
 
@@ -224,6 +250,8 @@ Use [studio.coverage](help/51-mcp.html) to check the running build. Tracker tool
 | --- | --- |
 | [Create a friendly actor or enemy and test contact](help/51-mcp.html#actors) | `tiles.actor`, `tiles.inspect`, `play.inspect` |
 | Move and resize notes in Music, Sound FX and MIDI | `audio.note`, `midi.notes`, `studio.panels` |
+| [Preserve and export an imported MIDI file](help/51-mcp.html#save-music) | `midi.read` with `includeOriginal`, `midi.convert` with `includeSource`, `midi.write` with `original` |
+| [Arrange, audition and publish longer songs](help/51-mcp.html#timeline) | `audio.arrange`, `midi.convert` with `arrange`, `midi.render` with `startTick`, `audio.music.add/edit`, `audio.fx.add/edit`, `studio.panels` with `arrange` |
 | [Draw a MIDI controller or pitch bend ramp](help/51-mcp.html#lanes) | `midi.lane`, `midi.write` |
 | [Route a typed call to named success and denial paths](help/49-subgraphs.html#result) | `graph.route_result` |
 | [Paint tile maps, resize layers and edit sprite frames](help/51-mcp.html#tiles) | `tiles.inspect`, `tiles.edit` |
@@ -379,7 +407,9 @@ Desktop preview includes NES pulse, Game Boy wave and SID saw models. Studio gen
 
 **Game playback format**
 
-The [published Track manager](https://github.com/pico-game-engine/pico-scene-studio/blob/cd2751626758e53c0900f4a36f70e4a7ad9fffcf/help/36-live-props.html#audio) already previews tones and saves presets on the creator’s computer. **Play sound** and **Loop music** each store a copy of a sequence. **Stop music** ends a loop. A sequence has up to 32 steps, one shared step length of 40–2,000 ms and pitches of 40–5,000 Hz. Zero means silence.
+The [published Track manager](https://github.com/pico-game-engine/pico-scene-studio/blob/cd2751626758e53c0900f4a36f70e4a7ad9fffcf/help/36-live-props.html#audio) already previews tones and saves presets on the creator’s computer. **Play sound** and **Loop music** each store a copy of a sequence. **Stop music** ends a loop. A fixed-step sequence has up to 32 steps, one shared step length of 40–2,000 ms and pitches of 40–5,000 Hz. Zero means silence.
+
+[Song timelines](help/43-audio-studio.html#timeline) use a separate T1 clip. Each used pattern is stored once with pitches and durations at 480 ticks per quarter note. Zero is a rest and a negative pitch extends the previous note. The order and half-open loop range refer to positions starting at zero. The editor labels the first and last included positions starting at one. Once-only playback includes the tail. The project keeps names, unused patterns and MIDI sources out of the game data.
 
 Desktop Play has separate music and effect outputs. The [Studio SD player](https://github.com/pico-game-engine/pico-scene-studio/blob/cd2751626758e53c0900f4a36f70e4a7ad9fffcf/scene/gameplay.py#L691-L719) schedules one tone at a time, gives effects priority and resumes the melody at the next note. This is the current player policy. The board may support other playback methods.
 
@@ -454,20 +484,27 @@ The [Picoware MicroPython binding](https://github.com/jblanked/Picoware/blob/ab9
 1. [Audio Studio](help/43-audio-studio.html#shared) and [MCP](help/51-mcp.html#shared) link saved Music and Sound FX actions by room and node ID. Each shared clip has a stable project ID and a content ID for its current tones. Existing literals stay independent. Call arguments and Game Flow cues remain copies.
 2. [Editor checks](tests/studio_tests.cpp) cover a previously unselected row, Shift+F10, cancellation, linking, Make unique and Undo. [Project checks](tests/check_mcp.py) reopen an archive with empty preferences, retain MIDI sources and restore independent playback after a missing link.
 3. [Simulator checks](tests/shared_audio_sim.py) trigger the wooden doors in two packaged rooms. Both play 784 and 1047 Hz after a linked rename. After making the second use unique, changing the first to 440 and 523 Hz leaves the second intact. Tile levels load the same renamed music from a shared record.
-4. Package Game stores repeated room tones in the app and reads them by SD offset. Standalone scene copies embed their playback data. Build Output separates SD tone payload from the maximum per-room payload. Physical heap and playback timing remain under milestone 20.
+4. Package Game stores repeated room tones in the `.dat` file and reads them by SD offset. Standalone scene copies embed their playback data. Build Output separates SD tone payload from the maximum per-room payload. Physical checks of shared clips remain under milestones 19 and 20.
 
-**Editable arrangements**
+**Milestone 25 · Editable arrangements and longer songs**
 
-Store the original MIDI file alongside an editable, versioned event sequence. Keep source timing, track order, channel, event order at the same tick and the tempo map. Keep timing independent of the preview grid. Editing or quantizing a selection must be undoable. Preserve exact Hz values in existing tone clips. Show any tuning approximation when converting a tone clip to MIDI.
+**Step 1 · Desktop checks passed on 25 December 2026.** [Export Original MIDI…](help/50-midi.html#original) recovers the exact imported bytes. **Export MIDI…** writes the edited events. Version 1 arrangements carry the original alongside absolute ticks, track events and conversion settings. Older arrangements still open with their saved events. The [MCP workflow](help/51-mcp.html#save-music) keeps the original when requested.
 
-**Pass when** a project archive reopens on a second machine with no MIDI devices. The original source is unchanged, both clip types remain editable and an older Gem Audio scene still plays without conversion.
+The [editor test](tests/studio_tests.cpp) imported Music and Sound FX, quantized notes, checked Undo and Redo, removed the input file and exported both originals from an extracted project archive. The [MCP test](tests/check_mcp.py) reopened a separate archive in a fresh process with empty preferences. Both originals matched byte for byte. Edited tracks retained channel numbers, same-tick controller order and tempo changes. The packaged game excluded the imported files. These checks ran on one Linux host without MIDI hardware.
 
-- Add drag-to-resize notes, rests, ties, grid snapping, transpose and pattern duplication. Let the creator audition a selection or start at the cursor.
-- Arrange named patterns along a song timeline. Mark an intro and a loop region. Use **Play music once** for fanfares and **Loop music** for background tracks.
-- Store durations in musical ticks. Compile patterns to compact, versioned note events with durations. Reuse repeated patterns and carry fractional timing forward to avoid drift. Keep the original fixed-step reader for older scenes and saves.
-- Extend validation, desktop Play and the SD player together. Show the target’s event and storage limits before export. Flag a note that would be cut short or a pattern that would be dropped.
+**Steps 2–4 · Editor, MCP and playback checks on 25 December 2026**
 
-**Pass when** an intro plays once, a four-bar section loops and a victory phrase ends cleanly. Check ten repeats against the expected beat positions, including a tempo that produces fractional milliseconds. A held note should sound continuous across a bar line.
+| Step | Result |
+| --- | --- |
+| 2 · [Song timeline](help/43-audio-studio.html#timeline) | Duplicated and reused named patterns, edited and snapped a selection, checked Undo, cancellation, save and reopen. Rests, ties across a bar, loop markers, cursor audition and exact 441 Hz tones passed. Full-take conversion retained 40 notes. The original MIDI stays editable independently. |
+| 3 · Playback | [Desktop Play](tests/studio_tests.cpp) and the [SD player test](tests/check_gameplay.py) checked the millisecond before and at each beat deadline. One intro beat and ten four-bar loops at 500123 µs per beat produced 161 beats and 40 bars. A once-only cue stopped and emitted one completion. |
+| 4 · Target limits | A timeline allows 32 patterns, 64 positions, 256 stored events, 4096 played events, 4096 playback bytes and 180 seconds per pass. The [MCP test](tests/check_mcp.py) rejected the 257th event by pattern and position. The SD package contained the used playback patterns without their editor names or MIDI tracks. [Gem Audio](examples/Gem%20Audio.picoscene) still uses the fixed-step reader. |
+
+**Audit follow-up** · The editor keeps timeline drafts and Undo history across Music and Sound FX switches. **Use tones** on an arrangement node returns to the fixed grid and publishes the converted clip. A standalone scene rejects a conflicting MIDI source before saving. The MCP test renamed the second clip and recovered both originals after reopening. The event count includes unused patterns. Loop validation checks the marked region, and nested MIDI settings must match the source. In the SD player test, a simulated speaker played the entire 200 ms effect and resumed music during dialogue. The physical run below predates these fixes.
+
+**Physical PicoCalc · Pico 2 W, Heap mode** · The temporary compiled SD game counted 22 beats and one completion across 29 gameplay calls. Calls averaged 215 ms and peaked at 263 ms. The separate clock test skipped drawing and sound output. At 231123 µs per beat the same intro and ten loops counted 161 beats and 40 bars in 37.213 s, with at most 7 ms of observed beat delay. The two-beat closing cue stopped once in 1.001 s. This measures scheduling only. Audible output and timing under rendering load remain separate checks. The temporary module and data were removed.
+
+**Remaining portability check** · Open the same project archive on a second machine without MIDI devices. Compare both exported originals byte for byte and reopen both edited sequences through the editor and MCP.
 
 **Playback controls**
 

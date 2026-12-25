@@ -9,6 +9,7 @@ struct Clip {
     QString value;
     bool effect=false;
     QString target;
+    bool once=false;
 };
 using ApplyTrack=std::function<bool(const QString &)>;
 
@@ -23,6 +24,8 @@ class Workspace : public QWidget {
     virtual bool recordingTake() const=0;
     virtual void reloadLibrary()=0;
     virtual bool midiActive() const=0;
+    virtual bool arrangementActive() const=0;
+    virtual void editArrangement()=0;
     virtual void selectTab(bool effect)=0;
     virtual void editSequence(bool tracker)=0;
     virtual void openMidi(const QString &path,bool fx)=0;
@@ -38,6 +41,7 @@ class Workspace : public QWidget {
     std::function<QString()> selectedTrigger;
     std::function<QJsonObject(const QString &,bool)> sourceFor;
     QJsonObject stagedSources;
+    QString storeSource(const QString &manifest,const QString &clip,bool fx,const QJsonObject &source,bool preview=false) const;
     std::function<void()> back;
     std::function<void()> dismiss;
 };
@@ -45,5 +49,5 @@ QJsonObject noteEdit(const QJsonObject &args);
 QList<Clip> factoryClips();
 bool audible(const QString &clip);
 QIcon icon();
-QByteArray wav(const QString &value);
+QByteArray wav(const QString &value,int startTick=0);
 }

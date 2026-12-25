@@ -17,10 +17,11 @@ struct NoteSpan {
 struct Song {
     int format=0, division=480, tracks=1;
     QList<Event> events;
-    QString read(QByteArray bytes);
+    QString read(QByteArray bytes,bool keepOriginal=false);
     QString fromJson(QJsonObject json);
     QJsonObject json() const;
-    QByteArray bytes() const;
+    bool hasOriginal() const {return !imported.isEmpty();}
+    QByteArray bytes(bool original=false) const;
     QString prepare();
     QList<NoteSpan> notes() const;
     QString quantize(int grid,int track,int channel);
@@ -33,6 +34,9 @@ struct Song {
     QByteArray render(int track,int channel,QString chip="studio",int rate=22050) const;
     QByteArray vgm(int track,int channel,QString chip) const;
     static Song fromClip(const QString &clip);
+private:
+    // Implicit sharing keeps the exact input cheap to retain across Undo snapshots.
+    QByteArray imported;
 };
 QJsonObject tool(const QString &name,const QJsonObject &args,const QString &target);
 QJsonObject ports();

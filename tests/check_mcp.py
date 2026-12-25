@@ -1,5 +1,7 @@
 """Launch Studio over stdio in an isolated workspace. No user project is touched."""
+import base64
 import hashlib
+from contextlib import contextmanager
 from copy import deepcopy
 import json
 import os
@@ -35,9 +37,191 @@ def call(name, expect_error=False, /, **args):
     return result["structuredContent"]
 
 
-def shared_audio(folder, edit):
+@contextmanager
+def reopened_archive(path):
     import zipfile
     global server
+    with tempfile.TemporaryDirectory() as clean:
+        with zipfile.ZipFile(path) as archive:
+            archive.extractall(clean)
+        original = server
+        fresh = dict(os.environ, QT_QPA_PLATFORM="offscreen", XDG_CONFIG_HOME=clean,
+                     XDG_DATA_HOME=clean, HOME=clean, APPDATA=clean, LOCALAPPDATA=clean)
+        with subprocess.Popen([sys.argv[1], "--mcp", clean], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              env=fresh, encoding="utf-8") as server:
+            try:
+                rpc("initialize", protocolVersion="2025-11-25", capabilities={}, clientInfo={"name":"clean","version":"1"})
+                yield Path(clean)
+            finally:
+                server.stdin.close()
+                server = original
+
+
+def midi_originals(folder, edit):
+    import zipfile
+    call("project.create", path="originals", starter="tiles")
+    saved = {}
+    for family, channel in (("music", 2), ("fx", 7)):
+        # Two tempi, same-tick CCs and two uses of running status.
+        tempo = bytes.fromhex("00ff510307a120 78ff5103061a80 78ff2f00")
+        notes = bytes.fromhex(f"00b{channel}0735 000b40 1e9{channel}3c40 81483c00 00ff2f00")
+        raw = bytes.fromhex("4d546864000000060001000201e0")
+        for track in (tempo, notes):
+            raw += b"MTrk" + struct.pack(">I", len(track)) + track
+        path = folder / (family + ".mid")
+        path.write_bytes(raw)
+        legacy = call("midi.read", path=path.name)["song"]
+        call("midi.write", True, song=legacy, original=True, path="missing.mid")
+        assert not (folder/"missing.mid").exists()
+        song = call("midi.read", path=path.name, includeOriginal=True)["song"]
+        path.unlink()
+        assert song == dict(legacy, version=1, originalBase64=base64.b64encode(raw).decode())
+        for corrupt in (dict(version=2), dict(originalBase64="!!!"), dict(originalBase64="YWJj")):
+            call("midi.write", True, path="invalid.mid", song=dict(song, **corrupt), original=True)
+            assert not (folder/"invalid.mid").exists()
+        edited = call("midi.notes", song=song, grid=120)["song"]
+        expected = deepcopy(song)
+        expected["tracks"][1][2][0] = 0
+        expected["tracks"][1][3][0] = expected["tracks"][1][4][0] = 240
+        assert edited == expected
+        result = call("midi.convert", song=edited, name="Pulse", stepMs=125, includeSource=True)
+        args = dict(clip=result["clip"], source=result["source"], saveScene=True)
+        tool = "audio." + family + ".add"
+        before = call("graph.list")
+        assert edit(tool, preview=True, **args)["editable"]
+        assert call("graph.list") == before
+        node = edit(tool, **args)["nodeId"]
+        saved[family] = (node, raw, expected)
+    call("project.archive", path="originals.zip")
+    call("build.package", path="tones.zip")
+    with zipfile.ZipFile(folder/"tones.zip") as package:
+        for name in package.namelist():
+            data = package.read(name)
+            for _, raw, _ in saved.values():
+                assert raw not in data and base64.b64encode(raw) not in data
+    with reopened_archive(folder/"originals.zip") as clean:
+        call("project.open", path="originals.picoproject")
+        for family, (node, raw, expected) in saved.items():
+            source = call("audio."+family+".edit", nodeId=node)["source"]
+            assert source["song"] == expected
+            name = family+"-original.mid"
+            call("midi.write", path=name, song=source["song"], original=True)
+            call("midi.write", True, path=name, song=source["song"])
+            assert (clean/name).read_bytes() == raw
+            call("midi.write", path=family+".mid", song=source["song"])
+            assert call("midi.read", path=family+".mid")["song"]["tracks"] == expected["tracks"]
+    # Different original channels collapse to the same named game tones.
+    # A standalone scene must keep the first original on preview and apply.
+    standalone=folder/"original-collision.picoscene"
+    shutil.copy(root/"examples/Gem Audio.picoscene",standalone)
+    call("scene.open",path=standalone.name)
+    def take(name,family):
+        result=call("midi.convert",song=saved[family][2],name=name,arrange=True)
+        return dict(clip=result["clip"],source=result["source"],saveScene=True)
+    first,second=take("Same","music"),take("Same","fx")
+    assert first["clip"]==second["clip"] and first["source"]!=second["source"]
+    first_id=edit("audio.fx.add",**first)["nodeId"]
+    before=call("graph.list")
+    disk=standalone.read_bytes()
+    for preview in (True,False):
+        issue=call("audio.fx.add",True,revision=before["revision"],preview=preview,**second)
+        assert "Rename" in issue["error"] and call("graph.list")==before
+        assert standalone.read_bytes()==disk
+    assert edit("audio.fx.add",preview=True,**first)["editable"]
+    second_id=edit("audio.fx.add",**take("Other","fx"))["nodeId"]
+    call("scene.open",path=standalone.name)
+    for node,family in ((first_id,"music"),(second_id,"fx")):
+        original=call("audio.fx.edit",nodeId=node)["source"]["midi"]["song"]
+        assert original==saved[family][2]
+    print("Music and FX archives retained original MIDI bytes and independent edited events", flush=True)
+
+
+def song_timeline(folder, edit):
+    import zipfile
+    call("project.create", path="timeline", starter="tiles")
+    def arrange(data, op, reject=False, **fields):
+        return call("audio.arrange", reject, name="Pulse", source=data["source"], edit=dict(operation=op, **fields))
+    a = call("audio.arrange", clip="Pulse|125|441,0,441,0")
+    assert a["source"]["arrangement"]["patterns"][0]["events"][0]==[441,120,False]
+    a = arrange(a,"duplicate",pattern=0,label="Private verse")
+    assert a["events"]==8 and a["loopAudible"]
+    unused=deepcopy(a["source"])
+    unused["arrangement"]["patterns"][1]["events"]=[[440,60]]*252
+    budget=call("audio.arrange",name="Pulse",source=unused)
+    assert budget["events"]==budget["limits"]["events"]==256
+    assert "Exceeded 256" in arrange(budget,"insert",True,pattern=0,index=0,hz=330,ticks=120)["error"]
+    tail=call("audio.arrange",clip="Tail|T1|500000:0:1|0,1|0:480;330:480")
+    assert tail["audible"] and not tail["loopAudible"]
+    args=dict(clip=tail["clip"],source=tail["source"],preview=True)
+    failed=call("audio.music.add",True,revision=call("studio.status")["revision"],**args)
+    assert "inside the loop" in failed["error"]
+    assert edit("audio.music.add",once=True,**args)["valid"]
+    assert edit("audio.fx.add",**args)["valid"]
+    a = arrange(a,"set",pattern=1,index=0,ticks=1920,hz=330)
+    a = arrange(a,"set",pattern=1,index=1,ticks=240,hz=330,tie=True)
+    a = arrange(a,"remove",pattern=1,index=2,count=2)
+    before = a
+    a = arrange(a,"quantize",pattern=1,index=1,grid=480)
+    assert before["source"]["arrangement"]["patterns"][1]["events"][1][1]==240
+    for pos in range(1,10):
+        a = arrange(a,"place",pattern=1,position=pos)
+    a = arrange(a,"markers",loopStart=1,loopEnd=9)
+    a = arrange(a,"tempo",tempoUs=500123)
+    assert a["events"]==6 and a["loopStartTick"]==480 and a["loopEndTick"]==19680
+    assert a["clip"].count("330:1920")==1 and a["ticks"]==22080
+    assert a["limits"]["ppq"]==480 and "Private verse" not in a["clip"]
+    arrange(a,"markers",True,loopStart=1,loopEnd=11)
+    arrange(a,"removePattern",True,pattern=1)
+    arrange(a,"set",True,pattern=1,index=1,ticks=120,hz=440,tie=True)
+    arrange(a,"removeUse",True,position=-1)
+    reduced = arrange(a,"removeUse",position=1)
+    assert len(reduced["source"]["arrangement"]["order"])==9
+    long = deepcopy(a["source"])
+    long["arrangement"]["patterns"][1]["events"] = [[440,120]]*253
+    failure=call("audio.arrange",True,name="Pulse",source=long)
+    assert "Private verse" in failure["error"] and "253" in failure["error"]
+    call("audio.note",True,clip=a["clip"],step=0)
+    call("midi.render",True,clip=a["clip"],startTick=a["ticks"],path="past.wav")
+    call("midi.render",clip=a["clip"],startTick=480,path="cursor.wav")
+    assert (folder/"cursor.wav").stat().st_size==44+2*((22080*500123*22050)//480000000-(480*500123*22050)//480000000)
+    song=call("midi.from_clip",clip=a["clip"])["song"]
+    assert len(call("midi.notes",song=song)["notes"])==11
+    converted=call("midi.convert",song=song,name="Reimport",arrange=True)
+    assert converted["ticks"]==22080 and converted["source"]["midi"]["song"]==song
+    notes=[[i*120,data] for i in range(40) for data in ("903c64","803c00")]
+    for i in range(1,len(notes),2):
+        notes[i][0]+=120
+    song=dict(format=0,division=480,tracks=[notes+[[4800,"ff2f"]]])
+    full=call("midi.convert",song=song,name="Whole",arrange=True)
+    for options in (dict(track=1),dict(track=-2),dict(channel=16),dict(channel=900),
+                    dict(channel="0"),dict(startMs=-1),dict(mode="unknown")):
+        invalid=deepcopy(full["source"])
+        invalid["midi"].update(options)
+        call("audio.arrange",True,name="Whole",source=invalid)
+        call("audio.fx.add",True,revision=call("studio.status")["revision"],
+             clip=full["clip"],source=invalid,preview=True)
+    assert full["events"]==40 and full["durationMs"]==5000
+    for bad in ("Pulse|T1|0:0:1|0|441:8", "Pulse|T1|500000:0:1|1|441:480"):
+        call("audio.music.add",True,revision=call("studio.status")["revision"],clip=bad)
+    args=dict(clip=a["clip"],source=a["source"],saveScene=True)
+    assert edit("audio.music.add",preview=True,**args)["valid"]
+    node=edit("audio.music.add",**args)["nodeId"]
+    edit("audio.fx.add",clip=full["clip"],source=full["source"],saveScene=True)
+    call("project.archive",path="timeline.zip")
+    call("build.package",path="score.zip")
+    with zipfile.ZipFile(folder/"score.zip") as package:
+        payload=package.read("picoware/apps/games/Game_score.dat")
+        assert a["clip"].encode() in payload and full["clip"].encode() in payload
+        assert b"Private verse" not in payload and b"patterns" not in payload and b"tracks" not in payload
+    with reopened_archive(folder/"timeline.zip"):
+        call("project.open",path="timeline.picoproject")
+        assert call("audio.music.edit",nodeId=node)["source"]==a["source"]
+        assert call("build.check")["rooms"]==1
+    print("Arrangement edits, ties, limits, cursor, reusable playback and clean archive passed",flush=True)
+
+
+def shared_audio(folder, edit):
+    import zipfile
     call("project.create", path="linked", starter="exploration")
     rooms = call("project.inspect")["rooms"]
     latch = "Latch|80|784,1047"
@@ -125,22 +309,10 @@ def shared_audio(folder, edit):
                 package.extract(module, Path(os.environ["STUDIO_SHARED_CAPTURE"])/"sd")
                 package.extract(records, Path(os.environ["STUDIO_SHARED_CAPTURE"])/"sd")
     expected = state()
-    with tempfile.TemporaryDirectory() as clean:
-        with zipfile.ZipFile(folder/"shared-source.zip") as archive:
-            archive.extractall(clean)
-        original = server
-        fresh = dict(os.environ, QT_QPA_PLATFORM="offscreen", XDG_CONFIG_HOME=clean,
-                     XDG_DATA_HOME=clean, HOME=clean, APPDATA=clean, LOCALAPPDATA=clean)
-        with subprocess.Popen([sys.argv[1], "--mcp", clean], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                              env=fresh, encoding="utf-8") as server:
-            try:
-                rpc("initialize", protocolVersion="2025-11-25", capabilities={}, clientInfo={"name":"clean","version":"1"})
-                call("project.open", path="linked.picoproject")
-                assert state() == expected
-                assert call("build.check")["rooms"] == 2
-            finally:
-                server.stdin.close()
-                server = original
+    with reopened_archive(folder/"shared-source.zip"):
+        call("project.open", path="linked.picoproject")
+        assert state() == expected
+        assert call("build.check")["rooms"] == 2
     print("Shared door sounds, independent copies, Undo, packaging and clean archive passed", flush=True)
 
     # A rules-only scene and a saved layout must resolve to the same song
@@ -1451,6 +1623,10 @@ with tempfile.TemporaryDirectory() as work:
         assert state["fx"] and state["audio"] and not state["music"]
         state = call("studio.panels", panel="music", toggle=True)["panels"]
         assert state["music"] and not state["fx"] and state["audio"]
+        state = call("studio.panels", panel="arrange", open=True)["panels"]
+        assert state["arrange"] and state["audio"] and not any(state[k] for k in ("music","fx","midi"))
+        assert not call("studio.panels", panel="arrange", toggle=True)["panels"]["audio"]
+        assert call("studio.panels", panel="music", open=True)["panels"]["music"]
         assert not call("studio.panels", panel="music", toggle=True)["panels"]["audio"]
         state = call("studio.panels", panel="midi", toggle=True)["panels"]
         assert state["audio"] and state["midi"] and not state["music"] and not state["fx"]
@@ -2050,6 +2226,8 @@ with tempfile.TemporaryDirectory() as work:
             print(starter, "built and archived", flush=True)
         integer_routes(folder,edit)
         routed_callbacks(folder,edit)
+        midi_originals(folder,edit)
+        song_timeline(folder,edit)
         shared_audio(folder,edit)
         # Create snapshots in the same envelope as the recovery timer. Recovery
         # embeds the document, independent of any newer room on disk.

@@ -1338,7 +1338,7 @@ Editor::Editor() {
         if(issue.isEmpty() && graph.size()>4096) issue="Too many nodes.";
         if(issue.isEmpty()) issue=logic::compile(graph,kind,rows);
         if(issue.isEmpty()) issue=scene.checkTargets(rows);
-        if(issue.isEmpty()) issue=project_assets::storeAudioSource(project,clip.value,clip.effect,source);
+        if(issue.isEmpty()) issue=audio->storeSource(project,clip.value,clip.effect,source);
         if(!issue.isEmpty()) return issue;
         issue=project_assets::retainClipLinks(project,file,logic::encode(graph));
         if(!issue.isEmpty())return issue;

@@ -1,3 +1,4 @@
+#include "score.hpp"
 #include "tracker.hpp"
 #include "midi.hpp"
 #include "midi_ports.hpp"
@@ -66,7 +67,7 @@ int tempo(const QByteArray &v) {
 }
 }
 
-QString Song::read(QByteArray bytes) {
+QString Song::read(QByteArray bytes,bool keepOriginal) {
     if(bytes.size()>maxBytes) return "MIDI exceeds 8 MiB.";
     Reader r{bytes};
     int header=0;
@@ -106,6 +107,7 @@ QString Song::read(QByteArray bytes) {
         if(draft.events.isEmpty() || draft.events.last().track!=t || !isEnd(draft.events.last().data))
             return "Missing End of Track.";
     }
+    if(keepOriginal) draft.imported=std::move(bytes);
     auto issue=draft.prepare();
     if(issue.isEmpty()) *this=std::move(draft);
     return issue;
@@ -113,6 +115,20 @@ QString Song::read(QByteArray bytes) {
 
 QString Song::fromJson(Obj json) {
     Song draft;
+    // Unversioned arrangements contain events only. Never infer an original
+    // from those events: running status and other file encodings are lost.
+    if(json.contains("version") && json["version"]!=1) return "Unsupported MIDI arrangement version.";
+    if(json.contains("originalBase64")) {
+        const auto text=json["originalBase64"].toString();
+        if(json["version"]!=1 || text.isEmpty() || text.size()>4*((maxBytes+2)/3))
+            return "Expected a version 1 MIDI arrangement with an original file up to 8 MiB.";
+        const auto encoded=text.toLatin1();
+        auto raw=QByteArray::fromBase64(encoded,QByteArray::AbortOnBase64DecodingErrors);
+        Song check;
+        if(raw.isEmpty() || raw.toBase64()!=encoded || !check.read(raw).isEmpty())
+            return "Invalid original MIDI file.";
+        draft.imported=std::move(raw);
+    }
     draft.format=json["format"].toInt(-1);
     draft.division=json["division"].toInt(-1);
     auto rows=json["tracks"].toArray();
@@ -193,12 +209,16 @@ QString Song::quantize(int grid,int track,int channel) {
     if(grid<1 || grid>65535 || track< -1 || track>=tracks || channel< -1 || channel>15)
         return "Choose a grid of 1–65535 ticks and an existing track and channel.";
     auto snapped=[grid](int tick){return qMin(maxTicks,qRound(double(tick)/grid)*grid);};
+    QList<int> lastRelease(tracks);
     for(const auto &n:notes()) {
         if((track>=0 && n.track!=track) || (channel>=0 && n.channel!=channel)) continue;
         const int start=qMin(maxTicks-1,snapped(n.start));
         events[n.on].tick=start;
         events[n.off].tick=qMax(snapped(n.end),qMin(maxTicks,start+grid));
+        lastRelease[n.track]=qMax(lastRelease[n.track],events[n.off].tick);
     }
+    // Keep trailing silence, but never place End of Track before a snapped release.
+    for(auto &e:events) if(isEnd(e.data)) e.tick=qMax(e.tick,lastRelease[e.track]);
     return prepare();
 }
 
@@ -298,10 +318,16 @@ Obj Song::json() const {
     for(const auto &e:events) rows[e.track].append(Arr{e.tick,QString::fromLatin1(e.data.toHex())});
     Arr data;
     for(auto row:rows) data.append(row);
-    return {{"division",division},{"format",format},{"tracks",data}};
+    Obj document{{"division",division},{"format",format},{"tracks",data}};
+    if(hasOriginal()) {
+        document["version"]=1;
+        document["originalBase64"]=QString::fromLatin1(imported.toBase64());
+    }
+    return document;
 }
 
-QByteArray Song::bytes() const {
+QByteArray Song::bytes(bool original) const {
+    if(original) return imported;
     QByteArray result="MThd"+number(6,4)+number(format,2)+number(tracks,2)+number(division,2);
     QList<QByteArray> rows(tracks);
     QList<int> last(tracks,0),end(tracks,0);
@@ -326,13 +352,25 @@ QByteArray Song::bytes() const {
 
 Song Song::fromClip(const QString &clip) {
     Song song;
-    int tick=0,step=clip.section('|',1,1).toInt();
-    // Four game steps per beat. Keep absolute tick offsets in milliseconds.
-    song.division=4*step;
-    if(step!=125) song.events.append(Event{0,0,QByteArray::fromHex("ff51")+number(4000*step,3)});
+    int tick=0;
+    QList<score::Note> runs;
+    int tempoUs=0;
+    if(score::timed(clip)) {
+        score::Sequence s;
+        if(!s.parse(clip).isEmpty()) return {};
+        song.division=score::ppq;
+        tempoUs=s.tempo;
+        runs=s.runs();
+    } else {
+        const int step=clip.section('|',1,1).toInt();
+        song.division=4*step;
+        tempoUs=4000*step;
+        for(auto pitch:clip.section('|',2).split(',')) runs.append(score::Note{pitch.toInt(),step});
+    }
+    if(tempoUs!=500000) song.events.append(Event{0,0,QByteArray::fromHex("ff51")+number(tempoUs,3)});
     song.events.append(Event{0,0,QByteArray::fromHex("ff03")+clip.section('|',0,0).toUtf8()});
-    for(auto pitch:clip.section('|',2).split(',')) {
-        int hz=pitch.toInt();
+    for(auto note:runs) {
+        const int hz=note.hz,step=note.ticks;
         if(hz>0) {
             double p=69+12*std::log2(hz/440.);
             int key=qBound(0,qRound(p),127);
@@ -422,7 +460,16 @@ Obj Song::reduce(QString name,int step,int track,int channel,QString mode,int st
     int count=qBound(1,int(std::ceil((qMin(32.*step,input.last().ms-start)-1e-6)/step)),32);
     Synth synth;
     QStringList pitches,warnings;
-    if(input.last().ms-start>32*step+1e-6) warnings<<"Trimmed after 32 steps.";
+    if(input.last().ms-start>32*step+1e-6) {
+        warnings<<"Trimmed after 32 steps.";
+        for(auto n:notes()) {
+            if((track>=0 && n.track!=track) || (channel>=0 && n.channel!=channel))continue;
+            if(events[n.off].ms>start+32*step+1e-6) {
+                warnings<<QString("Track %1 · note %2 at tick %3 exceeds the grid. Use Arrange full take.").arg(n.track+1).arg(n.key).arg(n.start);
+                break;
+            }
+        }
+    }
     // A strike wholly between sample points still deserves an empty step.
     // Keep source event indices so the roll can mark any omitted notes.
     QMap<int,QList<int>> strikes;
@@ -588,6 +635,7 @@ QByteArray Song::render(int track,int channel,QString chip,int rate) const {
 }
 
 Obj tool(const QString &name,const Obj &args,const QString &target) {
+    if(name=="audio.arrange") return score::command(args);
     if(name=="midi.ports") {
         auto result=ports();
         if(!args.contains("remember")) return result;
@@ -611,11 +659,15 @@ Obj tool(const QString &name,const Obj &args,const QString &target) {
     if(name=="midi.read") {
         QFile f(target);
         if(!f.open(QIODevice::ReadOnly) || f.size()>maxBytes) return studio_mcp::error("Cannot read MIDI file (8 MiB maximum).");
-        issue=song.read(f.readAll());
+        issue=song.read(f.readAll(),args["includeOriginal"].toBool());
     } else if(name=="midi.from_clip") {
         auto clip=args["clip"].toString();
-        issue=validateRules(Arr{Arr{"start","always","","music",clip}},GameKind::Tiles);
-        if(issue.isEmpty()) song=Song::fromClip(clip);
+        issue=validateRules(Arr{Arr{"start","always","","musicOnce",clip}},GameKind::Tiles);
+        if(issue.isEmpty() && !clip.startsWith("arg.")) {
+            song=Song::fromClip(clip);
+            return {{"song",song.json()},{"tuning","Nearest MIDI key plus pitch bend assuming ±2 semitones. Game Hz remain unchanged."}};
+        }
+        if(issue.isEmpty()) issue="Choose a literal clip.";
     } else issue=song.fromJson(args["song"].toObject());
     if(!issue.isEmpty()) return studio_mcp::error(issue);
     int track=args["track"].toInt(-1),channel=args["channel"].toInt(-1);
@@ -650,6 +702,11 @@ Obj tool(const QString &name,const Obj &args,const QString &target) {
     }
     if(name=="midi.lane") return song.lane(args);
     if(name=="midi.convert") {
+        if(args["arrange"].toBool()) {
+            if(args.contains("startMs") || args.contains("mode") || args.contains("stepMs"))
+                return studio_mcp::error("Choose the full arrangement or a fixed-step conversion.");
+            return score::fromMidi({{"song",song.json()},{"track",track},{"channel",channel}},args["name"].toString());
+        }
         const auto mode=args["mode"].toString("high");
         const int start=args["startMs"].toInt();
         const int step=args.contains("stepMs")?args["stepMs"].toInt():song.suggestedStep(track,125);
@@ -658,8 +715,11 @@ Obj tool(const QString &name,const Obj &args,const QString &target) {
             result["source"]=Obj{{"song",song.json()},{"track",track},{"channel",channel},{"mode",mode},{"startMs",start}};
         return result;
     }
-    if(name=="midi.write" && (target.endsWith(".mid",Qt::CaseInsensitive) || target.endsWith(".midi",Qt::CaseInsensitive)))
-        return studio_mcp::writeNew(target,song.bytes());
+    if(name=="midi.write" && (target.endsWith(".mid",Qt::CaseInsensitive) || target.endsWith(".midi",Qt::CaseInsensitive))) {
+        const bool original=args["original"].toBool();
+        if(original && !song.hasOriginal()) return studio_mcp::error("No imported MIDI file. Use midi.read with includeOriginal=true.");
+        return studio_mcp::writeNew(target,song.bytes(original));
+    }
     if(name=="midi.render" && target.endsWith(".wav",Qt::CaseInsensitive)) {
         const auto chip=args["chip"].toString("studio");
         if(!studio_chip::chips().contains(chip)) return studio_mcp::error("Unknown or unavailable chip. See audio.chips.");

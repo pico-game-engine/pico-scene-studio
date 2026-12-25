@@ -177,6 +177,7 @@ QToolButton *SceneRibbon::Group::action(QAction *source,QString label,QIcon icon
     auto sync=[=] {
         b->setText(label.isEmpty()?source->text().remove('&'):label);
 
+        b->setAccessibleName(b->text());
         b->setToolTip(studio_hints::command(source));
         ribbon->updateLayout();
     };
@@ -418,6 +419,9 @@ void SceneRibbon::layoutRibbon() {
     QList<QPair<Group*,int>> widths;
     int total=x;
     bool overflow=false;
+    const bool showRules=tab==Gameplay && std::any_of(groups.cbegin(),groups.cend(),[&](Group *g){
+        return g->tab==Gameplay && g->name=="Scene rules" && g->available && !hidden.contains(groupKey(g));
+    });
     for(auto *g:ordered(tab)) {
         if(!g->available)continue;
         if(hidden.contains(groupKey(g))){overflow=true;g->panel->hide();continue;}
@@ -430,14 +434,19 @@ void SceneRibbon::layoutRibbon() {
         }
         if(visible.isEmpty()){g->panel->hide();continue;}
         // Stack secondary commands in pairs. A primary action gets both rows.
+        // Leave room for the contextual rules group before moving it into More.
+        const bool compactAudio=expanded && showRules && g->name=="Audio" && w<1700;
+        auto style=[&](QAbstractButton *button,bool large){
+            styleButton(button,large);
+            const bool keepLabel=g->large.contains(button) && w>=(g->name=="Interface"?900:760);
+            if((compactAudio || (!expanded && tab==Gameplay && w<1080)) && !button->icon().isNull() && !keepLabel)
+                if(auto *tool=qobject_cast<QToolButton*>(button))tool->setToolButtonStyle(Qt::ToolButtonIconOnly);
+        };
         int col=6;
         for(int i=0;i<visible.size();++i) {
             auto *a=visible[i];
             bool big=expanded && g->large.contains(a);
-            styleButton(a,big);
-            const bool keepLabel=g->large.contains(a) && w>=(g->name=="Interface"?900:760);
-            if(!expanded && tab==Gameplay && w<1080 && !a->icon().isNull() && !keepLabel)
-                if(auto *tool=qobject_cast<QToolButton*>(a))tool->setToolButtonStyle(Qt::ToolButtonIconOnly);
+            style(a,big);
             int cw=a->sizeHint().width();
             // Keep the transform tools together on small screens. CompactCommand
             // drops its painted label but retains its tooltip and accessible text.
@@ -445,7 +454,7 @@ void SceneRibbon::layoutRibbon() {
                 cw=a->minimumSizeHint().width();
             auto *b=expanded && !big && !g->large.contains(visible.value(i+1))?visible.value(i+1):nullptr;
             if(b) {
-                styleButton(b,false);
+                style(b,false);
                 cw=qMax(cw,b->sizeHint().width());
                 b->setGeometry(col,row+3,cw,row-2);
                 ++i;

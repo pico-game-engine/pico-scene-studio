@@ -59,6 +59,73 @@ fire(None,"start")
 fire(None,"stop")
 assert "sound" not in env["_tracks"] and "music" in env["_tracks"]
 env["_reset_logic"]()
+# One beat of intro, four bars repeated ten times, then a one-pass cue.
+# Compare deadlines on either side of every fractional beat, including ties.
+timed = "Test|T1|500123:1:5|0,1,1,1,1,2|441:480;330:1920;660:480"
+env["_audio_action"](None,"music",timed)
+track = env["_tracks"]["music"]
+start = now
+assert env["_score_note"](track,0,True)==(441,501)
+for i in range(1,162):
+    due = (i*500123+999)//1000
+    now = start+due-1
+    env["_tick_timers"](None)
+    assert env["_counters"].get("beats",0)==i-1
+    now += 1
+    env["_tick_timers"](None)
+    env["_tick_audio"](None)
+    assert env["_counters"]["beats"]==i
+    assert env["_score_note"](track,due,True)[0]==330
+    if i%4==1:
+        assert track[2]==((i+4)*500123+999)//1000
+assert env["_score_note"](track,(17*500123+999)//1000,False)[0]==660
+hold=env["_track_data"]("Tie|T1|500123:0:2|0,1|441:1920;-441:480")
+assert env["_score_note"](hold,0,False)==env["_score_note"](hold,2001,False)==(441,2501)
+env["_audio_action"](None,"musicOnce","End|T1|500123:0:1|0|660:480")
+now+=500
+env["_tick_timers"](None)
+assert env["_music"]
+now+=1
+env["_tick_timers"](None)
+assert not env["_music"] and env["_counters"]["songs"]==1
+env["_reset_logic"]()
+# The tile game polls audio during dialogue without advancing rule timers.
+# A final fixed step owns the speaker until its deadline. A finished timeline
+# must release it even when the fxEnd rule cannot run yet.
+def mixed_audio():
+    from unittest.mock import patch
+    clock = 0
+    calls, events = [], []
+    vm = SimpleNamespace(audio=SimpleNamespace(play_note=lambda hz:calls.append((clock,hz))), button=0)
+    player = dict(ticks_ms=lambda:clock, ticks_diff=lambda a,b:a-b, ticks_add=lambda a,b:a+b)
+    exec((root/"scene/gameplay.py").read_text(),player)
+    tile = ast.parse((root/"scene/tile_app.py").read_text())
+    tile.body = [f for f in tile.body if isinstance(f,ast.FunctionDef) and f.name=="run"]
+    exec(compile(tile,"tile_app.py","exec"),player)
+    player.update(_pico_tones=True,_trigger=lambda vm,event:events.append(event),_mode="walking",_ending="",
+                  _dialogue=["talk"],_choose=lambda *args:False,_center_held=False,BUTTON_CENTER=1,BUTTON_BACK=2)
+    with patch.dict("sys.modules",{"picoware.system.audio":SimpleNamespace(AudioNote=lambda hz,*args:hz)}):
+        for fx in ("Hit|200|880","Hit|T1|500000:0:1|0|880:192"):
+            calls.clear()
+            events.clear()
+            player["_audio_action"](vm,"music","BG|T1|500000:0:1|0|441:480")
+            clock+=50
+            player["_audio_action"](vm,"sound",fx)
+            start=clock
+            for dt in (16,100,199):
+                clock=start+dt
+                player["run"](vm)
+                assert calls[-1]==(start,880)
+            clock=start+200
+            player["run"](vm)
+            assert calls[-1]==(clock,441) and "sound" not in player["_tracks"]
+            assert not events
+            player["_advance_audio_clock"](vm)
+            player["_advance_audio_clock"](vm)
+            assert events==["fxEnd"]
+            player["_audio_action"](vm,"stopMusic","")
+mixed_audio()
+
 audio_calls = [
     ["pickup","always","","call","rewardAudio|music@Loop@125@262.0.330.392,fx@Coin@80@784.1047|local.played"],
     ["function:rewardAudio|theme:music,jingle:fx|bool","always","","music","arg.theme"],

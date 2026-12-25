@@ -366,9 +366,11 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
         if(args.contains("song") || args.contains("track") || args.contains("channel") || args.contains("chip") ||
            !target.endsWith(".wav",Qt::CaseInsensitive) || !audio_studio::audible(clip))
             return error("For Game preview supply an audible clip and a new WAV path only.");
-        return writeNew(target,audio_studio::wav(clip));
+        const auto data=audio_studio::wav(clip,args["startTick"].toInt());
+        if(data.isEmpty())return error("Choose a cursor tick inside an arrangement.");
+        return writeNew(target,data);
     }
-    if(name=="tracker.read" || name=="audio.chips" || name.startsWith("midi.")) return studio_midi::tool(name,args,target);
+    if(name=="audio.arrange" || name=="tracker.read" || name=="audio.chips" || name.startsWith("midi.")) return studio_midi::tool(name,args,target);
     if(name=="studio.problems" || name=="build.check") {
         for(auto action:commandsIndex) if(action && action->property("repeatTool").toString()==name) {
             repeatCommand=action;
@@ -1211,7 +1213,7 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
                 if(obj["family"]!=(kind=="music"?"Music":"Sound FX") || !obj["clip"].isString())
                     return error("Expected a matching family and clip for "+key);
                 const auto clip=obj["clip"].toString();
-                if(clip.contains('@') || clip.contains('.') || clip.count('|')!=2) return error("Invalid clip.");
+                if(clip.contains('@') || clip.contains('.') || !clip.contains('|')) return error("Invalid clip.");
                 values[j]=clip_arg::literal(kind,clip);
             } else if(arg.isString() && !arg.toString().contains(QRegularExpression("[@|,]"))) values[j]=arg.toString();
             else if(arg.isDouble() && arg.toDouble()==arg.toInt()) values[j]=QString::number(arg.toInt());
@@ -1426,7 +1428,7 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
     }
     if(name.startsWith("audio.") && args.contains("source")) {
         if(nodeEditor->designerPending() || (!project.isEmpty() && path(root,project).isEmpty())) return error("Choose a workspace project and finish UI Designer first.");
-        issue=project_assets::storeAudioSource(project,args["clip"].toString(),name.startsWith("audio.fx."),
+        issue=audio->storeSource(project,args["clip"].toString(),name.startsWith("audio.fx."),
             args["source"].toObject(),args["preview"].toBool());
         if(!issue.isEmpty()) return error(issue);
         details["editable"]=true;

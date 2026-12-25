@@ -1,3 +1,4 @@
+#include "score.hpp"
 #include "gameplay.hpp"
 #include "expression.hpp"
 #include <QRegularExpression>
@@ -268,6 +269,12 @@ QString checkOperand(const QString &op,const QString &value) {
     if (op=="sound" || op=="soundIdle" || op=="music" || op=="musicOnce") {
         if(value.startsWith("arg.") && identifier(value.mid(4))) return {};
         const auto parts=value.split('|');
+        if(score::timed(value) && identifier(parts.first())) {
+            score::Sequence sequence;
+            if(auto issue=sequence.parse(value);!issue.isEmpty())return issue;
+            if(op=="music" && !sequence.loopAudible()) return "Add a note inside the loop or use Play once.";
+            return {};
+        }
         if (parts.size()!=3 || !identifier(parts[0]) || !number(parts[1],40,2000))
             return "Use Track name|milliseconds|frequencies";
         const auto notes=parts[2].split(',');
@@ -581,15 +588,17 @@ void PlayState::advance(int ms,const std::function<void(const QString &)> &fire,
         audio<<"fxEnd";
     }
     if(!musicPaused && !music.isEmpty()) {
+        const bool arranged=score::timed(music);
         const int step=music.section('|',1,1).toInt();
-        const int length=step*(1+music.count(','));
+        const int length=arranged ? (musicOnce?score::duration(music):0) : step*(1+music.count(','));
         const int end=musicOnce ? qMin(length,musicTime+ms) : musicTime+ms;
-        if(step>0 && length>0) {
-            for(int i=musicTime/(4*step)+1;i<=end/(4*step) && audio.size()<16;++i) {
+        const int quarter=arranged?music.section('|',2,2).section(':',0,0).toInt():4000*step;
+        if(quarter>0) {
+            for(int i=qint64(musicTime)*1000/quarter+1;i<=qint64(end)*1000/quarter && audio.size()<16;++i) {
                 audio<<"musicBeat";
                 if(i%4==0) audio<<"musicBar";
             }
-            musicTime=end%(length*16);
+            musicTime=arranged?end:end%(length*16);
             if(musicOnce && end==length) {
                 music.clear();
                 musicOnce=false;
@@ -934,7 +943,7 @@ bool RuleContext::run(const QJsonArray &rules, const QString &trigger, PlayState
         else if (action=="sound" || action=="soundIdle" || action=="stopSound") {
             if(action!="soundIdle" || !state.effectLeft) {
                 state.effect=arg;
-                state.effectLeft=arg.section('|',1,1).toInt()*(1+arg.count(','));
+                state.effectLeft=score::duration(arg);
                 ++state.effectSerial;
             }
         } else if (action=="music" || action=="musicOnce" || action=="stopMusic") {
@@ -1122,7 +1131,7 @@ bool PlayState::restore(const QJsonObject &data,QSet<QString> &items) {
     const auto widgets=data["hud"].toObject();
     for (auto it=widgets.begin();it!=widgets.end();++it)
         if (checkOperand("hud",it.value().toString()).isEmpty()) fresh.hud[it.key()]=it.value().toString();
-    if (checkOperand("music",data["music"].toString()).isEmpty()) fresh.music=data["music"].toString();
+    if (checkOperand(data["musicOnce"].toBool()?"musicOnce":"music",data["music"].toString()).isEmpty()) fresh.music=data["music"].toString();
     fresh.musicPaused=data["musicPaused"].toBool();
     fresh.musicOnce=data["musicOnce"].toBool();
     const auto deadlines=data["timers"].toObject();

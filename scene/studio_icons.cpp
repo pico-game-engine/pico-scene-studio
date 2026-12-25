@@ -221,6 +221,7 @@ QIcon commandIcon(QString text) {
         mark("Stop",M::Stop);
         mark("Audio Studio|Test FX|Sound FX",M::Audio);
         mark("Music",M::Music);
+        mark("Arrange",M::List);
         mark("MIDI",M::Midi);
         mark("Tracker|Tracker Import",M::Tracker);
         mark("Subgraphs",M::Link);

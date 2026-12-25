@@ -1,3 +1,4 @@
+#include "score.hpp"
 #include "studio_icons.hpp"
 #include "node_presets.hpp"
 #include "studio_hints.hpp"
@@ -102,7 +103,7 @@ QList<Preset> clipPresets(GameKind kind,const QString &manifest) {
         int target=-1;
         if(!logic::placeClip(part,kind,clip.value,clip.effect,target,{444,0}).isEmpty()) return;
         Preset preset{clip.value.section('|',0,0),clip.effect?"Sound FX clips":"Music clips",
-            source+" · "+clip.value.section('|',1,1)+" ms · Drag to a trigger, condition or matching clip. Right-click for Audio Studio.",
+            source+" · "+score::description(clip.value)+" · Drag to a trigger, condition or matching clip. Right-click for Audio Studio.",
             logic::encode(part)};
         if(keys.contains(preset.key())) return;
         keys.insert(preset.key());
@@ -179,7 +180,7 @@ ValueChoices valueChoices(const logic::Graph &graph,int index,const QString &man
     QSet<QString> labels;
     for(auto &entry:result) {
         if(names[entry.label]>1) {
-            const auto base=entry.label+" · "+entry.source+" · "+entry.value.section('|',1,1)+" ms";
+            const auto base=entry.label+" · "+entry.source+" · "+score::description(entry.value);
             entry.label=base;
             for(int i=2;labels.contains(entry.label);++i) entry.label=base+QString(" (%1)").arg(i);
         }

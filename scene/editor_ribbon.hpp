@@ -285,12 +285,15 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
         auto *action=gameplay(fx?"Sound FX":"Music",fx?"Open Sound FX in Audio Studio.":"Open Music in Audio Studio.",
             nullptr);
         syncAudio<<bindPanel(fx?"fx":"music",action,compose,
-            [this,fx]{audioPanel->open();audio->selectTab(fx);},[this,fx]{return !audio->midiActive() && audio->effectTab()==fx;});
+            [this,fx]{audioPanel->open();audio->selectTab(fx);},[this,fx]{return !audio->midiActive() && !audio->arrangementActive() && audio->effectTab()==fx;});
         sound->action(action);
     }
     auto *midi=gameplay("MIDI…","Open the MIDI recorder in Audio Studio for the current draft.",nullptr);
     syncAudio<<bindPanel("midi",midi,compose,[this]{audioPanel->open();audio->editSequence(false);},
                         [this]{return audio->midiActive();});
+    auto *arranger=gameplay("Arrange…","Arrange the current draft or full MIDI take on a song timeline.",nullptr);
+    syncAudio<<bindPanel("arrange",arranger,compose,[this]{audioPanel->open();audio->editArrangement();},
+                        [this]{return audio->arrangementActive();});
     audio->tabChanged=[this,syncAudio]{
         for(auto &sync:syncAudio) sync();
         if(audio->midiActive()) QTimer::singleShot(0,audio,[this]{
@@ -303,7 +306,7 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
         [this]{audioPanel->open();audio->editSequence(true);});
     tracker->setEnabled(studio_tracker::available());
     tracker->setStatusTip("Requires libopenmpt.");
-    sound->action(midi);sound->action(tracker);
+    sound->action(midi);sound->action(arranger);sound->action(tracker);
     auto *ui=ribbon->group(R::Gameplay,"Interface");
     auto *designer=designerPanel->toggleAction();
     designer->setToolTip("Arrange HUD elements and panels for this scene");

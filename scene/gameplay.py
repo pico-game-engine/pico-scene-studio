@@ -126,7 +126,7 @@ def _begin_music(value, once=False, paused=False):
     if value:
         track = _track_data(value)
         _tracks["music"] = track
-        _audio_clock["music"] = [track[3], 0, track[0], len(track[1]), once, paused]
+        _audio_clock["music"] = [track[3], 0, track[0], len(track[1]) if track[0] else track[4], once, paused]
 
 _bindings, _down = {}, None
 _rt = _profile = None
@@ -423,22 +423,27 @@ def _advance_audio_clock(vm):
     end = _audio_clock.get("sound")
     if end is not None and ticks_diff(now,end)>=0:
         del _audio_clock["sound"]
+        if "sound" in _tracks and not _tracks["sound"][0]:
+            del _tracks["sound"]
+            _quiet(vm,"sound")
         events.append("fxEnd")
     music = _audio_clock.get("music")
     if music and not music[5]:
         last, elapsed, step, count, once, paused = music
-        length = step*count
+        length = step*count if step else _tracks["music"][5]
+        quarter = step*4000 if step else count
         end = elapsed + max(0,ticks_diff(now,last))
         if once:
             end = min(end,length)
-        for beat in range(elapsed//(4*step)+1,end//(4*step)+1):
+        for beat in range(elapsed*1000//quarter+1,end*1000//quarter+1):
             if len(events)>=16:
                 break
             events.append("musicBeat")
             if beat%4==0:
                 events.append("musicBar")
-        music[0], music[1] = now, end%(length*16)
+        music[0], music[1] = now, end%(length*16) if step else end
         if once and end==length:
+            _quiet(vm,"music")
             _begin_music("")
             events.append("musicEnd")
     for event in events:
@@ -622,15 +627,21 @@ def _audio_action(vm, action, arg):
         if music and music[5] != (action=="pauseMusic"):
             _quiet(vm,"music")
             music[0],music[5] = ticks_ms(),action=="pauseMusic"
+            if not music[2]:
+                _tracks["music"][2] = 0
     elif action=="stopSound":
         _quiet(vm,"sound")
         _tracks.pop("sound",None)
         _audio_clock.pop("sound",None)
+        if "music" in _tracks and not _tracks["music"][0]:
+            _tracks["music"][3] = None
     elif action=="sound" or (action=="soundIdle" and "sound" not in _audio_clock):
         _quiet(vm)
+        if "music" in _tracks and not _tracks["music"][0]:
+            _tracks["music"][2] = 0
         track = _track_data(arg)
         _tracks["sound"] = track
-        _audio_clock["sound"] = ticks_add(track[3],track[0]*len(track[1]))
+        _audio_clock["sound"] = ticks_add(track[3],track[0]*len(track[1]) if track[0] else track[5])
         _tick_audio(vm)
 
 
@@ -887,8 +898,68 @@ def _room_tones(source, row):
 
 
 def _track_data(value):
+    if "|T1|" in value:
+        return _score_data(value)
     name,ms,notes = value.split("|")
     return [int(ms),list(map(int,notes.split(","))),0,ticks_ms()]
+
+
+def _score_data(value):
+    # Keep one copy per pattern. Order entries point into the same table.
+    if len(value)>4096:
+        raise ValueError("Score size")
+    _,version,timing,positions,body = value.split("|")
+    tempo,first,end = map(int,timing.split(":"))
+    order = list(map(int,positions.split(",")))
+    if version!="T1" or not 150000<=tempo<=8000000 or not 0<=first<end<=len(order)<=64:
+        raise ValueError("Score timing")
+    patterns = []
+    count = 0
+    for row in body.split(";"):
+        pattern = []
+        for pair in row.split(","):
+            hz,ticks = map(int,pair.split(":"))
+            count += 1
+            if count>256 or len(patterns)>=32 or (hz and not 40<=abs(hz)<=5000) or not 480000<=ticks*tempo or ticks>576000:
+                raise ValueError("Score event")
+            pattern.append((hz,ticks))
+        patterns.append(pattern)
+    total = start = stop = previous = count = 0
+    for i, index in enumerate(order):
+        if not 0<=index<len(patterns):
+            raise ValueError("Score position")
+        if i==first:
+            start = total
+            previous = 0
+        for hz,ticks in patterns[index]:
+            if hz<0 and previous!=-hz:
+                raise ValueError("Score tie")
+            previous = abs(hz)
+            total += ticks
+            count += 1
+        if i+1==end:
+            stop = total
+    length = (total*tempo+479999)//480000
+    if count>4096 or length>180000:
+        raise ValueError("Score length")
+    return [0,patterns,0,ticks_ms(),tempo,length,order,start,stop]
+
+
+def _score_note(track,elapsed,loop):
+    # Absolute ticks carry the fractional part through notes and loop jumps.
+    _,patterns,_,_,tempo,_,order,start,stop = track
+    tick = elapsed*480000//tempo
+    local = start+(tick-start)%(stop-start) if loop and tick>=stop else tick
+    edge = 0
+    pitch = None
+    for index in order:
+        for hz,ticks in patterns[index]:
+            if pitch is not None and (hz>=0 or (loop and edge==stop)):
+                return pitch, ((tick-local+edge)*tempo+479999)//480000
+            edge += ticks
+            if edge>local:
+                pitch = abs(hz)
+    return pitch or 0, ((tick-local+edge)*tempo+479999)//480000
 
 
 def _quiet(vm, channel=None):
@@ -904,25 +975,45 @@ def _quiet(vm, channel=None):
 
 def _tick_audio(vm):
     global _tone
-    if _tone and ticks_diff(ticks_ms(),_tone[1])>=0:
+    now = ticks_ms()
+    if _tone and ticks_diff(now,_tone[1])>=0:
         _quiet(vm)
+    # Dialogue and panels keep polling audio while rule dispatch is suspended.
+    # Release the physical channel here, leaving fxEnd for the logical clock.
+    fx = _tracks.get("sound")
+    if fx and not fx[0] and ticks_diff(now,fx[3])>=fx[5]:
+        del _tracks["sound"]
+        _quiet(vm,"sound")
     if not _tracks:
         return
     channel = "sound" if "sound" in _tracks else "music"
     track = _tracks[channel]
-    now = ticks_ms()
     if channel=="music":
+        # A fixed-step effect leaves its final release deadline on the music
+        # track. Timelines resume at the current song position after that step.
+        if not track[0] and track[3] is not None:
+            if ticks_diff(now,track[3])<0:
+                return
+            track[3] = None
         music = _audio_clock.get("music")
-        if music and (music[5] or (music[4] and music[1]+ticks_diff(now,music[0])>=music[2]*music[3])):
+        if music and (music[5] or (music[2] and music[4] and music[1]+ticks_diff(now,music[0])>=music[2]*music[3])):
             return
-    if ticks_diff(now,track[3])<0:
-        return
-    ms,notes,index,_ = track
-    hz = notes[index]
+    if not track[0]:
+        loop = channel=="music" and not music[4]
+        elapsed = music[1]+max(0,ticks_diff(now,music[0])) if channel=="music" else ticks_diff(now,track[3])
+        if elapsed<track[2] or (not loop and elapsed>=track[5]):
+            return
+        hz,track[2] = _score_note(track,elapsed,loop)
+        ms = track[2]-elapsed
+    else:
+        if ticks_diff(now,track[3])<0:
+            return
+        ms,notes,index,_ = track
+        hz = notes[index]
     if hz and vm:
         try:
             if vm.audio is None:
-                return _advance_track(channel,track,now)
+                return _advance_track(channel,track,now) if track[0] else None
             from picoware.system.audio import AudioNote
             # RP2350 Picoware starts PWM immediately with duration zero.
             # The track clock owns release, rests and channel preemption.
@@ -933,7 +1024,8 @@ def _tick_audio(vm):
                 vm.audio.play_note(AudioNote(hz,hz,ms))
         except (RuntimeError,MemoryError,OSError,ImportError):
             pass
-    _advance_track(channel,track,now)
+    if track[0]:
+        _advance_track(channel,track,now)
 
 
 def _advance_track(channel,track,now):

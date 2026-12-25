@@ -237,7 +237,7 @@ class NodeWorkspace final : public NodeEditor {
         };
         const auto value=stepValue(op,id);
         if(!clip.isEmpty())insert(clip);
-        else if((musicClip(op) || effectClip(op)) && editAudio)editAudio({value,effectClip(op)},insert);
+        else if((musicClip(op) || effectClip(op)) && editAudio)editAudio({value,effectClip(op),{},op=="musicOnce"},insert);
         else insert(value);
     }
 
@@ -1076,7 +1076,7 @@ class NodeWorkspace final : public NodeEditor {
                     }
                     return;
                 }
-                if(editAudio) editAudio({node.value,effectClip(node.op),node.id.toString()},[this,i,original=encode(canvas->graph)](const QString &value) {
+                if(editAudio) editAudio({node.value,effectClip(node.op),node.id.toString(),node.op=="musicOnce"},[this,i,original=encode(canvas->graph)](const QString &value) {
                     // The scene remains editable while composing. Never retarget a reordered rule.
                     if(encode(canvas->graph)!=original) return false;
                     if(canvas->graph[i].value!=value) {

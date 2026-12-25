@@ -35,6 +35,28 @@
 <li>In Sound FX import <code>examples/Audio/Crystal.mid</code> with <b>Step ms</b> set to 60. The twelve steps match the pickup in <b>Gem Audio</b>.</li>
 <li>With tracker support, use <b>Files → Tracker…</b> to open <code>examples/Audio/Skyline.xm</code>. Choose <b>Track 1</b>, <b>Start ms</b> 0 and <b>Step ms</b> 120. The sixteen steps match <a href="37-game-mechanics.html#platform">Cloud Run</a>. Switch to <b>Track 2</b> to hear the bass.</li>
 </ol>
+<h2 id="full">Arrange a full MIDI take</h2>
+<ol>
+<li>In <b>Music → MIDI…</b> choose <b>Files → Import MIDI…</b>. Select one track and channel with a single voice. Check the notes under <b>Events</b>.</li>
+<li>Choose <b>Conversion → Arrange full take…</b>. This uses the entire selection, including rests. The timeline opens at 480 ticks per beat. The fixed grid’s <b>Step ms</b> and <b>Start ms</b> do not trim this conversion. If two notes overlap, the message identifies the track, key and tick. Isolate a channel or edit the overlap first.</li>
+<li>Use <b>Play here</b> and <a href="43-audio-studio.html#timeline">arrange the patterns</a>. <b>Open source MIDI</b> returns to the MIDI material. After saving, the MIDI source stays with the arrangement in the editable project.</li>
+</ol>
+<p>Conversion maps the source times onto one tempo, using the initial tempo when available. It rounds pitches to whole Hz and reads pitch bend at note onset assuming a two-semitone range. Instruments, changing controllers and the original tempo map stay in the source. When starting from a tone clip, MIDI represents Hz with the nearest key and pitch bend. <b>Arrange…</b> on the tone grid preserves exact Hz.</p>
+<h3>Convert an existing timeline node to a short clip</h3>
+<ol>
+<li>Right-click the node and choose <b>Open Audio Studio</b>. Choose <b>Gameplay → MIDI…</b>.</li>
+<li>Check <b>Conversion</b> and choose <b>Use tones</b>. The fixed grid appears with up to 32 steps. Check the notes before applying the conversion.</li>
+<li>Choose <b>Update node &amp; save</b> to replace that node with the grid clip. <b>Cancel</b> keeps the original node.</li>
+</ol>
+<h2 id="original">Export the original MIDI after editing</h2>
+<ol>
+<li>Open <b>Gameplay → Music → MIDI…</b>. In <b>Files</b>, choose <b>Import MIDI…</b> and open <code>examples/Audio/Firefly.mid</code>. Move a note in <b>Piano roll</b>. Try <b>Undo</b> and <b>Redo</b>.</li>
+<li>Choose <b>Set music &amp; save</b>. For Sound FX in a tile game, use <b>Set pickup &amp; save</b>. For an existing node, use <b>Update node &amp; save</b>. A project archive now carries the imported file, edited events and conversion settings together. A standalone scene embeds them.</li>
+<li>Reopen the saved scene. Right-click the music or sound node, choose <b>Open Audio Studio</b>, then <b>MIDI… → Files</b>. Use <b>Export Original MIDI…</b> to save a byte-for-byte copy of the import. Use <b>Export MIDI…</b> under another name to hear the moved note. Both exports leave the arrangement open.</li>
+</ol>
+<p><img src="images/midi-original.png" width="680" alt="The Files tab offers Export MIDI and Export Original MIDI side by side"></p>
+<p>The original stays available even if you move the input file. <b>Export Original MIDI…</b> is disabled for older arrangements without an original, tone conversions, tracker imports and recovered takes. You can still export their current events. Projects and standalone scenes protect the first source if another import produces the same named game clip. If Studio asks you to rename it, change the clip name beside <b>Music</b> or <b>Sound FX</b> in <b>Conversion</b> or <b>Song</b> on the timeline and save again. Both originals will then be available.</p>
+<p>See <a href="51-mcp.html#save-music">MCP import and export</a> for the same workflow using structured calls.</p>
 <h2>Turn a song into a pickup sound</h2>
 <ol>
 <li>Open <b>Gem Audio.picoscene</b>. In <b>Gameplay → Node Editor → Scene rules</b>, right-click <b>Loop music</b> and choose <b>Open Audio Studio</b>. Click <b>MIDI…</b>. Check Firefly in <b>Events</b>. Choose <b>Files → Export MIDI…</b>, save as <code>Firefly.mid</code>, then return to Music and cancel the node edit.</li>
@@ -90,5 +112,5 @@
 <p><img src="images/midi-options.png" width="680" alt="Recording tab with the take mode, first note trigger, loop length, count-in and track controls"></p>
 <p><b>Count-in beats</b> delays recording by up to 16 beats. <b>Metronome</b> uses the system bell, which can be muted by the desktop. Positive <b>Latency ms</b> moves captured events earlier, up to 500 ms. External <b>Record clock</b> controls its own timing and switches off count-in, latency adjustment and the first-note trigger.</p>
 <p>For a new or replacement take, conversion starts at the first note. Short strikes can fill otherwise empty steps. Coral notes on the piano roll indicate a missing or changed pitch in the conversion. Check <b>Conversion</b> and adjust <b>Start ms</b> or <b>Step ms</b>. <b>Use tones</b> is disabled for a silent result.</p>
-<p>A game clip holds one pitch per step, up to 32 steps. Controllers, instrument changes and the full source remain in the MIDI export. Keep the source in <a href="44-project-assets.html">Project Assets</a> for your editable archive. See <a href="43-audio-studio.html">Audio Studio</a> for tone playback limits.</p>
+<p>The fixed grid holds one pitch per step, up to 32 steps. Use <a href="#full">Arrange full take…</a> for longer clips. Controllers and instrument changes remain in the edited MIDI. <a href="44-project-assets.html">Project archives</a> keep the saved arrangement and any imported original. Game packages contain only the converted playback data.</p>
 </body></html>

@@ -1,3 +1,4 @@
+#include "score.hpp"
 #include "project_assets.hpp"
 #include "shared_audio.hpp"
 #include "audio_studio.hpp"
@@ -78,16 +79,22 @@ QJsonObject audioSource(const QString &manifest,const QString &clip,bool fx) {
 
 QString storeAudioSource(const QString &manifest,const QString &clip,bool fx,const QJsonObject &source,bool preview) {
     if(source.isEmpty()) return {};
-    for(const auto key:{"track","channel","startMs"})
-        if(source.contains(key) && source[key].toInt(-2)<(QString(key)=="startMs"?0:-1)) return "Check MIDI source options.";
-    if(source.contains("mode") && !source["mode"].isString()) return "Choose a MIDI voice mode.";
-    studio_midi::Song song;
-    const auto issue=song.fromJson(source["song"].toObject());
-    if(!issue.isEmpty()) return issue;
-    const auto converted=song.reduce(clip.section('|',0,0),clip.section('|',1,1).toInt(),
-        source["track"].toInt(-1),source["channel"].toInt(-1),source["mode"].toString("high"),source["startMs"].toInt());
-    if(!converted["audible"].toBool() || converted["clip"]!=clip)
-        return "The MIDI source and game clip differ. Convert the selected track again.";
+    if(score::timed(clip)) {
+        const auto result=score::command({{"name",clip.section('|',0,0)},{"source",source}});
+        if(result.contains("error")) return result["error"].toString();
+        if(result["clip"]!=clip || !result["audible"].toBool()) return "The arrangement and game clip differ.";
+    } else {
+        for(const auto key:{"track","channel","startMs"})
+            if(source.contains(key) && source[key].toInt(-2)<(QString(key)=="startMs"?0:-1)) return "Check MIDI source options.";
+        if(source.contains("mode") && !source["mode"].isString()) return "Choose a MIDI voice mode.";
+        studio_midi::Song song;
+        const auto issue=song.fromJson(source["song"].toObject());
+        if(!issue.isEmpty()) return issue;
+        const auto converted=song.reduce(clip.section('|',0,0),clip.section('|',1,1).toInt(),
+            source["track"].toInt(-1),source["channel"].toInt(-1),source["mode"].toString("high"),source["startMs"].toInt());
+        if(!converted["audible"].toBool() || converted["clip"]!=clip)
+            return "The MIDI source and game clip differ. Convert the selected track again.";
+    }
     if(projectId(manifest).isEmpty()) return {};
     const auto root=QFileInfo(manifest).absoluteDir();
     const QFileInfo path(root,arrangementPath(clip,fx));

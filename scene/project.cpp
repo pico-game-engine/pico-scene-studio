@@ -7,6 +7,7 @@
 #include "project.hpp"
 #include "game_package.hpp"
 #include "room_audio.hpp"
+#include "score.hpp"
 #include "navigation.hpp"
 #include "play_geometry.hpp"
 #include <QDataStream>
@@ -494,6 +495,9 @@ static QStringList measureBudget(const QByteArray &app, const GamePackage::Build
     const auto temporary=qMax(record,qMax(window,largest));
     if(compiled && temporary) report<<QString("Precompiled · largest estimated temporary data block %1 bytes").arg(temporary);
     if(!compiled) report<<QString("Planning allowance · parser %1 bytes · largest temporary block %2 bytes").arg(source*2).arg(temporary);
+    if(app.contains("|T1|") || (game && game->data.contains("|T1|")))
+        report<<QString("Arrangement limits per clip · %1 events · %2 bytes · %3 patterns · %4 positions · 180 seconds")
+                .arg(score::maxEvents).arg(score::maxBytes).arg(score::maxPatterns).arg(score::maxSlots);
     if(toneBytes)report<<QString("Room rule tones · SD payload %1 bytes · up to %2 bytes resident per room before object overhead").arg(toneBytes).arg(roomBytes);
     if(qMax(record,largest)>=8192 || (!compiled && source*2>196608))
         report<<"Memory risk · large contiguous allocations can fail even with free heap. Use Test Installed Game.";

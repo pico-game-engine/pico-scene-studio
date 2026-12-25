@@ -1,3 +1,4 @@
+#include "score.hpp"
 #include "play_media.hpp"
 #include "midi.hpp"
 #include <QPainter>
@@ -8,7 +9,72 @@
 namespace {QString audioStatus="Audio · waiting for a sound";}
 QString TrackPlayer::status() {return audioStatus;}
 
-QByteArray TrackPlayer::render(const QString &value,int rate,int channels) {
+namespace {
+// A continuous pull stream keeps the device running across loop boundaries.
+// Accumulate the fractional frame remainder instead of rounding every pass.
+class TimelineStream final : public QIODevice {
+    QByteArray data;
+    qint64 cursor=0,limit,begin,span,remainder;
+    int frame;
+    static constexpr qint64 units=score::ppq*1000000LL;
+public:
+    TimelineStream(QByteArray pcm,const score::Sequence &s,int rate,int channels)
+        :data(std::move(pcm)),frame(2*channels) {
+        const qint64 scale=qint64(s.tempo)*rate;
+        begin=s.loopStart*scale/units*frame;
+        limit=s.loopEnd*scale/units*frame;
+        // Never borrow a sample from the one-shot tail to round a loop up.
+        data.truncate(limit);
+        span=(s.loopEnd-s.loopStart)*scale;
+        remainder=s.loopEnd*scale%units;
+        open(ReadOnly);
+    }
+    bool isSequential() const override {return true;}
+    qint64 bytesAvailable() const override {return QIODevice::bytesAvailable()+65536;}
+    qint64 writeData(const char *,qint64) override {return -1;}
+    qint64 readData(char *out,qint64 size) override {
+        qint64 done=0;
+        while(done<size) {
+            if(cursor==limit) {
+                cursor=begin;
+                remainder+=span;
+                limit=begin+remainder/units*frame;
+                remainder%=units;
+            }
+            const auto n=qMin(size-done,limit-cursor);
+            // A fractional loop may need a single extra frame at its edge.
+            const auto available=qMin<qint64>(n,data.size()-cursor);
+            if(available>0) memcpy(out+done,data.constData()+cursor,available);
+            if(available<n) memset(out+done+qMax<qint64>(0,available),0,n-qMax<qint64>(0,available));
+            done+=n;
+            cursor+=n;
+        }
+        return done;
+    }
+};
+}
+
+QByteArray TrackPlayer::render(const QString &value,int rate,int channels,int startTick) {
+    if(score::timed(value)) {
+        score::Sequence s;
+        if(!s.parse(value).isEmpty() || startTick<0 || startTick>=s.ticks) return {};
+        auto frame=[&](int t){return qint64(t)*s.tempo*rate/(score::ppq*1000000LL);};
+        QByteArray data((frame(s.ticks)-frame(startTick))*channels*2,0);
+        auto *dest=reinterpret_cast<qint16*>(data.data());
+        int tick=0;
+        for(auto n:s.runs()) {
+            const int begin=frame(tick);
+            tick+=n.ticks;
+            const int end=frame(tick);
+            for(int i=qMax<int>(begin,frame(startTick));i<end;++i) {
+                const qint16 sample=n.hz?std::sin(6.28318530718*n.hz*(i-begin)/rate)*4500*
+                    std::min({1.,(i-begin)/120.,(end-i)/180.}):0;
+                for(int c=0;c<channels;++c) *dest++=sample;
+            }
+        }
+        return data;
+    }
+    if(startTick) return {};
     const auto notes=value.section('|',2).split(',');
     const int ms=value.section('|',1,1).toInt();
     int offset=0;
@@ -28,10 +94,10 @@ QByteArray TrackPlayer::render(const QString &value,int rate,int channels) {
     return data;
 }
 
-void TrackPlayer::Channel::play(QString value,int version,bool loop,QString chip) {
+void TrackPlayer::Channel::play(QString value,int version,bool loop,QString chip,int startTick) {
     if (serial==version && value==track) return;
     repeat.stop();
-    output.reset();pcm.close();
+    output.reset();timeline.reset();pcm.close();
     track=value;serial=version;
     if (value.isEmpty() || QGuiApplication::platformName()=="offscreen") return;
     const auto device=QMediaDevices::defaultAudioOutput();
@@ -44,7 +110,7 @@ void TrackPlayer::Channel::play(QString value,int version,bool loop,QString chip
         if (!device.isFormatSupported(format)) {audioStatus="Audio blocked · "+device.description()+" needs 16-bit PCM support.";return;}
     }
     QByteArray data;
-    if(chip=="studio") data=render(value,format.sampleRate(),format.channelCount());
+    if(chip=="studio" || score::timed(value)) data=render(value,format.sampleRate(),format.channelCount(),startTick);
     else {
         const auto wave=studio_midi::Song::fromClip(value).render(-1,-1,chip,format.sampleRate());
         if(wave.size()<=44) {audioStatus="Chip render failed.";return;}
@@ -52,7 +118,12 @@ void TrackPlayer::Channel::play(QString value,int version,bool loop,QString chip
         else for(int i=44;i+1<wave.size();i+=2)
             for(int c=0;c<format.channelCount();++c) data.append(wave.constData()+i,2);
     }
-    pcm.setData(data);pcm.open(QIODevice::ReadOnly);
+    if(data.isEmpty()) return;
+    if(loop && score::timed(value)) {
+        score::Sequence s;
+        if(!s.parse(value).isEmpty()) return;
+        timeline=std::make_unique<TimelineStream>(std::move(data),s,format.sampleRate(),format.channelCount());
+    } else {pcm.setData(data);pcm.open(QIODevice::ReadOnly);}
     output=std::make_unique<QAudioSink>(device,format);
     audioStatus="Audio · "+device.description()+QString(" · %1 Hz · %2 ch").arg(format.sampleRate()).arg(format.channelCount());
     QObject::connect(output.get(),&QAudioSink::stateChanged,&repeat,[this](auto) {
@@ -60,9 +131,9 @@ void TrackPlayer::Channel::play(QString value,int version,bool loop,QString chip
             repeat.stop();audioStatus="Audio blocked · cannot play on this device. Check output settings and replay.";
         }
     });
-    output->start(&pcm);
+    output->start(timeline?timeline.get():&pcm);
     if(output->error()!=QAudio::NoError) {audioStatus="Audio blocked · cannot start the output. Check your sound device.";return;}
-    if (loop) {
+    if (loop && !timeline) {
         repeat.disconnect();
         const int length=value.section('|',1,1).toInt()*(1+value.count(','));
         QObject::connect(&repeat,&QTimer::timeout,&repeat,[this,length]{
@@ -82,7 +153,7 @@ void TrackPlayer::sync(const PlayState &state) {
             music.output->suspend();
         } else if(!state.musicPaused && music.output->state()==QAudio::SuspendedState) {
             music.output->resume();
-            if(!state.musicOnce) {
+            if(!state.musicOnce && !music.timeline) {
                 const int length=state.music.section('|',1,1).toInt()*(1+state.music.count(','));
                 const int left=qMax(1,length-state.musicTime%length);
                 music.repeat.start(left);
@@ -91,7 +162,7 @@ void TrackPlayer::sync(const PlayState &state) {
     }
     if (state.effectSerial!=effect.serial) effect.play(state.effect,state.effectSerial,false);
 }
-void TrackPlayer::preview(const QString &value,QString chip) {effect.play(value,effect.serial+1,false,chip);}
+void TrackPlayer::preview(const QString &value,QString chip,int startTick) {effect.play(value,effect.serial+1,false,chip,startTick);}
 KeyMonitor::KeyMonitor() {
     pump.setTimerType(Qt::PreciseTimer);
     QObject::connect(&pump,&QTimer::timeout,&pump,[this]{fill();});

@@ -2,6 +2,8 @@
 #include "main.cpp"
 #include "play_collision.hpp"
 #include "midi.hpp"
+#include "midi_editor.hpp"
+#include "score.hpp"
 #include "midi_ports.hpp"
 #include "node_canvas.hpp"
 #include "pie_layout.hpp"
@@ -1528,6 +1530,234 @@ struct StudioTest {
         return 0;
     }
 
+    static void midiOriginals(const QDir &root) {
+        // Running status on a controller and note release makes the bytes
+        // different from a fresh serialization even before quantization.
+        const auto input=QByteArray::fromHex("4d546864000000060000000101e04d54726b00000013"
+                                            "00b20735000b401e923c4081483c0000ff2f00");
+        const auto path=root.filePath("Pulse.mid");
+        CHECK(writeBytesToFile(path,input).isEmpty());
+        const auto archive=root.filePath("Pulse.zip");
+        QString clips[2];
+        QJsonObject arrangements[2];
+        auto current=[](Editor &host) {
+            QTest::qWait(40);
+            for(auto *w:host.audio->findChildren<QWidget*>("MidiStudio"))
+                if(w->isVisible()) return dynamic_cast<studio_midi::Editor*>(w);
+            return static_cast<studio_midi::Editor*>(nullptr);
+        };
+        {
+            Editor host;
+            host.resize(1200,750);host.show();
+            host.newProject(false,Starter::Tiles,root.filePath("Pulse"));
+            host.audioPanel->open();
+            for(bool fx:{false,true}) {
+                host.audio->openMidi(path,fx);
+                auto *page=current(host);
+                CHECK(page && host.audio->effectTab()==fx);
+                auto *original=page->findChild<QPushButton*>("MidiExportOriginal");
+                CHECK(original && original->isEnabled());
+                const auto before=page->source();
+                CHECK(before["song"].toObject()["version"]==1);
+                page->findChild<QSpinBox*>("MidiGrid")->setValue(120);
+                for(auto *b:page->findChildren<QPushButton*>()) if(b->text()=="Quantize") b->click();
+                const auto edited=page->source();
+                CHECK(edited!=before);
+                QTest::keySequence(page,QKeySequence::Undo);
+                CHECK(page->source()==before);
+                QTest::keySequence(page,QKeySequence::Redo);
+                CHECK(page->source()==edited);
+                page->findChild<QTabWidget*>("MidiPages")->setCurrentIndex(3);
+                QTimer::singleShot(40,[]{auto *d=qobject_cast<QFileDialog*>(QApplication::activeModalWidget());CHECK(d);d->reject();});
+                original->click();
+                CHECK(page->hasEdits() && page->source()==edited);
+                page->findChild<QPushButton*>("MidiPublish")->click();
+                CHECK(!host.isWindowModified());
+                for(const auto &row:host.scene.tiles->rules) {
+                    const auto value=row.toArray().at(4).toString();
+                    if(value.startsWith("Pulse|") && host.audio->sourceFor(value,fx)==edited) clips[fx]=value;
+                }
+                CHECK(!clips[fx].isEmpty());
+                arrangements[fx]=edited;
+            }
+            CHECK(GamePackage::archiveProject(archive,host.project,projectScenes(host.project)).isEmpty());
+        }
+        CHECK(QFile::remove(path));
+        const QDir copy(root.filePath("PulseCopy"));
+        const auto files=unzip(archive);
+        for(auto it=files.cbegin();it!=files.cend();++it) {
+            const auto dest=copy.filePath(it.key());
+            CHECK(root.mkpath(QFileInfo(dest).absolutePath()));
+            CHECK(writeBytesToFile(dest,it.value()).isEmpty());
+        }
+        Editor reopened;
+        reopened.resize(920,720);reopened.show();
+        reopened.openDocument(copy.filePath("Pulse.picoproject"));
+        reopened.audioPanel->open();
+        for(bool fx:{false,true}) {
+            reopened.audio->openTrack({clips[fx],fx});
+            reopened.audio->editSequence(false);
+            auto *page=current(reopened);
+            CHECK(page && page->source()==arrangements[fx]);
+            page->findChild<QTabWidget*>("MidiPages")->setCurrentIndex(3);
+            QTest::qWait(40);
+            auto *original=page->findChild<QPushButton*>("MidiExportOriginal");
+            CHECK(original->isVisible() && original->isEnabled() && page->rect().contains(original->mapTo(page,original->rect().bottomRight())));
+            const auto folder=qEnvironmentVariable("STUDIO_AUDIO_CAPTURE");
+            if(!fx && !folder.isEmpty()) CHECK(page->grab().save(QDir(folder).filePath("midi-original.png")));
+            QFile out(root.filePath(fx?"fx-original.mid":"music-original.mid"));
+            choose(out.fileName());original->click();
+            CHECK(out.open(QIODevice::ReadOnly) && out.readAll()==input);
+        }
+    }
+
+    static void songTimeline(const QDir &root) {
+        const QString clip="Test|T1|500123:1:5|0,1,1,1,1,2|441:480;330:1920;660:480";
+        score::Sequence sequence;
+        CHECK(sequence.parse(clip).isEmpty() && sequence.loopStart==480 && sequence.loopEnd==8160);
+        PlayState state;
+        state.music=clip;
+        int beats=0,bars=0,ended=0;
+        auto fire=[&](QString type) {
+            if(type=="musicBeat")++beats;
+            if(type=="musicBar")++bars;
+            if(type=="musicEnd")++ended;
+        };
+        for(int i=1;i<=161;++i) {
+            int due=(i*500123+999)/1000;
+            state.advance(due-state.musicTime-1,fire);
+            CHECK(beats==i-1);
+            state.advance(1,fire);
+            CHECK(beats==i && bars==i/4 && !ended);
+        }
+        state.musicOnce=true;state.musicTime=0;
+        for(int i=0;i<18;++i)state.advance(500,fire);
+        CHECK(!ended);
+        state.advance(3,fire);
+        CHECK(ended==1 && state.music.isEmpty());
+        CHECK(TrackPlayer::render("Tie|T1|500123:0:2|0,1|441:1920;-441:480",22050,1)==
+              TrackPlayer::render("Hold|T1|500123:0:1|0|441:2400",22050,1));
+
+        Editor host;
+        host.resize(1200,820);host.show();
+        host.newProject(false,Starter::Tiles,root.filePath("SongTest"));
+        host.audioPanel->open();
+        auto *d=host.audio;
+        d->openTrack({"Pulse|125|441,0,441,0",false});
+        auto open=[&] {
+            d->findChild<QAbstractButton*>("ArrangeClip")->click();QTest::qWait(50);
+            auto *page=d->findChild<QWidget*>("SongTimeline");
+            CHECK(page && page->isVisible());
+            return page;
+        };
+        QWidget *page=open();
+        auto press=[&](QString name) {
+            for(auto *b:page->findChildren<QPushButton*>()) if(b->text()==name){b->click();return;}
+            qFatal("Missing action %s",qPrintable(name));
+        };
+        auto field=[&](QString name) -> QSpinBox* {
+            for(auto *b:page->findChildren<QSpinBox*>()) if(b->accessibleName()==name)return b;
+            qFatal("Missing field");
+        };
+        press("Cancel");
+        CHECK(!host.isWindowModified());
+        page=open();
+        auto *patterns=page->findChild<QListWidget*>("SongPatterns");
+        auto *order=page->findChild<QListWidget*>("SongOrder");
+        auto *notes=page->findChild<QListWidget*>("SongEvents");
+        CHECK(notes->item(0)->text().contains("441 Hz"));
+        QTimer::singleShot(40,[]{
+            auto *dialog=qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+            CHECK(dialog);dialog->setTextValue("Verse");dialog->accept();
+        });
+        press("Duplicate");
+        bool countedUnused=false;
+        for(auto *label:page->findChildren<QLabel*>())
+            if(label->text().startsWith("8 / 256 events"))countedUnused=true;
+        CHECK(countedUnused);
+        press("Place");
+        CHECK(patterns->count()==2 && order->count()==2);
+        // Keep the entire pattern draft and its history across both tabs.
+        d->selectTab(true);
+        d->editArrangement();
+        CHECK(d->arrangementActive() && !page->isVisible());
+        d->selectTab(false);
+        d->editArrangement();
+        CHECK(page->isVisible() && order->count()==2);
+        press("Undo");CHECK(order->count()==1 && patterns->count()==2);
+        press("Redo");CHECK(order->count()==2);
+        order->setCurrentRow(1);
+        field("Snap ticks")->setValue(160);
+        notes->selectAll();press("Quantize selection");
+        CHECK(notes->item(0)->text().contains("160 ticks"));
+        press("Undo");CHECK(notes->item(0)->text().contains("120 ticks"));
+        press("Redo");press("Place");
+        field("Loop")->setValue(2);press("Set loop");
+        CHECK(order->item(0)->text().contains("Intro") && order->item(2)->text().contains("Loop"));
+        auto pt=order->visualItemRect(order->item(0)).center();
+        order->customContextMenuRequested(pt);QTest::qWait(30);
+        auto *menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());
+        CHECK(menu && order->currentRow()==0 && patterns->currentRow()==0);
+        menu->close();host.activateWindow();order->setFocus();QTest::qWait(70);
+        CHECK(order->hasFocus());
+        QTest::keyClick(order,Qt::Key_F10,Qt::ShiftModifier);
+        menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());
+        CHECK(menu);menu->close();
+        order->setCurrentRow(1);
+        press("Remove use");CHECK(order->count()==2);
+        press("Undo");CHECK(order->count()==3);
+        press("Remove pattern");CHECK(patterns->count()==2);
+        const auto output=qEnvironmentVariable("STUDIO_AUDIO_CAPTURE");
+        order->setCurrentRow(2);press("Play here");press("Stop");QTest::qWait(40);
+        if(!output.isEmpty())CHECK(page->grab().save(QDir(output).filePath("song-timeline.png")));
+        page->findChild<QPushButton*>("PublishArrangement")->click();
+        QString saved;
+        for(auto row:host.scene.tiles->rules)
+            if(row.toArray().at(3)=="music")saved=row.toArray().at(4).toString();
+        CHECK(score::timed(saved) && !host.isWindowModified());
+        CHECK(sequence.parse(saved).isEmpty() && sequence.first==1 && sequence.end==3);
+        Editor copy;copy.resize(950,720);copy.show();
+        copy.openDocument(host.project);copy.audioPanel->open();
+        copy.audio->openTrack({saved,false});QTest::qWait(50);
+        CHECK(copy.audio->findChild<QListWidget*>("SongPatterns")->item(1)->text()=="Verse");
+        auto *workspace=copy.audio;
+        const QString tail="Tail|T1|500000:0:1|0,1|0:480;330:480";
+        workspace->openTrack({tail,false});QTest::qWait(40);
+        auto active=[&](QString id) -> QPushButton* {
+            for(auto *button:workspace->findChildren<QPushButton*>(id))
+                if(button->isVisible())return button;
+            qFatal("Missing visible action %s",qPrintable(id));
+        };
+        CHECK(!active("PublishArrangement")->isEnabled());
+        bool onePass=false;
+        for(auto *button:workspace->findChildren<QPushButton*>())
+            if(button->isVisible() && button->text()=="Play once && save")onePass=button->isEnabled();
+        CHECK(onePass);
+        QString applied;
+        auto update=[&](QString clip){applied=clip;return true;};
+        workspace->back=[]{};
+        workspace->saveScene=[] {return true;};
+        workspace->editNode({tail,false,"once",true},update);QTest::qWait(40);
+        CHECK(active("PublishArrangement")->isEnabled());
+        workspace->finishNode();
+        workspace->editNode({"Rhythm|T1|500000:0:1|0|441:480,660:480",false,"loop"},update);
+        QTest::qWait(40);
+        for(auto *widget:workspace->findChildren<QWidget*>("SongTimeline"))
+            if(widget->isVisible())page=widget;
+        field("µs/beat")->setValue(567890);press("Set tempo");
+        workspace->selectTab(false);
+        CHECK(page->isVisible() && field("µs/beat")->value()==567890);
+        workspace->editSequence(false);QTest::qWait(40);
+        CHECK(workspace->midiActive());
+        workspace->findChild<QTabWidget*>("MidiPages")->setCurrentIndex(4);
+        active("MidiUse")->click();QTest::qWait(40);
+        CHECK(!workspace->midiActive() && !workspace->arrangementActive());
+        CHECK(applied.isEmpty());
+        active("PublishClip")->click();
+        CHECK(applied.startsWith("Rhythm|") && !score::timed(applied));
+        CHECK(!workspace->sourceFor(applied,false)["song"].toObject().isEmpty());
+    }
+
     static void audioStudio(const QDir &root) {
         const QString saved="36:0 · Digital Keyboard",moved="38:0 · Digital Keyboard";
         CHECK(studio_midi::resolveInput({saved,moved},saved)==saved);
@@ -2694,6 +2924,15 @@ fi
         button("Music")->click();settle();
         CHECK(audioTabs->currentIndex()==0);
         CHECK(button("Music")->isChecked() && !button("Sound FX")->isChecked());
+        CHECK(button("Arrange…"));
+        button("Arrange…")->click();settle();
+        CHECK(button("Arrange…")->isChecked() && !button("Music")->isChecked() && w.audio->arrangementActive());
+        button("Arrange…")->click();settle();
+        CHECK(!w.audio->isVisible() && !button("Arrange…")->isChecked());
+        button("Arrange…")->click();settle();
+        CHECK(w.audio->isVisible() && button("Arrange…")->isChecked());
+        button("Music")->click();settle();
+        CHECK(button("Music")->isChecked() && !button("Arrange…")->isChecked());
         audioTabs->setCurrentIndex(1);settle();
         CHECK(!button("Music")->isChecked() && button("Sound FX")->isChecked());
         audioTabs->setCurrentIndex(0);settle();
@@ -5717,7 +5956,7 @@ fi
         auto *search = reader->findChild<QLineEdit*>();
         auto *topics = reader->findChild<QListWidget*>();
         CHECK(topics->count()>=28);
-        for (auto term : {"mpy-cross","brew install mpremote","dataDigest","indexForId","streamRadius","Stream scenery in a C++ game","PicoTennis","Lob projectile","Test Installed Game","Review Unused Assets","Share Scene Rules","Example games","Skyline.xm","Firefly.mid","Controller lane","Gem Patrol","tiles.actor","midi.lane","midi.live","graph.draft","studio.recovery","Route result","tiles.edit","hud.edit","studio.log","city.place","studio.pie","build.install","asset.generate","object.event","terrain.sculpt","studio.settings","prefab.update","project.dashboard","project.create_level","world.update","play.project","Copy node ID","Audio reward","graph.set_arguments","studio.coverage","Split branches","Signal or timeout","graph.place_clip","MIDI","tracker","Share input","VGM","Open Audio Studio","MCP","Subgraphs","Shield Practice","Interaction denied","Wait Then","Collect N","Object Properties","Open Object Properties from the pie menu","Add components","Link scale axes","Fit box to model","Project Assets","Upgrade Project","Project tracks","Rule Explorer","object tabs","Use layers","Tools dock","Audio Studio","piano roll","Sound FX","music loop","pickup sound","Target board","Preview board","Customize ribbon","key tips","Space X","divider between them","Resize the Node Editor","Command palette","Debug Scene","Package and Reveal","Create and Play","Solo selected layer","Live node updates","Preview a draft Game Flow","Build did not run","Guard patrol","Graph diagnostics","Typed reward","UI Designer","First game walkthrough","Estimated startup peak","Beacon Run","World Map","Advance quest","Remember room","Watch for player","Edit collision box","Camera timeline","Insert Linked Prefab","Sky Ferry","Run prop function","Collision box","State machine","Performance profiler","Design panel","Cloud Run","Round Trip","Edit waypoints","Bind control","Input cooldown","Calculate variable","Camera pan","Animation state","Breakpoint","Switchyard","Track manager","Design HUD","Stream scenery","Props collide","Save Prop Prefab","Pick in view","Trade items","Answer chosen","Set checkpoint","Market Day","Random item","Game Settings","HUD item indicator","AND NOT","Timer expires","Repeat timer","Beat the Clock","Open target","Play Inspector","Set counter","Game Flow","Title Menu Setup","Fail level","Back Up and Install","Applications → Games","Logo Editor","Edit Logo","Game Flow canvas","Project Browser","Recover scene","Check Game Compatibility","Archive Project","Customize pie menus","Hover help","Scene node reference","Play sound","Project Dashboard","Duplicate level","Save, check and package",
+        for (auto term : {"Export Original MIDI","includeOriginal","Arrange full take","audio.arrange","mpy-cross","brew install mpremote","dataDigest","indexForId","streamRadius","Stream scenery in a C++ game","PicoTennis","Lob projectile","Test Installed Game","Review Unused Assets","Share Scene Rules","Example games","Skyline.xm","Firefly.mid","Controller lane","Gem Patrol","tiles.actor","midi.lane","midi.live","graph.draft","studio.recovery","Route result","tiles.edit","hud.edit","studio.log","city.place","studio.pie","build.install","asset.generate","object.event","terrain.sculpt","studio.settings","prefab.update","project.dashboard","project.create_level","world.update","play.project","Copy node ID","Audio reward","graph.set_arguments","studio.coverage","Split branches","Signal or timeout","graph.place_clip","MIDI","tracker","Share input","VGM","Open Audio Studio","MCP","Subgraphs","Shield Practice","Interaction denied","Wait Then","Collect N","Object Properties","Open Object Properties from the pie menu","Add components","Link scale axes","Fit box to model","Project Assets","Upgrade Project","Project tracks","Rule Explorer","object tabs","Use layers","Tools dock","Audio Studio","piano roll","Sound FX","music loop","pickup sound","Target board","Preview board","Customize ribbon","key tips","Space X","divider between them","Resize the Node Editor","Command palette","Debug Scene","Package and Reveal","Create and Play","Solo selected layer","Live node updates","Preview a draft Game Flow","Build did not run","Guard patrol","Graph diagnostics","Typed reward","UI Designer","First game walkthrough","Estimated startup peak","Beacon Run","World Map","Advance quest","Remember room","Watch for player","Edit collision box","Camera timeline","Insert Linked Prefab","Sky Ferry","Run prop function","Collision box","State machine","Performance profiler","Design panel","Cloud Run","Round Trip","Edit waypoints","Bind control","Input cooldown","Calculate variable","Camera pan","Animation state","Breakpoint","Switchyard","Track manager","Design HUD","Stream scenery","Props collide","Save Prop Prefab","Pick in view","Trade items","Answer chosen","Set checkpoint","Market Day","Random item","Game Settings","HUD item indicator","AND NOT","Timer expires","Repeat timer","Beat the Clock","Open target","Play Inspector","Set counter","Game Flow","Title Menu Setup","Fail level","Back Up and Install","Applications → Games","Logo Editor","Edit Logo","Game Flow canvas","Project Browser","Recover scene","Check Game Compatibility","Archive Project","Customize pie menus","Hover help","Scene node reference","Play sound","Project Dashboard","Duplicate level","Save, check and package",
                           "Set category", "Blender executable", "Send to Studio", "Cancel a Blender edit", "Bake in Blender",
                           "Save to Library and Return to Scene", "compact library", "Quad View", "Review bake",
                           "Delete from Library", "Rename in Library", "Select in Scene",
@@ -5760,7 +5999,11 @@ int main(int argc,char **argv) {
     else if(app.arguments().contains("--mechanics")) StudioTest::mechanics(QDir(tmp.path()));
     else if(app.arguments().contains("--hints")) StudioTest::hoverHelp(QDir(tmp.path()));
     else if(app.arguments().contains("--tools")) StudioTest::integratedTools(QDir(tmp.path()));
-    else if(app.arguments().contains("--audio")) StudioTest::audioStudio(QDir(tmp.path()));
+    else if(app.arguments().contains("--audio")) {
+        StudioTest::audioStudio(QDir(tmp.path()));
+        StudioTest::midiOriginals(QDir(tmp.path()));
+        StudioTest::songTimeline(QDir(tmp.path()));
+    }
     else if(app.arguments().contains("--boards")) StudioTest::displays(QDir(tmp.path()));
     else StudioTest::run(QDir(tmp.path()));
 }

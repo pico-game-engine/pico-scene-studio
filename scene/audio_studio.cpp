@@ -1,3 +1,5 @@
+#include "score.hpp"
+#include "score_editor.hpp"
 #include "saved_items.hpp"
 #include <QShortcut>
 #include "audio_preferences.hpp"
@@ -52,7 +54,7 @@ const QString theme="Firefly|125|262,0,330,392,440,392,330,0,294,330,392,0,330,2
 const QString chime="Crystal|60|392,494,659,784,1047,1319,1568,0,1047,1319,1568,2093";
 
 bool valid(const QString &s) {
-    return validateRules(QJsonArray{QJsonArray{"start","always","","music",s}},GameKind::Room).isEmpty();
+    return validateRules(QJsonArray{QJsonArray{"start","always","","musicOnce",s}},GameKind::Room).isEmpty();
 }
 int midi(int hz) {return hz ? qRound(69+12*std::log2(hz/440.0)) : -1;}
 int frequency(int key) {return qBound(40,qRound(440*std::exp2((key-69)/12.0)),5000);}
@@ -313,7 +315,7 @@ class Roll final : public QWidget {
         }
         if(e->matches(QKeySequence::Paste)) {
             const QString data="Clip|100|"+QApplication::clipboard()->text().trimmed();
-            if(data.size()>168 || !valid(data)) {message("Paste 1–32 comma-separated pitches in Hz. Use 0 for a rest.");return;}
+            if(data.size()>168 || score::timed(data) || !valid(data)) {message("Paste 1–32 comma-separated pitches in Hz. Use 0 for a rest.");return;}
             const auto source=Pattern(data).notes;
             if(from+source.size()>32) {message("This paste would exceed 32 steps.");return;}
             checkpoint();
@@ -495,7 +497,7 @@ class Composer final : public Workspace {
     QWidget *octaves=new QWidget;
     bool updating=false,arena=false;
     ApplyTrack applyNode;
-    bool nodeEffect=false, previousMode=false;
+    bool nodeEffect=false, nodeOnce=false, previousMode=false;
 
     // CanvasPanel supplies scrolling for the active page. Hidden MIDI tools
     // must not impose their minimum dimensions on the step editor.
@@ -515,7 +517,23 @@ class Composer final : public Workspace {
         QString source;
         QString converted;
         QJsonObject arrangement;
+        QWidget *timeline=nullptr;
+        QString timelineBase;
     };
+    void forgetTimeline(Buffer &b) {
+        if(!b.timeline)return;
+        if(pages->currentWidget()==b.timeline)pages->setCurrentWidget(tonePage);
+        pages->removeWidget(b.timeline);
+        b.timeline->deleteLater();
+        b.timeline=nullptr;
+        b.timelineBase.clear();
+    }
+    void showTimeline(Buffer &b) {
+        stop();
+        pages->setCurrentWidget(b.timeline);
+        updateGeometry();
+        if(tabChanged)tabChanged();
+    }
     void forgetMidi(Buffer &b) {
         if(!b.page) return;
         pages->removeWidget(b.page);
@@ -530,7 +548,18 @@ class Composer final : public Workspace {
         fillLibrary();
         for(auto &b:buffers)if(b.page)b.page->reloadTakes();
     }
-    bool midiActive() const override {return pages->currentWidget()!=tonePage;}
+    bool arrangementActive() const override {
+        auto *page=pages->currentWidget();
+        return page && (page==buffers[0].timeline || page==buffers[1].timeline || page==nodeBuffer.timeline);
+    }
+    void editArrangement() override {
+        if(arrangementActive())return;
+        auto &b=current();
+        if(midiActive())b.page->arrangeTake();
+        else if(b.timeline && b.timelineBase==b.value)showTimeline(b);
+        else if(check())arrange(b.value);
+    }
+    bool midiActive() const override {return pages->currentWidget()!=tonePage && !arrangementActive();}
     Buffer buffers[2]={{theme,{},{},true},{chime,{},{},false}};
     Buffer nodeBuffer;
     QString nodeTarget,nodeSource;
@@ -587,6 +616,7 @@ class Composer final : public Workspace {
     }
     void load(const QString &value) {
         stop();
+        if(score::timed(value)) {arrange(value);return;}
         Pattern p(value);
         updating=true;
         name->setText(p.name);
@@ -601,7 +631,7 @@ class Composer final : public Workspace {
         }
         sync();
     }
-    void mode(bool fx) {
+    void mode(bool fx,const QString &replacement={}) {
         pages->setCurrentWidget(tonePage);
         updateGeometry();
         roll->fx=fx;
@@ -615,7 +645,13 @@ class Composer final : public Workspace {
         test->setVisible(!fx);
         updateAction();
         roll->selected=0;
-        load(current().value);
+        auto &b=current();
+        if(!replacement.isEmpty()) {
+            checkpoint();
+            load(replacement);
+        } else if(score::timed(b.value) && b.timeline && b.timelineBase==b.value) {
+            showTimeline(b);
+        } else load(b.value);
         if(!list->selectedItems().isEmpty()) list->scrollToItem(list->selectedItems().first());
         message(fx?"Drag to draw · Edge to resize · Right-click to erase":"Drag to move · Edge to resize · Middle-drag to pan");
     }
@@ -652,7 +688,7 @@ class Composer final : public Workspace {
             item->setData(Qt::UserRole,s);
             item->setData(Qt::UserRole+1,fx);
             item->setData(Qt::UserRole+2,local);
-            item->setToolTip(QString("%1 steps · %2 ms").arg(p.notes.size()).arg(p.length())+"\n"+s);
+            item->setToolTip(score::timed(s)?score::description(s):QString("%1 steps · %2 ms").arg(p.notes.size()).arg(p.length())+"\n"+s);
         };
         for(bool fx:{false,true}) {
             section(fx?"Sound FX":"Music");
@@ -692,7 +728,7 @@ class Composer final : public Workspace {
     bool rememberSource() {
         const auto source=arrangement();
         if(source.isEmpty()) return true;
-        const auto issue=project_assets::storeAudioSource(project,current().value,roll->fx,source);
+        const auto issue=storeSource(project,current().value,roll->fx,source);
         if(issue.isEmpty() && project.isEmpty()) stagedSources[project_assets::audioKey(current().value,roll->fx)]=source;
         if(!issue.isEmpty()) message(issue);
         return issue.isEmpty();
@@ -701,12 +737,16 @@ class Composer final : public Workspace {
         const bool fx=roll->fx;
         if(!audible(clip) || (applyNode && fx!=nodeEffect)) return "Choose an audible clip in the correct tab.";
         if(applyNode) {
+            const auto prior=stagedSources;
             if(!source.isEmpty()) {
-                auto issue=project_assets::storeAudioSource(project,clip,fx,source);
+                auto issue=storeSource(project,clip,fx,source);
                 if(!issue.isEmpty()) return issue;
                 if(project.isEmpty()) stagedSources[project_assets::audioKey(clip,fx)]=source;
             }
-            if(!applyNode(clip)) return "Rule changed. Reopen this node before saving.";
+            if(!applyNode(clip)) {
+                stagedSources=prior;
+                return "Rule changed. Reopen this node before saving.";
+            }
             finishNode();
             back();
             if(!saveScene()) return "Applied but unsaved. Retry Save or Undo.";
@@ -714,11 +754,12 @@ class Composer final : public Workspace {
         }
         const auto issue=publish({clip,fx},source,action);
         if(!issue.isEmpty()) return issue;
-        if(midiActive()) {
-            mode(fx);checkpoint();load(clip);
+        if(midiActive() && !score::timed(clip)) {
+            mode(fx,clip);
             current().source=clip;current().converted=clip;current().arrangement=source;
         }
-        fillLibrary();sync();
+        fillLibrary();
+        if(!score::timed(clip))sync();
         message("Scene saved · "+clip.section('|',0,0)+" · F5 to test");
         return {};
     }
@@ -784,6 +825,7 @@ class Composer final : public Workspace {
     int first=0, resume=-1;
     bool interrupted=false;
     void stop() override {
+        if(arrangementActive())score::stopPreview(pages->currentWidget());
         if(midiActive() && current().page)
             current().page->suspend();
         tick.stop();player.stop();
@@ -844,6 +886,7 @@ class Composer final : public Workspace {
     bool event(QEvent *event) override {
         // Keep scene commands available, but route editing keys to the focused workspace.
         if(event->type()==QEvent::ShortcutOverride || event->type()==QEvent::KeyPress) {
+            if(arrangementActive())return QWidget::event(event);
             auto *key=static_cast<QKeyEvent*>(event);
             if(midiActive()) {
                 if(key->key()==Qt::Key_Escape || key->key()==Qt::Key_Space ||
@@ -870,8 +913,8 @@ class Composer final : public Workspace {
         const bool reset=scope!=key && (!scope.isEmpty() || !manifest.isEmpty());
         if(reset) {
             stop();finishNode();
-            if(midiActive()) mode(roll->fx);
-            for(auto &b:buffers) forgetMidi(b);
+            if(pages->currentWidget()!=tonePage) mode(roll->fx);
+            for(auto &b:buffers) {forgetTimeline(b);forgetMidi(b);}
             buffers[0]={theme,{},{},true};buffers[1]={chime,{},{},false};serial=0;
         }
         project=next;scope=key;
@@ -891,7 +934,7 @@ class Composer final : public Workspace {
     }
     bool effectTab() const override {return roll->fx;}
     void selectTab(bool effect) override {
-        if(midiActive()) mode(effect);
+        if(pages->currentWidget()!=tonePage) mode(effect);
         else tabs->setCurrentIndex(effect?1:0);
     }
     void editSequence(bool tracker) override {
@@ -903,14 +946,62 @@ class Composer final : public Workspace {
     void openMidi(const QString &path,bool fx) override {
         convert(path,fx,!path.isEmpty());
     }
+    void arrange(const QString &value,QJsonObject data={}) {
+        const bool fx=roll->fx;
+        if(applyNode && fx!=nodeEffect) {message("Return to the node's tab first.");return;}
+        const bool fromMidi=midiActive();
+        if(data.isEmpty()) {
+            const auto saved=sourceFor?sourceFor(value,fx):QJsonObject{};
+            if(score::timed(value) && saved.contains("arrangement"))
+                data=score::command({{"name",value.section('|',0,0)},{"source",saved}});
+            else {
+                data=score::command({{"clip",value}});
+                auto midi=value==current().value?arrangement():QJsonObject{};
+                if(midi.isEmpty()) midi=saved;
+                if(midi.contains("song")) {
+                    auto src=data["source"].toObject();src["midi"]=midi;data["source"]=src;
+                }
+            }
+        }
+        if(data.contains("error")) {message(data["error"].toString());return;}
+        score::Share share;
+        if(shared && !project.isEmpty()) share=[this,fx](QString clip,QJsonObject src){
+            shared({clip,fx,nodeTarget},src);
+        };
+        auto &b=current();
+        forgetTimeline(b);
+        b.timelineBase=b.value;
+        const bool looping=!fx && !(applyNode && nodeOnce);
+        b.timeline=score::editor(data,publishLabel(),looping,!fx && !applyNode,
+            [this,fx,owner=&b](QString clip,QJsonObject src,bool once) -> QString {
+                if(&current()!=owner || pages->currentWidget()!=owner->timeline || roll->fx!=fx) return "Reopen the intended clip.";
+                return publishClip(clip,src,once?"once":"");
+            },[this,fromMidi]{
+                forgetTimeline(current());
+                if(fromMidi && current().page) pages->setCurrentWidget(current().page);
+                else if(applyNode) {finishNode();back();}
+                else mode(roll->fx);
+                if(tabChanged)tabChanged();
+            },[this,fromMidi](QJsonObject){
+                if(fromMidi && current().page) pages->setCurrentWidget(current().page);
+                else editSequence(false);
+                if(tabChanged)tabChanged();
+            },share);
+        pages->addWidget(b.timeline);
+        showTimeline(b);
+    }
     void convert(const QString &path,bool fx,bool projectFile) {
         stop();
         if(projectFile) finishNode();
         if(fx!=roll->fx) mode(fx);
         auto &b=buffer(fx);
-        if(b.page && b.source!=b.value) {
-            if(b.source.section('|',1)==b.value.section('|',1)) {
-                b.page->renameClip(b.value.section('|',0,0));b.source=b.value;
+        const bool fromTimeline=arrangementActive() && path.isEmpty();
+        const auto draft=fromTimeline?score::draft(b.timeline):QJsonObject{};
+        if(fromTimeline && draft.isEmpty())return;
+        const QString clip=fromTimeline?draft["clip"].toString():b.value;
+        if(b.page && b.source!=clip) {
+            if(b.source.section('|',1)==clip.section('|',1)) {
+                b.page->renameClip(clip.section('|',0,0));b.source=clip;
             } else if(b.page->hasEdits() && path.isEmpty()) {
                 QMessageBox ask(QMessageBox::Question,"Reopen MIDI","The game tones changed. Choose which version to edit.",QMessageBox::Cancel,this);
                 auto *resume=ask.addButton("Resume MIDI",QMessageBox::AcceptRole);
@@ -918,18 +1009,20 @@ class Composer final : public Workspace {
                 ask.setDefaultButton(QMessageBox::Cancel);
                 ask.exec();
                 if(ask.clickedButton()==rebuild) forgetMidi(b);
-                else if(ask.clickedButton()==resume) b.page->renameClip(b.value.section('|',0,0));
+                else if(ask.clickedButton()==resume) b.page->renameClip(clip.section('|',0,0));
                 else return;
             } else forgetMidi(b);
         }
         if(!b.page) {
-            b.source=b.value;
-            auto *editor=studio_midi::createEditor(this,b.value,fx,path,chips[fx],project);
+            b.source=clip;
+            auto *editor=studio_midi::createEditor(this,clip,fx,path,chips[fx],project);
             b.page=editor;
             pages->addWidget(b.page);
+            editor->arrange=[this](QJsonObject result){arrange({},result);};
             if(path.isEmpty()) {
-                auto data=arrangement();
-                if(data.isEmpty() && sourceFor) data=sourceFor(b.value,fx);
+                auto data=fromTimeline?draft["source"].toObject():arrangement();
+                if(data.isEmpty() && sourceFor) data=sourceFor(clip,fx);
+                if(data.contains("arrangement"))data=data["midi"].toObject();
                 if(!data.isEmpty()) editor->restoreSource(data);
             }
             editor->publish=[this,editor,fx](QString value,QJsonObject data) -> QString {
@@ -938,10 +1031,12 @@ class Composer final : public Workspace {
             };
             editor->done=[this,fx,editor](const QString &value,bool discard) {
                 if(!midiActive() || current().page!=editor) return;
-                mode(fx);
+                // Install the conversion before choosing which page to show.
+                // Loading the old T1 value first would reopen its timeline.
+                mode(fx,value);
                 if(discard) forgetMidi(current());
                 else if(!value.isEmpty()) {
-                    checkpoint();load(value);current().source=value;
+                    current().source=value;
                     current().converted=value;current().arrangement=editor->source();
                     message("Converted to tones. Use a save action to keep the arrangement.");
                 }
@@ -958,14 +1053,15 @@ class Composer final : public Workspace {
     void editNode(Clip initial,ApplyTrack apply) override {
         if(applyNode && !initial.target.isEmpty() && initial.target==nodeTarget && initial.value==nodeSource) {
             applyNode=std::move(apply);
-            if(!midiActive()) mode(initial.effect);
+            if(!midiActive() && !arrangementActive()) mode(initial.effect);
             return;
         }
         nodeTarget=initial.target;nodeSource=initial.value;
         if(!applyNode) previousMode=roll->fx;
         applyNode=std::move(apply);
-        nodeEffect=initial.effect;
+        nodeEffect=initial.effect;nodeOnce=initial.once;
         const bool ok=valid(initial.value);
+        forgetTimeline(nodeBuffer);
         forgetMidi(nodeBuffer);
         nodeBuffer={ok ? initial.value : (nodeEffect?chime:theme),{},{},!nodeEffect};
         mode(nodeEffect);
@@ -975,6 +1071,7 @@ class Composer final : public Workspace {
         if(!applyNode) return;
         applyNode={};nodeTarget.clear();
         mode(previousMode);
+        forgetTimeline(nodeBuffer);
         forgetMidi(nodeBuffer);
     }
 public:
@@ -1023,6 +1120,8 @@ public:
         },"NewClip")->setToolTip("Start a named blank draft. Undo restores the previous clip.");
         button(top,"MIDI…",[this]{editSequence(false);},"MidiEditor")
             ->setToolTip("Record or edit MIDI and import tracker modules such as XM, MOD, IT and S3M.");
+        button(top,"Arrange…",[this]{editArrangement();},"ArrangeClip")
+            ->setToolTip("Arrange this draft as named patterns. The original stays unchanged until you save.");
         button(top,"Import…",[this]{
             if(!check()) return;
             const auto filters=studio_tracker::available()?"Music files (*.mid *.midi *.xm *.it *.s3m *.mod *.mptm *.mtm *.669 *.stm *.far *.okt *.med)":"MIDI (*.mid *.midi)";
@@ -1130,8 +1229,16 @@ public:
             if(item->data(Qt::UserRole).toString().isEmpty()) return;
             add(item->data(Qt::UserRole+1).toBool()?"Edit Sound FX":"Edit Music",
                 [this,item]{list->itemClicked(item);});
-            add("Open MIDI editor",[this,item]{list->itemClicked(item);editSequence(false);});
-            add("Preview",[this,item]{list->itemClicked(item);start();});
+            const auto value=item->data(Qt::UserRole).toString();
+            if(!score::timed(value)) add("Open MIDI editor",[this,item]{list->itemClicked(item);editSequence(false);});
+            add("Open arrangement",[this,item,value]{
+                mode(item->data(Qt::UserRole+1).toBool());
+                arrange(value);
+            });
+            add("Preview",[this,item,value]{
+                if(score::timed(value))previewClip({value,item->data(Qt::UserRole+1).toBool()});
+                else {list->itemClicked(item);start();}
+            });
             if(!project.isEmpty() && shared)add("Shared clips…",[this,item]{
                 shared({item->data(Qt::UserRole).toString(),item->data(Qt::UserRole+1).toBool()},{});
             });
@@ -1261,8 +1368,22 @@ public:
 };
 }
 
+QString Workspace::storeSource(const QString &manifest,const QString &clip,bool fx,const QJsonObject &source,bool preview) const {
+    if(source.isEmpty())return {};
+    // Standalone scenes and unapplied graph edits both key sources by family
+    // and playback data. Equal playback does not imply equal MIDI originals.
+    if(project_assets::projectId(manifest).isEmpty()) {
+        const auto staged=stagedSources.value(project_assets::audioKey(clip,fx)).toObject();
+        const auto saved=sourceFor?sourceFor(clip,fx):QJsonObject{};
+        if((!staged.isEmpty() && staged!=source) || (!saved.isEmpty() && saved!=source))
+            return "Another arrangement uses these exact tones. Rename this track to keep both.";
+    }
+    return project_assets::storeAudioSource(manifest,clip,fx,source,preview);
+}
+
 bool audible(const QString &clip) {
     if(!valid(clip)) return false;
+    if(score::timed(clip)) return score::command({{"clip",clip}})["audible"].toBool();
     const Pattern pattern(clip);
     for(auto hz:pattern.notes) if(hz>0) return true;
     return false;
@@ -1270,6 +1391,7 @@ bool audible(const QString &clip) {
 QJsonObject noteEdit(const QJsonObject &args) {
     const auto clip=args["clip"].toString();
     if(!valid(clip)) return {{"error","Choose a valid game clip."}};
+    if(score::timed(clip)) return {{"error","Use audio.arrange for a timeline."}};
     Pattern p(clip);
     int step=args["step"].toInt(-1);
     if(step<0 || step>=p.notes.size() || !p.notes[step]) return {{"error","Choose a voiced step."}};
@@ -1299,10 +1421,11 @@ QList<Clip> factoryClips() {
 QIcon icon(){return commandIcon("Audio Studio");}
 Workspace *Workspace::create(){return new Composer;}
 
-QByteArray wav(const QString &value) {
+QByteArray wav(const QString &value,int startTick) {
     if(!valid(value)) return {};
     constexpr int rate=22050;
-    auto data=TrackPlayer::render(value,rate,1);
+    auto data=TrackPlayer::render(value,rate,1,startTick);
+    if(data.isEmpty()) return {};
     QByteArray bytes;
     QDataStream out(&bytes,QIODevice::WriteOnly);
     out.setByteOrder(QDataStream::LittleEndian);

@@ -1,3 +1,4 @@
+#include "score.hpp"
 #include "saved_items.hpp"
 #include "audio_preferences.hpp"
 #include "tracker.hpp"
@@ -519,8 +520,14 @@ class Sequencer : public Editor, private Transport {
             (channelId()<0 || quint8(e.data[0])>=240 || (e.data[0]&15)==channelId());
     }
     TrackPlayer gamePlayer;
-    QPushButton *gamePreview=nullptr,*publishButton=nullptr;
+    QPushButton *gamePreview=nullptr,*publishButton=nullptr,*exportOriginal=nullptr;
     bool hasEdits() const override {return modified;}
+    void arrangeTake() override {
+        if(recording || !arrange) return;
+        const auto data=score::fromMidi(source(),name->text());
+        if(data.contains("error")) {report->setText(data["error"].toString());return;}
+        arrange(data);
+    }
     QJsonObject source() const override {
         return {{"song",song.json()},{"track",trackId()},{"channel",channelId()},
                 {"mode",voice->currentData().toString()},{"startMs",offset->value()}};
@@ -571,6 +578,10 @@ class Sequencer : public Editor, private Transport {
     }
     void refresh() {
         roll->refresh(song);
+        exportOriginal->setEnabled(song.hasOriginal());
+        exportOriginal->setToolTip(song.hasOriginal()
+            ?"Save a byte-for-byte copy of the imported MIDI file without your edits."
+            :"Import a MIDI file to keep an original. Export MIDI saves the current events.");
         refreshing=true;
         const int chosen=trackId();
         track->clear();track->addItem("All tracks");
@@ -761,7 +772,7 @@ class Sequencer : public Editor, private Transport {
         QFile file(path);Song draft;
         QString report;
         auto issue=studio_tracker::isModule(path)?studio_tracker::read(path,draft,report):
-            (!file.open(QIODevice::ReadOnly) || file.size()>8388608)?QString("Cannot read MIDI (8 MiB limit)."):draft.read(file.readAll());
+            (!file.open(QIODevice::ReadOnly) || file.size()>8388608)?QString("Cannot read MIDI (8 MiB limit)."):draft.read(file.readAll(),!recovery);
         if(!issue.isEmpty()) {monitor->setText(issue);return;}
         change(draft);
         recoveryFile.clear();lastRecovery={};
@@ -779,20 +790,23 @@ class Sequencer : public Editor, private Transport {
         grid->setValue(gridTicks());
         duration->setValue(grid->value());
     }
-    void saveFile(bool wav,bool project=false) {
-        QString suggested=name->text()+(wav?".wav":".mid");
-        if(project) {
+    enum class Export { Midi, Original, Project, Wav };
+    void saveFile(Export kind) {
+        const bool wav=kind==Export::Wav,original=kind==Export::Original;
+        if(recording || (original && !song.hasOriginal())) return;
+        QString suggested=name->text()+(wav?".wav":original?"-original.mid":".mid");
+        if(kind==Export::Project) {
             QDir root=QFileInfo(manifest).absoluteDir();
             suggested=root.filePath((effect?"assets/audio/sfx/":"assets/audio/music/")+QFileInfo(suggested).fileName());
         }
-        auto path=chooseSavePath(this,wav?"Render WAV":"Export MIDI",suggested,
+        auto path=chooseSavePath(this,wav?"Render WAV":original?"Export Original MIDI":"Export MIDI",suggested,
                                  wav?"Wave (*.wav)":"MIDI (*.mid);;MIDI (*.midi)");
         if(path.isEmpty()) return;
-        auto data=wav?song.render(trackId(),channelId(),chip->currentData().toString()):song.bytes();
+        auto data=wav?song.render(trackId(),channelId(),chip->currentData().toString()):song.bytes(original);
         if(data.isEmpty()) {monitor->setText("Choose a nonempty sequence up to three minutes long.");return;}
         QSaveFile file(path);
         if(!file.open(QIODevice::WriteOnly) || file.write(data)!=data.size() || !file.commit()) monitor->setText(file.errorString());
-        else {if(!wav) modified=false;monitor->setText("Saved "+QFileInfo(path).fileName());}
+        else {if(!wav && !original) modified=false;monitor->setText("Saved "+QFileInfo(path).fileName());}
     }
     QJsonArray availableInputs;
     bool desktopSession() const {
@@ -1173,8 +1187,9 @@ public:
         });
         tracker->setEnabled(studio_tracker::available());
         tracker->setToolTip(studio_tracker::available()?"Import tracker notes as editable tracks.":"Requires libopenmpt.");
-        button(tools,"Export MIDI…",[this]{if(!recording) saveFile(false);});
-        button(tools,"Render WAV…",[this]{if(!recording) saveFile(true);});
+        button(tools,"Export MIDI…",[this]{saveFile(Export::Midi);})->setToolTip("Save the edited events from all tracks.");
+        exportOriginal=button(tools,"Export Original MIDI…",[this]{saveFile(Export::Original);});
+        exportOriginal->setObjectName("MidiExportOriginal");
         undo=button(commands,"Undo",[this]{
             if(recording || past.isEmpty()) return;
             stop();future.append(snapshot());restoreEdit(past.takeLast());
@@ -1310,6 +1325,7 @@ public:
         auto *previewRow=row(files);
         previewRow->addWidget(summary,1);
         previewRow->addWidget(new QLabel("Chip"));previewRow->addWidget(chip);
+        button(previewRow,"Render WAV…",[this]{saveFile(Export::Wav);});
         auto *exportLog=button(previewRow,"Export VGM…",[this]{
             if(recording) return;
             auto data=song.vgm(trackId(),channelId(),chip->currentData().toString());
@@ -1364,7 +1380,7 @@ public:
             if(!issue.isEmpty())monitor->setText(issue);
             listRecoveries();
         })->setObjectName("RemoveSavedTake");
-        button(recovery,"Save to project…",[this]{if(!recording) saveFile(false,true);})->setEnabled(!manifest.isEmpty());
+        button(recovery,"Save to project…",[this]{saveFile(Export::Project);})->setEnabled(!manifest.isEmpty());
         listRecoveries();
         files->addStretch();
         auto refreshChip=[this,exportLog]{
@@ -1401,8 +1417,9 @@ public:
         target->addWidget(voice);
         report->setWordWrap(true);report->setTextFormat(Qt::PlainText);convert->addWidget(report);
         auto *actions=row(convert);
-        auto *hint=new QLabel("Export MIDI to keep all tracks. The game clip holds up to 32 tones.");
+        auto *hint=new QLabel("Use tones keeps up to 32 steps. Arrange the full take for longer playback.");
         hint->setWordWrap(true);actions->addWidget(hint);
+        button(actions,"Arrange full take…",[this]{arrangeTake();})->setToolTip("Use the whole selected voice. MIDI timing maps to 480 ticks per beat. Pitches round to Hz. Instruments and controllers stay in the source.");
         actions->addStretch();
         gamePreview=button(commands,"Game preview",[this]{
             if(recording) return;
@@ -1458,6 +1475,7 @@ public:
             } else if((target!=current || lost) && !recording && !playing) listPorts(p,true);
         });
         refresh();modified=false;loadFile(file);
+        if(file.isEmpty())monitor->setText("MIDI pitch approximates Hz with ±2 semitone bends. Game Hz stay unchanged.");
     }
 };
 }

@@ -1,3 +1,4 @@
+#include "score.hpp"
 #include "game_flow.hpp"
 #include "viewport.hpp"
 #include "play_media.hpp"
@@ -136,7 +137,7 @@ class GameWindow final : public QDialog {
             audio.effect=screen["clip"].toString();
             ++audio.effectSerial;
             player.sync(audio);
-            screen["ms"]=int(audio.effect.section('|',1,1).toInt()*(audio.effect.count(',')+1));
+            screen["ms"]=score::duration(audio.effect);
             screen["skip"]=false;
         }
         art=picture(screen);
