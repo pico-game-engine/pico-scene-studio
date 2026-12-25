@@ -1,5 +1,6 @@
 #include "gameplay.hpp"
 #include "tile_game.hpp"
+#include "cutscene.hpp"
 #include <QJsonArray>
 #include <QSet>
 #include <QRegularExpression>
@@ -328,7 +329,25 @@ QJsonObject TileGame::saveSchema() const {
     return data;
 }
 
+QString TileGame::cutsceneError(const QJsonArray &actions) const {
+    for(auto rule:actions) {
+        const auto row=rule.toArray();
+        for(int i=3;i<row.size();i+=2) if(row[i]=="cutscene") {
+            const cutscene::Plan plan(row[i+1].toString());
+            for(auto key:plan.tracks.keys()) if(key!="player" && key!="camera")
+                return "Choose Camera or Player for a tile cutscene.";
+            if(plan.tracks.contains("player")) {
+                QStringList ignored;
+                auto end=KeyPose::sample(plan.tracks["player"],plan.duration,plan.duration,ignored);
+                if(blocked(end.point.toPoint())) return "End the player track on a walkable tile.";
+            }
+        }
+    }
+    return {};
+}
+
 TileGame::Check TileGame::check(const QJsonArray &actions) const {
+    if(auto error=cutsceneError(actions);!error.isEmpty()) return {error};
     if(blocked(start())) return {"Clear the collision layer at Player start."};
     const int gems=gemCount();
     if (!rulesGoal && !gems) return {"Paint at least one Gem before playing."};

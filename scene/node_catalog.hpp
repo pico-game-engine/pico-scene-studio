@@ -33,9 +33,17 @@ inline bool propReference(const QString &op) { return interactionTrigger(op) || 
 
 inline QString valueHint(const Node &n) {
     static const QMap<QString,QString> examples{
+        {"musicMarker","4"},
+        {"fadeIn","500"},
+        {"fadeOut","500"},
+        {"keepMusic","on"},
+        {"fxPriority","5"},
+        {"fxCooldown","250"},
+        {"fxRepeat","ignore"},
         {"inState","active"},{"body","18,4,18,16"},{"leap","7"},{"rig","follow,3,0.3,800"},
         {"particles","sparks,32,1200,160,210"},{"panel","menu|Paused|28|51|-|Resume=-|Inventory=bag"},
         {"rivalHit","Rival1"},{"rivalOut","Rival1"},{"trackQuest","courier"},{"quest","courier|0|1|Find the parcel|-"},{"stage","courier=1"},
+        {"cutscene",R"({"name":"Intro","duration":1500,"frames":[[0,"camera",0,0,1.4,0,1],[1500,"camera",1,0,1.4,0,1]]})"},
         {"cameraPath","0,-6,0,1.4,0,1,-;1500,-3,0,2,0,1,arrived"},
         {"once","local.prize"},{"return","arg.amount*(1+arg.bonus)"},{"profile","on"},{"function","reward"},{"call","reward"},{"cooldown","boost=500"},{"bind","leap=Up"},
         {"pressed","leap"},{"held","leap"},{"released","leap"},{"compare","points >= goal+2"},{"calc","points=points+2*bonus"},

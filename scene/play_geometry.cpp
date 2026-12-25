@@ -106,7 +106,7 @@ void writeGroup(QTextStream &out,const char *tag,QJsonArray header,const QVector
     for (const auto &batch : batches)
         for (qsizetype offset = 0; offset < batch.mesh.size(); offset += chunkBytes) {
             const QJsonArray row{batch.owner,batch.caster,encodePlayMesh(batch.mesh.mid(offset,chunkBytes))};
-            rows+="#@batch "+QJsonDocument(row).toJson(QJsonDocument::Compact)+"\n";
+            rows+=(QByteArrayView(tag)=="paged" ? "#@chunk " : "#@batch ")+QJsonDocument(row).toJson(QJsonDocument::Compact)+"\n";
         }
     // Length in bytes lets the SD player skip the whole group with one seek.
     header.append(qint64(rows.size()));
@@ -205,6 +205,11 @@ QVector<ShadowPatch> meshShadows(const QVector<PlayFace> &faces) {
         }
     }
     return result;
+}
+
+void writePageShape(QTextStream &out,const QVector3D &low,const QVector3D &high,const QByteArray &faces) {
+    writeGroup(out,"paged",{QJsonArray{low.x(),low.y(),low.z()},
+        QJsonArray{high.x(),high.y(),high.z()}},{{-1,-1,faces}});
 }
 
 void writeCollider(QTextStream &out,float x,float z,float height,const QVector3D &low,

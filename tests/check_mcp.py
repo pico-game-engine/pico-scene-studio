@@ -139,10 +139,32 @@ def midi_originals(folder, edit):
 def song_timeline(folder, edit):
     import zipfile
     call("project.create", path="timeline", starter="tiles")
+    before=call("graph.list")["rules"]
+    controls=[dict(type="trigger",op="start",x=0,y=0)]
+    for op,value in [("music","First|1000|440"),("queueMusic","Next|1000|330"),("musicMarker","4"),
+                     ("keepMusic","on"),("fadeIn","1000"),("fxPriority","9"),("fxCooldown","500"),
+                     ("fxRepeat","ignore"),("sound","Pickup|1000|880"),("sound","Step|100|220")]:
+        controls.append(dict(type="action",op=op,value=value,input=0,x=260,y=len(controls)*130))
+    edit("graph.apply",nodes=controls,preview=True)
+    assert call("graph.list")["rules"]==before
+    invalid=deepcopy(controls)
+    invalid[3]["value"]="0"
+    call("graph.apply",True,revision=call("studio.status")["revision"],nodes=invalid)
+    edit("graph.apply",nodes=controls)
+    assert any(r[3]=="queueMusic" for r in call("graph.list")["rules"])
+    edit("studio.undo")
+    assert call("graph.list")["rules"]==before
     def arrange(data, op, reject=False, **fields):
         return call("audio.arrange", reject, name="Pulse", source=data["source"], edit=dict(operation=op, **fields))
     a = call("audio.arrange", clip="Pulse|125|441,0,441,0")
     assert a["source"]["arrangement"]["patterns"][0]["events"][0]==[441,120,False]
+    assert arrange(a,"repeat",pattern=0,index=0,count=2)["events"]==6
+    arp=arrange(a,"arpeggio",pattern=0,index=0,count=2,semitones=4)
+    notes=arp["source"]["arrangement"]["patterns"][0]["events"]
+    assert notes[:3]==[[441,40,False],[556,40,False],[700,40,False]] and notes[3][0]==0
+    varied=arrange(a,"vary",pattern=0,index=0,count=4,semitones=1)
+    assert all(n[0]==0 or 416<=n[0]<=468 for n in varied["source"]["arrangement"]["patterns"][0]["events"])
+    arrange(a,"arpeggio",True,pattern=0,index=0,semitones=13)
     a = arrange(a,"duplicate",pattern=0,label="Private verse")
     assert a["events"]==8 and a["loopAudible"]
     unused=deepcopy(a["source"])
@@ -1263,6 +1285,18 @@ with tempfile.TemporaryDirectory() as work:
         values={"from":0,"to":100}
         curve=call("midi.lane",**lane,operation="ramp",start=0,end=250,spacing=100,**values)
         assert curve["points"]==[[0,0],[100,40],[200,80],[250,100]]
+        smooth=call("midi.lane",**lane,operation="ramp",smooth=True,start=0,end=250,spacing=100,**values)
+        assert smooth["points"]==[[0,0],[100,35],[200,90],[250,100]]
+        drums=dict(track=0,channel=9,start=0,grid=125)
+        kit=call("midi.notes",song=song,**drums,hits=[[36,0,95],[42,1,77]])
+        assert [n["key"] for n in kit["notes"] if n["channel"]==9]==[36,42]
+        changed=call("midi.notes",song=kit["song"],**drums,end=250,strength=50,swing=40,velocity=65)
+        assert [n["start"] for n in changed["notes"] if n["channel"]==9]==[0,150]
+        assert [150,"992a41"] in changed["song"]["tracks"][0]
+        removed=call("midi.notes",song=kit["song"],**drums,hits=[[36,0,0],[42,1,0]])
+        assert removed["song"]==song
+        call("midi.notes",True,song=song,**drums,hits=[[36,16,85]])
+        call("midi.notes",True,song=song,**drums,end=250,strength=125)
         bend=dict(lane,song=curve["song"],channel=1,controller=-1)
         pitch=call("midi.lane",**bend,operation="ramp",start=0,end=100,spacing=50,**{"from":1,"to":16383})
         assert pitch["points"]==[[0,1],[50,8192],[100,16383]]
@@ -1301,6 +1335,16 @@ with tempfile.TemporaryDirectory() as work:
             data = (folder / (chip+".vgm")).read_bytes()
             assert data.startswith(b"Vgm ") and int.from_bytes(data[4:8], "little")==len(data)-4
             assert int.from_bytes(data[24:28], "little")==22050 and data[-1]==0x66
+        # Compare single test strikes across the 16 stock instrument families.
+        patches = set()
+        for family in range(16):
+            probe = dict(format=0, division=480, tracks=[[
+                [0, f"c0{family*8:02x}"], [0, "903c60"], [120, "803c00"], [120, "ff2f"]]])
+            filename = f"patch-{family}.wav"
+            call("midi.render", song=probe, path=filename)
+            sample = (folder / filename).read_bytes()[44:]
+            assert any(sample) and sample not in patches
+            patches.add(sample)
         print("Chip rendering passed", chips, flush=True)
         (folder / "bad.mid").write_bytes((folder / "notes.mid").read_bytes()[:-1])
         call("midi.read", True, path="bad.mid")
@@ -1314,6 +1358,8 @@ with tempfile.TemporaryDirectory() as work:
             assert call("midi.read", path=path)["song"] == song
             converted = call("midi.convert", song=song, track=1, name="Gem", stepMs=125, mode="arp")
             assert converted["steps"] == (12 if fmt == 1 else 8) and converted["warnings"]
+            assert converted["peakVoices"] == 2 and converted["mutedSteps"] == 0
+            assert converted["trimmedMs"] == 0
         print("MIDI 0/1/2, timing, polyphony, WAV and truncation passed", flush=True)
         if any(t["name"] == "tracker.read" for t in tools):
             for ext, data in modules():
@@ -1416,6 +1462,16 @@ with tempfile.TemporaryDirectory() as work:
         pair,=call("midi.notes",song=live("stop")["song"])["notes"]
         assert pair["start"]==0 and pair["end"]==20
         assert live("undo")["song"]==original
+        assert live("record",confirm=True,clock=True,loopTicks=120,mode="overdub",track=0)["waitingForClock"]
+        live("event",hex="f8")
+        live("event",hex=strike)
+        live("event",hex="f8")
+        time.sleep(.85)
+        gap=live("snapshot")
+        assert gap["waitingForClock"] and gap["clockLosses"]==1 and gap["maxPollGapMs"]>0
+        assert not gap["inputDisconnected"] and not gap["held"]
+        assert not live("event",hex="f8")["waitingForClock"]
+        assert live("cancel")["song"]==original
         assert live("record",confirm=True,firstNote=True,loopTicks=40)["waitingForNote"]
         time.sleep(.025)
         live("event",hex=strike)
@@ -2087,6 +2143,37 @@ with tempfile.TemporaryDirectory() as work:
             call("play.stop")
         print("Door transitions, project copies and pause releases passed",flush=True)
 
+        tower=json.loads((root/"examples/Beacon Run - Harbor/scenes/Tower.picoscene").read_text())
+        key=tower["objects"][1]["objectId"]
+        tower["rules"]=[]
+        tower["objects"][0].pop("event",None)
+        f=Path(work)/"Sequence.picoscene"
+        f.write_text(json.dumps(tower))
+        call("scene.open",path=f.name)
+        seq=dict(name="Tower",duration=1500,frames=[[0,"camera",0,0,1.4,0,1],[1500,"camera",1,0,2,0,1],
+                [0,key,0,0,0,0,1],[1500,key,0,0,1,0,1],[750,"sound","Bell|120|880"],[750,"message","Beacon lit"]])
+        nodes=[dict(type="trigger",op="start"),dict(type="action",op="cutscene",sequence=seq,input=0),
+               dict(type="trigger",op="signal",value="TowerDone"),dict(type="action",op="add",value="done=1",input=2)]
+        edit("graph.apply",nodes=nodes)
+        assert call("graph.list")["nodes"][1]["sequence"]==seq
+        edit("graph.update_node",index=1,sequence=dict(seq,duration=2000),preview=True)
+        assert call("graph.list")["nodes"][1]["sequence"]==seq
+        call("graph.update_node",True,revision=call("studio.status")["revision"],index=1,sequence=dict(seq,duration=500))
+        edit("graph.update_node",index=1,sequence=dict(seq,duration=2000))
+        edit("studio.undo")
+        edit("scene.save",overwrite=True)
+        call("scene.open",path=f.name)
+        assert call("graph.list")["nodes"][1]["sequence"]==seq
+        for delay,expected in [(0.08,(1,0)),(.95,(1,1)),(1.7,(0,1))]:
+            call("play.start")
+            time.sleep(delay)
+            if expected[0]:call("play.input",key="Enter")
+            time.sleep(.10)
+            counts=call("play.inspect")["state"]["counters"]
+            assert counts.get("done")==1 and (counts["TowerSkipped"],counts.get("TowerSounds",0))==expected,counts
+            call("play.stop")
+        print("Cutscene preview, undo, reopen, cancel and completion passed",flush=True)
+
         created = call("project.create", path="rooms", starter="room")
         manifest = Path(created["project"])
         initial = manifest.read_bytes()
@@ -2239,9 +2326,14 @@ with tempfile.TemporaryDirectory() as work:
         rev=call("studio.status")["revision"]
         call("build.play",True,revision=rev,keys="center:99999")
         call("build.play",True,revision=rev,keys="backspace")
+        back=edit("build.play",keys="center right:350 back")
+        assert back["steps"][-1]==["BACK",0] and back["checkBack"] and not back["launched"]
+        for invalid in ("back center","back back","back:500"):
+            call("build.play",True,revision=rev,keys=invalid)
         assert edit("build.play",keys="delete")["steps"]==[["DELETE",0]]
         call("build.play",True,revision=rev,confirm=True,port="/dev/mock",digest=edit("build.install")["digest"])
         flow=call("flow.inspect")["graph"]
+        assert call("studio.status")["revision"]==rev, "Inspecting Game Flow must preserve the project revision"
         stroke=dict(x=24,y=15,toX=120,toY=160,width=6,color="#efee44")
         draft=edit("flow.edit",operation="paint",id="n2",strokes=[stroke])
         assert draft["graph"]["n2"]["art"]!=flow["n2"]["art"] and call("flow.inspect")["graph"]==flow

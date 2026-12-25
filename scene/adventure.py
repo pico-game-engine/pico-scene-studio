@@ -103,3 +103,35 @@ def _animate(i,m,dt):
     current = _billboards[i][4] if i in _billboards else _yaw.get(i,0)
     _pose(i,m[1]+dx,m[2]+dz,m[11]+radians(angle)-current,m[10]+dy,m[12]*scale)
     return t==m[9][-1][0]
+
+
+def _start_cut(arg):
+    if _rt.cut:
+        return
+    name,duration,paths,cues = arg
+    camera = None
+    props = []
+    for i,keys in paths:
+        if i<0:
+            camera = _keys(keys)
+        elif i not in _destroyed:
+            _actor("timeline",i,keys)
+            props.append((i,_motions.pop(i)))
+    _rt.cut = [name,duration,props,cues,camera,ticks_ms(),-1]
+
+
+def _step_cut(vm,skip):
+    global _actor_time
+    name,duration,props,cues,camera,start,before = _rt.cut
+    now = ticks_ms()
+    at = duration if skip else min(duration,max(0,ticks_diff(now,start)))
+    _rt.cut[6] = at
+    if _audio_clock:
+        _advance_audio_clock(vm)
+    for i,motion in props:
+        _animate(i,motion,(at-motion[7])/1000)
+    _cut_cues(vm,name,cues,before,at,skip)
+    if at>=duration:
+        _rt.cut = None
+        _rt.last = _actor_time = now
+        _complete_cut(vm,name,skip,ticks_diff(now,start))

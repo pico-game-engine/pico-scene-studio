@@ -253,9 +253,17 @@ QString testInstalledGame(QWidget *parent,const QString &app,const GamePackage::
     QMap<QString,int> buttons{{"WAIT",-1},{"CENTER",4},{"COLON",63}};
     const auto &device=game_input::keys(false);
     for(auto i=device.begin();i!=device.end();++i) buttons.insert(i.key().toUpper(),i.value());
+    bool back=false;
     int total=0;
     for(const auto &part:request["keys"].toString().simplified().toUpper().split(' ',Qt::SkipEmptyParts)) {
         const auto key=part.section(':',0,0);
+        if(back || (key=="BACK" && (part!=key || steps.size()>=64)))
+            return "Use back once at the end without a hold.";
+        if(key=="BACK") {
+            back=true;
+            steps.append(QJsonArray{key,0});
+            continue;
+        }
         if(key=="BACKSPACE") return "Backspace exits the game on PicoCalc. Use Delete for device button 73.";
         bool ok=true;
         const int ms=part.contains(':')?part.section(':',1).toInt(&ok):0;
@@ -266,6 +274,7 @@ QString testInstalledGame(QWidget *parent,const QString &app,const GamePackage::
         codes.append(QJsonArray{buttons.value(key),ms});
     }
     result["steps"]=steps;
+    result["checkBack"]=back;
     result["launched"]=false;
     if(!request["confirm"].toBool()) return {};
     if(request["digest"].toString()!=digest) return "Review this build first.";
@@ -283,7 +292,7 @@ QString testInstalledGame(QWidget *parent,const QString &app,const GamePackage::
     const auto script=tmp.filePath("play.py");
     const QByteArray shot=request["capture"].toBool()?("Studio"+QUuid::createUuid().toByteArray(QUuid::Id128).left(12)+".bmp"):QByteArray();
     const auto prefix=buildIdentity(game)+"APP='"+app.toLatin1()+"'\nEXPECTED='"+digest.toLatin1()+"'\nSHOT='"+shot+
-        "'\nSTEPS="+QJsonDocument(codes).toJson(QJsonDocument::Compact)+"\n";
+        "'\nCHECK_BACK="+QByteArray(back?"True":"False")+"\nSTEPS="+QJsonDocument(codes).toJson(QJsonDocument::Compact)+"\n";
     if(!store(script,prefix+source.readAll())) return "Cannot prepare the device test.";
     auto cmd=run(parent,tool,{"connect",selector,"soft-reset","run",script},"Testing "+app+" on "+port);
     const auto reset=run(parent,tool,{"connect",selector,"resume","reset"},"Restarting Picoware…");

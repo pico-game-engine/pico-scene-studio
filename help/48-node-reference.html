@@ -14,6 +14,9 @@
 </ol>
 <p>The pickup effect opens in <a href="43-audio-studio.html">Audio Studio</a>. You can inspect the notes without adding another rule. See <a href="47-hover-help.html">Hover help</a> for the graph example.</p>
 <h2 id="triggers">Triggers</h2>
+<p><b>Music marker reached</b> · All three<br>Run once when the armed beat marker is crossed, even during silent playback.</p>
+<p><b>Sound FX interrupted</b> · All three<br>Run when another accepted sound replaces an unfinished effect.</p>
+<p><b>Sound FX skipped</b> · All three<br>Run when a sound is rejected by priority, repeat mode, cooldown or Play if quiet.</p>
 <p><b>Music finished</b> · All three<br>Run after the last step of Play music once, even with no speaker.</p>
 <p><b>Sound FX finished</b> · All three<br>Run after an effect reaches its last step without being stopped or replaced.</p>
 <p><b>Music beat</b> · All three<br>Run every four music steps while the song plays.</p>
@@ -71,6 +74,14 @@
 <p><b>Shield equals</b> · Arena<br>Check the exact amount of shield left in the arena.</p>
 <p><b>Timer running</b> · All three<br>Check whether a named timer is active.</p>
 <h2 id="actions">Actions</h2>
+<p><b>Queue music</b> · All three<br>Start the selected loop on the next four-beat bar or when a one-shot ends. Start immediately if there is no music.</p>
+<p><b>Set music marker</b> · All three<br>Fire Music marker reached after this many more beats of the current track (1–4096).</p>
+<p><b>Fade music in</b> · All three<br>Raise the current music from silence to full level over 1–60000 ms.</p>
+<p><b>Fade music out</b> · All three<br>Fade the current music to silence over 1–60000 ms, then stop it.</p>
+<p><b>Keep music across rooms</b> · All three<br>Use on to continue the same track at a room entrance, or off to stop it on exit.</p>
+<p><b>Sound FX priority</b> · All three<br>Set priority for the next effect request (0–255). Higher values win. Equal values can replace each other.</p>
+<p><b>Sound FX cooldown</b> · All three<br>Set how long to block another request for the next effect after it starts (0–60000 ms).</p>
+<p><b>Sound FX repeat</b> · All three<br>Use ignore to keep the same effect playing, or restart to play it again. Applies to the next request.</p>
 <p><b>Play music once</b> · All three<br>Play one pass of a music clip and fire Music finished.</p>
 <p><b>Pause music</b> · All three<br>Pause the melody without stopping sound effects.</p>
 <p><b>Resume music</b> · All three<br>Continue the paused melody from its current step.</p>
@@ -93,6 +104,7 @@
 <p><b>Camera follow</b> · Tiles<br>Return the tile camera to following the player.</p>
 <p><b>Camera pan</b> · Tiles<br>Move the tile camera toward a point over a specified time.</p>
 <p><b>Camera shake</b> · Tiles<br>Shake the tile camera for a short impact effect.</p>
+<p><b>Play cutscene</b> · 3D<br>Play a named sequence. Enter skips to the last pose. Listen for its Done signal and check the Skipped counter.</p>
 <p><b>Camera timeline</b> · Room<br>Move the camera through timed poses. Add cues to synchronize other actions.</p>
 <p><b>Camera zoom</b> · Tiles<br>Set the tile camera magnification as a percentage.</p>
 <p><b>Cancel timer</b> · All three<br>Stop a named timer so it will no longer fire.</p>

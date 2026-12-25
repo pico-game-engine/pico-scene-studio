@@ -225,8 +225,8 @@ QString Store::addModel(const Asset &asset) {
 
 QJsonValue Store::action(const QString &op,const QJsonValue &value) {
     const auto text=value.toString();
-    if (text.isEmpty() || (text.startsWith("arg.") && (op=="music" || op=="musicOnce" || op=="sound" || op=="soundIdle"))) return value;
-    if (op=="musicOnce" || op=="soundIdle") return put(op=="musicOnce"?"music":"sound",text.section('|',0,0),text);
+    if (text.isEmpty() || (text.startsWith("arg.") && (op=="music" || op=="queueMusic" || op=="musicOnce" || op=="sound" || op=="soundIdle"))) return value;
+    if (op=="musicOnce" || op=="queueMusic" || op=="soundIdle") return put(op=="soundIdle"?"sound":"music",text.section('|',0,0),text);
     if (op=="music" || op=="sound") return put(op,text.section('|',0,0),text);
     if (op=="panel" || op=="hud") return put("ui",op+"-"+text.section('|',0,0),text);
     if (op=="timeline" || op=="cameraPath" || op=="animation") return put("animation",op,text);

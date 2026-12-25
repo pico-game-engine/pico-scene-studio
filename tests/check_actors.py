@@ -198,3 +198,26 @@ assert runs==[(0,0,b'\1\1'),(0,1,b'\1\1'),(2,2,b'\4\4'),(2,3,b'\4\4')]
 profile.render(1,now*1000-13)
 profile.render(1,now*1000-10)
 assert profile.draws=={1:23}
+
+# A cutscene holds its own elapsed time. Skipping seeks the final pose
+# without replaying past cues or firing pending cues.
+for skip_at,expected in [(0,0),(900,1),(None,1)]:
+    now=0
+    env["_clear_actors"]()
+    env["_rt"]=env["_RoomTools"]()
+    objects[0]=(2,0,(-.5,0,-.5),(.5,1,.5),0,None)
+    env.update(_objects=objects,_models={0:0},_buffers={0:(None,objects[0])},_counters={},_audio_clock={},_timers={})
+    events=[]
+    env["_trigger"]=lambda vm,event:events.append(event)
+    env["_audio_action"]=lambda vm,op,arg:events.append(op)
+    path="0,0,0,0,0,1,-;1500,0,0,1,0,1,-"
+    env["_start_cut"](["Tower",1500,[[0,path],[-1,path]],[[750,"sound","Bell|120|880"]]])
+    if skip_at!=0:
+        now=900
+        env["_step_cut"](None,False)
+        assert math.isclose(objects[0][4],.6)
+    now=skip_at if skip_at is not None else 1800
+    env["_step_cut"](None,skip_at is not None)
+    assert events==["sound"]*expected+["signal:TowerDone"]
+    assert objects[0][4]==1 and env["_rt"].cut is None
+    assert env["_counters"]["TowerSkipped"]==int(skip_at is not None)

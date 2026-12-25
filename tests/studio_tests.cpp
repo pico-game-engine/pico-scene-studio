@@ -851,6 +851,87 @@ struct StudioTest {
             }
             qFatal("Missing node %s",qPrintable(op));
         };
+        // A cutscene edits a draft in isolation, including its camera preview.
+        {
+            Scene tower;
+            CHECK(readSceneFile(QFINDTESTDATA("../examples/Beacon Run - Harbor/scenes/Tower.picoscene"),host.library,tower).isEmpty());
+            const auto key=tower.objects[1].id.toString(QUuid::WithoutBraces);
+            const auto sequence=QString(R"({"name":"Tower","duration":1500,"frames":[[0,"camera",0,0,1.4,0,1],[1500,"camera",1,0,2,0,1],[0,"%1",0,0,0,0,1],[1500,"%1",0,0,1,0,1],[750,"sound","Bell|120|880"],[750,"message","Beacon lit"]]})").arg(key);
+            tower.rules={QJsonArray{"start","always","","cutscene",sequence},
+                         QJsonArray{"signal:TowerDone","always","","add","done=1"}};
+            CHECK(validateRules(tower.rules,GameKind::Room).isEmpty() && tower.checkTargets().isEmpty());
+            host.setDocument(tower,root.filePath("Tower.picoscene"),{});
+            host.nodePanel->open();
+            QTest::qWait(60);
+            int index=-1;
+            for(int i=0;i<canvas->graph.size();++i) if(canvas->graph[i].op=="cutscene") index=i;
+            CHECK(index>=0);
+            const auto original=logic::encode(canvas->graph);
+            for(bool commit:{false,true}) {
+                canvas->selected={commit?index:0};
+                canvas->refresh();
+                canvas->restore(studio_nodes::Canvas::Camera{.85,canvas->graph[index].pos+QPointF(-90,38)});
+                QTimer::singleShot(50,&host,[&]{
+                    auto *pie=host.findChild<QWidget*>("CanvasPie");
+                    CHECK(pie && pie->isVisible());
+                    for(auto *b:pie->findChildren<QPushButton*>()) if(b->text()=="Edit cutscene") {
+                        QTimer::singleShot(70,&host,[&]{
+                            auto *dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                            CHECK(dialog && dialog->objectName()=="CutsceneEditor");
+                            auto *name=dialog->findChild<QLineEdit*>("SequenceName");
+                            CHECK(name && name->text()=="Tower");
+                            dialog->findChild<QSlider*>("SequenceTime")->setValue(750);
+                            if(!commit) {
+                                capture("cutscene",dialog);
+                                auto *frames=dialog->findChild<QTableWidget*>("SequenceFrames");
+                                CHECK(frames && frames->rowCount()==6);
+                                frames->setCurrentCell(5,0);
+                                QTimer::singleShot(40,dialog,[]{
+                                    auto *menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());
+                                    CHECK(menu && menu->actions().last()->text()=="Remove frame");
+                                    menu->setActiveAction(menu->actions().last());
+                                    QTest::keyClick(menu,Qt::Key_Return);
+                                });
+                                QTest::keyClick(frames,Qt::Key_F10,Qt::ShiftModifier);
+                                CHECK(frames->rowCount()==5 && frames->item(4,1)->text()=="Sound FX");
+                            }
+                            name->setText("Arrival");
+                            dialog->findChild<QDialogButtonBox*>()->button(commit?QDialogButtonBox::Apply:QDialogButtonBox::Cancel)->click();
+                        });
+                        b->click();return;
+                    }
+                    qFatal("Missing cutscene shortcut");
+                });
+                if(commit) QTest::keyClick(canvas,Qt::Key_F10,Qt::ShiftModifier);
+                else QTest::mouseClick(canvas,Qt::RightButton,{},canvas->rect().center()+QPoint(130,-20));
+                QTest::qWait(35);
+                CHECK(canvas->graph.at(index).value.contains(commit?"Arrival":"Tower"));
+                CHECK(host.scene.objects[1].height==tower.objects[1].height);
+                if(commit) QTest::keySequence(canvas,QKeySequence::Undo);
+                CHECK(logic::encode(canvas->graph)==original);
+            }
+            host.nodePanel->hide();
+        }
+        struct CutExample { QString name, image; int duration, at; };
+        for(const auto &example : QList<CutExample>{
+                {"Star Courier","star-courier",4400,2900},
+                {"Boot Tax","boot-tax",13500,2000},
+                {"Sun Key","sun-key",4100,2750}}) {
+            sample(example.name);
+            const auto prior=serialize(host.scene,host.library);
+            QTimer::singleShot(100,&host,[&]{
+                auto *dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                CHECK(dialog && dialog->objectName()=="CutsceneEditor");
+                auto *scrub=dialog->findChild<QSlider*>("SequenceTime");
+                CHECK(scrub && scrub->maximum()==example.duration);
+                scrub->setValue(example.at);
+                capture(example.image,dialog);
+                dialog->reject();
+            });
+            select("cutscene");
+            CHECK(serialize(host.scene,host.library)==prior);
+            host.nodePanel->hide();
+        }
         host.newProject(false,Starter::Exploration,root.filePath("Beacon Run"));
         host.ribbon->tabs->setCurrentIndex(SceneRibbon::Gameplay);
         QTest::qWait(70);
@@ -1142,6 +1223,7 @@ struct StudioTest {
         capture("rule-explorer");
         capture("prop-rules",host.nodeEditor);
         auto *hide=tree->topLevelItem(2)->child(2);
+        tree->scrollToItem(hide,QAbstractItemView::PositionAtCenter);
         QTest::mouseClick(tree->viewport(),Qt::LeftButton,{},tree->visualItemRect(hide).center());
         CHECK(canvas->current()==98 && canvas->graph[98].op=="hide");
         objectTabs->setCurrentIndex(0);
@@ -1716,6 +1798,12 @@ struct StudioTest {
         press("Undo");CHECK(order->count()==1 && patterns->count()==2);
         press("Redo");CHECK(order->count()==2);
         order->setCurrentRow(1);
+        notes->selectAll();press("Repeat selection");
+        CHECK(notes->count()==8);press("Undo");CHECK(notes->count()==4);
+        field("Semitones")->setValue(4);
+        notes->setCurrentRow(0);press("Arpeggio");
+        CHECK(notes->count()==6 && notes->item(0)->text().contains("40 ticks"));
+        press("Undo");CHECK(notes->count()==4);
         field("Snap ticks")->setValue(160);
         notes->selectAll();press("Quantize selection");
         CHECK(notes->item(0)->text().contains("160 ticks"));
@@ -2206,6 +2294,22 @@ struct StudioTest {
             pages->setCurrentIndex(1);
             QTest::qWait(30);
             const int count=events->rowCount();
+            for(bool apply:{false,true}) {
+                QTimer::singleShot(60,dialog,[&]{
+                    auto *grid=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                    CHECK(grid && grid->objectName()=="DrumGrid");
+                    auto *cells=grid->findChild<QTableWidget*>("DrumSteps");
+                    cells->setCurrentCell(0,0);
+                    QTest::keyClick(cells,Qt::Key_Space);
+                    CHECK(cells->item(0,0)->checkState()==Qt::Checked);
+                    capture(grid,"drum-grid");
+                    grid->findChild<QDialogButtonBox*>()->button(apply?QDialogButtonBox::Apply:QDialogButtonBox::Cancel)->click();
+                });
+                dialog->findChild<QPushButton*>("MidiDrums")->click();
+                CHECK(events->rowCount()==count+(apply?2:0));
+            }
+            QTest::keySequence(timeline,QKeySequence::Undo);
+            CHECK(events->rowCount()==count);
             QTimer::singleShot(60,dialog,[&]{
                 auto *lane=qobject_cast<QDialog*>(QApplication::activeModalWidget());
                 CHECK(lane && lane->objectName()=="ControllerLane");
@@ -5403,6 +5507,49 @@ fi
         state.musicPaused=false;state.musicOnce=true;state.musicTime=0;
         state.advance(200,event);
         CHECK(state.music.isEmpty() && fired.last()=="musicEnd");
+        QSet<QString> bag;
+        QString message,ending;
+        auto play=[&](QString op,QString arg,QString trigger="start") {
+            QJsonArray rows{QJsonArray{trigger,"always","",op,arg},
+                QJsonArray{"fxSkipped","always","","add","skipped=1"},
+                QJsonArray{"fxInterrupted","always","","add","interrupted=1"}};
+            CHECK(validateRules(rows,GameKind::Room).isEmpty());
+            RuleContext ctx{bag,message,ending};
+            CHECK(ctx.run(rows,trigger,state));
+        };
+        play("music","One|100|330,440");
+        play("fadeIn","400");play("musicMarker","2");
+        play("queueMusic","Two|100|660");
+        play("keepMusic","on");
+        state.advance(200,event);
+        CHECK(state.musicGain==50);
+        state.leaveRoom();
+        play("music","One|100|330,440");
+        CHECK(state.musicTime==200 && state.musicGain==50);
+        play("pauseMusic",{});
+        state.advance(800,event);
+        CHECK(state.musicTime==200 && state.musicGain==50);
+        play("resumeMusic",{});
+        state.advance(600,event);
+        CHECK(fired.count("musicCue")==1 && state.musicGain==100);
+        state.advance(800,event);
+        CHECK(state.music.startsWith("Two|") && state.musicTime==0 && state.queuedMusic.isEmpty());
+        play("fadeOut","200");state.advance(100,event);CHECK(state.musicGain==50);
+        state.advance(100,event);CHECK(state.music.isEmpty());
+        play("musicOnce","Intro|100|330");play("queueMusic","Next|120|440");
+        state.advance(100,event);CHECK(state.music=="Next|120|440" && !state.musicOnce);
+        play("keepMusic","off");state.leaveRoom();CHECK(state.music.isEmpty());
+        play("fxPriority","5");play("fxCooldown","500");play("sound","Coin|200|880");
+        play("sound","Step|100|110");
+        CHECK(state.effect=="Coin|200|880" && state.counters["skipped"]==1);
+        play("fxPriority","6");play("sound","Door|100|220");
+        CHECK(state.counters["interrupted"]==1 && state.effectPriority==6);
+        play("fxPriority","6");play("fxRepeat","ignore");play("sound","Door|100|220");
+        state.advance(200,event);play("sound","Coin|200|880");
+        CHECK(state.counters["skipped"]==3 && !state.effectLeft);
+        state.advance(300,event);play("sound","Coin|200|880");
+        CHECK(state.effectLeft==200 && !state.effectPriority);
+        CHECK(!validateRules({QJsonArray{"start","always","","fxPriority","256"}},GameKind::Room).isEmpty());
 
         Scene room;
         QString error;

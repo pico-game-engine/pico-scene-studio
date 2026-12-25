@@ -126,10 +126,15 @@ _tracks = {}
 # Logical audio state also advances on silent devices. Hardware tones may
 # interrupt each other, but animation and reward rules use the game clock.
 _audio_clock = {}
+_mix = {}
+_fx_until = {}
+_original_volume = None
 
 
 def _begin_music(value, once=False, paused=False):
     global _music
+    for key in ("queued","marker","fade","gain"):
+        _mix.pop(key,None)
     _music = value
     _tracks.pop("music", None)
     _audio_clock.pop("music", None)
@@ -139,7 +144,7 @@ def _begin_music(value, once=False, paused=False):
         _audio_clock["music"] = [track[3], 0, track[0], len(track[1]) if track[0] else track[4], once, paused]
 
 _bindings, _down = {}, None
-_rt = _profile = None
+_rt = _profile = _tile_cut = None
 _visits = {}
 _remember = False
 
@@ -172,6 +177,8 @@ def _reset_logic():
     _visits.clear()
     _hud.clear()
     _music = ""
+    _mix.clear()
+    _fx_until.clear()
     _tracks.clear()
     _audio_clock.clear()
     _flags.clear()
@@ -340,7 +347,7 @@ def _progress(vm, action, slot, items):
         if action in ("checkpoint", "save"):
             now = ticks_ms()
             timers = {k:[max(1,ticks_diff(v[0],now)),v[1]] for k,v in _timers.items()}
-            data = dict(version=1, objectives=dict(_objectives), tracked=_tracked, visits=dict(_visits), remember=_remember, bindings=dict(_bindings), hp=_hp, maximum=_max_hp, hud=dict(_hud), music=_music, musicMode=_audio_clock["music"][4:] if "music" in _audio_clock else [False,False], game=_game_id(), level=_capture(), seed=_random, timers=timers,
+            data = dict(version=1, objectives=dict(_objectives), tracked=_tracked, visits=dict(_visits), remember=_remember, bindings=dict(_bindings), hp=_hp, maximum=_max_hp, hud=dict(_hud), roomMusic=_mix.get("keep",-1), music=_music, musicMode=_audio_clock["music"][4:] if "music" in _audio_clock else [False,False], game=_game_id(), level=_capture(), seed=_random, timers=timers,
                         counters=dict(_counters) if action=="checkpoint" else _counters,
                         flags=list(_flags), zones=list(_zones),
                         bag={k:_quantity(items,k) for k in items}, hidden=list(_invisible),
@@ -395,6 +402,10 @@ def _progress(vm, action, slot, items):
         _objectives.clear()
         _objectives.update(data.get("objectives",{}))
         _tracked = data.get("tracked","")
+        _quiet(vm)
+        _mix.clear()
+        _fx_until.clear()
+        _mix["keep"] = data.get("roomMusic",-1)
         _tracks.clear()
         _audio_clock.clear()
         if music:
@@ -427,13 +438,38 @@ def _reset_after_load(items, seed, counts, bag, solid, values):
         _give(items, name, bag[name])
 
 
+
+
+def _cut_cues(vm,name,cues,before,at,skip):
+    if not skip:
+        for t,op,value in cues:
+            if before<t<=at:
+                if op=="message":
+                    _notice(value)
+                else:
+                    _audio_action(vm,op,_rule_operand(op,value,None))
+                    if op=="sound":
+                        key = name+"Sounds"
+                        _counters[key] = _counters.get(key,0)+1
+
+
+def _complete_cut(vm,name,skip,delay):
+    # Freeze gameplay timers during the sequence, including an early skip.
+    for key,(when,interval) in _timers.items():
+        _timers[key] = (ticks_add(when,delay),interval)
+    _counters[name+"Skipped"] = int(skip)
+    _trigger(vm,"signal:"+name+"Done")
+
+
 def _advance_audio_clock(vm):
     now = ticks_ms()
     events = []
     end = _audio_clock.get("sound")
     if end is not None and ticks_diff(now,end)>=0:
         del _audio_clock["sound"]
-        if "sound" in _tracks and not _tracks["sound"][0]:
+        _mix.pop("active",None)
+        _mix.pop("priority",None)
+        if "sound" in _tracks:
             del _tracks["sound"]
             _quiet(vm,"sound")
         events.append("fxEnd")
@@ -442,20 +478,51 @@ def _advance_audio_clock(vm):
         last, elapsed, step, count, once, paused = music
         length = step*count if step else _tracks["music"][5]
         quarter = step*4000 if step else count
-        end = elapsed + max(0,ticks_diff(now,last))
+        delta = max(0,ticks_diff(now,last))
+        fade = _mix.get("fade")
+        faded = False
+        if fade:
+            left, duration, initial, target = fade
+            if not target:
+                delta = min(delta,left)
+            left = max(0,left-delta)
+            fade[0] = left
+            _mix["gain"] = (initial*left+target*(duration-left))//duration
+            if _tone and _tone[0]=="music":
+                _gain(vm,_mix["gain"])
+            if not left:
+                del _mix["fade"]
+                faded = not target
+        end = elapsed+delta
         if once:
             end = min(end,length)
-        for beat in range(elapsed*1000//quarter+1,end*1000//quarter+1):
+        before, after = elapsed*1000//quarter, end*1000//quarter
+        bar = before-before%4+4
+        queued = _mix.get("queued","")
+        change = queued and after>=bar
+        last_beat = bar if change else after
+        for beat in range(before+1,last_beat+1):
             if len(events)>=16:
                 break
             events.append("musicBeat")
             if beat%4==0:
                 events.append("musicBar")
+        if "marker" in _mix:
+            _mix["marker"] -= last_beat-before
+            if _mix["marker"]<=0:
+                del _mix["marker"]
+                events.append("musicCue")
         music[0], music[1] = now, end%(length*16) if step else end
-        if once and end==length:
-            _quiet(vm,"music")
-            _begin_music("")
+        finished = once and end==length
+        if finished:
             events.append("musicEnd")
+        if change or finished or faded:
+            _quiet(vm,"music")
+            _begin_music(queued)
+            if queued:
+                _tick_audio(vm)
+    if _tile_cut or (_rt and getattr(_rt,"cut",None)):
+        return bool(events)
     for event in events:
         _trigger(vm,event)
         if _ending or _dialogue or _restored or (_rt and _rt.panel):
@@ -626,8 +693,31 @@ def _call(vm,arg,rows,score,items,arena,events,instance,budget,args):
     return True
 
 
-def _audio_action(vm, action, arg):
-    if action in ("music","musicOnce","stopMusic"):
+_AUDIO_ACTIONS = ("music","musicOnce","stopMusic","pauseMusic","resumeMusic","stopSound","sound","soundIdle",
+                  "queueMusic","keepMusic","musicMarker","fadeIn","fadeOut","fxPriority","fxRepeat","fxCooldown")
+
+
+def _audio_action(vm, action, arg, trigger=""):
+    if action=="queueMusic" and _music:
+        _mix["queued"] = arg
+    elif action=="keepMusic":
+        _mix["keep"] = int(arg=="on")
+    elif action=="musicMarker":
+        if _music:
+            _mix["marker"] = int(arg)
+    elif action in ("fxPriority","fxCooldown","fxRepeat"):
+        _mix[action] = arg
+    elif action in ("fadeIn","fadeOut"):
+        if _music:
+            level = 0 if action=="fadeIn" else _mix.get("gain",100)
+            _mix["gain"] = level
+            _mix["fade"] = [int(arg),int(arg),level,100 if action=="fadeIn" else 0]
+            if _tone and _tone[0]=="music":
+                _gain(vm,level)
+    elif action in ("music","musicOnce","queueMusic","stopMusic"):
+        if (trigger=="start" and _mix.get("keep")==1 and arg and arg==_music
+                and "music" in _audio_clock and _audio_clock["music"][4]==(action=="musicOnce")):
+            return
         _quiet(vm,"music")
         _begin_music(arg,action=="musicOnce")
         if arg:
@@ -640,12 +730,28 @@ def _audio_action(vm, action, arg):
             if not music[2]:
                 _tracks["music"][2] = 0
     elif action=="stopSound":
+        for key in ("active","priority","fxPriority","fxCooldown","fxRepeat"):
+            _mix.pop(key,None)
         _quiet(vm,"sound")
         _tracks.pop("sound",None)
         _audio_clock.pop("sound",None)
         if "music" in _tracks and not _tracks["music"][0]:
             _tracks["music"][3] = None
-    elif action=="sound" or (action=="soundIdle" and "sound" not in _audio_clock):
+    elif action in ("sound","soundIdle"):
+        now = ticks_ms()
+        priority = int(_mix.pop("fxPriority",0))
+        cooldown = int(_mix.pop("fxCooldown",0))
+        ignore = _mix.pop("fxRepeat","")=="ignore"
+        for key in list(_fx_until):
+            if ticks_diff(now,_fx_until[key])>=0:
+                del _fx_until[key]
+        busy = "sound" in _audio_clock and ticks_diff(now,_audio_clock["sound"])<0
+        if arg in _fx_until or (busy and (action=="soundIdle" or priority<_mix.get("priority",0)
+                or (ignore and arg==_mix.get("active")))):
+            return "fxSkipped"
+        _mix["priority"], _mix["active"] = priority,arg
+        if cooldown:
+            _fx_until[arg] = ticks_add(now,cooldown)
         _quiet(vm)
         if "music" in _tracks and not _tracks["music"][0]:
             _tracks["music"][2] = 0
@@ -653,6 +759,8 @@ def _audio_action(vm, action, arg):
         _tracks["sound"] = track
         _audio_clock["sound"] = ticks_add(track[3],track[0]*len(track[1]) if track[0] else track[5])
         _tick_audio(vm)
+        if busy:
+            return "fxInterrupted"
 
 
 def _advance_quest(arg,items):
@@ -688,7 +796,7 @@ def _strike(i,params,items,events):
 def _rule_operand(action, arg, instance):
     # Clip offsets and prop indices are both integers, including offset zero.
     if type(arg)==int:
-        if action in ("music","musicOnce","sound","soundIdle"):
+        if action in ("music","musicOnce","queueMusic","sound","soundIdle"):
             with open(_DATA_FILE,"rb") as source:
                 return _read_tone(source,arg)
         if instance is not None and arg==_copies.get(instance,instance):
@@ -738,6 +846,8 @@ def _dispatch(vm, trigger, rows, score, items, arena, events, instance, budget, 
                     _track(arg)
             elif action=="remember":
                 _remember = True
+            elif action=="cutscene":
+                _start_cut(arg)
             elif action=="cameraPath":
                 _rt.start_camera(arg)
             elif action=="profile":
@@ -773,8 +883,10 @@ def _dispatch(vm, trigger, rows, score, items, arena, events, instance, budget, 
                 _hud[arg.split("|")[0]] = arg
             elif action=="clearHud":
                 _hud.pop(arg,None)
-            elif action in ("music","musicOnce","stopMusic","pauseMusic","resumeMusic","stopSound","sound","soundIdle"):
-                _audio_action(vm, action, args[arg[4:]] if arg.startswith("arg.") else arg)
+            elif action in _AUDIO_ACTIONS:
+                outcome = _audio_action(vm, action, args[arg[4:]] if arg.startswith("arg.") else arg,trigger)
+                if outcome and len(events)<32:
+                    events.append(outcome)
             elif action in ("lob","strike","guard","timeline","navigate","route","move","rotate","patrol","follow","idle","wander","chase","flee","spawn","duplicate","destroy"):
                 i,params = arg
                 if instance is not None and _copies.get(instance,instance)==i:
@@ -915,7 +1027,7 @@ def _room_tones(source, row):
     resume = source.tell()
     for rule in row:
         for k in range(3, len(rule), 2):
-            if rule[k] in ("music", "sound", "musicOnce", "soundIdle"):
+            if rule[k] in ("music", "sound", "musicOnce", "queueMusic", "soundIdle"):
                 at = rule[k+1]
                 if isinstance(at, int):
                     if at not in tones:
@@ -991,6 +1103,22 @@ def _score_note(track,elapsed,loop):
     return pitch or 0, ((tick-local+edge)*tempo+479999)//480000
 
 
+def _gain(vm, percent):
+    # The PicoCalc PWM mixer exposes a single hardware volume. Restore it
+    # before an effect, on silence and on every exit.
+    global _original_volume
+    if not _pico_tones or not vm or (percent==100 and _original_volume is None):
+        return
+    try:
+        if _original_volume is None:
+            _original_volume = vm.audio.volume
+        vm.audio.volume = _original_volume*percent//100
+        if percent==100:
+            _original_volume = None
+    except (AttributeError,RuntimeError,MemoryError,OSError,ValueError,TypeError):
+        _original_volume = None
+
+
 def _quiet(vm, channel=None):
     global _tone
     if _tone and (not channel or _tone[0]==channel):
@@ -1000,6 +1128,10 @@ def _quiet(vm, channel=None):
             vm.audio.play_note(AudioNote(0,0,0))
         except (RuntimeError,MemoryError,OSError,ImportError,AttributeError):
             pass
+
+
+    if channel!="sound":
+        _gain(vm,100)
 
 
 def _tick_audio(vm):
@@ -1047,12 +1179,13 @@ def _tick_audio(vm):
             # RP2350 Picoware starts PWM immediately with duration zero.
             # The track clock owns release, rests and channel preemption.
             if _pico_tones:
+                _gain(vm, _mix.get("gain",100) if channel=="music" else 100)
                 vm.audio.play_note(AudioNote(hz,hz,0))
                 _tone = (channel,ticks_add(now,ms))
             else:
                 vm.audio.play_note(AudioNote(hz,hz,ms))
         except (RuntimeError,MemoryError,OSError,ImportError):
-            pass
+            _gain(vm,100)
     if track[0]:
         _advance_track(channel,track,now)
 

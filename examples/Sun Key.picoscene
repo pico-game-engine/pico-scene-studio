@@ -1,0 +1,318 @@
+{
+  "version": 7,
+  "shadows": false,
+  "spawn": {
+    "x": 0,
+    "z": 0,
+    "angle": 0
+  },
+  "objects": [
+    {
+      "instanceName": "Sun key",
+      "asset": "brass-key",
+      "objectId": "64883ca7-3c74-5e4c-a7b5-5f918b148116",
+      "x": 4.2,
+      "z": 0,
+      "y": 0.12,
+      "scale": [
+        1.55,
+        1.55,
+        1.55
+      ],
+      "angle": 0,
+      "rotationX": 0,
+      "rotationZ": 0,
+      "event": {
+        "id": "f0cd51b2-647b-526d-a717-000a605b5107",
+        "trigger": "touch",
+        "give": "Sun key",
+        "required": "",
+        "message": "Key found. Open the forest gate.",
+        "prompt": "",
+        "otherwise": "Find the key first",
+        "destination": "",
+        "once": true,
+        "remove": true,
+        "finish": false,
+        "sound": false
+      }
+    },
+    {
+      "instanceName": "Forest gate",
+      "asset": "wooden-door",
+      "objectId": "e1e91c67-1cf2-589f-971a-748c5b2b931e",
+      "x": 7.4,
+      "z": 0,
+      "y": 0,
+      "scale": [
+        1.36,
+        1.36,
+        1.36
+      ],
+      "angle": 0,
+      "rotationX": 0,
+      "rotationZ": 0,
+      "event": {
+        "id": "7fa415c4-d4a7-5821-99ff-69bb94a21eff",
+        "trigger": "interact",
+        "give": "",
+        "required": "Sun key",
+        "message": "The forest wakes!",
+        "prompt": "Open gate",
+        "otherwise": "Find the key first",
+        "destination": "",
+        "once": true,
+        "remove": false,
+        "finish": true,
+        "sound": false
+      }
+    },
+    {
+      "instanceName": "West pillar",
+      "asset": "pillar",
+      "objectId": "4c76331b-629a-5add-b93f-d874f3706cb6",
+      "x": 7.45,
+      "z": -1.35,
+      "y": 0,
+      "scale": [
+        0.82,
+        1.08,
+        0.82
+      ],
+      "angle": 0,
+      "rotationX": 0,
+      "rotationZ": 0
+    },
+    {
+      "instanceName": "West ember",
+      "asset": "fire-blast",
+      "objectId": "e9210609-3f49-5bdc-a72f-42aa76d7281c",
+      "x": 7.45,
+      "z": -1.35,
+      "y": 3.55,
+      "scale": [
+        0.76,
+        0.76,
+        0.76
+      ],
+      "angle": 0,
+      "rotationX": 0,
+      "rotationZ": 0
+    },
+    {
+      "instanceName": "West guard",
+      "asset": "tree",
+      "objectId": "53071868-6402-5427-b0e4-23a2f23fe8fd",
+      "x": 5.75,
+      "z": -2.7,
+      "y": 0,
+      "scale": [
+        2.2,
+        2.2,
+        2.2
+      ],
+      "angle": 0,
+      "rotationX": 0,
+      "rotationZ": 0
+    },
+    {
+      "instanceName": "West pine",
+      "asset": "tree",
+      "objectId": "b46baf29-7f7d-5b76-9ac9-dd224110c39c",
+      "x": 9.1,
+      "z": -2.45,
+      "y": 0,
+      "scale": [
+        2.75,
+        2.75,
+        2.75
+      ],
+      "angle": 0,
+      "rotationX": 0,
+      "rotationZ": 0
+    },
+    {
+      "instanceName": "West fir",
+      "asset": "tree",
+      "objectId": "778d261f-707f-5e28-a9dd-7bbf8e706099",
+      "x": 3.3,
+      "z": -3.4,
+      "y": 0,
+      "scale": [
+        1.75,
+        1.75,
+        1.75
+      ],
+      "angle": 0,
+      "rotationX": 0,
+      "rotationZ": 0
+    },
+    {
+      "instanceName": "West stone",
+      "asset": "rock",
+      "objectId": "8fbc51a7-6f93-5948-b910-5afa9517a8c9",
+      "x": 4.2,
+      "z": -1.3,
+      "y": 0,
+      "scale": [
+        1.6,
+        1.6,
+        1.6
+      ],
+      "angle": 0,
+      "rotationX": 0,
+      "rotationZ": 0
+    },
+    {
+      "instanceName": "East pillar",
+      "asset": "pillar",
+      "objectId": "d87f09a7-155a-57d2-abd7-33ee811c920e",
+      "x": 7.45,
+      "z": 1.35,
+      "y": 0,
+      "scale": [
+        0.82,
+        1.08,
+        0.82
+      ],
+      "angle": 0,
+      "rotationX": 0,
+      "rotationZ": 0
+    },
+    {
+      "instanceName": "East ember",
+      "asset": "fire-blast",
+      "objectId": "7afd5bb6-8122-5493-9bfc-7c21762df519",
+      "x": 7.45,
+      "z": 1.35,
+      "y": 3.55,
+      "scale": [
+        0.76,
+        0.76,
+        0.76
+      ],
+      "angle": 0,
+      "rotationX": 0,
+      "rotationZ": 0
+    },
+    {
+      "instanceName": "East guard",
+      "asset": "tree",
+      "objectId": "e6a5c51f-9943-5970-9a25-6d34f5408bc1",
+      "x": 5.75,
+      "z": 2.7,
+      "y": 0,
+      "scale": [
+        2.2,
+        2.2,
+        2.2
+      ],
+      "angle": 0,
+      "rotationX": 0,
+      "rotationZ": 0
+    },
+    {
+      "instanceName": "East pine",
+      "asset": "tree",
+      "objectId": "2a8d8dc0-df2b-5305-9ccb-cb9f88e8f423",
+      "x": 9.1,
+      "z": 2.45,
+      "y": 0,
+      "scale": [
+        2.75,
+        2.75,
+        2.75
+      ],
+      "angle": 0,
+      "rotationX": 0,
+      "rotationZ": 0
+    },
+    {
+      "instanceName": "East fir",
+      "asset": "tree",
+      "objectId": "42c95e52-5549-5563-b9bd-d0e3efe4f3da",
+      "x": 3.3,
+      "z": 3.4,
+      "y": 0,
+      "scale": [
+        1.75,
+        1.75,
+        1.75
+      ],
+      "angle": 0,
+      "rotationX": 0,
+      "rotationZ": 0
+    },
+    {
+      "instanceName": "East stone",
+      "asset": "rock",
+      "objectId": "375017b5-0901-52de-91e1-c4cddbeeca9f",
+      "x": 4.2,
+      "z": 1.3,
+      "y": 0,
+      "scale": [
+        1.6,
+        1.6,
+        1.6
+      ],
+      "angle": 0,
+      "rotationX": 0,
+      "rotationZ": 0
+    },
+    {
+      "instanceName": "Crown",
+      "asset": "crate",
+      "objectId": "d16e21f2-de5e-5bc7-999d-18678409f518",
+      "x": 7.5,
+      "z": 0,
+      "y": 2.6,
+      "scale": [
+        0.47,
+        0.37,
+        2.85
+      ],
+      "angle": 0,
+      "rotationX": 0,
+      "rotationZ": 0
+    }
+  ],
+  "rules": [
+    [
+      "start",
+      "always",
+      "",
+      "stream",
+      "14"
+    ],
+    [
+      "start",
+      "always",
+      "",
+      "cutscene",
+      "{\"name\":\"Sunrise\",\"duration\":4100,\"frames\":[[0,\"camera\",-0.5,-1.7,1.95,19,1],[0,\"64883ca7-3c74-5e4c-a7b5-5f918b148116\",0,0,0,0,1],[0,\"message\",\"Keeper: Wake the sun key.\"],[750,\"sound\",\"Chime|160|880\"],[750,\"64883ca7-3c74-5e4c-a7b5-5f918b148116\",0,0,0.08,0,1],[1550,\"camera\",1.45,-0.75,1.18,15,1],[2050,\"64883ca7-3c74-5e4c-a7b5-5f918b148116\",0,0,1.16,270,1.2],[2200,\"message\",\"Keeper: The path is yours.\"],[2750,\"camera\",2.45,0,1.26,0,1],[3100,\"64883ca7-3c74-5e4c-a7b5-5f918b148116\",0,0,0.91,360,1],[4100,\"camera\",0,0,1.4,0,1]]}"
+    ],
+    [
+      "signal:SunriseDone",
+      "always",
+      "",
+      "add",
+      "completed=1"
+    ],
+    [
+      "signal:SunriseDone",
+      "equals",
+      "SunriseSkipped=1",
+      "message",
+      "Skipped. Walk up to the key.",
+      "message",
+      "Walk forward to take the key."
+    ],
+    [
+      "pickup",
+      "always",
+      "",
+      "sound",
+      "Chime|160|880"
+    ]
+  ]
+}

@@ -11,7 +11,47 @@ _DIRECTIONS = {BUTTON_UP: (0, -1), BUTTON_DOWN: (0, 1),
 _PALETTE = (0, 0xff99, 0xeda9, 0x5dd5)
 
 
+def _start_cut(arg):
+    global _tile_cut
+    if not _tile_cut:
+        _tile_cut = [arg,ticks_ms(),-1,_motion["focus"]]
+
+
+def _tile_pose(keys,at):
+    t,x,y = keys[0]
+    for end,u,v in keys:
+        if at<end:
+            part = (at-t)/(end-t)
+            return x+(u-x)*part,y+(v-y)*part
+        t,x,y = end,u,v
+    return x,y
+
+
+def _step_cut(vm,skip):
+    global _player,_tile_cut,_last_motion
+    (name,duration,paths,cues),start,before,focus = _tile_cut
+    now = _last_motion = ticks_ms()
+    at = duration if skip else min(duration,max(0,ticks_diff(now,start)))
+    _tile_cut[2] = at
+    if _audio_clock:
+        _advance_audio_clock(vm)
+    for kind,keys in paths:
+        x,y = _tile_pose(keys,at)
+        if kind=="player":
+            _player = int(x+.5),int(y+.5)
+        else:
+            _motion["focus"] = (x,y)
+    _cut_cues(vm,name,cues,before,at,skip)
+    if at>=duration:
+        _motion["focus"] = focus
+        _motion["ground"] = _blocked_cell(_player[0],_player[1]+1)
+        _tile_cut = None
+        _complete_cut(vm,name,skip,ticks_diff(now,start))
+
+
 def _restart():
+    global _tile_cut
+    _tile_cut = None
     global _player, _gems, _total, _score, _items, _message, _ending, _failed
     global _actors, _pending_tile
     _pending_tile = []
@@ -247,7 +287,7 @@ def start(vm):
     _configure_display(vm.draw)
     _mode, _frame, _last_frame = "title", 0, ticks_ms()
     _center_held = False
-    if GAME["sound"] or any(r[3] in ("chime","music","sound","musicOnce","soundIdle") or (len(r)==7 and r[5] in ("chime","music","sound","musicOnce","soundIdle")) for r in GAME.get("rules",())):
+    if GAME["sound"] or any(r[3] in ("cutscene","chime","music","sound","musicOnce","queueMusic","soundIdle") or (len(r)==7 and r[5] in ("cutscene","chime","music","sound","musicOnce","queueMusic","soundIdle")) for r in GAME.get("rules",())):
         _prepare_chime(vm)
     _recent_frames.clear()
     _sprites = GAME["frames"]+GAME.get("art",[])
@@ -280,6 +320,7 @@ def run(vm, key=None):
             _begin_music("")
             _tick_audio(vm)
         if confirm:
+            _quiet(vm)
             _restart()
             _mode, _frame, _last_frame = "walking", 0, now
             _trigger(vm,"start")
@@ -291,6 +332,10 @@ def run(vm, key=None):
         if _choose(vm,key,confirm):
             _resume_tile(vm)
             _draw(vm)
+        return
+    if _tile_cut:
+        _step_cut(vm,confirm)
+        _draw(vm)
         return
     changed = _tick_timers(vm)
     if _mode != "walking" or _dialogue or (changed and _restored):
@@ -330,6 +375,8 @@ def stop(vm):
     _timers.clear()
     _tracks.clear()
     _audio_clock.clear()
+    _mix.clear()
+    _fx_until.clear()
     _sprites = []
     _recent_frames.clear()
     _gems = set()

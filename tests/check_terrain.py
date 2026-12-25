@@ -116,3 +116,26 @@ calls.clear()
 env["_draw_terrain"](SimpleNamespace(x=0, y=1), records)
 assert [(m.faces, eye, aim, h) for m, eye, aim, h in calls] == expected
 assert all(type(item[2]) is int for item in tile[6])
+
+# Force a fragmented heap. The fallback covers every cell with its original
+# pair of face colors and draws the most distant row first in both directions.
+class SmallMesh(Mesh):
+    def reserve_triangles(self, count):
+        assert count in (128, 16)
+        return count == 16 and super().reserve_triangles(count)
+
+colors = pack("<128H", *range(128))
+reference = [env["_terrain_chunk"](tile, colors, i).faces for i in range(16)]
+env.update(engine=SimpleNamespace(Sprite3D=SmallMesh), collect=lambda: None,
+           Vector=lambda x,z: SimpleNamespace(x=x,y=z), _unpack=lambda data: colors,
+           _terrain=[[0,0,0,1,0,tile]], _x=-3)
+for sign in (1,-1):
+    env["_z"] = -5*sign
+    calls.clear()
+    env["_draw_terrain"](SimpleNamespace(x=0,y=sign), records)
+    assert len(calls) == 16*8
+    chunks = []
+    for start in range(0, len(calls), 8):
+        strips = [m.faces for m, _, _, _ in calls[start:start + 8]]
+        chunks.append(sum(strips[::-sign], []))
+    assert sorted(chunks) == sorted(reference)

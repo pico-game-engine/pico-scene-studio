@@ -1,3 +1,4 @@
+#include "cutscene.hpp"
 #include "saved_items.hpp"
 #pragma once
 #include "mcp.hpp"
@@ -41,6 +42,7 @@ inline Array graphNodes(const logic::Graph &graph) {
         const auto &n=graph[i];
         auto info=nodeInfo(n,i);
         info["note"]=n.note;
+        if(n.op=="cutscene") info["sequence"]=cutscene::read(n.value);
         if(n.type==logic::Action) info["rule"]=++row;
         info["editor"]=logic::designerLabel(n);
         info["owner"]=logic::subgraphs::owner(graph,i);
@@ -88,6 +90,10 @@ inline QString readGraph(const Array &nodes,logic::Graph &graph) {
         auto n=item.toObject();
         int type=types.indexOf(n["type"].toString());
         if(type<0 || !n["op"].isString()) return "Invalid node type or operation.";
+        if(n.contains("sequence")) {
+            if(n["op"]!="cutscene" || !n["sequence"].isObject()) return "Use sequence on a Play cutscene node.";
+            n["value"]=cutscene::write(n["sequence"].toObject());
+        }
         Array row{type,n["op"],n.value("value").toString(),n.value("x").toDouble(type*222),
             n.value("y").toDouble((layout.size()/3)*132),n.value("input").toInt(-1),
             n.value("group").toInt(),n.value("name").toString(),n.value("join").toString("AND")};
@@ -471,6 +477,9 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
         if(s) {
             data["music"]=s->music;data["effect"]=s->effect;
             data["musicSerial"]=s->musicSerial;data["effectSerial"]=s->effectSerial;
+            data["queuedMusic"]=s->queuedMusic;data["musicGain"]=s->musicGain;
+            data["musicMarkerBeats"]=s->markerBeats;data["effectDecision"]=s->effectDecision;
+            data["effectPriority"]=s->effectPriority;data["roomMusic"]=s->roomMusic;
             data["effectRemainingMs"]=s->effectLeft;
             data["musicPaused"]=s->musicPaused;data["musicOnce"]=s->musicOnce;
             data["trace"]=Arr::fromStringList(s->executionLog);
@@ -1395,6 +1404,10 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
             }
             auto problem=logic::shareValue(graph,i,from);
             if(!problem.isEmpty()) return error(problem);
+        }
+        if(args.contains("sequence")) {
+            if(op!="cutscene" || args.contains("value") || args.contains("choice")) return error("Use sequence alone on a Play cutscene node.");
+            node.value=cutscene::write(args["sequence"].toObject());
         }
         node.value=args["value"].toString(node.value);
         node.input=args["input"].toInt(node.input);

@@ -1,3 +1,4 @@
+#include "cutscene.hpp"
 #include "asset_document.hpp"
 #include "gameplay.hpp"
 #include "play_collision.hpp"
@@ -726,12 +727,90 @@ bool Preview::walkable(QPointF p) const {
         return false; // Walk down steep banks, but reject climbs over 45 degrees.
     return std::abs(p.x()) <= worldRadius && std::abs(p.y()) <= worldRadius && !(arena && arena->occupied(p)) && !blockerAt(p);
 }
+// The edit preview and live player use the same interpolation. The source
+// stays immutable so seeking backwards never accumulates a transform.
+static Object cutPose(const Object &origin,const QString &path,int at) {
+    QStringList ignored;
+    const auto key=KeyPose::sample(path,at,at,ignored);
+    auto obj=origin;
+    obj.position+=key.point;obj.angle+=key.yaw;obj.height+=key.height;
+    for(auto &s:obj.scale) s*=key.scale;
+    return obj;
+}
+
+void Preview::scrubCut(Scene &copy,const Scene &source,const QJsonObject &data,int at) {
+    const cutscene::Plan plan(data);
+    camera={source.spawn,source.heading,source.eyeHeight,0};
+    for(auto i=plan.tracks.begin();i!=plan.tracks.end();++i) {
+        if(i.key()=="camera") {
+            QStringList ignored;
+            auto key=KeyPose::sample(*i,at,at,ignored);
+            camera={key.point,key.yaw,key.height,0};
+        } else {
+            const int index=source.objectIndex(QUuid(i.key()));
+            if(index>=0) copy.objects[index]=cutPose(source.objects[index],*i,at);
+        }
+    }
+    orthographic=false;gridVisible=false;
+    rebuild(copy);
+    render();
+}
+
+void Preview::stepCut(int ms,bool skip) {
+    auto &room=state.room;
+    const cutscene::Plan plan(room.cut);
+    const int before=room.cutTime;
+    const int at=skip?plan.duration:qMin(plan.duration,qMax(0,before)+ms);
+    room.cutTime=at;
+    if(before<0) {
+        keys.clear();state.controls.held.clear();cutOrigins.clear();
+    }
+    if(actors) for(auto i=plan.tracks.begin();i!=plan.tracks.end();++i) {
+        if(i.key()=="camera") continue;
+        const QUuid id(i.key());
+        const int index=actors->level.objectIndex(id);
+        if(index<0 || actors->destroyed.contains(id)) continue;
+        const auto old=actors->level.objects.at(index);
+        if(before<0) {
+            cutOrigins.insert(id,old);
+            actors->motion.remove(id);
+            actors->changed.insert(id);
+        }
+        if(!cutOrigins.contains(id)) continue;
+        actors->level.objects[index]=cutPose(cutOrigins[id],*i,at);
+        actors->inherit(old);
+    }
+    if(actors) for(auto id:actors->changed) {
+        const int index=actors->level.objectIndex(id);
+        if(index>=0) syncObject(index,actors->level.objects[index]);
+    }
+    if(ms && (state.audioActive() || !state.effectCooldowns.isEmpty())) state.advance(ms,[](const QString &){});
+    if(!skip) for(const auto &cue:plan.cues) if(cue[0].toInt()>before && cue[0].toInt()<=at) {
+        const auto value=cue[2].toString();
+        if(cue[1]=="message") {message=value;messageTime.start();}
+        else if(cue[1]=="music") state.startMusic(value);
+        else {state.requestEffect(value,false);++state.counters[plan.name+"Sounds"];}
+    }
+    tracks.sync(state);
+    if(at>=plan.duration) {
+        room.cut={};room.cutTime=-1;cutOrigins.clear();
+        state.counters[plan.name+"Skipped"]=int(skip);
+        runRules("signal:"+plan.name+"Done");
+    }
+    render();
+    if(changed) changed();
+}
+
 void Preview::step() {
     if(debugger && debugger->paused) return;
     const auto frameMs=elapsed.restart();
     const double dt = std::min<qint64>(frameMs, 50) / 1000.;
     if (isPlaying() && (!ending.isEmpty() || !state.dialogue.isEmpty() || !state.room.panel.isEmpty())) {
         state.profiler.clock.invalidate();
+        return;
+    }
+    if(isPlaying() && !state.room.cut.isEmpty()) {
+        stepCut(int(qMin<qint64>(60000,frameMs)),false);
         return;
     }
     if (drawingRegion() || startDrag || drag || gizmo.active() || liftY || orbitMouse)
@@ -764,7 +843,7 @@ void Preview::step() {
     const auto held=state.controls.active();
     for(const auto &name:held) runRules("held:"+name);
     if(!ending.isEmpty() || !state.dialogue.isEmpty()) {render();return;}
-    if (state.audioActive() || !state.timers.isEmpty()) {
+    if (state.audioActive() || !state.effectCooldowns.isEmpty() || !state.timers.isEmpty()) {
         state.advance(int(qMin<qint64>(frameMs,3600000)),[this](const QString &event){runRules(event);},
             [this](const QString &event,QUuid owner){
                 const auto previous=instance;
@@ -866,7 +945,16 @@ void Preview::render() {
         }
         double floor=state.room.gravity?state.room.feet:std::max<double>(visibleScene().ground(camera.eye),editorLevel()->roadHeight(camera.eye.x(),camera.eye.y()));
         camera.height=visibleScene().eyeHeight+floor;
-        const auto pose=state.room.view({camera.eye,camera.height,camera.heading});
+        auto pose=state.room.view({camera.eye,camera.height,camera.heading});
+        if(!state.room.cut.isEmpty()) {
+            const auto path=cutscene::Plan(state.room.cut).tracks.value("camera");
+            if(!path.isEmpty()) {
+                QStringList ignored;
+                int at=qMax(0,state.room.cutTime);
+                auto key=KeyPose::sample(path,at,at,ignored);
+                pose={key.point,key.height,key.yaw};
+            }
+        }
         pico_studio::v4::setView(*game->getCamera(),pose.eye.x(),pose.eye.y(),pose.yaw,pose.y);
         auto a=qDegreesToRadians(pose.yaw);
         view.eye={float(pose.eye.x()),float(pose.y),float(pose.eye.y())};
@@ -1475,6 +1563,10 @@ bool Preview::event(QEvent *e) {
     return SelectionView::event(e);
 }
 void Preview::keyPressEvent(QKeyEvent *e) {
+    if(isPlaying() && !state.room.cut.isEmpty() && e->key()!=Qt::Key_Escape) {
+        if(!e->isAutoRepeat() && (e->key()==Qt::Key_Return || e->key()==Qt::Key_Enter)) stepCut(0,true);
+        e->accept();return;
+    }
     if(isPlaying() && !state.room.panel.isEmpty()) {
         if(!e->isAutoRepeat()) {
             auto signal=state.room.choose(e->key(),inventory.size());

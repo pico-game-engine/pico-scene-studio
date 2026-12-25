@@ -116,7 +116,7 @@ dashboard::Model Editor::dashboardModel(bool capture) {
             const auto rule=item.toArray();
             for(int i=3;i+1<rule.size();i+=2) {
                 const auto op=rule[i].toString();
-                if(op=="music" || op=="musicOnce") tracks.insert(rule[i+1].toString());
+                if(op=="music" || op=="musicOnce" || op=="queueMusic") tracks.insert(rule[i+1].toString());
                 if(op=="sound" || op=="soundIdle") effects.insert(rule[i+1].toString());
                 chime|=op=="chime";
                 end|=op=="finish";

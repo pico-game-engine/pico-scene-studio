@@ -1,3 +1,4 @@
+#include "cutscene.hpp"
 #include "project_assets.hpp"
 #include "studio_icons.hpp"
 #include "node_editor.hpp"
@@ -45,6 +46,7 @@
 #include "interface_designer.hpp"
 #include "function_design.hpp"
 #include "adventure_design.hpp"
+#include "cutscene_editor.hpp"
 
 namespace {
 using namespace studio_nodes;
@@ -193,7 +195,7 @@ class NodeWorkspace final : public NodeEditor {
     QString validateDraft(QJsonArray &rows,int *node=nullptr) const {
         auto issue=compile(canvas->graph,kind,rows,node);
         if(issue.isEmpty() && checkLinkedAudio)issue=checkLinkedAudio(encode(canvas->graph));
-        return issue.isEmpty() && kind==GameKind::Room ? scene.checkTargets(rows) : issue;
+        return issue.isEmpty() && kind!=GameKind::Arena ? scene.checkTargets(rows) : issue;
     }
     bool editingArgument=false;
     bool standalone=true;
@@ -1124,6 +1126,8 @@ class NodeWorkspace final : public NodeEditor {
             if(node.op=="function" || node.op=="call") functionDialog(this,canvas->graph,i,apply,manifestPath,editAudio);
             else if(node.op=="box") boxDialog(this,scene,assets,node.value,apply);
             else if(node.op=="lob") lobDialog(this,node.value,apply);
+            else if(node.op=="cutscene") cutsceneDialog(this,scene,assets,canvas->graph,node.value,
+                [this](const QString &id){return propName(id);},apply);
             else if(node.op=="timeline" || node.op=="cameraPath") timelineDialog(this,node.op,node.value,apply);
             else if(node.op=="route" || node.op=="guard") editRoute(this,scene,node.value,node.op=="guard",apply);
             else if(node.op=="machine") machineDialog(this,node.value,apply);
@@ -1304,10 +1308,10 @@ class NodeWorkspace final : public NodeEditor {
                 props->setPlaceholderText(props->count() ? "Select prop" : "No matching prop");
                 return;
             }
-            if (n.op=="function" || n.op=="call" || n.op=="cameraPath" || n.op=="hud" || effectClip(n.op) || musicClip(n.op) || n.op=="panel") {
+            if (n.op=="function" || n.op=="call" || n.op=="cutscene" || n.op=="cameraPath" || n.op=="hud" || effectClip(n.op) || musicClip(n.op) || n.op=="panel") {
                 form->setRowVisible(design,true);
                 if(musicClip(n.op) || effectClip(n.op)) design->setIcon(studio_icons::commandIcon("Audio Studio"));
-                design->setText(!clip_arg::kind(n.op).isEmpty() && n.value.startsWith("arg.") ? "Choose caller…" : n.op=="function" ? "Function parameters…" : n.op=="call" ? "Call arguments…" : n.op=="cameraPath" ? "Edit timeline…" : n.op=="panel" ? "Design panel…" : n.op=="hud" ? "Design HUD…" : "Audio Studio…");
+                design->setText(!clip_arg::kind(n.op).isEmpty() && n.value.startsWith("arg.") ? "Choose caller…" : n.op=="function" ? "Function parameters…" : n.op=="call" ? "Call arguments…" : n.op=="cutscene" ? "Edit cutscene…" : n.op=="cameraPath" ? "Edit timeline…" : n.op=="panel" ? "Design panel…" : n.op=="hud" ? "Design HUD…" : "Audio Studio…");
             }
             if(namedValue(n.op)) {
                 const auto type=choiceType(n.op);
@@ -1341,6 +1345,7 @@ class NodeWorkspace final : public NodeEditor {
                 {"body","Gravity, speed, acceleration, friction"},{"leap","Upward speed in units per second"},
                 {"profile","on or off · Desktop Play Inspector and device overlay"},
                 {"rig","eye,ms   ·   follow,distance,lift,ms   ·   fixed,X,Z,height,yaw,ms"}};
+            if(QStringList{"fadeIn","fadeOut","keepMusic","musicMarker","fxPriority","fxCooldown","fxRepeat"}.contains(n.op)) {argument->setToolTip(studio_hints::operation(n.op));status->setText(argument->toolTip());}
             if(tips.contains(n.op)) {argument->setToolTip(tips[n.op]);status->setText(tips[n.op]);}
             argument->setPlaceholderText(n.takesValue() ? valueHint(n) : QString());
             argument->setEnabled(n.takesValue());argument->setText(n.value);

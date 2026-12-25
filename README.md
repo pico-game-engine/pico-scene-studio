@@ -10,6 +10,8 @@ Choose **Project → PicoTennis Example…** to make an editable copy of [PicoTe
 
 Open [Locked Chest](examples/Locked%20Chest/Locked%20Chest.picoproject) and choose **Play Game**. Start the level, press **E** and listen for the locked sound. Walk forward to collect the key, then press **E** again. The lid lifts, sparks appear and you receive Gold. After 1.5 seconds, press **Enter** to follow the [Game Flow inventory check](help/34-game-flow.html#branch) to **Treasure collected**. [Inspect both branches](help/23-node-editor.html#outcomes) in Object Nodes.
 
+Try the [cutscene editor](help/54-cutscenes.html) with [Sun Key](examples/Sun%20Key.picoscene) in 3D, [Star Courier](examples/Star%20Courier.picoscene) in 2D or [Boot Tax](examples/Boot%20Tax.picoscene) for third-person dialogue with wide shots and close-ups. Press F5 to play, then Enter on the tile title. Press Enter during any introduction to skip. Right-click **Play cutscene** in Scene rules to edit the sequence.
+
 The [example guide](help/52-example-games.html) covers the sample scenes and the [Courier prefab](examples/Courier.picoprefab). [Exit Run](examples/Exit%20Run.picoscene) uses a key and a locked gate to demonstrate [custom tile objectives](help/11-tile-games.html#goal). Open [Gem Patrol](examples/Gem%20Patrol.picoscene), press **F5**, **Enter**, then Right twice. Scout deals 20 damage. Stop and Shift + right-click Scout to edit its sprite and behavior. Scout and Guard share a Bump sound, so changing one effect updates both.
 
 Try the [Construction Kit examples](help/52-example-games.html#kit) for tile patrols, two-level quests, independent guard health and arena weapons. The [MCP guide](help/51-mcp.html#kit) shows the matching tool calls.
@@ -133,6 +135,8 @@ cd pico-scene-studio
 ```
 
 Use Git, CMake 3.20+, a C++17 compiler, Qt 6.5+ Widgets, Multimedia and Test, libarchive and zlib. The first configure downloads Pico Game Engine at `c2461ca4ce7937045d09f427815d40c08f79904d`. For an offline build, pass `-DFETCHCONTENT_SOURCE_DIR_PICO_ENGINE=/absolute/path/to/pico-game-engine` to CMake. No Python environment is required for the editor.
+
+Windows and macOS can use an installed RtMidi library for live MIDI. CMake looks for its package or header and library. Use `-DSTUDIO_USE_RTMIDI=ON` to require it explicitly, including on Linux. Without a live backend, file editing and the on-screen keyboard remain available.
 
 CMake detects optional libopenmpt for trackers, libgme for register-based emulation and ALSA on Linux for live MIDI. On Arch these packages are `libopenmpt`, `libgme` and `alsa-lib`. Configure again after installing them. MIDI file editing, on-screen keys and modeled chip voices work without them.
 

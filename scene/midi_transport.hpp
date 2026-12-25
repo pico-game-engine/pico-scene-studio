@@ -36,11 +36,33 @@ protected:
         }
     }
     qint64 origin=0,lastPulse=-1;
+    // This measures host-side polling gaps, not keyboard-to-speaker latency.
+    qint64 lastPoll=0,maxPollGap=0;
+    int clockLosses=0;
+    bool clockPaused=false;
+    void monitorTransport() {
+        if(!recording) return;
+        const auto now=elapsed.elapsed();
+        maxPollGap=qMax(maxPollGap,now-lastPoll);lastPoll=now;
+        if(!followClock || lastPulse<0 || now-lastPulse<=750 || clockPaused) return;
+        clockPaused=true;++clockLosses;
+        releaseInput();
+    }
+    void releaseInput() {
+        // A vanished clock must not hold notes indefinitely. Close each
+        // pending strike at the last known tick, including across loop wrap.
+        closeLoopNotes();
+        for(int id:pending.keys()) while(pending.contains(id))
+            closeNote(id,positionTick(),QByteArray(1,char(128+id/128))+char(id%128)+char(0));
+        held.clear();pedal.clear();monitorVoices.clear();backingVoices.clear();
+    }
     double beatMs=500;
     bool waitKey=false,click=false;
     void pulse() {
         if(!recording || !followClock) return;
-        if(lastPulse>=0 && recordPulses<100000000) ++recordPulses;
+        monitorTransport();
+        if(lastPulse>=0 && !clockPaused && recordPulses<100000000) ++recordPulses;
+        clockPaused=false;
         lastPulse=elapsed.elapsed();
     }
     bool missingClock() const {
@@ -160,6 +182,7 @@ protected:
         }
         origin=qRound64(countIn*beatMs);lastBeat=-100;lastPulse=-1;recordPulses=0;
         full=false;clearTake();followClock=sync;
+        lastPoll=maxPollGap=0;clockLosses=0;clockPaused=false;
         backingNotes=0;backingPass=-1;
         elapsed.start();recording=true;metronome();
         return {};

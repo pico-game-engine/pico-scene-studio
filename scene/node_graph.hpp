@@ -40,7 +40,7 @@ inline bool allowedOnOutcome(const QString &op,const QString &outcome) {
     return op!="return" && op!="budget" && op!="stream" && op!="remember" &&
         (op!="allow" || outcome=="object");
 }
-inline bool musicClip(const QString &op) {return op=="music" || op=="musicOnce";}
+inline bool musicClip(const QString &op) {return op=="music" || op=="queueMusic" || op=="musicOnce";}
 inline bool effectClip(const QString &op) {return op=="sound" || op=="soundIdle";}
 inline QString audioFamily(const QString &op) {
     if(musicClip(op) || op=="stopMusic" || op=="resumeMusic" || op=="pauseMusic") return "Music";
@@ -56,7 +56,7 @@ inline QString designerLabel(const Node &node) {
         {"hud","Open UI Designer"},{"panel","Open UI Designer"},
         {"function","Function parameters"},{"call","Call arguments"},
         {"invoke","Edit function"},{"box","Collision box"},
-        {"lob","Edit lob"},{"timeline","Edit timeline"},{"cameraPath","Edit timeline"},
+        {"lob","Edit lob"},{"timeline","Edit timeline"},{"cameraPath","Edit timeline"},{"cutscene","Edit cutscene"},
         {"route","Edit waypoints"},{"guard","Guard patrol"},{"machine","Edit states"}};
     return musicClip(op) || effectClip(op) ? QString("Open Audio Studio") : labels.value(op);
 }
@@ -80,6 +80,7 @@ inline QString liveValue(const Node &n,const PlayState &s,const QUuid &owner={})
     const auto &op=n.op;
     if((musicClip(op) || effectClip(op)) && n.value.startsWith("arg.")) return n.value;
     if(musicClip(op)) {
+        if(op=="queueMusic" && !s.queuedMusic.isEmpty() && n.value==s.queuedMusic) return "Queued";
         if(s.music.isEmpty() || s.music!=n.value) return "Idle";
         if(s.musicPaused) return "Paused";
         return s.musicOnce ? "Playing once" : "Looping";
@@ -142,6 +143,17 @@ inline void isolateValues(Graph &part) {
 
 inline QString caption(const QString &op) {
     static const QHash<QString,QString> labels{
+        {"musicCue","Music marker reached"},
+        {"fxInterrupted","Sound FX interrupted"},
+        {"fxSkipped","Sound FX skipped"},
+        {"queueMusic","Queue music"},
+        {"musicMarker","Set music marker"},
+        {"fadeIn","Fade music in"},
+        {"fadeOut","Fade music out"},
+        {"keepMusic","Keep music across rooms"},
+        {"fxPriority","Sound FX priority"},
+        {"fxCooldown","Sound FX cooldown"},
+        {"fxRepeat","Sound FX repeat"},
         {"musicEnd","Music finished"},
         {"fxEnd","Sound FX finished"},
         {"musicBeat","Music beat"},
@@ -155,7 +167,7 @@ inline QString caption(const QString &op) {
         {"soundIdle","Play if quiet"},
         {"fire","Fire weapon"},{"reload","Reload weapon"},{"miss","Shot missed"},{"rivalHit","Hit named rival"},{"rivalOut","Defeat named rival"},
         {"strike","Damage enemy"},{"trackQuest","Track quest"},{"revisit","Room revisited"},{"remember","Remember room"},{"guard","Watch for player"},{"quest","Advance quest"},{"stage","Quest stage is"},
-        {"lob","Lob projectile"},{"attach","Attach prop"},{"timeline","Animate prop"},{"cameraPath","Camera timeline"},
+        {"lob","Lob projectile"},{"attach","Attach prop"},{"timeline","Animate prop"},{"cameraPath","Camera timeline"},{"cutscene","Play cutscene"},
         {"machine","State machine"},{"notify","Send state event"},{"invoke","Run prop function"},{"inState","Prop state is"},
         {"box","Collision box"},{"body","Player physics"},{"leap","Jump in 3D"},{"avatar","Player model"},
         {"rig","3D camera"},{"particles","Particles"},{"panel","Open panel"},{"profile","Performance profiler"},
@@ -311,7 +323,7 @@ inline QString clipDestination(const Graph &graph,const QString &trigger,bool fx
     target=-1;
     for(int i=0;i<graph.size();++i) {
         const auto &n=graph[i];
-        if(n.type!=Action || !(fx?effectClip(n.op):musicClip(n.op))) continue;
+        if(n.type!=Action || n.op=="queueMusic" || !(fx?effectClip(n.op):musicClip(n.op))) continue;
         int parent=n.input;
         if(parent<0 || parent>=graph.size()) continue;
         if(graph[parent].type==Condition && graph[parent].op=="always") parent=graph[parent].input;

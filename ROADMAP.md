@@ -2,9 +2,9 @@
 
 [Completed](#completed) · [Awaiting verification](#implemented-awaiting-verification) · [Remaining development](#remaining-development) · [Future ideas](#future-ideas)
 
-**Milestone 2 passed desktop checks.** With [Stream scenery](help/06-files.html#stream) set to 24, a compiled C++ export of the full city loaded 6 of 1,939 placements at spawn. The largest count across 1,681 sampled positions was 12. Physical PicoCalc checks remain under milestone 20.
+**Milestone 2 passed desktop checks.** With [Stream scenery](help/06-files.html#stream) set to 24, a compiled C++ export of the full city loaded 6 of 1,939 placements at spawn. The largest count across 1,681 sampled positions was 12. [Milestone 20](#runtime-stress-test) also passed the full-city streaming check on PicoCalc.
 
-**Next step** · Verify the [milestone 25 archive](#arrangements) on a second computer without MIDI devices. The next development milestone is [26 · Playback controls](#playback-controls).
+**Next step** · Verify the [milestone 25 archive](#arrangements) on a second computer without MIDI devices. Live MIDI still needs [keyboard, clock and platform checks](#live-midi).
 
 Each milestone has one permanent ID. When its status changes, move the row and keep the number. The 2D and 3D starters share ID 4.
 
@@ -36,8 +36,13 @@ These capabilities are available in the stated environments. Device checks for n
 | 16 | Gameplay audit fixes | [Exit Run](examples/Exit%20Run.picoscene), [Gate Patrol](examples/Gate%20Patrol.picoscene), [Key Delivery](examples/Key%20Delivery/Key%20Delivery.picoproject), [Guard Duty](examples/Guard%20Duty.picoscene) and [Target Practice](examples/Target%20Practice.picoscene) cover all six gameplay tasks. |
 | 17 | Desktop chiptune previews and tracker conversion | [Chip voices](help/50-midi.html#chip) and [XM, MOD, IT and S3M conversion](help/50-midi.html#tracker) depend on the available libraries. Games play compact tones. |
 | 18 | Current installation paths | [Build menu and MCP](#installation-checks) each passed a fresh install, SD verification, launch, update and relaunch on PicoCalc. |
+| 20 | Exported gameplay and large scenes | Tested Sky Ferry, Timed Gate, Cloud Run and the [full streamed city](#runtime-stress-test) on PicoCalc, including collision and save recovery. |
 | 23 | [Graph routing](#more-versatile-game-logic) | [Route integer result](help/49-subgraphs.html#integer) forwards typed inputs. [Reuse and trace checks](tests/check_mcp.py) passed in a second level. The [exported reward](tests/routing_sim.py) passed in the Picoware simulator with and without audio. |
 | 24 | [Shared clips](help/43-audio-studio.html#shared) | Stable IDs, linked edits, independent copies, archive recovery and deduplicated room tones passed [desktop and simulator checks](#shared-clips). |
+| 26 | [Playback controls](#playback-controls) | Queues, fades, markers, room continuity and effect arbitration in Play and SD games. PicoCalc ran a mixed audio sequence and restored volume on exit. |
+| 27 | [MIDI editing and rendering](#conversion) | Drum grid, range edits, controller ramps, a built-in bank of 16 synthesized instrument families and expanded conversion reports. A test reduction matched the MicroPython simulator trace. |
+| 29 | [Back and relaunch](help/14-usb-install.html) | Timed Gate and Cloud Run returned twice to the physical PicoCalc desktop and passed [the relaunch check](#back-check). |
+| 33 | [Cutscene editor](#cutscene-editor) | Play and edit [Sun Key](examples/Sun%20Key.picoscene) in 3D, [Star Courier](examples/Star%20Courier.picoscene) in 2D and [Boot Tax](examples/Boot%20Tax.picoscene) in third person. Tested completion and skipping in the Tower on PicoCalc. |
 
 ## Implemented, awaiting verification
 
@@ -46,19 +51,14 @@ These capabilities are available in the stated environments. Device checks for n
 | 9 | First-time creator walkthrough | Observe someone using both starters on fresh and customized layouts. Try a prop, a pickup rule, a gem, Quad View, keyboard navigation, layout restore and installation. Record where they hesitate and retest. |
 | 14 | Linux MIDI input, recording and playback | Both clip types passed [physical input and conversion](#keyboard). Check sustain, controllers, clock, reconnect, external playback and timing during game play. |
 | 19 | Audio responsiveness on PicoCalc | Run the [speaker and timing checks](#physical-audio) and record input latency, sound, drift, frame time and heap. Compare chip previews with the relevant hardware separately. |
-| 20 | Exported gameplay and large scenes | Run the newer Construction Kit examples on a board. Check [streaming and save budgets](#runtime-stress-test) on the full city, including roads, collision and returning to an edited block. Stop on a Back stall. |
 | 21 | Additional display profiles | Measure contrast, controls and memory on Flipper Zero and POOM with the applicable monochrome or grayscale [board profiles](help/29-project-browser.html#board). |
 | 22 | File compatibility | Compare [MIDI round trips](#file-checks) with an independent reader. Check additional tracker dialects with real projects and document conversion losses. |
 | 25 | Editable arrangements and longer songs | The [timeline, playback and budget checks](#arrangements) passed. Verify the original Music and Sound FX files on a second computer without MIDI devices. |
+| 28 | [Live MIDI](#live-midi) | Verify clock loss, reconnect, input latency and loop overdub on hardware. Build and exercise the optional RtMidi ports on Windows and macOS. |
 
 ## Remaining development
 
-| ID | Work | Acceptance check |
-| --- | --- | --- |
-| 26 | Extend playback controls | Add fades, queued changes, marker events, room continuity and effect priority, cooldown and interruption controls. Test [overlapping requests](#playback-controls) with sound enabled and disabled. |
-| 27 | Improve MIDI editing and rendering | Extend the drum grid, selection and automation tools, instrument fidelity and [conversion reports](#conversion). Preserve the source when reducing to game tones. |
-| 28 | Extend live MIDI | Verify clock loss and reconnection on physical devices, measure input latency, test loop overdub on hardware and expand [port and recording support](#live-midi) to Windows and macOS. |
-| 29 | Resolve the physical Back stall | Reproduce the deferred device issue in isolation, fix the cause and verify return to the desktop and relaunch. Keep physical evidence separate from simulator timings. |
+The current numbered development tasks have implementations. The [verification list](#implemented-awaiting-verification) tracks the remaining platform, hardware and user checks.
 
 ## Future ideas
 
@@ -149,6 +149,19 @@ The [design rule](AGENTS.md) applies to every new editor and item type. Recheck 
 | Node Library clip rows | Open Audio Studio for the chosen Music or Sound FX clip without inserting it. |
 | Track Library, MIDI events and Problems | Open the track, edit the event or go to the affected item. |
 | Tile map, piano roll and Sound FX curve | Right-drag remains erase. Keep brush selection and nearby editing controls visible. |
+
+</details>
+
+<a id="cutscene-editor"></a>
+
+<details>
+<summary>Milestone 33 · Cutscene editor</summary>
+
+Open the [cutscene tutorial](help/54-cutscenes.html). All three examples start the sequence on level entry and count the completion signal. The 3D camera follows a rising key. The 2D camera pans from the last collectible to the courier. Boot Tax alternates wide shots with dialogue close-ups before handing the camera back to the third-person rig. Previewing and cancelling use a private copy. Apply commits a single graph edit. [MCP](help/51-mcp.html) exposes the same timed frames on the Play cutscene node.
+
+**Tower check** · Scripted PicoCalc runs reached the same final key height (1.9) and counted one completion on normal playback, skip before the 750 ms bell and skip after it. Only the early skip suppressed the sound cue. Sun Key and Star Courier reached their goals in the MicroPython simulator and on the PicoCalc. Scripted hardware runs reached “The forest wakes!” and collected all three stars respectively. Each counted one completion and passed two Back checks with a relaunch.
+
+**Boot Tax on PicoCalc** · The scripted SD run logged all four lines in order, returned to the follow camera, fired one completion and finished at the camp box with “Two boots lighter!” The 126 measured calls averaged 146 ms and peaked at 287 ms. Back took 297 ms on both launches. The simulator also reached the same ending with the row-sized terrain fallback enabled. A separate [terrain test](tests/check_terrain.py) forces a full mesh allocation failure and checks row order and face colors.
 
 </details>
 
@@ -436,6 +449,8 @@ With each editor change, update [Audio Studio](help/43-audio-studio.html), the [
 <details>
 <summary>Physical MIDI keyboard and live recording checks</summary>
 
+**25 December 2026** · Linux defaults to ALSA. The optional RtMidi backend compiled against RtMidi 6 on Linux. The recorder monitors polling gaps, releases pending notes on disconnect and stops following a lost clock after 750 ms. Polling gaps alone cannot measure physical key latency.
+
 **Linux results, 24 December 2026**
 
 - A physical Digital Keyboard connected through ALSA delivered 32 note presses and 32 releases to Studio. The recorded take converted into separate Music and Sound FX edits on a disposable Gem Audio scene. Both edits passed graph checks and Undo. The session released its input.
@@ -507,15 +522,11 @@ The [editor test](tests/studio_tests.cpp) imported Music and Sound FX, quantized
 
 **Remaining portability check** · Open the same project archive on a second machine without MIDI devices. Compare both exported originals byte for byte and reopen both edited sequences through the editor and MCP.
 
-**Playback controls**
+**Milestone 26 · Playback controls**
 
-Keep the [separate nodes and exact clip shortcuts](help/23-node-editor.html#clips). Test switching tabs with an unfinished draft. Add fades, bar-aligned changes, markers and effect interruption events. Allow a mismatched clip to be converted only through an explicit copy.
+[Audio Studio](help/43-audio-studio.html) supports repeats, stepped arpeggios and bounded pitch variation. Scene rules queue a replacement at a bar, emit beat markers, fade music and keep the same startup music across linked 3D rooms. Set priority, cooldown and repeat behavior per effect. [Play Inspector](help/51-mcp.html) reports interruptions and skipped triggers. Timing advances with audio disabled. Volume ramps use desktop audio or PicoCalc PWM. Other boards use timed stops.
 
-- Add editable pitch curves, stepped arpeggios, repeats and bounded pitch variation. Show the exact steps a target will play over the drawn curve. Add noise, waveforms and volume envelopes only where the output supports them.
-- Give effects priority, a retrigger cooldown and a choice to restart or ignore a repeated trigger. Let the creator preview a busy scene by firing several effects over a loop.
-- Add **Keep music across rooms**. Define pause, resume, replacement, save/load, restart and exit behavior in both players. Show the active clip and any interrupted or skipped effect in **Play Inspector**.
-
-**Pass when** a repeating footstep cannot drown out a pickup, a door transition keeps the tune running when requested and exiting leaves no sound behind. A game with unavailable audio must still accept input and award the pickup.
+**PicoCalc** · The temporary SD game skipped a lower-priority effect, completed one effect, reported a bar and a marker, faded the queued loop and restored volume on exit. The 18 calls averaged 190 ms and peaked at 357 ms. Audibility and input latency remain separate checks under milestone 19.
 
 </details>
 
@@ -525,6 +536,8 @@ Keep the [separate nodes and exact clip shortcuts](help/23-node-editor.html#clip
 
 <details>
 <summary>MIDI file compatibility and desktop conversion</summary>
+
+**Milestone 27** · The [MIDI editor](help/50-midi.html) supports a 16-step drum grid, note-range edits with swing and quantize strength, and controller and bend ramps. Conversion reports include peak voices, muted steps and trimmed duration. The offline bank uses original synthesized patches for 16 program families and generated percussion. WAV export uses the same bank. For a two-voice test at 125 ms per step, all four arpeggiated steps in the compiled SD player matched the conversion preview in the MicroPython simulator. This checks event timing and pitches. Physical speaker quality remains under milestone 19.
 
 **File test matrix**
 
@@ -581,6 +594,8 @@ Test MIDI Polyphonic Expression (MPE) with independent bends and pressure on sim
 <details>
 <summary>Runtime stress test and streaming limits</summary>
 
+**Milestone 20 · PicoCalc, Heap mode** · The compiled SD game loaded the complete layout in 11.1 seconds with radius 24 and six active placements at spawn. Large road meshes load in chunks of up to 26 triangles. Two road probes gave a surface height of 0.06. An edited building blocked movement again after eviction and a 494-byte SD save and restore. Free heap was 103,440 bytes after restore. The measured jumps took 592–1,416 ms including height checks, collision, drawing and garbage collection. These times measure transitions between distant positions.
+
 The C++ editor places and transforms objects, imports meshes, textures and billboards, and generates the full static PicoGTA map or individual blocks. The editor supports 4,096 objects per scene. The 100-block street and building layout uses 1,939. The C++ header export requires a host game. With **Stream scenery** the generated level loads nearby meshes as the camera moves. Without it all placements load at startup. The SD app is self-contained.
 
 **C++ header checks on Linux** · The [compiled header test](tests/stream_header.cpp) covers older helper names, camera updates, returning to a block, collision, UUID lookup, pinned targets, billboard animation, terrain chunks and the all-resident fallback. [Desktop Play](tests/world_tests.cpp) checks picking an object after slot compaction, editing it, reopening the scene and returning to the edited block.
@@ -593,11 +608,19 @@ The city test samples both axes from −420 to 420 in steps of 21. The default f
 - Use [Guard patrol](help/40-studio-workflows.html#patrol) for last-known-position pursuit followed by patrol or return home. The UI Designer arranges HUD actions and menu, inventory, dialogue and shop panels in a shared preview.
 - Startup estimates include active meshes, node data, object records and loading workspace. A large graph uses a trigger index. The SD player writes compact JSON saves. Streamed City roads have a separate activation margin and walkable height triangles.
 
+<a id="back-check"></a>
+
+**Milestone 29 · Physical Back check · 25 December 2026**
+
+On PicoCalc with Pico 2 W in Heap mode, Timed Gate returned from Back in 298 ms. The subsequent desktop update waited for a firmware update prompt. An unattended run could stall there even after a successful game exit. Ending a **Test Installed Game…** sequence with `back` now supplies the real desktop parent and suppresses online checks for that test session only. Normal launches, Wi-Fi settings and firmware are unchanged.
+
+With scripted Back input on the board, Timed Gate returned in 296 and 295 ms and Cloud Run in 288 and 283 ms. Each app passed 30 desktop updates after exit, a fresh AppLoader launch, another Back and 30 more updates. The temporary packages were removed. This checks the observed prompt and return path. It does not measure a physical button press or rule out unrelated firmware stalls.
+
 **Reproduction procedure**
 
 1. Build with testing enabled. Run `build/world-tests <empty-output-folder>` with an existing temporary directory to export Beacon, BeaconPatch, LoadProbe and RoadProbe. The test also drives desktop Play, exports guide screenshots and checks that reordering props invalidates the slot.
 2. Run `tests/beacon_sim.py` from that directory with the Picoware simulator's MicroPython executable and pass the simulator root as the script argument. Include the output folder, simulator hardware and MicroPython source directories in MICROPYPATH.
 3. LoadProbe uses 136 actions, 272 graph connections and 12 simultaneous timers. The simulator adds 400 counters to increase the save size, then saves and restores them. On PicoCalc measure the free heap and frame time separately using the SD app. Down saves and Left loads the dedicated probe slot.
-4. Between PicoCalc runs, press Back and check that the desktop stays active for 30 updates spaced 100 ms apart. Close the serial session and allow 15 seconds for background work before opening the next one. Check that the same board is still connected and its serial port is free. Stop the batch if any check fails.
+4. End a PicoCalc test with `back` and check for a successful relaunch and 60 desktop updates, 30 per return spaced 100 ms apart. Close the serial session and allow 15 seconds for background work before opening the next one. Check that the same board is still connected and its serial port is free. Stop the batch if any check fails.
 
 </details>

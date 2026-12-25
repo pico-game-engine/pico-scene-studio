@@ -17,7 +17,7 @@ enum class GameKind { Tiles, Room, Arena };
 namespace clip_arg {
 inline bool type(const QString &kind) {return kind=="music" || kind=="fx";}
 inline QString kind(const QString &op) {
-    if(op=="music" || op=="musicOnce") return "music";
+    if(op=="music" || op=="queueMusic" || op=="musicOnce") return "music";
     if(op=="sound" || op=="soundIdle") return "fx";
     return {};
 }
@@ -72,7 +72,15 @@ struct PlayState {
     QString tracked;
     void track(const QString &name);
     void inherit(const QJsonObject &carry,QSet<QString> &items);
-    QString music, effect;
+    QString music, effect, queuedMusic, effectDecision;
+    int markerBeats=0, fadeLeft=0, fadeLength=0, fadeFrom=100, fadeTo=100, musicGain=100;
+    int effectPriority=0, nextPriority=0, nextCooldown=0;
+    bool ignoreRepeat=false;
+    // -1 preserves the implicit continuity of older projects.
+    int roomMusic=-1;
+    QMap<QString,int> effectCooldowns;
+    void startMusic(const QString &clip,bool once=false);
+    QString requestEffect(const QString &clip,bool idleOnly);
     int effectSerial=0, musicSerial=0;
     int effectLeft=0, musicTime=0;
     bool musicPaused=false, musicOnce=false;

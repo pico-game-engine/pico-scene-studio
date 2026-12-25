@@ -9,6 +9,11 @@
 <li>For a tile game with Jump on J, enter <code>enter wait:250 j:150</code>. The first key starts the level. For mapped games the test sends a press, waits through empty polls and sends a release. Use <code>delete</code> for PicoCalc Delete. Backspace exits the game. Type <code>colon</code> for the colon key.</li>
 <li>Confirm only on the intended PicoCalc. Studio verifies the installed files, runs the sequence, captures the result and restarts Picoware. This can change game saves.</li>
 </ol>
+<h2 id="back">Check Back and relaunch</h2>
+<ol><li>Install Cloud Run and open <b>Build → Test Installed Game…</b>.</li>
+<li>Enter <code>center right:350 back</code>. Use <code>back</code> only at the end, without a duration.</li>
+<li>Confirm the board. Studio captures the game before Back. Look in <b>Build Output</b> for <code>backMs</code>, <code>relaunched</code>, <code>secondBackMs</code> and 60 desktop updates across the two exits.</li></ol>
+<p>The test desktop skips network checks so an update prompt cannot block the test. Normal settings return after reset. The game starts twice and may change its saves. These are scripted inputs.</p>
 <h2>Install Gem Trail</h2>
 <ol>
 <li>Connect the PicoCalc and start Picoware normally. Finish any activity you want to keep on the device. Installation interrupts the running app and restarts Picoware.</li>

@@ -66,10 +66,18 @@
 </ol>
 <p><img src="images/midi-studio.png" width="680" alt="Audio Studio dock with the Firefly MIDI piano roll, keyboard and recorder below the scene"></p>
 <p>The grid initially shows 32 steps in ticks. Set <b>Grid</b>, <b>Length</b>, <b>Velocity</b> and <b>Base</b>, then click to add notes. Choose a track and channel to limit playback, transpose and quantization. New notes go to the first track or channel when all are selected. The event table shows the first 5,000 events. The full MIDI export includes all tracks. Use one sequence at a time for format 2. MIDI files are limited to 8 MiB, 256 tracks and 100,000 events.</p>
+<h2 id="pattern">Edit a range or drum pattern</h2>
+<ol>
+<li>Open Firefly in MIDI. Select Track 1, set <b>Play from tick</b> to 0 and <b>Grid</b> to 125. Choose <b>Events → Drum grid…</b>.</li>
+<li>Check Kick on step 1 with Space and click <b>Apply</b>. A channel 10 strike and release appear in Events. Uncheck to remove. Other notes keep their timing. Use the event menu or Shift+F10 to open a grid starting at a particular drum note.</li>
+<li>Choose <b>Note range…</b>. Set <b>End tick</b> to 1000, <b>Quantize strength</b> to 50 and <b>Swing</b> to 40. Click <b>Apply</b>. Odd subdivisions now aim 40% of a step late. Each note moves halfway to its target and keeps its length. Undo reverses the range. With all tracks shown the buttons use Track 1. Right-click a note event to use its track, channel and start instead.</li>
+</ol>
+<p><img src="images/drum-grid.png" width="560" alt="Sixteen steps with a kick on the first beat"></p>
+<p>The Studio synth uses 16 built-in instrument families and generated percussion. A program change affects new notes. Each family approximates the timbre of its instruments. Hover over the conversion report to check peak voices, muted steps, trimmed time, onset delay and the exact game tones. Conversion keeps the original MIDI source.</p>
 <h2 id="controllers">Draw a controller or pitch bend ramp</h2>
 <ol>
 <li>In the Firefly MIDI editor, choose <b>Events → Controller lane…</b>. Choose <b>Track</b> 1, <b>Channel</b> 1 and <b>CC 11 · Expression</b>.</li>
-<li>Set <b>Start tick</b> to 0, <b>End tick</b> to 1000 and <b>Spacing</b> to 125. Set <b>From</b> to 12 and <b>To</b> to 120, or drag the ends of the teal line. Gray shows existing points. The preview should show nine replacement points.</li>
+<li>Set <b>Start tick</b> to 0, <b>End tick</b> to 1000 and <b>Spacing</b> to 125. Set <b>From</b> to 12 and <b>To</b> to 120, or drag the ends of the teal line. Select <b>Smooth ramp</b> to ease both ends. Gray shows existing points. The preview should show nine replacement points.</li>
 <li>Click <b>Apply ramp</b> and <b>Play</b> through <b>Desktop synth</b>. The opening notes get louder. Right-click a CC event and choose <b>Open controller lane…</b> to reopen its track, channel and controller. You can also select a row and press <b>Shift+F10</b>.</li>
 <li>Use <b>Clear range</b> to delete events in that lane between the two ticks, including both endpoints. <b>Undo</b> reverses a whole edit. Choose <b>Export MIDI…</b> to keep the controller data.</li>
 </ol>
@@ -91,7 +99,7 @@
 <h2 id="record">Record a keyboard</h2>
 <p>Agents can <a href="51-mcp.html#live-midi">record a take through MIDI tools</a> with an explicitly selected input.</p>
 <ol>
-<li>On Linux with ALSA MIDI support, choose <b>Devices → Refresh ports</b> and select your keyboard under <b>Input</b>. Studio remembers it across sessions for both Music and Sound FX. If it is unavailable, the on-screen keys work until the keyboard returns. Choosing <b>On-screen keys</b> yourself clears the preference.</li>
+<li>With Linux ALSA or a build using RtMidi, choose <b>Devices → Refresh ports</b> and select your keyboard under <b>Input</b>. Studio remembers it across sessions for both Music and Sound FX. If it is unavailable, the on-screen keys work until the keyboard returns. Choosing <b>On-screen keys</b> yourself clears the preference.</li>
 <li>Switch to <b>Piano roll</b> and hold a key. Its pitch row lights up in amber. The buttons from C4 to B4 also light up for those pitches. Check the channel, note and velocity beside <b>Record</b>. To hear incoming notes, enable <b>Monitor keys</b> in <a href="16-appearance.html#midi">Editor Settings…</a> and select <b>Desktop synth</b> as output. The preview follows key presses, releases and velocity for up to eight simultaneous pitches. Recording keeps all incoming notes even when monitoring is muted.</li>
 <li>Press <b>Record</b>. The red REC display counts time and notes. The red line shows the current tick. Held notes grow in amber and turn pink on release. The roll follows the take. If you see <b>Waiting for clock</b> with a regular keyboard, end the take and turn off <b>Devices → Record clock</b>.</li>
 <li>Press <b>End take</b>. Studio closes any held notes, selects the new track and shows the note and event counts. Choose <b>Play</b> to hear it or <b>Undo</b> to remove the take. An empty take leaves the track list unchanged. Recording uses the tempo map of a format 0 or 1 song with musical ticks.</li>
@@ -113,4 +121,8 @@
 <p><b>Count-in beats</b> delays recording by up to 16 beats. <b>Metronome</b> uses the system bell, which can be muted by the desktop. Positive <b>Latency ms</b> moves captured events earlier, up to 500 ms. External <b>Record clock</b> controls its own timing and switches off count-in, latency adjustment and the first-note trigger.</p>
 <p>For a new or replacement take, conversion starts at the first note. Short strikes can fill otherwise empty steps. Coral notes on the piano roll indicate a missing or changed pitch in the conversion. Check <b>Conversion</b> and adjust <b>Start ms</b> or <b>Step ms</b>. <b>Use tones</b> is disabled for a silent result.</p>
 <p>The fixed grid holds one pitch per step, up to 32 steps. Use <a href="#full">Arrange full take…</a> for longer clips. Controllers and instrument changes remain in the edited MIDI. <a href="44-project-assets.html">Project archives</a> keep the saved arrangement and any imported original. Game packages contain only the converted playback data.</p>
+<h2 id="clock-loss">Check a clock interruption</h2>
+<ol><li>Select the intended live input and enable external MIDI clock recording. Record over a loop.</li>
+<li>Pause the incoming clock for longer than 750 ms. The recorder shows <b>Clock lost</b> and closes held notes. Resume clock pulses to continue from the last tick.</li>
+<li>Hover over the recording status for clock losses and the longest polling gap on this computer. This interval excludes the keyboard and speakers. A disconnected input ends the editor take. Refresh ports and check the input before recording again.</li></ol>
 </body></html>

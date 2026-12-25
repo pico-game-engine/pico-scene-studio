@@ -312,14 +312,14 @@ class FlowPanel final : public FlowEditor {
     void message(const QString &s) {
         status->setText(s);status->setToolTip(s);
     }
-    void sync() {
+    void sync(bool notify=true) {
         canvas->highlighted.clear();
         canvas->markedPort=-1;
         canvas->update();
         undo->setEnabled(!past.isEmpty()); redo->setEnabled(!future.isEmpty());
         save->setEnabled(pending());
         message(pending()?"Unsaved flow":"Drag pins to connect · Dashed links are doors");
-        if (changed) changed();
+        if (notify && changed) changed();
     }
     void updateDoors() {
         QStringList paths;
@@ -847,7 +847,7 @@ class FlowPanel final : public FlowEditor {
             initial=defaults(world);
         }
         canvas->graph=initial;
-        updateDoors();inspect();sync();canvas->frame();
+        updateDoors();inspect();sync(false);canvas->frame();
     }
     void restoreDraft(const QJsonObject &graph) override {
         refresh();

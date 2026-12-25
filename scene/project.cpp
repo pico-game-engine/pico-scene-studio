@@ -258,6 +258,21 @@ static bool writeRoom(QTextStream &out, const Scene &scene, const Library &libra
         stream|=usesAction(row,"stream");
         room_audio::compact(row,clips);
         for (int i=3;i<row.size();i+=2) {
+            if(row.at(i)=="cutscene") {
+                const cutscene::Plan plan(row.at(i+1).toString());
+                QJsonArray paths,cues;
+                for(auto it=plan.tracks.begin();it!=plan.tracks.end();++it) {
+                    const QUuid id(it.key());
+                    if(!id.isNull()) {targets.insert(id);movable.insert(id);}
+                    paths.append(QJsonArray{id.isNull()?-1:scene.objectIndex(id),it.value()});
+                }
+                for(auto cue:plan.cues) {
+                    if(room_audio::toneAction(cue.at(1).toString())) cue[2]=clips.value(cue.at(2).toString());
+                    cues.append(cue);
+                }
+                row[i+1]=QJsonArray{plan.name,plan.duration,paths,cues};
+                continue;
+            }
             if (!objectAction(row.at(i).toString())) continue;
             const auto arg=row.at(i+1).toString();
             const auto id=QUuid(arg.section('|',0,0));
@@ -397,7 +412,8 @@ static bool writeRoom(QTextStream &out, const Scene &scene, const Library &libra
         if (independent) {
             if (!shapes.contains(packed)) {
                 shapes.insert(packed,shapes.size());
-                record(out,"shape",{encodePlayMesh(packed)});
+                if(page && packed.size()>1024) writePageShape(out,low,high,packed);
+                else record(out,"shape",{encodePlayMesh(packed)});
             }
             // The top bit in the packed page shape identifies a road.
             record(out,page?"page":"actor",{object.position.x(),object.position.y(),object.height,shapes.value(packed) | (road ? 32768 : 0)});
@@ -493,7 +509,7 @@ static QStringList measureBudget(const QByteArray &app, const GamePackage::Build
         if(tag=="#@batch") {
             parts+=packed(QJsonDocument::fromJson(line.mid(8)).array().last().toString().toLatin1())+48;
             peak=qMax(peak,parts+nodes*112);
-        } else if(tag=="#@shape" || tag=="#@land" || tag=="#@frame" || tag=="#@heights") {
+        } else if(tag=="#@chunk" || tag=="#@shape" || tag=="#@land" || tag=="#@frame" || tag=="#@heights") {
             packed(QJsonDocument::fromJson(line.mid(tag.size()+1)).array().last().toString().toLatin1());
         }
     }
@@ -649,10 +665,10 @@ static QByteArray playerSource(const PlayWorld &world, const Library &library, Q
     if (!actors.open(QIODevice::ReadOnly)) {error=actors.errorString();return {};}
     QByteArray app = runtime.readAll() + "\n" + chime.readAll();
     bool extended=false,profile=false,adventure=false;
-    const QStringList tools{"cameraPath","machine","notify","invoke","avatar","box","body","leap","rig","particles","panel"};
+    const QStringList tools{"cutscene","cameraPath","machine","notify","invoke","avatar","box","body","leap","rig","particles","panel"};
     for(const auto &room:world.rooms) for(auto v:room.rules) {
         const auto row=v.toArray();
-        adventure|=usesAction(row,"lob") || usesAction(row,"guard") || usesAction(row,"timeline") || usesAction(row,"cameraPath");
+        adventure|=usesAction(row,"cutscene") || usesAction(row,"lob") || usesAction(row,"guard") || usesAction(row,"timeline") || usesAction(row,"cameraPath");
         profile|=usesAction(row,"profile");
         for(int i=3;i<row.size();i+=2) extended|=tools.contains(row[i].toString());
     }
@@ -699,7 +715,7 @@ static QByteArray playerSource(const PlayWorld &world, const Library &library, Q
     for (auto room = world.rooms.cbegin(); room != world.rooms.cend(); ++room) {
         out.flush();
         offsets[room.key()] = records.size();
-        for (const auto &row : room->rules) if (usesAction(row.toArray(),"chime") || usesAction(row.toArray(),"sound") || usesAction(row.toArray(),"music") || usesAction(row.toArray(),"musicOnce") || usesAction(row.toArray(),"soundIdle")) sound=true;
+        for (const auto &row : room->rules) if (usesAction(row.toArray(),"cutscene") || usesAction(row.toArray(),"chime") || usesAction(row.toArray(),"sound") || usesAction(row.toArray(),"music") || usesAction(row.toArray(),"musicOnce") || usesAction(row.toArray(),"queueMusic") || usesAction(row.toArray(),"soundIdle")) sound=true;
         for (const auto &obj : room->objects)
             if (!obj.event.trigger.isEmpty() && obj.event.sound) sound = true;
         if (!writeRoom(out,room.value(),library,baked,clips,error)) { error.prepend(room.key() + ": "); return {}; }

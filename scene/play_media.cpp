@@ -148,6 +148,7 @@ void TrackPlayer::Channel::play(QString value,int version,bool loop,QString chip
 void TrackPlayer::sync(const PlayState &state) {
     music.play(state.music,state.musicSerial,!state.musicOnce);
     if(music.output) {
+        music.output->setVolume(state.musicGain/100.0);
         if(state.musicPaused && music.output->state()!=QAudio::SuspendedState) {
             music.repeat.stop();
             music.output->suspend();

@@ -247,6 +247,11 @@ public:
         if(share)button(options,"Shared clips…",[this,share]{
             if(change({}))share(state["clip"].toString(),source());
         });
+        auto *steps=line(box);
+        button(steps,"Repeat selection",[this]{editNotes("repeat");})->setToolTip("Insert a second copy after the selected events.");
+        button(steps,"Arpeggio",[this]{editNotes("arpeggio");})->setToolTip("Divide each note into three steps using the Semitones interval (±1–12).");
+        button(steps,"Vary pitch",[this]{editNotes("vary");})->setToolTip("Shift the selected notes within the Semitones range (1–12). Rests stay silent.");
+        steps->addStretch();
         auto *bottom=line(box);
         report->setWordWrap(true);report->setTextFormat(Qt::PlainText);
         report->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);bottom->addWidget(report,1);

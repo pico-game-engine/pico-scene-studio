@@ -29,6 +29,23 @@ inline QJsonObject writeTileData(QByteArray &records,const TileGame &game,const 
         for(int i=0;i<rules.size();++i) {
             auto row=rules.at(i).toArray();
             room_audio::compact(row,clips);
+            for(int j=3;j<row.size();j+=2) if(row.at(j)=="cutscene") {
+                const cutscene::Plan plan(row.at(j+1).toString());
+                QJsonArray paths,cues;
+                for(auto it=plan.tracks.begin();it!=plan.tracks.end();++it) {
+                    QJsonArray points;
+                    for(auto key:it.value().split(';')) {
+                        auto parts=key.split(',');
+                        points.append(QJsonArray{parts[0].toInt(),parts[1].toDouble(),parts[2].toDouble()});
+                    }
+                    paths.append(QJsonArray{it.key(),points});
+                }
+                for(auto cue:plan.cues) {
+                    if(room_audio::toneAction(cue.at(1).toString())) cue[2]=clips.value(cue.at(2).toString());
+                    cues.append(cue);
+                }
+                row[j+1]=QJsonArray{plan.name,plan.duration,paths,cues};
+            }
             rules[i]=row;
         }
         map["rules"]=rules;

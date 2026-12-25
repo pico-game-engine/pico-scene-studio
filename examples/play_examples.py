@@ -147,6 +147,30 @@ def play(studio, path):
     try:
         if "tiles" in data:
             state = studio.call("play.input", key="Return")
+        sequences = {"Star Courier": "Scout", "Boot Tax": "BootTax", "Sun Key": "Sunrise"}
+        if title in sequences:
+            sequence = sequences[title]
+            assert any(n.get("sequence", {}).get("name") == sequence for n in graph["nodes"])
+            state = studio.call("play.input", key="Return")
+            counts = state["state"]["counters"]
+            assert counts["completed"] == 1 and counts[sequence + "Skipped"] == 1
+            assert not counts.get(sequence + "Sounds")
+            if title == "Star Courier":
+                for _ in range(19):
+                    state = studio.call("play.input", key="Right")
+                assert "Finished" in state["report"]
+            else:
+                studio.call("play.input", key="Up", mode="press")
+                time.sleep(2.5)
+                studio.call("play.input", key="Up", mode="release")
+                state = studio.call("play.input", key="E")
+                if title == "Boot Tax":
+                    assert "crate #3  interact" in state["report"]
+                else:
+                    assert state["state"]["bag"] == {"Sun key": 1} and "wooden-door" in state["report"]
+            assert state["state"]["counters"]["completed"] == 1
+            print(title, "cutscene skip, control and goal passed")
+            return
         if title == "Exit Run":
             for key in ["Right"] * 9:
                 state = studio.call("play.input", key=key)

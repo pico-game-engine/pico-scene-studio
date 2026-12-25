@@ -1,3 +1,4 @@
+#include "cutscene.hpp"
 #include "gameplay.hpp"
 #include "document.hpp"
 #include "scenery_plan.hpp"
@@ -41,6 +42,7 @@ bool Scene::canOpen(int source, int target) const {
 }
 
 QString Scene::checkTargets(const QJsonArray &rows) const {
+    if(tiles) return tiles->cutsceneError(rows);
     for (int n=0;n<rows.size();++n) {
         const auto row=rows[n].toArray();
         const auto trigger=row.at(0).toString();
@@ -52,6 +54,11 @@ QString Scene::checkTargets(const QJsonArray &rows) const {
             int i=objectIndex(QUuid(trigger.section(':',1)));
             if (!canOpen(-1,i) || objects[i].event.trigger.isEmpty())
                 return QString("Rule %1 needs a prop with a touch or interact event. Pick it again.").arg(n+1);
+        }
+        for (int i=3;i<row.size();i+=2) if(row[i]=="cutscene") {
+            const cutscene::Plan plan(row[i+1].toString());
+            for(auto key:plan.tracks.keys()) if(key!="camera" && !canOpen(-1,objectIndex(QUuid(key))))
+                return QString("Rule %1 needs a free prop for its cutscene.").arg(n+1);
         }
         for (int i=3;i<row.size();i+=2)
             if ((row[i]=="attach" && !canOpen(-1,objectIndex(QUuid(row[i+1].toString().section('|',1))))) ||

@@ -1,3 +1,4 @@
+#include "cutscene.hpp"
 #include "score.hpp"
 #include "gameplay.hpp"
 #include "expression.hpp"
@@ -43,9 +44,9 @@ RuleVocabulary::RuleVocabulary(GameKind kind) {
     tests<<"running"<<"flag"<<"count"<<"chance";
     actions<<"after"<<"every"<<"cancel"<<"setFlag"<<"clearFlag"<<"emit"<<"grant"<<"consume"<<"trade"
            <<"ask"<<"seed"<<"loot"<<"checkpoint"<<"respawn"<<"save"<<"load";
-    triggers<<"musicEnd"<<"fxEnd"<<"musicBeat"<<"musicBar";
+    triggers<<"musicCue"<<"fxInterrupted"<<"fxSkipped"<<"musicEnd"<<"fxEnd"<<"musicBeat"<<"musicBar";
     tests<<"musicPlaying"<<"fxPlaying";
-    actions<<"musicOnce"<<"pauseMusic"<<"resumeMusic"<<"stopSound"<<"soundIdle";
+    actions<<"queueMusic"<<"musicMarker"<<"fadeIn"<<"fadeOut"<<"keepMusic"<<"fxPriority"<<"fxCooldown"<<"fxRepeat"<<"musicOnce"<<"pauseMusic"<<"resumeMusic"<<"stopSound"<<"soundIdle";
     actions<<"hud"<<"clearHud"<<"sound"<<"music"<<"stopMusic";
     if (kind!=GameKind::Arena) {
         triggers<<"hurt"<<"healed"<<"death";
@@ -53,7 +54,7 @@ RuleVocabulary::RuleVocabulary(GameKind kind) {
         actions<<"health"<<"hurtPlayer"<<"recover";
     }
     if (kind==GameKind::Room) {
-        actions<<"lob"<<"attach"<<"strike"<<"trackQuest"<<"quest"<<"remember"<<"guard"<<"timeline"<<"cameraPath";
+        actions<<"lob"<<"attach"<<"strike"<<"trackQuest"<<"quest"<<"remember"<<"guard"<<"timeline"<<"cameraPath"<<"cutscene";
         tests<<"stage";
         actions<<"box"<<"machine"<<"notify"<<"invoke"<<"avatar"<<"body"<<"leap"<<"rig"<<"panel"<<"particles"<<"profile";
         tests<<"inState";
@@ -65,7 +66,7 @@ RuleVocabulary::RuleVocabulary(GameKind kind) {
     }
     if (kind==GameKind::Tiles) {
         triggers << "step";
-        actions<<"gravity"<<"jump"<<"velocity"<<"acceleration"<<"friction"
+        actions<<"cutscene"<<"gravity"<<"jump"<<"velocity"<<"acceleration"<<"friction"
                <<"cameraFollow"<<"zoom"<<"pan"<<"shake"<<"animation"<<"pose";
     }
     else triggers << "touch" << "interact";
@@ -93,13 +94,47 @@ QString checkOperand(const QString &op,const QString &value) {
     if (!needsValue(op))
         return value.isEmpty() ? QString() : "This operation takes no value.";
     if (value.trimmed().isEmpty()) return "Enter a value for "+op+".";
+    if(op=="cutscene") {
+        const auto data=cutscene::read(value);
+        const auto name=data["name"].toString();
+        const int duration=data["duration"].toInt();
+        const auto frames=data["frames"].toArray();
+        if(!identifier(name) || name.size()>13 || duration<1 || duration>60000 ||
+           frames.isEmpty() || frames.size()>96 || value.toUtf8().size()>16384)
+            return "Name the sequence (1–13 identifier characters), set 1–60000 ms and add 1–96 frames within 16 KiB.";
+        for(auto item:frames) {
+            const auto f=item.toArray();
+            const auto kind=f[1].toString();
+            if(f[0].toInt(-1)<0 || f[0].toInt()>duration) return "Place every frame within the sequence.";
+            if(cutscene::cue(kind)) {
+                if(f.size()!=3 || f[2].toString().startsWith("arg.")) return "Choose a literal clip or a line of dialogue.";
+                auto issue=checkOperand(kind,f[2].toString());
+                if(!issue.isEmpty()) return issue;
+            } else {
+                if(f.size()!=7 || (kind!="camera" && kind!="player" && QUuid(kind).toString(QUuid::WithoutBraces)!=kind))
+                    return "Choose Camera or a free prop for each pose.";
+                for(int j=2;j<7;++j) if(!f[j].isDouble()) return "Fill in all five pose coordinates.";
+            }
+        }
+        const cutscene::Plan plan(data);
+        for(auto i=plan.tracks.begin();i!=plan.tracks.end();++i) {
+            auto issue=(i.key()=="camera" || i.key()=="player")?checkOperand("cameraPath",*i):checkOperand("timeline",i.key()+"|"+*i);
+            if(!issue.isEmpty()) return issue;
+        }
+        return {};
+    }
     if (value.contains('"') || value.contains('\n') || value.contains('\r'))
         return "Use a single line without double quotes.";
     if(op=="once") {
         auto key=value.startsWith("self.") ? value.mid(5) : value.startsWith("local.") ? value.mid(6) : value;
         return identifier(key) ? QString() : "Name the gate counter, for example local.prize or self.prize.";
     }
-    if(op=="profile") return value=="on" || value=="off" ? QString() : "Use on or off.";
+    if(op=="fxRepeat") return value=="restart" || value=="ignore" ? QString() : "Use restart or ignore.";
+    if(op=="musicMarker") return number(value,1,4096) ? QString() : "Use 1 to 4096 beats.";
+    if(op=="fxPriority") return number(value,0,255) ? QString() : "Use priority 0 to 255.";
+    if(op=="fadeIn" || op=="fadeOut" || op=="fxCooldown")
+        return number(value,op=="fxCooldown"?0:1,60000) ? QString() : "Enter milliseconds up to 60000. Fades need at least 1 ms.";
+    if(op=="profile" || op=="keepMusic") return value=="on" || value=="off" ? QString() : "Use on or off.";
     if(op=="inState") return identifier(value) ? QString() : "Enter a state name.";
     if(op=="panel") {
         const auto f=value.split('|');
@@ -266,13 +301,13 @@ QString checkOperand(const QString &op,const QString &value) {
         return {};
     }
     if (op=="clearHud") return identifier(value) ? QString() : "Enter a HUD label.";
-    if (op=="sound" || op=="soundIdle" || op=="music" || op=="musicOnce") {
+    if (op=="sound" || op=="soundIdle" || op=="music" || op=="queueMusic" || op=="musicOnce") {
         if(value.startsWith("arg.") && identifier(value.mid(4))) return {};
         const auto parts=value.split('|');
         if(score::timed(value) && identifier(parts.first())) {
             score::Sequence sequence;
             if(auto issue=sequence.parse(value);!issue.isEmpty())return issue;
-            if(op=="music" && !sequence.loopAudible()) return "Add a note inside the loop or use Play once.";
+            if((op=="music" || op=="queueMusic") && !sequence.loopAudible()) return "Add a note inside the loop or use Play once.";
             return {};
         }
         if (parts.size()!=3 || !identifier(parts[0]) || !number(parts[1],40,2000))
@@ -580,35 +615,91 @@ QString validateRules(const QJsonArray &rules, GameKind kind) {
     return {};
 }
 
+void PlayState::startMusic(const QString &clip,bool once) {
+    music=clip;
+    musicOnce=once;
+    musicPaused=false;
+    musicTime=markerBeats=fadeLeft=0;
+    musicGain=100;
+    queuedMusic.clear();
+    ++musicSerial;
+}
+
+QString PlayState::requestEffect(const QString &clip,bool idleOnly) {
+    const bool busy=effectLeft>0;
+    const bool skip=effectCooldowns.contains(clip) ||
+        (busy && (idleOnly || nextPriority<effectPriority || (ignoreRepeat && clip==effect)));
+    const auto previous=effect;
+    if(!skip) {
+        effect=clip;
+        effectLeft=score::duration(clip);
+        effectPriority=nextPriority;
+        if(nextCooldown) effectCooldowns[clip]=nextCooldown;
+        ++effectSerial;
+    }
+    nextPriority=nextCooldown=0;
+    ignoreRepeat=false;
+    if(skip) {
+        effectDecision="Skipped "+clip.section('|',0,0);
+        return "fxSkipped";
+    }
+    if(busy) {
+        effectDecision="Interrupted "+previous.section('|',0,0)+" with "+clip.section('|',0,0);
+        return "fxInterrupted";
+    }
+    return {};
+}
+
 void PlayState::advance(int ms,const std::function<void(const QString &)> &fire,
         const std::function<void(const QString &,QUuid)> &owned) {
     // Rules follow game time, including on silent targets. Collect the due
     // events before dispatch so a newly started clip never consumes this frame.
     QStringList audio;
+    for(auto i=effectCooldowns.begin();i!=effectCooldowns.end();) {
+        i.value()-=ms;
+        if(i.value()<=0) i=effectCooldowns.erase(i);
+        else ++i;
+    }
     if(effectLeft>0 && (effectLeft=qMax(0,effectLeft-ms))==0) {
         effect.clear();
+        effectPriority=0;
         audio<<"fxEnd";
     }
     if(!musicPaused && !music.isEmpty()) {
         const bool arranged=score::timed(music);
         const int step=music.section('|',1,1).toInt();
         const int length=arranged ? (musicOnce?score::duration(music):0) : step*(1+music.count(','));
-        const int end=musicOnce ? qMin(length,musicTime+ms) : musicTime+ms;
+        int end=musicTime+(fadeLeft && !fadeTo?qMin(ms,fadeLeft):ms);
+        if(musicOnce) end=qMin(length,end);
         const int quarter=arranged?music.section('|',2,2).section(':',0,0).toInt():4000*step;
         if(quarter>0) {
-            for(int i=qint64(musicTime)*1000/quarter+1;i<=qint64(end)*1000/quarter && audio.size()<16;++i) {
+            const int before=qint64(musicTime)*1000/quarter;
+            const int after=qint64(end)*1000/quarter;
+            const int bar=before-before%4+4;
+            const bool change=!queuedMusic.isEmpty() && after>=bar;
+            const int last=change?bar:after;
+            for(int i=before+1;i<=last && audio.size()<16;++i) {
                 audio<<"musicBeat";
                 if(i%4==0) audio<<"musicBar";
             }
-            musicTime=arranged?end:end%(length*16);
-            if(musicOnce && end==length) {
-                music.clear();
-                musicOnce=false;
-                ++musicSerial;
-                audio<<"musicEnd";
+            if(markerBeats) {
+                markerBeats=qMax(0,markerBeats-(last-before));
+                if(!markerBeats) audio<<"musicCue";
             }
+            bool faded=false;
+            if(fadeLeft) {
+                fadeLeft=qMax(0,fadeLeft-ms);
+                musicGain=(fadeFrom*fadeLeft+fadeTo*(fadeLength-fadeLeft))/fadeLength;
+                faded=!fadeLeft && !fadeTo;
+            }
+            musicTime=arranged?end:end%(length*16);
+            const bool finished=musicOnce && end==length;
+            if(finished) audio<<"musicEnd";
+            if(change || finished || faded) startMusic(queuedMusic);
         }
     }
+    // During a cutscene, keep the mix moving and suspend gameplay events.
+    if(!room.cut.isEmpty()) return;
     QList<QPair<int,QString>> due;
     for (auto it=timers.begin();it!=timers.end();++it) {
         it->remaining-=ms;
@@ -688,6 +779,10 @@ QString PlayState::describe(const QSet<QString> &items) const {
         lines<<it.key()+" = "+QString::number(it.value());
     lines<<QString("Health   %1 / %2").arg(hp).arg(maxHp);
     if (!music.isEmpty()) lines<<"Music   "+music.section('|',0,0)+(musicPaused?" (paused)":musicOnce?" (once)":" (loop)");
+    if(!queuedMusic.isEmpty()) lines<<"Queued   "+queuedMusic.section('|',0,0);
+    if(fadeLeft) lines<<QString("Music level   %1%").arg(musicGain);
+    if(markerBeats) lines<<QString("Marker in %1 beats").arg(markerBeats);
+    if(!effectDecision.isEmpty()) lines<<effectDecision;
     if (effectLeft>0) lines<<"Sound FX   "+effect.section('|',0,0);
     if (!flags.isEmpty()) lines<<""<<"Flags   "+flags.values().join(", ");
     if (!dialogue.isEmpty()) lines<<"Question   "+dialogue[1];
@@ -812,8 +907,9 @@ bool RuleContext::run(const QJsonArray &rules, const QString &trigger, PlayState
         }
         state.traceRow=index;
         state.traceElse=!passed;
-        if(beforeAction) beforeAction(index,event+" → "+action+" "+arg);
-        const auto detail=(action=="sound" || action=="soundIdle" || action=="music" || action=="musicOnce") ? arg.section('|',0,0) : arg;
+        const auto detail=action=="cutscene" ? cutscene::read(arg)["name"].toString() :
+                          (action=="sound" || action=="soundIdle" || action=="music" || action=="queueMusic" || action=="musicOnce") ? arg.section('|',0,0) : arg;
+        if(beforeAction) beforeAction(index,event+" → "+action+" "+detail);
         state.record(QString("#%1  %2 → %3%4 %5").arg(index).arg(event,passed ? "" : "Else ",action,detail));
         QElapsedTimer cost;
         if(state.profiler.enabled) cost.start();
@@ -838,6 +934,12 @@ bool RuleContext::run(const QJsonArray &rules, const QString &trigger, PlayState
             if(state.objectives.contains(arg)) state.track(arg);
         }
         else if(action=="remember") state.remember=true;
+        else if(action=="cutscene") {
+            if(state.room.cut.isEmpty()) {
+                state.room.cut=cutscene::read(arg);
+                state.room.cutTime=-1;
+            }
+        }
         else if(action=="cameraPath") state.room.startCamera(arg);
         else if(action=="profile") {state.profiler={};state.profiler.enabled=arg=="on";}
         else if(action=="body" || action=="leap" || action=="rig" || action=="particles" || action=="panel") {
@@ -942,18 +1044,30 @@ bool RuleContext::run(const QJsonArray &rules, const QString &trigger, PlayState
         }
         else if (action=="hud") state.hud[arg.section('|',0,0)]=arg;
         else if (action=="clearHud") state.hud.remove(arg);
-        else if (action=="sound" || action=="soundIdle" || action=="stopSound") {
-            if(action!="soundIdle" || !state.effectLeft) {
-                state.effect=arg;
-                state.effectLeft=score::duration(arg);
-                ++state.effectSerial;
+        else if (action=="fxPriority") state.nextPriority=arg.toInt();
+        else if (action=="fxCooldown") state.nextCooldown=arg.toInt();
+        else if (action=="fxRepeat") state.ignoreRepeat=arg=="ignore";
+        else if (action=="stopSound") {
+            state.effect.clear();
+            state.effectLeft=state.effectPriority=state.nextPriority=state.nextCooldown=0;
+            state.ignoreRepeat=false;
+            ++state.effectSerial;
+        } else if (action=="sound" || action=="soundIdle") {
+            const auto outcome=state.requestEffect(arg,action=="soundIdle");
+            if(!outcome.isEmpty() && events.size()<32) events<<outcome;
+        } else if (action=="queueMusic" && !state.music.isEmpty()) state.queuedMusic=arg;
+        else if (action=="keepMusic") state.roomMusic=arg=="on";
+        else if (action=="musicMarker") state.markerBeats=state.music.isEmpty()?0:arg.toInt();
+        else if (action=="fadeIn" || action=="fadeOut") {
+            if(!state.music.isEmpty()) {
+                state.fadeLength=state.fadeLeft=arg.toInt();
+                state.fadeFrom=state.musicGain=action=="fadeIn"?0:state.musicGain;
+                state.fadeTo=action=="fadeIn"?100:0;
             }
-        } else if (action=="music" || action=="musicOnce" || action=="stopMusic") {
-            state.music=arg;
-            state.musicOnce=action=="musicOnce";
-            state.musicPaused=false;
-            state.musicTime=0;
-            ++state.musicSerial;
+        } else if (action=="music" || action=="queueMusic" || action=="musicOnce" || action=="stopMusic") {
+            const bool preserve=state.roomMusic==1 && event=="start" && !arg.isEmpty()
+                && state.music==arg && state.musicOnce==(action=="musicOnce");
+            if(!preserve) state.startMusic(arg,action=="musicOnce");
         } else if (action=="pauseMusic" || action=="resumeMusic") {
             if(!state.music.isEmpty()) state.musicPaused=action=="pauseMusic";
         }
@@ -1064,6 +1178,7 @@ int PlayState::roll(int range) {
 }
 
 void PlayState::leaveRoom() {
+    if(roomMusic==0) startMusic({});
     // Project controls span rooms. Only Bind control rules and physical presses are local.
     controls.bindings.clear();
     controls.held.clear();
@@ -1113,7 +1228,7 @@ QJsonObject PlayState::snapshot(const QSet<QString> &items) const {
     for(auto i=controls.bindings.begin();i!=controls.bindings.end();++i) keys[i.key()]=i.value();
     QJsonObject journal;
     for(auto it=objectives.begin();it!=objectives.end();++it) journal[it.key()]=it.value();
-    return {{"objectives",journal},{"tracked",tracked},{"visits",visits},{"remember",remember},{"roomTools",room.save()},{"profile",profiler.enabled},{"keys",keys},{"motion",motion.save()},{"hp",hp},{"maxHp",maxHp},{"hud",widgets},{"music",music},{"musicPaused",musicPaused},{"musicOnce",musicOnce},{"version",1},{"counters",counts},{"bag",bag},{"flags",QJsonArray::fromStringList(flags.values())},
+    return {{"objectives",journal},{"tracked",tracked},{"visits",visits},{"remember",remember},{"roomTools",room.save()},{"profile",profiler.enabled},{"keys",keys},{"motion",motion.save()},{"hp",hp},{"maxHp",maxHp},{"hud",widgets},{"music",music},{"roomMusic",roomMusic},{"musicPaused",musicPaused},{"musicOnce",musicOnce},{"version",1},{"counters",counts},{"bag",bag},{"flags",QJsonArray::fromStringList(flags.values())},
             {"zones",QJsonArray::fromStringList(zones.values())},{"seed",int(random)},
             {"timers",deadlines},{"hidden",ids(hidden)},{"disabled",ids(disabled)},{"solid",collision}};
 }
@@ -1138,6 +1253,9 @@ bool PlayState::restore(const QJsonObject &data,QSet<QString> &items) {
     for (auto it=widgets.begin();it!=widgets.end();++it)
         if (checkOperand("hud",it.value().toString()).isEmpty()) fresh.hud[it.key()]=it.value().toString();
     if (checkOperand(data["musicOnce"].toBool()?"musicOnce":"music",data["music"].toString()).isEmpty()) fresh.music=data["music"].toString();
+    fresh.roomMusic=qBound(-1,data["roomMusic"].toInt(-1),1);
+    fresh.musicSerial=musicSerial+1;
+    fresh.effectSerial=effectSerial+1;
     fresh.musicPaused=data["musicPaused"].toBool();
     fresh.musicOnce=data["musicOnce"].toBool();
     const auto deadlines=data["timers"].toObject();

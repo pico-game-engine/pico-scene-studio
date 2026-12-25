@@ -1,4 +1,5 @@
 #include "tool_form.hpp"
+#include "cutscene.hpp"
 #include "studio_icons.hpp"
 #include "gameplay.hpp"
 #include "tile_workspace.hpp"
@@ -88,6 +89,7 @@ class TileBoard : public QWidget {
             if(debugger && debugger->paused) return;
             if (mode!=Walking || paused || !state.dialogue.isEmpty() || !needsTick()) { logicTimer.stop(); return; }
             const auto dt=logicTime.restart();
+            if(!state.room.cut.isEmpty()) {stepCut(int(qMin<qint64>(60000,dt)),false);return;}
             for(auto name:state.controls.active()) runRules("held:"+name);
             if(mode!=Walking || !state.dialogue.isEmpty()) return;
             auto &m=state.motion;
@@ -128,8 +130,50 @@ class TileBoard : public QWidget {
     QString current;
     bool needsTick() const {
         const auto &m=state.motion;
-        return state.audioActive() || !state.timers.isEmpty() || !state.controls.held.isEmpty() || m.physics ||
+        return !state.room.cut.isEmpty() || state.audioActive() || !state.effectCooldowns.isEmpty() || !state.timers.isEmpty() || !state.controls.held.isEmpty() || m.physics ||
             m.pan || m.shake || m.poseTime || !m.clips.isEmpty();
+    }
+    void seekCut(const cutscene::Plan &plan,int at) {
+        QStringList ignored;
+        if(plan.tracks.contains("player"))
+            player=KeyPose::sample(plan.tracks["player"],at,at,ignored).point.toPoint();
+        if(plan.tracks.contains("camera")) {
+            state.motion.follow=false;
+            state.motion.focus=KeyPose::sample(plan.tracks["camera"],at,at,ignored).point;
+        }
+    }
+    TileMotion beforeCut;
+    void stepCut(int ms,bool skip) {
+        auto &room=state.room;
+        const cutscene::Plan plan(room.cut);
+        const int before=room.cutTime;
+        const int at=skip?plan.duration:qMin(plan.duration,qMax(0,before)+ms);
+        if(before<0) {beforeCut=state.motion;state.controls.held.clear();}
+        room.cutTime=at;
+        seekCut(plan,at);
+        if(ms && (state.audioActive() || !state.effectCooldowns.isEmpty())) state.advance(ms,[](const QString &){});
+        if(!skip) for(const auto &cue:plan.cues) if(cue[0].toInt()>before && cue[0].toInt()<=at) {
+            const auto value=cue[2].toString();
+            if(cue[1]=="message") {notice=value;noticeTime.start();}
+            else if(cue[1]=="music") state.startMusic(value);
+            else {state.requestEffect(value,false);++state.counters[plan.name+"Sounds"];}
+        }
+        tracks.sync(state);
+        if(at>=plan.duration) {
+            state.motion=beforeCut;
+            state.motion.grounded=session.blocked(player+QPoint(0,1));
+            room.cut={};room.cutTime=-1;
+            state.counters[plan.name+"Skipped"]=int(skip);
+            runRules("signal:"+plan.name+"Done");
+            if(mode==Won) modeChanged();
+        }
+        update();
+    }
+    void scrub(const QJsonObject &data,int at) {
+        session=source;field=source.rows;mode=Walking;
+        player=source.start();state.motion={};
+        seekCut(cutscene::Plan(data),at);
+        update();
     }
     void animate(int dt) {
         const auto &m=state.motion;
@@ -421,6 +465,10 @@ class TileBoard : public QWidget {
             return;
         }
         if (mode!=Walking) return;
+        if(!state.room.cut.isEmpty()) {
+            if(!e->isAutoRepeat() && (e->key()==Qt::Key_Return || e->key()==Qt::Key_Enter)) stepCut(0,true);
+            e->accept();return;
+        }
         if (!state.dialogue.isEmpty()) {
             const int count=state.dialogue.size()-2;
             if (e->key()==Qt::Key_Up || e->key()==Qt::Key_Left) state.choice=(state.choice+count-1)%count;
@@ -638,6 +686,13 @@ class TileBoard : public QWidget {
     TrackPlayer tracks;
     QSoundEffect *chime=nullptr;
 };
+
+QWidget *tileCutPreview(TileGame &game,QWidget *parent) {
+    return new TileBoard(game,parent);
+}
+void scrubTileCut(QWidget *view,const QJsonObject &sequence,int at) {
+    static_cast<TileBoard*>(view)->scrub(sequence,at);
+}
 
 TileWorkspace::TileWorkspace(TileGame &game, std::function<void()> beforeEdit, QWidget *parent, QWidget *commandHost)
     : QWidget(parent), game(game), beforeEdit(std::move(beforeEdit)) {

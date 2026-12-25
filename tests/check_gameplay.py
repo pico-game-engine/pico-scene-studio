@@ -205,6 +205,57 @@ def mixed_audio():
             player["_audio_action"](vm,"stopMusic","")
 mixed_audio()
 
+def playback_controls(speaker):
+    clock=0
+    events=[]
+    game=dict(ticks_ms=lambda:clock,ticks_add=lambda a,b:a+b,ticks_diff=lambda a,b:a-b)
+    exec((root/"scene/gameplay.py").read_text(),game)
+    game.update(_ending="",_pico_tones=True,_trigger=lambda vm,key:events.append(key))
+    vm=SimpleNamespace(audio=SimpleNamespace(volume=80,play_note=lambda note:None) if speaker else None)
+    def advance(ms):
+        nonlocal clock
+        clock+=ms
+        game["_advance_audio_clock"](vm)
+        game["_tick_audio"](vm)
+    def play(op,arg=""):
+        return game["_audio_action"](vm,op,arg,"start")
+    with patch.dict(sys.modules,{"picoware.system.audio":SimpleNamespace(AudioNote=lambda hz,*args:hz)}):
+        play("music","A|100|440,330")
+        play("keepMusic","on");play("musicMarker","2");play("fadeIn","400")
+        play("queueMusic","B|100|220")
+        advance(200)
+        assert game["_mix"]["gain"]==50
+        if speaker: assert vm.audio.volume==40
+        play("pauseMusic");advance(1000)
+        if speaker: assert vm.audio.volume==80
+        game["_leave_room"]()
+        play("music","A|100|440,330")
+        assert game["_audio_clock"]["music"][1]==200
+        play("resumeMusic");advance(600)
+        assert events.count("musicCue")==1
+        advance(800)
+        assert game["_music"]=="B|100|220"
+        play("fadeOut","200");advance(100);advance(100)
+        assert not game["_music"] and events.count("musicCue")==1
+        if speaker: assert vm.audio.volume==80
+        play("musicOnce","A|100|440");play("queueMusic","B|100|220")
+        advance(100)
+        assert game["_music"]=="B|100|220" and events.count("musicEnd")==1
+        play("fxPriority","5");play("fxCooldown","500");play("sound","Coin|200|880")
+        assert play("sound","Step|100|110")=="fxSkipped"
+        play("fxPriority","6")
+        assert play("sound","Door|100|220")=="fxInterrupted"
+        play("fxPriority","6");play("fxRepeat","ignore")
+        assert play("sound","Door|100|220")=="fxSkipped"
+        advance(200)
+        assert play("sound","Coin|200|880")=="fxSkipped"
+        advance(300)
+        assert play("sound","Coin|200|880") is None
+        play("stopSound");play("stopMusic")
+        assert not game["_tracks"] and not game["_audio_clock"] and not game["_tone"]
+for speaker in (False,True):
+    playback_controls(speaker)
+
 audio_calls = [
     ["pickup","always","","call","rewardAudio|music@Loop@125@262.0.330.392,fx@Coin@80@784.1047|local.played"],
     ["function:rewardAudio|theme:music,jingle:fx|bool","always","","music","arg.theme"],

@@ -27,6 +27,8 @@ struct KeyPose {
     static KeyPose sample(const QString &keys,int before,int now,QStringList &events);
 };
 struct RoomTools {
+    QJsonObject cut;
+    int cutTime=-1;
     QString cameraKeys;
     int cameraTime=0;
     QStringList cues;

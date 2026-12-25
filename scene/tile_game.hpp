@@ -56,5 +56,6 @@ struct TileGame {
         int rule=-1;
     };
     Check check(const QJsonArray &actions) const;
+    QString cutsceneError(const QJsonArray &actions) const;
     QString playError() const { return check(rules).error; }
 };

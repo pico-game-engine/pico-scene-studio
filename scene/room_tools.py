@@ -12,6 +12,7 @@ class _RoomTools:
         self.effect,self.panel = None,None
         self.age = 0
         self.keys,self.time = None,0
+        self.cut = None
 
     def snapshot(self):
         return [list(self.boxes.items()),[[i]+m for i,m in self.machines.items()],
@@ -86,6 +87,9 @@ class _RoomTools:
         self.remaining = 0
 
     def view(self):
+        if self.cut and self.cut[4]:
+            x,z,y,yaw,_ = _sample(self.cut[4],0,max(0,self.cut[6]))
+            return x,z,y,radians(yaw)
         if self.keys:
             x,z,y,yaw,_ = _sample(self.keys,self.time,self.time)
             return x,z,y,radians(yaw)

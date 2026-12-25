@@ -40,10 +40,48 @@ def capture(vm):
             vm.storage.remove(SHOT)
 
 
+def desktop_manager():
+    from picoware.applications import desktop
+    from picoware.system.view import View
+
+    # Background update prompts are modal. Isolate the test desktop from
+    # network checks without answering a prompt or changing saved settings.
+    class OfflineManager(ViewManager):
+        @property
+        def has_wifi(self):
+            return False
+
+    vm = OfflineManager()
+    vm.add(View("desktop_view", desktop.run, desktop.start, desktop.stop), True)
+    if not vm.current_view.active or vm.current_view.name != "desktop_view":
+        raise RuntimeError("Could not start Picoware desktop")
+    return vm
+
+
+def check_return(vm, game):
+    from picoware.system.buttons import BUTTON_BACK
+    if vm._stack_depth != 1 or vm.current_view.name != APP:
+        raise RuntimeError("Expected the game above the desktop")
+    t = time.ticks_ms()
+    if hasattr(game, "_key_frame"):
+        game.run(vm, (1, BUTTON_BACK, BUTTON_BACK))
+    else:
+        vm._button = BUTTON_BACK
+        vm.current_view.run(vm)
+    vm.reset_input()
+    elapsed = time.ticks_diff(time.ticks_ms(), t)
+    for i in range(30):
+        if (not vm.run() or vm._stack_depth or not vm.current_view.active
+                or vm.current_view.name != "desktop_view"):
+            raise RuntimeError("Back did not return to an active desktop")
+        time.sleep_ms(100)
+    return elapsed
+
+
 def test():
     if BOARD_ID != BOARD_PICOCALC_PICO_2W:
         raise ValueError("Select a PicoCalc Pico 2 W")
-    vm = ViewManager()
+    vm = desktop_manager() if CHECK_BACK else ViewManager()
     if not vm.storage.mount_vfs():
         raise OSError('Could not mount the SD card')
     verify(vm)
@@ -90,10 +128,23 @@ def test():
                 maxMs=slow,heldMaxMs=held,meanMs=total//max(count,1),mode=vm.draw.get_mode(),
                 screen=(getattr(game,"_screen",None) or {}).get("kind","level"),
                 room=getattr(game,"_room",""),counters=getattr(game,"_counters",{}))
-    print("STUDIO_PLAY",json.dumps(info))
     if SHOT:
         capture(vm)
-    game.stop(vm)
+    if CHECK_BACK:
+        # Keep the first session's counters even when stop clears the game.
+        info["counters"] = dict(info["counters"])
+        info["backMs"] = check_return(vm, game)
+        del game
+        gc.collect()
+        if not vm.create_view("picoware/apps/games/"+APP) or not vm.current_view.active:
+            raise RuntimeError("Relaunch failed")
+        vm.current_view.run(vm)
+        info["secondBackMs"] = check_return(vm, sys.modules[APP])
+        info["desktopUpdates"] = 60
+        info["relaunched"] = True
+    else:
+        game.stop(vm)
+    print("STUDIO_PLAY",json.dumps(info))
     print("STUDIO_DONE",EXPECTED)
 
 

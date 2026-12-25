@@ -26,7 +26,7 @@ bool ActorRoom::start(const Scene &room,const Library &library) {
                 auto name="contact:"+arg.section('|',0,0);
                 if(!triggers.contains(name)) triggers<<name;
             }
-            dynamic|=actorAction(op);
+            dynamic|=actorAction(op) || op=="cutscene";
         }
     }
     if (!dynamic && !radius && !fps && triggers.isEmpty()) return false;

@@ -200,6 +200,29 @@ static QString edit(Sequence &s,const Obj &a) {
                 const Note n{a["tie"].toBool()?-hz:hz,ticks};
                 if(op=="insert") p.notes.insert(start,n);
                 else for(int i=start;i<start+count;++i) p.notes[i]=n;
+            } else if(op=="repeat") {
+                // Duplicate only the selected steps, not the whole pattern.
+                p.notes=p.notes.first(start+count)+p.notes.mid(start,count)+p.notes.mid(start+count);
+            } else if(op=="arpeggio" || op=="vary") {
+                const int shift=a["semitones"].toInt(100);
+                if(shift< -12 || shift>12 || !shift) return "Choose a nonzero interval of up to 12 semitones.";
+                QList<Note> replacement;
+                for(int i=start;i<start+count;++i) {
+                    const auto n=p.notes.at(i);
+                    if(!n.hz) {replacement.append(n);continue;}
+                    if(n.hz<0) return "Select untied notes to change their pitch.";
+                    if(op=="arpeggio") {
+                        if(n.ticks<3) return "An arpeggio needs at least three ticks.";
+                        for(int j=0;j<3;++j) replacement.append(Note{
+                            qRound(n.hz*std::exp2(j*shift/12.)),(j+1)*n.ticks/3-j*n.ticks/3});
+                    } else {
+                        // Repeatable variation keeps a preview identical on Apply.
+                        const int radius=qAbs(shift);
+                        const int offset=(n.hz*31+i*131+n.ticks*17)%(2*radius+1)-radius;
+                        replacement.append(Note{qRound(n.hz*std::exp2(offset/12.)),n.ticks});
+                    }
+                }
+                p.notes=p.notes.first(start)+replacement+p.notes.mid(start+count);
             } else if(op=="quantize" || op=="transpose") {
                 int grid=a["grid"].toInt(-1), shift=a["semitones"].toInt(100);
                 if(op=="quantize" && (grid<1 || grid>7680)) return "Set a grid from 1 to 7680 ticks.";

@@ -11,6 +11,8 @@ class Session final : public LiveSession, private Transport {
     QString input,output,chip,lastError;
     QByteArray last;
     int received=0,sent=0;
+    QElapsedTimer inputWatch;
+    bool disconnected=false;
     bool monitorKeys=false;
     QList<Song> past,future;
 
@@ -25,6 +27,17 @@ class Session final : public LiveSession, private Transport {
     }
     QSet<int> backingMute;
     void poll(int limit=256) {
+        monitorTransport();
+        if(!disconnected && input!="virtual" && inputWatch.isValid() && inputWatch.elapsed()>=500) {
+            inputWatch.restart();
+            if(!portsIO.subscribed(input)) {
+                disconnected=true;
+                lastError="Input disconnected. Stop or cancel the take, then close and reopen the port.";
+                if(playing) halt();
+                if(recording) releaseInput();
+            }
+        }
+        if(disconnected) return;
         for(int i=0;i<limit;++i) {
             const auto bytes=portsIO.receive();
             if(bytes.isEmpty()) break;
@@ -50,6 +63,9 @@ class Session final : public LiveSession, private Transport {
         result["recordedNotes"]=liveNotes.size();
         result["elapsedMs"]=recordedMs();
         result["tick"]=recording?positionTick():playing?playbackTick():0;
+        result["inputDisconnected"]=disconnected;
+        result["clockLosses"]=clockLosses;
+        result["maxPollGapMs"]=maxPollGap;
         result["waitingForClock"]=recording && missingClock();
         result["waitingForNote"]=recording && waitKey;
         result["beatsLeft"]=recording?beatsLeft():0;
@@ -134,12 +150,15 @@ public:
                 if(!issue.isEmpty()) return error(issue);
             }
             input=in;output=out;chip=voice;song=std::move(source);
+            disconnected=false;inputWatch.start();clockLosses=0;maxPollGap=0;
             monitorKeys=args["monitorKeys"].toBool();
             received=sent=0;last.clear();lastError.clear();full=false;
             timer.start(5);
             return status();
         }
         if(!active()) return error("Open a MIDI session first.");
+        if(disconnected && (op=="record" || op=="play"))
+            return error("Close and reopen the disconnected input first.");
         if(op=="event") {
             if(args["hex"].toString().size()>6) return error("One channel message per event.");
             const auto text=args["hex"].toString().toLatin1();
@@ -164,7 +183,7 @@ public:
             }
             clearTake();
             if(op=="close") {
-                timer.stop();portsIO.connect({},{});
+                timer.stop();portsIO.connect({},{});inputWatch.invalidate();disconnected=false;
                 input.clear();output.clear();chip.clear();last.clear();monitorKeys=false;
                 received=sent=0;lastError.clear();full=false;
                 song={};past.clear();future.clear();

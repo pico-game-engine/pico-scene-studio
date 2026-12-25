@@ -4424,6 +4424,7 @@ void Editor::buildApp(BuildTarget targetKind) {
             bool ok=false;
             const auto keys=QInputDialog::getText(this,"Test Installed Game",
                 "Enter device keys separated by spaces, e.g. enter j right:500 wait:250. Type colon for the colon key.\n"
+                "End with back to test desktop return and relaunch with desktop network checks off.\n"
                 "Studio verifies the SD copy, runs it, captures the screen and restarts Picoware.\n"
                 "Playing can change game saves.",QLineEdit::Normal,"wait:250",&ok);
             if(!ok) return;

@@ -66,7 +66,7 @@ def _mesh_from_data(data):
 
 def _batch(source):
     line = source.readline()
-    if not line.startswith(b"#@batch "):
+    if not (line.startswith(b"#@batch ") or line.startswith(b"#@chunk ")):
         raise ValueError("Missing geometry batch")
     return json.loads(line[8:])
 
@@ -95,7 +95,7 @@ _mesh_cache = {}
 _cache_left = 0
 
 
-def _stream_batches(source, span):
+def _stream_batches(source, span, pin=True):
     global _cache_left
     at, end = span
     while at < end:
@@ -105,7 +105,8 @@ def _stream_batches(source, span):
             yield batch
             continue
         start = at
-        source.seek(start)
+        if pin or start==span[0]:
+            source.seek(start)
         owner, caster, encoded = _batch(source)
         at = source.tell()
         if owner in _hidden or caster in _hidden or owner in _invisible or caster in _invisible:
@@ -114,7 +115,7 @@ def _stream_batches(source, span):
         batch = (owner, caster, _mesh_from_data(data))
         # Budget for native triangles, wrapper and dictionary overhead.
         cost = 256 + 64*(len(data)//38)
-        if cost <= _cache_left:
+        if pin and cost <= _cache_left:
             _mesh_cache[start] = (at, batch)
             _cache_left -= cost
         yield batch
@@ -158,7 +159,7 @@ def _sample_grid(n, heights, x, z):
     return .01*(d*(x+z-1)+b*(1-z)+c*(1-x))
 
 
-def _terrain_chunk(grid, colors, index=None):
+def _terrain_chunk(grid, colors, index=None, row=None):
     # Shared sample grid, native render mesh per chunk, no triangle colliders.
     n, width, depth, side, rise, heights, meshes = grid
     across = n//side
@@ -169,12 +170,18 @@ def _terrain_chunk(grid, colors, index=None):
         meshes.append((((x0+side*.5)/n-.5)*width, ((z0+side*.5)/n-.5)*depth, colors))
         return
     mesh = engine.Sprite3D(False)
-    if not mesh.reserve_triangles(2*side*side):
+    rows = side if row is None else 1
+    if not mesh.reserve_triangles(2*side*rows):
+        if index is not None and row is None and side>1:
+            return None
         raise MemoryError("Could not load terrain")
     mesh.set_depth_sort_enabled(True)
     sx, sy, sz = width*_LAND_SCALE, rise*.01*_LAND_SCALE, depth*_LAND_SCALE
     pos = 0
-    for j in range(z0, z0+side):
+    if row is not None:
+        z0 += row
+        pos = row*side*4
+    for j in range(z0, z0+rows):
         z, t = (j/n-.5)*sz, ((j+1)/n-.5)*sz
         for i in range(x0, x0+side):
             x, r = (i/n-.5)*sx, ((i+1)/n-.5)*sx
@@ -214,7 +221,19 @@ def _draw_terrain(direction, source=None):
         if isinstance(mesh, int):
             source.seek(mesh)
             colors = _unpack(json.loads(source.readline()[7:])[0])
-            mesh = _terrain_chunk(_terrain[index][5], colors, slot)
+            grid = _terrain[index][5]
+            mesh = _terrain_chunk(grid, colors, slot)
+            if mesh is None:
+                # A fragmented heap may have room for a row but not a full
+                # 128-triangle patch. Keep the SD colors and draw far rows first.
+                collect()
+                side = grid[3]
+                rows = range(side-1,-1,-1) if aim.y>0 else range(side)
+                for row in rows:
+                    strip = _terrain_chunk(grid, colors, slot, row)
+                    _level.render_3d_sprite(strip, eye, aim, height)
+                    del strip
+                continue
         _level.render_3d_sprite(mesh, eye, aim, height)
 
 
@@ -339,6 +358,8 @@ def _load_room(name, vm=None, restoring=False):
     _batches = []
     _events.clear()
     _open_targets.clear()
+    if _mix.get("keep")==0:
+        _audio_action(vm,"stopMusic","")
     _leave_room()
     _ground = None
     _terrain.clear()
@@ -353,8 +374,14 @@ def _load_room(name, vm=None, restoring=False):
             if line == b"#@end\n":
                 break
             tag, raw = line[2:].split(b" ", 1)
-            if tag == b"shape":
-                _shapes.append(offset)
+            if tag in (b"shape", b"paged"):
+                # Avoid doubling a contiguous list of hundreds of offsets on
+                # a fragmented heap. The high bit of the ID remains the road flag.
+                if not _shapes or len(_shapes[-1])==64:
+                    _shapes.append([])
+                _shapes[-1].append(offset)
+                if tag == b"paged":
+                    source.seek(source.tell()+json.loads(raw)[2])
                 continue
             if tag == b"frame":
                 # Frames follow their sprite record in pose/direction order.
@@ -370,7 +397,7 @@ def _load_room(name, vm=None, restoring=False):
                 # fragment the heap. Terrain, rivals and unloaded props keep slots.
                 _objects = [None] * count
                 # Wider cells limit the number of small bytearrays in cities.
-                _pages.pitch = 32 if count>=1000 else 8
+                _pages.pitch = 84 if count>=1000 else 8
                 next_object = 0
                 _heading = radians(degrees)
             elif tag == b"obstacle":
@@ -484,6 +511,7 @@ def _restart(vm):
     global _ending, _message, _prompt, _failed
     _failed = False
     _inventory.clear()
+    _quiet(vm)
     _reset_logic()
     _inherit(_inventory)
     _done.clear()
@@ -915,7 +943,7 @@ def _draw(draw):
 
 
 def _render_room(draw):
-    if _sd_stream and (_ground or _batches or _terrain):
+    if _sd_stream and (_ground or _batches or _terrain or _models):
         with open(_DATA_FILE, "rb") as source:
             _draw_scene(draw, source)
     else:
@@ -959,7 +987,7 @@ def _draw_scene(draw, source=None):
                 if _profile:
                     start = ticks_us()
                 if poly is None:
-                    _draw_model(info,eye,direction)
+                    _draw_model(info,eye,direction,source)
                 else:
                     _draw_sprite_part(draw, info, poly)
                 if _profile:
@@ -1015,6 +1043,10 @@ def run(vm, button=None):
     if _dialogue:
         if _choose(vm,button,interact):
             _draw(vm.draw)
+        return
+    if _rt and _rt.cut:
+        _step_cut(vm,interact)
+        _draw(vm.draw)
         return
     timed = _tick_timers(vm)
     if _ending or _dialogue or (_rt and _rt.panel) or (timed and _restored):

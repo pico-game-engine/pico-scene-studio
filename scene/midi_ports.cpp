@@ -3,9 +3,25 @@
 #include <QSettings>
 #ifdef STUDIO_ALSA_MIDI
 #include <alsa/asoundlib.h>
+#elif defined(STUDIO_RTMIDI)
+#if __has_include(<RtMidi.h>)
+#include <RtMidi.h>
+#else
+#include <rtmidi/RtMidi.h>
+#endif
 #endif
 
 namespace studio_midi {
+#ifdef STUDIO_RTMIDI
+static QString portLabel(RtMidi &device,unsigned index) {
+    return QString("%1 · %2").arg(index).arg(QString::fromStdString(device.getPortName(index)));
+}
+static int portIndex(RtMidi &device,const QString &label) {
+    bool ok=false;
+    const auto index=label.section(' ',0,0).toUInt(&ok);
+    return ok && index<device.getPortCount() && portLabel(device,index)==label?int(index):-1;
+}
+#endif
 struct Ports::Impl {
 #ifdef STUDIO_ALSA_MIDI
     snd_seq_t *seq=nullptr;
@@ -25,6 +41,10 @@ struct Ports::Impl {
         if(encoder) snd_midi_event_free(encoder);
         if(seq) snd_seq_close(seq);
     }
+#elif defined(STUDIO_RTMIDI)
+    std::unique_ptr<RtMidiIn> in;
+    std::unique_ptr<RtMidiOut> out;
+    std::vector<unsigned char> bytes;
 #endif
 };
 Ports::Ports()=default;
@@ -33,7 +53,7 @@ Ports::~Ports() {panic();}
 QString resolveInput(const QJsonArray &inputs,const QString &saved) {
     if(saved.isEmpty() || saved=="virtual") return "virtual";
     if(inputs.contains(saved)) return saved;
-    // ALSA can renumber clients after a reboot. Only follow a unique name.
+    // Port indices can change after a reboot. Only follow a unique name.
     const auto name=saved.section(" · ",1);
     QString match;
     for(const auto &v:inputs) if(!name.isEmpty() && v.toString().section(" · ",1)==name) {
@@ -79,6 +99,16 @@ QJsonObject ports() {
         }
         snd_seq_close(seq);
     }
+#elif defined(STUDIO_RTMIDI)
+    try {
+        RtMidiIn in;
+        RtMidiOut out;
+        for(unsigned i=0,n=in.getPortCount();i<n;++i) inputs.append(portLabel(in,i));
+        for(unsigned i=0,n=out.getPortCount();i<n;++i) outputs.append(portLabel(out,i));
+        backend="RtMidi";
+    } catch(const std::exception &) {
+        inputs={};outputs={};backend="RtMidi unavailable";
+    }
 #endif
     const auto saved=QSettings("PicoGameEngine","SceneStudio").value(inputSetting,"virtual").toString();
     return {{"backend",backend},{"inputs",inputs},{"outputs",outputs},
@@ -100,6 +130,27 @@ QString Ports::connect(const QString &input,const QString &output) {
     next->output=!output.isEmpty();
     state=std::move(next);
     return {};
+#elif defined(STUDIO_RTMIDI)
+    try {
+        auto next=std::make_unique<Impl>();
+        if(!input.isEmpty()) {
+            next->in=std::make_unique<RtMidiIn>(RtMidi::UNSPECIFIED,"Pico Scene Studio",4096);
+            const int index=portIndex(*next->in,input);
+            if(index<0) return "MIDI input changed. Refresh ports.";
+            next->in->ignoreTypes(true,false,true);
+            next->in->openPort(index,"Studio input");
+            if(!next->in->isPortOpen()) return "Cannot connect MIDI input.";
+        }
+        if(!output.isEmpty()) {
+            next->out=std::make_unique<RtMidiOut>();
+            const int index=portIndex(*next->out,output);
+            if(index<0) return "MIDI output changed. Refresh ports.";
+            next->out->openPort(index,"Studio output");
+            if(!next->out->isPortOpen()) return "Cannot connect MIDI output.";
+        }
+        state=std::move(next);
+        return {};
+    } catch(const std::exception &) {return "Cannot open RtMidi port. Refresh ports.";}
 #else
     return "No live MIDI backend in this build.";
 #endif
@@ -116,6 +167,10 @@ bool Ports::subscribed(const QString &input) const {
     snd_seq_port_subscribe_set_sender(subscription,&sender);
     snd_seq_port_subscribe_set_dest(subscription,&dest);
     return snd_seq_get_port_subscription(state->seq,subscription)>=0;
+#elif defined(STUDIO_RTMIDI)
+    try {
+        return state && state->in && state->in->isPortOpen() && portIndex(*state->in,input)>=0;
+    } catch(const std::exception &) {return false;}
 #else
     Q_UNUSED(input);
     return false;
@@ -132,6 +187,13 @@ QByteArray Ports::receive() {
         snd_seq_free_event(e);
         if(size>0) return QByteArray(reinterpret_cast<char*>(bytes),size);
     }
+#elif defined(STUDIO_RTMIDI)
+    if(state && state->in) try {
+        auto &data=state->bytes;
+        state->in->getMessage(&data);
+        if(!data.empty() && data.size()<=3)
+            return QByteArray(reinterpret_cast<const char*>(data.data()),qsizetype(data.size()));
+    } catch(const std::exception &) {state->in.reset();}
 #endif
     return {};
 }
@@ -147,6 +209,12 @@ bool Ports::send(const QByteArray &data) {
     snd_seq_ev_set_subs(&event);
     snd_seq_ev_set_direct(&event);
     return snd_seq_event_output_direct(state->seq,&event)>=0;
+#elif defined(STUDIO_RTMIDI)
+    if(!state || !state->out || data.isEmpty()) return false;
+    try {
+        state->out->sendMessage(reinterpret_cast<const unsigned char*>(data.constData()),size_t(data.size()));
+        return true;
+    } catch(const std::exception &) {return false;}
 #else
     return false;
 #endif

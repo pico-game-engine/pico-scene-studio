@@ -74,11 +74,18 @@ def _clear_actors():
 def _read_model(source, i, row):
     x,z,y,shape = row
     if shape not in _buffers:
-        source.seek(_shapes[shape&32767])
-        encoded = json.loads(source.readline()[8:])[0]
-        collider = _collider([0,0,0,encoded])
-        mesh = _mesh_from_data(collider[5])
-        mesh.set_depth_sort_enabled(True)
+        key = shape&32767
+        source.seek(_shapes[key//64][key%64])
+        line = source.readline()
+        if line.startswith(b"#@paged "):
+            low,high,size = json.loads(line[8:])
+            collider = (0,0,low,high,0,_geometry(source,size,True))
+        else:
+            collider = _collider([0,0,0,json.loads(line[8:])[0]])
+        mesh = None
+        if not isinstance(collider[5],tuple):
+            mesh = _mesh_from_data(collider[5])
+            mesh.set_depth_sort_enabled(True)
         _buffers[shape] = (mesh,collider)
     _,_,low,high,_,data = _buffers[shape][1]
     if shape&32768:
@@ -142,16 +149,27 @@ def _road_height(x,z,top):
         px,pz = x-cx,z-cz
         if not (lo[0]<=px<=hi[0] and lo[2]<=pz<=hi[2]) or h+hi[1]<=top:
             continue
-        for offset in range(0,len(data),38):
-            ox,y,oz,x1,y1,z1,x2,y2,z2 = unpack_from("<9f",data,offset)
-            ax,az,bx,bz = x1-ox,z1-oz,x2-ox,z2-oz
-            det = ax*bz-az*bx
-            if abs(det)<.0000001:
-                continue
-            u = ((px-ox)*bz-(pz-oz)*bx)/det
-            v = (ax*(pz-oz)-az*(px-ox))/det
-            if u>=-.00001 and v>=-.00001 and u+v<=1.00001:
-                top = max(top,h+y+u*(y1-y)+v*(y2-y))
+        if isinstance(data,tuple):
+            with open(_DATA_FILE,"rb") as source:
+                source.seek(data[0])
+                while source.tell()<data[1]:
+                    top = _road_top(px,pz,h,top,_unpack(_batch(source)[2]))
+        else:
+            top = _road_top(px,pz,h,top,data)
+    return top
+
+
+def _road_top(px,pz,h,top,data):
+    for offset in range(0,len(data),38):
+        ox,y,oz,x1,y1,z1,x2,y2,z2 = unpack_from("<9f",data,offset)
+        ax,az,bx,bz = x1-ox,z1-oz,x2-ox,z2-oz
+        det = ax*bz-az*bx
+        if abs(det)<.0000001:
+            continue
+        u = ((px-ox)*bz-(pz-oz)*bx)/det
+        v = (ax*(pz-oz)-az*(px-ox))/det
+        if u>=-.00001 and v>=-.00001 and u+v<=1.00001:
+            top = max(top,h+y+u*(y1-y)+v*(y2-y))
     return top
 
 
@@ -425,16 +443,28 @@ def _model_views(views,fx,fz):
     views.sort(key=lambda view: -view[0])
 
 
-def _draw_model(i,eye,direction):
-    x,z,_,_,h,_ = _objects[i]
+def _draw_model(i,eye,direction,source=None):
+    x,z,_,_,h,data = _objects[i]
     mesh = _buffers[_models[i]][0]
-    mesh.set_position(Vector(x,z,h))
-    mesh.set_rotation_y(_yaw.get(i,0))
+    position = Vector(x,z,h)
+    yaw = _yaw.get(i,0)
     # Scale the eye around the mesh pivot. Shared native buffers stay immutable.
     k = _scale.get(i,1)
     if k!=1:
         eye = Vector(x+(eye.x-x)/k,z+(eye.y-z)/k)
-    _level.render_3d_sprite(mesh,eye,direction,h+(_eye_height-h)/k)
+    height = h+(_eye_height-h)/k
+    if mesh is None:
+        # Paging evicts these shapes. Pinning their batches permanently
+        # would fragment the heap and outlive their activation radius.
+        for _,_,part in _stream_batches(source,data,False):
+            part.set_depth_sort_enabled(True)
+            part.set_position(position)
+            part.set_rotation_y(yaw)
+            _level.render_3d_sprite(part,eye,direction,height)
+    else:
+        mesh.set_position(position)
+        mesh.set_rotation_y(yaw)
+        _level.render_3d_sprite(mesh,eye,direction,height)
 
 
 def _blit_mask(draw,info,x0,y0,x1,y1):

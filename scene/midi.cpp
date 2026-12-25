@@ -1,6 +1,7 @@
 #include "score.hpp"
 #include "tracker.hpp"
 #include "midi.hpp"
+#include "midi_pattern.hpp"
 #include "midi_ports.hpp"
 #include <QCoreApplication>
 #include "chip_audio.hpp"
@@ -295,7 +296,7 @@ Obj Song::lane(const Obj &args) const {
     }
     if(ramp) {
         for(int tick=start;;tick=qMin(end,tick+spacing)) {
-            const int v=end==start?from:qRound(from+(to-from)*double(tick-start)/(end-start));
+            const int v=rampValue(from,to,start,end,tick,args["smooth"].toBool());
             const auto payload=QByteArray(1,char((cc<0?224:176)+channel))+char(cc<0?(v&127):cc)+char(cc<0?v>>7:v);
             draft.events.append(Event{track,tick,payload});
             points.append(Arr{tick,v});
@@ -387,7 +388,43 @@ Song Song::fromClip(const QString &clip) {
 }
 
 namespace {
-struct Voice {int key,channel;double level,phase=0;quint32 noise=1;bool released=false;};
+// Original additive patches, one per group of eight MIDI programs. The
+// coefficients and envelopes travel with Studio for offline preview and WAV.
+struct Patch {
+    double second,third,fourth,attackMs,decay;
+};
+constexpr Patch studioBank[] = {
+    {.34,.17,.08,  3, 1.8}, // piano
+    {.04,.13,.52,  1, 6.2}, // chromatic percussion
+    {.56,.10,.26,  5, 0.0}, // organ
+    {.37,.19,.04,  2, 3.8}, // guitar
+    {.22,.08,.03,  4, 1.4}, // bass
+    {.43,.29,.19, 52, 0.1}, // strings
+    {.30,.21,.17, 81, 0.0}, // ensemble
+    {.54,.38,.28, 16, 0.3}, // brass
+    {.12,.41,.09, 19, 0.1}, // reed
+    {.11,.04,.01, 24, 0.2}, // pipe
+    {.06,.36,.02,  2, 0.0}, // synth lead
+    {.19,.15,.07,145, 0.0}, // synth pad
+    {.18,.36,.42, 63, 0.6}, // synth effects
+    {.49,.22,.33,  3, 3.0}, // plucked instruments
+    {.38,.14,.12,  1, 9.0}, // percussive
+    {.09,.42,.29, 11, 4.0}  // effects
+};
+double patchSample(int program,double phase,double step,double seconds) {
+    const auto &p=studioBank[program/8];
+    const double color=.8+.055*(program%8);
+    const double attack=qMin(1.,seconds*1000/(p.attackMs*color));
+    const double envelope=attack*(p.decay?std::exp(-seconds*p.decay/color):1.);
+    // Use the sine recurrence to keep high partials below Nyquist.
+    const double angle=6.28318530718*phase;
+    const double s=std::sin(angle),c=std::cos(angle);
+    const double two=2*s*c,three=2*c*two-s,four=2*c*three-two;
+    const double overtones=(step<.25?p.second*two:0)+(step<1./6?p.third*three:0)
+                           +(step<.125?p.fourth*four:0);
+    return step<.5?envelope*(s+color*overtones):0;
+}
+struct Voice {int key,channel;double level,phase=0;quint32 noise=1;bool released=false;int age=0,program=0;};
 struct Synth {
     QList<Voice> voices;
     struct Channel {double bend=0,volume=1,expression=1;bool sustain=false;int program=0;};
@@ -408,6 +445,7 @@ struct Synth {
             if(status==144 && value) {
                 if(voices.size()==64) {voices.removeFirst();dropped=true;}
                 voices.append(Voice{note,channel,value/127.});
+                voices.last().program=c.program;
             }
         } else if(status==224) c.bend=((value*128+note)-8192)/4096.;
         else if(status==192) c.program=note;
@@ -460,7 +498,8 @@ Obj Song::reduce(QString name,int step,int track,int channel,QString mode,int st
     int count=qBound(1,int(std::ceil((qMin(32.*step,input.last().ms-start)-1e-6)/step)),32);
     Synth synth;
     QStringList pitches,warnings;
-    if(input.last().ms-start>32*step+1e-6) {
+    const double trimmed=input.last().ms-start-count*step;
+    if(trimmed>1e-6) {
         warnings<<"Trimmed after 32 steps.";
         for(auto n:notes()) {
             if((track>=0 && n.track!=track) || (channel>=0 && n.channel!=channel))continue;
@@ -541,7 +580,8 @@ Obj Song::reduce(QString name,int step,int track,int channel,QString mode,int st
     auto clip=name+"|"+QString::number(step)+"|"+pitches.join(',');
     auto issue=validateRules(Arr{Arr{"start","always","","music",clip}},GameKind::Tiles);
     if(!issue.isEmpty()) return studio_mcp::error(issue);
-    return {{"clip",clip},{"audible",any},{"omitted",omitted},{"warnings",Arr::fromStringList(warnings)},{"maxOnsetDelayMs",timing},{"steps",count},{"bytes",clip.toUtf8().size()}};
+    return {{"clip",clip},{"audible",any},{"omitted",omitted},{"peakVoices",peak},{"mutedSteps",clipped},
+            {"trimmedMs",trimmed>1e-6?trimmed:0.},{"warnings",Arr::fromStringList(warnings)},{"maxOnsetDelayMs",timing},{"steps",count},{"bytes",clip.toUtf8().size()}};
 }
 
 QByteArray Song::vgm(int track,int channel,QString chip) const {
@@ -611,8 +651,19 @@ QByteArray Song::render(int track,int channel,QString chip,int rate) const {
                     } else if(sid) {
                         wave=i==0?2*p-1:i==1?(p<.375?1.25:-.75):1-4*std::abs(p-.5);
                     } else {
-                        wave=std::sin(6.28318530718*p);
-                        if(c.program>=16) wave+=0.25*std::sin((2+c.program/32)*6.28318530718*p);
+                        // Offline Studio preview uses a small procedural bank.
+                        // Keep the chip models and the exported tone grid separate.
+                        const double t=double(v.age++)/rate;
+                        if(v.channel==9) {
+                            v.noise=1664525u*v.noise+1013904223u;
+                            const double noise=(v.noise>>16)/32768.-1;
+                            const bool kick=v.key==35 || v.key==36;
+                            const bool hat=v.key==42 || v.key==44 || v.key==46;
+                            wave=kick?std::sin(6.28318530718*(56*t+2*(1-std::exp(-42*t))))*std::exp(-16*t):
+                                (noise+(hat?0.:.45*std::sin(6.28318530718*p)))*std::exp(-(hat && v.key!=46?52:14)*t);
+                        } else {
+                            wave=patchSample(v.program,p,steps[i],t);
+                        }
                     }
                     sum+=wave*v.level*c.volume*c.expression;
                     v.phase+=steps[i];
@@ -672,6 +723,16 @@ Obj tool(const QString &name,const Obj &args,const QString &target) {
     if(!issue.isEmpty()) return studio_mcp::error(issue);
     int track=args["track"].toInt(-1),channel=args["channel"].toInt(-1);
     if(name=="midi.notes") {
+        const bool pattern=args.contains("hits") || args.contains("strength") || args.contains("swing") ||
+                           args.contains("velocity") || args.contains("transpose") || (args.contains("grid") && args.contains("start"));
+        if(pattern) {
+            if(args.contains("remove") || args.contains("index") || args.contains("key") ||
+               (args.contains("hits") && (args.contains("strength") || args.contains("swing") || args.contains("end") ||
+                                         args.contains("velocity") || args.contains("transpose"))))
+                return studio_mcp::error("Choose one range, drum edit or individual note operation.");
+            issue=editPattern(song,args);
+            if(!issue.isEmpty()) return studio_mcp::error(issue);
+        }
         if(args.contains("remove")) {
             const bool note=args["remove"]=="note";
             if((!note && args["remove"]!="track") || args.contains("grid") || args.contains("channel") ||
@@ -680,7 +741,7 @@ Obj tool(const QString &name,const Obj &args,const QString &target) {
             issue=note?song.removeNote(args["index"].toInt(-1)):song.removeTrack(track);
             if(!issue.isEmpty())return studio_mcp::error(issue);
         }
-        if(args.contains("grid")) {
+        if(!pattern && args.contains("grid")) {
             for(auto key:{"index","start","end","key"}) if(args.contains(key))
                 return studio_mcp::error("Quantize separately from editing a note.");
             issue=song.quantize(args["grid"].toInt(),track,channel);
@@ -693,7 +754,7 @@ Obj tool(const QString &name,const Obj &args,const QString &target) {
             if(it==notes.end()) return studio_mcp::error("Choose a note index from midi.notes.");
             issue=song.adjustNote(index,args["start"].toInt(it->start),args["end"].toInt(it->end),args["key"].toInt(it->key));
             if(!issue.isEmpty()) return studio_mcp::error(issue);
-        } else if(args.contains("start") || args.contains("end") || args.contains("key"))
+        } else if(!pattern && (args.contains("start") || args.contains("end") || args.contains("key")))
             return studio_mcp::error("Choose a note index to edit.");
         Arr result;
         for(const auto &n:song.notes())

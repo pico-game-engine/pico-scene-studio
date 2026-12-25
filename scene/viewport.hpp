@@ -106,6 +106,7 @@ class Preview : public SelectionView {
     TransformGizmo gizmo;
     void rebuild(const Scene &scene);
     void resetScene();
+    void scrubCut(Scene &copy,const Scene &source,const QJsonObject &data,int at);
     PlayWorld world;
     QString currentRoom;
     std::function<void(QString,bool)> levelEnded;
@@ -221,6 +222,8 @@ class Preview : public SelectionView {
     std::optional<int> blockerAt(QPointF p, const Scene *candidate=nullptr) const;
     bool walkable(QPointF p) const;
     void step();
+    void stepCut(int ms,bool skip);
+    QMap<QUuid,Object> cutOrigins;
     void render();
     const Scene &visibleScene() const;
     void buildLevel(const Scene &s);
