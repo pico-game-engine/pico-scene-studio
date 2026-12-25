@@ -4,14 +4,17 @@ _tone = None
 _mono = False
 _levels = 0
 _safe = (0, 0, 320, 320)
+_board_inputs = None
+_project_keys = {}
 
 
 def _configure_display(draw):
-    global _safe, _mono, _levels, _pico_tones
+    global _safe, _mono, _levels, _pico_tones, _project_keys
     import picoware_boards as boards
     w, h = int(draw.size.x), int(draw.size.y)
     if TARGET_SIZE and (w, h) != TARGET_SIZE:
         raise ValueError("Game needs %dx%d. Rebuild with Automatic for this screen." % TARGET_SIZE)
+    _project_keys = _board_inputs(boards.BOARD_ID) if _board_inputs else {}
     _pico_tones = boards.BOARD_ID == 3
     board = boards.BOARD_ID if TARGET_BOARD < 0 else TARGET_BOARD
     # Flipper Zero and POOM always use their one-bit displays.
@@ -1098,10 +1101,10 @@ def _expression(text, compare=False,instance=None,args=None):
 def _input(vm,button):
     global _down,_restored
     _restored = False
-    if not _bindings and not _down:
-        return False
-    key = {BUTTON_UP:"Up",BUTTON_DOWN:"Down",BUTTON_LEFT:"Left",BUTTON_RIGHT:"Right",BUTTON_CENTER:"Center"}.get(button)
-    name = _bindings.get(key)
+    name = _project_keys.get(button)
+    if not name and _bindings:
+        key = {BUTTON_UP:"Up",BUTTON_DOWN:"Down",BUTTON_LEFT:"Left",BUTTON_RIGHT:"Right",BUTTON_CENTER:"Center"}.get(button)
+        name = _bindings.get(key)
     if _down!=name:
         old,_down = _down,name
         if old:

@@ -25,7 +25,7 @@ class TileWorkspace : public QWidget {
     QString inspectPlay() const;
     int traceRow() const;
     std::function<bool()> applyNodes;
-    std::function<GameDisplay()> screen;
+    std::function<GameTarget()> screen;
     void separatePlay();
     void stop();
     std::function<void(const QString &, bool, bool, const QString &)> controlsChanged;
@@ -45,4 +45,4 @@ class TileWorkspace : public QWidget {
 
 QJsonObject tileFlowState(QWidget *level);
 QString tileLevelReport(QWidget *level);
-QWidget *playTileLevel(TileGame &game, QWidget *parent, GameDisplay display, std::function<void(bool)> done, const QJsonObject &carry={});
+QWidget *playTileLevel(TileGame &game, QWidget *parent, const GameTarget &target, std::function<void(bool)> done, const QJsonObject &carry={});

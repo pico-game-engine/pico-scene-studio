@@ -913,6 +913,12 @@ class NodeWorkspace final : public NodeEditor {
         connect(advanced,&QCheckBox::toggled,this,[form,argument](bool show){
             form->setRowVisible(argument,show);
         });
+        refreshInputs=[this,values]{
+            const int i=canvas->current();
+            if(i<0 || choiceType(canvas->graph[i].op)!="Input") return;
+            fillChoices(values,canvas->choices(i),canvas->graph[i].value);
+            values->addItem("New input…");
+        };
         canvas->choices=[this](int i){return valueChoices(canvas->graph,i,manifestPath,&scene,true);};
         canvas->newName=[this](int i){
             const auto node=canvas->graph[i];
@@ -997,7 +1003,7 @@ class NodeWorkspace final : public NodeEditor {
         });
         auto openChoice=[this,values,design](QPoint point){
             const int i=canvas->current();
-            if(i<0 || !audioValue(canvas->graph[i].op)) return;
+            if(i<0 || (!audioValue(canvas->graph[i].op) && choiceType(canvas->graph[i].op)!="Input")) return;
             const auto node=canvas->graph[i];
             auto *menu=new QMenu(values);
             menu->setAttribute(Qt::WA_DeleteOnClose);
@@ -1053,6 +1059,10 @@ class NodeWorkspace final : public NodeEditor {
             int i=canvas->current();
             if (i<0) return;
             const auto node=canvas->graph[i];
+            if(choiceType(node.op)=="Input") {
+                if(editInput) editInput(node.value);
+                return;
+            }
             if(node.op=="hud" || node.op=="panel") {
                 if(openDesigner) openDesigner();
                 return;
@@ -1308,12 +1318,16 @@ class NodeWorkspace final : public NodeEditor {
             }
             if(namedValue(n.op)) {
                 const auto type=choiceType(n.op);
+                if(type=="Input") {
+                    design->setText("Input Manager…");
+                    form->setRowVisible(design,true);
+                }
                 const auto label=musicClip(n.op)?QString("Music"):effectClip(n.op)?QString("Sound FX"):type;
                 valueLabel->setText(label);
                 values->setAccessibleName(label);
                 fillChoices(values,canvas->choices(i),n.value);
                 if(!audioValue(n.op)) values->addItem("New "+type.toLower()+"…");
-                values->setToolTip(audioValue(n.op)?"Choose by name. Right-click or Shift+F10 to open the editor.":"Choose a name used in this scene or create one.");
+                values->setToolTip((audioValue(n.op) || type=="Input")?"Choose by name. Right-click or Shift+F10 to open the editor.":"Choose a name used in this scene or create one.");
                 form->setRowVisible(values,true);
             }
             if(namedValue(n.op) || !design->isHidden()) {

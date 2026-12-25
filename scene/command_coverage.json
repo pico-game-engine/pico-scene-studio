@@ -36,6 +36,7 @@
     "Project › Duplicate level…": {"id": "project.duplicate-level", "tools": ["project.create_level"]},
     "Project › Project Assets…": {"id": "project.project-assets", "tools": ["project.inspect", "project.asset_read", "project.asset"]},
     "Project › Upgrade Project…": {"id": "project.upgrade-project", "tools": ["project.upgrade"]},
+    "Project › Input Manager…": {"id": "project.input-manager", "tools": ["project.inspect", "project.settings", "project.boards"]},
     "Project › Project Settings…": {"id": "project.project-settings", "tools": ["project.settings", "project.boards"]},
     "Project › Archive Project…": {"id": "project.archive-project", "tools": ["project.archive"]},
     "Project › Choose Opening Scene…": {"id": "project.choose-opening-scene", "tools": ["project.set_opening"]},

@@ -2,6 +2,7 @@
 #include "studio_icons.hpp"
 #include "node_presets.hpp"
 #include "studio_hints.hpp"
+#include "studio_tools.hpp"
 #include "audio_studio.hpp"
 #include "project_assets.hpp"
 #include <QFileInfo>
@@ -155,6 +156,8 @@ ValueChoices valueChoices(const logic::Graph &graph,int index,const QString &man
         }
         for(const auto &clip:audio_studio::factoryClips()) if(clip.effect==fx) add(clip.value,"Built-in");
     } else {
+        if(type=="Input")
+            for(const auto &action:projectInfo(manifest)["inputs"].toObject().keys()) add(action,"Project");
         for(const auto &n:graph) {
             if(choiceType(n.op)==type) add(n.value,"Scene");
             if((type=="Timer" && (n.op=="after" || n.op=="every")) ||

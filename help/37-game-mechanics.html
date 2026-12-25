@@ -25,6 +25,7 @@
 <p>Each map has up to 64 × 64 cells, eight editable 8 × 8 tiles, two art layers, a collision mask and the Gameplay layer. Use <b>Gameplay</b> for ordinary walls, gems and the single player start. Walls always block. Keep gems and the start clear of collision. Play checks for a connected path. Test jump heights yourself.</p>
 
 <h2 id="input">Remap controls and tune a jump</h2>
+<p>In a project, <a href="53-input-manager.html">Input Manager</a> lets you assign several keys to the same action, including PicoCalc letters and numbers. This standalone scene uses Bind control.</p>
 <ol>
 <li>Find <b>Game starts → Bind control</b> with <code>leap=Up</code>. Change it to <code>leap=Down</code>. Leave the <b>Input pressed</b> trigger named <code>leap</code>. Play and press Down to jump.</li>
 <li>Set <b>Jump</b> to <code>12</code>. The grounded player jumps higher. <b>Set gravity</b> adds downward acceleration. <b>Set friction</b> slows horizontal motion when acceleration is zero.</li>

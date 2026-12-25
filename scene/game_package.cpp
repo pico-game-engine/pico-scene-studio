@@ -2,6 +2,7 @@
 #include "game_package.hpp"
 #include "board.hpp"
 #include <QCryptographicHash>
+#include <QJsonArray>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
@@ -159,6 +160,21 @@ QString write(const QString &path, const QString &name, const Build &game, bool 
     if (flow) {
         if (tiles) controls="Move with the arrows and follow the goal shown at the start of each level.";
         controls="Use Up and Down to choose a menu item and Center to select or continue. "+controls;
+    }
+    const auto inputs=info["inputs"].toObject();
+    if(!inputs.isEmpty()) {
+        controls+="\n\nGame controls take priority during play. Enter is Center on PicoCalc.";
+        for(auto action=inputs.begin();action!=inputs.end();++action) {
+            const auto mapping=action.value().toObject();
+            for(auto p=mapping.begin();p!=mapping.end();++p) {
+                if(p.key()=="desktop") continue;
+                QString profile="Default";
+                for(auto b:gameDisplays) if(QString::number(b.id)==p.key()) profile=b.name;
+                QStringList names;
+                for(auto key:p.value().toArray()) names<<key.toString();
+                controls+="\n"+action.key()+" ("+profile+")  "+(names.isEmpty()?"Unassigned":names.join(" or "));
+            }
+        }
     }
     const auto readme = QString("%1\n%2\n\n"
         "1. Unzip the package on your computer.\n"

@@ -3,6 +3,12 @@
 <body>
 <h1>Install a game on PicoCalc over USB</h1>
 <p>Choose <b>Build → Install on PicoCalc…</b> to play the current build on your own device. You need a PicoCalc with a Pico 2 W running Picoware MicroPython, a writable SD card, and a USB data cable. The editor uses <b>mpremote</b> on your computer. For faster startup, <a href="13-packaging.html">set up mpy-cross</a> before building. Without it Studio installs a <b>.py</b> player with the same separate data file.</p>
+<h2>Try a mapped key</h2>
+<ol>
+<li>After installing a game with <a href="53-input-manager.html">Input Manager</a> actions, choose <b>Build → Test Installed Game…</b>.</li>
+<li>For a tile game with Jump on J, enter <code>enter wait:250 j:150</code>. The first key starts the level. For mapped games the test sends a press, waits through empty polls and sends a release. Use <code>delete</code> for PicoCalc Delete. Backspace exits the game. Type <code>colon</code> for the colon key.</li>
+<li>Confirm only on the intended PicoCalc. Studio verifies the installed files, runs the sequence, captures the result and restarts Picoware. This can change game saves.</li>
+</ol>
 <h2>Install Gem Trail</h2>
 <ol>
 <li>Connect the PicoCalc and start Picoware normally. Finish any activity you want to keep on the device. Installation interrupts the running app and restarts Picoware.</li>

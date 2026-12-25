@@ -2,6 +2,7 @@
 #include "studio_icons.hpp"
 #include "gameplay.hpp"
 #include "tile_workspace.hpp"
+#include "input_map.hpp"
 #include "tile_edit.hpp"
 #include <QCursor>
 #include "pie_menu.hpp"
@@ -87,7 +88,7 @@ class TileBoard : public QWidget {
             if(debugger && debugger->paused) return;
             if (mode!=Walking || paused || !state.dialogue.isEmpty() || !needsTick()) { logicTimer.stop(); return; }
             const auto dt=logicTime.restart();
-            for(auto name:state.controls.held.values()) runRules("held:"+name);
+            for(auto name:state.controls.active()) runRules("held:"+name);
             if(mode!=Walking || !state.dialogue.isEmpty()) return;
             auto &m=state.motion;
             m.tick(int(qMin<qint64>(dt,3600000)),player,
@@ -161,6 +162,7 @@ class TileBoard : public QWidget {
         field=session.rows; player=session.start(); score=0; mode=Walking;
         logicTimer.stop();
         items.clear(); state={}; notice.clear(); ending.clear(); failed=false;
+        state.controls.project=game_input::resolve(inputs,"desktop");
         state.random=QRandomGenerator::global()->bounded(65536);
         state.motion.grounded=session.blocked(player+QPoint(0,1));
         current.clear();elapsed=0;
@@ -189,8 +191,10 @@ class TileBoard : public QWidget {
         case Editing: return "Left-drag to paint · Right-drag to erase · Shift + right-click for brushes or Edit actor";
         case Title: return "Enter to start";
         case Walking:
-            if(!state.controls.bindings.isEmpty()) {
+            if(!state.controls.bindings.isEmpty() || !state.controls.project.isEmpty()) {
                 QStringList keys;
+                for(auto it=state.controls.project.begin();it!=state.controls.project.end();++it)
+                    keys<<game_input::keys(true).key(it.key())+" · "+it.value();
                 for(auto it=state.controls.bindings.begin();it!=state.controls.bindings.end();++it)
                     keys<<(it.key()=="Center" ? "Space" : it.key())+" · "+it.value();
                 return keys.join("     ")+"     F5 to pause";
@@ -206,7 +210,13 @@ class TileBoard : public QWidget {
     }
     void finish() { tracks.stop(); mode=Editing; paused=false; logicTimer.stop(); timer.stop(); update(); }
     void updateRules() { if (mode!=Editing) session.rules=source.rules; }
+    void releaseInputs() {
+        if(mode!=Walking || paused || (debugger && debugger->paused)) return;
+        for(const auto &name:state.controls.releaseAll()) runRules("released:"+name);
+        if(mode==Won) modeChanged();
+    }
     void pause() {
+        releaseInputs();
         // Keep the live map, inventory and score. Only future events see new rules.
         if (paused) session.rules=source.rules;
         paused=!paused;
@@ -215,6 +225,11 @@ class TileBoard : public QWidget {
         update(); setFocus();
     }
     GameDisplay display=gameDisplays[0];
+    QJsonObject inputs;
+    void setTarget(const GameTarget &target) {
+        display=target.display;
+        inputs=target.inputs;
+    }
     int scoreHeight() const { return display.height<100 ? 12 : 20; }
     QSize visibleCells() const {
         const bool play=mode==Walking || mode==Won;
@@ -380,6 +395,17 @@ class TileBoard : public QWidget {
             e->accept();
         } else QWidget::contextMenuEvent(e);
     }
+    bool event(QEvent *e) override {
+        if(mode==Walking && !paused && (e->type()==QEvent::ShortcutOverride || e->type()==QEvent::KeyPress)) {
+            auto *key=static_cast<QKeyEvent*>(e);
+            if(state.controls.mapped(key->key())) {
+                if(e->type()==QEvent::KeyPress) keyPressEvent(key);
+                e->accept();
+                return true;
+            }
+        }
+        return QWidget::event(e);
+    }
     void keyPressEvent(QKeyEvent *e) override {
         if (mode == Editing && brushPie && (e->key() == Qt::Key_Menu ||
             (e->key() == Qt::Key_F10 && e->modifiers() == Qt::ShiftModifier))) {
@@ -406,9 +432,11 @@ class TileBoard : public QWidget {
             if (mode==Won) modeChanged();
             update();return;
         }
-        const auto name=state.controls.press(e->key());
-        if(!name.isEmpty()) {
-            if(!e->isAutoRepeat()) runRules("pressed:"+name);
+        if(state.controls.mapped(e->key())) {
+            if(e->isAutoRepeat()) return;
+            const auto name=state.controls.press(e->key());
+            if(!name.isEmpty()) runRules("pressed:"+name);
+            syncTimers();
             if(mode==Won) modeChanged();
             update();return;
         }
@@ -435,7 +463,7 @@ class TileBoard : public QWidget {
         QWidget::keyReleaseEvent(e);
     }
     void focusOutEvent(QFocusEvent *e) override {
-        state.controls.held.clear();
+        releaseInputs();
         QWidget::focusOutEvent(e);
     }
     void movePlayer(QPoint next) {
@@ -960,7 +988,7 @@ void TileWorkspace::togglePlay() {
     if (active->mode==TileBoard::Editing) {
         const auto error=game.playError();
         if (!error.isEmpty()) { QMessageBox::information(this,"Play",error); return; }
-        if (screen) active->display=screen();
+        if (screen) active->setTarget(screen());
         active->begin();
     } else active->pause();
     syncControls();
@@ -978,7 +1006,7 @@ void TileWorkspace::separatePlay() {
     separate->modeChanged = [this] { syncControls(); };
     connect(new QShortcut(QKeySequence(Qt::Key_F5),window),&QShortcut::activated,this,&TileWorkspace::togglePlay);
     connect(window,&QDialog::finished,this,[this]{ separate->finish(); window->deleteLater(); window=nullptr; separate=nullptr; separateHint=nullptr; syncControls(); });
-    if (screen) separate->display=screen();
+    if (screen) separate->setTarget(screen());
     window->show(); separate->begin(); syncControls();
 }
 void TileWorkspace::stop() {
@@ -992,9 +1020,9 @@ QString tileLevelReport(QWidget *level) {
     return static_cast<TileBoard*>(level)->inspectPlay();
 }
 
-QWidget *playTileLevel(TileGame &game, QWidget *parent, GameDisplay display, std::function<void(bool)> done,const QJsonObject &carry) {
+QWidget *playTileLevel(TileGame &game, QWidget *parent, const GameTarget &target, std::function<void(bool)> done,const QJsonObject &carry) {
     auto *board=new TileBoard(game,parent);
-    board->display=display;
+    board->setTarget(target);
     board->modeChanged=[]{};
     board->levelEnded=std::move(done);
     board->begin();

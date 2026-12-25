@@ -61,6 +61,7 @@ QString clean(QString s) {
 QString hint(const QString &key) {
     static const QHash<QString,QString> tips{
 #include "command_hints.inc"
+        {"Input Manager","Map game actions to desktop keys and Picoware buttons for Input pressed, held and released."},
         {"Project Settings","Edit the game title, version, author, display and target board."},
         {"Project Browser","Browse saved scenes and choose the opening scene."},
         {"Project Assets","Inspect project files, dependencies and unused assets."},

@@ -125,7 +125,7 @@ _previous_level = ""
 _journal = ({}, "")
 
 
-def _visit(vm, target):
+def _visit(vm, target, key=None):
     global _previous_level, _carry_next, _journal
     global _outcome
     global _screen, _choice, _since, _frame_time, _previous, _failed, _mode, _center_held, _held, ENTRY, GAME
@@ -152,7 +152,7 @@ def _visit(vm, target):
         _screen = _record(FLOW[_screen["to"][port]])
     _choice = 0
     kind = _screen["kind"]
-    _previous = vm.button
+    _previous = vm.button if key is None else key
     if kind in ("exit","level"):
         _quiet(vm)
         _tracks.clear()
@@ -202,9 +202,10 @@ def start(vm):
     return True
 
 
-def run(vm):
+def run(vm, key=None):
     global _choice, _previous, _frame_time
-    key = vm.button
+    if key is None:
+        key = vm.button
     press = key != _previous
     _previous = key
     if key==BUTTON_BACK:
@@ -219,15 +220,15 @@ def run(vm):
         if done:
             _quiet(vm)
         if not done:
-            _level_run(vm)
+            _level_run(vm,key)
         elif confirm:
             level = LEVELS.get(_room) if not TILES else None
             node = _record(FLOW[level]) if level else _screen
             target = node["to"][1 if _failed else 0]
-            _visit(vm,target or LEVELS[node["scene"]])
+            _visit(vm,target or LEVELS[node["scene"]],key)
     elif kind in ("menu","over"):
         if confirm:
-            _visit(vm,_screen["to"][_choice])
+            _visit(vm,_screen["to"][_choice],key)
         elif press and key in (BUTTON_UP,BUTTON_DOWN):
             _choice = (_choice+(1 if key==BUTTON_DOWN else -1)) % len(_screen["to"])
             _screen_draw(vm.draw,0,True)
@@ -235,7 +236,7 @@ def run(vm):
         now = ticks_ms()
         elapsed = ticks_diff(now,_since)
         if elapsed>=_screen["ms"] or (confirm and _screen.get("skip",True)):
-            _visit(vm,_screen["to"][0])
+            _visit(vm,_screen["to"][0],key)
         elif kind in ("credits","fade") and ticks_diff(now,_frame_time)>=40:
             _screen_draw(vm.draw,elapsed)
             _frame_time = now

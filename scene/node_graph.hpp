@@ -52,6 +52,7 @@ inline QString designerLabel(const Node &node) {
     const auto &op=node.op;
     if(!clip_arg::kind(op).isEmpty() && node.value.startsWith("arg.")) return "Choose caller…";
     static const QHash<QString,QString> labels{
+        {"pressed","Open Input Manager"},{"held","Open Input Manager"},{"released","Open Input Manager"},
         {"hud","Open UI Designer"},{"panel","Open UI Designer"},
         {"function","Function parameters"},{"call","Call arguments"},
         {"invoke","Edit function"},{"box","Collision box"},

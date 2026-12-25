@@ -269,6 +269,7 @@ Use [studio.coverage](help/51-mcp.html) to check the running build. Tracker tool
 | [Create and link rooms](help/51-mcp.html#levels) or choose the opening scene | `project.create_level`, `project.open_level`, `world.inspect`, `world.update`, `project.set_opening` |
 | [Save and update linked props](help/51-mcp.html#prefabs) or inspect project progress and build output | `prefab.save`, `prefab.insert`, `prefab.update`, `project.dashboard`, `build.output` |
 | Copy a legacy project or make a project from the current scene | `project.upgrade`, `project.from_scene` |
+| [Define game keys](help/53-input-manager.html), choose named actions and test key transitions | `project.boards`, `project.inspect`, `project.settings`, `graph.presets`, `graph.update_node`, `play.input`, `play.inspect` |
 | Check reachability, inspect a shared asset or change project and game settings | `project.inspect`, `project.asset_read`, `project.boards`, `project.settings`, `game.settings` |
 | [Repair, replace or rename a project asset](help/51-mcp.html#asset-repair) | `project.asset` |
 | Play Game through its menu and compare estimated room budgets against included levels | `play.project`, `play.input`, `play.inspect`, `play.stop`, `build.budget`, `build.check` |

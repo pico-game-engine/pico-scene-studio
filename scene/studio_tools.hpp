@@ -4,6 +4,7 @@
 #include <memory>
 
 class QWidget;
+class QAction;
 
 class SceneRecovery {
     QString path;
@@ -26,6 +27,6 @@ QStringList projectScenes(const QString &manifest);
 void browseScenes(QWidget *parent, const QString &manifest, const QString &current, std::function<void(SceneChoice)> open);
 QJsonObject projectInfo(const QString &manifest);
 QString mergeProjectSettings(QJsonObject &info,const QJsonObject &patch);
-void editProjectInfo(QWidget *parent, QJsonObject info, std::function<void(QJsonObject)> apply);
+void editProjectInfo(QWidget *parent, QJsonObject info, std::function<void(QJsonObject)> apply,QAction *inputs);
 QString largeRoomWarning(const PlayWorld &world, const Library &library);
 QStringList sceneStats(const Scene &scene, const Library &library, double renderMs);

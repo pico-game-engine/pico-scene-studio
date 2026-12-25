@@ -901,9 +901,10 @@ def _draw_scene(draw):
     _frame_cost = max(0,ticks_diff(ticks_ms(),_last_draw))
 
 
-def run(vm):
+def run(vm, button=None):
     global _x, _z, _heading, _held, _eye_height
-    button = vm.button
+    if button is None:
+        button = vm.button
     if button == BUTTON_BACK:
         vm.back()
         return
@@ -927,7 +928,7 @@ def run(vm):
     if _ending or _dialogue or (_rt and _rt.panel) or (timed and _restored):
         _draw(vm.draw)
         return
-    if _bindings or _down:
+    if _project_keys or _bindings or _down:
         timed = bool(_down) or timed
         if _input(vm,button):
             timed = True

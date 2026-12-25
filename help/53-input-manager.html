@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Input Manager — define game keys, PicoCalc controls and named actions</title></head>
+<body>
+<h1>Define game keys with Input Manager</h1>
+<p>Open a project. Choose <b>Project → Input Manager…</b> or open it beside <b>Game controls</b> in <a href="29-project-browser.html#board">Project Settings</a>. A single mapping works across the project's levels. For a standalone scene, use <b>Project → Create Project from Current Scene…</b> or keep using <a href="37-game-mechanics.html#input">Bind control</a>.</p>
+<h2>Try Jump on desktop and PicoCalc</h2>
+<ol>
+<li>Choose <b>All devices</b> under <b>Mapping</b>. Enter <code>Jump</code> and choose <b>Add Action</b>. Names are case sensitive. Use up to 20 letters, digits or underscores and start with a letter or underscore.</li>
+<li>On the <b>Desktop</b> row choose <b>Space</b> and click <b>Add Key</b>. Repeat with <b>J</b>. On the <b>Device</b> row add <b>Enter</b>. The table shows both desktop keys and one device default.</li>
+<li>Switch <b>Mapping</b> to <b>PicoCalc (Pico 2 W)</b>. On the Device row select Enter in the assigned list and click <b>Remove Key</b>. Add J. Other devices keep Enter. Click <b>Apply</b>.</li>
+<li>Open <b>Node Editor</b>. Choose <b>Input pressed</b> as a trigger and select <b>Jump</b> in the <b>Input</b> list. Connect it through <b>Always</b> to a <b>Show message</b> action with the text <code>Jump!</code>. Apply the graph.</li>
+<li>Press <b>F5</b> to play. In a tile level press Enter at the title first. Space and J should each show the message. For an actual jump in a tile platformer, use the <a href="37-game-mechanics.html#input">Jump action with gravity</a> instead.</li>
+</ol>
+<p><img src="images/input-manager.png" alt="Input Manager showing Jump with two desktop keys and a PicoCalc override"></p>
+<h2>Edit a binding</h2>
+<p>Right-click an input trigger and choose <b>Open Input Manager</b> to select its action. The same shortcut is available on the Input field in Properties. Use the Menu key or Shift+F10 for keyboard access. If the name has no project mapping, the tool suggests it. Choose <b>Add Action</b> to create it.</p>
+<p>Select an action or right-click its row for <b>Edit Desktop Keys</b>, <b>Edit Device Keys</b> or <b>Remove Action</b>. On either row, the first list picks a key to add and the second picks an assigned key to remove. A specific board inherits the device list until the first edit. Remove all its keys to leave that action unassigned on the board, or click <b>Use Device Defaults</b> to resume inheritance.</p>
+<p>Each key can belong to one project action per mapping. A conflict names both actions and prevents Apply. You can define up to 64 actions with up to eight keys per list. <b>Undo</b> reverses draft changes. <b>Cancel</b> discards the draft. Removing an action clears its mappings across boards and leaves existing nodes intact. Check the list of affected saved scenes before confirming. Apply writes the project separately from scene Undo.</p>
+<h2>How Play handles keys</h2>
+<p><b>Input pressed</b> runs once, <b>Input held</b> runs each update and <b>Input released</b> runs when the action stops. Holding two desktop keys for the same action keeps it active until both are released. A mapped key takes priority over normal movement, interaction and a Bind control rule for that key. Other bindings still work. Menus and dialogue keep their navigation keys.</p>
+<p>Pausing or leaving the Play view releases each held action once. Going through a door keeps the project mapping. <b>Project → Create Project from Current Scene…</b> also carries these controls into the new project.</p>
+<h2>Check PicoCalc keys</h2>
+<ol>
+<li>On the Device row, choose <b>Delete</b> for the PicoCalc Delete key. Backspace exits the game. Existing device mappings marked Backspace now display Delete and retain button 73. Desktop Backspace stays separate.</li>
+<li>Connect <b>Input held</b> to a counter and <b>Input released</b> to a second counter. Hold the mapped key and let go. On PicoCalc firmware with raw keyboard events, the first counter advances while the key is down and the second advances once on release.</li>
+</ol>
+<p>Studio Play uses Desktop keys even when you change the preview screen. The SD player chooses the keyboard mapping by the actual board ID at launch. The player processes one button per update. With older firmware lacking raw keyboard access, hold and release timing depends on the button reports that Picoware supplies. Enter reports Center on PicoCalc. Back exits, Home returns to the launcher and F1 takes a screenshot. Available buttons vary by keyboard and firmware. Choose keys that the intended device can send.</p>
+<p>See <a href="51-mcp.html#inputs">the equivalent MCP workflow</a> or <a href="14-usb-install.html">test an installed game on PicoCalc</a>.</p>
+</body></html>

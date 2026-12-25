@@ -1,4 +1,5 @@
 #include "editor_settings.hpp"
+#include "input_map.hpp"
 #include "midi.hpp"
 #include "tracker.hpp"
 #include "item_shortcuts.hpp"
@@ -210,6 +211,7 @@ class Editor : public QMainWindow {
     QString originalItem;
     void changeObjectEvent(int index,const ObjectEvent &next,bool continuing,bool rename);
     QString writeManifest(const QString &manifest,const QString &key,QJsonValue value);
+    void editInputs(const QString &action);
     bool updateManifest(const QString &manifest, const QString &key, QJsonValue value);
     QPushButton *objectNodes;
     enum class BuildTarget { AppFile, Package, Device, Test, Check };
@@ -589,13 +591,18 @@ Editor::Editor() {
     projectAssetsAction=projects->addAction("Project Assets…",this,[this]{showProjectAssets(project);});
     upgradeAction=projects->addAction("Upgrade Project…",this,&Editor::upgradeProject);
     projectActions << projectAssetsAction << upgradeAction;
-    projectSettings=projects->addAction("Project Settings…",this,[this] {
+    auto *inputs=projects->addAction("Input Manager…",this,[this]{editInputs({});});
+    projectActions << inputs;
+    projectSettings=projects->addAction("Project Settings…",this,[this,inputs] {
         editProjectInfo(this,projectInfo(project),[this,path=project](QJsonObject info){
-            if(path==project && updateManifest(project,"game",info)) {
+            if(path!=project) return;
+            // The Input Manager can save separately while this form is open.
+            info["inputs"]=projectInfo(path).value("inputs");
+            if(updateManifest(project,"game",info)) {
                 const auto target=GameTarget::read(info);
                 statusBar()->showMessage("Game screen · "+target.display.label()+" · Applies on next Play",5000);
             }
-        });
+        },inputs);
     });
     projectActions << projectSettings;
     projectActions << projects->addAction("Archive Project…",this,&Editor::archiveProject);
@@ -1349,6 +1356,7 @@ Editor::Editor() {
         if(!save(false)) return "Applied but unsaved. Retry Save or Undo.";
         return {};
     };
+    nodeEditor->editInput=[this](const QString &name){editInputs(name);};
     nodeEditor->editAudio=[this](audio_studio::Clip clip,audio_studio::ApplyTrack apply) {
         if(!project.isEmpty() && !clip.target.isEmpty() && !project_assets::linkedClip(file,clip.target).isEmpty()) {
             showSharedClips(clip);
@@ -3501,7 +3509,7 @@ void Editor::setUpWorkspace() {
     ribbon->updatePins();
     tileWorkspace = new TileWorkspace(*scene.tiles, [this]{ beforeEdit("edit tile game"); }, this, ribbon->tiles);
     tileWorkspace->debugWith(&debugger);
-    tileWorkspace->screen=[this]{return GameTarget::read(projectInfo(project)).display;};
+    tileWorkspace->screen=[this]{return GameTarget::read(projectInfo(project));};
     tileWorkspace->applyNodes=[this]{return applyNodes(false,"Play Scene");};
     setCentralWidget(tileWorkspace);
     // Removing the view docks can stretch a shared panel to the tile map's
@@ -3801,6 +3809,19 @@ static QString writeBytesToFile(const QString &path, const QByteArray &bytes) {
     return {};
 }
 
+void Editor::editInputs(const QString &action) {
+    if(project.isEmpty()) {
+        statusBar()->showMessage("Create or open a project to define game keys.",5000);
+        return;
+    }
+    game_input::edit(this,project,action,[this,path=project](QJsonObject settings)->QString {
+        if(project!=path) return "The active project changed. Reopen Input Manager.";
+        auto issue=writeManifest(path,"game",settings);
+        if(issue.isEmpty()) statusBar()->showMessage("Game controls saved · Applies on next Play",5000);
+        return issue;
+    });
+}
+
 QString Editor::writeManifest(const QString &manifest, const QString &key, QJsonValue value) {
     QFile f(manifest);
     if (!f.open(QIODevice::ReadOnly)) return f.errorString();
@@ -3819,6 +3840,7 @@ QString Editor::writeManifest(const QString &manifest, const QString &key, QJson
     auto issue=writeBytesToFile(manifest,bytes);
     if(!issue.isEmpty()) return issue;
     ++revision;
+    if(key=="game" && nodeEditor && nodeEditor->refreshInputs) nodeEditor->refreshInputs();
     return {};
 }
 
@@ -4401,7 +4423,7 @@ void Editor::buildApp(BuildTarget targetKind) {
             if(QCoreApplication::arguments().contains("--mcp") || QCoreApplication::arguments().contains("--mcp-ui")) { fail("Device access is disabled.");return; }
             bool ok=false;
             const auto keys=QInputDialog::getText(this,"Test Installed Game",
-                "Keys separated by spaces (center, left, right, up, down, wait). Add :ms to hold.\n"
+                "Enter device keys separated by spaces, e.g. enter j right:500 wait:250. Type colon for the colon key.\n"
                 "Studio verifies the SD copy, runs it, captures the screen and restarts Picoware.\n"
                 "Playing can change game saves.",QLineEdit::Normal,"wait:250",&ok);
             if(!ok) return;

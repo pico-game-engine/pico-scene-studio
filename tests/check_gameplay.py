@@ -26,6 +26,85 @@ source.body = [f for f in source.body if isinstance(f, ast.FunctionDef)
 exec(compile(source, str(runtime), "exec"), env)
 exec((root / "scene/gameplay.py").read_text(), env)
 
+# Exercise the SD player's actual board selection, aliases and legacy fallback.
+import sys
+from unittest.mock import patch
+player=dict(_ending="",TARGET_BOARD=3,TARGET_SIZE=None,TARGET_GRAYS=0,
+            BUTTON_UP=0,BUTTON_DOWN=1,BUTTON_RIGHT=2,BUTTON_LEFT=3,BUTTON_CENTER=4)
+exec((root/"scene/gameplay.py").read_text(),player)
+events=[]
+player.update(_board_inputs=lambda board:{16:"Jump",43:"Jump"} if board==3 else {4:"Use"},
+              _trigger=lambda vm,event:events.append(event))
+draw=SimpleNamespace(size=SimpleNamespace(x=320,y=320))
+boards=SimpleNamespace(BOARD_ID=3,is_circular=lambda board:False)
+with patch.dict(sys.modules,{"picoware_boards":boards}):
+    player["_configure_display"](draw)
+    for code in (16,43,-1,-1):
+        assert player["_input"](None,code)==(code!=-1)
+    assert events==["pressed:Jump","held:Jump","held:Jump","released:Jump"],events
+    boards.BOARD_ID=9
+    player["_configure_display"](draw)
+    player["_bindings"].update(Center="Legacy",Up="Move")
+    for code in (4,0,-1):
+        player["_input"](None,code)
+    assert events[4:]==["pressed:Use","held:Use","released:Use","pressed:Move","held:Move","released:Move"]
+
+# The PicoCalc FIFO has explicit press/hold/release edges. Its usual
+# vm.button path discards key-up and returns -1 between driver polls.
+def check_keyboard():
+    events, polling, fifo, buttons = [], [], [], []
+    def frame(vm, button=None):
+        if button is None: button=vm.button
+        buttons.append(button)
+        game["_input"](vm,button)
+    game=dict(_ending="",BUTTON_BACK=5,BUTTON_CENTER=4,BUTTON_LEFT=3,BUTTON_RIGHT=2,
+              BUTTON_UP=0,BUTTON_DOWN=1,run=frame,stop=lambda vm:None)
+    exec((root/"scene/gameplay.py").read_text(),game)
+    exec((root/"scene/picocalc_keys.py").read_text(),game)
+    game.update(_project_keys={16:"Jump",43:"Jump",73:"Drop",107:"Menu"},
+                _trigger=lambda vm,event:events.append(event))
+    codes={ord("j"):16,32:43,0xd4:73,0x08:5,0xe7:107}
+    vm=SimpleNamespace(input_manager=SimpleNamespace(key_to_button=lambda code:codes.get(code,-1)),button=-1)
+    def play(*words):
+        fifo.extend(words)
+        for word in words:game["run"](vm)
+        assert not fifo
+    modules={"picoware_boards":SimpleNamespace(BOARD_ID=3),
+             "picoware_keyboard":SimpleNamespace(set_background_poll=polling.append),
+             "picoware_southbridge":SimpleNamespace(read_keyboard=lambda:fifo.pop(0))}
+    with patch.dict(sys.modules,modules):
+        play(0x16a,0,0x26a,0,0x36a)
+        assert events==["pressed:Jump"]+["held:Jump"]*4+["released:Jump"],events
+        events.clear()
+        play(0x16a,0x120,0x36a,0,0x320)
+        assert events==["pressed:Jump"]+["held:Jump"]*4+["released:Jump"],events
+        events.clear()
+        play(0x1d4,0x3d4,0x1a5,0x137,0x3a5,0x337)
+        assert events==["pressed:Drop","held:Drop","released:Drop","pressed:Menu","held:Menu","held:Menu","released:Menu"]
+        play(0x108)
+        assert buttons[-1]==5 and polling==[False,True]
+        game["stop"](vm)
+        events.clear()
+        for edge in ((1,16,16),(0,0,-1),(0,0,-1),(3,16,-1)):
+            game["run"](vm,edge)
+        assert events==["pressed:Jump"]+["held:Jump"]*3+["released:Jump"]
+        assert polling==[False,True]
+        play(0)
+        game["stop"](vm)
+        assert polling==[False,True,False,True]
+        try:
+            game["run"](vm)  # Simulate a driver exception on an empty test FIFO.
+        except IndexError:
+            pass
+        else:
+            raise AssertionError("Driver error was swallowed")
+        assert polling[-2:]==[False,True]
+        modules["picoware_boards"].BOARD_ID=9
+        vm.button=16
+        game["run"](vm)
+        assert buttons[-1]==16 and len(polling)==6
+check_keyboard()
+
 # Music and FX use independent clocks, even with no sound device.
 audio_rules = [
     ["start","always","","musicOnce","Intro|100|262,330,392,0"],
@@ -257,7 +336,7 @@ for action, expected in [("finish", "Completed"), ("fail", "Failed"), (None, "Fa
                           due=0, shield=1)
     env.update(_arena=arena, _failed=False, _ending="", _previous=0,
                _logic=[["damage", "shield", "0", action, "Done"]] if action else [],
-               _visit=lambda vm, choice: result.append(choice))
+               _visit=lambda vm, choice, key: result.append(choice))
     vm = SimpleNamespace(button=2,audio=None)
     arena.update(False, vm)
     env["run"](vm)

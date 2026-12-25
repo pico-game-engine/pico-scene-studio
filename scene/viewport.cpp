@@ -2,6 +2,7 @@
 #include "gameplay.hpp"
 #include "play_collision.hpp"
 #include "viewport.hpp"
+#include "input_map.hpp"
 #include "expression.hpp"
 #include "pickup_sound.hpp"
 #include <QApplication>
@@ -681,6 +682,7 @@ std::optional<int> Preview::setMode(Mode next) {
             camera = pausedPlayer;
         }
     } else if (next == Paused) {
+        releaseInputs();
         pausedPlayer = camera;
         camera = inspectionCamera;
     } else {
@@ -691,6 +693,7 @@ std::optional<int> Preview::setMode(Mode next) {
     const bool starting = next==Playing && mode==Editing;
     mode = next;
     if (starting) {
+        state.controls.project=game_input::resolve(world.target.inputs,"desktop");
         startActors();
         state.random=QRandomGenerator::global()->bounded(65536);
         state.inherit(carry,inventory);
@@ -699,7 +702,10 @@ std::optional<int> Preview::setMode(Mode next) {
     }
     if (next!=Playing && (currentRoom!=world.entry || actors)) buildLevel(scene);
     if (next==Editing) actors.reset();
-    if (next!=Playing) tracks.stop(); else tracks.sync(state);
+    if (next!=Playing) {
+        tracks.stop();
+        state.controls.held.clear();
+    } else tracks.sync(state);
     if (next==Playing) { restoreHidden(); updateFeedback(false); tickArena(0,false); }
     else {
         syncVisibility();
@@ -755,7 +761,7 @@ void Preview::step() {
     state.profiler.frame();
     auto &tools=state.room;
     tools.tick(int(frameMs));
-    const auto held=state.controls.held.values();
+    const auto held=state.controls.active();
     for(const auto &name:held) runRules("held:"+name);
     if(!ending.isEmpty() || !state.dialogue.isEmpty()) {render();return;}
     if (state.audioActive() || !state.timers.isEmpty()) {
@@ -1457,6 +1463,17 @@ void Preview::paintEvent(QPaintEvent *) {
         drawOrientation(p, QPointF(width() - 49, 49), viewRotation());
     drawSelectionRegion(p);
 }
+bool Preview::event(QEvent *e) {
+    if(isPlaying() && (e->type()==QEvent::ShortcutOverride || e->type()==QEvent::KeyPress)) {
+        auto *key=static_cast<QKeyEvent*>(e);
+        if(state.controls.mapped(key->key())) {
+            if(e->type()==QEvent::KeyPress) keyPressEvent(key);
+            e->accept();
+            return true;
+        }
+    }
+    return SelectionView::event(e);
+}
 void Preview::keyPressEvent(QKeyEvent *e) {
     if(isPlaying() && !state.room.panel.isEmpty()) {
         if(!e->isAutoRepeat()) {
@@ -1483,12 +1500,12 @@ void Preview::keyPressEvent(QKeyEvent *e) {
         e->accept();
         return;
     }
-    if(isPlaying()) {
-        const auto name=state.controls.press(e->key());
-        if(!name.isEmpty()) {
-            if(!e->isAutoRepeat()) runRules("pressed:"+name);
-            e->accept();render();return;
+    if(isPlaying() && state.controls.mapped(e->key())) {
+        if(!e->isAutoRepeat()) {
+            const auto name=state.controls.press(e->key());
+            if(!name.isEmpty()) runRules("pressed:"+name);
         }
+        e->accept();render();return;
     }
     if (isPlaying() && arena && e->key()==Qt::Key_Space) {
         if (!e->isAutoRepeat()) { tickArena(0,true); render(); }
@@ -1530,8 +1547,12 @@ void Preview::keyReleaseEvent(QKeyEvent *e) {
     if (!e->isAutoRepeat())
         keys.remove(e->key());
 }
+void Preview::releaseInputs() {
+    if(!isPlaying() || (debugger && debugger->paused)) return;
+    for(const auto &name:state.controls.releaseAll()) runRules("released:"+name);
+}
 void Preview::focusOutEvent(QFocusEvent *e) {
-    state.controls.held.clear();
+    releaseInputs();
     endDrag();
     keys.clear();
     liftY.reset();
@@ -1736,6 +1757,7 @@ void Preview::tickArena(double dt, bool fire) {
 
 void Preview::restartGame() {
     failed=false; state={}; openTargets.clear();
+    state.controls.project=game_input::resolve(world.target.inputs,"desktop");
     state.random=QRandomGenerator::global()->bounded(65536);
     inventory.clear(); completed.clear(); inside.clear();
     keys.clear(); ending.clear(); message.clear(); prompt.clear();

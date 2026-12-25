@@ -55,6 +55,8 @@ class NodeEditor : public QWidget {
     virtual void chooseLayerType(bool panel)=0;
     virtual bool sceneRulesVisible() const=0;
     static QIcon presetPreview(const studio_nodes::Preset &preset);
+    std::function<void()> refreshInputs;
+    std::function<void(const QString &)> editInput;
     std::function<void(audio_studio::Clip,audio_studio::ApplyTrack)> editAudio;
     virtual bool designerPending() const=0;
     virtual QWidget *interfaceDesigner()=0;

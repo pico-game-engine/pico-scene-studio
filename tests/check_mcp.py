@@ -2020,13 +2020,65 @@ with tempfile.TemporaryDirectory() as work:
         edit("scene.save", overwrite=True)
         print("Independent and linked prefabs, propagation, preview, Undo and revert passed", flush=True)
 
+        # A project binding spans doors and copies. Pausing ends each active
+        # action once, even when two physical keys were holding it.
+        def input_rule(trigger,value,op,arg):
+            i=len(call("graph.list")["nodes"])
+            edit("graph.append",nodes=[
+                dict(type="trigger",op=trigger,value=value,x=0,y=i*90),
+                dict(type="condition",op="always",input=i,x=250,y=i*90),
+                dict(type="action",op=op,value=arg,input=i+1,x=520,y=i*90)])
+        mapping={"Run":{"desktop":["J","Space"],"device":["Delete"],"3":["J"]}}
+        for starter in ("tiles","keydoor"):
+            call("project.create",path="Controls"+starter,starter=starter)
+            edit("project.settings",settings={"inputs":mapping},overwrite=True)
+            if starter=="keydoor":
+                input_rule("start","","give","Brass Key")
+            input_rule("pressed","Run","set","running=1")
+            input_rule("released","Run","set","running=0")
+            input_rule("released","Run","add","ended=1")
+            edit("scene.save",overwrite=True)
+            if starter=="keydoor":
+                edit("project.open_level",room="scenes/second.picoscene")
+                input_rule("pressed","Run","add","arrived=1")
+                edit("scene.save",overwrite=True)
+                edit("project.open_level",room="scenes/main.picoscene")
+            edit("project.from_scene",path="Copy"+starter)
+            assert call("project.inspect")["settings"]["inputs"]==mapping
+            call("play.start")
+            if starter=="tiles": call("play.input",key="Enter")
+            for key in ("J","Space"): call("play.input",key=key,mode="press")
+            assert call("play.inspect")["state"]["counters"]["running"]==1
+            call("play.pause")
+            for key in ("J","Space"): call("play.input",key=key,mode="release")
+            call("play.start")
+            counts=call("play.inspect")["state"]["counters"]
+            assert counts["running"]==0 and counts["ended"]==1,counts
+            if starter=="keydoor":
+                call("play.input",key="E")
+                call("play.input",key="J")
+                assert call("play.inspect")["state"]["counters"]["arrived"]==1
+            call("play.stop")
+        print("Door transitions, project copies and pause releases passed",flush=True)
+
         created = call("project.create", path="rooms", starter="room")
         manifest = Path(created["project"])
         initial = manifest.read_bytes()
         room = call("project.inspect")["currentRoom"]
         revision = created["revision"]
         assert any(b["id"] == 22 and b["previewOnly"] for b in call("project.boards")["boards"])
-        settings = dict(title="  My Game ", author="Ada", board="auto", previewBoard=22, grayLevels=4)
+        keys=call("project.boards")
+        assert {"J","F10","Ctrl+7","Enter","?"} <= set(keys["deviceKeys"])
+        assert "Delete" in keys["deviceKeys"] and "Backspace" in keys["desktopKeys"]
+        assert not {"Home","Back","Backspace","F1"} & set(keys["deviceKeys"])
+        assert {"J","Space","Ctrl"} <= set(keys["desktopKeys"])
+        bindings={"Jump":{"desktop":["Space","J"],"device":["Enter"],"3":["J"]},
+                  "Inventory":{"desktop":["I"],"device":["I"]}}
+        settings = dict(title="  My Game ", author="Ada", board="auto", previewBoard=22, grayLevels=4, inputs=bindings)
+        for bad in [{"bad action":{"desktop":["A"]}},{"Jump":{"device":["Back"]}},{"Jump":{"device":["Backspace"]}},
+                    {"Jump":{"3":["A","A"]}},{"Jump":{"99":["A"]}},{"Jump":{"desktop":"J"}},
+                    dict(bindings,Walk={"desktop":["Space"]}),dict(bindings,Walk={"device":["J"]})]:
+            call("project.settings", True, revision=revision, settings=dict(inputs=bad), overwrite=True)
         assert edit("project.settings", settings=settings, preview=True)["settings"]["title"] == "My Game"
         for patch in [dict(board=22), dict(board=3, previewBoard=9), dict(grayLevels=3), dict(extra=1)]:
             call("project.settings", True, revision=revision, settings=patch, overwrite=True)
@@ -2036,6 +2088,34 @@ with tempfile.TemporaryDirectory() as work:
         call("project.settings", True, revision=revision, settings=settings, overwrite=True)
         fixed = edit("project.settings", settings=dict(board=9), overwrite=True)["settings"]
         assert "previewBoard" not in fixed and fixed["author"] == "Ada"
+        assert fixed["inputs"]==bindings
+        review=edit("project.settings",settings={"inputs":{}},preview=True)["inputReview"]
+        assert "Jump" in review[0] and call("project.inspect")["settings"]["inputs"]==bindings
+        first=len(call("graph.list")["nodes"])
+        nodes=[]
+        for op in ("pressed","held","released"):
+            index=first+len(nodes)
+            nodes.extend([dict(type="trigger",op=op,value="Inventory" if op=="pressed" else "Jump",x=0,y=index*90),
+                          dict(type="condition",op="always",input=index,x=220,y=index*90),
+                          dict(type="action",op="add",value=op+"=1",input=index+1,x=440,y=index*90)])
+        edit("graph.append",nodes=nodes)
+        choices=call("graph.presets",index=first)
+        assert choices["type"]=="Input" and any(v["label"]=="Jump" and v["source"]=="Project" for v in choices["choices"])
+        edit("graph.update_node",index=first,choice="Jump")
+        call("play.start")
+        call("play.input",key="J",mode="press")
+        call("play.input",key="Space",mode="press")
+        time.sleep(.09)
+        call("play.input",key="J",mode="release")
+        counts=call("play.inspect")["state"]["counters"]
+        assert counts["pressed"]==1 and counts["held"]>=1 and "released" not in counts,counts
+        call("play.input",key="Space",mode="release")
+        assert call("play.inspect")["state"]["counters"]["released"]==1
+        call("play.stop")
+        edit("studio.undo")
+        edit("studio.undo")
+        assert len(call("graph.list")["nodes"])==first
+        print("Input profiles, conflicts, graph choices, Play transitions and Undo passed",flush=True)
         hud = dict(item="Token", corner="Top right")
         edit("game.settings", hud=hud, overwrite=True)
         assert edit("game.settings")["hud"] == hud
@@ -2118,8 +2198,11 @@ with tempfile.TemporaryDirectory() as work:
         call("project.create", path="PicoTennis", starter="picoTennis")
         assert call("build.check")["rooms"]==3
         assert edit("build.play",keys="center right:350")["steps"]==[["CENTER",0],["RIGHT",350]]
+        assert edit("build.play",keys="enter j:150 ctrl+7 colon")["steps"]==[["ENTER",0],["J",150],["CTRL+7",0],["COLON",0]]
         rev=call("studio.status")["revision"]
         call("build.play",True,revision=rev,keys="center:99999")
+        call("build.play",True,revision=rev,keys="backspace")
+        assert edit("build.play",keys="delete")["steps"]==[["DELETE",0]]
         call("build.play",True,revision=rev,confirm=True,port="/dev/mock",digest=edit("build.install")["digest"])
         flow=call("flow.inspect")["graph"]
         stroke=dict(x=24,y=15,toX=120,toY=160,width=6,color="#efee44")

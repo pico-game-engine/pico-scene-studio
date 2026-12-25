@@ -3,6 +3,7 @@
 #include "game_flow.hpp"
 #include "actors.hpp"
 #include "studio_tools.hpp"
+#include "input_map.hpp"
 #include <QCheckBox>
 #include <QDateTime>
 #include <QCryptographicHash>
@@ -307,7 +308,7 @@ void browseScenes(QWidget *parent, const QString &manifest, const QString &curre
 
 QJsonObject projectInfo(const QString &manifest) {
     if (manifest.isEmpty()) return {};
-    return readJson(manifest,flow::manifestLimit).value("game").toObject();
+    return game_input::readSettings(readJson(manifest,flow::manifestLimit).value("game").toObject());
 }
 QString mergeProjectSettings(QJsonObject &info,const QJsonObject &patch) {
     if(patch.isEmpty()) return "Provide at least one project setting.";
@@ -326,6 +327,9 @@ QString mergeProjectSettings(QJsonObject &info,const QJsonObject &patch) {
             for(const auto &board:gameDisplays)
                 if(value.toInt(-1)==board.id && (key=="previewBoard" || board.id!=22)) valid=true;
             if(!valid) return "Invalid "+key+". See project.boards.";
+        } else if(key=="inputs") {
+            const auto issue=game_input::validate(value);
+            if(!issue.isEmpty()) return issue;
         } else if(key=="preview332") {
             if(!value.isBool()) return "RGB332 preview requires a boolean.";
         } else if(key=="grayLevels") {
@@ -341,7 +345,7 @@ QString mergeProjectSettings(QJsonObject &info,const QJsonObject &patch) {
     return {};
 }
 
-void editProjectInfo(QWidget *parent, QJsonObject info, std::function<void(QJsonObject)> apply) {
+void editProjectInfo(QWidget *parent, QJsonObject info, std::function<void(QJsonObject)> apply,QAction *inputs) {
     auto &d=*new ToolForm(parent);
     d.setWindowTitle("Project Settings");
     auto *form = new QFormLayout(&d);
@@ -354,6 +358,10 @@ void editProjectInfo(QWidget *parent, QJsonObject info, std::function<void(QJson
     auto *name = field("Game title","title");
     auto *author = field("Author","author");
     auto *version = field("Game version","version");
+    auto *manage=new QPushButton(inputs->text());
+    manage->setToolTip("Edit game keys in a separate tool. Apply changes there to save them.");
+    form->addRow("Game controls",manage);
+    QObject::connect(manage,&QPushButton::clicked,inputs,&QAction::trigger);
     const auto target=GameTarget::read(info);
     auto *board=new QComboBox;
     auto *preview=new QComboBox;

@@ -483,6 +483,8 @@ QString checkRow(const QJsonArray &row, const RuleVocabulary &v) {
 }
 }
 
+bool validAction(const QString &name) {return identifier(name);}
+
 bool usesAction(const QJsonArray &rule,const QString &action) {
     return rule.at(3)==action || (rule.size()==7 && rule.at(5)==action);
 }
@@ -1062,7 +1064,10 @@ int PlayState::roll(int range) {
 }
 
 void PlayState::leaveRoom() {
-    remember=false;controls={};room={};profiler={}; timers.clear(); zones.clear(); hidden.clear(); disabled.clear(); solidity.clear();
+    // Project controls span rooms. Only Bind control rules and physical presses are local.
+    controls.bindings.clear();
+    controls.held.clear();
+    remember=false;room={};profiler={}; timers.clear(); zones.clear(); hidden.clear(); disabled.clear(); solidity.clear();
     counters.removeIf([](auto it){return it.key().startsWith("local.") || it.key().startsWith("@");});
     flags.removeIf([](const QString &name){return name.startsWith("local.");});
 }
@@ -1117,6 +1122,7 @@ bool PlayState::restore(const QJsonObject &data,QSet<QString> &items) {
     if (data["version"]!=1 || !data["bag"].isObject() || !data["counters"].isObject() ||
         !data["flags"].isArray() || !data["seed"].isDouble()) return false;
     PlayState fresh;
+    fresh.controls.project=controls.project;
     const auto journal=data["objectives"].toObject();
     for(auto i=journal.begin();i!=journal.end();++i) fresh.objectives[i.key()]=i.value().toString();
     fresh.tracked=data["tracked"].toString();

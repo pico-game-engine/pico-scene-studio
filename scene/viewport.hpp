@@ -163,11 +163,13 @@ class Preview : public SelectionView {
     void mouseReleaseEvent(QMouseEvent *) override;
     void contextMenuEvent(QContextMenuEvent *) override;
     void wheelEvent(QWheelEvent *) override;
+    bool event(QEvent *) override;
     void keyPressEvent(QKeyEvent *) override;
     void keyReleaseEvent(QKeyEvent *) override;
     void focusOutEvent(QFocusEvent *) override;
 
   private:
+    void releaseInputs();
     struct Drag {
         int index, previousSelection;
         QSet<int> previousObjects;

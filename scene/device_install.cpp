@@ -4,6 +4,7 @@
 #include <QJsonDocument>
 #include <QJsonArray>
 #include "game_package.hpp"
+#include "input_map.hpp"
 #include "device_install.hpp"
 #include <QDialog>
 #include <QDir>
@@ -248,16 +249,21 @@ QString testInstalledGame(QWidget *parent,const QString &app,const GamePackage::
     const auto digest=game.digest();
     if(!QRegularExpression("^Game_[A-Za-z0-9_]+\\z").match(app).hasMatch() ||
        !QRegularExpression("^[a-f0-9]{64}\\z").match(digest).hasMatch()) return "Invalid game identity.";
-    QJsonArray steps;
+    QJsonArray steps,codes;
+    QMap<QString,int> buttons{{"WAIT",-1},{"CENTER",4},{"COLON",63}};
+    const auto &device=game_input::keys(false);
+    for(auto i=device.begin();i!=device.end();++i) buttons.insert(i.key().toUpper(),i.value());
     int total=0;
     for(const auto &part:request["keys"].toString().simplified().toUpper().split(' ',Qt::SkipEmptyParts)) {
         const auto key=part.section(':',0,0);
+        if(key=="BACKSPACE") return "Backspace exits the game on PicoCalc. Use Delete for device button 73.";
         bool ok=true;
         const int ms=part.contains(':')?part.section(':',1).toInt(&ok):0;
-        if(!QStringList{"LEFT","RIGHT","UP","DOWN","CENTER","WAIT"}.contains(key) ||
+        if(!buttons.contains(key) ||
            !ok || ms<0 || ms>5000 || (total+=ms)>20000 || steps.size()>=64)
             return "Use up to 64 keys, optional holds of 0–5000 ms and 20 s total. Example: center right:500 wait:250";
         steps.append(QJsonArray{key,ms});
+        codes.append(QJsonArray{buttons.value(key),ms});
     }
     result["steps"]=steps;
     result["launched"]=false;
@@ -277,7 +283,7 @@ QString testInstalledGame(QWidget *parent,const QString &app,const GamePackage::
     const auto script=tmp.filePath("play.py");
     const QByteArray shot=request["capture"].toBool()?("Studio"+QUuid::createUuid().toByteArray(QUuid::Id128).left(12)+".bmp"):QByteArray();
     const auto prefix=buildIdentity(game)+"APP='"+app.toLatin1()+"'\nEXPECTED='"+digest.toLatin1()+"'\nSHOT='"+shot+
-        "'\nSTEPS="+QJsonDocument(steps).toJson(QJsonDocument::Compact)+"\n";
+        "'\nSTEPS="+QJsonDocument(codes).toJson(QJsonDocument::Compact)+"\n";
     if(!store(script,prefix+source.readAll())) return "Cannot prepare the device test.";
     auto cmd=run(parent,tool,{"connect",selector,"soft-reset","run",script},"Testing "+app+" on "+port);
     const auto reset=run(parent,tool,{"connect",selector,"resume","reset"},"Restarting Picoware…");

@@ -2465,16 +2465,112 @@ struct StudioTest {
         };
         select(-1,9,true);
         select(12,0,false);
+        const auto initial=projectInfo(manifest);
+        auto *manager=[&] {
+            for(auto *action:host.findChildren<QAction*>()) if(action->text()=="Input Manager…") action->trigger();
+            return tool(host,"Input Manager");
+        }();
+        auto click=[&](QString text) {
+            for(auto *b:manager->findChildren<QPushButton*>()) if(b->text()==text) {b->click();return;}
+            CHECK(false);
+        };
+        auto add=[&](QString action) {
+            manager->findChild<QLineEdit*>("InputName")->setText(action);
+            click("Add Action");
+        };
+        auto key=[&](QString group,QString name) {
+            auto *box=manager->findChild<QComboBox*>(group+"Picker");
+            CHECK(box && box->findText(name)>=0);
+            box->setCurrentText(name);
+            manager->findChild<QPushButton*>(group+"AddKey")->click();
+        };
+        auto *table=manager->findChild<QTreeWidget*>("InputActions");
+        auto *profile=manager->findChild<QComboBox*>("InputBoard");
+        auto *apply=manager->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Apply);
+        add("Jump"); key("Desktop","Space"); key("Desktop","J"); key("Device","Enter");
+        add("Inventory"); key("Desktop","J");
+        CHECK(!apply->isEnabled() && manager->findChild<QLabel*>("InputStatus")->text().contains("Jump"));
+        click("Undo"); key("Desktop","I"); key("Device","I");
+        CHECK(table->currentItem()->text(0)=="Inventory" && apply->isEnabled());
+        table->customContextMenuRequested(table->visualItemRect(table->topLevelItem(1)).center());
+        auto *popup=qobject_cast<QMenu*>(QApplication::activePopupWidget());
+        CHECK(popup && table->currentItem()->text(0)=="Jump");
+        popup->hide(); popup->actions().at(1)->trigger();
+        profile->setCurrentIndex(profile->findData("3"));
+        manager->findChild<QPushButton*>("DeviceRemoveKey")->click();
+        key("Device","J");
+        CHECK(table->currentItem()->text(2)=="J");
+        table->window()->activateWindow();table->setFocus();
+        QTest::qWait(55);
+        QTest::keyClick(table,Qt::Key_F10,Qt::ShiftModifier);
+        popup=qobject_cast<QMenu*>(QApplication::activePopupWidget());
+        CHECK(popup && popup->actions().last()->text()=="Remove Action");
+        popup->hide();popup->actions().last()->trigger();
+        CHECK(table->topLevelItemCount()==1);
+        click("Undo");
+        CHECK(table->topLevelItemCount()==2 && initial==projectInfo(manifest));
+        host.editInputs("Jump");
+        CHECK(tool(host,"Input Manager")==manager && table->currentItem()->text(0)=="Jump");
+        capture(manager,"input-manager");
+        CHECK(apply->isEnabled());
+        apply->click();
+        auto mappings=projectInfo(manifest).value("inputs").toObject();
+        CHECK(game_input::resolve(mappings,"3").value(16)=="Jump");
+        const QJsonObject old{{"Jump",QJsonObject{{"desktop",QJsonArray{"Backspace"}},
+                                                 {"device",QJsonArray{"Backspace"}},{"3",QJsonArray{"Backspace"}}}}};
+        const auto migrated=game_input::readSettings({{"inputs",old}})["inputs"].toObject();
+        CHECK(game_input::validate(migrated).isEmpty() && !game_input::validate(old).isEmpty());
+        CHECK(game_input::resolve(migrated,"3").value(73)=="Jump");
+        CHECK(game_input::resolve(migrated,"device").value(73)=="Jump");
+        CHECK(game_input::resolve(migrated,"desktop").value(Qt::Key_Backspace)=="Jump");
+        CHECK(game_input::resolve(mappings,"9").value(4)=="Jump");
+        CHECK(game_input::resolve(mappings,"3").value(15)=="Inventory");
+        host.editInputs("Inventory");
+        manager=tool(host,"Input Manager");
+        click("Remove Action");
+        manager->reject();
+        CHECK(projectInfo(manifest).value("inputs")==mappings);
+        host.nodePanel->open();
+        host.nodeEditor->showSceneRules();
+        studio_nodes::Canvas *canvas=nullptr;
+        for(auto *w:host.nodeEditor->findChildren<QWidget*>())
+            if(auto *c=dynamic_cast<studio_nodes::Canvas*>(w);c && !c->eventTools)canvas=c;
+        CHECK(canvas);
+        canvas->graph=logic::fromRules(QJsonArray{QJsonArray{"pressed:Jump","always","","message","Jump!"}});
+        canvas->selected={0};
+        canvas->refresh();
+        auto *choices=host.nodeEditor->findChild<QComboBox*>("NodeValueChoices");
+        CHECK(choices && choices->currentText()=="Jump" && choices->findData("Inventory")>=0);
+        const auto graph=logic::encode(canvas->graph);
+        choices->customContextMenuRequested(choices->rect().center());
+        popup=qobject_cast<QMenu*>(QApplication::activePopupWidget());
+        CHECK(popup && popup->actions().first()->text()=="Open Input Manager");
+        popup->hide();popup->actions().first()->trigger();
+        manager=tool(host,"Input Manager");
+        CHECK(manager->findChild<QTreeWidget*>("InputActions")->currentItem()->text(0)=="Jump");
+        manager->reject();
+        CHECK(logic::encode(canvas->graph)==graph);
+        host.nodeEditor->reload();
+        host.nodePanel->hide();
         host.openDocument(manifest);
         host.changeMode(Preview::Playing);
         auto *view=host.playView();
         CHECK(view->isPlaying() && view->world.target.automatic);
         CHECK(view->world.target.display.size()==QSize(240,135));
+        QTest::keyPress(view,Qt::Key_J);
+        QTest::keyPress(view,Qt::Key_Space);
+        CHECK(view->liveState()->controls.active()==QStringList{"Jump"});
+        QTest::keyRelease(view,Qt::Key_J);
+        CHECK(view->liveState()->controls.active()==QStringList{"Jump"});
+        QTest::keyRelease(view,Qt::Key_Space);
+        CHECK(view->liveState()->controls.active().isEmpty());
         QTest::qWait(65);
         capture(view,"board-play");
         QString error;
         auto room=buildPicoCalcApp(view->world,host.library,error);
         CHECK(error.isEmpty() && room.contains("TARGET_SIZE = None"));
+        CHECK(room.contains("16:'Jump'") && room.contains("4:'Jump'"));
+        CHECK(room.contains("def _keyboard_event(vm)") && room.contains("def _key_frame(vm, event)"));
         sample("AutoRoom",room);
         host.changeMode(Preview::Editing);
         select(9,0,true);
@@ -2485,6 +2581,7 @@ struct StudioTest {
         host.buildApp(Editor::BuildTarget::Package);
         const auto files=unzip(zip);
         CHECK(files["README.txt"].contains("Cardputer"));
+        CHECK(files["README.txt"].contains("Jump (PicoCalc (Pico 2 W))  J"));
         const auto base=QStringLiteral("picoware/apps/games/Game_BeaconRun");
         CHECK(files[base+".dat"].contains("#@start "));
         CHECK(files[base+".mpy"].startsWith("M\x06") || files[base+".py"].contains("TARGET_SIZE = (240, 135)"));
@@ -2550,10 +2647,19 @@ fi
         host.buildWindow->reject();
 #endif
         select(-1,12,true);
+        auto tileSettings=projectInfo(host.project);
+        tileSettings["inputs"]=mappings;
+        CHECK(host.updateManifest(host.project,"game",tileSettings));
         host.togglePlayAction->trigger();
-        CHECK(host.tileWorkspace && host.tileWorkspace->screen().monochrome());
+        CHECK(host.tileWorkspace && host.tileWorkspace->screen().display.monochrome());
         QTest::qWait(40);
         capture(host.tileWorkspace,"board-tiles");
+        auto *board=host.tileWorkspace->inputTarget();
+        QTest::keyClick(board,Qt::Key_Return);
+        QTest::keyPress(board,Qt::Key_I);
+        CHECK(host.tileWorkspace->liveState() && host.tileWorkspace->liveState()->controls.active()==QStringList{"Inventory"});
+        QTest::keyRelease(board,Qt::Key_I);
+        CHECK(host.tileWorkspace->liveState()->controls.active().isEmpty());
         host.stop->click();
         auto tiles=starterWorld(Starter::Tiles);
         tiles.flow=flow::defaults(tiles);
@@ -2566,6 +2672,7 @@ fi
         tiles.target=GameTarget::read(projectInfo(host.project));
         const auto app=buildPicoCalcApp(tiles,host.library,error);
         CHECK(error.isEmpty() && app.contains("TARGET_BOARD = -1"));
+        CHECK(app.indexOf("def _keyboard_event(vm)")>app.indexOf("_level_run(vm,key)"));
         sample("AutoTiles",app);
         tiles.target.display=gameDisplays[0];
         CHECK(buildPicoCalcApp(tiles,host.library,error)==app);
@@ -5956,7 +6063,7 @@ fi
         auto *search = reader->findChild<QLineEdit*>();
         auto *topics = reader->findChild<QListWidget*>();
         CHECK(topics->count()>=28);
-        for (auto term : {"Export Original MIDI","includeOriginal","Arrange full take","audio.arrange","mpy-cross","brew install mpremote","dataDigest","indexForId","streamRadius","Stream scenery in a C++ game","PicoTennis","Lob projectile","Test Installed Game","Review Unused Assets","Share Scene Rules","Example games","Skyline.xm","Firefly.mid","Controller lane","Gem Patrol","tiles.actor","midi.lane","midi.live","graph.draft","studio.recovery","Route result","tiles.edit","hud.edit","studio.log","city.place","studio.pie","build.install","asset.generate","object.event","terrain.sculpt","studio.settings","prefab.update","project.dashboard","project.create_level","world.update","play.project","Copy node ID","Audio reward","graph.set_arguments","studio.coverage","Split branches","Signal or timeout","graph.place_clip","MIDI","tracker","Share input","VGM","Open Audio Studio","MCP","Subgraphs","Shield Practice","Interaction denied","Wait Then","Collect N","Object Properties","Open Object Properties from the pie menu","Add components","Link scale axes","Fit box to model","Project Assets","Upgrade Project","Project tracks","Rule Explorer","object tabs","Use layers","Tools dock","Audio Studio","piano roll","Sound FX","music loop","pickup sound","Target board","Preview board","Customize ribbon","key tips","Space X","divider between them","Resize the Node Editor","Command palette","Debug Scene","Package and Reveal","Create and Play","Solo selected layer","Live node updates","Preview a draft Game Flow","Build did not run","Guard patrol","Graph diagnostics","Typed reward","UI Designer","First game walkthrough","Estimated startup peak","Beacon Run","World Map","Advance quest","Remember room","Watch for player","Edit collision box","Camera timeline","Insert Linked Prefab","Sky Ferry","Run prop function","Collision box","State machine","Performance profiler","Design panel","Cloud Run","Round Trip","Edit waypoints","Bind control","Input cooldown","Calculate variable","Camera pan","Animation state","Breakpoint","Switchyard","Track manager","Design HUD","Stream scenery","Props collide","Save Prop Prefab","Pick in view","Trade items","Answer chosen","Set checkpoint","Market Day","Random item","Game Settings","HUD item indicator","AND NOT","Timer expires","Repeat timer","Beat the Clock","Open target","Play Inspector","Set counter","Game Flow","Title Menu Setup","Fail level","Back Up and Install","Applications → Games","Logo Editor","Edit Logo","Game Flow canvas","Project Browser","Recover scene","Check Game Compatibility","Archive Project","Customize pie menus","Hover help","Scene node reference","Play sound","Project Dashboard","Duplicate level","Save, check and package",
+        for (auto term : {"Input Manager","deviceKeys","Input released","Export Original MIDI","includeOriginal","Arrange full take","audio.arrange","mpy-cross","brew install mpremote","dataDigest","indexForId","streamRadius","Stream scenery in a C++ game","PicoTennis","Lob projectile","Test Installed Game","Review Unused Assets","Share Scene Rules","Example games","Skyline.xm","Firefly.mid","Controller lane","Gem Patrol","tiles.actor","midi.lane","midi.live","graph.draft","studio.recovery","Route result","tiles.edit","hud.edit","studio.log","city.place","studio.pie","build.install","asset.generate","object.event","terrain.sculpt","studio.settings","prefab.update","project.dashboard","project.create_level","world.update","play.project","Copy node ID","Audio reward","graph.set_arguments","studio.coverage","Split branches","Signal or timeout","graph.place_clip","MIDI","tracker","Share input","VGM","Open Audio Studio","MCP","Subgraphs","Shield Practice","Interaction denied","Wait Then","Collect N","Object Properties","Open Object Properties from the pie menu","Add components","Link scale axes","Fit box to model","Project Assets","Upgrade Project","Project tracks","Rule Explorer","object tabs","Use layers","Tools dock","Audio Studio","piano roll","Sound FX","music loop","pickup sound","Target board","Preview board","Customize ribbon","key tips","Space X","divider between them","Resize the Node Editor","Command palette","Debug Scene","Package and Reveal","Create and Play","Solo selected layer","Live node updates","Preview a draft Game Flow","Build did not run","Guard patrol","Graph diagnostics","Typed reward","UI Designer","First game walkthrough","Estimated startup peak","Beacon Run","World Map","Advance quest","Remember room","Watch for player","Edit collision box","Camera timeline","Insert Linked Prefab","Sky Ferry","Run prop function","Collision box","State machine","Performance profiler","Design panel","Cloud Run","Round Trip","Edit waypoints","Bind control","Input cooldown","Calculate variable","Camera pan","Animation state","Breakpoint","Switchyard","Track manager","Design HUD","Stream scenery","Props collide","Save Prop Prefab","Pick in view","Trade items","Answer chosen","Set checkpoint","Market Day","Random item","Game Settings","HUD item indicator","AND NOT","Timer expires","Repeat timer","Beat the Clock","Open target","Play Inspector","Set counter","Game Flow","Title Menu Setup","Fail level","Back Up and Install","Applications → Games","Logo Editor","Edit Logo","Game Flow canvas","Project Browser","Recover scene","Check Game Compatibility","Archive Project","Customize pie menus","Hover help","Scene node reference","Play sound","Project Dashboard","Duplicate level","Save, check and package",
                           "Set category", "Blender executable", "Send to Studio", "Cancel a Blender edit", "Bake in Blender",
                           "Save to Library and Return to Scene", "compact library", "Quad View", "Review bake",
                           "Delete from Library", "Rename in Library", "Select in Scene",

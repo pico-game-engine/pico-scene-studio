@@ -382,9 +382,10 @@ class Canvas final : public QWidget {
                 action->setToolTip(choice.source+" · "+choice.label);
             }
             picker->addSeparator();
-            if(audioValue(node.op)) {
+            if(audioValue(node.op) || choiceType(node.op)=="Input") {
                 picker->addAction(designerLabel(node),this,[this,i,valid]{if(valid() && designer) designer(i);});
-            } else picker->addAction("New "+choiceType(node.op).toLower()+"…",this,[this,i,valid]{
+            }
+            if(!audioValue(node.op)) picker->addAction("New "+choiceType(node.op).toLower()+"…",this,[this,i,valid]{
                 if(valid() && newName) newName(i);
             });
             const auto position=mapToGlobal((offset+(node.pos+valueBox.bottomLeft())*zoom).toPoint());

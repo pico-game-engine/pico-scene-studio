@@ -36,7 +36,7 @@ tile = [2, 8, 8, 1, 1, pack("<9H", *samples), []]
 env = dict(_levels=0, _terrain=[[0, 0, 0, 1, 0, tile]],
            engine=SimpleNamespace(Sprite3D=Mesh), unpack_from=unpack_from,
            _objects=[], _events={}, _hidden=set(), _arena=None, _x=-3, _z=0,
-           _heading=0, _held=False, _rt=None, _profile=None, _bindings={}, _down=None, _ending="", _eye_offset=1.4, _billboards={},
+           _heading=0, _held=False, _rt=None, _profile=None, _project_keys={}, _bindings={}, _down=None, _ending="", _eye_offset=1.4, _billboards={},
            _dialogue=[], _solid={}, _motions={}, _cues=[], _scale={}, _pages={}, _yaw={}, _tick_audio=lambda vm: None, _tick_timers=lambda vm: False, _feedback=lambda *args: False, _draw=lambda draw: None,
            BUTTON_UP=1, BUTTON_DOWN=2, BUTTON_LEFT=3, BUTTON_RIGHT=4, BUTTON_CENTER=5, BUTTON_BACK=6)
 env.update(vars(math))

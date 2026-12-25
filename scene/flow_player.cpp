@@ -151,7 +151,7 @@ class GameWindow final : public QDialog {
             }
             auto &room=world.rooms[path];
             if (room.tiles) {
-                level=playTileLevel(*room.tiles,this,world.target.display,[this,path](bool failed){completed(path,failed);},seed);
+                level=playTileLevel(*room.tiles,this,world.target,[this,path](bool failed){completed(path,failed);},seed);
             } else {
                 auto *view=new Preview(room,library);
                 level=view;

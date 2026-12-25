@@ -5,6 +5,7 @@
 #include "asset_document.hpp"
 #include "play_collision.hpp"
 #include "project.hpp"
+#include "input_map.hpp"
 #include "game_package.hpp"
 #include "room_audio.hpp"
 #include "score.hpp"
@@ -91,7 +92,10 @@ QString createProject(const QString &folder, const PlayWorld &world, const Libra
     if (!setup.isEmpty()) return setup;
     project_assets::Store assets(QDir(stage.path()));
     header["hud"] = world.hud.json();
-    header["game"] = metadata;
+    auto settings=metadata;
+    if(!settings.contains("inputs") && !world.target.inputs.isEmpty())
+        settings["inputs"]=world.target.inputs;
+    header["game"] = settings;
     if (!world.flow.isEmpty()) {
         auto graph=world.flow;
         const auto error=assets.encodeFlow(graph);
@@ -162,7 +166,12 @@ QString loadPlayWorld(const QString &manifest, const QString &entryPath, const S
         if (!f.open(QIODevice::ReadOnly)) return f.errorString();
         const auto j = QJsonDocument::fromJson(f.readAll()).object();
         if (world.entry.isEmpty() || j["version"] != 1) return "Invalid project or opening scene.";
-        world.target=GameTarget::read(j.value("game").toObject());
+        const auto info=game_input::readSettings(j.value("game").toObject());
+        if(info.contains("inputs")) {
+            auto issue=game_input::validate(info["inputs"]);
+            if(!issue.isEmpty()) return "Input Manager · "+issue;
+        }
+        world.target=GameTarget::read(info);
         if (j.contains("hud") && !ItemIndicator::read(j["hud"].toObject(), world.hud))
             return "Invalid project HUD.";
     }
@@ -563,6 +572,22 @@ static QByteArray playerSource(const PlayWorld &world, const Library &library, Q
     if (bakedAssets) bakedAssets->clear();
     const auto entry = world.rooms.constFind(world.entry);
     if (entry == world.rooms.cend()) { error = "Missing opening scene."; return {}; }
+    error=game_input::validate(world.target.inputs);
+    if(!error.isEmpty()) return {};
+    // Only games with named input need the PicoCalc press/release adapter.
+    bool namedInputs=!world.target.inputs.isEmpty();
+    for(const auto &room:world.rooms) {
+        const auto &rules=room.tiles ? room.tiles->rules : room.rules;
+        for(const auto &rule:rules)
+            if(usesAction(rule.toArray(),"bind")) {namedInputs=true;break;}
+        if(namedInputs) break;
+    }
+    QByteArray keyboard;
+    if(namedInputs) {
+        QFile adapter(":/scene/picocalc_keys.py");
+        if(!adapter.open(QIODevice::ReadOnly)) {error=adapter.errorString();return {};}
+        keyboard=adapter.readAll();
+    }
     // Append after the offset tables so a save cannot address a different
     // build's prop indices, even when two exported apps have the same size.
     auto identified=[&](QByteArray bytes) {
@@ -570,6 +595,8 @@ static QByteArray playerSource(const PlayWorld &world, const Library &library, Q
         const auto &screen=world.target.display;
         bytes+=data ? "\n_DATA_FILE = __file__.rsplit('.', 1)[0] + '.dat'\n" : "\n_DATA_FILE = __file__\n";
         bytes+="\n# "+world.target.label().toUtf8()+"\n";
+        bytes+=game_input::playerProfiles(world.target.inputs);
+        bytes+=keyboard;
         bytes+="TARGET_BOARD = "+QByteArray::number(world.target.automatic ? -1 : screen.id)+"\n";
         bytes+="TARGET_GRAYS = "+QByteArray::number(world.target.colors)+"\n";
         bytes+="TARGET_SIZE = "+(world.target.automatic ? QByteArray("None") :

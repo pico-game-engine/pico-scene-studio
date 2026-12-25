@@ -215,10 +215,11 @@ def start(vm):
     return True
 
 
-def run(vm):
+def run(vm, key=None):
     global _mode, _frame, _last_frame, _center_held, _score, _player
     global _last_motion
-    key = vm.button
+    if key is None:
+        key = vm.button
     if key == BUTTON_BACK:
         vm.back()
         return
@@ -249,7 +250,7 @@ def run(vm):
         return
     dt = max(0,ticks_diff(now,_last_motion))
     _last_motion = now
-    if _bindings or _down:
+    if _project_keys or _bindings or _down:
         changed = bool(_down) or changed
         if _input(vm,key):
             changed = True

@@ -2,7 +2,6 @@
 import gc, sys, time, hashlib, json, binascii
 from picoware.system.boards import BOARD_ID, BOARD_PICOCALC_PICO_2W
 from picoware.system.view_manager import ViewManager
-from picoware.system import buttons
 
 
 def verify(vm):
@@ -56,13 +55,20 @@ def test():
     load = time.ticks_diff(time.ticks_ms(),start)
     game = sys.modules[APP]
     count = total = slow = held = 0
-    for key,ms in STEPS:
-        button = -1 if key=="WAIT" else getattr(buttons,"BUTTON_"+key)
+    edges = hasattr(game, "_key_frame")
+    for button,ms in STEPS:
+        # Send one down edge, then empty polls until the up edge. Repeating
+        # vm._button every frame would hide a missing hold in the SD player.
+        event = (1, button, button) if button >= 0 else (0, 0, -1)
         start = time.ticks_ms()
         while True:
-            vm._button = button
             t = time.ticks_ms()
-            game.run(vm)
+            if edges:
+                game.run(vm, event)
+                event = (0, 0, -1)
+            else:
+                vm._button = button
+                game.run(vm)
             cost = time.ticks_diff(time.ticks_ms(),t)
             count += 1
             total += cost
@@ -73,8 +79,11 @@ def test():
                 break
             time.sleep_ms(10)
         if button!=-1:
-            vm._button = -1
-            game.run(vm)
+            if edges:
+                game.run(vm, (3, button, -1))
+            else:
+                vm._button = -1
+                game.run(vm)
     gc.collect()
     info = dict(loadMs=load,freeBefore=before,freeBytes=gc.mem_free(),frames=count,
                 maxMs=slow,heldMaxMs=held,meanMs=total//max(count,1),mode=vm.draw.get_mode(),

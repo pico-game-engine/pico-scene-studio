@@ -518,7 +518,8 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
         if(!projectPlayer && !stop->isEnabled()) return error("Start Play first.");
         auto key=args["key"].toString();
         if(key=="Enter") key="Return";
-        const auto seq=QKeySequence::fromString(key,QKeySequence::PortableText);
+        const auto code=game_input::keys(true).value(key,-1);
+        const auto seq=code>=0 ? QKeySequence(code) : QKeySequence::fromString(key,QKeySequence::PortableText);
         if(seq.count()!=1 || seq[0].keyboardModifiers()!=Qt::NoModifier || seq[0].key()==Qt::Key_unknown)
             return error("Use a single game key.");
         auto mode=args["mode"].toString("tap");

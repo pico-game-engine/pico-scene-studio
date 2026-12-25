@@ -18,12 +18,27 @@ void Controls::bind(const QString &arg) {
     bindings.removeIf([&](auto it){return it.value()==name;});
     bindings[arg.section('=',1)]=name;
 }
-QString Controls::press(int key) {
-    const auto k=keyName(key),name=bindings.value(k);
-    if(!name.isEmpty()) held[k]=name;
-    return name;
+static int physicalKey(int key) {return key==Qt::Key_Enter ? Qt::Key_Return : key;}
+bool Controls::mapped(int key) const {
+    return project.contains(physicalKey(key)) || bindings.contains(keyName(key));
 }
-QString Controls::release(int key) {return held.take(keyName(key));}
+QStringList Controls::active() const {
+    QStringList names=held.values();
+    names.removeDuplicates();
+    return names;
+}
+QString Controls::press(int key) {
+    key=physicalKey(key);
+    const auto name=project.value(key,bindings.value(keyName(key)));
+    if(name.isEmpty() || held.contains(key)) return {};
+    const bool first=!held.values().contains(name);
+    held[key]=name;
+    return first ? name : QString();
+}
+QString Controls::release(int key) {
+    const auto name=held.take(physicalKey(key));
+    return held.values().contains(name) ? QString() : name;
+}
 
 void TileMotion::command(const QString &op,const QString &arg,QPoint player) {
     const auto args=arg.split(',');
