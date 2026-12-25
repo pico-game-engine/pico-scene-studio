@@ -1,4 +1,4 @@
-#include "cutscene.hpp"
+#include "cutscene_timeline.hpp"
 #include "saved_items.hpp"
 #pragma once
 #include "mcp.hpp"
@@ -83,7 +83,7 @@ inline Array graphNodes(const logic::Graph &graph) {
     return result;
 }
 
-inline QString readGraph(const Array &nodes,logic::Graph &graph) {
+inline QString readGraph(const Array &nodes,logic::Graph &graph,const Scene &scene) {
     if(nodes.size()>4096) return "Too many nodes.";
     Array layout;
     for(auto item:nodes) {
@@ -92,7 +92,10 @@ inline QString readGraph(const Array &nodes,logic::Graph &graph) {
         if(type<0 || !n["op"].isString()) return "Invalid node type or operation.";
         if(n.contains("sequence")) {
             if(n["op"]!="cutscene" || !n["sequence"].isObject()) return "Use sequence on a Play cutscene node.";
-            n["value"]=cutscene::write(n["sequence"].toObject());
+            auto sequence=n["sequence"].toObject();
+            auto issue=cutscene::prepare(scene,sequence);
+            if(!issue.isEmpty())return issue;
+            n["value"]=cutscene::write(sequence);
         }
         Array row{type,n["op"],n.value("value").toString(),n.value("x").toDouble(type*222),
             n.value("y").toDouble((layout.size()/3)*132),n.value("input").toInt(-1),
@@ -1254,7 +1257,7 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
     } else if(name=="graph.append") {
         auto nodes=graphNodes(graph);
         for(auto value:args["nodes"].toArray()) nodes.append(value);
-        auto issue=readGraph(nodes,graph);
+        auto issue=readGraph(nodes,graph,scene);
         if(!issue.isEmpty()) return error(issue);
     } else if(name=="graph.reorder") {
         auto direction=args["direction"].toString();
@@ -1407,7 +1410,9 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
         }
         if(args.contains("sequence")) {
             if(op!="cutscene" || args.contains("value") || args.contains("choice")) return error("Use sequence alone on a Play cutscene node.");
-            node.value=cutscene::write(args["sequence"].toObject());
+            auto issue=cutscene::update(scene,graph,i,args["sequence"].toObject());
+            if(!issue.isEmpty())return error(issue);
+            details["sequence"]=cutscene::read(node.value);
         }
         node.value=args["value"].toString(node.value);
         node.input=args["input"].toInt(node.input);
@@ -1427,7 +1432,7 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
         }
         logic::assignValue(graph,i,node.value);
     } else if(args.contains("nodes")) {
-        auto issue=readGraph(args["nodes"].toArray(),graph);
+        auto issue=readGraph(args["nodes"].toArray(),graph,scene);
         if(!issue.isEmpty()) return error(issue);
     }
     if(graph.size()>4096) return error("Too many nodes.");

@@ -1126,8 +1126,7 @@ class NodeWorkspace final : public NodeEditor {
             if(node.op=="function" || node.op=="call") functionDialog(this,canvas->graph,i,apply,manifestPath,editAudio);
             else if(node.op=="box") boxDialog(this,scene,assets,node.value,apply);
             else if(node.op=="lob") lobDialog(this,node.value,apply);
-            else if(node.op=="cutscene") cutsceneDialog(this,scene,assets,canvas->graph,node.value,
-                [this](const QString &id){return propName(id);},apply);
+            else if(node.op=="cutscene") editSequence(i);
             else if(node.op=="timeline" || node.op=="cameraPath") timelineDialog(this,node.op,node.value,apply);
             else if(node.op=="route" || node.op=="guard") editRoute(this,scene,node.value,node.op=="guard",apply);
             else if(node.op=="machine") machineDialog(this,node.value,apply);
@@ -1534,6 +1533,65 @@ class NodeWorkspace final : public NodeEditor {
         canvas->refresh();
     }
     QString blockingIssue() const override { return scope->currentIndex()==2 ? flowIssue : sceneIssue; }
+
+    void editCutscene() override {
+        if(scene.arena)return;
+        sync();
+        const auto &graph=canvas->graph;
+        const int selected=canvas->current();
+        if(sceneRulesVisible() && selected>=0 && graph[selected].op=="cutscene") {
+            editSequence(selected);
+            return;
+        }
+        QStringList names;
+        QList<int> indices;
+        for(int i=0;i<graph.size();++i)if(graph[i].op=="cutscene") {
+            auto name=cutscene::read(graph[i].value)["name"].toString();
+            names<<QString("%1 · node %2").arg(name.isEmpty()?"Untitled":name).arg(i+1);
+            indices<<i;
+        }
+        if(indices.size()<2) {
+            editSequence(indices.isEmpty()?-1:indices.first());
+            return;
+        }
+        const auto original=encode(graph);
+        auto choice=QInputDialog::getItem(window(),"Cutscene Editor","Choose a cutscene",names,0,false);
+        if(!choice.isEmpty() && original==encode(graph))editSequence(indices.at(names.indexOf(choice)));
+    }
+
+    void editSequence(int i) {
+        const auto original=encode(canvas->graph);
+        auto draft=canvas->graph;
+        const bool creating=i<0;
+        if(creating) {
+            // Stage the entire rule outside the working graph. Cancel leaves
+            // selection, shared sources and graph history exactly as they were.
+            auto sequence=cutscene::read(defaultValue("cutscene"));
+            const auto eye=scene.tiles?QPointF(scene.tiles->start()):scene.spawn;
+            auto frames=sequence["frames"].toArray();
+            for(int j=0;j<frames.size();++j) {
+                auto key=frames.at(j).toArray();
+                key[2]=eye.x();key[3]=eye.y();
+                key[4]=scene.tiles?0.:scene.eyeHeight;key[5]=scene.tiles?0.:scene.heading;
+                frames[j]=key;
+            }
+            sequence["frames"]=frames;
+            appendGroup(draft,fromRules(QJsonArray{QJsonArray{"start","always","","cutscene",cutscene::write(sequence)}}));
+            i=draft.size()-1;
+        }
+        cutsceneDialog(this,scene,assets,draft,i,[this](const QString &id){return propName(id);},
+            [this,original,i](Graph next){
+                if(encode(canvas->graph)!=original) {
+                    status->setText("Rules changed. Reopen the cutscene.");
+                    return;
+                }
+                canvas->checkpoint();
+                canvas->graph=std::move(next);
+                canvas->refresh();
+                if(dirty && !sceneRulesVisible() && returnToGraph)returnToGraph();
+                if(sceneRulesVisible() && canvas->current()!=i)locateNode(i);
+            },creating);
+    }
 
     void openNodeEditor(int index) override {
         if(index<0 || index>=canvas->graph.size()) return;

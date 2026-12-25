@@ -851,6 +851,17 @@ struct StudioTest {
             }
             qFatal("Missing node %s",qPrintable(op));
         };
+        auto cutsceneButton=[&]{
+            host.ribbon->tabs->setCurrentIndex(SceneRibbon::Gameplay);
+            QTest::qWait(55);
+            for(auto *b:host.ribbon->findChildren<QToolButton*>())
+                if(b->isVisible() && b->text()=="Cutscene Editor") {
+                    CHECK(b->isEnabled() && !b->isCheckable() && !b->icon().isNull());
+                    CHECK(b->accessibleName()==b->text() && !b->toolTip().isEmpty());
+                    b->click();return;
+                }
+            qFatal("Missing cutscene ribbon command");
+        };
         // A cutscene edits a draft in isolation, including its camera preview.
         {
             Scene tower;
@@ -880,20 +891,67 @@ struct StudioTest {
                             CHECK(dialog && dialog->objectName()=="CutsceneEditor");
                             auto *name=dialog->findChild<QLineEdit*>("SequenceName");
                             CHECK(name && name->text()=="Tower");
-                            dialog->findChild<QSlider*>("SequenceTime")->setValue(750);
+                            auto *scrub=dialog->findChild<QSlider*>("SequenceTime");
+                            scrub->setValue(750);
+                            auto *strip=dialog->findChild<QAbstractScrollArea*>("ClipTimeline");
+                            auto *path=dialog->findChild<QWidget*>("CameraPath");
+                            CHECK(strip && path && path->isVisible());
+                            // At high DPI the first paint can follow the dialog's show event.
+                            CHECK(QTest::qWaitFor([path]{
+                                return path->property("projectedKeys").toList().size()==2;
+                            },1500));
+                            auto points=path->property("projectedKeys").toList();
+                            auto point=points.last().toPoint();
+                            CHECK(path->rect().contains(point));
                             if(!commit) {
+                                // The pie opened the modal dialog on right press. Release
+                                // the simulated button before exercising single-button drags.
+                                QTest::mouseRelease(path,Qt::RightButton,{},point);
                                 capture("cutscene",dialog);
-                                auto *frames=dialog->findChild<QTableWidget*>("SequenceFrames");
-                                CHECK(frames && frames->rowCount()==6);
-                                frames->setCurrentCell(5,0);
+                                QTest::mouseClick(path,Qt::LeftButton,{},point);
+                                CHECK(scrub->value()==1500);
                                 QTimer::singleShot(40,dialog,[]{
                                     auto *menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());
-                                    CHECK(menu && menu->actions().last()->text()=="Remove frame");
-                                    menu->setActiveAction(menu->actions().last());
+                                    CHECK(menu && menu->actions().first()->text()=="Edit key…");
+                                    menu->setActiveAction(menu->actions().first());
+                                    QTimer::singleShot(40,menu,[]{
+                                        auto *panel=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                                        CHECK(panel && panel->objectName()=="ClipProperties");
+                                        auto *keys=panel->findChild<QTableWidget*>("SequenceFrames");
+                                        CHECK(keys && keys->rowCount()==2 && keys->currentRow()==1);
+                                        keys->item(1,2)->setText("7");
+                                        panel->reject();
+                                    });
                                     QTest::keyClick(menu,Qt::Key_Return);
                                 });
-                                QTest::keyClick(frames,Qt::Key_F10,Qt::ShiftModifier);
-                                CHECK(frames->rowCount()==5 && frames->item(4,1)->text()=="Sound FX");
+                                QTest::keyClick(strip,Qt::Key_F10,Qt::ShiftModifier);
+                                dialog->resize(720,520);
+                                QTest::qWait(50);
+                                capture("cutscene-narrow",dialog);
+                                QTimer::singleShot(40,dialog,[]{
+                                    auto *menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());
+                                    CHECK(menu && menu->actions().first()->text()=="Edit key…");
+                                    QTest::keyClick(menu,Qt::Key_Escape);
+                                });
+                                QTest::keyClick(strip,Qt::Key_F10);
+                                auto *view=strip->viewport();
+                                const QPoint other(160,84);
+                                QTimer::singleShot(40,dialog,[]{
+                                    auto *menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());
+                                    CHECK(menu && menu->actions().first()->text()=="Edit clip…");
+                                    QTest::keyClick(menu,Qt::Key_Escape);
+                                });
+                                QContextMenuEvent ctx(QContextMenuEvent::Mouse,other,view->mapToGlobal(other));
+                                QApplication::sendEvent(view,&ctx);
+                                QTest::keySequence(strip,QKeySequence("Ctrl+D"));
+                                CHECK(scrub->maximum()==3000);
+                                QTest::keySequence(strip,QKeySequence::Undo);
+                                CHECK(scrub->maximum()==1500);
+                            } else {
+                                QTest::mousePress(path,Qt::LeftButton,{},point);
+                                QTest::mouseMove(path,point+QPoint(28,16),20);
+                                QTest::mouseRelease(path,Qt::LeftButton,{},point+QPoint(28,16));
+                                CHECK(scrub->value()==1500);
                             }
                             name->setText("Arrival");
                             dialog->findChild<QDialogButtonBox*>()->button(commit?QDialogButtonBox::Apply:QDialogButtonBox::Cancel)->click();
@@ -907,9 +965,66 @@ struct StudioTest {
                 QTest::qWait(35);
                 CHECK(canvas->graph.at(index).value.contains(commit?"Arrival":"Tower"));
                 CHECK(host.scene.objects[1].height==tower.objects[1].height);
-                if(commit) QTest::keySequence(canvas,QKeySequence::Undo);
+                if(commit) {
+                    auto result=cutscene::read(canvas->graph.at(index).value);
+                    CHECK(result["clips"].toArray().size()==4);
+                    bool moved=false;
+                    for(auto f:result["frames"].toArray()) {
+                        auto r=f.toArray();
+                        if(r[1]=="camera" && r[0]==1500)moved=r[2]!=1 || r[3]!=0;
+                    }
+                    CHECK(moved);
+                    QTest::keySequence(canvas,QKeySequence::Undo);
+                }
                 CHECK(logic::encode(canvas->graph)==original);
             }
+            // Duplicate names are disambiguated by node. A visible selection
+            // bypasses the picker, and a new scene stays untouched until Apply.
+            tower.rules.append(QJsonArray{"pickup","always","","cutscene",sequence});
+            host.setDocument(tower,root.filePath("Two.picoscene"),{});
+            host.nodePanel->open();host.nodeEditor->showSceneRules();
+            canvas->selected={0};canvas->refresh();
+            const auto both=logic::encode(canvas->graph);
+            const int last=canvas->graph.size()-1;
+            auto acceptCut=[&](QString label){
+                QTimer::singleShot(90,&host,[label]{
+                    auto *editor=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                    CHECK(editor && editor->objectName()=="CutsceneEditor");
+                    editor->findChild<QLineEdit*>("SequenceName")->setText(label);
+                    editor->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Apply)->click();
+                });
+            };
+            QTimer::singleShot(110,&host,[&]{
+                auto *picker=qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+                CHECK(picker && picker->comboBoxItems().size()==2);
+                CHECK(picker->comboBoxItems().last().endsWith(QString("node %1").arg(last+1)));
+                picker->setTextValue(picker->comboBoxItems().last());
+                acceptCut("Second");picker->accept();
+            });
+            cutsceneButton();
+            CHECK(canvas->graph[last].value.contains("Second") && canvas->graph[index].value==sequence);
+            canvas->history(true);
+            CHECK(logic::encode(canvas->graph)==both);
+            canvas->selected={index};canvas->refresh();
+            acceptCut("Selected");cutsceneButton();
+            CHECK(canvas->graph[index].value.contains("Selected") && canvas->graph[last].value==sequence);
+            canvas->history(true);
+            host.nodePanel->toggleAction()->setChecked(false);
+            tower.rules={};
+            host.setDocument(tower,root.filePath("Empty.picoscene"),{});
+            const auto empty=logic::encode(canvas->graph);
+            QTimer::singleShot(120,&host,[]{
+                auto *editor=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                CHECK(editor && editor->windowTitle().contains("Game starts"));editor->reject();
+            });
+            cutsceneButton();
+            CHECK(logic::encode(canvas->graph)==empty && !host.nodePanel->isVisible() && canvas->undo.isEmpty());
+            acceptCut("Intro");cutsceneButton();
+            CHECK(canvas->graph.last().op=="cutscene" && host.nodeEditor->sceneRulesVisible());
+            QJsonArray rows;
+            CHECK(logic::compile(canvas->graph,GameKind::Room,rows).isEmpty() && rows.last().toArray()[0]=="start");
+            canvas->history(true);
+            CHECK(logic::encode(canvas->graph)==empty);
             host.nodePanel->hide();
         }
         struct CutExample { QString name, image; int duration, at; };
@@ -928,10 +1043,12 @@ struct StudioTest {
                 capture(example.image,dialog);
                 dialog->reject();
             });
-            select("cutscene");
+            if(example.name=="Boot Tax")select("cutscene");
+            else cutsceneButton();
             CHECK(serialize(host.scene,host.library)==prior);
             host.nodePanel->hide();
         }
+        if(QCoreApplication::arguments().contains("--cutscenes"))return;
         host.newProject(false,Starter::Exploration,root.filePath("Beacon Run"));
         host.ribbon->tabs->setCurrentIndex(SceneRibbon::Gameplay);
         QTest::qWait(70);
@@ -3152,7 +3269,9 @@ fi
         CHECK(w.toolsForRibbon.output->isChecked() && !w.budgetIndicator->isChecked());
         w.toolShelf->clearTools();settle();
         CHECK(!w.toolsForRibbon.output->isChecked());
-        tab(R::Gameplay);CHECK(button("Game Flow") && !button("Game Flow")->isEnabled());
+        tab(R::Gameplay);
+        CHECK(button("Cutscene Editor") && r->configure({{"pins",QStringList{"Gameplay › Cutscene Editor"}}},true).isEmpty());
+        CHECK(button("Game Flow") && !button("Game Flow")->isEnabled());
         CHECK(button("Music") && button("Sound FX") && button("Tracker…") && button("MIDI…"));
         auto *audioTabs=w.audio->findChild<QTabBar*>("CommandTabs");
         button("Sound FX")->click();settle();
@@ -3276,10 +3395,10 @@ fi
         capture("ribbon-compact",r);
         if(!r->tabs->isVisible())CHECK(button("Design ▾"));
         r->tabs->setCurrentIndex(R::Gameplay);settle();
-        CHECK(button("Node Editor") && button("Audio Studio") && button("UI Designer"));
+        CHECK(button("Node Editor") && button("Cutscene Editor") && button("Audio Studio") && button("UI Designer"));
         capture("ribbon-gameplay-compact",r);
         w.resize(665,670);settle();
-        CHECK(button("Node Editor") && button("Audio Studio"));
+        CHECK(button("Node Editor") && button("Cutscene Editor") && button("Audio Studio"));
         r->tabs->setCurrentIndex(R::Design);settle();
         for(auto *b:{w.play,r->modeButton,r->search,r->problems})
             CHECK(r->rect().contains(QRect(b->mapTo(r,QPoint()),b->size())));
@@ -6307,7 +6426,7 @@ int main(int argc,char **argv) {
     else if(app.arguments().contains("--assets")) StudioTest::projectAssets(QDir(tmp.path()));
     else if(app.arguments().contains("--mechanics")) StudioTest::mechanics(QDir(tmp.path()));
     else if(app.arguments().contains("--hints")) StudioTest::hoverHelp(QDir(tmp.path()));
-    else if(app.arguments().contains("--tools")) StudioTest::integratedTools(QDir(tmp.path()));
+    else if(app.arguments().contains("--tools") || app.arguments().contains("--cutscenes")) StudioTest::integratedTools(QDir(tmp.path()));
     else if(app.arguments().contains("--audio")) {
         StudioTest::audioStudio(QDir(tmp.path()));
         StudioTest::midiOriginals(QDir(tmp.path()));

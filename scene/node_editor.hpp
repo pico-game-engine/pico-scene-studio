@@ -39,6 +39,7 @@ class NodeEditor : public QWidget {
     virtual QJsonObject draftData() const=0;
     virtual void restoreDraft(const QJsonObject &data)=0;
     virtual void openNodeEditor(int index)=0;
+    virtual void editCutscene()=0;
     virtual void locateNode(int index,QUuid prop={})=0;
     virtual bool pending() const = 0;
     virtual bool apply() = 0;

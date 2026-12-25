@@ -1519,6 +1519,7 @@ void Preview::paintEvent(QPaintEvent *) {
     const auto target = imageRect();
     p.setClipRect(target);
     p.drawImage(target, editorLevel()->image());
+    if(cleanPreview)return;
     if (orbitMouse && navigation==Navigation::Orbit) {
         p.setPen(QPen(QColor("#123429"),1.5));
         p.setBrush(QColor("#63edb0"));

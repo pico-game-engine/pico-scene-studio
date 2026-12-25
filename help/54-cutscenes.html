@@ -1,22 +1,29 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
-<title>Cutscene editor — camera, character, dialogue, Music and Sound FX tracks</title></head>
+<title>Cutscene timeline — reusable clips and 3D camera paths</title></head>
 <body>
 <h1>Edit and play a cutscene</h1>
 <p>Choose <b>File → Open…</b> and try one of the three editable scenes in <code>examples</code>. Each has a <b>Play cutscene</b> node connected to the start trigger. In Game Flow, entering that level starts the same sequence.</p>
+<h2>Open the timeline from the ribbon</h2>
+<ol>
+<li>Open <b>Sun Key.picoscene</b> and choose <b>Gameplay → Cutscene Editor</b>. The timeline opens with the camera and key tracks. In compact mode look for the clapperboard beside <b>Node Editor</b>.</li>
+<li>Drag the playhead to preview the shot. Click <b>Cancel</b> to leave the scene unchanged.</li>
+<li>In a scene with several cutscenes, select a <b>Play cutscene</b> node in <b>Scene rules</b> first, or choose from the list when you open the editor. Node numbers distinguish matching names.</li>
+</ol>
+<p>With no cutscenes, the button opens a draft. <b>Apply</b> adds a <b>Game starts</b> rule that plays it. If <b>Live node updates</b> is off, review the rule and click <b>Apply</b> in the Node Editor too. Stop Play before editing. Cutscenes are available in 3D rooms and tile games.</p>
 <h2>Sun Key · 3D</h2>
 <ol>
 <li>Open <b>Sun Key.picoscene</b>. Press <b>F5</b>. The camera approaches a forest gate and a key rises, turns and settles in front of you.</li>
 <li>Hold Up to collect the key and continue toward the gate. Press E at the prompt, or Center on PicoCalc. The ending reads “The forest wakes!”</li>
 <li>Stop Play. In <b>Node Editor → Scene rules</b>, right-click <b>Play cutscene</b> and choose <b>Edit cutscene</b>. You can also select it and press Shift+F10 or use <b>Edit cutscene…</b> in Properties.</li>
-<li>Drag the slider to 2750 ms. Change the key’s final Height from 0.91 to 1.1. Click <b>Play from here</b> and watch it settle higher. <b>Cancel</b> leaves the scene untouched. <b>Apply</b> makes a single graph edit. Apply the graph if live updates are off, then save.</li>
+<li>Drag the playhead to 2.750 s. Double-click <b>Motion</b> on the key prop track. Change its last <b>Height</b> from 0.91 to 1.1 and click <b>Apply</b>. Click <b>Play</b> and watch it settle higher. <b>Cancel</b> leaves the scene untouched. <b>Apply</b> makes a single graph edit. Apply the graph if live updates are off, then save.</li>
 </ol>
 <p><img src="images/sun-key.png" width="720" alt="Sun Key cutscene editor with a live view of the turning key"></p>
 <h2>Star Courier · 2D</h2>
 <ol>
 <li>Open <b>Star Courier.picoscene</b>. Press F5 and Enter to start. The camera travels from the far star to the courier. The courier walks three cells and waits for you.</li>
 <li>Move right to collect three stars. Restart and press Enter again during the introduction to skip it. Both paths give you control in column 5, row 7, counting from zero.</li>
-<li>Open <b>Edit cutscene</b>. The Camera and Player tracks use absolute X and Y cells. Change the final Player X from 5 to 6 and scrub to the end. End on a walkable tile. Travel during the sequence bypasses pickups and collision.</li>
+<li>Open <b>Edit cutscene</b>. The Camera and Player tracks use absolute X and Y cells. Double-click the Player clip, change the final X from 5 to 6, click Apply and scrub to the end. End on a walkable tile. Travel during the sequence bypasses pickups and collision.</li>
 </ol>
 <p><img src="images/star-courier.png" width="720" alt="Star Courier with the camera following the route across the tile map"></p>
 <h2>Boot Tax · Third-person dialogue</h2>
@@ -24,15 +31,32 @@
 <li>Open <b>Boot Tax.picoscene</b> and press F5. A wide shot shows Pip and Moss at camp. Watch the close-ups alternate as they talk about the coarse sand in Pip’s boots.</li>
 <li>When the camera settles behind Pip, hold Up to walk toward the camp box. Press E at the prompt or Center on PicoCalc. You should see “Two boots lighter!”</li>
 <li>Stop Play and open <b>Edit cutscene</b>. Scrub to 1500 ms for Pip and 3900 ms for Moss. Each cut uses two camera frames one millisecond apart, holding the outgoing shot until the next begins. Both cameras stay on the same side of the characters so their eyelines match.</li>
-<li>Try changing a Dialogue line. At 11100 ms the camera pulls back to show both characters. The final pose at 13500 ms matches the <b>3D camera</b> in follow mode. <b>Player model</b> keeps Pip visible when you take control.</li>
+<li>Double-click a Dialogue clip and change its <b>Line or clip</b> cell. Click <b>Apply</b>. At 11100 ms the camera pulls back to show both characters. The final pose at 13500 ms matches the <b>3D camera</b> in follow mode. <b>Player model</b> keeps Pip visible when you take control.</li>
 </ol>
 <p><img src="images/boot-tax.png" width="720" alt="Boot Tax cutscene editor with a close-up of Pip in the dunes"></p>
+<h2>Move the camera in 3D</h2>
+<ol>
+<li>Open <b>Sun Key</b> and edit its cutscene. The free view on the left shows the camera path in cyan. The gold outline shows the current shot. Toggle <b>3D path</b> to give the shot the full width.</li>
+<li>Click a camera diamond on the timeline or a point in the free view. Both views select the same key. Drag the point on the ground plane, Shift-drag for height or pull an X, Y or Z handle. Drag the gold rotation handle horizontally for yaw. The shot updates as you drag.</li>
+<li>Right-click the key and choose <b>Add Bézier handles</b>. Drag the purple handles to bend the path. Dashed segments mark cuts. Use <b>Frame path</b> to find the path again.</li>
+<li>To record a position, move the playhead between keys. Use WASD to fly, Q/E for height and right-drag to look. Middle-drag pans, Shift+middle orbits and the wheel zooms. Click <b>Add camera key</b>. Playback records position and yaw with a level horizon. Replacing an existing key requires confirmation.</li>
+<li>Double-click a camera clip for <b>Camera</b> settings. Use <b>Look at point</b> and drag T at a selected key, or choose a named prop for <b>Look at object</b> or <b>Follow character</b>. <b>Face path</b> follows the direction of travel. <b>Orbit</b> makes a full turn around the target from the first position. <b>Relative to target</b> interprets X and Z as offsets. Targeting uses the scene position and animated prop track when the sequence is applied.</li>
+</ol>
+<h2>Reuse clips</h2>
+<ol>
+<li>Click the body of a clip. Choose <b>More → Duplicate clip</b> or drag a source from <b>Library</b> to the timeline. Insert at the playhead with <b>Insert</b>. Use <b>Add → Camera moves</b> for preset shots. Motion clips on one track must not overlap.</li>
+<li>Drag a block to move it. Drag the edges to change playback speed. Drag a diamond to retime a key. Hold Alt to bypass <b>Snap</b>. Ctrl+wheel zooms. Right-click a track label to mute it, lock it or hide its diamonds. Muting affects playback and export.</li>
+<li>Double-click the block for <b>Start</b>, <b>Length</b>, <b>Loops</b>, <b>Trim in</b> and <b>Out</b> in milliseconds. Use <b>Animate prop</b> to redirect a single prop track. <b>Split at playhead</b> creates two linked trims. A dialogue or audio cue starts at its key. Its block length controls placement and repetitions. The audio keeps its own duration.</li>
+<li>Editing source keys changes every linked use, including other cutscenes in the same scene graph. Use <b>Make unique</b> first for an independent version. Ctrl-click several blocks and choose <b>Create compound clip…</b> to save their combined motion and cues as a new source.</li>
+<li><b>Remove clip</b> removes the selected placement. <b>Remove key</b> edits its source. Use <b>Delete source</b> in the library after removing its placements. <b>Cancel</b> discards the draft. <b>Apply</b> commits it as one graph edit.</li>
+</ol>
+<p>Focus the timeline and press Up or Down to select a clip, Left or Right to seek, Space to play, F2 to edit or Shift+F10 or Menu for actions. F10 opens <b>More</b>. Use Ctrl+Z to undo and Ctrl+Shift+Z to redo while editing the timeline.</p>
 <h2>Build your own sequence</h2>
 <ol>
-<li>Add a <b>Play cutscene</b> action to a 3D room or tile scene and connect it to a trigger. Name it <code>Arrival</code>. Set <b>Duration (ms)</b> to 3000.</li>
-<li>Move the slider, choose a track and click <b>Add frame</b>. Double-click a value or press F2. Use at least two poses per motion track starting at 0 ms. Enter distinct times within the duration. 3D camera coordinates are absolute. Prop motion is relative to each starting pose, with yaw in degrees and a scale multiplier. Select a row and click <b>Remove frame</b> to remove just that use. Right-click a row or press Shift+F10 for <b>Edit time</b> and <b>Remove frame</b>.</li>
-<li>Add a <b>Dialogue</b> frame with up to 36 characters. For Music or Sound FX choose a named clip from an audio node in this scene. The cue stores a copy. Changing or removing that cue leaves its source alone. Edit the source through its audio node. Scrubbing is silent. Playback auditions cues crossed from the chosen time.</li>
+<li>Add a <b>Play cutscene</b> action to a 3D room or tile scene and connect it to a trigger. Name it <code>Arrival</code>. Set the length to 3000 ms.</li>
+<li>Move the playhead and choose <b>Add</b> then a track. A motion key inside an existing clip edits that source. Double-click a value for precision. 3D prop poses use offsets from each starting pose, yaw in degrees and a scale multiplier.</li>
+<li>Add <b>Dialogue</b> with up to 36 characters. For Music or Sound FX choose a named clip from an audio node in this scene. The cue stores a copy. Scrubbing is silent. Playback auditions cues crossed from the chosen time.</li>
 <li>Connect a Signal trigger named <code>ArrivalDone</code> to the next task. Check <code>ArrivalSkipped=1</code> to distinguish a skip. The player regains the camera and controls once. Skipping places moving objects at their final poses, omits pending cues and keeps already started audio under the usual playback controls. Back exits the game.</li>
 </ol>
-<p>Use up to 13 letters, digits or underscores for the name and start with a letter or underscore. A sequence supports 96 frames, 32 poses per track, 60 seconds and 16 KiB of sequence data. Use the same name in your signal and counter when you rename the sequence. See <a href="51-mcp.html#cutscene">MCP operations</a> and <a href="43-audio-studio.html#playback">playback controls</a>.</p>
+<p>Use up to 13 letters, digits or underscores for the name and start with a letter or underscore. A sequence supports 96 compiled frames, 32 poses per track, 60 seconds and 16 KiB of playback data. Curves, targeting, holds and loops can use multiple poses. Use the same name in your signal and counter when you rename the sequence. See <a href="51-mcp.html#cutscene">MCP operations</a> and <a href="43-audio-studio.html#playback">playback controls</a>.</p>
 </body></html>

@@ -435,11 +435,12 @@ void SceneRibbon::layoutRibbon() {
         if(visible.isEmpty()){g->panel->hide();continue;}
         // Stack secondary commands in pairs. A primary action gets both rows.
         // Leave room for the contextual rules group before moving it into More.
-        const bool compactAudio=expanded && showRules && g->name=="Audio" && w<1700;
+        const bool compactGameplay=tab==Gameplay && (!expanded?w<1080:
+            w<1150 || (showRules && w<1700 && (g->name=="Audio" || g->name=="Logic" || g->name=="Interface")));
         auto style=[&](QAbstractButton *button,bool large){
             styleButton(button,large);
-            const bool keepLabel=g->large.contains(button) && w>=(g->name=="Interface"?900:760);
-            if((compactAudio || (!expanded && tab==Gameplay && w<1080)) && !button->icon().isNull() && !keepLabel)
+            const bool keepLabel=g->large.contains(button) && w>=(expanded?760:960);
+            if(compactGameplay && !button->icon().isNull() && !keepLabel)
                 if(auto *tool=qobject_cast<QToolButton*>(button))tool->setToolButtonStyle(Qt::ToolButtonIconOnly);
         };
         int col=6;

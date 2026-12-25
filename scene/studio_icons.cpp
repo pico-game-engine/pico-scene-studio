@@ -220,6 +220,21 @@ QIcon commandIcon(QString text) {
         mark("Play Inspector",M::Inspector);
         mark("Stop",M::Stop);
         mark("Audio Studio|Test FX|Sound FX",M::Audio);
+        mark("Expand Graph",M::Expand);
+        mark("Minimap",M::Map);
+        // Keep the cutscene shortcut distinct from the adjacent Presets stack.
+        QPixmap slate(72,72);
+        slate.fill(Qt::transparent);
+        QPainter pen(&slate);
+        pen.scale(3,3);
+        pen.setRenderHint(QPainter::Antialiasing);
+        pen.setPen(QPen(Qt::white,1.7,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+        pen.drawRoundedRect(QRectF(3,9,18,12),1.5,1.5);
+        pen.drawPolygon(QPolygonF{{3,9},{2,5},{20,1.5},{21,5.5}});
+        for(int x:{6,12,18})pen.drawLine(QPointF(x,4.2-(x-6)*.19),QPointF(x-2,8.7-(x-6)*.19));
+        pen.drawPolygon(QPolygonF{{10,12.5},{15,15},{10,17.5}});
+        pen.end();
+        bind("Cutscene Editor",editorToolIcon(slate));
         mark("Music",M::Music);
         mark("Arrange",M::List);
         mark("MIDI",M::Midi);

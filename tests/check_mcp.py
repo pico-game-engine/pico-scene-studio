@@ -704,6 +704,7 @@ with tempfile.TemporaryDirectory() as work:
             assert "limit" not in operation or operation["id"] not in {"graph.draft","midi.live","workspace.recover"}
         layout = call("studio.layout")
         assert "4/Audio" in layout["groups"] and "Gameplay › MIDI…" in layout["commands"]
+        assert "Gameplay › Cutscene Editor" in layout["commands"]
         changes = dict(mode=1, pins=["Gameplay › MIDI…"], hidden=["4/Interface"], order=["4/Audio", "4/Logic"])
         def ribbon(settings, error=False, **options):
             return call("studio.layout", error, operation="ribbon", ribbon=settings, **options)
@@ -2154,6 +2155,15 @@ with tempfile.TemporaryDirectory() as work:
                 [0,key,0,0,0,0,1],[1500,key,0,0,1,0,1],[750,"sound","Bell|120|880"],[750,"message","Beacon lit"]])
         nodes=[dict(type="trigger",op="start"),dict(type="action",op="cutscene",sequence=seq,input=0),
                dict(type="trigger",op="signal",value="TowerDone"),dict(type="action",op="add",value="done=1",input=2)]
+        # Same first Game starts rule as Gameplay → Cutscene Editor.
+        initial=call("graph.list")["nodes"]
+        first=[nodes[0],dict(nodes[1],input=len(initial))]
+        assert edit("graph.append",nodes=first,preview=True)["nodes"][-1]["sequence"]==seq
+        assert call("graph.list")["nodes"]==initial
+        edit("graph.append",nodes=first)
+        assert call("graph.list")["nodes"][-1]["sequence"]==seq
+        edit("studio.undo")
+        assert call("graph.list")["nodes"]==initial
         edit("graph.apply",nodes=nodes)
         assert call("graph.list")["nodes"][1]["sequence"]==seq
         edit("graph.update_node",index=1,sequence=dict(seq,duration=2000),preview=True)
@@ -2164,6 +2174,44 @@ with tempfile.TemporaryDirectory() as work:
         edit("scene.save",overwrite=True)
         call("scene.open",path=f.name)
         assert call("graph.list")["nodes"][1]["sequence"]==seq
+        # Editable clip sources are shared by identity. The runtime sees only baked poses.
+        camera=dict(name="Pan",duration=750,frames=[
+            [0,"camera",0,0,1.4,0,1,[[0,0,0],[.25,1,0]]],
+            [750,"camera",1,0,2,0,1]])
+        timeline=dict(name="Tower",duration=1500,sources={"pan":camera},
+                      clips=[dict(source="pan",start=0),dict(source="pan",start=750)])
+        preview=edit("graph.update_node",index=1,sequence=timeline,preview=True)
+        baked=preview["nodes"][1]["sequence"]["frames"]
+        assert any(f[3]>0 for f in baked) and all(len(f)==7 for f in baked)
+        assert call("graph.list")["nodes"][1]["sequence"]==seq
+        # Compound motion, look-at, loops and a baked dialogue cue use the same path.
+        compound=deepcopy(camera)
+        compound["frames"]+= [[0,key,0,0,0,0,1],[750,key,2,0,0,0,1],[100,"message","Arrival"]]
+        targeted=dict(name="Tower",duration=1500,sources={"shot":compound},
+                      clips=[dict(source="shot",start=0,aim="object",target=key,loops=2)])
+        preview=edit("graph.update_node",index=1,sequence=targeted,preview=True)
+        poses=preview["nodes"][1]["sequence"]["frames"]
+        assert [f[0] for f in poses if f[1]=="message"]==[100,850]
+        assert any(f[1]=="camera" and f[5]!=0 for f in poses)
+        assert any(f[1]==key and f[0]==1500 and f[2]==2 for f in poses)
+        for bad in ([dict(source="missing",start=0)], [dict(source="pan",start=0,loops=0)],
+                    [dict(source="pan",start=0),dict(source="pan",start=100)]):
+            call("graph.update_node",True,revision=call("studio.status")["revision"],index=1,
+                 sequence=dict(timeline,clips=bad))
+        edit("graph.update_node",index=1,sequence=timeline)
+        edit("scene.save",overwrite=True)
+        call("scene.open",path=f.name)
+        assert call("graph.list")["nodes"][1]["sequence"]["frames"]==baked
+        assert call("build.check")["bytes"]>0
+        edit("graph.append",nodes=[dict(type="action",op="cutscene",sequence=dict(timeline,name="Linked"),input=0)])
+        changed=deepcopy(timeline)
+        changed["sources"]["pan"]["frames"][1][2]=2
+        edit("graph.update_node",index=1,sequence=changed)
+        linked=call("graph.list")["nodes"]
+        assert linked[1]["sequence"]["sources"]==linked[-1]["sequence"]["sources"]==changed["sources"]
+        edit("studio.undo")
+        assert call("graph.list")["nodes"][-1]["sequence"]["sources"]==timeline["sources"]
+        edit("graph.apply",nodes=nodes)
         for delay,expected in [(0.08,(1,0)),(.95,(1,1)),(1.7,(0,1))]:
             call("play.start")
             time.sleep(delay)

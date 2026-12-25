@@ -1,4 +1,4 @@
-#include "cutscene.hpp"
+#include "cutscene_timeline.hpp"
 #include "score.hpp"
 #include "gameplay.hpp"
 #include "expression.hpp"
@@ -99,8 +99,16 @@ QString checkOperand(const QString &op,const QString &value) {
         const auto name=data["name"].toString();
         const int duration=data["duration"].toInt();
         const auto frames=data["frames"].toArray();
+        int bytes=value.toUtf8().size();
+        if(data.contains("clips") || data.contains("sources")) {
+            if(bytes>262144) return "Keep the editable sequence within 256 KiB.";
+            cutscene::Timeline timeline;
+            auto problem=timeline.load(data);
+            if(!problem.isEmpty())return problem;
+            bytes=cutscene::write({{"name",name},{"duration",duration},{"frames",frames}}).toUtf8().size();
+        }
         if(!identifier(name) || name.size()>13 || duration<1 || duration>60000 ||
-           frames.isEmpty() || frames.size()>96 || value.toUtf8().size()>16384)
+           frames.isEmpty() || frames.size()>96 || bytes>16384)
             return "Name the sequence (1–13 identifier characters), set 1–60000 ms and add 1–96 frames within 16 KiB.";
         for(auto item:frames) {
             const auto f=item.toArray();

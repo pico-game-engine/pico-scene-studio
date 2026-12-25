@@ -180,7 +180,11 @@ class Preview : public SelectionView {
         bool copy = false, moving = false;
     };
     std::optional<Drag> drag;
+  protected:
     EditorCamera viewCamera() const;
+    void fitCameraPath(QVector3D low,QVector3D high) { frameBounds(low,high,4.); }
+    bool cleanPreview=false;
+  private:
     QPoint framePixel(QPointF pixel) const;
     EditorView *editorLevel() const;
     QVector3D orbitPivot() const;

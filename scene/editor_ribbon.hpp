@@ -275,6 +275,10 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
     };
     auto *nodes=ribbon->group(R::Gameplay,"Logic");
     nodes->action(cmd.nodes,{},viewportIcon(ViewportIcon::Nodes),true);
+    auto *cutscene=gameplay("Cutscene Editor",
+        "Edit the selected cutscene or choose one. With none, start a draft for Game starts.",
+        [this]{nodeEditor->editCutscene();});
+    nodes->action(cutscene,{},{},true);
     nodes->action(cmd.library,{},viewportIcon(ViewportIcon::Library));
     auto *sound=ribbon->group(R::Gameplay,"Audio");
     auto *compose=audioPanel->toggleAction();
@@ -469,6 +473,8 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
         graph->showWhen(nodeEditor->sceneRulesVisible());
         rules->showWhen(nodeEditor->sceneRulesVisible());
         graphView->showWhen(nodeEditor->sceneRulesVisible());
+        cutscene->setEnabled(!scene.arena && !stop->isEnabled());
+        cutscene->setStatusTip(scene.arena?"Cutscenes are available in rooms and tile games.":stop->isEnabled()?"Stop Play to edit cutscenes.":"");
         actors->setEnabled(!stop->isEnabled());
         sprites->setEnabled(!stop->isEnabled());
         const auto issue=nodeEditor->blockingIssue();

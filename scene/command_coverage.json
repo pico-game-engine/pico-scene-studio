@@ -4,6 +4,7 @@
     "Gameplay › Minimap": {"id": "gameplay.minimap", "tools": ["studio.panels"]},
     "Gameplay › Add Node": {"id": "gameplay.add-node", "tools": ["graph.list", "graph.add_step", "graph.apply", "graph.place_clip", "graph.append", "graph.duplicate", "graph.remove", "graph.reorder"]},
     "Gameplay › Subgraphs": {"id": "gameplay.subgraphs", "tools": ["graph.extract", "graph.rename", "graph.route_result", "graph.split_branches", "graph.set_parameters", "graph.set_arguments"]},
+    "Gameplay › Cutscene Editor": {"id": "gameplay.cutscene-editor", "tools": ["graph.list", "graph.open_editor", "graph.update_node", "graph.append"]},
     "Gameplay › Music": {"id": "gameplay.music", "tools": ["studio.panels", "audio.music.edit", "audio.music.add"]},
     "Gameplay › Sound FX": {"id": "gameplay.sound-fx", "tools": ["studio.panels", "audio.fx.edit", "audio.fx.add"]},
     "Gameplay › Arrange…": {"id": "gameplay.arrange", "tools": ["audio.arrange", "midi.convert", "midi.render", "studio.panels"]},
