@@ -349,7 +349,7 @@ void EditorView::layoutMesh(int index, const Object &object, const Asset &asset,
         surface.width = asset.textureWidth();
         surface.height = asset.textureHeight();
     }
-    const pico_studio::v3::Tilt tilt(object.rotationX, object.rotationZ, object.axisScale());
+    const pico_studio::v4::Tilt tilt(object.rotationX, object.rotationZ, object.axisScale());
     const float yaw = qDegreesToRadians(object.angle);
     const float cs = std::cos(yaw), sn = std::sin(yaw);
     auto world = [&](const float *v) -> QVector3D {

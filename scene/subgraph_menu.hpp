@@ -1,6 +1,10 @@
 #pragma once
 #include "rule_explorer.hpp"
+#include "tool_form.hpp"
 #include <QInputDialog>
+#include <QDialogButtonBox>
+#include <QFormLayout>
+#include <QSpinBox>
 
 namespace studio_nodes {
 // All operations go through the same draft, history and live-update path as
@@ -9,6 +13,19 @@ class SubgraphMenu final : public QMenu {
     Canvas &canvas;
     RuleExplorer &explorer;
     Graph &graph;
+    QString route(int i,subgraphs::ResultRoute &plan) {
+        auto next=graph;
+        const auto issue=subgraphs::routeResult(next,i,canvas.catalog.kind,plan);
+        if(!issue.isEmpty())return issue;
+        canvas.checkpoint();
+        graph=std::move(next);
+        ++canvas.indexGeneration;
+        canvas.refresh();
+        canvas.openDefinition(i);
+        canvas.report(plan.cases.isEmpty() ? "Edit "+plan.success+" for a nonzero result or "+plan.denied+" for zero." :
+            "Follow Else to the next test. Unmatched results run "+plan.fallback+".");
+        return {};
+    }
     QString prompt(QString title,QString suggestion,QString previous={}) {
         bool ok=false;
         const auto before=encode(graph);
@@ -48,7 +65,7 @@ class SubgraphMenu final : public QMenu {
         if(signature.contains('|')) {
             QStringList defaults;
             for(auto param:signature.section('|',1,1).split(','))
-                defaults<<(param.endsWith(":music")?"music@Loop@125@262.330.392":
+                defaults<<(param.endsWith(":item")?"item@Coin":param.endsWith(":music")?"music@Loop@125@262.330.392":
                            param.endsWith(":fx")?"fx@Coin@80@784.1047":"0");
             arg+="|"+defaults.join(',')+"|local.result";
         }
@@ -114,17 +131,13 @@ class SubgraphMenu final : public QMenu {
         split->setToolTip("Turn the Action and Else into separate editable sequences. Check the condition once.");
         if(call && graph[i].op=="call" && graph[i].value.contains('|')) {
             auto *route=addAction("Route result",this,[this,i] {
-                auto next=graph;
-                QString wrapper,success,denied;
-                const auto problem=subgraphs::routeResult(next,i,canvas.catalog.kind,wrapper,success,denied);
-                if(!problem.isEmpty()) {canvas.report(problem);return;}
-                canvas.checkpoint();
-                graph=std::move(next);
-                canvas.refresh();
-                canvas.openDefinition(i);
-                canvas.report("Edit "+success+" for a nonzero result or "+denied+" for zero.");
+                subgraphs::ResultRoute plan;
+                const auto problem=this->route(i,plan);
+                if(!problem.isEmpty()) canvas.report(problem);
             });
             route->setToolTip("Run this call once and branch to two editable subgraphs. Replace the Success and Denied messages.");
+            if(subgraphs::integerCall(graph,i))
+                addAction("Route integer result…",this,[this,i]{integerDialog(i);});
         }
         const auto issue=subgraphs::extractionIssue(graph,canvas.selected);
         auto *extract=addAction("Extract subgraph…",this,[this]{create(true);});
@@ -185,6 +198,94 @@ class SubgraphMenu final : public QMenu {
             ->setToolTip("Give just this caller its own copy. Nested subgraphs and named state remain shared.");
     }
 public:
+    void integerDialog(int i) {
+        if(!subgraphs::integerCall(graph,i))return;
+        const auto before=encode(graph);
+        auto *d=new ToolForm(&canvas);
+        d->setWindowTitle("Route integer result");
+        auto *layout=new QVBoxLayout(d);
+        auto *intro=new QLabel("Call "+subgraphs::name(graph[i])+" once. Match "+graph[i].value.section('|',2)+
+                                " to one new subgraph. All other results use the fallback.");
+        intro->setWordWrap(true);
+        layout->addWidget(intro);
+        auto *fields=new QFormLayout;
+        fields->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+        layout->addLayout(fields);
+        auto used=subgraphs::reserved(graph);
+        auto *wrapper=new QLineEdit(subgraphs::unique("routeResult",used));
+        auto *fallback=new QLineEdit(subgraphs::unique("otherwise",used));
+        fields->addRow("Wrapper",wrapper);
+        fields->addRow("Fallback",fallback);
+        auto *grid=new QGridLayout;
+        grid->addWidget(new QLabel("Integer"),0,0);
+        grid->addWidget(new QLabel("Exit name"),0,1);
+        grid->setColumnStretch(1,1);
+        layout->addLayout(grid);
+        auto *add=new QPushButton("Add exit");
+        layout->addWidget(add);
+        auto *hint=new QLabel("Use distinct integers and unused function names. Open each exit to replace its message.");
+        hint->setWordWrap(true);
+        layout->addWidget(hint);
+        layout->addStretch();
+        auto *buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
+        layout->addWidget(buttons);
+        struct Row { QSpinBox *value; QLineEdit *name; QPushButton *remove; };
+        auto &rows=d->keep<QList<Row>>();
+        auto refresh=[grid,add,&rows] {
+            add->setEnabled(rows.size()<8);
+            for(int j=0;j<rows.size();++j) {
+                const auto &r=rows[j];
+                grid->addWidget(r.value,j+1,0);
+                grid->addWidget(r.name,j+1,1);
+                grid->addWidget(r.remove,j+1,2);
+                r.value->setAccessibleName(QString("Integer %1").arg(j+1));
+                r.name->setAccessibleName(QString("Exit name %1").arg(j+1));
+                r.remove->setAccessibleName(QString("Remove exit %1").arg(j+1));
+                r.remove->setEnabled(rows.size()>1);
+                r.remove->setToolTip("Keep at least one integer exit and the fallback.");
+            }
+        };
+        auto append=[d,&rows,used,refresh] {
+            int key=0;
+            auto taken=used;
+            QSet<int> values;
+            for(const auto &row:rows) { values.insert(row.value->value());taken.insert(row.name->text()); }
+            while(values.contains(key))++key;
+            auto *value=new QSpinBox;
+            value->setRange(-999999,999999);
+            value->setValue(key);
+            auto label=key==0?QString("onDenied"):key==1?QString("onGranted"):"onResult"+QString::number(key);
+            auto *name=new QLineEdit(subgraphs::unique(label,taken));
+            auto *remove=new QPushButton("Remove exit");
+            rows.append({value,name,remove});
+            auto drop=[&rows,value,name,remove,refresh] {
+                if(rows.size()<=1)return;
+                rows.removeIf([value](const Row &r){return r.value==value;});
+                for(QWidget *w:QList<QWidget*>{value,name,remove}) {w->hide();w->deleteLater();}
+                refresh();
+            };
+            connect(remove,&QPushButton::clicked,d,drop);
+            value->setContextMenuPolicy(Qt::ActionsContextMenu);
+            value->addAction("Remove exit",remove,&QPushButton::click);
+            refresh();
+            value->setFocus();
+        };
+        connect(add,&QPushButton::clicked,d,append);
+        append();append();
+        connect(buttons,&QDialogButtonBox::rejected,d,&QDialog::reject);
+        connect(buttons,&QDialogButtonBox::accepted,d,[this,d,i,before,hint,wrapper,fallback,&rows] {
+            if(before!=encode(graph)) {hint->setText("The graph changed. Cancel and reopen this call.");return;}
+            subgraphs::ResultRoute plan;
+            plan.wrapper=wrapper->text().trimmed();
+            plan.fallback=fallback->text().trimmed();
+            for(const auto &row:rows)
+                plan.cases.append(QJsonObject{{"value",row.value->value()},{"name",row.name->text().trimmed()}});
+            const auto issue=route(i,plan);
+            if(!issue.isEmpty()) {hint->setText(issue);return;}
+            d->accept();
+        });
+        d->present();
+    }
     SubgraphMenu(Canvas &c,RuleExplorer &e,QWidget *parent) : QMenu("Subgraphs",parent),canvas(c),explorer(e),graph(c.graph) {
         setObjectName("Subgraphs");
         menuAction()->setToolTip("Create a reusable mechanic, open a definition, insert a call or find its callers.");

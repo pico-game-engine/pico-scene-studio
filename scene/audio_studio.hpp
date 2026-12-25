@@ -31,6 +31,8 @@ class Workspace : public QWidget {
     virtual void finishNode()=0;
     virtual void stop()=0;
     std::function<void(Clip)> add;
+    std::function<void(Clip,QJsonObject)> shared;
+    virtual void previewClip(const Clip &clip)=0;
     std::function<QString(const Clip &,const QJsonObject &,const QString &)> publish;
     std::function<bool()> saveScene;
     std::function<QString()> selectedTrigger;

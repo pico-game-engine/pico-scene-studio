@@ -29,7 +29,7 @@ QTransform LayoutView::grid() const {
     t.scale(unit * zoom, unit * zoom);
     return t.translate(-center.x(), -center.y());
 }
-static QPainterPath localFootprint(const Asset &asset, const pico_studio::v3::Tilt &tilt) {
+static QPainterPath localFootprint(const Asset &asset, const pico_studio::v4::Tilt &tilt) {
     QPainterPath path;
     if (!asset.billboard.isEmpty()) {
         const double radius = asset.worldHeight / 2;
@@ -400,7 +400,11 @@ const Scene &Preview::visibleScene() const {
     if (isPlaying() && actors) return actors->level;
     return visiting() ? world.rooms.constFind(currentRoom).value() : scene;
 }
-void Preview::rebuild(const Scene &) { buildLevel(visibleScene()); }
+void Preview::rebuild(const Scene &) {
+    if (mode!=Editing && actors && currentRoom==world.entry)
+        actors->rebuildObjects(scene,library,isPaused() ? pausedPlayer.eye : camera.eye);
+    buildLevel(visibleScene());
+}
 
 void Preview::buildLevel(const Scene &s) {
     cancelRegion();
@@ -440,14 +444,14 @@ void Preview::syncObject(int index, const Object &obj) {
         return;
     }
     const auto faces = obj.terrain ? obj.terrain->faces() : asset.faces;
-    const pico_studio::v3::Tilt tilt(obj.rotationX, obj.rotationZ, obj.axisScale());
+    const pico_studio::v4::Tilt tilt(obj.rotationX, obj.rotationZ, obj.axisScale());
     for (int i = 0; i < faces.size(); ++i) {
         const auto &face = faces[i];
         const Vector v[] = {tilt.vertex(face.v), tilt.vertex(face.v+3), tilt.vertex(face.v+6)};
         entity->sprite_3d->updateTriangle(i, v[0].x, v[0].y, v[0].z,
             v[1].x, v[1].y, v[1].z, v[2].x, v[2].y, v[2].z, face.color, false);
     }
-    pico_studio::v3::setTransform(*entity, obj.position.x(), obj.position.y(), obj.angle, 1,
+    pico_studio::v4::setTransform(*entity, obj.position.x(), obj.position.y(), obj.angle, 1,
                                   obj.height);
 }
 void Preview::syncVisibility() {
@@ -458,11 +462,27 @@ void Preview::syncVisibility() {
         if (scene.objects[i].editor->hidden) level->hiddenObjects.insert(i);
     level->invalidateShadows();
 }
+// Play compacts scenery and may add temporary instances. Editor selections
+// always refer to authored objects, never to the current render slots.
+static int mappedIndex(const Scene &from, const Scene &to, int index) {
+    if (index<0 || index>=from.objects.size()) return -1;
+    return &from==&to ? index : to.objectIndex(from.objects.at(index).id);
+}
+
 void Preview::updateObjects(const QSet<int> &indices) {
     if (!game || visiting())
         return;
+    if (mode!=Editing && actors && currentRoom==world.entry &&
+        actors->updateObjects(scene,indices,isPaused() ? pausedPlayer.eye : camera.eye) && isPlaying()) {
+        buildLevel(actors->level);
+        return;
+    }
     editorLevel()->invalidateShadows();
-    for (int index : indices) syncObject(index, scene.objects[index]);
+    for (int index : indices) {
+        const auto &obj=scene.objects.at(index);
+        const int slot=mappedIndex(scene,visibleScene(),index);
+        if (slot>=0) syncObject(slot,obj);
+    }
     render();
 }
 void Preview::resetNavigation() {
@@ -480,6 +500,7 @@ void Preview::resetNavigation() {
 }
 void Preview::resetScene() {
     mode = Editing;
+    actors.reset();
     world={}; currentRoom.clear();
     switch (pane) {
     case Pane::Top:
@@ -629,7 +650,10 @@ std::optional<int> Preview::setMode(Mode next) {
             currentRoom=world.entry;
         } else if (currentRoom!=world.entry || actors) {
             mode=Playing;
-            if (actors && currentRoom==world.entry) actors->level.rules=scene.rules;
+            if (actors && currentRoom==world.entry) {
+                actors->level.rules=scene.rules;
+                actors->rebuildObjects(scene,library,pausedPlayer.eye);
+            }
             buildLevel(visibleScene());
             mode=Paused;
         }
@@ -638,6 +662,10 @@ std::optional<int> Preview::setMode(Mode next) {
         if(mode==Editing && !candidate.rules.isEmpty())
             blocker=startBlocker(candidate,library,*editorLevel(),completed.value(currentRoom));
         if (blocker) {
+            if (actors) {
+                const auto &authored=currentRoom==world.entry ? scene : world.rooms.constFind(currentRoom).value();
+                blocker=mappedIndex(candidate,authored,*blocker);
+            }
             if (currentRoom!=world.entry || actors) buildLevel(scene);
             return blocker;
         }
@@ -833,7 +861,7 @@ void Preview::render() {
         double floor=state.room.gravity?state.room.feet:std::max<double>(visibleScene().ground(camera.eye),editorLevel()->roadHeight(camera.eye.x(),camera.eye.y()));
         camera.height=visibleScene().eyeHeight+floor;
         const auto pose=state.room.view({camera.eye,camera.height,camera.heading});
-        pico_studio::v3::setView(*game->getCamera(),pose.eye.x(),pose.eye.y(),pose.yaw,pose.y);
+        pico_studio::v4::setView(*game->getCamera(),pose.eye.x(),pose.eye.y(),pose.yaw,pose.y);
         auto a=qDegreesToRadians(pose.yaw);
         view.eye={float(pose.eye.x()),float(pose.y),float(pose.eye.y())};
         view.forward={float(cos(a)),0,float(sin(a))};view.right={float(-sin(a)),0,float(cos(a))};
@@ -842,7 +870,15 @@ void Preview::render() {
     }
     QElapsedTimer timer;
     timer.start();
-    editorLevel()->drawScene(*game, visibleScene(), library, view, visiting() ? QSet<int>{} : selectedObjects, isPlaying(), gridVisible, shading, world.target.display.monochrome());
+    auto selection=visiting() ? QSet<int>{} : selectedObjects;
+    if (isPlaying() && actors && !visiting()) {
+        selection.clear();
+        for (int index : selectedObjects) {
+            const int slot=mappedIndex(scene,visibleScene(),index);
+            if (slot>=0) selection.insert(slot);
+        }
+    }
+    editorLevel()->drawScene(*game, visibleScene(), library, view, selection, isPlaying(), gridVisible, shading, world.target.display.monochrome());
     if (isPlaying() && arena) editorLevel()->drawArena(*arena,library);
     lastRenderMs = timer.nsecsElapsed()/1e6;
     update();
@@ -919,7 +955,7 @@ bool Preview::hitsStart(QPointF pixel) const {
     return start && QLineF(*start,pixel).length()<=13;
 }
 int Preview::objectAt(QPointF pixel) const {
-    const int hit = game && !visiting() ? editorLevel()->pick(framePixel(pixel)) : -1;
+    const int hit = game && !visiting() ? mappedIndex(visibleScene(),scene,editorLevel()->pick(framePixel(pixel))) : -1;
     return hit >= 0 && scene.objects[hit].selectable() ? hit : -2;
 }
 QSet<int> Preview::objectsInRegion(const QPainterPath &path) const {
@@ -936,10 +972,15 @@ QSet<int> Preview::objectsInRegion(const QPainterPath &path) const {
         for (int y = span.top(); y <= span.bottom(); ++y)
             for (int x = span.left(); x <= span.right(); ++x) {
                 const int id = level->pick({x, y});
-                if (id >= 0 && scene.objects[id].selectable()) hits.insert(id);
+                if (id>=0) hits.insert(id);
             }
     }
-    return hits;
+    QSet<int> authored;
+    for (int id : hits) {
+        const int index=mappedIndex(visibleScene(),scene,id);
+        if (index>=0 && scene.objects[index].selectable()) authored.insert(index);
+    }
+    return authored;
 }
 // Exact right angles must leave the perpendicular coordinate untouched. Even
 // a tiny cosine residual would make the editor snap an otherwise stationary axis.
@@ -1322,9 +1363,12 @@ void Preview::contextMenuEvent(QContextMenuEvent *e) {
         assetMenu(hit, e->globalPos());
 }
 std::optional<GizmoFrame> Preview::gizmoFrame() const {
-    if (!game || visiting() || !showHandles() || selected < -1 || selected >= scene.objects.size() ||
-        (isPlaying() && (selected==-1 || editorLevel()->hiddenObjects.contains(selected))))
+    if (!game || visiting() || !showHandles() || selected < -1 || selected >= scene.objects.size())
         return {};
+    if (isPlaying()) {
+        const int slot=mappedIndex(scene,visibleScene(),selected);
+        if (slot<0 || editorLevel()->hiddenObjects.contains(slot)) return {};
+    }
     const auto *object=selected>=0 ? &scene.objects[selected] : nullptr;
     if (object ? object->placement.has_value() : gizmo.currentTool()!=TransformTool::Rotate) return {};
     const auto view = viewCamera();
@@ -1546,6 +1590,11 @@ QString Preview::inspectPlay() const {
     if (mode==Editing) return {};
     QStringList lines{mode==Paused ? "Paused" : "Playing", currentRoom};
     const auto &room=currentRoom==world.entry ? scene : world.rooms.constFind(currentRoom).value();
+    const auto propLabel=[&room](const QUuid &id) {
+        const int index=room.objectIndex(id);
+        return index>=0 ? QString("#%1").arg(index+1)
+                        : QString("spawned %1").arg(id.toString(QUuid::WithoutBraces).left(8));
+    };
     if(arena && arena->rules.magazine) lines<<QString("Ammo %1/%2").arg(arena->ammo).arg(arena->rules.magazine);
     if (arena) lines<<QString("Score %1    Shield %2").arg(arena->score).arg(arena->shield);
     for (auto it=openTargets.cbegin();it!=openTargets.cend();++it) {
@@ -1557,13 +1606,13 @@ QString Preview::inspectPlay() const {
         const auto enemies=enemyHealth(*actors,state);
         for(auto it=enemies.begin();it!=enemies.end();++it) {
             auto value=it.value().toObject();
-            lines<<QString("%1 #%2 · HP %3/%4").arg(value["name"].toString()).arg(actors->level.objectIndex(QUuid(it.key()))+1)
+            lines<<QString("%1 %2 · HP %3/%4").arg(value["name"].toString(),propLabel(QUuid(it.key())))
                 .arg(value["hp"].toInt()).arg(value["maximum"].toInt());
         }
-        lines<<QString("Active props   %1 / %2   Render %3 ms").arg(actors->level.objects.size()-actors->destroyed.size())
-            .arg(actors->fixed+actors->scenery.size()).arg(lastRenderMs,0,'f',2);
+        lines<<QString("Active props   %1 / %2 placed   Render %3 ms").arg(actors->level.objects.size()-actors->destroyed.size())
+            .arg(actors->fixed+actors->scenery.size()-actors->prototypes.size()).arg(lastRenderMs,0,'f',2);
         for(auto it=actors->motion.cbegin();it!=actors->motion.cend();++it) {
-            const auto prefix=QString("Prop #%1 · ").arg(actors->level.objectIndex(it.key())+1);
+            const auto prefix=QString("Prop %1 · ").arg(propLabel(it.key()));
             if(it->track.isEmpty()) lines<<prefix+it->mode+QString(" · waypoint %1").arg(it->waypoint+1);
             else {
                 const auto frames=it->track.split(';');
@@ -1578,7 +1627,7 @@ QString Preview::inspectPlay() const {
     if(state.profiler.enabled) lines<<state.profiler.summary();
     if(state.room.gravity) lines<<QString("Feet %1 · %2").arg(state.room.feet,0,'f',2).arg(state.room.grounded?"grounded":"airborne");
     for(auto i=state.room.machines.begin();i!=state.room.machines.end();++i)
-        lines<<QString("Prop #%1 · %2").arg(visibleScene().objectIndex(i.key())+1).arg(i->state);
+        lines<<QString("Prop %1 · %2").arg(propLabel(i.key()),i->state);
     auto detail=state.describe(inventory);
     if (detail.contains('-')) for (int i=0;i<room.objects.size();++i) {
         const auto &obj=room.objects[i];

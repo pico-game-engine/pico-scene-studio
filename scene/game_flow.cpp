@@ -1,5 +1,6 @@
 #include "project_assets.hpp"
 #include "game_flow.hpp"
+#include "room_audio.hpp"
 #include "gameplay.hpp"
 #include "asset_document.hpp"
 #include <QDir>
@@ -437,6 +438,7 @@ QByteArray appendPlayer(QByteArray app,const PlayWorld &world,QString &error) {
         return offset;
     };
     const bool tiles=world.rooms.value(world.entry).tiles.has_value();
+    const auto clips=tiles?room_audio::writeClips(app,world):QMap<QString,int>{};
     for (auto it=world.flow.begin();it!=world.flow.end();++it) {
         auto node=it.value().toObject();
         node.remove("x"); node.remove("y");
@@ -465,6 +467,13 @@ QByteArray appendPlayer(QByteArray app,const PlayWorld &world,QString &error) {
             levels[path]=it.key();
             if (tiles) {
                 auto map=world.rooms.value(path).tiles->json();
+                auto rows=map.value("rules").toArray();
+                for(int i=0;i<rows.size();++i) {
+                    auto row=rows.at(i).toArray();
+                    room_audio::compact(row,clips);
+                    rows[i]=row;
+                }
+                if(!rows.isEmpty())map["rules"]=rows;
                 map["levelId"]=path;
                 node["map"]=store(map);
             }

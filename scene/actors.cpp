@@ -1,29 +1,27 @@
 #include "actors.hpp"
+#include "scenery_plan.hpp"
 #include "navigation.hpp"
 #include <QLineF>
 #include <QScopeGuard>
 #include <cmath>
 
 bool ActorRoom::start(const Scene &room,const Library &library) {
-    QSet<QUuid> pinned;
+    const SceneryPlan plan(room);
+    radius=plan.radius;
     bool dynamic=false;
     for (auto v:room.rules) {
         const auto row=v.toArray();
         const auto event=row[0].toString();
         if (event.startsWith("contact:") || event.startsWith("collision:")) {
             if (!triggers.contains(event)) triggers<<event;
-            for (auto id:event.section(':',1).split('|')) pinned.insert(QUuid(id));
         }
         for (int i=3;i<row.size();i+=2) {
             const auto op=row[i].toString(),arg=row[i+1].toString();
-            if (op=="stream") radius=arg.toInt();
             if (op=="budget") {fps=arg.section(',',0,0).toInt();minKB=arg.section(',',1).toInt();}
             if(op=="attach") {
                 const QUuid parent(arg.section('|',1));
-                pinned.insert(parent);
                 children.insert(parent,QUuid(arg.section('|',0,0)));
             }
-            if (objectAction(op)) pinned.insert(QUuid(arg.section('|',0,0)));
             if(op=="machine" && arg.contains(",touch,")) {
                 auto name="contact:"+arg.section('|',0,0);
                 if(!triggers.contains(name)) triggers<<name;
@@ -34,13 +32,12 @@ bool ActorRoom::start(const Scene &room,const Library &library) {
     if (!dynamic && !radius && !fps && triggers.isEmpty()) return false;
     obstacles=navigation::obstacles(room,library);
     level=room;
+    authored=room.objects;
     if (radius) {
-        for (const auto &obj:room.objects) pinned.insert(obj.event.openTarget);
         level.objects.clear();
         for (const auto &obj:room.objects) {
-            if (!obj.terrain && obj.event.trigger.isEmpty() && !pinned.contains(obj.id)
-                && library.contains(obj.asset) && (library.constFind(obj.asset)->picoCalcMesh()
-                    || library.constFind(obj.asset)->cityRoad(obj))) scenery<<obj;
+            const auto asset=library.constFind(obj.asset);
+            if (asset!=library.end() && plan.pages(obj,*asset)) scenery<<obj;
             else level.objects<<obj;
         }
     }
@@ -48,13 +45,60 @@ bool ActorRoom::start(const Scene &room,const Library &library) {
     return true;
 }
 
-bool ActorRoom::stream(QPointF eye) {
-    if (!radius || QLineF(last,eye).length()<.5) return false;
+// Undo and Redo replace the document. Repartition by identity, keeping runtime
+// motion and instances that weren't the subject of the edit.
+void ActorRoom::rebuildObjects(const Scene &room,const Library &library,QPointF eye) {
+    const SceneryPlan plan(room);
+    radius=plan.radius;
+    QHash<QUuid,int> previous,live;
+    for (int i=0;i<authored.size();++i) previous.insert(authored.at(i).id,i);
+    for (int i=0;i<fixed;++i) live.insert(level.objects.at(i).id,i);
+    QVector<Object> resident;
+    scenery.clear();
+    for (const auto &obj:room.objects) {
+        const auto asset=library.constFind(obj.asset);
+        if (asset!=library.end() && plan.pages(obj,*asset)) {
+            scenery<<obj;
+            continue;
+        }
+        resident<<obj;
+        const int from=previous.value(obj.id,-1),slot=live.value(obj.id,-1);
+        if (from<0 || slot<0) continue;
+        const auto &old=authored.at(from), &current=level.objects.at(slot);
+        auto &next=resident.last();
+        if (old.position==obj.position) next.position=current.position;
+        if (old.angle==obj.angle) next.angle=current.angle;
+        if (old.height==obj.height) next.height=current.height;
+        if (old.scale==obj.scale) next.scale=current.scale;
+    }
+    for (int i=0;i<fixed;++i)
+        if (prototypes.contains(level.objects.at(i).id)) resident<<level.objects.at(i);
+    authored=room.objects;
+    level.objects=std::move(resident);
+    fixed=level.objects.size();
+    obstacles=navigation::obstacles(room,library);
+    stream(eye,true);
+}
+
+bool ActorRoom::updateObjects(const Scene &room,const QSet<int> &indices,QPointF eye) {
+    bool pagesChanged=false;
+    for (int index:indices) {
+        const auto &obj=room.objects.at(index);
+        for (auto &page:scenery)
+            if (page.id==obj.id) { page=obj; pagesChanged=true; break; }
+        const int slot=level.objectIndex(obj.id);
+        if (slot>=0) level.objects[slot]=obj;
+    }
+    authored=room.objects;
+    return pagesChanged && stream(eye,true);
+}
+
+bool ActorRoom::stream(QPointF eye,bool force) {
+    if (!radius || (!force && QLineF(last,eye).length()<.5)) return false;
     last=eye;
     QVector<Object> near;
     for (const auto &obj:scenery)
-        if (QLineF(obj.position,eye).length()<=radius+
-            (obj.placement && obj.placement->kind==pico_studio::GridKind::Road ? 46 : 0)) near<<obj;
+        if (QLineF(obj.position,eye).length()<=SceneryPlan::reach(obj,radius)) near<<obj;
     bool same=level.objects.size()==fixed+near.size();
     for (int i=0;same && i<near.size();++i) same=near[i].id==level.objects[fixed+i].id;
     if (same) return false;

@@ -3,7 +3,7 @@
 #include <QPainterPath>
 #include <algorithm>
 
-bool addSceneObject(pico_studio::ShadowLevel &level, const Object &obj, const Asset &asset) {
+bool addSceneObject(pico_studio::v4::ShadowLevel &level, const Object &obj, const Asset &asset) {
     if (!asset.billboard.isEmpty()) {
         if (!pico_studio::addBillboard(level, "Billboard", asset.frames(), obj.position.x(),
                                       obj.position.y(), obj.height, obj.angle, 1, {}, obj.axisScale()))
@@ -12,7 +12,7 @@ bool addSceneObject(pico_studio::ShadowLevel &level, const Object &obj, const As
         return true;
     }
     const auto faces=obj.terrain ? obj.terrain->faces() : asset.faces;
-    if (!pico_studio::v3::addMesh(level, "Object", faces.constData(), faces.size(),
+    if (!pico_studio::v4::addMesh(level, "Object", faces.constData(), faces.size(),
                                   obj.position.x(), obj.position.y(), obj.angle, 1,
                                   obj.height, obj.rotationX, obj.rotationZ, {}, obj.axisScale()))
         return false;
@@ -43,7 +43,7 @@ bool touchesFootprint(QPointF center, const Triangle3D &face) {
 }
 
 std::optional<int> playerBlocker(const Scene &room, const Library &library,
-                                 const pico_studio::ShadowLevel &level, QPointF p,
+                                 const pico_studio::v4::ShadowLevel &level, QPointF p,
                                  const QSet<QString> &completed, const QMap<QUuid,int> &open, int only, const QMap<QUuid,bool> &solidity,const RoomTools *tools) {
     const double ground = tools && tools->gravity ? tools->feet : std::max<double>(room.ground(p), level.roadHeight(p.x(), p.y()));
     const int end=only<0 ? level.getEntityCount() : only+1;
@@ -84,7 +84,7 @@ std::optional<int> playerBlocker(const Scene &room, const Library &library,
     return {};
 }
 
-std::optional<int> startBlocker(const Scene &room,const Library &library,const pico_studio::ShadowLevel &level,
+std::optional<int> startBlocker(const Scene &room,const Library &library,const pico_studio::v4::ShadowLevel &level,
                                 const QSet<QString> &completed) {
     RoomTools tools;
     QMap<QUuid,bool> solid;
@@ -102,7 +102,7 @@ std::optional<int> startBlocker(const Scene &room,const Library &library,const p
 QString playerStartError(const Scene &room, const Library &library, const QSet<QString> &completed) {
     // Use the preview's transformed geometry and road heights without changing its camera or selection.
     Game game("Start check", Vector(2*worldRadius, 2*worldRadius), nullptr);
-    pico_studio::ShadowLevel level("Scene", game.size, &game);
+    pico_studio::v4::ShadowLevel level("Scene", game.size, &game);
     for (const auto &obj : room.objects) {
         const auto asset = library.constFind(obj.asset);
         if (asset == library.cend()) return "Missing asset " + obj.asset;

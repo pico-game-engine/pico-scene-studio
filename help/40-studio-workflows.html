@@ -26,7 +26,7 @@
 <li>Use <b>Save Group…</b> with the call and definition selected to reuse both together. Another call can supply different arguments and a different result counter.</li>
 </ol>
 <p><img src="images/parameters.png" width="420" alt="Function parameters for reward with integer and Boolean inputs"></p>
-<p>Use up to four named parameters. Choose <a href="49-subgraphs.html#audio">Music and Sound FX</a> for clip inputs or <b>int</b> and <b>bool</b> for expressions. A Boolean is 0 for false or 1 for any nonzero value. In a function, use <code>arg.name</code> in expressions. Values belong to that call. Give every typed function an unconditional return after any conditional returns. Names and parameter types must match across entries. Leave the parameter names empty for a plain function.</p>
+<p>Use up to four named parameters. Choose <a href="49-subgraphs.html#integer">Item</a> for a reward, <a href="49-subgraphs.html#audio">Music and Sound FX</a> for clip inputs or <b>int</b> and <b>bool</b> for expressions. A Boolean is 0 for false or 1 for any nonzero value. In a function, use <code>arg.name</code> in expressions. Values belong to that call. Give every typed function an unconditional return after any conditional returns. Names and parameter types must match across entries. Leave the parameter names empty for a plain function.</p>
 <h2 id="checks">Find a graph problem and stop on an action</h2>
 <ol>
 <li>In <b>Node Editor → Scene rules</b>, connect <b>Game starts</b> to <b>Send signal</b> with the value <code>ready</code>. Click <b>Check rules</b>. The missing handler appears in the <b>Graph diagnostics</b> tab in <b>Tools</b>.</li>

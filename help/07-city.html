@@ -11,7 +11,7 @@
 <li>Choose <b>File → Save as…</b> to keep the map as a <b>.picoscene</b>. Reopen that file to continue editing with its embedded models.</li>
 </ol>
 <p><img src="images/full-map.png" alt="The editor layout showing the full ten-by-ten PicoGTA street grid and its building lots"></p>
-<p>The editor recreates the static street and building layout from PicoGTA’s generation rules. Its 220 roads and 1,719 buildings leave room for 2,157 additional objects. Traffic, pedestrians, missions and runtime color variants belong to the game. A C++ export creates all placed objects when the level starts; the desktop authoring limit is separate from available device memory.</p>
+<p>The editor recreates the static street and building layout from PicoGTA’s generation rules. Its 220 roads and 1,719 buildings leave room for 2,157 additional objects. Traffic, pedestrians, missions and runtime color variants belong to the game. The desktop authoring limit is separate from available device memory.</p>
 <h2>Generate a first block</h2>
 <ol>
 <li>Choose <b>City → Import PicoGTA models…</b> and select PicoGTA’s <b>src/assets</b> directory. The generator uses the named building and road models from that directory.</li>
@@ -39,6 +39,6 @@
 <li>In <b>Node Editor → Scene rules</b> connect <b>Game starts → Always → Stream scenery</b>. Enter <code>24</code> as the radius and click <b>Apply</b>.</li>
 <li>Choose <b>Build → Check Game Compatibility</b>. Look for road segments, active pages and the estimated startup peak. In Play, walk across an intersection. Both adjoining roads should load as you approach, with the player following their surface height.</li>
 </ol>
-<p>Grid roads span 84 units. They load 46 units beyond the chosen radius so the ends and shoulders can be near the player even when the center is far away. Lots use their centers. The C++ header still creates the entire level at startup. Verify large scenes on the intended device before sharing.</p>
+<p>Grid roads span 84 units. They load 46 units beyond the chosen radius so the ends and shoulders can be near the player even when the center is far away. Lots use their centers. Choose <b>Build → Export C++ header…</b> to use the same radius in a <a href="06-files.html#stream">C++ game</a>. Compare the active and placed counts in <b>Build Output</b>. Verify large scenes on the intended device before sharing.</p>
 <p>Use <a href="51-mcp.html#city">MCP tools to place a block and edit a road by ID</a>.</p>
 </body></html>

@@ -1,5 +1,6 @@
 #include "gameplay.hpp"
 #include "document.hpp"
+#include "scenery_plan.hpp"
 #include <QFile>
 #include <QSet>
 #include <QJsonArray>
@@ -348,7 +349,78 @@ bool deserialize(const QByteArray &bytes, Library &library, Scene &scene, QStrin
     scene = result;
     return true;
 }
-QByteArray generateHeader(const Scene &source, const Library &assets, const QString &name) {
+// Emit immutable placement data once. Only resident objects go through the
+// ordinary creation path below. The first terrain chunk owns the authored slot.
+static void writeStream(QTextStream &out, Scene &s, const Scene &source, const Library &library,
+                        const QMap<QString,int> &indices, const SceneryPlan &plan, HeaderStats &stats) {
+    QVector<int> pages;
+    QVector<Object> fixed;
+    out << "static constexpr int placedCount = " << source.objects.size() << ";\n"
+           "static constexpr const char *objectIds[] = {\n";
+    for (const auto &obj : source.objects)
+        out << "    \"" << obj.id.toString(QUuid::WithoutBraces) << "\",\n";
+    out << "    nullptr};\n"
+           "inline int indexForId(const char *id) {\n"
+           "    if (id) for (int i=0; i<placedCount; ++i) if (!strcmp(id,objectIds[i])) return i;\n"
+           "    return -1;\n}\n"
+           "static constexpr int fixedOwners[] = {";
+    int maxReach=0;
+    for (int i=0; i<s.objects.size(); ++i) {
+        const auto &obj=s.objects[i];
+        const auto &asset=library.constFind(obj.asset).value();
+        if (!plan.pages(obj,asset)) {
+            fixed.append(obj);
+            out << (i<source.objects.size() ? i : source.objectIndex(obj.id)) << ",";
+            continue;
+        }
+        pages.append(i);
+        const int reach=SceneryPlan::reach(obj,plan.radius);
+        maxReach=qMax(maxReach,reach);
+        const float dx=float(obj.position.x())-float(s.spawn.x());
+        const float dz=float(obj.position.y())-float(s.spawn.y());
+        if (dx*dx+dz*dz>reach*reach) --stats.active;
+    }
+    out << "-1};\n";
+    std::stable_sort(pages.begin(),pages.end(),[&](int a,int b){
+        return s.objects.at(a).position.x()<s.objects.at(b).position.x();
+    });
+    QSet<int> written;
+    for (int i : pages) {
+        const auto &key=s.objects[i].asset;
+        const int id=indices.value(key);
+        if (written.contains(id)) continue;
+        written.insert(id);
+        const auto &asset=library.constFind(key).value();
+        out << "static constexpr pico_studio::PageMesh model" << id << " = {\"" << key
+            << "\", mesh" << id << ", " << asset.faces.size() << ", " << int(asset.depthSort())
+            << ", " << int(asset.roadSurface()) << ", ";
+        if (asset.texture.isEmpty()) out << "nullptr, nullptr, 0, 0";
+        else out << "\"scene-assets/" << key << ".uv\", \"scene-assets/" << key << ".rgb565\", "
+                 << asset.textureWidth() << ", " << asset.textureHeight();
+        out << "};\n";
+    }
+    out << "static constexpr pico_studio::SceneryPage pages[] = {\n";
+    for (int i : pages) {
+        const auto &obj=s.objects[i];
+        out << "    {" << i << ", &model" << indices.value(obj.asset) << ", "
+            << obj.position.x() << ", " << obj.position.y() << ", " << obj.height << ", "
+            << obj.angle << ", " << obj.rotationX << ", " << obj.rotationZ << ", "
+            << obj.scale[0] << ", " << obj.scale[1] << ", " << obj.scale[2] << ", "
+            << SceneryPlan::reach(obj,plan.radius) << "},\n";
+    }
+    out << "    {}};\n"
+           "inline pico_studio::StreamLevel *create(Game &game) {\n"
+           "    auto *level = ENGINE_MEM_NEW pico_studio::StreamLevel(game, Vector("
+        << 2*worldRadius << "," << 2*worldRadius << "), fixedOwners, " << fixed.size()
+        << ", pages, " << pages.size() << ", " << maxReach << ", placedCount);\n";
+    s.objects=std::move(fixed);
+}
+
+QByteArray generateHeader(const Scene &source, const Library &assets, const QString &name, HeaderStats *stats) {
+    if (source.tiles) return {};
+    const SceneryPlan plan(source);
+    const int placed=source.objects.size();
+    HeaderStats counts{placed,placed,plan.radius};
     // Append walkable terrain after authored entities so their indices remain stable.
     Scene s = source;
     Library library = assets;
@@ -380,13 +452,18 @@ QByteArray generateHeader(const Scene &source, const Library &assets, const QStr
     const bool hasBillboards = std::any_of(s.objects.cbegin(), s.objects.cend(), [&](const Object &obj) {
         return !library.constFind(obj.asset)->billboard.isEmpty();
     });
-    const bool shadowLevel = source.hasTerrain() || s.shadows || std::any_of(s.objects.cbegin(), s.objects.cend(), [&](const Object &obj) {
+    const bool shadowLevel = plan.radius || source.hasTerrain() || s.shadows || std::any_of(s.objects.cbegin(), s.objects.cend(), [&](const Object &obj) {
         return library.constFind(obj.asset)->roadSurface();
     });
     if (shadowLevel) {
         QFile helper(":/scene/scene_shadows.hpp");
         if (!helper.open(QIODevice::ReadOnly))
             return {};
+        out << helper.readAll();
+    }
+    if (plan.radius) {
+        QFile helper(":/scene/scene_stream.hpp");
+        if (!helper.open(QIODevice::ReadOnly)) return {};
         out << helper.readAll();
     }
     if (hasBillboards) {
@@ -458,7 +535,7 @@ QByteArray generateHeader(const Scene &source, const Library &assets, const QStr
         if (faces.size() > 64)
             out << "static_assert(ENGINE_MAX_TRIANGLES_PER_SPRITE >= " << faces.size()
                 << ", \"Increase the engine triangle budget for this mesh.\");\n";
-        out << "static constexpr pico_studio::v3::Face mesh" << id << "[] = {\n";
+        out << "static constexpr pico_studio::v4::Face mesh" << id << "[] = {\n";
         for (const auto &face : faces) {
             out << "    {{";
             for (int i = 0; i < 9; ++i) {
@@ -471,10 +548,11 @@ QByteArray generateHeader(const Scene &source, const Library &assets, const QStr
         out << "};\n";
     }
     // Return ownership to the caller only after all assets were constructed.
-    out << "inline Level *create(Game &game) {\n"
-           "    auto *level = ENGINE_MEM_NEW " << (shadowLevel ? "pico_studio::ShadowLevel" : "Level")
-        << "(\"Scene\", Vector(" << 2*worldRadius << "," << 2*worldRadius << "), &game);\n"
-           "    if (!level) return nullptr;\n";
+    if (plan.radius) writeStream(out,s,source,library,indices,plan,counts);
+    else out << "inline Level *create(Game &game) {\n"
+           "    auto *level = ENGINE_MEM_NEW " << (shadowLevel ? "pico_studio::v4::ShadowLevel" : "Level")
+        << "(\"Scene\", Vector(" << 2*worldRadius << "," << 2*worldRadius << "), &game);\n";
+    out << "    if (!level) return nullptr;\n";
     if (shadowLevel && !s.shadows)
         out << "    level->shadowsEnabled = false;\n";
     for (const Object &obj : s.objects) {
@@ -489,7 +567,7 @@ QByteArray generateHeader(const Scene &source, const Library &assets, const QStr
                 << obj.angle << ", 1, {}, " << stretch << ")) { ENGINE_MEM_DELETE level; return nullptr; }\n";
             continue;
         }
-        out << "    if (!pico_studio::v3::addMesh(*level, \"" << obj.asset << "\", mesh"
+        out << "    if (!pico_studio::v4::addMesh(*level, \"" << obj.asset << "\", mesh"
             << indices[obj.asset] << ", " << library.constFind(obj.asset)->faces.size() << ", "
             << obj.position.x() << ", " << obj.position.y() << ", " << obj.angle << ", "
             << "1, " << obj.height << ", " << obj.rotationX << ", " << obj.rotationZ << ", {}, " << stretch
@@ -512,7 +590,10 @@ QByteArray generateHeader(const Scene &source, const Library &assets, const QStr
             << "!sprite->fromTexturePath(\"scene-assets/" << key << ".rgb565\", "
             << asset.textureWidth() << ", " << asset.textureHeight() << ")) { ENGINE_MEM_DELETE level; return nullptr; } }\n";
     }
-    out << "    pico_studio::v3::setView(*game.getCamera(), " << s.spawn.x() << ", " << s.spawn.y()
+    if (plan.radius)
+        out << "    if (!level->stream(" << s.spawn.x() << ", " << s.spawn.y()
+            << ")) { ENGINE_MEM_DELETE level; return nullptr; }\n";
+    out << "    pico_studio::v4::setView(*game.getCamera(), " << s.spawn.x() << ", " << s.spawn.y()
         << ", " << s.heading << ", " << s.eyeHeight + source.ground(s.spawn) << ");\n    return level;\n}\n";
     if (hasBillboards) {
         out << "inline void setBillboardTime(Level &level, float seconds) {\n";
@@ -524,5 +605,6 @@ QByteArray generateHeader(const Scene &source, const Library &assets, const QStr
     }
     out << "}\n";
     out.flush();
+    if (stats) *stats=counts;
     return code.toUtf8();
 }

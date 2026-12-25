@@ -3,6 +3,7 @@
 #include "tracker.hpp"
 #include "item_shortcuts.hpp"
 #include "project_assets.hpp"
+#include "shared_audio.hpp"
 #include "project_dashboard.hpp"
 #include <QRegularExpression>
 #include "tool_form.hpp"
@@ -318,12 +319,18 @@ class Editor : public QMainWindow {
     void showTerrain();
     CanvasPanel *libraryPanel, *inspectorPanel, *nodePanel, *audioPanel, *designerPanel, *helpPanel = nullptr;
     audio_studio::Workspace *audio;
+    project_assets::ClipUndo clipUndo;
+    QString currentClipId;
+    QString clipCommand(const QJsonObject &request,QJsonObject &reply);
+    void showSharedClips(audio_studio::Clip clip,QJsonObject source={});
+    void bindAudio();
     ToolShelf *toolShelf;
     CanvasPanel *playInspector;
     QList<CanvasPanel*> sharedPanels;
     NodeEditor *nodeEditor = nullptr;
     bool openingFlowLevel=false;
     bool applyNodes(bool includeFlow=true,QString task={});
+    QString graphDraftIssue() const;
     void commitGameplay(const QJsonArray &rules, const QJsonArray &layout,
                         const std::optional<ArenaRules> &arena);
     QList<CanvasPanel *> panels;
@@ -1297,6 +1304,7 @@ Editor::Editor() {
         nodePanel->open();
         nodeEditor->setFocus();
     };
+    audio->shared=[this](auto clip,auto source){showSharedClips(clip,source);};
     audio->dismiss=[this]{audioPanel->toggleAction()->setChecked(false);};
     audio->back=[this]{nodePanel->open();nodeEditor->setFocus();};
     audio->add=[this](audio_studio::Clip clip) {
@@ -1332,6 +1340,8 @@ Editor::Editor() {
         if(issue.isEmpty()) issue=scene.checkTargets(rows);
         if(issue.isEmpty()) issue=project_assets::storeAudioSource(project,clip.value,clip.effect,source);
         if(!issue.isEmpty()) return issue;
+        issue=project_assets::retainClipLinks(project,file,logic::encode(graph));
+        if(!issue.isEmpty())return issue;
         commitGameplay(rows,logic::encode(graph),scene.arena);
         if(!source.isEmpty() && project_assets::projectId(project).isEmpty())
             scene.audioSources[project_assets::audioKey(clip.value,clip.effect)]=source;
@@ -1340,6 +1350,10 @@ Editor::Editor() {
         return {};
     };
     nodeEditor->editAudio=[this](audio_studio::Clip clip,audio_studio::ApplyTrack apply) {
+        if(!project.isEmpty() && !clip.target.isEmpty() && !project_assets::linkedClip(file,clip.target).isEmpty()) {
+            showSharedClips(clip);
+            return;
+        }
         if(apply) audio->editNode(clip,std::move(apply));
         else audio->openTrack(clip);
         audioPanel->open();
@@ -1449,6 +1463,7 @@ Editor::Editor() {
     nodeEditor->commitObject = [this](int index,const ObjectEvent &event,bool continuing,bool rename) {
         if (index==selected && objectNodes->isEnabled()) changeObjectEvent(index,event,continuing,rename);
     };
+    nodeEditor->projectGroupSaved = [this] { ++revision; };
     nodeEditor->pendingChanged = [this] {
         setWindowModified(recovered || !history.isClean() || nodeEditor->pending() || nodeEditor->designerPending());
         if (nodeEditor->graphChanged) nodeEditor->graphChanged();
@@ -3506,12 +3521,21 @@ void Editor::setUpWorkspace() {
             tileWorkspace, &TileWorkspace::stop);
 }
 
+void Editor::bindAudio() {
+    audio->setProject(project,file);
+    nodeEditor->checkLinkedAudio={};
+    if(!project.isEmpty() && project_assets::hasClipLinks(file))
+        nodeEditor->checkLinkedAudio=[this](const QJsonArray &layout) {
+            return project_assets::retainClipLinks(project,file,layout);
+        };
+}
+
 void Editor::resetScene() {
     toolShelf->clearTools();
     audio->stop();
     audio->finishNode();
     audio->setArena(scene.arena.has_value());
-    audio->setProject(project,file);
+    bindAudio();
     preview->markBlocker(-1);layoutView->markBlocker(-1);
     lastFailure.clear();externalFailure=false;retryCommand={};issues.clear();
     if (retryButton) retryButton->hide();
@@ -3566,6 +3590,10 @@ void Editor::changeMode(Preview::Mode next) {
         view->world=std::move(world);
     }
     if (const auto blocker = view->setMode(next)) {
+        if (*blocker<0) {
+            warnBlocked("The paused player overlaps a spawned object. Stop and reposition Player start.");
+            return;
+        }
         if (view->isPaused() && view->currentRoom!=view->world.entry) {
             const auto &room = view->world.rooms.constFind(view->currentRoom).value();
             warnBlocked(QString("The paused player overlaps %1 in the destination room. Stop and edit that room.")
@@ -3646,6 +3674,10 @@ void Editor::title() {
                    (file.isEmpty() ? QString("Untitled") : QFileInfo(file).fileName()) +
                    "[*] — Pico Scene Studio");
 }
+QString Editor::graphDraftIssue() const {
+    return nodeEditor->pending() ? QStringLiteral("Apply or revert the graph draft first.") : QString();
+}
+
 bool Editor::applyNodes(bool includeFlow,QString task) {
     if (nodeEditor->apply()) {
         if (!includeFlow || nodeEditor->flowEditor->apply()) return true;
@@ -4092,7 +4124,18 @@ void Editor::showProjectAssets(const QString &source) {
             openLibrary();
             assetBrowser->findAsset(asset.name);
         }
-    },[this,source](const QJsonObject &request,QJsonObject &result){return manageAsset(source,request,result);});
+    },[this,source](const QJsonObject &request,QJsonObject &result)->QString {
+        if(request["operation"]=="sharedClips") {
+            if(source!=project)return "Open this project first.";
+            QJsonValue data;
+            auto issue=project_assets::Store(QFileInfo(source).absoluteDir()).read(request["id"].toString(),data);
+            if(!issue.isEmpty())return issue;
+            currentClipId.clear();
+            showSharedClips({data.toString(),request["kind"]=="sound"});
+            return {};
+        }
+        return manageAsset(source,request,result);
+    });
 }
 
 void Editor::upgradeProject() {
@@ -4507,7 +4550,8 @@ bool Editor::save(bool choose) {
         const auto directory=QFileInfo(path).absoluteDir().canonicalPath();
         const auto relative=QDir(root.canonicalPath()).relativeFilePath(directory);
         if (!directory.isEmpty() && relative!=".." && !relative.startsWith("../") && !QDir::isAbsolutePath(relative)) {
-            const auto error=project_assets::Store(root).encodeScene(bytes,id,QFileInfo(path).completeBaseName());
+            auto error=project_assets::Store(root).encodeScene(bytes,id,QFileInfo(path).completeBaseName());
+            if(error.isEmpty() && path==file)error=project_assets::retainClipLinks(project,file,scene.nodeLayout,&bytes);
             if (!error.isEmpty()) {QMessageBox::warning(this,"Save scene",error);return false;}
         }
     }
@@ -4534,7 +4578,7 @@ void Editor::finishSave(const QString &path) {
     }
     file = path;
     if (scene.tiles) scene.tiles->saveFile=file;
-    audio->setProject(project,file);
+    bindAudio();
     recovered = false;
     recovery.clear();
     rememberDocument(project.isEmpty() ? file : project);
@@ -4550,17 +4594,29 @@ void Editor::finishSave(const QString &path) {
     statusBar()->showMessage("Scene saved", 2000);
 }
 void Editor::exportHeader() {
+    const QString task="Export C++ header";
+    if (const auto issue=graphDraftIssue(); !issue.isEmpty()) {
+        nodePanel->open();
+        blocked(task,issue,[this]{exportHeader();});
+        return;
+    }
+    if (retryLabel==task && retryCommand) {
+        lastFailure.clear();retryCommand={};externalFailure=false;retryButton->hide();scanProblems();
+    }
     QString path =
-        chooseSavePath(this, "Export C++ header", "level.hpp", "C++ header (*.hpp)");
+        chooseSavePath(this, task, "level.hpp", "C++ header (*.hpp)");
     if (path.isEmpty())
         return;
     const QFileInfo target(path);
     QString error;
-    if (writeMaterials(target.absolutePath(), scene, library, error))
-        error = writeBytesToFile(path, generateHeader(scene, library, target.completeBaseName()));
+    HeaderStats stats;
+    const auto bytes=generateHeader(scene,library,target.completeBaseName(),&stats);
+    if (bytes.isEmpty()) error="Could not generate the 3D scene header.";
+    else if (writeMaterials(target.absolutePath(), scene, library, error))
+        error = writeBytesToFile(path, bytes);
     if (error.isEmpty()) {
         lastOutput = path;
-        buildLog = "C++ header exported\nSaved to   " + QDir::toNativeSeparators(path);
+        buildLog = "C++ header exported\n" + stats.summary() + "\nSaved to   " + QDir::toNativeSeparators(path);
         qInfo().noquote() << "C++ header exported:" << target.fileName();
         statusBar()->showMessage("Exported " + target.fileName(), 3000);
     } else {
@@ -4571,6 +4627,7 @@ void Editor::exportHeader() {
     }
     showBuildOutput();
 }
+#include "editor_shared_audio.hpp"
 #ifndef STUDIO_TESTS
 #include "editor_mcp.hpp"
 int main(int argc, char **argv) {

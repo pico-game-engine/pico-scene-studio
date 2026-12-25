@@ -33,9 +33,13 @@ struct ActorRoom {
     QPointF last{-10000,-10000};
 
     bool start(const Scene &room,const Library &library);
-    bool stream(QPointF eye);
+    bool stream(QPointF eye, bool force=false);
+    void rebuildObjects(const Scene &room,const Library &library,QPointF eye);
+    bool updateObjects(const Scene &room,const QSet<int> &indices,QPointF eye);
     bool command(const QString &action,const QString &arg,PlayState &state);
     void advance(double dt,QPointF player);
     QJsonObject save() const;
     bool restore(const QJsonObject &data);
+  private:
+    QVector<Object> authored;
 };

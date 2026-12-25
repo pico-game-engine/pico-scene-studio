@@ -595,6 +595,9 @@ def _call(vm,arg,rows,score,items,arena,events,instance,budget,args):
         params = {}
         for spec,expr in zip(signature.split("|")[1].split(","),values.split(",")):
             key,kind = spec.split(":")
+            if kind=="item":
+                params[key] = args[expr[4:]] if expr.startswith("arg.") else expr[5:]
+                continue
             if kind in ("music","fx"):
                 params[key] = args[expr[4:]] if expr.startswith("arg.") else expr.split("@",1)[1].replace("@","|").replace(".",",")
                 continue
@@ -789,7 +792,12 @@ def _dispatch(vm, trigger, rows, score, items, arena, events, instance, budget, 
             elif action in ("grant","consume","trade"):
                 parts = arg.split("|")
                 name, number = parts[0].split("=")
-                count = int(number)
+                if action=="grant" and number.startswith("arg."):
+                    name,count = args[name[4:]],args[number[4:]]
+                    if not 1<=count<=9999:
+                        continue
+                else:
+                    count = int(number)
                 if action=="grant":
                     _give(items,name,count)
                 elif _quantity(items,name)<count:
@@ -857,6 +865,24 @@ def _draw_hud(draw, items):
             x = min(x,left+w-width)
             draw.fill_rectangle(Vector(x,y),Vector(width,19),0x10e4)
             draw.text(Vector(x+5,y+1),text,0xffff)
+
+
+def _room_tones(source, row):
+    # Resolve only the saved tones referenced by this room.
+    tones = {}
+    resume = source.tell()
+    for rule in row:
+        for k in range(3, len(rule), 2):
+            if rule[k] in ("music", "sound", "musicOnce", "soundIdle"):
+                at = rule[k+1]
+                if isinstance(at, int):
+                    if at not in tones:
+                        source.seek(at)
+                        tones[at] = json.loads(source.readline()[7:])[0]
+                    rule[k+1] = tones[at]
+    if tones:
+        source.seek(resume)
+    del tones
 
 
 def _track_data(value):

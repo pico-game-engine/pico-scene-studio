@@ -45,6 +45,7 @@ public:
     QString encodeFlow(QJsonObject &flow);
     QString decodeFlow(QJsonObject &flow);
     QString addModel(const Asset &asset);
+    QString checkGroupName(const QString &name);
     QString save(const QString &kind,const QString &name,const QJsonValue &data);
     QString inspect(const QStringList &scenes,QList<Entry> &entries);
     QString read(const QString &id,QJsonValue &value);

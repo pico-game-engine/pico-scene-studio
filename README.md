@@ -52,6 +52,8 @@ The scene uses [shared signal inputs](help/23-node-editor.html#share) and the [S
 
 Open [Gem Rewards](examples/Gem%20Rewards.picoscene). Collect the first three gems to hear Loop and Coin. The last pickup calls the same function with Victory and Crystal. In the Node Editor, right-click either **Call function** node and choose **Call arguments** to change its [Music and Sound FX inputs](help/49-subgraphs.html#audio).
 
+For a reward with several outcomes, insert **Mechanics → Item reward** in the Node Editor. Open the `pickupReward` subgraph and right-click `grantReward` to [route its integer result](help/49-subgraphs.html#integer). The call keeps its item, quantity and Sound FX inputs. **Save Group** includes the nested functions and exits for reuse in another level.
+
 ### Try moving props and collisions
 
 Open [Sky Ferry](examples/Sky%20Ferry.picoscene) to ride a moving platform and collect a key. Press **Down** to open the shop menu, or **E** then **Up** to jump forward. The [walkthrough](help/38-sky-ferry.html) covers prop functions, collision masks, state transitions, third-person cameras, particles, panels and profiling.
@@ -89,6 +91,8 @@ Only USB installation needs [mpremote](https://pypi.org/project/mpremote/). USB 
 ## Editor shortcuts, MIDI and trackers
 
 Click a track name on a music or sound node for a searchable list, or use the matching selector in **Properties**. **Advanced** reveals the stored clip. The [named choices guide](help/23-node-editor.html#choose) covers existing items, signals and timers too.
+
+To [share a clip across rooms](help/43-audio-studio.html#shared), save both sound nodes, open **Audio Studio → Shared clips…**, choose **Share node** on the first and **Link** on the second. **Make unique** keeps one door’s current sound when the other changes. The matching [MCP tool](help/51-mcp.html#shared) is `audio.shared`.
 
 For a [quick soundtrack](help/43-audio-studio.html#quick), choose **Gameplay → Music → Import…**, open a MIDI or tracker file, check **Game preview** and choose **Set music & save**. The editor keeps the source tracks and conversion settings. Reopen them from the music node with **Open Audio Studio → MIDI…**. Sound FX has matching pickup and hit actions. The [MCP guide](help/51-mcp.html#save-music) covers preview, replacement, source inspection and explicit scene saving.
 
@@ -217,9 +221,9 @@ The importer reads 40-byte triangle records, six little-endian float32 UV coordi
 
 The layout covers PicoGTA’s 840 × 840 world (X/Z from −420 to +420). Major grid lines mark 84-unit road blocks. Search **road-flat** to place a straight, bend or hill at scale 1. A straight follows Z at 0° and X at 90°. When all four hill section files are together, importing a section also adds the complete **road-flat-hill**. Play mode follows the placed road surface and hill banks.
 
-Use **City → Import PicoGTA models…** to select PicoGTA’s `src/assets` directory once. **Generate PicoGTA block…** adds the four bordering streets and up to 20 building lots at the given grid column and row (−5 through 4). Neighboring blocks share their border street. Building sizes and street-facing doors follow PicoGTA’s coordinate rules, and the generator leaves hill banks clear. Choose **City → Open full PicoGTA map…** to create an editable scene covering all 100 blocks. The static layout contains 220 roads and 1,719 buildings. A desktop scene holds up to 4,096 objects. C++ export constructs every placed object at startup; device memory depends on the assets and target.
+Use **City → Import PicoGTA models…** to select PicoGTA’s `src/assets` directory once. **Generate PicoGTA block…** adds the four bordering streets and up to 20 building lots at the given grid column and row (−5 through 4). Neighboring blocks share their border street. Building sizes and street-facing doors follow PicoGTA’s coordinate rules, and the generator leaves hill banks clear. Choose **City → Open full PicoGTA map…** to create an editable scene covering all 100 blocks. The static layout contains 220 roads and 1,719 buildings. A desktop scene holds up to 4,096 objects. Device memory depends on the assets and target.
 
-For desktop Play and the Picoware SD player, connect **Game starts → Always → Stream scenery** to load nearby City roads and lots. Use the [block walkthrough](help/07-city.html#stream) and check the estimated startup peak. The full city has no measured PicoCalc budget yet.
+For desktop Play, the Picoware SD player and C++ header exports, connect **Game starts → Always → Stream scenery** to load nearby City roads and lots. Use the [block walkthrough](help/07-city.html#stream) and check the estimated startup peak. The full city has no measured PicoCalc budget yet.
 
 **Add road segment…** and **Add building lot…** place individual grid elements. Right-click one and choose **Placement** to change its address, road profile or building model. A road starts at the given intersection and runs 84 units along positive X or Z. Its dashed line on the layout map shows the path center. Ordinary library props retain free transforms. C++ exports include the authored `gridObjects` addresses and `pico_studio::sampleRoad(placement, progress, laneOffset, sample)` for querying road position, elevation and grade. Grid placements are saved in version 6 scenes.
 
@@ -257,6 +261,8 @@ bool addVillage(Game &game) {
     return true;
 }
 ```
+
+With **Stream scenery**, Build Output shows active objects at spawn and total placed objects. The generated level updates around the camera during `game.update()`. See [streaming in a C++ game](help/06-files.html#stream) for collision checks, persistent IDs and restoring a saved position. Without this rule, all placements load at startup.
 
 The game supplies its display, input and player movement. For textured scenes, deploy the exported `scene-assets/` folder to the game's storage at the same relative path. Enable the engine's textured triangle and storage callbacks. Set `ENGINE_MAX_TRIANGLES_PER_SPRITE` high enough for the largest mesh before building the engine.
 

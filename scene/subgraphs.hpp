@@ -1,5 +1,6 @@
 #pragma once
 #include "node_graph.hpp"
+#include "rule_callbacks.hpp"
 #include <QRegularExpression>
 
 // A subgraph is the set of rows for one function. Keep authoring operations
@@ -60,6 +61,37 @@ inline QSet<QString> reserved(const Graph &g) {
     for(const auto &n:g)names.unite(references(n));
     return names;
 }
+// Follow complete handlers, including callbacks reached by Else branches.
+// Keep trigger namespaces distinct and preserve the original execution order.
+inline Graph groupRules(const Graph &graph,const QSet<int> &selection) {
+    const auto selected=selectedRules(graph,selection);
+    if(selection.isEmpty() || selected.isEmpty())return selected;
+    auto key=[](const Node &n){return callbackKey(n.op+":"+n.value);};
+    QHash<QString,QList<int>> bodies;
+    for(int i=0;i<graph.size();++i) {
+        const auto trigger=root(graph,i);
+        if(trigger>=0)bodies[key(graph[trigger])]<<i;
+    }
+    QSet<QUuid> keep;
+    QSet<QString> needed;
+    auto include=[&](const Node &n) {
+        keep.insert(n.id);
+        if(n.op=="function")needed.insert(key(n));
+        if(n.type==Action || n.type==Else)collectRuleCallbacks(n.op,n.value,needed);
+    };
+    for(const auto &n:selected)include(n);
+    QSet<QString> seen;
+    while(!needed.isEmpty()) {
+        const auto next=*needed.begin();
+        needed.remove(next);
+        if(seen.contains(next))continue;
+        seen.insert(next);
+        for(int i:bodies.value(next))include(graph[i]);
+    }
+    QList<int> order;
+    for(int i=0;i<graph.size();++i)if(keep.contains(graph[i].id))order<<i;
+    return subset(graph,order);
+}
 inline QString unique(QString base,const QSet<QString> &used) {
     if(!used.contains(base))return base;
     for(int i=2;;++i) {
@@ -99,9 +131,44 @@ inline QString setSignature(Graph &graph,int index,const QString &value) {
     return {};
 }
 
+// Rename bundled senders and receivers together. A listener without a
+// sender (for example Signal or timeout) still listens to the room.
+inline void isolateCallbacks(Graph &part,const Graph &existing) {
+    auto keys=[](const Graph &nodes,QSet<QString> &sent,QSet<QString> &received) {
+        for(const auto &n:nodes) {
+            if(n.op=="signal" || n.op=="choice")received.insert(callbackKey(n.op+":"+n.value));
+            if(n.type==Action || n.type==Else)collectRuleCallbacks(n.op,n.value,sent);
+        }
+    };
+    QSet<QString> sent,received,used;
+    keys(existing,used,used);
+    keys(part,sent,received);
+    auto taken=used+sent+received;
+    auto local=(sent & received & used).values();
+    local.sort();
+    QHash<QString,QString> aliases;
+    for(const auto &key:local) {
+        const auto prefix=key.section(':',0,0)+":";
+        QSet<QString> names;
+        for(const auto &other:taken)if(other.startsWith(prefix))names.insert(other.mid(prefix.size()));
+        const auto fresh=unique(key.mid(prefix.size()),names);
+        aliases.insert(key,fresh);
+        taken.insert(prefix+fresh);
+    }
+    if(aliases.isEmpty())return;
+    auto signalName=[&](const QString &key){return aliases.value("signal:"+key,key);};
+    for(auto &n:part) {
+        if(n.op=="signal")n.value=signalName(n.value);
+        else if(n.op=="choice" || n.op=="ask") {
+            const auto key=n.value.section(n.op=="ask"?'|':'=',0,0);
+            n.value=aliases.value("choice:"+key,key)+n.value.mid(key.size());
+        } else if(n.type==Action || n.type==Else)n.value=mapRuleSignals(n.op,n.value,signalName);
+    }
+}
 // Only definitions brought by a preset get new names. A call to an existing
 // definition without an embedded body is deliberately a link.
 inline void isolate(Graph &part,const Graph &existing) {
+    isolateCallbacks(part,existing);
     auto used=reserved(existing);
     auto taken=reserved(part)+used;
     QSet<QString> timers,definitions,gates;
@@ -262,13 +329,27 @@ inline QString addStep(Graph &g,int source,QString op,QString value,int delay,in
     return {};
 }
 
-// Keep the call and its result test together behind a wrapper. That way an
-// Else, Once or chance input fires just once and other callers stay independent.
-inline QString routeResult(Graph &graph,int index,GameKind kind,QString &wrapper,QString &success,QString &denied) {
+// The caller keeps its place and condition. The original call moves into the
+// wrapper, including its identity, arguments and breakpoint metadata.
+struct ResultRoute {
+    QString wrapper,success,denied,fallback;
+    QJsonArray cases;
+};
+inline bool integerCall(const Graph &g,int index) {
+    if(index<0 || index>=g.size() || g[index].op!="call" || g[index].value.count('|')!=2) return false;
+    const int definition=entry(g,name(g[index]));
+    return definition>=0 && g[definition].value.endsWith("|int");
+}
+inline QString routeResult(Graph &graph,int index,GameKind kind,ResultRoute &route) {
     if(index<0 || index>=graph.size() || graph.at(index).op!="call" || graph.at(index).value.count('|')!=2)
         return "Choose a typed Call function with a result counter.";
     const auto original=graph.at(index);
-    if(original.value.contains("arg.")) return "Keep calls that use the enclosing function’s parameters in that function.";
+    const int source=root(graph,index);
+    if(source<0 || entry(graph,name(original))<0) return "Connect the call and its function definition first.";
+    if(recursiveTargets(graph,index).contains(name(original))) return "Resolve the immediate call cycle before routing.";
+    const bool multiple=!route.cases.isEmpty();
+    if(multiple && !integerCall(graph,index)) return "Choose a function that returns int.";
+    if(route.cases.size()>8) return "Use up to eight integer exits.";
     auto used=reserved(graph);
     static const QRegularExpression valid(R"(\A[A-Za-z_][A-Za-z0-9_]{0,19}\z)");
     auto choose=[&](QString &label,const QString &fallback) {
@@ -277,19 +358,78 @@ inline QString routeResult(Graph &graph,int index,GameKind kind,QString &wrapper
         used.insert(label);
         return true;
     };
-    if(!choose(success,"onSuccess") || !choose(denied,"onDenied") || !choose(wrapper,"routeResult"))
-        return "Use distinct unused function names of up to 20 letters, digits or underscores.";
+    const QString invalid="Use distinct unused function names of up to 20 letters, digits or underscores.";
+    if(!choose(route.wrapper,"routeResult")) return invalid;
+    if(multiple) {
+        QSet<int> seen;
+        for(auto item:route.cases) {
+            const auto c=item.toObject();
+            const int key=c["value"].toInt(1000000);
+            if(c.size()!=2 || !c["name"].isString() || key < -999999 || key > 999999 || seen.contains(key))
+                return "Give each exit a distinct integer from -999999 to 999999 and a name.";
+            auto label=c["name"].toString();
+            if(label.isEmpty() || !choose(label,{})) return invalid;
+            seen.insert(key);
+        }
+        if(!choose(route.fallback,"otherwise")) return invalid;
+    } else if(!choose(route.success,"onSuccess") || !choose(route.denied,"onDenied")) return invalid;
+
     const auto counter=original.value.section('|',2);
-    auto nodes=fromRules({
-        QJsonArray{"function:"+wrapper,"always","","call",original.value},
-        QJsonArray{"function:"+wrapper,"compare",counter+" != 0","call",success,"call",denied},
-        QJsonArray{"function:"+success,"always","","message","Success"},
-        QJsonArray{"function:"+denied,"always","","message","Denied"}});
+    QString wrapperCall=route.wrapper,signature="function:"+route.wrapper;
+    // Forward only referenced inputs, in declaration order. Keep expressions
+    // intact so each one is evaluated exactly once by the original call.
+    QStringList params,refs;
+    if(graph[source].op=="function") {
+        const auto args=original.value.section('|',1,1);
+        for(const auto &spec:graph[source].value.section('|',1,1).split(',',Qt::SkipEmptyParts)) {
+            const QString ref="arg."+spec.section(':',0,0);
+            if(!args.contains(QRegularExpression("\\b"+QRegularExpression::escape(ref)+"\\b"))) continue;
+            params<<spec;
+            refs<<ref;
+        }
+    }
+    if(!params.isEmpty()) {
+        signature+="|"+params.join(',')+"|int";
+        wrapperCall+="|"+refs.join(',')+"|"+counter;
+    }
+    QJsonArray rules;
+    rules.append(QJsonArray{signature,"always","","call",original.value});
+    auto exit=[&](QString fn,QString message) {
+        rules.append(QJsonArray{"function:"+fn,"always","","message",message});
+    };
+    if(!multiple) {
+        rules.append(QJsonArray{signature,"compare",counter+" != 0","call",route.success,"call",route.denied});
+        exit(route.success,"Success");
+        exit(route.denied,"Denied");
+    } else {
+        // Follow Else only on a miss. Independent comparisons could fire
+        // twice if a selected branch writes the result counter itself.
+        auto test=signature;
+        for(int i=0;i<route.cases.size();++i) {
+            const auto c=route.cases.at(i).toObject();
+            const auto miss=i+1==route.cases.size()?route.fallback:unique("nextResult",used);
+            used.insert(miss);
+            rules.append(QJsonArray{test,"compare",counter+" == "+QString::number(c["value"].toInt()),
+                                    "call",c["name"],"call",miss});
+            test="function:"+miss;
+        }
+        for(auto c:route.cases) {
+            const auto fn=c.toObject()["name"].toString();
+            exit(fn,fn);
+        }
+        exit(route.fallback,route.fallback);
+    }
+    if(!params.isEmpty()) rules.append(QJsonArray{signature,"always","","return",counter});
+    auto nodes=fromRules(rules);
     if(graph.size()+nodes.size()>4096) return "Too many nodes.";
     Graph next=graph;
-    next[index].value=wrapper;
+    next[index].value=wrapperCall;
     next[index].id=QUuid::createUuid();
+    next[index].note.clear();
+    next[index].sharedValue={};
     nodes[2].id=original.id;
+    nodes[2].note=original.note;
+    nodes[2].sharedValue=original.sharedValue;
     double y=0;
     for(const auto &node:graph) y=qMax(y,node.pos.y()+140);
     for(auto node:nodes) {

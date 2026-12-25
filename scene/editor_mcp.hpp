@@ -56,7 +56,8 @@ inline Array graphNodes(const logic::Graph &graph) {
                     auto key=params[j].section(':',0,0),kind=params[j].section(':',1);
                     signature[key]=kind;
                     auto arg=values.value(j);
-                    if(clip_arg::type(kind) && arg.contains('@'))
+                    if(kind=="item" && arg.startsWith("item@")) arguments[key]=Object{{"item",arg.mid(5)}};
+                    else if(clip_arg::type(kind) && arg.contains('@'))
                         arguments[key]=Object{{"family",kind=="music"?"Music":"Sound FX"},{"clip",clip_arg::unpack(arg)}};
                     else arguments[key]=arg;
                 }
@@ -459,6 +460,12 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
             data["tile"]=tileWorkspace->playStatus();
         }
         data["report"]=tileWorkspace?tileWorkspace->inspectPlay():playView()->inspectPlay();
+        if (!tileWorkspace && playView()->liveActors()) {
+            const auto &room=*playView()->liveActors();
+            data["active"]=room.level.objects.size()-room.destroyed.size();
+            data["placed"]=room.fixed+room.scenery.size()-room.prototypes.size();
+            data["streamRadius"]=room.radius;
+        }
         if(s) {
             data["music"]=s->music;data["effect"]=s->effect;
             data["musicSerial"]=s->musicSerial;data["effectSerial"]=s->effectSerial;
@@ -587,7 +594,7 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
         recoverScene(std::move(copy),std::move(incoming),original,manifest,draft);
         return status();
     }
-    if(nodeEditor->pending()) return error("Apply or revert the graph draft first.");
+    if(const auto issue=graphDraftIssue(); !issue.isEmpty()) return error(issue);
     if(name=="play.focus") {
         if(args["enabled"].toBool() && (tileWorkspace || !preview->isPlaying()))
             return error("Start Play in the main 3D view first.");
@@ -667,6 +674,14 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
     }
     if(name=="project.settings" || name=="world.update" || name=="game.settings" || name=="play.project")
         return projectTool(name,args,root);
+    if(name=="audio.shared") {
+        if(project.isEmpty() || path(root,project).isEmpty())return error("Open a workspace project.");
+        Obj reply;
+        const auto issue=clipCommand(args,reply);
+        if(!issue.isEmpty())return error(issue);
+        reply["revision"]=revision;
+        return reply;
+    }
     if(name=="project.share_rules") {
         if(project.isEmpty() || path(root,project).isEmpty()) return error("Open a workspace project.");
         Obj result;
@@ -827,6 +842,7 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
     if(name=="scene.save") {
         if(recovered) return error("Save the recovered scene to a new path.");
         if(file.isEmpty() || path(root,file).isEmpty() || !args["overwrite"].toBool()) return error("Use scene.copy or confirm overwrite.");
+        if(const auto problem=project_assets::retainClipLinks(project,file,scene.nodeLayout);!problem.isEmpty())return error(problem);
         if(!save(false)) return error("Save failed.");
         return status();
     }
@@ -1136,10 +1152,16 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
         if(!issue.isEmpty())return error(issue);
         details["index"]=added;
     } else if(name=="graph.route_result") {
-        auto success=args["success"].toString(),denied=args["denied"].toString(),wrapper=args["wrapper"].toString();
-        auto issue=logic::subgraphs::routeResult(graph,targetIndex,kind,wrapper,success,denied);
+        logic::subgraphs::ResultRoute route{args["wrapper"].toString(),args["success"].toString(),
+            args["denied"].toString(),args["fallback"].toString(),args["cases"].toArray()};
+        if(args.contains("cases") ? route.cases.isEmpty() || args.contains("success") || args.contains("denied")
+                                  : args.contains("fallback"))
+            return error("Use either success and denied or a nonempty cases array and optional fallback.");
+        auto issue=logic::subgraphs::routeResult(graph,targetIndex,kind,route);
         if(!issue.isEmpty()) return error(issue);
-        details={{"wrapper",wrapper},{"success",success},{"denied",denied},{"index",targetIndex}};
+        details={{"wrapper",route.wrapper},{"index",targetIndex}};
+        if(route.cases.isEmpty()) {details["success"]=route.success;details["denied"]=route.denied;}
+        else {details["cases"]=route.cases;details["fallback"]=route.fallback;}
     } else if(name=="graph.set_parameters") {
         if(targetIndex<0 || targetIndex>=graph.size() || graph.at(targetIndex).op!="function")
             return error("Select a Function entry by nodeId or index.");
@@ -1150,7 +1172,7 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
             auto item=value.toObject();
             auto key=item["name"].toString(),type=item["type"].toString();
             if(!QRegularExpression("^[A-Za-z_][A-Za-z_0-9]{0,19}$").match(key).hasMatch() ||
-               (!clip_arg::type(type) && type!="int" && type!="bool")) return error("Check the parameter name and type.");
+               (!clip_arg::type(type) && type!="int" && type!="bool" && type!="item")) return error("Check the parameter name and type.");
             params<<key+":"+type;
         }
         auto result=args["returnType"].toString(entry.value.section('|',2));
@@ -1174,7 +1196,11 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
             const auto key=params[j].section(':',0,0),kind=params[j].section(':',1);
             if(!incoming.contains(key)) continue;
             const auto arg=incoming.take(key);
-            if(clip_arg::type(kind) && arg.isObject()) {
+            if(kind=="item" && arg.isObject()) {
+                const auto item=arg.toObject()["item"].toString();
+                if(item.isEmpty() || item.contains(',') || item.contains('|'))return error("Choose an item name.");
+                values[j]="item@"+item;
+            } else if(clip_arg::type(kind) && arg.isObject()) {
                 auto obj=arg.toObject();
                 if(obj["family"]!=(kind=="music"?"Music":"Sound FX") || !obj["clip"].isString())
                     return error("Expected a matching family and clip for "+key);
@@ -1224,7 +1250,7 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
         auto issue=logic::subgraphs::splitBranches(graph,targetIndex,yes,no);
         if(!issue.isEmpty()) return error(issue);
         details["onTrue"]=yes;details["onFalse"]=no;
-    } else if(name=="graph.extract" || name=="graph.remove" || name=="graph.duplicate" || name=="graph.rename") {
+    } else if(name=="graph.extract" || name=="graph.remove" || name=="graph.duplicate" || name=="graph.rename" || name=="graph.save_group") {
         const QString fn=args["name"].toString();
         if((name=="graph.extract" || name=="graph.rename") && (!QRegularExpression("^[A-Za-z_][A-Za-z0-9_]{0,19}$").match(fn).hasMatch()
             || logic::subgraphs::reserved(graph).contains(fn))) return error("Use a new valid subgraph name.");
@@ -1245,6 +1271,29 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
             indices.insert(i);
         }
         if(name!="graph.rename" && indices.isEmpty()) return error("Choose nodes by nodeIds or indices.");
+        if(name=="graph.save_group") {
+            if(project_assets::projectId(project).isEmpty() || path(root,project).isEmpty())
+                return error("Open a workspace project with shared assets first.");
+            if(fn.isEmpty() || fn!=fn.trimmed() || fn.size()>48 || studio_nodes::builtinName(fn,false))
+                return error("Choose a unique group name of up to 48 characters.");
+            project_assets::Store store(QFileInfo(project).absoluteDir());
+            if(args["preview"].toBool()) {
+                const auto issue=store.checkGroupName(fn);
+                if(!issue.isEmpty())return error(issue);
+            }
+            const auto part=logic::subgraphs::groupRules(graph,indices);
+            if(part.isEmpty())return error("Select a connected rule to save.");
+            auto issue=logic::compile(part,kind,rows);
+            if(!issue.isEmpty())return error(issue);
+            if(!args["preview"].toBool()) {
+                if(!args["confirm"].toBool())return error("Set confirm=true to save this group.");
+                issue=store.save("group",fn,logic::encode(part));
+                if(!issue.isEmpty())return error(issue);
+                ++revision;
+                nodeEditor->refreshLibrary();
+            }
+            return {{"key","scene/project/"+fn},{"nodes",graphNodes(part)},{"rules",rows},{"revision",revision}};
+        }
         if(name=="graph.extract") {
             auto issue=logic::subgraphs::extractionIssue(graph,indices);
             if(!issue.isEmpty()) return error(issue);
@@ -1277,7 +1326,7 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
                 return error("Choose a literal clip in the same family.");
             if(!args.contains("clip")) {
                 if(args.contains("source") || args.contains("saveScene")) return error("Supply a clip to update.");
-                return {{"revision",revision},{"clip",node.value},{"source",audio->sourceFor(node.value,fx)}};
+                return {{"revision",revision},{"clip",node.value},{"clipId",project_assets::linkedClip(file,node.id.toString())},{"source",audio->sourceFor(node.value,fx)}};
             }
             if(!args.contains("revision")) return error("Supply nodeId and revision together.");
             logic::assignValue(graph,targetIndex,clip);
@@ -1365,6 +1414,10 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
     if(issue.isEmpty()) issue=scene.checkTargets(rows);
     if(!issue.isEmpty()) return {{"error",issue},{"index",index}};
     if(details.contains("index")) details["nodeId"]=graph[details["index"].toInt()].id.toString(QUuid::WithoutBraces);
+    if(name!="graph.check") {
+        issue=project_assets::retainClipLinks(project,file,logic::encode(graph));
+        if(!issue.isEmpty())return error(issue);
+    }
     if(name.startsWith("audio.") && args.contains("source")) {
         if(nodeEditor->designerPending() || (!project.isEmpty() && path(root,project).isEmpty())) return error("Choose a workspace project and finish UI Designer first.");
         issue=project_assets::storeAudioSource(project,args["clip"].toString(),name.startsWith("audio.fx."),

@@ -11,6 +11,7 @@
 #include <QInputDialog>
 #include <QLabel>
 #include <QMessageBox>
+#include <QPointer>
 #include <QToolButton>
 #include <QLineEdit>
 #include <QPushButton>
@@ -289,6 +290,16 @@ public:
                 add(prefix+" as Sound FX",[this,entry=*selected()]{use(entry,"sound");});
             } else if(load->isEnabled()) add(load->text(),[this]{openEntry();});
             if(rename->isEnabled()) add(rename->text(),[this]{renameFile();});
+            if(selected() && (selected()->kind=="music" || selected()->kind=="sound"))
+                add("Shared clips and uses…",[this,entry=*selected()] {
+                    QJsonObject result;
+                    QPointer<Browser> owner(this);
+                    auto open=command;
+                    auto issue=open({{"operation","sharedClips"},{"id",entry.id},{"kind",entry.kind}},result);
+                    if(!owner)return;
+                    if(!issue.isEmpty())QMessageBox::warning(this,"Shared clips",issue);
+                    else refresh();
+                });
             actionsForSelection(add);
         });
         connect(tree,&QTreeWidget::itemActivated,this,[this]{openEntry();});

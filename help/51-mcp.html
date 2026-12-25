@@ -69,6 +69,14 @@
 <li>Change the step length in the clip from 60 to 80 ms. Call <code>audio.fx.edit</code> with <code>nodeId</code>, <code>revision</code>, the revised <code>clip</code> and <code>preview=true</code>. Stop here to leave the graph unchanged.</li>
 <li>Repeat without preview. Check <code>graph.list</code> again. Crystal should use 80 ms, while Firefly still uses 125 ms. Use <code>studio.undo</code> with the new revision to restore Crystal.</li>
 </ol>
+<h3 id="shared">Link two saved audio nodes</h3>
+<ol>
+<li>Call <code>audio.shared</code> to inspect saved <code>nodes</code>, <code>clips</code>, <code>issues</code> and the current <code>revision</code>. Choose a room and node ID. Use <code>operation=locate</code> with the revision, <code>room</code> and <code>nodeId</code> to open that node.</li>
+<li>Use <code>operation=create</code> with that pair, <code>revision</code> and <code>preview=true</code>. Check <code>uses</code> and <code>files</code>. Cancel by stopping here. To save, repeat the inputs without preview and include <code>confirm=true</code> and the returned <code>digest</code>. Follow this review for every write, with the latest revision.</li>
+<li>Use <code>operation=link</code> with the new <code>clipId</code> and the second room and node. Use <code>operation=update</code> with that ID and a new <code>name</code> or <code>clip</code> and optional MIDI <code>source</code>. Inspect again to see two uses of the same ID. Use <code>midi.render</code> to hear the tones.</li>
+<li>Use <code>operation=unique</code> with the second room and node to keep an independent copy. Use <code>operation=undo</code> to reverse the last shared change. Scene Undo is separate.</li>
+</ol>
+<p>For a new unlinked clip supply <code>family=music</code> or <code>family=fx</code> and <code>clip</code> to <code>create</code>. Use <code>duplicate</code> or <code>remove</code> with a clip ID. Only unused clips can be removed. See <a href="43-audio-studio.html#shared">Shared clips</a> for the editor workflow.</p>
 <p>Use <code>audio.music.edit</code> for a Music action. Choose a literal clip of the matching type. Passing only <code>clip</code> opens <b>Audio Studio</b>. Both <code>audio.music.add</code> and <code>audio.fx.add</code> accept <code>preview=true</code> before adding a rule.</p>
 <h2 id="debug">Step through a scene and capture a game frame</h2>
 <ol>
@@ -191,7 +199,7 @@
 </ol>
 <pre>{"jingle": {"family": "Sound FX", "clip": "Jump|45|196,247,330,440,587,784,1047,1319"}}</pre>
 <p>Check the returned nodes. The jingle should be Jump and the theme should be unchanged. Repeat without preview to apply. Use <code>studio.undo</code> to restore Coin. A mismatched family fails before any change.</p>
-<p>Use <code>graph.set_parameters</code> on a Function entry to update all its definitions. Supply an ordered <code>parameters</code> array of name and type pairs. Choose <code>int</code>, <code>bool</code>, <code>music</code> or <code>fx</code>. The <code>returnType</code> can be <code>int</code> or <code>bool</code>. If calls or function bodies also need changes, submit them together with <code>graph.apply</code>.</p>
+<p>Use <code>graph.set_parameters</code> on a Function entry to update all its definitions. Supply an ordered <code>parameters</code> array of name and type pairs. Choose <code>int</code>, <code>bool</code>, <code>item</code>, <code>music</code> or <code>fx</code>. The <code>returnType</code> can be <code>int</code> or <code>bool</code>. If calls or function bodies also need changes, submit them together with <code>graph.apply</code>.</p>
 <p>Use <code>nodeId</code> instead of <code>index</code> for a specific node in <code>graph.update_node</code>, <code>graph.open_editor</code>, <code>graph.place_clip</code>, <code>graph.reorder</code> and <code>graph.split_branches</code>. Use <code>inputId</code> and <code>shareFromId</code> in <code>graph.update_node</code> to connect nodes. Use <code>nodeIds</code> for a group of nodes with <code>graph.extract</code> or <code>graph.remove</code>. Keep the revision check. Preserve <code>nodeId</code> on existing nodes in <code>graph.apply</code> and omit it on new nodes.</p>
 <h2 id="arrange">Arrange a group of props</h2>
 <ol>
@@ -238,7 +246,7 @@
 <p>Use <code>studio.about</code> for version and access mode. Search the offline guide with <code>studio.help</code> and <code>query</code>, then supply an <code>article</code> filename from the results to read its text.</p>
 <h2 id="delivery">Export, package and install on PicoCalc</h2>
 <ol>
-<li>For a 3D scene use <code>build.header</code> with <code>name</code> set to PineScene and <code>path</code> set to a new folder. Look for <code>PineScene.hpp</code> and a <code>scene-assets</code> folder if your scene uses textures.</li>
+<li>For a 3D scene use <code>build.header</code> with <code>name</code> set to PineScene and <code>path</code> set to a new folder. If a scene graph draft is pending, preview and confirm <code>graph.draft</code> with <code>apply</code> or <code>discard</code> first. For <code>build.header</code>, pass <code>preview</code> true to read <code>active</code> at spawn, <code>placed</code> and <code>streamRadius</code> without creating files. A zero radius loads everything. For <a href="06-files.html#stream">Stream scenery</a> compare these fields with <code>play.inspect</code> during scene Play. Stop Play and repeat the export without preview. Look for <code>PineScene.hpp</code> and a <code>scene-assets</code> folder if your scene uses textures.</li>
 <li>For a playable ZIP use <code>build.profile</code> with <code>name</code> set to Local, an existing workspace folder as <code>path</code> and <code>confirm</code> set to true. Pass <code>profile</code> set to Local to <code>build.package</code>. You should get the new ZIP path. Choose a different path if a ZIP already exists.</li>
 <li>Call <code>build.install</code> with the current revision. Inspect the app name, SD path, byte count and SHA-256 digest. The preview leaves USB untouched.</li>
 <li>For a real <a href="14-usb-install.html">USB install</a>, launch a trusted client with <code>--mcp-device</code> in place of <code>--mcp</code>. Open the saved game, preview again and choose a port from <code>build.devices</code>. Call <code>build.install</code> with the current revision, <code>port</code>, preview <code>digest</code> and <code>confirm</code> set to true. This interrupts the running device. Look for <code>verified</code> after the SD checksum matches.</li>
@@ -299,6 +307,14 @@
 <li>Open <b>Gem Rewards.picoscene</b> and call <code>graph.list</code>. Find the <code>rewardAudio</code> call with type <code>else</code>. Use its <code>nodeId</code> and the current revision for <code>graph.route_result</code>.</li>
 <li>Set <code>success</code> to Granted and <code>denied</code> to Locked. Preview, then apply. Check <code>graph.list</code> for both functions. The original ID follows the typed call into the returned <code>wrapper</code> function. Its result selects one path. See <a href="49-subgraphs.html#result">Route result</a> to test both paths.</li>
 </ol>
+<h2 id="integer">Route an integer and save a project group</h2>
+<ol>
+<li>In a Gem Trail project, insert <b>Item reward</b> using <code>graph.presets</code> and <code>graph.insert_preset</code>. In <code>graph.list</code> find the inner <code>grantReward</code> call and the outer <code>pickupReward</code> call.</li>
+<li>Use the inner call’s <code>nodeId</code> and current <code>revision</code> with <code>graph.route_result</code>. Set <code>cases</code> to <code>[{"value":0,"name":"Denied"},{"value":1,"name":"Single"}]</code> and <code>fallback</code> to <code>Bonus</code>. Preview with <code>preview</code> true, inspect the new rules, then repeat without preview. The inner call keeps its ID. Its wrapper forwards item, amount and FX.</li>
+<li>Use <code>graph.set_arguments</code> on the outer call with <code>arguments</code> set to <code>{"item":{"item":"Gold token"},"amount":2}</code>. Play the first pickup and check <code>play.inspect</code> for two Gold tokens in <code>state.bag</code> and the Bonus message in <code>trace</code>.</li>
+<li>Stop Play. Preview <code>graph.save_group</code> with the current revision, a new <code>name</code> and the outer call ID in <code>nodeIds</code>. Check the preview for <a href="49-subgraphs.html#callbacks">nested functions and signal, timer and answer handlers</a>. Repeat without preview and with <code>confirm</code> true. Use the returned <code>revision</code> to save the level. Open another level in the same project and pass the returned <code>key</code> and the new level’s current revision to <code>graph.insert_preset</code>. Undo reverses insertion. Saving a project group creates a separate asset.</li>
+</ol>
+<p>Only a successful group save advances the revision. Duplicate names are rejected even when capitalization differs. For older project groups with matching names, call <code>graph.presets</code> and preview insertion with each distinct key to identify the intended version. Studio leaves those assets untouched.</p>
 <h2 id="session">Inspect a session and repeat a check</h2>
 <ol>
 <li>Call <code>studio.welcome</code> for recent documents inside the workspace. Set <code>showOnStartup</code> with <code>confirm</code> set to true to change <b>Show on startup</b>. Call <code>studio.walkthrough</code> with <code>step</code> set to 3 to show <b>Check the placement</b> without running its action.</li>

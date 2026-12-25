@@ -8,7 +8,10 @@ _screen = None
 def _record(offset):
     with open(__file__, "rb") as source:
         source.seek(offset)
-        return json.loads(a2b_base64(source.readline()[7:]))
+        data = json.loads(a2b_base64(source.readline()[7:]))
+        if "rules" in data:
+            _room_tones(source, data["rules"])
+        return data
 
 
 def _caption(draw, text, y, color=0xffff):

@@ -5,6 +5,7 @@
 #include "asset_document.hpp"
 #include "play_collision.hpp"
 #include "project.hpp"
+#include "room_audio.hpp"
 #include "navigation.hpp"
 #include "play_geometry.hpp"
 #include <QDataStream>
@@ -220,7 +221,7 @@ static void record(QTextStream &out, const char *tag, const QJsonArray &row) {
 using BakedColors = QMap<QString, QVector<quint16>>;
 
 static bool writeRoom(QTextStream &out, const Scene &scene, const Library &library,
-                      BakedColors &baked, QString &error) {
+                      BakedColors &baked, const QMap<QString,int> &clips, QString &error) {
     record(out,"start",{scene.spawn.x(),scene.spawn.y(),scene.heading,scene.eyeHeight,scene.objects.size()});
     QMap<QByteArray,int> grids;
     if (scene.arena) record(out,"arena",ArenaRound(scene,library).data(library));
@@ -243,6 +244,7 @@ static bool writeRoom(QTextStream &out, const Scene &scene, const Library &libra
             row[0]=event.section(':',0,0)+":"+indices.join('|');
         }
         stream|=usesAction(row,"stream");
+        room_audio::compact(row,clips);
         for (int i=3;i<row.size();i+=2) {
             if (!objectAction(row.at(i).toString())) continue;
             const auto arg=row.at(i+1).toString();
@@ -424,16 +426,45 @@ QStringList runtimeBudget(const QByteArray &app) {
         window=qMax(window,w);
         return bytes;
     };
+    qint64 offset=0,toneBytes=0,roomBytes=0;
+    QMap<qint64,int> sizes;
     const QByteArray prefix="exec(_unpack(b'";
     for(const auto &line:app.split('\n')) {
+        const auto pos=offset;
+        offset+=line.size()+1;
         if(!line.startsWith("#@")) {
             source+=line.size();
             if(line.startsWith(prefix)) staged+=packed(line.mid(prefix.size()));
             continue;
         }
-        if(line.startsWith("#@flow ")) continue;
+        QJsonArray mappedRules;
+        if(line.startsWith("#@flow ")) {
+            mappedRules=QJsonDocument::fromJson(QByteArray::fromBase64(line.mid(7))).object()["rules"].toArray();
+            if(mappedRules.isEmpty())continue;
+        }
         record=qMax<qint64>(record,line.size());
         const auto tag=line.left(line.indexOf(' '));
+        if(tag=="#@clip") {
+            sizes[pos]=QJsonDocument::fromJson(line.mid(7)).array().at(0).toString().toUtf8().size();
+            toneBytes+=sizes[pos];
+        } else if(tag=="#@rules" || !mappedRules.isEmpty()) {
+            QSet<int> loaded;
+            qint64 bytes=0;
+            for(auto value:mappedRules.isEmpty()?QJsonDocument::fromJson(line.mid(8)).array():mappedRules) {
+                const auto row=value.toArray();
+                for(int i=3;i+1<row.size();i+=2)if(room_audio::toneAction(row[i].toString())) {
+                    const auto clip=row[i+1];
+                    if(clip.isDouble())loaded.insert(clip.toInt());
+                    else if(!clip.toString().startsWith("arg.")) {
+                        const int count=clip.toString().toUtf8().size();
+                        toneBytes+=count;
+                        bytes+=count;
+                    }
+                }
+            }
+            for(int key:loaded)bytes+=sizes.value(key);
+            roomBytes=qMax(roomBytes,bytes);
+        }
         if(tag=="#@start") {parts=0;nodes=0;}
         if(tag=="#@node" || tag=="#@ground") {
             auto rows=QJsonDocument::fromJson(line.mid(tag.size()+1)).array();
@@ -449,6 +480,7 @@ QStringList runtimeBudget(const QByteArray &app) {
         QString("Largest room record %1 bytes · largest inflate buffer %2 · window up to %3").arg(record).arg(largest).arg(window),
         QString("Static partitions and batches · up to %1 bytes per room before native overhead").arg(peak),
         QString("Planning allowance · parser %1 bytes · largest temporary block %2 bytes").arg(source*2).arg(qMax(record,qMax(window,largest)))};
+    if(toneBytes)report<<QString("Room rule tones · SD payload %1 bytes · up to %2 bytes resident per room before object overhead").arg(toneBytes).arg(roomBytes);
     if(qMax(record,largest)>=8192 || source*2>196608)
         report<<"Memory risk · large contiguous allocations can fail even with free heap. Use Test Installed Game.";
     return report;
@@ -579,8 +611,9 @@ QByteArray buildPicoCalcApp(const PlayWorld &world, const Library &library, QStr
         if (!arena.open(QIODevice::ReadOnly)) { error=arena.errorString(); return {}; }
         app += "\n" + arena.readAll();
     }
+    app+="\n";
+    const auto clips=room_audio::writeClips(app,world);
     QTextStream out(&app, QIODevice::Append);
-    out << "\n";
     BakedColors baked;
     QJsonObject offsets;
     bool sound = hasArena;
@@ -590,7 +623,7 @@ QByteArray buildPicoCalcApp(const PlayWorld &world, const Library &library, QStr
         for (const auto &row : room->rules) if (usesAction(row.toArray(),"chime") || usesAction(row.toArray(),"sound") || usesAction(row.toArray(),"music") || usesAction(row.toArray(),"musicOnce") || usesAction(row.toArray(),"soundIdle")) sound=true;
         for (const auto &obj : room->objects)
             if (!obj.event.trigger.isEmpty() && obj.event.sound) sound = true;
-        if (!writeRoom(out,room.value(),library,baked,error)) { error.prepend(room.key() + ": "); return {}; }
+        if (!writeRoom(out,room.value(),library,baked,clips,error)) { error.prepend(room.key() + ": "); return {}; }
         out << "#@end\n";
     }
     const QJsonArray settings{world.entry,world.hud.json(),offsets,sound};

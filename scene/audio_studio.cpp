@@ -467,7 +467,7 @@ public:
 
 class Composer final : public Workspace {
     QString project,scope;
-    QPushButton *quick=nullptr,*saveTrack=nullptr;
+    QPushButton *quick=nullptr,*saveTrack=nullptr,*sharedButton=new QPushButton("Shared clips…");
     QToolButton *destinations=new QToolButton;
     int serial=0;
     QSettings library{"PicoGameEngine","SceneStudio"};
@@ -875,8 +875,13 @@ class Composer final : public Workspace {
             buffers[0]={theme,{},{},true};buffers[1]={chime,{},{},false};serial=0;
         }
         project=next;scope=key;
+        sharedButton->setVisible(!project.isEmpty());
         fillLibrary();
         if(reset) mode(roll->fx);
+    }
+    void previewClip(const Clip &clip) override {
+        stop();
+        if(audible(clip.value))player.preview(clip.value,chips[clip.effect]);
     }
     void openTrack(Clip clip) override {
         if (!valid(clip.value)) {message("Invalid project track.");return;}
@@ -968,7 +973,7 @@ class Composer final : public Workspace {
     }
     void finishNode() override {
         if(!applyNode) return;
-        applyNode={};
+        applyNode={};nodeTarget.clear();
         mode(previousMode);
         forgetMidi(nodeBuffer);
     }
@@ -1088,6 +1093,13 @@ public:
         forget->setObjectName("RemoveMyTrack");
         forget->setToolTip("Remove the selected personal copy. Built-ins and project assets stay in their libraries.");
         forget->setEnabled(false);
+        sharedButton->setObjectName("SharedClips");
+        sharedButton->setToolTip("Link saved Music and Sound FX nodes across rooms, or make one use unique.");
+        sharedButton->hide();
+        side->addWidget(sharedButton);
+        connect(sharedButton,&QPushButton::clicked,this,[this]{
+            if(shared)shared({current().value,roll->fx,nodeTarget},arrangement());
+        });
         side->addWidget(forget);
         connect(list,&QListWidget::currentItemChanged,this,[forget](QListWidgetItem *item){
             forget->setEnabled(item && !item->data(Qt::UserRole+2).toString().isEmpty());
@@ -1120,6 +1132,9 @@ public:
                 [this,item]{list->itemClicked(item);});
             add("Open MIDI editor",[this,item]{list->itemClicked(item);editSequence(false);});
             add("Preview",[this,item]{list->itemClicked(item);start();});
+            if(!project.isEmpty() && shared)add("Shared clips…",[this,item]{
+                shared({item->data(Qt::UserRole).toString(),item->data(Qt::UserRole+1).toBool()},{});
+            });
             if(!item->data(Qt::UserRole+2).toString().isEmpty())
                 add("Remove from My Tracks",[forget]{forget->click();});
         });

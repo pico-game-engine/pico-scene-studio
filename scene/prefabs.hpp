@@ -5,45 +5,7 @@
 #include "project_assets.hpp"
 #include "node_presets.hpp"
 
-// Keep each copy's guard and keyframe signals local to that instance.
-template<typename F>
-inline QString mapCues(const QString &op,QString value,F map) {
-    if(op!="timeline" && op!="cameraPath" && op!="guard") return value;
-    auto keys=value.section('|',-1).split(';');
-    for(auto &key:keys) {
-        auto parts=key.split(',');
-        for(int i=op=="guard"?4:6;i<parts.size() && (op!="guard" || i<6);++i)
-            if(parts[i]!="-") parts[i]=map(parts[i]);
-        key=parts.join(',');
-    }
-    return (op=="cameraPath" ? QString() : value.section('|',0,0)+"|")+keys.join(';');
-}
-
-// Both the scene explorer and prefab extraction follow these callbacks.
-inline void collectRuleCallbacks(const QString &op,const QString &arg,QSet<QString> &callbacks) {
-    mapCues(op,arg,[&](QString cue){callbacks.insert("signal:"+cue);return cue;});
-    if(op=="invoke") callbacks.insert("function:"+arg.section('|',1));
-    if(op=="call") callbacks.insert("function:"+arg.section('|',0,0));
-    if(op=="machine")
-        for(auto edge:arg.section('|',1).split(';').mid(1)) {
-            const auto fn=edge.section(',',3,3);
-            if(fn!="-")callbacks.insert("function:"+fn);
-        }
-    if(op=="strike" && arg.section(',',-1)!="-") callbacks.insert("signal:"+arg.section(',',-1));
-    if (op=="emit") callbacks.insert("signal:"+arg);
-    if (op=="panel") for(const auto &button:arg.split('|').mid(5)) {
-        const auto signal=button.section('=',1);
-        if(signal!="-") callbacks.insert("signal:"+signal);
-    }
-    if (op=="after" || op=="every") callbacks.insert("timer:"+arg.section('=',0,0));
-    if (op=="ask") callbacks.insert("choice:"+arg.section('|',0,0));
-}
-
-// Track rows by ordinal. Identical actions are distinct, and a single
-// condition can own several actions. Only follow outbound callback edges.
-inline QString callbackKey(const QString &trigger) {
-    return trigger.section('|',0,0).section('=',0,0);
-}
+// Follow outbound callbacks by row so identical actions remain distinct.
 inline QSet<int> linkedRows(const QJsonArray &rows,QSet<int> roots) {
     QMultiHash<QString,int> handlers;
     for(int i=0;i<rows.size();++i)handlers.insert(callbackKey(rows[i].toArray()[0].toString()),i);
@@ -178,19 +140,10 @@ inline QJsonArray instanceRules(const QJsonArray &rules,const QMap<QUuid,QUuid> 
         for (int i=3;i<row.size();i+=2) {
             auto op=row[i].toString(),value=row[i+1].toString();
             if (objectAction(op)) row[i+1]=link(value);
-            if(op=="guard" || op=="timeline" || op=="cameraPath")
-                row[i+1]=mapCues(op,row[i+1].toString(),[&](QString cue){return names.value(cue,cue);});
+            row[i+1]=mapRuleSignals(op,row[i+1].toString(),[&](const QString &cue){return names.value(cue,cue);});
             if(op=="call") {
                 const auto fn=value.section('|',0,0);
                 row[i+1]=names.value(fn,fn)+value.mid(fn.size());
-            }
-            if(op=="panel") {
-                auto fields=value.split('|');
-                for(int j=5;j<fields.size();++j) {
-                    const auto signal=fields[j].section('=',1);
-                    fields[j]=fields[j].section('=',0,0)+"="+names.value(signal,signal);
-                }
-                row[i+1]=fields.join('|');
             }
             if(op=="invoke") {
                 auto fn=value.section('|',1);
@@ -205,11 +158,7 @@ inline QJsonArray instanceRules(const QJsonArray &rules,const QMap<QUuid,QUuid> 
                 }
                 row[i+1]=rows.join(';');
             }
-            if(op=="strike") {
-                const auto signal=value.section(',',-1);
-                row[i+1]=link(value).section(',',0,2)+","+names.value(signal,signal);
-            }
-            if (op=="emit" || op=="after" || op=="every" || op=="ask" || op=="cancel") {
+            if (op=="after" || op=="every" || op=="ask" || op=="cancel") {
                 auto key=value.section(op=="ask" ? '|' : '=',0,0);
                 row[i+1]=names.value(key,key)+value.mid(key.size());
             }

@@ -32,6 +32,20 @@ bool addVillage(Game &amp;game) {
 }</pre>
 <p>The game supplies its display, input and player movement. Enable the engine’s textured triangle and storage callbacks for textured scenes, and set <code>ENGINE_MAX_TRIANGLES_PER_SPRITE</code> high enough for your largest mesh. Billboard frames are embedded in the header. Enable <code>ENGINE_LCD_BLIT_MASK</code> and call the generated namespace’s <code>setBillboardTime(*level, elapsedSeconds)</code> to animate them. Ground shadows use the engine’s alpha polygon callback for blending.</p>
 <p>If a model has color in the editor but loses its texture in the game, check the deployed material files and storage path first. To change the layout again, reopen the <b>.picoscene</b> file.</p>
+<h2 id="stream">Stream scenery in a C++ game</h2>
+<ol>
+<li>Open a <a href="07-city.html#stream">City scene</a>. In <b>Node Editor → Scene rules</b> connect <b>Game starts → Always → Stream scenery</b>, enter <code>24</code> and choose <b>Apply</b>. If a graph draft is pending, export stops before the file chooser. Choose <b>Apply</b> to include your edits or <b>Revert</b> to discard them, then export again. Save the scene to keep its object IDs.</li>
+<li>Choose <b>Build → Export C++ header…</b> and name it <code>village.hpp</code>. <b>Build Output</b> shows the active count at Player start and the total placed. Each terrain counts once, even when drawn in chunks. Without the rule all placements load at startup.</li>
+<li>Keep the result of <code>auto *level = scene_village::create(game)</code>, check it and register it as above. Move the camera before <code>game.update()</code>. The level loads nearby meshes and drops distant ones. Check <code>level-&gt;streamReady()</code> before continuing. On a load failure, check free memory and the material files.</li>
+<li>For a teleport or saved position, call <code>level-&gt;stream(x,z)</code> before checking collision. If it returns false, stop movement and retry after correcting the problem. Skip <code>level-&gt;isRoad(entity)</code> surfaces when testing walls. Use <code>level-&gt;roadHeight(x,z)</code> for walkable surfaces. Return to the first block and compare <code>level-&gt;activeCount()</code> with <code>scene_village::placedCount</code>.</li>
+</ol>
+<p>Keep the authored ID when saving a picked object. The host game saves player position and any changes to scenery. Each reloaded mesh starts with its authored transform. Reapply saved changes after loading it. Terrain, billboards, free road props, event objects and gameplay targets stay resident.</p>
+<pre>int i = level-&gt;objectIndex(pickedEntity);
+if (i &gt;= 0) saveId(scene_village::objectIds[i]);  // host function
+// After restoring the camera and streaming its neighborhood
+int restored = scene_village::indexForId(savedId);
+Entity *object = level-&gt;entityFor(restored);  // null if absent or unloaded</pre>
+<p>Use <code>gridObjects[i].entityIndex</code> as an authored index with <code>entityFor</code>. Engine slots and pointers can change on each move. Let the level manage scene entities. Removing them directly or setting them inactive invalidates the mapping. The host still supplies gameplay and collision responses. Streamed meshes use reclaimable heap storage. Keep the radius small enough for dense blocks and large enough to include the origins of nearby walls.</p>
 <h2>Save an individual asset</h2>
 <p><img src="images/asset-file-menu.png" width="360" alt="Asset Editor File menu showing Save Project, Save to Library and Return to Scene, and Export"></p>
 <ol>

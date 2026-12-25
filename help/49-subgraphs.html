@@ -35,8 +35,31 @@
 <li>Click <b>Apply</b> if live updates are off. Choose <b>Play Scene</b>, press Enter and walk right three times. The first pickup plays the clips and shows <b>Success</b>. Stop Play, change the reward’s <b>Return value</b> from 1 to 0 and try again. You should see <b>Denied</b>. The reward still plays its clips before returning.</li>
 </ol>
 <p><img src="images/route-result.png" width="680" alt="Gem Rewards in the Node Editor with routeResult calling rewardAudio and branching to onSuccess or onDenied"></p>
-<p>The new paths are ordinary subgraphs. Replace the messages with your own actions. Nonzero results take the first path and zero takes the second. Studio picks unused names. The original trigger, condition and other calls stay in place. Select a typed call with its own arguments. A call forwarding <code>arg.</code> inputs needs to stay inside the function that provides them.</p>
+<p>The new paths are ordinary subgraphs. Replace the messages with your own actions. Nonzero results take the first path and zero takes the second. Studio picks unused names. The original trigger, condition and other calls stay in place. When a call uses inputs from an enclosing function, Studio forwards the referenced inputs through the wrapper. The call keeps its original expressions and clip choices.</p>
 <p>An agent can use <a href="51-mcp.html#results"><code>graph.route_result</code></a> for the same edit.</p>
+<h2 id="integer">Route integer results to named exits</h2>
+<p>Use this when zero, one and a larger reward need different actions. Both routing commands keep the original trigger and condition. Studio calls the function once and runs one exit.</p>
+<ol>
+<li>Start a Gem Trail project. In <b>Gameplay → Node Editor → Node Library → Mechanics</b>, choose <b>Item reward</b> and click <b>Insert Group</b>. Double-click the header of the <code>pickupReward</code> call to see its nested <code>grantReward</code> call.</li>
+<li>Right-click the <code>grantReward</code> node and choose <b>Route integer result…</b>. You can also select the call and use <b>Shift+F10</b>, the <b>Menu</b> key or <b>Subgraphs → Route integer result…</b>.</li>
+<li>Keep <code>0</code> for <code>onDenied</code> and <code>1</code> for <code>onGranted</code>. Name the <b>Fallback</b> <code>Bonus</code>. Click <b>OK</b>. In <code>routeResult</code>, follow the <b>Else</b> call to the next test. Each exit starts with a message you can replace.</li>
+<li>Choose <b>Apply</b> if live updates are off. Start <b>Play Scene</b>, press Enter and walk right three times. The default quantity of 2 gives two Coin items once, plays the chosen effect once and shows <b>Bonus</b>. Check <code>local.reward</code> in <b>Play Inspector</b>.</li>
+<li>Stop Play. Open <b>Call arguments</b> on the outer <code>pickupReward</code> call. Set <code>amount</code> to 1 and replay to see <b>onGranted</b>. Try 0 to see <b>onDenied</b> with no grant or reward effect. The built-in pickup chime has its own setting.</li>
+</ol>
+<p><img src="images/integer-result.png" width="460" alt="Route integer result with a wrapper, fallback and named integer exits"></p>
+<p>Choose <b>Add exit</b> or <b>Remove exit</b> to keep one to eight distinct integers between −999999 and 999999. Use unused function names. <b>Cancel</b> leaves the graph untouched. <b>Undo</b> removes the routing edit in one step. Boolean functions use <b>Route result</b> for their two outcomes.</p>
+<p>In <b>Call arguments</b> for <code>pickupReward</code>, type <b>Gold token</b> in the Item field and keep <b>Coin</b> for Sound FX. At quantity 2 the player receives two Gold tokens and hears the same effect.</p>
+<p><img src="images/item-arguments.png" width="680" alt="Call arguments for pickupReward with Gold token, an amount of 2 and the Coin effect"></p>
+<p>To make your own reward, choose <b>Item</b> and <b>int</b> in <b>Function parameters</b>. For inputs named <code>prize</code> and <code>qty</code>, set <b>Give quantity</b> to <code>arg.prize=arg.qty</code>. The action ignores quantities outside 1–9999. The preset returns zero for those quantities. Item names can contain spaces. Avoid commas, pipes, equals signs and @.</p>
+<h3 id="callbacks">Reuse a reward with a delayed action</h3>
+<ol>
+<li>In the <b>Bonus</b> exit above, replace the message with <b>Send signal</b> and name it <code>accepted</code>.</li>
+<li>Connect <b>Signal received</b> for <code>accepted</code> to <b>Start timer</b> with <code>release=500</code>. Connect <b>Timer expires</b> for <code>release</code> to <b>Show message</b> with <code>Bonus paid</code>.</li>
+<li>Select just the outer <code>pickupReward</code> call. Choose <b>Save Group…</b> and give it a new project name such as <b>Delayed reward</b>. Studio includes the nested functions, exits, signal handlers, timers and answer handlers they use.</li>
+<li>In another Gem Trail level in the same project, open <b>Project groups</b> in the Node Library, select <b>Delayed reward</b> and click <b>Insert Group</b>. Apply and play. The first pickup plays the same effect and shows <b>Bonus paid</b> half a second later.</li>
+</ol>
+<p>Functions return to their caller immediately. Signals sent during that event wait until its actions finish, then run in the order sent. A return keeps pending signals. Desktop Play and the SD player use this order.</p>
+<p>When the new level already uses the same signal or timer name, Studio gives the copied sender and its handler a matching unused name. A signal listener with no sender in the group still listens to the room. See the <a href="51-mcp.html#integer">MCP example</a>.</p>
 <h2 id="outcomes">Split branches into editable sequences</h2>
 <ol>
 <li>In the Node Library, insert <b>Mechanics → Branch</b>. Select the <b>Chance (%)</b> condition between the trigger and the two calls.</li>

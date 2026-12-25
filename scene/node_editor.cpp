@@ -191,7 +191,8 @@ class NodeWorkspace final : public NodeEditor {
     }
 
     QString validateDraft(QJsonArray &rows,int *node=nullptr) const {
-        const auto issue=compile(canvas->graph,kind,rows,node);
+        auto issue=compile(canvas->graph,kind,rows,node);
+        if(issue.isEmpty() && checkLinkedAudio)issue=checkLinkedAudio(encode(canvas->graph));
         return issue.isEmpty() && kind==GameKind::Room ? scene.checkTargets(rows) : issue;
     }
     bool editingArgument=false;
@@ -240,7 +241,7 @@ class NodeWorkspace final : public NodeEditor {
         else insert(value);
     }
 
-    void refreshLibrary() {
+    void refreshLibrary() override {
         auto entries=blocks(kind)+sceneLibrary(kind,manifestPath,groups);
         if (kind!=GameKind::Tiles) entries.append(object->libraryEntries());
         presets->setEntries(entries);
@@ -360,7 +361,7 @@ class NodeWorkspace final : public NodeEditor {
     }
 
     void saveGroup() {
-        const auto part=selectedRules(canvas->graph,canvas->selected);
+        const auto part=subgraphs::groupRules(canvas->graph,canvas->selected);
         QJsonArray rows;
         if (part.isEmpty()) {status->setText("Select a connected rule to save.");return;}
         auto issue=compile(part,kind,rows);
@@ -371,15 +372,22 @@ class NodeWorkspace final : public NodeEditor {
         if (name.size()>48 || builtinName(name,false)) {
             status->setText("Choose a unique name of up to 48 characters."); return;
         }
-        if (groups.contains(name) && QMessageBox::question(this,"Save Group","Replace the saved group “"+name+"”?")!=QMessageBox::Yes) return;
-        if (!project_assets::projectId(manifestPath).isEmpty()) {
+        const bool shared=!project_assets::projectId(manifestPath).isEmpty();
+        if(shared) {
+            const auto issue=project_assets::Store(QFileInfo(manifestPath).absoluteDir()).checkGroupName(name);
+            if(!issue.isEmpty()) {status->setText(issue);return;}
+        }
+        if(groups.contains(name) && QMessageBox::question(this,"Save Group",
+            "Replace “"+name+"” in My Presets?",QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
+        if(shared) {
             const auto error=project_assets::Store(QFileInfo(manifestPath).absoluteDir()).save("group",name,encode(part));
-            if (!error.isEmpty()) {status->setText(error);return;}
+            if(!error.isEmpty()) {status->setText(error);return;}
+            if(projectGroupSaved)projectGroupSaved();
         }
         auto next=groups;
         next.insert(name,encode(part));
         store(next);
-        if (groups==next && !project_assets::projectId(manifestPath).isEmpty()) status->setText("Saved to Project groups and My Presets");
+        if (groups==next && shared) status->setText("Saved to Project groups and My Presets");
     }
     void removeGroup() {
         const auto *item=presets->current();
@@ -1166,6 +1174,11 @@ class NodeWorkspace final : public NodeEditor {
             // Use the node under the pointer even if it is in a multi-selection.
             if(index>=0 && index<canvas->graph.size()) {
                 auto title=designerLabel(canvas->graph[index]);
+                if(subgraphs::integerCall(canvas->graph,index))
+                    actions[PieCommand::RouteInteger]=menu.addAction("Route integer result…",this,
+                        [this,index,original=encode(canvas->graph)]{
+                            if(encode(canvas->graph)==original) subgraphMenu->integerDialog(index);
+                        });
                 if(!title.isEmpty()) {
                     auto *shortcut=menu.addAction(title,this,[this,index,design,original=encode(canvas->graph)]{
                         if(encode(canvas->graph)!=original) return;

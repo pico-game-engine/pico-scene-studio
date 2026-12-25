@@ -214,7 +214,9 @@ QList<Issue> projectIssues(const QString &project,const QString &file,const Scen
             for(int i=3;i+1<row.size();i+=2) {
                 auto op=row[i].toString(),arg=row[i+1].toString();
                 if(op=="give") items.insert(arg);
-                if(op=="grant" || op=="trade") items.insert(arg.section('|',-1).section('=',0,0));
+                if((op=="grant" && !arg.contains("=arg.")) || op=="trade") items.insert(arg.section('|',-1).section('=',0,0));
+                if(op=="call") for(auto value:arg.section('|',1,1).split(','))
+                    if(value.startsWith("item@")) items.insert(value.mid(5));
                 if(op=="loot") for(const auto &item:arg.split('|')) items.insert(item);
             }
         }

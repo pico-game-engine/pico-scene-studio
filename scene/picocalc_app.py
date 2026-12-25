@@ -322,6 +322,7 @@ def _load_room(name, vm=None, restoring=False):
                 row[5] = grids[row[5]]
                 _terrain.append(row)
             elif tag == b"rules":
+                _room_tones(source, row)
                 _logic = row
             elif tag == b"arena":
                 _arena = Arena(row)

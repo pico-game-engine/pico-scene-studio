@@ -24,7 +24,7 @@ struct EditorCamera {
     QVector3D offsetAt(QPointF pixel, float depth) const;
 };
 
-class EditorView : public pico_studio::ShadowLevel {
+class EditorView : public pico_studio::v4::ShadowLevel {
   public:
     using ShadowLevel::ShadowLevel;
     void update(Game *game) override;

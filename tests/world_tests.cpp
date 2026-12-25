@@ -34,11 +34,73 @@ static void exportTest(const PlayWorld &world,const Library &library,QString out
     }
 }
 
+// The next build target compiles these exports as a host game would.
+static void exportHeaders(const QDir &output, const QString &models) {
+    auto assets=readLibrary();
+    QString error;
+    auto write=[&](const QString &name,const Scene &room) {
+        HeaderStats stats;
+        auto bytes=generateHeader(room,assets,name,&stats);
+        QFile file(output.filePath(name+".hpp"));
+        CHECK(!bytes.isEmpty() && file.open(QIODevice::WriteOnly) && file.write(bytes)==bytes.size());
+        CHECK(writeMaterials(output.path(),room,assets,error));
+        fprintf(stderr,"%s: %s\n",qPrintable(name),qPrintable(stats.summary()));
+        return stats;
+    };
+    Scene mixed;
+    mixed.spawn={0,0};
+    mixed.objects={{"crate",{84,0}},{"crate",{3,0}},{"crate",{200,0}},
+                   {exitBeaconAsset().key(),{300,0}},{"terrain",{320,320}}};
+    auto surface=std::make_shared<Terrain>();
+    surface->generate();
+    mixed.objects.last().terrain=surface;
+    mixed.objects[0].id=QUuid("11111111-2222-3333-4444-555555555555");
+    mixed.rules={QJsonArray{"start","always","","stream","12"},
+                 QJsonArray{"start","always","","show",mixed.objects[2].id.toString(QUuid::WithoutBraces)}};
+    Scene restored;
+    CHECK(deserialize(serialize(mixed,assets),assets,restored,error));
+    CHECK(restored.objects.first().id==mixed.objects.first().id);
+    CHECK(write("Blocks",restored).active==4);
+    restored.rules={};
+    CHECK(write("Eager",restored).active==5);
+
+    QStringList names={"house","shop","office","warehouse","garage","road-flat-straight","road-flat-bend","road-flat-hill"};
+    if (models.isEmpty()) {
+        // Use the real city layout without requiring an external model library.
+        for (const auto &name : names) {
+            Asset asset=assets.value("crate");
+            asset.name=name;
+            asset.mesh="fixture";
+            if (asset.roadSurface())
+                asset.faces={{{-3,0,-42, 3,0,-42, 3,4,42},0x7888},{{-3,0,-42, 3,4,42, -3,4,42},0x7888}};
+            assets.insert("fixture-"+name,asset);
+        }
+    } else {
+        QStringList paths, errors;
+        for (auto name : names)
+            paths<<QDir(models).filePath(name+(name=="road-flat-hill"?"-0":"")+".sprite3d");
+        importAssets(paths,assets,errors,nullptr,false);
+        CHECK(errors.isEmpty());
+    }
+    Scene city;
+    CHECK(generateCityWorld(city,assets).isEmpty());
+    city.rules.append(QJsonArray{"start","always","","stream","24"});
+    const auto stats=write("City",city);
+    ActorRoom desktop;
+    CHECK(desktop.start(city,assets) && desktop.stream(city.spawn));
+    CHECK(stats.placed==1939 && stats.active==desktop.level.objects.size() && stats.active<30);
+}
+
 int main(int argc,char **argv) {
     QTemporaryDir tmp;
     CHECK(tmp.isValid());
     qputenv("XDG_DATA_HOME",tmp.path().toUtf8());
     qputenv("XDG_CONFIG_HOME",tmp.path().toUtf8());
+    if (argc>=3 && QByteArray(argv[1])=="--headers") {
+        QCoreApplication app(argc,argv);
+        exportHeaders(app.arguments()[2],app.arguments().value(3));
+        return 0;
+    }
     QApplication app(argc,argv);loadEditorAppearance();
     QString output=argc==2?QString::fromLocal8Bit(argv[1]):QString();
     auto assets=readLibrary();
@@ -159,6 +221,51 @@ int main(int argc,char **argv) {
     CHECK(blocks.stream({0,0}) && blocks.level.objectIndex(street.objects[3].id)<0);
     exportTest({"main",{{"main",street}}},streetAssets,output,"RoadProbe");
 
+    // Live slot zero is authored object one. Pick it, edit it and reopen.
+    {
+        Scene room;
+        room.spawn={0,0};
+        room.objects={{"crate",{84,0}},{"crate",{3,0}}};
+        room.objects[1].height=.9;
+        room.rules.append(QJsonArray{"start","always","","stream","12"});
+        Preview view(room,assets);
+        view.resize(320,320);
+        view.show();
+        view.resetScene();
+        view.world={"main",{{"main",room}}};
+        CHECK(!view.setMode(Preview::Playing));
+        int hit=-1;
+        view.select=[&](int i){hit=i;};
+        QTest::mouseClick(&view,Qt::LeftButton,Qt::NoModifier,QPoint(160,160));
+        CHECK(hit==1);
+        room.objects[hit].position.setX(4);
+        view.updateObjects({hit});
+        CHECK(view.liveActors()->level.objects.first().position.x()==4);
+        view.setMode(Preview::Editing);
+        Scene reopened;
+        CHECK(deserialize(serialize(room,assets),assets,reopened,error));
+        ActorRoom trip;
+        CHECK(trip.start(reopened,assets) && trip.stream({0,0}) && trip.stream({84,0}));
+        CHECK(trip.level.objects.first().id==room.objects.first().id);
+        CHECK(trip.stream({0,0}) && trip.level.objects.first().id==room.objects[hit].id);
+        CHECK(trip.level.objects.first().position.x()==4);
+
+        // A scenery edit must not rewind a moving actor or lose its spawned copy.
+        auto id=room.objects.first().id.toString(QUuid::WithoutBraces);
+        room.rules.append(QJsonArray{"start","always","","patrol",id+"|0,4,1"});
+        ActorRoom live;
+        PlayState state;
+        CHECK(live.start(room,assets) && live.stream(room.spawn));
+        live.command("patrol",id+"|0,4,1",state);
+        live.advance(1,room.spawn);
+        CHECK(live.command("duplicate",id+"|2,0",state));
+        const auto copy=live.level.objects.at(1).id;
+        room.objects[1].position.setX(50);
+        live.rebuildObjects(room,assets,room.spawn);
+        CHECK(live.level.objects.size()==2 && live.level.objects.first().position==QPointF(84,1));
+        CHECK(live.level.objects.at(1).id==copy && live.level.objects.at(1).position==QPointF(86,1));
+    }
+
     auto copy=harbor;
     copy.objects[3].scale[0]=1.7;
     copy.objects[4].angle=75;
@@ -276,6 +383,23 @@ int main(int argc,char **argv) {
     effect->setCurrentIndex(jump);
     capture("audio-arguments");
     CHECK(value.startsWith("rewardAudio|music@Loop@125@262.0.330.392,fx@Jump@45@"));
+    {
+        logic::Graph graph;
+        for(const auto &preset:studio_nodes::scenePresets(GameKind::Tiles))
+            if(preset.name=="Item reward") graph=logic::decode(preset.data.toArray());
+        CHECK(graph.size()>5);
+        studio_nodes::functionDialog(&tools,graph,2,readValue);
+        auto *item=shelf->form(0)->findChild<QComboBox*>("ArgumentType1");
+        CHECK(item && item->isEditable() && item->currentText()=="Coin");
+        item->setEditText("Gold token");
+        capture("item-arguments");
+        CHECK(value=="pickupReward|item@Gold token,2,fx@Coin@80@784.1047|local.reward");
+        studio_nodes::functionDialog(&tools,graph,5,readValue);
+        item=shelf->form(0)->findChild<QComboBox*>("ArgumentType1");
+        CHECK(item && item->currentData()=="arg.item");
+        capture("item-forwarding");
+        CHECK(value==graph.at(5).value);
+    }
     studio_nodes::editRoute(&tools,lookout,config,true,readValue);
     capture("guard-patrol");
     CHECK(value==config);

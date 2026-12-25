@@ -35,6 +35,413 @@ def call(name, expect_error=False, /, **args):
     return result["structuredContent"]
 
 
+def shared_audio(folder, edit):
+    import zipfile
+    global server
+    call("project.create", path="linked", starter="exploration")
+    rooms = call("project.inspect")["rooms"]
+    latch = "Latch|80|784,1047"
+    changed = "Gate|80|440,523"
+    doors = []
+    for room in rooms:
+        edit("project.open_level", room=room)
+        door = next(o for o in call("scene.objects")["objects"] if o["asset"] == "wooden-door")
+        result = edit("audio.fx.add", trigger="success:"+door["id"], clip=latch, saveScene=True)
+        doors.append(dict(room=room, nodeId=result["nodeId"]))
+    extra = edit("audio.fx.add", trigger="pickup", clip=latch, saveScene=True)["nodeId"]
+    assert not call("audio.shared")["clips"]
+
+    def change(operation, **fields):
+        args = dict(operation=operation, **fields)
+        plan = edit("audio.shared", preview=True, **args)
+        result = edit("audio.shared", confirm=True, digest=plan["digest"], **args)
+        assert plan["files"] == result["files"] and plan.get("clipId") == result.get("clipId")
+        return result
+
+    def reject(**args):
+        call("audio.shared", True, revision=call("studio.status")["revision"], **args)
+
+    def state():
+        report = call("audio.shared")
+        assert not report["issues"], report
+        return {n["nodeId"]: (n["clipId"], n["clip"]) for n in report["nodes"]}
+
+    first, second = [d["nodeId"] for d in doors]
+    plan = edit("audio.shared", operation="create", preview=True, **doors[0])
+    assert not call("audio.shared")["clips"]
+    reject(operation="create", confirm=True, digest=plan["digest"], **doors[1])
+    shared = change("create", **doors[0])["clipId"]
+    assert shared == plan["clipId"] and state()[second] == ("", latch)
+    duplicate = change("duplicate", clipId=shared)["clipId"]
+    assert duplicate != shared and len({c["contentId"] for c in call("audio.shared")["clips"]}) == 1
+    music = change("create", family="music", clip="Unused|80|660")["clipId"]
+    reject(operation="link", clipId=music, preview=True, **doors[1])
+    reject(operation="link", clipId=shared, preview=True, room=rooms[0], nodeId=second)
+    change("link", clipId=shared, **doors[1])
+    reject(operation="remove", clipId=shared, preview=True)
+    reject(operation="update", clipId=shared, clip="bad", preview=True)
+    call("audio.fx.edit", True, revision=call("studio.status")["revision"], nodeId=second, clip=changed)
+    assert len(change("update", clipId=shared, name="Door")["uses"]) == 2
+    renamed = "Door|80|784,1047"
+    assert state()[first] == state()[second] == (shared, renamed)
+    assert state()[extra] == ("", latch)
+    assert next(c for c in call("audio.shared")["clips"] if c["clipId"] == duplicate)["clip"] == latch
+    edit("scene.save", overwrite=True)
+    assert call("audio.fx.edit", nodeId=second)["clipId"] == shared
+    assert edit("audio.shared", operation="locate", **doors[0])["nodeId"] == first
+    assert call("project.inspect")["currentRoom"] == rooms[0]
+    runtime = call("build.check")["runtime"]
+    assert any("SD payload" in row and "resident per room" in row for row in runtime), runtime
+    call("build.package", path="together.zip")
+    change("unique", **doors[1])
+    change("update", clipId=shared, clip=changed)
+    assert state()[first] == (shared, changed) and state()[second] == ("", renamed)
+    change("remove", clipId=duplicate)
+    change("undo")
+    assert duplicate in {c["clipId"] for c in call("audio.shared")["clips"]}
+    call("scene.copy", path="portable.picoscene")
+    standalone = (folder/"portable.picoscene").read_text()
+    assert changed in standalone and "clipLinks" not in standalone and "$asset" not in standalone
+    call("project.archive", path="shared-source.zip")
+    call("build.package", path="apart.zip")
+    install = edit("build.install")
+    assert not install["installed"] and install["sdPath"] == "/sd/picoware/apps/games/Game_linked.py"
+    for label in ("together", "apart"):
+        with zipfile.ZipFile(folder/(label+".zip")) as package:
+            module = "picoware/apps/games/Game_" + label + ".py"
+            app = package.read(module)
+            assert b"Unused|" not in app and shared.encode() not in app
+            assert app.count(renamed.encode()) == 1
+            if label == "together":
+                assert b'#@clip ["Door|' in app
+            else:
+                assert changed.encode() in app
+                assert hashlib.sha256(app).hexdigest() == install["digest"]
+            if os.environ.get("STUDIO_SHARED_CAPTURE"):
+                package.extract(module, Path(os.environ["STUDIO_SHARED_CAPTURE"])/"sd")
+    expected = state()
+    with tempfile.TemporaryDirectory() as clean:
+        with zipfile.ZipFile(folder/"shared-source.zip") as archive:
+            archive.extractall(clean)
+        original = server
+        fresh = dict(os.environ, QT_QPA_PLATFORM="offscreen", XDG_CONFIG_HOME=clean,
+                     XDG_DATA_HOME=clean, HOME=clean, APPDATA=clean, LOCALAPPDATA=clean)
+        with subprocess.Popen([sys.argv[1], "--mcp", clean], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              env=fresh, encoding="utf-8") as server:
+            try:
+                rpc("initialize", protocolVersion="2025-11-25", capabilities={}, clientInfo={"name":"clean","version":"1"})
+                call("project.open", path="linked.picoproject")
+                assert state() == expected
+                assert call("build.check")["rooms"] == 2
+            finally:
+                server.stdin.close()
+                server = original
+    print("Shared door sounds, independent copies, Undo, packaging and clean archive passed", flush=True)
+
+    # A rules-only scene and a saved layout must resolve to the same song
+    # without using editor preferences. Preserve MIDI through a linked rename.
+    call("project.create", path="tiles-linked", starter="tiles")
+    song = call("midi.from_clip", clip=latch)["song"]
+    music = call("midi.convert", song=song, name="Loop", track=0, includeSource=True)
+    edit("audio.music.add", clip=music["clip"], source=music["source"], saveScene=True)
+    edit("project.create_level", name="Next", duplicate=True)
+    graph = call("flow.inspect")["graph"]
+    graph["n1"]["to"][0] = "n2"
+    graph["n2"] = dict(kind="level", scene="scenes/Next.picoscene", to=["",""], x=450, y=0)
+    edit("flow.save", graph=graph, overwrite=True)
+    project = folder/"tiles-linked"
+    main = project/"scenes/main.picoscene"
+    doc = json.loads(main.read_text())
+    del doc["nodeLayout"]
+    main.write_text(json.dumps(doc))
+    targets = {n["room"]: n["nodeId"] for n in call("audio.shared")["nodes"] if n["family"] == "music"}
+    song_id = change("create", room=rooms[0], nodeId=targets[rooms[0]])["clipId"]
+    change("link", room="scenes/Next.picoscene", nodeId=targets["scenes/Next.picoscene"], clipId=song_id)
+    change("update", clipId=song_id, name="Chorus")
+    edit("project.open_level", room=rooms[0])
+    track = call("audio.music.edit", nodeId=targets[rooms[0]])
+    assert track["source"] == music["source"] and track["clipId"] == song_id
+    assert call("audio.shared", clipId=song_id)["clips"][0]["source"] == music["source"]
+    call("project.archive", path="tiles-linked-source.zip")
+    with zipfile.ZipFile(folder/"tiles-linked-source.zip") as archive:
+        assert any(p.startswith("assets/audio/sources/") and
+                   json.loads(archive.read(p))["clip"] == track["clip"] for p in archive.namelist())
+    call("build.app", path="levels.py")
+    app = (folder/"levels.py").read_bytes()
+    assert app.count(b'#@clip ["Chorus|') == 1
+    if os.environ.get("STUDIO_SHARED_CAPTURE"):
+        shutil.copy(folder/"levels.py", os.environ["STUDIO_SHARED_CAPTURE"])
+    manifest = project/"tiles-linked.picoproject"
+    header = json.loads(manifest.read_text())
+    content = header["sharedClips"][song_id]["asset"]["$asset"]
+    asset = next(file for file in (project/"assets/audio/music").glob("*.picoasset")
+                 if json.loads(file.read_text())["assetId"] == content)
+    moved = asset.rename(folder/"missing.picoasset")
+    try:
+        assert {n["room"]: n["nodeId"] for n in call("audio.shared")["issues"]} == targets
+        reject(operation="update", clipId=song_id, name="NewName", preview=True)
+    finally:
+        moved.rename(asset)
+    del header["sharedClips"][song_id]
+    manifest.write_text(json.dumps(header))
+    missing = call("audio.shared")["issues"]
+    assert {row["room"]: row["nodeId"] for row in missing} == targets
+    edit("audio.shared", operation="locate", room=rooms[0], nodeId=targets[rooms[0]])
+    change("unique", room=rooms[0], nodeId=targets[rooms[0]])
+    assert len(call("audio.shared")["issues"]) == 1
+    change("unique", room="scenes/Next.picoscene", nodeId=targets["scenes/Next.picoscene"])
+    assert not call("audio.shared")["issues"]
+    shared = change("create", room=rooms[0], nodeId=targets[rooms[0]])["clipId"]
+    edit("project.create_level", name="Copy", duplicate=True)
+    reject(operation="undo", preview=True)
+    assert len(next(c for c in call("audio.shared")["clips"] if c["clipId"] == shared)["uses"]) == 2
+    print("Saved and rules-only tile levels, MIDI sources and missing clip recovery passed", flush=True)
+
+
+def integer_routes(folder,edit):
+    call("project.create", path="routing", starter="tiles")
+    edit("tiles.edit",sound=False)
+    preset=next(p for p in call("graph.presets")["presets"] if p["name"]=="Item reward")
+    edit("graph.insert_preset",key=preset["key"])
+    graph=call("graph.list")
+    outer,inner=[n for n in graph["nodes"] if n["op"]=="call"]
+    assert outer["arguments"]["item"]=={"item":"Coin"}
+    assert inner["arguments"]==dict(prize="arg.item",qty="arg.amount",jingle="arg.fx")
+    args=dict(nodeId=inner["nodeId"],cases=[dict(value=0,name="Denied"),dict(value=1,name="Single"),
+                                           dict(value=-1,name="Debt")],fallback="Bonus")
+    for bad in [dict(cases=[]),dict(cases=[dict(value=1.5,name="Fraction")]),dict(success="Granted"),
+                dict(fallback="Denied"),dict(cases=[dict(value=0,name="A"),dict(value=0,name="B")])]:
+        call("graph.route_result",True,revision=graph["revision"],**dict(args,**bad))
+    call("graph.set_arguments",True,revision=graph["revision"],nodeId=inner["nodeId"],arguments=dict(qty="arg.fx"))
+    call("graph.set_arguments",True,revision=graph["revision"],nodeId=inner["nodeId"],arguments=dict(jingle="arg.item"))
+    call("graph.set_arguments",True,revision=graph["revision"],nodeId=outer["nodeId"],arguments=dict(item={"item":"A,B"}))
+    assert edit("graph.route_result",nodeId=inner["nodeId"],preview=True)["success"]=="onSuccess"
+    preview=edit("graph.route_result",preview=True,**args)
+    assert preview["cases"]==args["cases"] and not preview["issues"],preview["issues"]
+    assert call("graph.list")==graph
+    edit("graph.route_result",**args)
+    routed=call("graph.list")
+    assert routed["rules"]==preview["rules"]
+    assert next(n for n in routed["nodes"] if n["nodeId"]==inner["nodeId"])["arguments"]==inner["arguments"]
+    edit("studio.undo")
+    assert call("graph.list")["nodes"]==graph["nodes"]
+    edit("studio.redo")
+    assert call("graph.list")["nodes"]==routed["nodes"]
+    edit("graph.set_arguments",nodeId=outer["nodeId"],arguments={"item":{"item":"Gold token"},"amount":2})
+    save=dict(name="Routed reward",nodeIds=[outer["nodeId"]])
+    group=edit("graph.save_group",preview=True,**save)
+    assert group["key"] not in [p["key"] for p in call("graph.presets")["presets"]]
+    assert edit("graph.save_group",confirm=True,**save)["rules"]==group["rules"]
+    call("graph.save_group",True,revision=call("studio.status")["revision"],confirm=True,**save)
+    assert not call("scene.inspect")["document"]["tiles"]["sound"]
+    edit("scene.save",overwrite=True)
+    call("build.app",path="routed.py")
+    if os.environ.get("STUDIO_ROUTE_CAPTURE"):
+        shutil.copy(folder/"routed.py",os.environ["STUDIO_ROUTE_CAPTURE"])
+    app=(folder/"routed.py").read_text()
+    assert "nodeLayout" not in app and "Routed reward" not in app
+    assert (root/"scene/gameplay.py").read_text() in app
+    edit("project.create_level",name="Reuse")
+    edit("tiles.edit",sound=False)
+    edit("graph.apply",nodes=[dict(type="trigger",op="start",x=0,y=0),
+                              dict(type="action",op="after",value="expiry=30000",input=0,x=222,y=0),
+                              dict(type="trigger",op="timer",value="expiry",x=0,y=150),
+                              dict(type="action",op="message",value="Expired",input=2,x=222,y=150)])
+    edit("graph.insert_preset",key=group["key"])
+    edit("scene.save",overwrite=True)
+    info=call("project.inspect")
+    edit("project.open_level",room=info["openingRoom"])
+    edit("project.open_level",room=info["currentRoom"])
+    reused=call("graph.list")
+    assert reused["rules"][2:]==group["rules"]
+    outer=next(n for n in reused["nodes"] if n["op"]=="call" and n["value"].startswith("pickupReward|"))
+    assert outer["arguments"]["item"]=={"item":"Gold token"}
+    assert outer["arguments"]["fx"]["clip"]=="Coin|80|784,1047"
+    assert not call("scene.inspect")["document"]["tiles"]["sound"]
+    def wait_debug(paused=False):
+        for _ in range(300):
+            s=call("play.inspect")
+            if s["debug"]["paused"]==paused and (paused or not s["debug"]["pending"]):return s
+            time.sleep(.01)
+        raise AssertionError(s["debug"])
+    for amount,outcome,branch in [(2,2,"Bonus"),(1,1,"Single"),(0,0,"Denied")]:
+        edit("graph.set_arguments",nodeId=outer["nodeId"],arguments={"amount":amount})
+        rules=call("graph.list")["rules"]
+        if amount==2:
+            row=next(i+1 for i,r in enumerate(rules) if r[0]=="function:Bonus")
+            edit("play.breakpoint",row=row)
+        call("play.start")
+        wait_debug()
+        for n,key in enumerate(["Return","Right","Right","Right"]):
+            call("play.input",key=key)
+            if n<3: wait_debug()
+        if amount==2:
+            paused=wait_debug(True)
+            assert paused["debug"]["row"]==row and paused["traceRow"]==row
+            assert paused["effect"]=="Coin|80|784,1047"
+            assert paused["state"]["bag"]=={"Gold token":2}
+            assert any(n["label"]=="local.grante = 2" for n in paused["liveValues"]),paused["liveValues"]
+            assert 0<paused["state"]["timers"]["expiry"][0]<=30000
+            call("play.breakpoint",operation="clear")
+        state=wait_debug()
+        assert state["state"]["counters"]["local.reward"]==outcome
+        assert state["state"]["bag"]==({"Gold token":amount} if amount else {})
+        assert bool(state["effect"])==bool(amount)
+        assert sum(" → message " in t for t in state["trace"])==1,state["trace"]
+        assert any(" → message "+branch in t for t in state["trace"])
+        call("play.stop")
+        # Observe the actual SD dispatcher without changing its exported code.
+        player=dict(ticks_ms=lambda:0,ticks_add=lambda a,b:a+b,ticks_diff=lambda a,b:a-b,
+                    _ending="",_message="",_room="test")
+        exec((root/"scene/gameplay.py").read_text(),player)
+        calls=[]
+        dispatch=player["_dispatch"]
+        def trace(vm,event,*args):
+            calls.append(event)
+            return dispatch(vm,event,*args)
+        player["_dispatch"]=trace
+        bag=set()
+        assert player["_rules"](None,"start",rules,0,bag)
+        assert player["_rules"](None,"pickup",rules,1,bag)
+        assert player["_quantity"](bag,"Gold token")==amount
+        assert player["_counters"]["local.reward"]==outcome and player["_message"]==branch
+        assert player["_timers"]["expiry"]==(30000,0)
+        if amount: assert player["_tracks"]["sound"][1]==[784,1047]
+        else: assert "sound" not in player["_tracks"]
+        desktop=[line.split(" → ",1)[1].removeprefix("Else ") for line in reversed(state["trace"]) if " → " in line]
+        assert [a[5:].split("|")[0] for a in desktop if a.startswith("call ")]==[
+            name.split("|")[0][9:] for name in calls if name.startswith("function:")],(desktop,calls)
+        assert calls[-1]=="function:"+branch
+    # Forward four inputs, including both clip types and a numeric expression.
+    # Writing the second case's value in the first exit must not run both.
+    extra=[]
+    def rule(event,op,value):
+        i=len(extra)
+        extra.extend([dict(type="trigger",op="function" if event else "start",value=event,x=0,y=i*80),
+                      dict(type="action",op=op,value=value,input=i,x=222,y=i*80)])
+    outer_sig="outer|n:int,b:bool,tune:music,fx:fx|int"
+    inner_sig="inner|n:int,tune:music,fx:fx|int"
+    rule("", "call","outer|-3,1,music@Loop@125@262.330,fx@Coin@80@784.1047|result")
+    rule(outer_sig,"call","inner|arg.n+arg.b,arg.tune,arg.fx|local.x")
+    rule(outer_sig,"return","local.x")
+    rule(inner_sig,"music","arg.tune")
+    rule(inner_sig,"sound","arg.fx")
+    rule(inner_sig,"return","arg.n")
+    edit("graph.apply",nodes=extra)
+    edit("graph.route_result",index=3,cases=[dict(value=-2,name="Neg"),dict(value=1,name="Second")],fallback="Other")
+    hit=next(n for n in call("graph.list")["nodes"] if n["op"]=="message" and n["owner"]=="Neg")
+    edit("graph.update_node",nodeId=hit["nodeId"],op="set",value="local.x=1")
+    call("play.start")
+    wait_debug()
+    call("play.input",key="Return")
+    checked=wait_debug()
+    assert checked["music"]=="Loop|125|262,330" and checked["effect"]=="Coin|80|784,1047"
+    assert checked["state"]["counters"]["result"]==1
+    assert not any(" → message " in t for t in checked["trace"])
+    call("play.stop")
+    edit("scene.save",overwrite=True)
+    print("Integer routing, forwarded inputs, cross-scene reuse and SD playback passed",flush=True)
+
+
+def routed_callbacks(folder,edit):
+    call("project.create",path="callbacks",starter="tiles")
+    nodes=[]
+    def rule(event,op,value):
+        i=len(nodes)
+        trigger,_,arg=event.partition(":")
+        nodes.extend([dict(type="trigger",op=trigger,value=arg,x=0,y=i*80),
+                      dict(type="action",op=op,value=value,input=i,x=222,y=i*80)])
+    rule("start","call","outer|1|result")
+    rule("function:outer|n:int|int","call","reward|arg.n|code")
+    rule("function:outer|n:int|int","calc","observed=paid")
+    rule("function:outer|n:int|int","return","code")
+    rule("function:reward|amount:int|int","emit","first")
+    rule("function:reward|amount:int|int","return","arg.amount")
+    rule("signal:first","set","sent=1")
+    rule("signal:accepted","calc","paid=sent+1")
+    rule("signal:accepted","after","release=100")
+    rule("timer:release","call","credit")
+    rule("function:credit","add","coins=1")
+    rule("signal:unused","message","Unrelated")
+    edit("graph.apply",nodes=nodes)
+    edit("graph.route_result",index=3,cases=[dict(value=1,name="Single")],fallback="Other")
+    hit=next(n for n in call("graph.list")["nodes"] if n["op"]=="message" and n["owner"]=="Single")
+    edit("graph.update_node",nodeId=hit["nodeId"],op="emit",value="accepted")
+    def check_play():
+        call("play.start")
+        state=call("play.input",key="Return")
+        for _ in range(150):
+            if state["state"]["counters"].get("coins"):break
+            time.sleep(.01)
+            state=call("play.inspect")
+        assert state["state"]["counters"]==dict(result=1,code=1,observed=0,sent=1,paid=2,coins=1),state["trace"]
+        call("play.stop")
+    check_play()
+    original=call("graph.list")
+    save=dict(name="Delayed reward",indices=[1])
+    preview=edit("graph.save_group",preview=True,**save)
+    assert preview["rules"]==[r for r in original["rules"] if r[0]!="signal:unused"]
+    assert preview["revision"]==original["revision"]
+    saved=edit("graph.save_group",confirm=True,**save)
+    assert saved["revision"]==original["revision"]+1==call("studio.status")["revision"]
+    call("graph.insert_preset",True,revision=original["revision"],key=saved["key"])
+    for mode in [dict(preview=True),dict(confirm=True)]:
+        call("graph.save_group",True,revision=saved["revision"],name="DELAYED REWARD",indices=[1],**mode)
+    assert call("studio.status")["revision"]==saved["revision"]
+    edit("scene.save",overwrite=True)
+    edit("project.create_level",name="Receiver")
+    nodes.clear()
+    # Existing handlers with the same names must not run for the copy.
+    rule("signal:accepted","set","wrong=1")
+    rule("timer:release","set","wrong=2")
+    edit("graph.apply",nodes=nodes)
+    base=call("graph.list")["rules"]
+    edit("graph.insert_preset",key=saved["key"])
+    copied=call("graph.list")["rules"]
+    assert any(r[0]=="signal:accepted_2" for r in copied)
+    assert any(r[0]=="timer:release_2" for r in copied)
+    edit("studio.undo")
+    assert call("graph.list")["rules"]==base
+    edit("studio.redo")
+    edit("scene.save",overwrite=True)
+    info=call("project.inspect")
+    edit("project.open_level",room=info["openingRoom"])
+    edit("project.set_opening",room=info["currentRoom"],overwrite=True)
+    assert call("graph.list")["rules"]==copied
+    check_play()
+    player=dict(ticks_ms=lambda:0,ticks_add=lambda a,b:a+b,ticks_diff=lambda a,b:a-b,
+                _ending="",_message="",_room="test")
+    exec((root/"scene/gameplay.py").read_text(),player)
+    player["_trigger"]=lambda vm,event:player["_rules"](vm,event,copied,0,set())
+    assert player["_trigger"](None,"start")
+    assert player["_counters"]==dict(result=1,code=1,observed=0,sent=1,paid=2)
+    player["ticks_ms"]=lambda:100
+    assert player["_tick_timers"](None) and player["_counters"]["coins"]==1 and "wrong" not in player["_counters"]
+    call("build.app",path="callbacks.py")
+    if os.environ.get("STUDIO_ROUTE_CAPTURE"):
+        shutil.copy(folder/"callbacks.py",os.environ["STUDIO_ROUTE_CAPTURE"])
+    # Older editors could leave two distinct group assets under one name.
+    # Preserve both, but never let the ambiguous old key choose one by order.
+    graphs=folder/"callbacks/graphs"
+    prior=next(r for r in (json.loads(f.read_text()) for f in graphs.glob("*.picoasset"))
+               if r["category"]=="group" and r["name"]==save["name"])
+    def compact(value):
+        return json.dumps(value,ensure_ascii=False,sort_keys=True,separators=(",",":")).encode()
+    changed=next(n for n in prior["data"]["nodes"] if n[1]=="add")
+    changed[2]="coins=3"
+    prior["assetId"]=hashlib.sha256(compact(["group",prior["data"]])).hexdigest()
+    (graphs/"legacy-reward.picoasset").write_bytes(compact(prior))
+    legacy=[p for p in call("graph.presets")["presets"] if p["name"].startswith(save["name"])]
+    assert len(legacy)==len({p["key"] for p in legacy})==len({p["name"] for p in legacy})==2
+    call("graph.insert_preset",True,key=saved["key"],revision=call("studio.status")["revision"])
+    versions=set()
+    for p in legacy:
+        rows=edit("graph.insert_preset",key=p["key"],preview=True)["rules"][len(copied):]
+        versions.update(r[4] for r in rows if r[3]=="add")
+    assert versions=={"coins=1","coins=3"}
+    print("Routed signals, timer reuse, isolation and save revisions passed",flush=True)
+
+
 def modules():
     # Original, sample-free test patterns. Four consecutive notes on channel one.
     xm = b"Extended Module: " + b"Studio".ljust(20) + b"\x1a" + b"Studio".ljust(20)
@@ -127,6 +534,13 @@ with tempfile.TemporaryDirectory() as work:
         commands = call("studio.commands")["commands"]
         assert {c["commandId"] for c in commands} == {c["id"] for c in coverage["commands"]}
         print("Palette mappings", coverage["mapped"], "gaps", coverage["gaps"], flush=True)
+        shutil.copy(root/"examples/Switchyard.picoscene",folder)
+        call("scene.open",path="Switchyard.picoscene")
+        call("play.start")
+        for result in (call("play.inspect"),call("play.pause")):
+            assert "Prop #10 · patrol" in result["report"], result["report"]
+            assert result["active"]<result["placed"]
+        call("play.stop")
         # Prop behavior reuse: both signal names share their first 19 characters.
         assert call("studio.status",includeDrafts=True)["drafts"]=={}
         trial=json.loads((root/"examples/Timed Gate.picoscene").read_text())
@@ -1090,6 +1504,23 @@ with tempfile.TemporaryDirectory() as work:
         assert edit("city.full", confirm=True)["objects"] == len(call("city.inspect")["placements"])
         assert not edit("scene.save", path="city.picoscene")["modified"]
         assert call("studio.status")["scene"]==str(folder/"city.picoscene")
+        city_header = dict(name="City",path="city-header")
+        eager=edit("build.header",preview=True,**city_header)
+        assert eager["active"]==eager["placed"]==1939 and eager["streamRadius"]==0
+        nodes=[dict(type="trigger",op="start",x=0,y=0),
+               dict(type="condition",op="always",input=0,x=222,y=0),
+               dict(type="action",op="stream",value="24",input=1,x=444,y=0)]
+        edit("graph.apply",nodes=nodes)
+        preview=edit("build.header",preview=True,**city_header)
+        assert not (folder/"city-header").exists()
+        assert 0<preview["active"]<30 and preview["placed"]==1939 and preview["streamRadius"]==24
+        result=edit("build.header",**city_header)
+        assert result["active"]==preview["active"] and "StreamLevel" in Path(result["path"]).read_text()
+        live=call("play.start")
+        assert (live["active"],live["placed"])==(preview["active"],preview["placed"])
+        call("play.stop")
+        edit("studio.undo")
+        assert edit("build.header",preview=True,path="unchanged",name="City")["streamRadius"]==0
         print("Workspace, packaging and city workflows passed", flush=True)
 
         design = call("project.create", path="design", starter="room")
@@ -1612,6 +2043,9 @@ with tempfile.TemporaryDirectory() as work:
             assert Path(call("build.output")["path"]) == folder / (starter+".zip")
             call("project.archive", path=starter+"-source.zip")
             print(starter, "built and archived", flush=True)
+        integer_routes(folder,edit)
+        routed_callbacks(folder,edit)
+        shared_audio(folder,edit)
         # Create snapshots in the same envelope as the recovery timer. Recovery
         # embeds the document, independent of any newer room on disk.
         call("project.create", path="recovery", starter="tiles")
@@ -1676,6 +2110,28 @@ with tempfile.TemporaryDirectory() as work:
         edit("scene.save",path="discarded.picoscene")
         assert room.read_bytes()==saved
         print("Workspace recovery, draft validation, conflict, discard and Undo passed",flush=True)
+        # A recovered 3D draft must never produce an all-resident header by accident.
+        call("project.create",path="draft3d",starter="room")
+        project=folder/"draft3d/draft3d.picoproject"
+        room=folder/"draft3d/scenes/main.picoscene"
+        record=folder/"draft3d/.studio/recovery/check.snapshot"
+        sample=json.loads((folder/"Switchyard.picoscene").read_text())
+        sample.pop("rules")
+        nodes=deepcopy(layout[:3])
+        nodes[2][1:3]=["stream","12"]
+        snapshot(room,nodes)
+        assert restore()["pending"]
+        plan=call("graph.draft",operation="apply")
+        for preview in (True,False):
+            failure=call("build.header",True,preview=preview,path="pending",name="Draft",revision=plan["revision"])
+            assert "graph draft" in failure["error"] and not (folder/"pending").exists(), failure
+        assert call("graph.draft",operation="apply")==plan
+        edit("graph.draft",operation="apply",digest=plan["digest"],confirm=True)
+        assert edit("build.header",preview=True,path="pending",name="Draft")["streamRadius"]==12
+        assert not (folder/"pending").exists()
+        assert edit("build.header",path="pending",name="Draft")["streamRadius"]==12
+        assert "StreamLevel" in (folder/"pending/Draft.hpp").read_text()
+        edit("scene.save",path="recovered-3d.picoscene")
         assert call("studio.walkthrough", step=3)["visible"]
         assert edit("studio.quit",confirm=True)["queued"]
         assert server.wait(timeout=5)==0

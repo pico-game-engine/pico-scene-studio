@@ -188,6 +188,7 @@ struct StudioTest {
         browser->reject();
         const auto group=logic::encode(logic::fromRules(QJsonArray{QJsonArray{"start","always","","music",track}}));
         CHECK(project_assets::Store(dir).save("group","Harbor music",group).isEmpty());
+        CHECK(!project_assets::Store(dir).save("group","harbor MUSIC",{}).isEmpty());
         host.nodePanel->open();
         host.nodeEditor->showLibrary();
         bool foundGroup=false;
@@ -222,6 +223,50 @@ struct StudioTest {
         CHECK(buildPicoCalcApp(replay,clean,error)==before && error.isEmpty());
         auto groups=project_assets::Store(copy).values("group");
         CHECK(groups.size()==1 && groups.first().second.toObject()["nodes"].toArray()==group);
+        // Use the actual Save Group command on just the caller. The callback
+        // shares its name with the timer but has a separate trigger namespace.
+        host.nodePanel->open();
+        host.nodeEditor->showSceneRules();
+        studio_nodes::Canvas *canvas=nullptr;
+        for(auto *w:host.nodeEditor->findChildren<QWidget*>())
+            if(auto *c=dynamic_cast<studio_nodes::Canvas*>(w);c && !c->eventTools)canvas=c;
+        QAction *saveGroup=nullptr;
+        for(auto *a:host.nodeEditor->sceneCommands)if(a->text()=="Save Group…")saveGroup=a;
+        CHECK(canvas && saveGroup && saveGroup->isEnabled());
+        QJsonArray example{QJsonArray{"start","always","","call","reward"},
+                           QJsonArray{"function:reward","always","","emit","paid"},
+                           QJsonArray{"signal:paid","always","","after","paid=100"},
+                           QJsonArray{"timer:paid","always","","add","coins=1"}};
+        auto source=example;
+        source.append(QJsonArray{"signal:unrelated","always","","message","Skip"});
+        canvas->graph=logic::fromRules(source);
+        canvas->selected={2};
+        auto saveAs=[&](QString label) {
+            QTimer::singleShot(0,[label]{
+                auto *box=qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+                CHECK(box);
+                if(label.isEmpty())box->reject();
+                else {box->setTextValue(label);box->accept();}
+            });
+            saveGroup->trigger();
+        };
+        const auto revision=host.revision;
+        saveAs({});
+        saveAs("Harbor Music");
+        CHECK(host.revision==revision && project_assets::Store(dir).values("group").size()==1);
+        saveAs("Delayed reward");
+        CHECK(host.revision==revision+1);
+        saveAs("Delayed reward");
+        CHECK(host.revision==revision+1);
+        auto saved=project_assets::Store(dir).values("group");
+        CHECK(saved.size()==2);
+        auto reward=std::find_if(saved.begin(),saved.end(),[](auto pair){return pair.first=="Delayed reward";});
+        CHECK(reward!=saved.end());
+        QJsonArray result;
+        CHECK(logic::compile(logic::decode(reward->second.toObject()["nodes"].toArray()),GameKind::Room,result).isEmpty());
+        CHECK(result==example);
+        host.nodeEditor->reload();
+        host.nodePanel->toggleAction()->setChecked(false);
         CHECK(read(copy.filePath("assets/fonts/Display.ttf"))==read(font));
         auto graph=flow::defaults(world);
         graph["start"]=QJsonObject{{"kind","start"},{"to",QJsonArray{"n3"}}};
@@ -256,6 +301,73 @@ struct StudioTest {
         choose(root.filePath("Portable.picoscene"));
         CHECK(host.save(true) && host.project.isEmpty());
         CHECK(read(host.file).contains("Firefly|125|") && !read(host.file).contains("$asset"));
+        // A right click must target the second room even when both clips sound alike.
+        QString audioProject;
+        CHECK(createProject(root.filePath("Shared"),world,host.library,audioProject).isEmpty());
+        host.openDocument(audioProject);
+        host.audioPanel->open();
+        host.audio->openTrack({fx,true});
+        auto *shared=host.audio->findChild<QPushButton*>("SharedClips");
+        CHECK(shared && shared->isVisible());
+        const auto initial=read(audioProject);
+        QTimer::singleShot(100,[&]{
+            auto *dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            CHECK(dialog && dialog->objectName()=="SharedAudio");
+            auto *uses=dialog->findChild<QTreeWidget*>("SharedClipUses");
+            CHECK(uses && uses->topLevelItemCount()==2);
+            auto *first=uses->topLevelItem(0),*second=uses->topLevelItem(1);
+            uses->setCurrentItem(first);
+            uses->customContextMenuRequested(uses->visualItemRect(second).center());
+            auto *menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());
+            CHECK(menu && uses->currentItem()==second && menu->actions().at(1)->text()=="Share node");
+            auto review=[](bool apply) {
+                QTimer::singleShot(50,[apply]{
+                    auto *box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                    CHECK(box && box->defaultButton()==box->button(QMessageBox::Cancel));
+                    box->button(apply?QMessageBox::Save:QMessageBox::Cancel)->click();
+                });
+            };
+            menu->hide();
+            review(false);
+            menu->actions().at(1)->trigger();
+            CHECK(read(audioProject)==initial);
+            dialog->activateWindow();
+            uses->setFocus();
+            QTest::qWait(70);
+            QTest::keyClick(uses,Qt::Key_F10,Qt::ShiftModifier);
+            menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());
+            CHECK(menu && uses->currentItem()==second);
+            menu->hide();
+            review(true);
+            menu->actions().at(1)->trigger();
+            CHECK(uses->topLevelItem(0)->text(3)=="Independent");
+            CHECK(uses->topLevelItem(1)->text(3).contains("Selected clip"));
+            auto press=[&](QString label) {
+                for(auto *b:dialog->findChildren<QPushButton*>())if(b->text()==label) {
+                    CHECK(b->isEnabled());
+                    review(true);
+                    b->click();
+                    return;
+                }
+                CHECK(false);
+            };
+            uses->setCurrentItem(uses->topLevelItem(0));
+            press("Link");
+            CHECK(uses->topLevelItem(0)->text(3).contains("Selected clip"));
+            QTest::qWait(60);
+            const auto capture=qEnvironmentVariable("STUDIO_SHARED_CAPTURE");
+            if(!capture.isEmpty())CHECK(dialog->grab().save(QDir(capture).filePath("shared-clips.png")));
+            press("Make unique");
+            CHECK(uses->topLevelItem(0)->text(3)=="Independent");
+            press("Undo clip change");
+            CHECK(uses->topLevelItem(0)->text(3).contains("Selected clip"));
+            dialog->reject();
+        });
+        shared->click();
+        CHECK(host.save(false));
+        QJsonObject report;
+        CHECK(host.clipCommand({},report).isEmpty() && report["clips"].toArray().size()==1);
+        CHECK(report["clips"].toArray().first().toObject()["uses"].toArray().size()==2);
     }
 
     static void mechanics(const QDir &root) {
@@ -407,6 +519,77 @@ struct StudioTest {
             if(!shot.isEmpty()) CHECK(demo.grab().save(QDir(shot).filePath("route-result.png")));
             view->history(true);
             CHECK(encode(nodes)==original);
+            // Exercise the new dialog on the nested call, with the outer call
+            // selected first. The same shortcut is available from the keyboard.
+            Scene sample=demo.scene;
+            for(const auto &p:studio_nodes::scenePresets(GameKind::Tiles)) if(p.name=="Item reward") {
+                sample.nodeLayout=p.data.toArray();
+                CHECK(compile(decode(sample.nodeLayout),GameKind::Tiles,sample.tiles->rules).isEmpty());
+            }
+            demo.setDocument(sample,{},{});
+            demo.nodePanel->open();
+            demo.nodeEditor->showSceneRules();
+            demo.nodeEditor->setLiveUpdates(false);
+            QTest::qWait(50);
+            CHECK(nodes.size()>5 && nodes[5].value.startsWith("grantReward|"));
+            const auto draft=encode(nodes);
+            const auto nested=nodes[5].id;
+            demo.nodeEditor->locateNode(5);
+            view->selected={2};
+            view->focusNode(5);
+            auto selectRoute=[&] {
+                QTimer::singleShot(0,view,[view] {
+                    auto *pie=view->window()->findChild<QWidget*>("CanvasPie");
+                    CHECK(pie);
+                    for(auto *b:pie->findChildren<QPushButton*>()) if(b->text()=="Route integer result…") {
+                        b->click();return;
+                    }
+                    CHECK(false);
+                });
+            };
+            selectRoute();
+            QTest::mouseClick(view,Qt::RightButton,Qt::NoModifier,view->rect().center());
+            auto *form=tool(demo,"Route integer result");
+            CHECK(view->current()==5 && encode(nodes)==draft);
+            form->reject();
+            QTest::qWait(40);
+            CHECK(encode(nodes)==draft);
+            selectRoute();
+            QTest::keyClick(view,Qt::Key_F10,Qt::ShiftModifier);
+            form=tool(demo,"Route integer result");
+            auto press=[form](QString label) {
+                for(auto *button:form->findChildren<QPushButton*>())
+                    if(button->isVisible() && button->text()==label) {button->click();return;}
+                CHECK(false);
+            };
+            press("Add exit");
+            CHECK(form->findChildren<QSpinBox*>().size()==3);
+            press("Remove exit");
+            QTest::qWait(25);
+            auto fields=form->findChildren<QSpinBox*>();
+            CHECK(fields.size()==2);
+            fields.first()->setValue(2);
+            auto *ok=form->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+            ok->click();
+            CHECK(form->isVisible() && encode(nodes)==draft);
+            form->reject();
+            QTest::qWait(30);
+            commands->aboutToShow();
+            action(commands,"Route integer result…")->trigger();
+            form=tool(demo,"Route integer result");
+            if(!shot.isEmpty()) CHECK(form->grab().save(QDir(shot).filePath("integer-result.png")));
+            form->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+            CHECK(nodes[5].value=="routeResult|arg.item,arg.amount,arg.fx|local.granted");
+            CHECK(nodes[2].value.startsWith("pickupReward|") && subgraphs::entry(nodes,"otherwise")>=0);
+            CHECK(compile(nodes,GameKind::Tiles,rows).isEmpty());
+            CHECK(nodes[subgraphs::entry(nodes,"routeResult")+2].id==nested);
+            CHECK(subgraphs::groupRules(nodes,{2}).size()==nodes.size());
+            CHECK(encode(sceneGraph(encode(nodes),rows,GameKind::Tiles))==encode(nodes));
+            QJsonArray restored;
+            CHECK(compile(sceneGraph({},rows,GameKind::Tiles),GameKind::Tiles,restored).isEmpty() && restored==rows);
+            CHECK(demo.nodeEditor->apply() && demo.scene.tiles->rules==rows);
+            demo.history.undo();
+            CHECK(demo.scene.tiles->rules==sample.tiles->rules);
         }
         // Expand each outcome without re-evaluating the condition.
         auto savedGraph=g;
@@ -4672,6 +4855,81 @@ struct StudioTest {
         CHECK(serialize(host.scene)==serialize(room));
     }
 
+    static void streamedEdits(Editor &host) {
+        Scene room;
+        room.spawn={0,0};
+        room.objects={{"crate",{84,0}},{"crate",{3,0}}};
+        host.setDocument(room,{},{});
+        host.nodePanel->open();
+        host.nodeEditor->showSceneRules();
+        host.nodeEditor->setLiveUpdates(false);
+        QJsonArray rows;
+        rows.append(QJsonArray{"start","always","","stream","12"});
+        for (auto *w:host.nodeEditor->findChildren<QWidget*>())
+            if (auto *canvas=dynamic_cast<studio_nodes::Canvas*>(w); canvas && !canvas->eventTools) {
+                canvas->append(studio_nodes::fromRules(rows));
+                break;
+            }
+        CHECK(host.nodeEditor->pending() && host.scene.rules.isEmpty());
+        QTimer unexpectedDialog;
+        QObject::connect(&unexpectedDialog,&QTimer::timeout,[]{
+            CHECK(!qobject_cast<QFileDialog*>(QApplication::activeModalWidget()));
+        });
+        unexpectedDialog.start(50);
+        host.exportHeader();
+        unexpectedDialog.stop();
+        CHECK(host.lastFailure.contains("graph draft") && host.nodeEditor->pending() && host.scene.rules.isEmpty());
+        CHECK(host.nodeEditor->apply() && host.scene.rules==rows);
+        const auto before=host.lastOutput;
+        QTimer::singleShot(40,[]{
+            auto *dialog=qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+            CHECK(dialog);
+            dialog->reject();
+        });
+        host.exportHeader();
+        CHECK(host.lastFailure.isEmpty() && !host.retryCommand && host.lastOutput==before && host.scene.rules==rows);
+        QTemporaryDir target;
+        CHECK(target.isValid());
+        choose(target.filePath("AfterApply.hpp"));
+        host.exportHeader();
+        CHECK(QFileInfo::exists(target.filePath("AfterApply.hpp")) && host.buildLog.contains("radius 12"));
+        host.buildWindow->reject();
+        host.problems->hide();
+
+        host.changeMode(Preview::Playing);
+        auto *view=host.playView();
+        const auto *actors=view->liveActors();
+        CHECK(actors && actors->scenery.size()==2);
+        auto checkPosition=[&](double x) {
+            CHECK(host.scene.objects.at(1).position.x()==x && actors->scenery.at(1).position.x()==x);
+            CHECK(actors->level.objects.size()==1 && actors->level.objects.first().position.x()==x);
+        };
+        host.select(1);
+        host.moveSelection(1,{4,0},0,false);
+        checkPosition(4);
+        host.undo->trigger();
+        checkPosition(3);
+        host.redo->trigger();
+        checkPosition(4);
+        host.moveSelection(1,{50,0},0,false);
+        CHECK(actors->level.objects.isEmpty());
+        host.undo->trigger();
+        checkPosition(4);
+        host.redo->trigger();
+        CHECK(actors->level.objects.isEmpty());
+        host.changeMode(Preview::Paused);
+        host.select(0);
+        host.moveSelection(0,{0,0},0,false);
+        CHECK(actors->level.objectIndex(room.objects.first().id)==0);
+        const auto blocker=view->setMode(Preview::Playing);
+        CHECK(blocker && *blocker==0 && view->isPaused());
+        host.undo->trigger();
+        CHECK(actors->level.objects.isEmpty());
+        host.changeMode(Preview::Playing);
+        CHECK(view->isPlaying() && actors->level.objects.isEmpty());
+        host.changeMode(Preview::Editing);
+    }
+
     static void streamedProfile(Editor &host) {
         PlayState state;
         state.music="Short|100|330,440";
@@ -4729,6 +4987,16 @@ struct StudioTest {
         CHECK(profile.open(QIODevice::ReadOnly));
         CHECK(decoded==logic.readAll()+actors.readAll()+profile.readAll());
         CHECK(decoded.contains("class _Profile") && !decoded.contains("class _RoomTools"));
+        QTemporaryDir target;
+        CHECK(target.isValid());
+        host.setDocument(room,{},{});
+        const auto snapshot=serialize(host.scene,host.library);
+        choose(target.filePath("Blocks.hpp"));
+        host.exportHeader();
+        CHECK(QFileInfo::exists(target.filePath("Blocks.hpp")));
+        CHECK(host.buildLog.contains("12 active · 625 placed") && host.buildLog.contains("radius 7"));
+        CHECK(serialize(host.scene,host.library)==snapshot);
+        host.buildWindow->reject();
     }
 
     static void roomTools(Editor &host) {
@@ -5165,6 +5433,7 @@ struct StudioTest {
             liveNodes(host);
             behaviorReuse(host);
             workflows(host,root);
+            streamedEdits(host);
             streamedProfile(host);
             roomTools(host);
             mechanics(host);
@@ -5388,7 +5657,7 @@ struct StudioTest {
         auto *search = reader->findChild<QLineEdit*>();
         auto *topics = reader->findChild<QListWidget*>();
         CHECK(topics->count()>=28);
-        for (auto term : {"PicoTennis","Lob projectile","Test Installed Game","Review Unused Assets","Share Scene Rules","Example games","Skyline.xm","Firefly.mid","Controller lane","Gem Patrol","tiles.actor","midi.lane","midi.live","graph.draft","studio.recovery","Route result","tiles.edit","hud.edit","studio.log","city.place","studio.pie","build.install","asset.generate","object.event","terrain.sculpt","studio.settings","prefab.update","project.dashboard","project.create_level","world.update","play.project","Copy node ID","Audio reward","graph.set_arguments","studio.coverage","Split branches","Signal or timeout","graph.place_clip","MIDI","tracker","Share input","VGM","Open Audio Studio","MCP","Subgraphs","Shield Practice","Interaction denied","Wait Then","Collect N","Object Properties","Open Object Properties from the pie menu","Add components","Link scale axes","Fit box to model","Project Assets","Upgrade Project","Project tracks","Rule Explorer","object tabs","Use layers","Tools dock","Audio Studio","piano roll","Sound FX","music loop","pickup sound","Target board","Preview board","Customize ribbon","key tips","Space X","divider between them","Resize the Node Editor","Command palette","Debug Scene","Package and Reveal","Create and Play","Solo selected layer","Live node updates","Preview a draft Game Flow","Build did not run","Guard patrol","Graph diagnostics","Typed reward","UI Designer","First game walkthrough","Estimated startup peak","Beacon Run","World Map","Advance quest","Remember room","Watch for player","Edit collision box","Camera timeline","Insert Linked Prefab","Sky Ferry","Run prop function","Collision box","State machine","Performance profiler","Design panel","Cloud Run","Round Trip","Edit waypoints","Bind control","Input cooldown","Calculate variable","Camera pan","Animation state","Breakpoint","Switchyard","Track manager","Design HUD","Stream scenery","Props collide","Save Prop Prefab","Pick in view","Trade items","Answer chosen","Set checkpoint","Market Day","Random item","Game Settings","HUD item indicator","AND NOT","Timer expires","Repeat timer","Beat the Clock","Open target","Play Inspector","Set counter","Game Flow","Title Menu Setup","Fail level","Back Up and Install","Applications → Games","Logo Editor","Edit Logo","Game Flow canvas","Project Browser","Recover scene","Check Game Compatibility","Archive Project","Customize pie menus","Hover help","Scene node reference","Play sound","Project Dashboard","Duplicate level","Save, check and package",
+        for (auto term : {"indexForId","streamRadius","Stream scenery in a C++ game","PicoTennis","Lob projectile","Test Installed Game","Review Unused Assets","Share Scene Rules","Example games","Skyline.xm","Firefly.mid","Controller lane","Gem Patrol","tiles.actor","midi.lane","midi.live","graph.draft","studio.recovery","Route result","tiles.edit","hud.edit","studio.log","city.place","studio.pie","build.install","asset.generate","object.event","terrain.sculpt","studio.settings","prefab.update","project.dashboard","project.create_level","world.update","play.project","Copy node ID","Audio reward","graph.set_arguments","studio.coverage","Split branches","Signal or timeout","graph.place_clip","MIDI","tracker","Share input","VGM","Open Audio Studio","MCP","Subgraphs","Shield Practice","Interaction denied","Wait Then","Collect N","Object Properties","Open Object Properties from the pie menu","Add components","Link scale axes","Fit box to model","Project Assets","Upgrade Project","Project tracks","Rule Explorer","object tabs","Use layers","Tools dock","Audio Studio","piano roll","Sound FX","music loop","pickup sound","Target board","Preview board","Customize ribbon","key tips","Space X","divider between them","Resize the Node Editor","Command palette","Debug Scene","Package and Reveal","Create and Play","Solo selected layer","Live node updates","Preview a draft Game Flow","Build did not run","Guard patrol","Graph diagnostics","Typed reward","UI Designer","First game walkthrough","Estimated startup peak","Beacon Run","World Map","Advance quest","Remember room","Watch for player","Edit collision box","Camera timeline","Insert Linked Prefab","Sky Ferry","Run prop function","Collision box","State machine","Performance profiler","Design panel","Cloud Run","Round Trip","Edit waypoints","Bind control","Input cooldown","Calculate variable","Camera pan","Animation state","Breakpoint","Switchyard","Track manager","Design HUD","Stream scenery","Props collide","Save Prop Prefab","Pick in view","Trade items","Answer chosen","Set checkpoint","Market Day","Random item","Game Settings","HUD item indicator","AND NOT","Timer expires","Repeat timer","Beat the Clock","Open target","Play Inspector","Set counter","Game Flow","Title Menu Setup","Fail level","Back Up and Install","Applications → Games","Logo Editor","Edit Logo","Game Flow canvas","Project Browser","Recover scene","Check Game Compatibility","Archive Project","Customize pie menus","Hover help","Scene node reference","Play sound","Project Dashboard","Duplicate level","Save, check and package",
                           "Set category", "Blender executable", "Send to Studio", "Cancel a Blender edit", "Bake in Blender",
                           "Save to Library and Return to Scene", "compact library", "Quad View", "Review bake",
                           "Delete from Library", "Rename in Library", "Select in Scene",

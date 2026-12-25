@@ -199,8 +199,8 @@ QString checkOperand(const QString &op,const QString &value) {
             QSet<QString> names;
             for(const auto &item:args) {
                 const auto name=item.section(':',0,0),type=item.section(':',1);
-                if(!identifier(name) || names.contains(name) || (type!="int" && type!="bool" && !clip_arg::type(type)))
-                    return "Use distinct names and int, bool, music or fx parameters.";
+                if(!identifier(name) || names.contains(name) || (type!="int" && type!="bool" && type!="item" && !clip_arg::type(type)))
+                    return "Use distinct names and int, bool, item, music or fx parameters.";
                 names.insert(name);
             }
             if(parts[2]!="int" && parts[2]!="bool") return "Choose int or bool as the result type.";
@@ -208,7 +208,11 @@ QString checkOperand(const QString &op,const QString &value) {
             int result;
             for(const auto &arg:args) {
                 const auto kind=arg.section('@',0,0);
-                if(clip_arg::type(kind) && arg.contains('@')) {
+                if(arg.startsWith("item@")) {
+                    const auto item=arg.mid(5);
+                    if(item.trimmed()!=item || item.isEmpty() || item.size()>28 || item.contains('=') || item.contains('@'))
+                        return "Use an item name of 1 to 28 characters without @, comma, = or |.";
+                } else if(clip_arg::type(kind) && arg.contains('@')) {
                     const auto clip=clip_arg::unpack(arg);
                     if(clip.startsWith("arg.") || clip_arg::literal(kind,clip)!=arg) return "Invalid audio argument.";
                     auto error=checkOperand(kind=="fx"?"sound":"music",clip);
@@ -388,6 +392,11 @@ QString checkOperand(const QString &op,const QString &value) {
             if (part.trimmed().isEmpty() || part!=part.trimmed() || part.size()>(ask?22:28)) return "Check the length and spacing of each option.";
         return {};
     }
+    if(op=="grant" && value.contains("=arg.")) {
+        if(value.startsWith("arg.") && identifier(value.section('=',0,0).mid(4)) &&
+           identifier(value.section('=',1).mid(4))) return {};
+        return "Use arg.item=arg.quantity with an item and an integer input.";
+    }
     if (op=="grant" || op=="count" || op=="consume" || op=="trade") {
         const auto parts=value.split('|');
         if (parts.size()!=(op=="trade"?2:1)) return "Use cost and reward, for example Coin=2|Pass=1.";
@@ -525,6 +534,10 @@ QString validateRules(const QJsonArray &rules, GameKind kind) {
         }
         for(int i=3;i<row.size();i+=2) {
             const auto op=row[i].toString(),value=row[i+1].toString();
+            if(op=="grant" && value.contains("=arg.") &&
+               (!params.contains(value.section('=',0,0).mid(4)+":item") ||
+                !params.contains(value.section('=',1).mid(4)+":int")))
+                return "Give quantity needs a matching item and integer parameter.";
             if(!clip_arg::kind(op).isEmpty() && value.startsWith("arg.") &&
                !params.contains(value.mid(4)+":"+clip_arg::kind(op)))
                 return "Use a matching "+clip_arg::kind(op)+" parameter for "+value;
@@ -544,10 +557,10 @@ QString validateRules(const QJsonArray &rules, GameKind kind) {
             for(int j=0;j<signature.size();++j) {
                 const auto type=signature[j].section(':',1);
                 const auto &arg=args[j];
-                if(clip_arg::type(type)) {
+                if(type=="item" || clip_arg::type(type)) {
                     if(arg.startsWith(type+"@")) continue;
                     if(arg.startsWith("arg.") && params.contains(arg.mid(4)+":"+type)) continue;
-                    return "Choose a matching clip for "+name+"."+signature[j];
+                    return "Choose a matching "+type+" input for "+name+"."+signature[j];
                 }
                 if(arg.contains('@')) return "Expected a number for "+name+"."+signature[j];
                 auto error=checkArgs(arg);
@@ -678,22 +691,29 @@ QString PlayState::describe(const QSet<QString> &items) const {
 }
 
 bool RuleContext::run(const QJsonArray &rules, const QString &trigger, PlayState &state, const QMap<QString,int> *parameters,int *output,const QMap<QString,QString> *clips) {
-    if(++calls>32) {state.record("Function limit reached");return false;}
     auto &counters=state.counters;
     auto prefix=[&](){return instance.isNull()?QString("self.") : "@"+instance.toString(QUuid::WithoutBraces)+".";};
     auto scoped=[&](QString k){return k.startsWith("self.") ? prefix()+k.mid(5) : k;};
+    // As in the SD player, calls are synchronous but signals wait for the
+    // triggering event to finish. A typed return exits only its own frame.
+    QStringList events{trigger};
     if(!instance.isNull() && (trigger.startsWith("contact:") || trigger.startsWith("collision:") || trigger.startsWith("object:"))) {
         auto fn=state.room.transition(instance,trigger.startsWith("contact:")?"touch":trigger.startsWith("collision:")?"hit":"use");
-        if(!fn.isEmpty() && !run(rules,"function:"+fn,state)) return false;
+        if(!fn.isEmpty()) events.prepend("function:"+fn);
     }
+    const int initial=events.size()-1;
     bool allowed=true;
-    QStringList events{trigger};
-    for (int n=0;n<events.size();++n) {
+    auto dispatch=[&](auto &dispatch,QString event,bool countCall,const QMap<QString,int> *parameters=nullptr,
+                      int *output=nullptr,const QMap<QString,QString> *clips=nullptr)->bool {
+      if(countCall && ++calls>32) {
+          state.record("Function limit reached");
+          return false;
+      }
       int index=0;
       for (const auto &row : rules) {
         ++index;
         const auto r=row.toArray();
-        if (r[0]!=events[n]) continue;
+        if (r[0]!=event) continue;
         QStringList failures;
         auto evaluate=[&](const QString &test,const QString &value) -> bool {
             if(test=="stage") return counters.value("$"+value.section('=',0,0))==value.section('=',1).toInt();
@@ -762,21 +782,28 @@ bool RuleContext::run(const QJsonArray &rules, const QString &trigger, PlayState
                 if(last[1]=="once") counters[scoped(last[2].toString())]=1;
             }
         }
-        if (!passed && events[n].startsWith("object:")) allowed=false;
-        if(!passed) state.record(QString("#%1 %2 · expected %3").arg(index).arg(events[n],failures.join(", ")));
+        if (!passed && event.startsWith("object:")) allowed=false;
+        if(!passed) state.record(QString("#%1 %2 · expected %3").arg(index).arg(event,failures.join(", ")));
         if (!passed && r.size()<7) continue;
         const int branch=passed ? 3 : 5;
         const auto action=r[branch].toString();
         auto arg=r[branch+1].toString();
+        if(action=="grant" && arg.contains("=arg.")) {
+            if(!clips || !parameters) return false;
+            const auto item=clips->value(arg.section('=',0,0).mid(4));
+            const int count=parameters->value(arg.section('=',1).mid(4));
+            if(item.isEmpty() || count<1 || count>9999) continue;
+            arg=item+"="+QString::number(count);
+        }
         if(arg.startsWith("arg.") && !clip_arg::kind(action).isEmpty()) {
             if(!clips || !clips->contains(arg.mid(4))) return false;
             arg=clips->value(arg.mid(4));
         }
         state.traceRow=index;
         state.traceElse=!passed;
-        if(beforeAction) beforeAction(index,events[n]+" → "+action+" "+arg);
+        if(beforeAction) beforeAction(index,event+" → "+action+" "+arg);
         const auto detail=(action=="sound" || action=="soundIdle" || action=="music" || action=="musicOnce") ? arg.section('|',0,0) : arg;
-        state.record(QString("#%1  %2 → %3%4 %5").arg(index).arg(events[n],passed ? "" : "Else ",action,detail));
+        state.record(QString("#%1  %2 → %3%4 %5").arg(index).arg(event,passed ? "" : "Else ",action,detail));
         QElapsedTimer cost;
         if(state.profiler.enabled) cost.start();
         const auto recordCost=qScopeGuard([&]{
@@ -819,7 +846,7 @@ bool RuleContext::run(const QJsonArray &rules, const QString &trigger, PlayState
         }
         else if(action=="call") {
             if(!arg.contains('|')) {
-                if(!run(rules,"function:"+arg,state)) return false;
+                if(!dispatch(dispatch,"function:"+arg,true)) return false;
             } else {
                 const auto head="function:"+arg.section('|',0,0)+"|";
                 QString signature;
@@ -833,13 +860,14 @@ bool RuleContext::run(const QJsonArray &rules, const QString &trigger, PlayState
                 QMap<QString,int> locals;
                 QMap<QString,QString> tracks;
                 for(int j=0;j<names.size();++j) {
-                    if(clip_arg::type(names[j].section(':',1))) {
+                    const auto type=names[j].section(':',1);
+                    if(type=="item" || clip_arg::type(type)) {
                         const auto &expr=expressions[j];
                         const auto key=names[j].section(':',0,0);
                         if(expr.startsWith("arg.")) {
                             if(!clips || !clips->contains(expr.mid(4))) return false;
                             tracks[key]=clips->value(expr.mid(4));
-                        } else tracks[key]=clip_arg::unpack(expr);
+                        } else tracks[key]=type=="item" ? expr.mid(5) : clip_arg::unpack(expr);
                         continue;
                     }
                     int value;
@@ -847,7 +875,7 @@ bool RuleContext::run(const QJsonArray &rules, const QString &trigger, PlayState
                     locals[names[j].section(':',0,0)]=names[j].endsWith(":bool") ? int(value!=0) : value;
                 }
                 int result=0;
-                if(!run(rules,signature,state,&locals,&result,&tracks)) return false;
+                if(!dispatch(dispatch,signature,true,&locals,&result,&tracks)) return false;
                 counters[scoped(arg.section('|',2))]=signature.endsWith("|bool") ? int(result!=0) : result;
             }
         }
@@ -947,7 +975,7 @@ bool RuleContext::run(const QJsonArray &rules, const QString &trigger, PlayState
                     auto fn=action=="invoke" ? param : state.room.transition(id,param);
                     const auto old=instance,owner=source;
                     instance=id;source=QUuid(arg.section('|',0,0));
-                    bool ok=fn.isEmpty() || run(rules,"function:"+fn,state);
+                    bool ok=fn.isEmpty() || dispatch(dispatch,"function:"+fn,true);
                     instance=old;source=owner;
                     if(!ok) return false;
                 }
@@ -994,6 +1022,12 @@ bool RuleContext::run(const QJsonArray &rules, const QString &trigger, PlayState
         else if (action=="finish" || action=="fail") { failed=action=="fail"; ending=arg; state.timers.clear(); return false; }
         else state.motion.command(action,arg,state.tile);
       }
+      return true;
+    };
+    for(int n=0;n<events.size();++n) {
+        if(n==initial) {
+            if(!dispatch(dispatch,trigger,true,parameters,output,clips))return false;
+        } else if(!dispatch(dispatch,events[n],false))return false;
     }
     if (!state.hp && ending.isEmpty()) {
         ending="Game over"; failed=true; state.timers.clear();

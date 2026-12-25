@@ -20,6 +20,9 @@ class NodeEditor : public QWidget {
     virtual int ruleForProp(const QUuid &id) const = 0;
     virtual bool applyObjectPreset(const studio_nodes::Preset &preset)=0;
     virtual void showLibrary() = 0;
+    virtual void refreshLibrary() = 0;
+    std::function<void()> projectGroupSaved;
+    std::function<QString(const QJsonArray &)> checkLinkedAudio;
     FlowEditor *flowEditor = nullptr;
     virtual void showFlow() = 0;
     virtual bool pickTarget(int index) = 0;

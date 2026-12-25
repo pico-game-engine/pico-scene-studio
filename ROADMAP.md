@@ -2,9 +2,9 @@
 
 [Completed](#completed) · [Awaiting verification](#implemented-awaiting-verification) · [Remaining development](#remaining-development) · [Future ideas](#future-ideas)
 
-**Milestone 15 passed its desktop workflow checks.** MCP clients can resolve a pending scene graph, recover a workspace snapshot and record a MIDI take. Both the 2D and 3D delivery tests passed. See the [tool coverage report](#coverage) and [keyboard results](#keyboard).
+**Milestone 2 passed desktop checks.** With [Stream scenery](help/06-files.html#stream) set to 24, a compiled C++ export of the full city loaded 6 of 1,939 placements at spawn. The largest count across 1,681 sampled positions was 12. Physical PicoCalc checks remain under milestone 20.
 
-**Next step** · Milestone 23 extends [graph routing](#more-versatile-game-logic) with multiple integer exits and forwarding of outer parameters.
+**Next step** · Milestone 25 covers [editable arrangements and longer songs](#arrangements).
 
 Each milestone has one permanent ID. When its status changes, move the row and keep the number. The 2D and 3D starters share ID 4.
 
@@ -21,6 +21,7 @@ These capabilities are available in the stated environments. Device checks for n
 | ID | Delivered | Evidence and scope |
 | --- | --- | --- |
 | 1 | Projects and starter games | Open an existing scene, set an entry room and build a playable [Picoware app](help/21-new-game.html). |
+| 2 | Large-world loading | Desktop Play, the SD player and [C++ level exports](help/06-files.html#stream) support nearby scenery. [Desktop checks](#runtime-stress-test) cover stable IDs, picking, collision, save and return, and separate active and placed counts. |
 | 3 | Interaction rules and player feedback | Key and Door passed pickup, prompt, HUD, travel and restart checks on PicoCalc. |
 | 4 | 2D and 3D authoring | [Gem Trail](help/11-tile-games.html) and [Beacon Run](help/12-exploration.html) passed desktop, simulator and PicoCalc playthroughs. |
 | 5 | Packaging and direct USB installation | [Package Game](help/13-packaging.html) creates a standalone ZIP. Packaged Beacon Run passed a physical [USB installation](help/14-usb-install.html) on PicoCalc with Pico 2 W. |
@@ -34,6 +35,8 @@ These capabilities are available in the stated environments. Device checks for n
 | 15 | [MCP workflow audit](#coverage) | The desktop tests cover draft conflicts and Undo, workspace recovery, MIDI takes, and creating, testing, reopening and packaging both game types. Physical keyboard input also passed on Linux. |
 | 16 | Gameplay audit fixes | [Exit Run](examples/Exit%20Run.picoscene), [Gate Patrol](examples/Gate%20Patrol.picoscene), [Key Delivery](examples/Key%20Delivery/Key%20Delivery.picoproject), [Guard Duty](examples/Guard%20Duty.picoscene) and [Target Practice](examples/Target%20Practice.picoscene) cover all six gameplay tasks. |
 | 17 | Desktop chiptune previews and tracker conversion | [Chip voices](help/50-midi.html#chip) and [XM, MOD, IT and S3M conversion](help/50-midi.html#tracker) depend on the available libraries. Games play compact tones. |
+| 23 | [Graph routing](#more-versatile-game-logic) | [Route integer result](help/49-subgraphs.html#integer) forwards typed inputs. [Reuse and trace checks](tests/check_mcp.py) passed in a second level. The [exported reward](tests/routing_sim.py) passed in the Picoware simulator with and without audio. |
+| 24 | [Shared clips](help/43-audio-studio.html#shared) | Stable IDs, linked edits, independent copies, archive recovery and deduplicated room tones passed [desktop and simulator checks](#shared-clips). |
 
 ## Implemented, awaiting verification
 
@@ -51,9 +54,6 @@ These capabilities are available in the stated environments. Device checks for n
 
 | ID | Work | Acceptance check |
 | --- | --- | --- |
-| 2 | Finish large-world loading | Add bounded activation to C++ header exports. Check stable IDs, picking, collision across blocks, save and return. Report active and placed counts separately. Desktop Play and the SD player already stream selected content. |
-| 23 | Extend [graph routing](#more-versatile-game-logic) | Route integer results to several exits and forward outer parameters. Verify execution order, typed audio references and trace parity after reuse in another scene. |
-| 24 | Link clips across rooms | Give shared clips stable IDs, support independent copies and [verify archives](#shared-clips) with an empty preset library. |
 | 25 | Save editable arrangements and longer songs | Preserve sources and event timing, arrange patterns and marker loops, expose target limits and keep older fixed-step clips readable. See [arrangement checks](#arrangements). |
 | 26 | Extend playback controls | Add fades, queued changes, marker events, room continuity and effect priority, cooldown and interruption controls. Test [overlapping requests](#playback-controls) with sound enabled and disabled. |
 | 27 | Improve MIDI editing and rendering | Extend the drum grid, selection and automation tools, instrument fidelity and [conversion reports](#conversion). Preserve the source when reducing to game tones. |
@@ -244,6 +244,7 @@ Use [studio.coverage](help/51-mcp.html) to check the running build. Tracker tool
 | Check reachability, inspect a shared asset or change project and game settings | `project.inspect`, `project.asset_read`, `project.boards`, `project.settings`, `game.settings` |
 | [Repair, replace or rename a project asset](help/51-mcp.html#asset-repair) | `project.asset` |
 | Play Game through its menu and compare estimated room budgets against included levels | `play.project`, `play.input`, `play.inspect`, `play.stop`, `build.budget`, `build.check` |
+| [Share, rename, locate, unlink or restore a saved Music or Sound FX clip](help/51-mcp.html#shared) | `audio.shared`, `midi.render` |
 | Choose a function’s Music and Sound FX inputs and change the clips on a call | `graph.set_parameters`, `graph.set_arguments` |
 | Copy a node ID, follow it across edits, and connect by ID | `graph.list`, `graph.update_node` with `nodeId`, `inputId` or `shareFromId` |
 | Select, arrange, hide, isolate and lock props | `scene.objects`, `scene.select`, `scene.arrange`, `scene.visibility` |
@@ -337,7 +338,11 @@ The silent simulator recorded a music start, four pickup effects, a stop and one
 
 The [graph compiler](scene/node_graph.hpp) must preserve execution order when nodes move. Exercise compatible value ports, shared defaults, ordered sequence outputs and both paths of multi-action branches. Test missing references, wrong types, immediate cycles, cancellation and signal timeouts.
 
-[Route result](help/49-subgraphs.html#result) currently gives a typed call two editable exits for nonzero and zero results. Typed Music and Sound FX inputs stay on the original call. For multi-way routing, pass an item, quantity and pickup FX into a reward subgraph. Verify one grant, an explicit success or denial result and an unchanged built-in chime option. Compare live values, timer state, branch traces and audio decisions at breakpoints. Save the group, reuse it in a different scene and resolve its clip references.
+[Route result](help/49-subgraphs.html#result) keeps the nonzero and zero exits. [Route integer result](help/49-subgraphs.html#integer) tests one to eight distinct values in order and follows the fallback on a miss. Both commands forward referenced outer parameters. The generated calls and Else branches use the existing rule format.
+
+The **Item reward** preset passes an item, quantity and Sound FX into a nested call. Save Group includes the reachable functions and their signal, timer and answer handlers. After insertion and reopening in a different level, desktop Play and the SD dispatcher agreed on call order, quantity, return value, effect and the selected exit for denial, a single item and a bonus. The desktop breakpoint also exposed the live counter and running timer. Physical checks remain under milestones 19 and 20.
+
+To repeat the [simulator check](tests/routing_sim.py), set `STUDIO_ROUTE_CAPTURE` to an empty directory and run `ctest --test-dir build -R '^mcp-workflows$'`. In that directory, run the script with Picoware’s desktop MicroPython and pass the Picoware root as its argument. The script loads the exported `routed.py`, checks that the two pickup notes reach a recording audio sink once, then repeats the pickup without an audio sink. It opens `callbacks.py` on a second level and checks that signals survive a typed return, wait for the caller to finish and start exactly one delayed reward despite matching handler names in that level.
 
 Keep existing scenes, groups and saves readable. Compile simple graphs to today's ordered rules. Version any new runtime representation and update [desktop Play](scene/gameplay.cpp) and the [SD player](scene/gameplay.py) together. Compare action order and state with and without audio. Keep MIDI devices, the MCP server and graph layout out of the packaged game.
 
@@ -444,14 +449,12 @@ The [Picoware MicroPython binding](https://github.com/jblanked/Picoware/blob/ab9
 <details>
 <summary>Shared clips, arrangements and game playback controls</summary>
 
-**Project sharing**
+**Project sharing · 25 December 2026**
 
-- Extend **Project tracks** and the **Uses** list with separate Music and Sound FX pickers, preview, duplication and navigation to the exact node. Keep the local preset library for copying sounds between projects.
-- Give a shared clip a stable project ID that points to its current revision. Keep content IDs for deduplicating identical saved data. Editing one linked clip must never silently change an unrelated clip with the same notes.
-- Let a node reference a clip by stable ID or keep an independent copy. Offer **Make unique** before editing a shared sound. Leave existing inline sequences intact until the creator chooses to link them.
-- Include sources in **Archive Project** and only referenced playback data in **Package Game**. Deduplicate identical clips. Show SD bytes separately from runtime memory. Include any external audio files in USB installation and verify paths on a clean card. Report a missing clip with a link to the affected node. Keep standalone scenes portable by embedding their required audio.
-
-**Pass when** two rooms use one door sound, a rename preserves both links and making one copy unique lets the rooms sound different. Reopen the archive on a machine with an empty preset library and play the packaged game.
+1. [Audio Studio](help/43-audio-studio.html#shared) and [MCP](help/51-mcp.html#shared) link saved Music and Sound FX actions by room and node ID. Each shared clip has a stable project ID and a content ID for its current tones. Existing literals stay independent. Call arguments and Game Flow cues remain copies.
+2. [Editor checks](tests/studio_tests.cpp) cover a previously unselected row, Shift+F10, cancellation, linking, Make unique and Undo. [Project checks](tests/check_mcp.py) reopen an archive with empty preferences, retain MIDI sources and restore independent playback after a missing link.
+3. [Simulator checks](tests/shared_audio_sim.py) trigger the wooden doors in two packaged rooms. Both play 784 and 1047 Hz after a linked rename. After making the second use unique, changing the first to 440 and 523 Hz leaves the second intact. Tile levels load the same renamed music from a shared record.
+4. Package Game stores repeated room tones in the app and reads them by SD offset. Standalone scene copies embed their playback data. Build Output separates SD tone payload from the maximum per-room payload. Physical heap and playback timing remain under milestone 20.
 
 **Editable arrangements**
 
@@ -540,9 +543,15 @@ Test MIDI Polyphonic Expression (MPE) with independent bends and pressure on sim
 <details>
 <summary>Runtime stress test and streaming limits</summary>
 
-The C++ editor places and transforms objects, imports meshes, textures and billboards, and generates the full static PicoGTA map or individual blocks. The editor supports 4,096 objects per scene. The 100-block street and building layout uses 1,939. The C++ header export requires a host game and currently creates every object at startup. The SD app is self-contained.
+The C++ editor places and transforms objects, imports meshes, textures and billboards, and generates the full static PicoGTA map or individual blocks. The editor supports 4,096 objects per scene. The 100-block street and building layout uses 1,939. The C++ header export requires a host game. With **Stream scenery** the generated level loads nearby meshes as the camera moves. Without it all placements load at startup. The SD app is self-contained.
 
-- Use [Check rules](help/40-studio-workflows.html#checks) to find unreachable handlers, missing references, conflicting writes and possible immediate cycles. Set a desktop breakpoint on an action number. Typed functions support up to four integer, Boolean, Music or Sound FX parameters and one integer or Boolean return value.
+**C++ header checks on Linux** · The [compiled header test](tests/stream_header.cpp) covers older helper names, camera updates, returning to a block, collision, UUID lookup, pinned targets, billboard animation, terrain chunks and the all-resident fallback. [Desktop Play](tests/world_tests.cpp) checks picking an object after slot compaction, editing it, reopening the scene and returning to the edited block.
+
+The [editor tests](tests/studio_tests.cpp) cover Undo and Redo with a stationary player and block resume when a moved crate overlaps the player. The [MCP workflow](tests/check_mcp.py) checks authored prop numbers during Play and Pause and compares `build.header` preview, export and `play.inspect` at spawn. Both the editor and MCP require a pending graph draft to be resolved before exporting.
+
+The city test samples both axes from −420 to 420 in steps of 21. The default fixture uses the full layout with stand-in meshes. A separate run with PicoGTA models and their exported materials gave the same active counts. These are sampled object counts. A larger radius, denser scene or additional gameplay targets can increase the load.
+
+- Use [Check rules](help/40-studio-workflows.html#checks) to find unreachable handlers, missing references, conflicting writes and possible immediate cycles. Set a desktop breakpoint on an action number. Typed functions support up to four integer, Boolean, Item, Music or Sound FX parameters and one integer or Boolean return value.
 - Use [Guard patrol](help/40-studio-workflows.html#patrol) for last-known-position pursuit followed by patrol or return home. The UI Designer arranges HUD actions and menu, inventory, dialogue and shop panels in a shared preview.
 - Startup estimates include active meshes, node data, object records and loading workspace. A large graph uses a trigger index. The SD player writes compact JSON saves. Streamed City roads have a separate activation margin and walkable height triangles.
 

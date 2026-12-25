@@ -145,6 +145,10 @@ void showPieMenu(QWidget *view, QPoint global, PieContext context, const QHash<P
             layout[layout.indexOf(PieCommand::Edit)]=PieCommand::NodeDesigner;
         else layout.append(PieCommand::NodeDesigner);
     }
+    if(context==PieContext::SceneNode && actions.contains(PieCommand::RouteInteger)) {
+        if(layout.size()>=8) layout.removeOne(PieCommand::Edit);
+        layout.append(PieCommand::RouteInteger);
+    }
     QSet<PieCommand> disabled;
     QList<QPointer<QAction>> entries;
     for (auto cmd : layout) {

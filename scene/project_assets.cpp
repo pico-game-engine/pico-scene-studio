@@ -1,4 +1,6 @@
 #include "project_assets.hpp"
+#include "shared_audio.hpp"
+#include "audio_studio.hpp"
 #include "node_graph.hpp"
 #include "game_flow.hpp"
 #include "studio_tools.hpp"
@@ -242,6 +244,15 @@ QJsonArray Store::encodeRules(QJsonArray rules) {
     return rules;
 }
 
+QString Store::checkGroupName(const QString &name) {
+    if(name.isEmpty() || name.trimmed()!=name || name.size()>48)
+        return "Choose a project group name of 1–48 characters.";
+    for(const auto &pair:values("group"))
+        if(!pair.first.compare(name,Qt::CaseInsensitive))
+            return "This project group already exists. Choose a new name.";
+    return {};
+}
+
 QString Store::save(const QString &kind,const QString &name,const QJsonValue &data) {
     if(kind=="screenGroup") {
         if(name.trimmed().isEmpty() || name.size()>48)return "Use a group name of 1–48 characters.";
@@ -253,7 +264,11 @@ QString Store::save(const QString &kind,const QString &name,const QJsonValue &da
         group["name"]=name;
         put(kind,name,group);
     }
-    else if (kind=="group") put(kind,name,QJsonObject{{"name",name},{"nodes",layout(data.toArray())}});
+    else if(kind=="group") {
+        const auto issue=checkGroupName(name);
+        if(!issue.isEmpty())return issue;
+        put(kind,name,QJsonObject{{"name",name},{"nodes",layout(data.toArray())}});
+    }
     else if(kind=="behavior") {
         auto event=data.toObject();
         if(event.contains("rules"))event["rules"]=encodeRules(event.value("rules").toArray());
@@ -346,6 +361,7 @@ QString Store::decodeFlow(QJsonObject &flow) {
 }
 
 QString Store::decodeScene(QByteArray &bytes) {
+    error.clear();
     auto doc=QJsonDocument::fromJson(bytes).object();
     const auto version=doc.take("sceneVersion");
     doc["version"]=version;
@@ -555,6 +571,8 @@ static QString publishFiles(const QDir &root,const QMap<QString,QByteArray> &ori
     return {};
 }
 
+#include "project_clips.inc"
+
 // Explicitly publish a saved source graph. The selected rooms stay independent
 // between publishes, so opening the project never changes another document.
 QString shareRules(const QString &manifest,const QString &source,const QJsonObject &request,QJsonObject &result) {
@@ -590,6 +608,7 @@ QString shareRules(const QString &manifest,const QString &source,const QJsonObje
         if(!issue.isEmpty()) return issue;
         original[path]=readBytes(file);
         auto saved=QJsonDocument::fromJson(original[path]).object();
+        if(!saved["clipLinks"].toObject().isEmpty())return path+" has linked audio. Make those uses unique before replacing all rules.";
         if(room.tiles || room.arena || saved["assetProject"]!=id) return path+" needs a shared 3D room.";
         review+=original[path];
         const auto params=targets[path].toObject();
@@ -790,6 +809,11 @@ QString manage(const QString &manifest,const QJsonObject &request,QJsonObject &r
         return {};
     }
     if(op!="replace")return "Choose import, restore, rename, delete or replace.";
+    for(const auto &file:root.entryList({"*.picoproject"},QDir::Files|QDir::NoSymLinks)) {
+        const auto header=QJsonDocument::fromJson(readBytes(root.filePath(file))).object();
+        if(references(header["sharedClips"]).contains(id))
+            return "This content belongs to a shared clip. Update it through Shared clips instead.";
+    }
     const auto replacement=request["replacement"].toString();
     const auto other=assets.value(replacement);
     if(other.path.isEmpty() || !other.issue.isEmpty() || replacement==id || duplicates.contains(replacement) ||

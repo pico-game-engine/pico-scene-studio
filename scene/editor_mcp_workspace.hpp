@@ -168,7 +168,8 @@ QJsonObject Editor::workspaceTool(const QString &name,const QJsonObject &args,co
     if(name=="build.header") {
         if(scene.tiles || QFileInfo::exists(target) || !QRegularExpression("^[A-Za-z][A-Za-z0-9_]{0,79}\\z").match(label).hasMatch())
             return error("Use a new folder and a simple name for a 3D scene.");
-        const auto bytes=generateHeader(scene,library,label);
+        HeaderStats stats;
+        const auto bytes=generateHeader(scene,library,label,&stats);
         if(bytes.isEmpty()) return error("Could not generate the header.");
         const auto fileName=label+".hpp";
         if(!preview) {
@@ -181,9 +182,10 @@ QJsonObject Editor::workspaceTool(const QString &name,const QJsonObject &args,co
             if(!QDir().rename(stage.path(),target)) return error("Cannot publish the new header folder.");
             stage.setAutoRemove(false);
             lastOutput=QDir(target).filePath(fileName);
-            buildLog="C++ header exported\nSaved to   "+lastOutput;
+            buildLog="C++ header exported\n"+stats.summary()+"\nSaved to   "+lastOutput;
         }
-        return {{"path",QDir(target).filePath(fileName)},{"bytes",bytes.size()}};
+        return {{"path",QDir(target).filePath(fileName)},{"bytes",bytes.size()},
+                {"placed",stats.placed},{"active",stats.active},{"streamRadius",stats.radius}};
     }
     QSettings prefs("PicoGameEngine","SceneStudio");
     if(name=="build.profile") {

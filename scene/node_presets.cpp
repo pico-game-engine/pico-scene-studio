@@ -4,6 +4,8 @@
 #include "audio_studio.hpp"
 #include "project_assets.hpp"
 #include <QFileInfo>
+#include <QCryptographicHash>
+#include <QJsonDocument>
 #include "event_dialog.hpp"
 #include "node_catalog.hpp"
 #include "node_choices.hpp"
@@ -156,11 +158,13 @@ ValueChoices valueChoices(const logic::Graph &graph,int index,const QString &man
             if(choiceType(n.op)==type) add(n.value,"Scene");
             if((type=="Timer" && (n.op=="after" || n.op=="every")) ||
                (type=="Input" && (n.op=="bind" || n.op=="cooldown")) ||
-               (type=="Item" && (n.op=="count" || n.op=="grant" || n.op=="consume")) ||
+               (type=="Item" && (n.op=="count" || (n.op=="grant" && !n.value.contains("=arg.")) || n.op=="consume")) ||
                (type=="Quest" && n.op=="stage")) add(n.value.section('=',0,0),"Scene");
             if(type=="HUD" && n.op=="hud") add(n.value.section('|',0,0),"Scene");
             if(type=="Quest" && n.op=="quest") add(n.value.section('|',0,0),"Scene");
             if(type=="Item" && n.op=="loot") for(auto item:n.value.split('|')) add(item,"Scene");
+            if(type=="Item" && n.op=="call") for(auto arg:n.value.section('|',1,1).split(','))
+                if(arg.startsWith("item@"))add(arg.mid(5),"Scene");
         }
         if(scene && type=="Item") {
             add(scene->hud.item,"Scene");
@@ -218,6 +222,17 @@ QList<Preset> scenePresets(GameKind kind) {
         result.append({label,"Mechanics",hint,encode(fromRules(rows))});
     };
     const QString event=kind==GameKind::Arena ? "hit" : "pickup";
+    const QString reward="function:grantReward|prize:item,qty:int,jingle:fx|int";
+    const QString pickup="function:pickupReward|item:item,amount:int,fx:fx|int";
+    mechanic("Item reward","Pass an item, quantity and pickup FX. Route grantReward to 0 for denied, 1 for one item or 2 for a bonus.",
+        {QJsonArray{event,"always","","call","pickupReward|item@Coin,2,fx@Coin@80@784.1047|local.reward"},
+         QJsonArray{pickup,"always","","call","grantReward|arg.item,arg.amount,arg.fx|local.granted"},
+         QJsonArray{pickup,"always","","return","local.granted"},
+         QJsonArray{reward,"compare","arg.qty < 1","return","0"},
+         QJsonArray{reward,"compare","arg.qty > 9999","return","0"},
+         QJsonArray{reward,"always","","grant","arg.prize=arg.qty"},
+         QJsonArray{reward,"always","","sound","arg.jingle"},
+         QJsonArray{reward,"compare","arg.qty == 1","return","1","return","2"}});
     mechanic("Audio reward","Pass Music and Sound FX to a function on pickup or hit. Edit each caller independently.",
         {QJsonArray{event,"always","","call","rewardAudio|music@Loop@125@262.0.330.392,fx@Coin@80@784.1047|local.played"},
          QJsonArray{"function:rewardAudio|theme:music,jingle:fx|bool","always","","music","arg.theme"},
@@ -342,7 +357,20 @@ QList<Preset> sceneLibrary(GameKind kind,const QString &manifest,const QJsonObje
     for(auto it=local.begin();it!=local.end();++it)group(it.key(),it.value().toArray(),false);
     if(!project_assets::projectId(manifest).isEmpty()) {
         const auto saved=project_assets::Store(QFileInfo(manifest).absoluteDir()).values("group");
-        for(const auto &item:saved)group(item.first,item.second.toObject()["nodes"].toArray(),true);
+        // Old projects can contain multiple revisions with the same name.
+        // Never pick the first one implicitly or rewrite those files on load.
+        QHash<QString,int> counts;
+        for(const auto &item:saved)++counts[item.first.toCaseFolded()];
+        for(const auto &item:saved) {
+            const auto nodes=item.second.toObject()["nodes"].toArray();
+            group(item.first,nodes,true);
+            if(counts.value(item.first.toCaseFolded())>1) {
+                auto &entry=entries.last();
+                const auto bytes=QJsonDocument(item.second.toObject()).toJson(QJsonDocument::Compact);
+                entry.legacyGroupId=QString::fromLatin1(QCryptographicHash::hash(bytes,QCryptographicHash::Sha256).toHex());
+                entry.name+=" · "+entry.legacyGroupId.left(8);
+            }
+        }
     }
     return entries;
 }

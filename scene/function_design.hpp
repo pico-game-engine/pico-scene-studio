@@ -23,17 +23,23 @@ inline void functionDialog(QWidget *parent,const logic::Graph &graph,int index,s
     const auto parts=node.value.split('|');
     const int root=logic::subgraphs::root(graph,index);
     const auto caller=root>=0 && graph[root].op=="function"?graph[root].value:QString();
-    QStringList choices;
+    QStringList choices,items;
     auto remember=[&](QString arg){
         if(!choices.contains(arg)) choices.append(arg);
     };
     if(!entry) {
         for(const auto &n:graph) {
+            if(logic::valueType(n.op)=="Item" && !n.value.isEmpty())items<<n.value;
+            if((n.op=="grant" || n.op=="count" || n.op=="consume") && !n.value.contains("=arg."))
+                items<<n.value.section('=',0,0);
             const auto kind=clip_arg::kind(n.op);
             if(!kind.isEmpty() && n.value.contains('|')) remember(clip_arg::literal(kind,n.value));
-            if(n.op=="call") for(auto arg:n.value.section('|',1,1).split(','))
-                if(arg.contains('@')) remember(arg);
+            if(n.op=="call") for(auto arg:n.value.section('|',1,1).split(',')) {
+                if(arg.startsWith("item@"))items<<arg.mid(5);
+                else if(arg.contains('@')) remember(arg);
+            }
         }
+        items.removeDuplicates();
         for(const auto &p:clipPresets(GameKind::Room,manifest)) {
             const auto clip=logic::decode(p.data.toArray()).last();
             remember(clip_arg::literal(clip_arg::kind(clip.op),clip.value));
@@ -70,6 +76,7 @@ inline void functionDialog(QWidget *parent,const logic::Graph &graph,int index,s
             type->setMinimumContentsLength(9);
             type->addItem("int","int");type->addItem("bool","bool");
             type->addItem("Music","music");type->addItem("Sound FX","fx");
+            type->addItem("Item","item");
             line->setPlaceholderText("Optional name");
             auto param=parts.value(1).split(',').value(i);
             line->setText(param.section(':',0,0));type->setCurrentIndex(qMax(0,type->findData(param.section(':',1))));
@@ -82,7 +89,7 @@ inline void functionDialog(QWidget *parent,const logic::Graph &graph,int index,s
                 auto *open=type->addAction("Open Audio Studio");
                 type->setToolTip("Right-click to edit this clip in Audio Studio.");
                 QObject::connect(type,&QComboBox::currentIndexChanged,open,[type,open]{
-                    open->setEnabled(type->currentData().toString().contains('@'));
+                    open->setEnabled(clip_arg::type(type->currentData().toString().section('@',0,0)));
                 });
                 QObject::connect(open,&QAction::triggered,type,[type,editAudio]{
                     const auto old=type->currentData().toString();
@@ -111,9 +118,9 @@ inline void functionDialog(QWidget *parent,const logic::Graph &graph,int index,s
     layout.addWidget(&hint);
     auto &buttons=d.control<QDialogButtonBox>(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
     layout.addWidget(&buttons);
-    auto refresh=[entry,fields,types,labels,choices,caller,&function,&hint,&form,&output,&buttons] {
+    auto refresh=[entry,fields,types,labels,choices,items,caller,&function,&hint,&form,&output,&buttons] {
         if(entry) {
-            hint.setText("Leave all names blank for a plain function. Connect Return value for typed inputs. Use arg.name in an expression or on a matching audio node.");
+            hint.setText("Leave names blank for a plain function. Typed inputs need Return value. For Give quantity use arg.item=arg.quantity with Item and int inputs.");
             return;
         }
         auto signature=function.currentData().toString();
@@ -121,14 +128,22 @@ inline void functionDialog(QWidget *parent,const logic::Graph &graph,int index,s
         for(int i=0;i<4;++i) {
             auto kind=params.value(i).section(':',1);
             const bool audio=clip_arg::type(kind);
-            fields[i]->setVisible(i<params.size() && !audio);
+            const bool item=kind=="item";
+            fields[i]->setVisible(i<params.size() && !audio && !item);
             labels[i]->setVisible(i<params.size());
-            labels[i]->setText(audio ? params[i].section(':',0,0)+(kind=="fx"?" · Sound FX":" · Music") : params.value(i));
+            labels[i]->setText(audio || item ? params[i].section(':',0,0)+(item?" · Item":kind=="fx"?" · Sound FX":" · Music") : params.value(i));
             auto *box=types[i];
-            box->setVisible(audio);
-            if(!audio) continue;
+            box->setAccessibleName(labels[i]->text());
+            box->setVisible(audio || item);
+            if(!audio && !item) continue;
             const auto prior=box->currentData().toString();
             box->clear();
+            box->setEditable(item);
+            box->setInsertPolicy(QComboBox::NoInsert);
+            box->setContextMenuPolicy(item?Qt::DefaultContextMenu:Qt::ActionsContextMenu);
+            box->setToolTip(item?"Choose an item or type a new name.":"Right-click to edit this clip in Audio Studio.");
+            if(item)for(const auto &name:items)
+                if(!name.contains(QRegularExpression("[@,|=]")))box->addItem(name,"item@"+name);
             for(auto arg:choices) if(arg.startsWith(kind+"@")) {
                 const auto clip=clip_arg::unpack(arg);
                 const auto base=clipName(clip);
@@ -138,11 +153,11 @@ inline void functionDialog(QWidget *parent,const logic::Graph &graph,int index,s
             }
             for(auto param:caller.section('|',1,1).split(',')) if(param.section(':',1)==kind) {
                 const auto ref="arg."+param.section(':',0,0);
-                box->addItem(ref,ref);
+                box->addItem(item?"Parameter · "+ref:ref,ref);
             }
             int pick=box->findData(prior);
             if(pick<0) pick=box->findData(fields[i]->text());
-            box->setCurrentIndex(qMax(0,pick));
+            box->setCurrentIndex(item?pick:qMax(0,pick));
         }
         form.setRowVisible(&output,!params.isEmpty());
         buttons.button(QDialogButtonBox::Ok)->setEnabled(!signature.isEmpty());
@@ -168,7 +183,14 @@ inline void functionDialog(QWidget *parent,const logic::Graph &graph,int index,s
             if(typed) {
                 for(int i=0;i<4;++i) {
                     if(!fields[i]->isHidden()) args<<fields[i]->text().trimmed();
-                    else if(!types[i]->isHidden()) args<<types[i]->currentData().toString();
+                    else if(!types[i]->isHidden()) {
+                        auto *box=types[i];
+                        if(box->isEditable() && box->currentText()!=box->itemText(box->currentIndex())) {
+                            const auto name=box->currentText().trimmed();
+                            if(name.contains(',') || name.contains('|')) {hint.setText("Item names cannot contain commas or pipes.");return;}
+                            args<<"item@"+name;
+                        } else args<<box->currentData().toString();
+                    }
                 }
                 value+="|"+args.join(',')+"|"+output.text().trimmed();
             }
