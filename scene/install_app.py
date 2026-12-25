@@ -1,4 +1,4 @@
-# The editor supplies APP_NAME, EXPECTED, APPROVED and LEGACY_APPROVED before running this file via mpremote.
+# Studio supplies the module name, extension, file and build hashes, and replacement approvals.
 import os
 import hashlib
 
@@ -29,75 +29,101 @@ def sync():
         os.sync()
 
 
+def discard(path):
+    if exists(path):
+        os.remove(path)
+
+
+def stage(remote, path, expected):
+    print("STUDIO: Copying " + path)
+    with open(remote, "rb") as source, open(path + ".studio-new", "wb") as dest:
+        copied = 0
+        while True:
+            chunk = source.read(2048)
+            if not chunk:
+                break
+            if dest.write(chunk) != len(chunk):
+                raise OSError("Incomplete SD write")
+            copied += len(chunk)
+            if copied % 65536 == 0:
+                print("STUDIO: Copied %d KiB." % (copied // 1024))
+    sync()
+    print("STUDIO: Verifying " + path)
+    if checksum(path + ".studio-new") != expected:
+        raise ValueError("The SD readback did not match the build. Retry the install.")
+
+
+def identity(base):
+    # Bind approval to both files, including a previous single-file export.
+    ext = ""
+    for suffix in (".py", ".mpy"):
+        if exists(base + suffix):
+            if ext:
+                raise ValueError("Both .py and .mpy exist for " + base + ". Move one off the card.")
+            ext = suffix
+    module = checksum(base + ext) if ext else ""
+    data = checksum(base + ".dat") if exists(base + ".dat") else ""
+    if not ext and not data:
+        return ""
+    return hashlib.sha256((ext + module + data).encode()).digest().hex()
+
+
 def install(folder):
-    target = folder + "/" + APP_NAME + ".py"
-    stage = target + ".studio-new"
-    backup = target + ".studio-old"
-    if exists(backup) and not exists(target):
-        os.rename(backup, target)
+    base = folder + "/" + APP_NAME
+    target, data = base + EXT, base + ".dat"
+    paths = (base + ".py", base + ".mpy", data)
+    # Back up the module first and publish it last. A missing module means
+    # a transfer was interrupted before the data and player were both live.
+    if not exists(paths[0]) and not exists(paths[1]):
+        for path in (data, paths[0], paths[1]):
+            if exists(path + ".studio-old"):
+                discard(path)
+                os.rename(path + ".studio-old", path)
         sync()
-
-    current = checksum(target) if exists(target) else ""
+    current = identity(base)
     if current == EXPECTED:
-        for path in (stage, backup):
-            if exists(path):
-                os.remove(path)
+        for path in paths:
+            discard(path + ".studio-new")
+            discard(path + ".studio-old")
         return
-
     if current != APPROVED:
         if APPROVED:
             raise ValueError("The installed game changed. Check the SD card and retry.")
         return current
-
-    print("STUDIO: Copying the game to the SD card.")
+    for path in paths:
+        if exists(path + ".studio-old"):
+            raise ValueError("Keep the recovery copy safe. Move " + path + ".studio-old off the card and retry.")
     try:
-        with open("/remote/game.bin", "rb") as source, open(stage, "wb") as dest:
-            copied = 0
-            while True:
-                chunk = source.read(2048)
-                if not chunk:
-                    break
-                if dest.write(chunk) != len(chunk):
-                    raise OSError("Incomplete SD write")
-                copied += len(chunk)
-                if copied % 65536 == 0:
-                    print("STUDIO: Copied %d KiB." % (copied // 1024))
-        sync()
-        print("STUDIO: Verifying the staged file.")
-        if checksum(stage) != EXPECTED:
-            raise ValueError("The SD readback did not match the build. Retry the install.")
-
-        # Only promote over the exact version the user approved.
-        if (checksum(target) if exists(target) else "") != APPROVED:
+        stage("/remote/game.bin", target, MODULE_HASH)
+        stage("/remote/data.bin", data, DATA_HASH)
+        if identity(base) != APPROVED:
             raise ValueError("The installed game changed during transfer. Retry the install.")
-        promoted = False
+        promoted = []
         try:
-            if exists(target):
-                if exists(backup):
-                    # An interrupted install left its recovery copy. Keep it
-                    # until the new contents are verified at their final path.
-                    os.remove(target)
-                else:
-                    os.rename(target, backup)
-                sync()
-            os.rename(stage, target)
-            promoted = True
+            for path in paths:
+                if exists(path):
+                    os.rename(path, path + ".studio-old")
             sync()
-            if checksum(target) != EXPECTED:
-                raise ValueError("The installed file did not match the build.")
+            for path in (data, target):
+                os.rename(path + ".studio-new", path)
+                promoted.append(path)
+                sync()
+            if identity(base) != EXPECTED:
+                raise ValueError("The installed files did not match the build.")
         except Exception:
-            if promoted and exists(target):
-                os.remove(target)
-            if not exists(target) and exists(backup):
-                os.rename(backup, target)
+            for path in promoted:
+                discard(path)
+            for path in paths:
+                if exists(path + ".studio-old"):
+                    os.rename(path + ".studio-old", path)
             sync()
             raise
-        if exists(backup):
-            os.remove(backup)
+        for path in paths:
+            discard(path + ".studio-old")
         sync()
     finally:
-        if exists(stage):
-            os.remove(stage)
+        discard(target + ".studio-new")
+        discard(data + ".studio-new")
 
 
 def main():
@@ -107,6 +133,10 @@ def main():
         raise ValueError("This board needs Picoware MicroPython for PicoCalc (Pico 2 W).")
     if BOARD_ID != BOARD_PICOCALC_PICO_2W:
         raise ValueError("Select a PicoCalc running the Pico 2 W build of Picoware.")
+    if EXT == ".mpy":
+        import sys
+        if getattr(sys.implementation, "_mpy", 0) & 255 != 6:
+            raise ValueError("This firmware does not support MicroPython v6 bytecode.")
     from picoware.system.storage import Storage
     sd = Storage()
     if not sd.mount_vfs():
@@ -121,10 +151,9 @@ def main():
     # A previous export must not silently shadow the verified game.
     old = apps + "/" + APP_NAME + ".py"
     saved = old + ".studio-previous"
-    for folder in (apps, games):
-        compiled = folder + "/" + APP_NAME + ".mpy"
-        if exists(compiled):
-            raise ValueError("Move the conflicting module " + compiled + " off the card and retry.")
+    compiled = apps + "/" + APP_NAME + ".mpy"
+    if exists(compiled):
+        raise ValueError("Move the conflicting module " + compiled + " off the card and retry.")
     if exists(old):
         if exists(saved):
             raise ValueError("Keep both copies safe. Move " + saved + " off the card and retry.")
@@ -144,7 +173,7 @@ def main():
         sync()
 
 
-conflict = None
+conflict = True  # Never request a reboot on a failed transfer.
 try:
     conflict = main()
     if conflict:

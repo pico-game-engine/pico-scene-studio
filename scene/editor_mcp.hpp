@@ -1002,16 +1002,16 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
             report<<"Device memory warning"<<warning;
         }
         QStringList baked;
-        const auto bytes=buildPicoCalcApp(world,assets,issue,&baked);
-        if(!issue.isEmpty() || bytes.isEmpty()) return failed(issue.isEmpty()?"Empty game":issue);
-        report<<runtimeBudget(bytes);
+        const auto game=buildGame(world,assets,issue,&baked,name=="build.app");
+        if(!issue.isEmpty() || game.module.isEmpty()) return failed(issue.isEmpty()?"Empty game":issue);
+        report<<game.budget;
         if(!baked.isEmpty()) report<<"Textures baked to face colors"<<baked;
-        report<<QString("SD app size   %1 bytes").arg(bytes.size());
+        report<<QString("SD app size   %1 bytes").arg(game.size());
         if(check) {
             checkRevision=revision;
             report<<"Build check passed"<<"Device heap and frame time require testing on hardware.";
             buildLog=report.join('\n');
-            return {{"runtime",Arr::fromStringList(runtimeBudget(bytes))},{"bytes",bytes.size()},{"rooms",world.rooms.size()},
+            return {{"runtime",Arr::fromStringList(game.budget)},{"compiled",game.extension==".mpy"},{"moduleBytes",game.module.size()},{"dataBytes",game.data.size()},{"bytes",game.size()},{"rooms",world.rooms.size()},
                 {"entry",world.entry},{"includedRooms",Arr::fromStringList(world.rooms.keys())}};
         }
         auto base=QFileInfo(project.isEmpty()?file:project).completeBaseName();
@@ -1019,14 +1019,15 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
         if(name=="build.install" || name=="build.play") {
             if(!world.target.automatic && world.target.display.id!=3) return failed("Select a PicoCalc target first.");
             const auto app=GamePackage::appName(base);
-            const auto digest=QString::fromLatin1(QCryptographicHash::hash(bytes,QCryptographicHash::Sha256).toHex());
-            Obj result{{"app",app},{"digest",digest},{"bytes",bytes.size()},{"installed",false},{"deviceAccess",mcpDevice},
-                       {"sdPath","/sd/"+QString::fromLatin1(GamePackage::gamesDir)+app+".py"}};
+            auto result=game.details(app);
+            const auto digest=result["digest"].toString();
+            result["installed"]=false;
+            result["deviceAccess"]=mcpDevice;
             if(name=="build.play") {
                 result.remove("installed");
                 if(args["confirm"].toBool() && (!mcpDevice || args["port"].toString().isEmpty()))
                     return failed("Device Play requires --mcp-device and a port.");
-                const auto problem=testInstalledGame(this,app,digest,args,result);
+                const auto problem=testInstalledGame(this,app,game,args,result);
                 if(!problem.isEmpty()) return failed(problem);
                 report<<(result["launched"].toBool()?QString::fromUtf8(QJsonDocument(result["stats"].toObject()).toJson()):"Device Play preview");
                 buildLog=report.join('\n');
@@ -1037,7 +1038,7 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
                 if(!mcpDevice || port.isEmpty() || args["digest"].toString()!=digest)
                     return failed("Installation requires --mcp-device, port and the current preview digest.");
                 InstallRequest request{port,args["approved"].toString(),args["legacyApproved"].toString()};
-                const auto installed=installOnPicoCalc(this,app,bytes,&request);
+                const auto installed=installOnPicoCalc(this,app,game,&request);
                 if(installed.cancelled || !installed.error.isEmpty()) {
                     auto failure=failed(installed.cancelled?"Install cancelled.":installed.error);
                     if(!installed.conflict.isEmpty()) failure["conflict"]=installed.conflict;
@@ -1057,15 +1058,18 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
             if(args.contains("path") || folder.isEmpty()) return failed("Choose either a workspace profile or a path.");
             target=studio_mcp::path(root,QDir(folder).filePath(base+".zip"));
         }
+        Obj output;
         if(name=="build.app") {
             if(!target.endsWith(".py")) return failed("Expected .py");
-            auto result=writeNew(target,bytes);
+            auto result=writeNew(target,game.module);
             if(result.contains("error")) return failed(result["error"].toString());
             report<<"App built";
         } else {
             if(!target.endsWith(".zip") || QFileInfo::exists(target)) return failed("Choose a new ZIP.");
             const auto &opening=world.rooms.constFind(world.entry).value();
-            issue=GamePackage::write(target,GamePackage::appName(QFileInfo(target).completeBaseName()),bytes,
+            const auto app=GamePackage::appName(QFileInfo(target).completeBaseName());
+            output=game.details(app);
+            issue=GamePackage::write(target,app,game,
                 opening.tiles.has_value(),opening.arena.has_value(),projectInfo(project),!world.flow.isEmpty());
             if(!issue.isEmpty()) return failed(issue);
             packageRevision=revision;
@@ -1075,7 +1079,9 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
         lastOutput=target;
         report<<target;
         buildLog=report.join('\n');
-        return {{"path",target},{"bytes",QFileInfo(target).size()}};
+        output["path"]=target;
+        output["bytes"]=QFileInfo(target).size();
+        return output;
     }
     auto graph=currentGraph();
     if(name=="graph.list") {

@@ -1,4 +1,4 @@
-# Pico Scene Studio SD app. Scene data follows the player.
+# Pico Scene Studio SD app.
 from binascii import a2b_base64
 import json
 import deflate
@@ -279,8 +279,8 @@ def _load_room(name, vm=None, restoring=False):
     _terrain.clear()
     collect()
     grids = []
-    # Seek directly to this room's data in the generated app on SD.
-    with open(__file__, "rb") as source:
+    # Seek directly to this room's records on SD.
+    with open(_DATA_FILE, "rb") as source:
         source.seek(ROOMS[name])
         while True:
             offset = source.tell()
@@ -740,7 +740,7 @@ def _sprite_views(draw, fx, fz):
         key = (sprite,frame)
         if key not in sampled:
             if cached[0] != frame:
-                with open(__file__, "rb") as source:
+                with open(_DATA_FILE, "rb") as source:
                     source.seek(cached[2][frame])
                     encoded = json.loads(source.readline()[8:])[1]
                 cached[0], cached[1] = frame, _unpack(encoded)

@@ -6,20 +6,23 @@ from picoware.system import buttons
 
 
 def verify(vm):
-    if APP in sys.modules or vm.storage.exists("picoware/apps/"+APP+".py"):
-        raise ValueError("A different app may shadow the game")
-    for folder in ("picoware/apps/", "picoware/apps/games/"):
-        if vm.storage.exists(folder+APP+".mpy"):
-            raise ValueError("A compiled module shadows the game")
-    digest = hashlib.sha256()
-    with open("/sd/picoware/apps/games/"+APP+".py", "rb") as f:
-        while True:
-            chunk = f.read(1024)
-            if not chunk:
-                break
-            digest.update(chunk)
-    if digest.digest().hex() != EXPECTED:
-        raise ValueError("Installed game differs from this build")
+    apps = "picoware/apps/"
+    base = apps+"games/"+APP
+    if APP in sys.modules:
+        raise ValueError("Game is already loaded")
+    for suffix in (".py", ".mpy"):
+        if vm.storage.exists(apps+APP+suffix) or (suffix!=EXT and vm.storage.exists(base+suffix)):
+            raise ValueError("A different app may shadow the game")
+    for suffix, expected in ((EXT, MODULE_HASH), (".dat", DATA_HASH)):
+        digest = hashlib.sha256()
+        with open("/sd/"+base+suffix, "rb") as f:
+            while True:
+                chunk = f.read(1024)
+                if not chunk:
+                    break
+                digest.update(chunk)
+        if digest.digest().hex() != expected:
+            raise ValueError("Installed "+suffix+" differs from this build")
 
 
 def capture(vm):

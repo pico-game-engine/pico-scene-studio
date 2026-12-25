@@ -5,6 +5,7 @@
 #include "asset_document.hpp"
 #include "play_collision.hpp"
 #include "project.hpp"
+#include "game_package.hpp"
 #include "room_audio.hpp"
 #include "navigation.hpp"
 #include "play_geometry.hpp"
@@ -15,6 +16,7 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonArray>
+#include <QProcess>
 #include <QTemporaryDir>
 #include <QTextStream>
 #include <QtEndian>
@@ -414,7 +416,7 @@ static QByteArray stagedLibrary(const QByteArray &source) {
 
 // Measure packed records after export. Avoid attributing the entire SD file
 // (including comments and other rooms) to a single MicroPython parse tree.
-QStringList runtimeBudget(const QByteArray &app) {
+static QStringList measureBudget(const QByteArray &app, const GamePackage::Build *game) {
     qint64 source=0,staged=0,largest=0,window=0,record=0,nodes=0,parts=0,peak=0;
     auto packed=[&](QByteArray text) {
         const auto header=QByteArray::fromBase64(text.left(8));
@@ -428,21 +430,23 @@ QStringList runtimeBudget(const QByteArray &app) {
     };
     qint64 offset=0,toneBytes=0,roomBytes=0;
     QMap<qint64,int> sizes;
+    const bool tileMap=game && game->data.startsWith('{');
     const QByteArray prefix="exec(_unpack(b'";
     for(const auto &line:app.split('\n')) {
         const auto pos=offset;
         offset+=line.size()+1;
+        if(tileMap && pos==0) continue;  // Consumed by json.load, outside the Python parser.
         if(!line.startsWith("#@")) {
             source+=line.size();
             if(line.startsWith(prefix)) staged+=packed(line.mid(prefix.size()));
             continue;
         }
+        record=qMax<qint64>(record,line.size());
         QJsonArray mappedRules;
         if(line.startsWith("#@flow ")) {
             mappedRules=QJsonDocument::fromJson(QByteArray::fromBase64(line.mid(7))).object()["rules"].toArray();
             if(mappedRules.isEmpty())continue;
         }
-        record=qMax<qint64>(record,line.size());
         const auto tag=line.left(line.indexOf(' '));
         if(tag=="#@clip") {
             sizes[pos]=QJsonDocument::fromJson(line.mid(7)).array().at(0).toString().toUtf8().size();
@@ -475,15 +479,29 @@ QStringList runtimeBudget(const QByteArray &app) {
             packed(QJsonDocument::fromJson(line.mid(tag.size()+1)).array().last().toString().toLatin1());
         }
     }
-    QStringList report{
-        QString("MicroPython parser input · %1 bytes including packed literals · %2 staged source bytes").arg(source).arg(staged),
-        QString("Largest room record %1 bytes · largest inflate buffer %2 · window up to %3").arg(record).arg(largest).arg(window),
-        QString("Static partitions and batches · up to %1 bytes per room before native overhead").arg(peak),
-        QString("Planning allowance · parser %1 bytes · largest temporary block %2 bytes").arg(source*2).arg(qMax(record,qMax(window,largest)))};
+    const bool compiled=game && game->extension==".mpy";
+    QStringList report;
+    if(game) {
+        report<<QString("Player %1 · %2 bytes · SD data %3 bytes").arg(game->extension).arg(game->module.size()).arg(game->data.size());
+        if(!compiled) report<<"mpy-cross not found · exporting source. Install mpy-cross for lower startup memory.";
+    }
+    if(!compiled) report<<QString("MicroPython parser input · %1 bytes including packed literals · %2 staged source bytes").arg(source).arg(staged);
+    if(tileMap) report<<"Tile map and sprites · loaded from SD at startup";
+    else {
+        report<<QString("Largest room record %1 bytes · largest inflate buffer %2 · window up to %3").arg(record).arg(largest).arg(window);
+        if(peak) report<<QString("Static partitions and batches · up to %1 bytes per room before native overhead").arg(peak);
+    }
+    const auto temporary=qMax(record,qMax(window,largest));
+    if(compiled && temporary) report<<QString("Precompiled · largest estimated temporary data block %1 bytes").arg(temporary);
+    if(!compiled) report<<QString("Planning allowance · parser %1 bytes · largest temporary block %2 bytes").arg(source*2).arg(temporary);
     if(toneBytes)report<<QString("Room rule tones · SD payload %1 bytes · up to %2 bytes resident per room before object overhead").arg(toneBytes).arg(roomBytes);
-    if(qMax(record,largest)>=8192 || source*2>196608)
+    if(qMax(record,largest)>=8192 || (!compiled && source*2>196608))
         report<<"Memory risk · large contiguous allocations can fail even with free heap. Use Test Installed Game.";
     return report;
+}
+
+QStringList runtimeBudget(const QByteArray &app) {
+    return measureBudget(app,nullptr);
 }
 
 // Saved SD actors are indexed by room and object order. Account for all
@@ -536,8 +554,8 @@ QByteArray saveSchema(const PlayWorld &world,const Library &library) {
     return QCryptographicHash::hash(QJsonDocument(schema).toJson(QJsonDocument::Compact),QCryptographicHash::Sha256).toHex();
 }
 
-QByteArray buildPicoCalcApp(const PlayWorld &world, const Library &library, QString &error,
-                            QStringList *bakedAssets) {
+static QByteArray playerSource(const PlayWorld &world, const Library &library, QString &error,
+                               QStringList *bakedAssets, QByteArray *data, bool compile) {
     if (bakedAssets) bakedAssets->clear();
     const auto entry = world.rooms.constFind(world.entry);
     if (entry == world.rooms.cend()) { error = "Missing opening scene."; return {}; }
@@ -546,6 +564,7 @@ QByteArray buildPicoCalcApp(const PlayWorld &world, const Library &library, QStr
     auto identified=[&](QByteArray bytes) {
         if (bytes.isEmpty()) return bytes;
         const auto &screen=world.target.display;
+        bytes+=data ? "\n_DATA_FILE = __file__.rsplit('.', 1)[0] + '.dat'\n" : "\n_DATA_FILE = __file__\n";
         bytes+="\n# "+world.target.label().toUtf8()+"\n";
         bytes+="TARGET_BOARD = "+QByteArray::number(world.target.automatic ? -1 : screen.id)+"\n";
         bytes+="TARGET_GRAYS = "+QByteArray::number(world.target.colors)+"\n";
@@ -563,10 +582,19 @@ QByteArray buildPicoCalcApp(const PlayWorld &world, const Library &library, QStr
         if (!error.isEmpty()) { error.prepend(world.entry + ": "); return {}; }
         QFile player(":/scene/tile_app.py");
         if (!player.open(QIODevice::ReadOnly)) { error = player.errorString(); return {}; }
-        if (!world.flow.isEmpty())
-            return identified(flow::appendPlayer(player.readAll().replace("Center to restart","Center to continue")+"\n"+chime.readAll()+"\n"+logic.readAll(),world,error));
-        const auto data = QJsonDocument(entry->tiles->json()).toJson(QJsonDocument::Compact).toBase64();
-        return identified(player.readAll() + "\n" + chime.readAll() + "\n" + logic.readAll() + "\nGAME = json.loads(a2b_base64(b'" + data + "'))\n");
+        auto app=player.readAll()+"\n"+chime.readAll()+"\n"+logic.readAll();
+        if (!world.flow.isEmpty()) {
+            app.replace("Center to restart","Center to continue");
+            flow::appendPlayer(app,data ? *data : app,world,error);
+        } else {
+            const auto map=QJsonDocument(entry->tiles->json()).toJson(QJsonDocument::Compact);
+            if(data) {
+                *data=map;
+                return identified(app)+"with open(_DATA_FILE, 'rb') as _map:\n    GAME = json.load(_map)\ndel _map\n";
+            }
+            app+="\nGAME = json.loads(a2b_base64(b'"+map.toBase64()+"'))\n";
+        }
+        return identified(app);
     }
     error = checkPlayerStarts(world, library, true);
     if (!error.isEmpty()) return {};
@@ -586,23 +614,28 @@ QByteArray buildPicoCalcApp(const PlayWorld &world, const Library &library, QStr
     const bool hasArena=std::any_of(world.rooms.cbegin(),world.rooms.cend(),[](const Scene &s){return s.arena.has_value();});
     // Even a plain 3D game imports both libraries. Loading their full parse
     // trees together can exhaust the Pico 2 W heap before start() runs.
-    app+=stagedLibrary(logic.readAll());
-    app+=stagedLibrary(actors.readAll());
+    // Bytecode must include the libraries themselves, never an exec of
+    // compressed source that would still invoke the parser on the board.
+    auto includeLibrary=[compile](const QByteArray &source) {
+        return compile ? "\n"+source+"\n" : stagedLibrary(source);
+    };
+    app+=includeLibrary(logic.readAll());
+    app+=includeLibrary(actors.readAll());
     app+="\ncollect()\n";
     if(adventure) {
         QFile extra(":/scene/adventure.py");
         if(!extra.open(QIODevice::ReadOnly)) {error=extra.errorString();return {};}
-        app+=stagedLibrary(extra.readAll());
+        app+=includeLibrary(extra.readAll());
     }
     if(profile) {
         QFile timing(":/scene/frame_profile.py");
         if(!timing.open(QIODevice::ReadOnly)) {error=timing.errorString();return {};}
-        app+=stagedLibrary(timing.readAll());
+        app+=includeLibrary(timing.readAll());
     }
     if(extended) {
         QFile extra(":/scene/room_tools.py");
         if(!extra.open(QIODevice::ReadOnly)) {error=extra.errorString();return {};}
-        app+=stagedLibrary(extra.readAll());
+        app+=includeLibrary(extra.readAll());
     }
     // Change the prompt before computing byte offsets into the self-contained SD app.
     if (!world.flow.isEmpty()) app.replace("Center to play again","Center to continue");
@@ -612,14 +645,15 @@ QByteArray buildPicoCalcApp(const PlayWorld &world, const Library &library, QStr
         app += "\n" + arena.readAll();
     }
     app+="\n";
-    const auto clips=room_audio::writeClips(app,world);
-    QTextStream out(&app, QIODevice::Append);
+    auto &records=data ? *data : app;
+    const auto clips=room_audio::writeClips(records,world);
+    QTextStream out(&records, QIODevice::Append);
     BakedColors baked;
     QJsonObject offsets;
     bool sound = hasArena;
     for (auto room = world.rooms.cbegin(); room != world.rooms.cend(); ++room) {
         out.flush();
-        offsets[room.key()] = app.size();
+        offsets[room.key()] = records.size();
         for (const auto &row : room->rules) if (usesAction(row.toArray(),"chime") || usesAction(row.toArray(),"sound") || usesAction(row.toArray(),"music") || usesAction(row.toArray(),"musicOnce") || usesAction(row.toArray(),"soundIdle")) sound=true;
         for (const auto &obj : room->objects)
             if (!obj.event.trigger.isEmpty() && obj.event.sound) sound = true;
@@ -627,14 +661,62 @@ QByteArray buildPicoCalcApp(const PlayWorld &world, const Library &library, QStr
         out << "#@end\n";
     }
     const QJsonArray settings{world.entry,world.hud.json(),offsets,sound};
-    out << "ENTRY, HUD, ROOMS, HAS_CHIME = json.loads(a2b_base64(b'"
-        << QJsonDocument(settings).toJson(QJsonDocument::Compact).toBase64() << "'))\n";
     out.flush();
+    app+="ENTRY, HUD, ROOMS, HAS_CHIME = json.loads(a2b_base64(b'"+
+         QJsonDocument(settings).toJson(QJsonDocument::Compact).toBase64()+"'))\n";
     if (bakedAssets) {
         for (auto it = baked.cbegin(); it != baked.cend(); ++it)
             bakedAssets->append(library.constFind(it.key())->name);
     }
-    return identified(flow::appendPlayer(std::move(app),world,error));
+    flow::appendPlayer(app,records,world,error);
+    return identified(app);
+}
+
+QByteArray buildPicoCalcApp(const PlayWorld &world,const Library &library,QString &error,QStringList *bakedAssets) {
+    return playerSource(world,library,error,bakedAssets,nullptr,false);
+}
+
+GamePackage::Build buildGame(const PlayWorld &world,const Library &library,QString &error,
+                             QStringList *bakedAssets,bool singleFile) {
+    GamePackage::Build game;
+    const auto compiler=singleFile ? QString() : GamePackage::findTool("mpy-cross");
+    game.module=playerSource(world,library,error,bakedAssets,singleFile ? nullptr : &game.data,!compiler.isEmpty());
+    if(error.isEmpty() && (game.module.isEmpty() || (!singleFile && game.data.isEmpty())))
+        error="Missing game player or SD data.";
+    if(!error.isEmpty()) return {};
+    if(!compiler.isEmpty()) {
+        QTemporaryDir dir;
+        QFile source(dir.filePath("player.py"));
+        if(!dir.isValid() || !source.open(QIODevice::WriteOnly) ||
+           source.write(game.module)!=game.module.size() || !source.flush()) {
+            error="Cannot prepare the player for mpy-cross.";
+            return {};
+        }
+        source.close();
+        QProcess process;
+        process.setWorkingDirectory(dir.path());
+        process.setProcessChannelMode(QProcess::MergedChannels);
+        // Keep the source name stable for reproducible preview and install hashes.
+        process.start(compiler,{"-O2","-o","player.mpy","player.py"});
+        if(!process.waitForFinished(30000) || process.exitStatus()!=QProcess::NormalExit || process.exitCode()!=0) {
+            const auto output=QString::fromUtf8(process.readAll().right(1024)).trimmed();
+            error="mpy-cross failed. "+(output.isEmpty() ? process.errorString() : output);
+            if(process.state()!=QProcess::NotRunning) { process.kill(); process.waitForFinished(); }
+            return {};
+        }
+        QFile bytecode(dir.filePath("player.mpy"));
+        if(!bytecode.open(QIODevice::ReadOnly)) { error="mpy-cross produced no player."; return {}; }
+        game.module=bytecode.readAll();
+        if(game.module.size()<=4 || !game.module.startsWith("M\x06") ||
+           (game.module[2]&0xfc) || quint8(game.module[3])>31) {
+            error="Expected portable MicroPython v6 bytecode from mpy-cross.";
+            return {};
+        }
+        game.extension=".mpy";
+    }
+    game.budget=singleFile ? runtimeBudget(game.module) :
+        measureBudget(game.extension==".mpy" ? game.data : game.data+"\n"+game.module,&game);
+    return game;
 }
 
 QByteArray buildPicoCalcApp(const Scene &scene, const Library &library, QString &error) {

@@ -4,6 +4,7 @@
 #include <QCryptographicHash>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QStandardPaths>
 #include <QDir>
 #include "project.hpp"
 #include <archive.h>
@@ -12,6 +13,32 @@
 #include <memory>
 
 namespace GamePackage {
+QString findTool(const QString &name) {
+    auto path=QStandardPaths::findExecutable(name);
+    if(!path.isEmpty()) return path;
+    QStringList paths{QDir::home().filePath(".local/bin")};
+#ifdef Q_OS_MACOS
+    paths<<"/opt/homebrew/bin"<<"/usr/local/bin";
+#endif
+    if(name=="mpy-cross") paths<<QDir::home().filePath("pico/micropython/mpy-cross/build");
+    return QStandardPaths::findExecutable(name,paths);
+}
+
+static QString sha256(const QByteArray &bytes) {
+    return QString::fromLatin1(QCryptographicHash::hash(bytes,QCryptographicHash::Sha256).toHex());
+}
+
+QString Build::moduleDigest() const { return sha256(module); }
+QString Build::dataDigest() const { return sha256(data); }
+QString Build::digest() const { return sha256((extension+moduleDigest()+dataDigest()).toLatin1()); }
+
+QJsonObject Build::details(const QString &name) const {
+    const auto base="/sd/"+QString::fromLatin1(gamesDir)+name;
+    return {{"app",name},{"digest",digest()},{"bytes",size()},{"sdPath",base+extension},
+            {"compiled",extension==".mpy"},{"moduleDigest",moduleDigest()},{"moduleBytes",module.size()},
+            {"dataPath",base+".dat"},{"dataDigest",dataDigest()},{"dataBytes",data.size()}};
+}
+
 QString appName(const QString &projectName) {
     // Picoware imports the basename as a module. A shared namespace also keeps
     // projects named e.g. "math" from resolving to an existing firmware module.
@@ -121,8 +148,10 @@ QString archiveProject(const QString &path, const QString &manifest, const QStri
     return error.isEmpty() ? result : error;
 }
 
-QString write(const QString &path, const QString &name, const QByteArray &app, bool tiles, bool arena, const QJsonObject &info, bool flow) {
-    const auto inside = QByteArray(gamesDir) + name.toLatin1() + ".py";
+QString write(const QString &path, const QString &name, const Build &game, bool tiles, bool arena, const QJsonObject &info, bool flow) {
+    const auto base = QByteArray(gamesDir) + name.toLatin1();
+    const auto inside = base + game.extension.toLatin1();
+    const auto assets = base + ".dat";
     QString controls = tiles
         ? "Read the goal on the title screen. Press Center to start. Move with the arrows. After the game ends, press Center to restart."
         : arena ? "Move with Up/Down, turn with Left/Right and press Center to fire. Clear all rivals before your shield runs out. Press Center to restart."
@@ -133,12 +162,12 @@ QString write(const QString &path, const QString &name, const QByteArray &app, b
     }
     const auto readme = QString("%1\n%2\n\n"
         "1. Unzip the package on your computer.\n"
-        "2. Copy %3 to the same path on your Picoware device storage. Create the games folder if needed. "
-        "Check before replacing an existing game. If picoware/apps/%1.py exists, back it up off the card "
-        "and move it out of Apps so Picoware loads the new version.\n"
-        "3. Start Picoware and open %1 under Applications > Games.\n\n"
-        "%4 Press Back to exit. If updating an installed game, restart Picoware before opening it.\n")
-        .arg(name, GameTarget::read(info).label(), QString::fromLatin1(inside), controls).toUtf8();
+        "2. Back up any existing %1.py, %1.mpy and %1.dat in picoware/apps and picoware/apps/games "
+        "off the card. Remove older modules from both folders so they cannot hide the new game.\n"
+        "3. Copy both %3 and %4 to the same paths on your Picoware storage. Keep the two files together.\n"
+        "4. Restart Picoware and open %1 under Applications > Games.\n\n"
+        "%5 Press Back to exit.\n")
+        .arg(name, GameTarget::read(info).label(), QString::fromLatin1(assets), QString::fromLatin1(inside), controls).toUtf8();
 
     QString credits;
     for (const auto &key : {"title","author","version"}) {
@@ -147,7 +176,8 @@ QString write(const QString &path, const QString &name, const QByteArray &app, b
     }
     if (!credits.isEmpty()) credits += "\n";
     return writeZip(path,[&](archive *zip) {
-        return addFile(zip,inside,app) && addFile(zip,"README.txt",credits.toUtf8()+readme);
+        return addFile(zip,assets,game.data) && addFile(zip,inside,game.module) &&
+               addFile(zip,"README.txt",credits.toUtf8()+readme);
     });
 }
 }

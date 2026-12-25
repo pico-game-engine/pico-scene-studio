@@ -105,20 +105,25 @@ def shared_audio(folder, edit):
     call("project.archive", path="shared-source.zip")
     call("build.package", path="apart.zip")
     install = edit("build.install")
-    assert not install["installed"] and install["sdPath"] == "/sd/picoware/apps/games/Game_linked.py"
+    ext = ".mpy" if install["compiled"] else ".py"
+    assert not install["installed"] and install["sdPath"] == "/sd/picoware/apps/games/Game_linked"+ext
+    assert install["dataPath"] == "/sd/picoware/apps/games/Game_linked.dat"
     for label in ("together", "apart"):
         with zipfile.ZipFile(folder/(label+".zip")) as package:
-            module = "picoware/apps/games/Game_" + label + ".py"
-            app = package.read(module)
+            module = "picoware/apps/games/Game_" + label + ext
+            records = "picoware/apps/games/Game_" + label + ".dat"
+            app = package.read(records)
+            assert renamed.encode() not in package.read(module)
             assert b"Unused|" not in app and shared.encode() not in app
             assert app.count(renamed.encode()) == 1
             if label == "together":
                 assert b'#@clip ["Door|' in app
             else:
                 assert changed.encode() in app
-                assert hashlib.sha256(app).hexdigest() == install["digest"]
+                assert hashlib.sha256(app).hexdigest() == install["dataDigest"]
             if os.environ.get("STUDIO_SHARED_CAPTURE"):
                 package.extract(module, Path(os.environ["STUDIO_SHARED_CAPTURE"])/"sd")
+                package.extract(records, Path(os.environ["STUDIO_SHARED_CAPTURE"])/"sd")
     expected = state()
     with tempfile.TemporaryDirectory() as clean:
         with zipfile.ZipFile(folder/"shared-source.zip") as archive:
@@ -2144,7 +2149,7 @@ with tempfile.TemporaryDirectory() as work:
             raise
 
     if os.name=="posix":
-        # Only the test double is on PATH. The generated installer runs on a temporary card.
+        # Only the mock mpremote and optional compiler are on PATH.
         mockbin = folder / "test-bin"
         mockbin.mkdir()
         card = folder / "sd"
@@ -2165,13 +2170,22 @@ else:
         run(Path(sys.argv[sys.argv.index("run")+1]).read_text(),Path({str(card)!r}),Path(sys.argv[sys.argv.index("mount")+1]))
 """)
         remote.chmod(0o700)
+        compiler = mockbin / "mpy-cross"
+        compiler.write_text("#!/bin/sh\nexit 1\n")
+        compiler.chmod(0o700)
         server = subprocess.Popen([str(Path(sys.argv[1]).resolve()), "--mcp-device", work],
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8",
                                   env=dict(env, PATH=str(mockbin), PYTHONDONTWRITEBYTECODE="1"))
         try:
             rpc("initialize", protocolVersion="2025-11-25", capabilities={}, clientInfo={"name": "test", "version": "1"})
             call("scene.open", path="Gem Audio.picoscene")
+            call("build.package", True, path="bad-compiler.zip")
+            assert not (folder/"bad-compiler.zip").exists() and not marker.exists()
+            compiler.unlink()
+            if shutil.which("mpy-cross"):
+                compiler.symlink_to(shutil.which("mpy-cross"))
             plan = edit("build.install")
+            assert edit("build.play")["digest"] == plan["digest"]
             assert plan["deviceAccess"] and not plan["installed"] and not marker.exists()
             request = dict(confirm=True,port="/dev/mock",digest=plan["digest"])
             rev = call("studio.status")["revision"]
@@ -2180,18 +2194,21 @@ else:
             assert call("build.devices")["ports"] == ["/dev/mock"] and marker.exists()
             assert edit("build.install", **request)["verified"]
             dest = folder / plan["sdPath"].lstrip("/")
-            assert hashlib.sha256(dest.read_bytes()).hexdigest()==plan["digest"]
+            data = folder / plan["dataPath"].lstrip("/")
+            assert hashlib.sha256(dest.read_bytes()).hexdigest()==plan["moduleDigest"]
+            assert hashlib.sha256(data.read_bytes()).hexdigest()==plan["dataDigest"]
             dest.write_bytes(b"other game")
             conflict = call("build.install", True, revision=rev, **request)["conflict"]
-            assert dest.read_bytes()==b"other game" and hashlib.sha256(dest.read_bytes()).hexdigest()==conflict
+            assert dest.read_bytes()==b"other game" and conflict != plan["digest"]
             call("build.install", True, revision=rev, approved="bad", **request)
-            old = dest.parent.parent / dest.name
+            old = dest.parent.parent / (dest.stem+".py")
             old.write_bytes(b"old game")
             legacy = call("build.install", True, revision=rev, approved=conflict, **request)["legacy"]
             assert old.read_bytes()==b"old game" and dest.read_bytes()==b"other game"
             assert edit("build.install", approved=conflict, legacyApproved=legacy, **request)["verified"]
             assert old.with_suffix(".py.studio-previous").read_bytes()==b"old game" and not old.exists()
-            assert hashlib.sha256(dest.read_bytes()).hexdigest()==plan["digest"]
+            assert hashlib.sha256(dest.read_bytes()).hexdigest()==plan["moduleDigest"]
+            assert hashlib.sha256(data.read_bytes()).hexdigest()==plan["dataDigest"]
             print("Simulated install, conflict, backup and SD verification passed", flush=True)
         finally:
             server.stdin.close()

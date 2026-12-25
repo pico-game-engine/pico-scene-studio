@@ -5,6 +5,7 @@
 #include <QStringList>
 
 class QWidget;
+namespace GamePackage { struct Build; }
 
 struct InstallResult {
     QString device, error;
@@ -17,8 +18,8 @@ struct InstallRequest {
 };
 
 QStringList picoCalcPorts(QString &error);
-InstallResult installOnPicoCalc(QWidget *parent, const QString &name, const QByteArray &app,
+InstallResult installOnPicoCalc(QWidget *parent, const QString &name, const GamePackage::Build &game,
                                 const InstallRequest *request=nullptr);
 
-QString testInstalledGame(QWidget *parent, const QString &app, const QString &digest,
+QString testInstalledGame(QWidget *parent, const QString &app, const GamePackage::Build &game,
                           const QJsonObject &request, QJsonObject &result);

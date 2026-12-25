@@ -6,7 +6,7 @@ _screen = None
 
 
 def _record(offset):
-    with open(__file__, "rb") as source:
+    with open(_DATA_FILE, "rb") as source:
         source.seek(offset)
         data = json.loads(a2b_base64(source.readline()[7:]))
         if "rules" in data:
@@ -31,7 +31,7 @@ def _artwork(draw):
     side = min(width,height)
     x,y = (width-side)//2,(height-side)//2
     draw.fill_screen(0)
-    with open(__file__,"rb") as source:
+    with open(_DATA_FILE,"rb") as source:
         source.seek(_screen["image"])
         if source_side==side and not _levels:
             for row in range(0,side,4):

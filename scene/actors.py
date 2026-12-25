@@ -126,7 +126,7 @@ def _stream():
     try:
         for row in load:
             if row[4] not in _buffers and source is None:
-                source = open(__file__,"rb")
+                source = open(_DATA_FILE,"rb")
             _read_model(source,row[0],row[1:])
     finally:
         if source:

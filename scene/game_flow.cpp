@@ -426,19 +426,19 @@ QImage picture(const QJsonObject &node) {
     return image;
 }
 
-QByteArray appendPlayer(QByteArray app,const PlayWorld &world,QString &error) {
-    if (world.flow.isEmpty()) return app;
+void appendPlayer(QByteArray &app,QByteArray &records,const PlayWorld &world,QString &error) {
+    if (world.flow.isEmpty()) return;
     QFile runtime(":/scene/flow_app.py");
-    if (!runtime.open(QIODevice::ReadOnly)) { error=runtime.errorString(); return {}; }
+    if (!runtime.open(QIODevice::ReadOnly)) { error=runtime.errorString(); return; }
     app+="\n"+runtime.readAll()+"\n";
     QJsonObject offsets,levels;
     auto store=[&](const QJsonObject &data) {
-        const auto offset=app.size();
-        app+="#@flow "+QJsonDocument(data).toJson(QJsonDocument::Compact).toBase64()+"\n";
+        const auto offset=records.size();
+        records+="#@flow "+QJsonDocument(data).toJson(QJsonDocument::Compact).toBase64()+"\n";
         return offset;
     };
     const bool tiles=world.rooms.value(world.entry).tiles.has_value();
-    const auto clips=tiles?room_audio::writeClips(app,world):QMap<QString,int>{};
+    const auto clips=tiles?room_audio::writeClips(records,world):QMap<QString,int>{};
     for (auto it=world.flow.begin();it!=world.flow.end();++it) {
         auto node=it.value().toObject();
         node.remove("x"); node.remove("y");
@@ -446,10 +446,10 @@ QByteArray appendPlayer(QByteArray app,const PlayWorld &world,QString &error) {
             const auto &board=world.target.display;
             const int side=world.target.automatic ? 320 : qMin(board.width,board.height);
             auto image=picture(node).scaled(side,side,Qt::IgnoreAspectRatio,Qt::FastTransformation);
-            if (image.isNull()) {error="Invalid Game Flow artwork."; return {};}
+            if (image.isNull()) {error="Invalid Game Flow artwork."; return;}
             node.remove("art");
             node["side"]=side;
-            node["image"]=app.size();
+            node["image"]=records.size();
             // The player streams up to four rows, including a partial final strip.
             for (int y=0;y<side;y+=4) {
                 QByteArray strip;
@@ -459,7 +459,7 @@ QByteArray appendPlayer(QByteArray app,const PlayWorld &world,QString &error) {
                     strip.append(char(!world.target.automatic && board.monochrome() ?
                                       (qGray(pixel)>=128 ? 255 : 0) : author::pack332(pixel)));
                 }
-                app+="#@img "+strip.toBase64()+"\n";
+                records+="#@img "+strip.toBase64()+"\n";
             }
         }
         if (node["kind"]=="level") {
@@ -482,6 +482,5 @@ QByteArray appendPlayer(QByteArray app,const PlayWorld &world,QString &error) {
     }
     app+="FLOW, LEVELS, TILES = json.loads(a2b_base64(b'"+
         QJsonDocument(QJsonArray{offsets,levels,tiles}).toJson(QJsonDocument::Compact).toBase64()+"'))\n";
-    return app;
 }
 }

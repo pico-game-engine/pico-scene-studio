@@ -1,12 +1,24 @@
 #pragma once
 #include <QString>
+#include <QStringList>
 #include <QJsonObject>
 #include <QByteArray>
 
 namespace GamePackage {
 inline constexpr char gamesDir[] = "picoware/apps/games/";
+struct Build {
+    QByteArray module, data;
+    QString extension = ".py";
+    QStringList budget;
+    qsizetype size() const { return module.size()+data.size(); }
+    QString moduleDigest() const;
+    QString dataDigest() const;
+    QString digest() const;
+    QJsonObject details(const QString &name) const;
+};
+QString findTool(const QString &name);
 QString appName(const QString &projectName);
-QString write(const QString &path, const QString &name, const QByteArray &app, bool tiles, bool arena = false,
+QString write(const QString &path, const QString &name, const Build &game, bool tiles, bool arena = false,
               const QJsonObject &info = {}, bool flow = false);
 QString archiveProject(const QString &path, const QString &manifest, const QStringList &scenes);
 }

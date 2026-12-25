@@ -28,3 +28,9 @@ QString loadPlayWorld(const QString &manifest, const QString &entryPath, const S
                       const QString &editedPath, const Scene &edited, Library &library, PlayWorld &world);
 QByteArray buildPicoCalcApp(const PlayWorld &world, const Library &library, QString &error,
                             QStringList *bakedAssets = nullptr);
+
+// ZIP, USB and device tests share one deployable build. The explicit .py
+// export remains a self-contained source file for editing and simulation.
+namespace GamePackage { struct Build; }
+GamePackage::Build buildGame(const PlayWorld &world, const Library &library, QString &error,
+                             QStringList *bakedAssets = nullptr, bool singleFile = false);

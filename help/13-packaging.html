@@ -8,23 +8,29 @@
 <li>Click <b>Forget Profile…</b> and confirm. Studio forgets the destination and clears the active profile if necessary. The output folder and its files stay on disk.</li>
 </ol>
 
-<p>Choose <b>Build → Package Game…</b> to make one ZIP you can send to a player. It includes the playable app and installation instructions. The app follows the <a href="29-project-browser.html#board">Target board and Output colors</a> in Project Settings. Automatic adapts to the display at launch. A fixed package requires its selected resolution. The ZIP lists the target in README.txt.</p>
+<p>Choose <b>Build → Package Game…</b> to make one ZIP you can send to a player. It includes the player, a separate <b>.dat</b> file for game data and installation instructions. The app follows the <a href="29-project-browser.html#board">Target board and Output colors</a> in Project Settings. Automatic adapts to the display at launch. A fixed package requires its selected resolution. The ZIP lists the target in README.txt.</p>
 <p>For your own USB-connected device, choose <b>Build → Install on PicoCalc…</b>. See <a href="14-usb-install.html">Install a game on PicoCalc over USB</a>.</p>
+<h2>Prepare a precompiled player</h2>
+<ol>
+<li>Install MicroPython’s <code>mpy-cross</code> for your firmware version on the computer running Studio. For example, run <code>uv tool install mpy-cross</code> for the current release. Put the executable on PATH and restart Studio. Studio also checks <code>~/.local/bin</code>, the Picoware development location <code>~/pico/micropython/mpy-cross/build</code> and the usual Homebrew folders on macOS.</li>
+<li>Choose <b>Build → Check Game Compatibility</b>. Look for <b>Player .mpy</b> and <b>SD data</b> in Build Output. The device can load bytecode without compiling the Python source. If the compiler is missing, Studio reports <b>Player .py</b> and still stores the assets separately. A compiler error stops the build.</li>
+</ol>
 <h2>Package Beacon Run</h2>
 <ol>
 <li>Open <b>BeaconRun.picoproject</b>, or choose <b>Project → New 3D Exploration Game…</b> and name the folder <b>BeaconRun</b>.</li>
 <li>Choose <b>Build → Package Game…</b>. New and upgraded projects suggest <code>builds/</code>. You can choose another destination. For a project you can edit, use <a href="44-project-assets.html">Archive Project…</a>. The package follows <a href="34-game-flow.html">Game Flow</a> or starts at the opening scene. It includes rooms connected by doors. Current edits in an open, reachable room are included. A standalone scene packages directly.</li>
 <li>When <b>Package ready</b> appears, check the scene list and the SD game name. Click <b>Open output folder</b> to find the ZIP. You can rename the ZIP before sending it. The app name inside stays the same.</li>
 </ol>
-<p>Check the SD name when your project name contains spaces, punctuation or accents. For example, <b>Moon Run</b> becomes <b>Game_Moon_Run_3120cbde00.py</b> and <b>Moon_Run</b> stays <b>Game_Moon_Run.py</b>. The suffix stays the same on later builds. An older copy under a previous name remains on the card.</p>
+<p>Check the SD name when your project name contains spaces, punctuation or accents. For example, <b>Moon Run</b> becomes <b>Game_Moon_Run_3120cbde00</b> and <b>Moon_Run</b> stays <b>Game_Moon_Run</b>. The suffix stays the same on later builds. An older copy under a previous name remains on the card.</p>
 <p><img src="images/board-package.png" width="520" alt="Build Output listing the Cardputer target, Beacon Run rooms, game filename and saved ZIP location"></p>
 <h2>Install the game you received</h2>
 <ol>
-<li>Unzip the archive on your computer. Open <b>README.txt</b> for the game name and controls. In this example the game is <b>picoware/apps/games/Game_BeaconRun.py</b>. Its room geometry, billboard frames and rules are inside that file.</li>
-<li>Open your device storage on your computer and copy <b>Game_BeaconRun.py</b> into its <b>picoware/apps/games/</b> folder. Create the folder if needed. Check before replacing a game. If <b>picoware/apps/Game_BeaconRun.py</b> also exists, move that older copy off the card. Picoware can load it first even when you choose Games.</li>
+<li>Unzip the archive and read <b>README.txt</b> for the game name and controls. In this example the player is <b>Game_BeaconRun.mpy</b> and <b>Game_BeaconRun.dat</b> holds the room geometry, billboard frames and rules.</li>
+<li>Back up any older copies of this game on your computer. Move older players with the same name out of <b>picoware/apps/</b> and <b>picoware/apps/games/</b>. An old <b>.py</b> can hide a new <b>.mpy</b>.</li>
+<li>Copy both files from this ZIP to <b>picoware/apps/games/</b> on the SD card. Create the folder if needed. Keep the matching names and update the two files together.</li>
 <li>Start Picoware and open <b>Game_BeaconRun</b> under <b>Applications → Games</b>. Try the locked door, pick up the key and activate the beacon. Press <b>Center</b> again to restart, or <b>Back</b> to exit. Restart Picoware after replacing a loaded game.</li>
 </ol>
-<p>2D games use the same command. Package <b>GemTrail.picoproject</b> to get <b>Game_GemTrail.py</b> with the tile map and sprites embedded. Its README includes the collection game controls.</p>
+<p>2D games use the same command. Package <b>GemTrail.picoproject</b> to get a player and <b>Game_GemTrail.dat</b> with the map and sprites. Its README includes the collection game controls.</p>
 <h2>Fix a missing room</h2>
 <ol>
 <li>If the build fails, open the <b>Build Output</b> tab in <a href="15-workspace.html#tools">Tools</a> and read its last line. It identifies the source scene, the object number and asset name, and the destination it tried to load.</li>

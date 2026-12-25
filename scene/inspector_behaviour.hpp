@@ -46,7 +46,7 @@ inline void ObjectInspector::setupLogic() {
         if(current())locateRule(rule({"machine"}).index);
     });
     auto *removeStates=button(behaviour->box,"Remove state machine",[this]{writeRule({"machine"},{});});
-    bindings<<[=,this]{
+    bindings<<[=]{
         machine->setVisible(room());
         auto b=room()?rule({"machine"}):properties::Binding{};
         bool editable=b.index>=0 && !b.ambiguous;
@@ -103,7 +103,7 @@ inline void ObjectInspector::setupLogic() {
     auto *patrol=components->addAction("Patrol",[this]{
         if(writeRule(properties::motions,"patrol",actorDefault("patrol")))reveal(movement);
     });
-    bindings<<[=,this]{
+    bindings<<[=]{
         patrol->setVisible(room());
         if(!room())return;
         auto b=rule(properties::motions);
@@ -130,7 +130,7 @@ inline void ObjectInspector::setupMedia() {
     });
     auto *remove=button(animation->box,"Remove timeline",[this]{writeRule({"timeline"},{});});
     button(animation->box,"Asset Editor",[this]{e.toolsForRibbon.editAsset->trigger();});
-    bindings<<[=,this]{
+    bindings<<[=]{
         if(!animation->available)return;
         auto a=e.library.constFind(object().asset);
         auto b=rule({"timeline"});
@@ -201,7 +201,7 @@ inline void ObjectInspector::setupDetails() {
         int count=0;
         if(e.prepareLinked(draft,"unlink",count).isEmpty())e.applyLinked(std::move(draft));
     });
-    bindings<<[=,this]{
+    bindings<<[=]{
         if(!freeProp())return;
         const auto &o=object();
         const auto link=QUuid(o.prefab["source"].toString());

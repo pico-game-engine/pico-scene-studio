@@ -16,7 +16,8 @@ def run(script, card, upload, **inputs):
     board = SimpleNamespace(BOARD_ID=1, BOARD_PICOCALC_PICO_2W=1)
     storage = SimpleNamespace(Storage=lambda: SimpleNamespace(mount_vfs=lambda: True))
     modules = {"picoware.system.boards": board, "picoware.system.storage": storage}
-    with patch.dict(sys.modules, modules), patch("os.sync", create=True):
+    with patch.dict(sys.modules, modules), patch("os.sync", create=True), patch.object(
+            sys, "implementation", SimpleNamespace(_mpy=6, **vars(sys.implementation))):
         exec(code, inputs)
 
 
@@ -35,19 +36,27 @@ def check(root):
     game = old.parent / "games" / old.name
     backup = old.with_suffix(".py.studio-previous")
 
-    def install(approved="", legacy=""):
+    assets = b"rooms" * 2048
+    sidecar = game.with_suffix(".dat")
+    (root / "data.bin").write_bytes(assets)
+
+    def identity(ext, player, records):
+        return digest((ext+digest(player)+(digest(records) if records else "")).encode())
+
+    def install(approved="", legacy="", ext=".py"):
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
-            run(script, card, root, APP_NAME="Game_Test", EXPECTED=digest(data),
+            run(script, card, root, APP_NAME="Game_Test", EXPECTED=identity(ext,data,assets),
+                MODULE_HASH=digest(data), DATA_HASH=digest(assets), EXT=ext,
                 APPROVED=approved, LEGACY_APPROVED=legacy)
         return output.getvalue().strip().splitlines()[-1]
 
-    success = "STUDIO_VERIFIED " + digest(data)
+    success = "STUDIO_VERIFIED " + identity(".py",data,assets)
     assert install() == success and game.read_bytes() == data and not old.exists()
     assert install() == success
     game.write_bytes(b"existing")
     old.write_bytes(b"legacy")
-    previous, existing = digest(b"legacy"), digest(b"existing")
+    previous, existing = digest(b"legacy"), identity(".py",b"existing",assets)
     assert install() == "STUDIO_LEGACY " + previous
     assert install(legacy=previous) == "STUDIO_CONFLICT " + existing
     assert game.read_bytes() == b"existing" and old.read_bytes() == b"legacy"
@@ -61,6 +70,58 @@ def check(root):
     assert install(existing, previous) == success
     assert backup.read_bytes() == b"legacy" and not old.exists()
     assert game.read_bytes() == data and install() == success
+    assert sidecar.read_bytes() == assets
+    sidecar.write_bytes(b"changed")
+    changed = identity(".py",data,b"changed")
+    assert install() == "STUDIO_CONFLICT " + changed
+    assert install(approved=existing).startswith("STUDIO_ERROR ")
+    assert sidecar.read_bytes() == b"changed"
+    (root/"data.bin").write_bytes(b"bad")
+    assert install(approved=changed).startswith("STUDIO_ERROR ")
+    assert sidecar.read_bytes() == b"changed" and game.read_bytes() == data
+    (root/"data.bin").write_bytes(assets)
+
+    # A failed final rename must restore both original files.
+    from os import rename
+    def fail_commit(source, target):
+        if source.endswith(".mpy.studio-new"):
+            raise OSError("SD failure")
+        rename(source, target)
+    with patch("os.rename", fail_commit):
+        assert install(approved=changed,ext=".mpy").startswith("STUDIO_ERROR ")
+    assert sidecar.read_bytes() == b"changed" and game.read_bytes() == data
+    sidecar.unlink()
+    original = identity(".py",data,None)
+    assert install(ext=".mpy") == "STUDIO_CONFLICT " + original
+    assert install(approved=original, ext=".mpy") == "STUDIO_VERIFIED " + identity(".mpy",data,assets)
+    assert not game.exists() and game.with_suffix(".mpy").read_bytes() == data and sidecar.read_bytes() == assets
+    assert not list(game.parent.glob("*.studio-*"))
+    # Device Play must reject a stale data file or a competing source module.
+    play = (Path(__file__).resolve().parents[1] / "scene/device_play.py").read_text()
+    verify = play[play.index("def verify("):play.index("def capture(")].replace('"/sd/', '"'+card.as_posix()+'/')
+    env = dict(APP="Game_Test", EXT=".mpy", MODULE_HASH=digest(data), DATA_HASH=digest(assets),
+               sys=sys, hashlib=hashlib)
+    exec(verify, env)
+    vm = SimpleNamespace(storage=SimpleNamespace(exists=lambda p:(card / p).exists()))
+    env["verify"](vm)
+    for path in (game, sidecar):
+        path.write_bytes(b"stale")
+        try:
+            env["verify"](vm)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(path)
+        path.unlink()
+    sidecar.write_bytes(assets)
+
+    # Interrupted replacement, after promoting only the data.
+    module = game.with_suffix(".mpy")
+    module.rename(str(module)+".studio-old")
+    sidecar.rename(str(sidecar)+".studio-old")
+    sidecar.write_bytes(b"interrupted")
+    assert install(ext=".mpy") == "STUDIO_VERIFIED " + identity(".mpy",data,assets)
+    assert module.read_bytes()==data and sidecar.read_bytes()==assets
     old.write_bytes(b"another")
     assert install().startswith("STUDIO_ERROR ")
     assert backup.read_bytes() == b"legacy" and old.read_bytes() == b"another"

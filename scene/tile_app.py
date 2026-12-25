@@ -1,4 +1,4 @@
-# Picoware tile collection game. The editor embeds the map and indexed sprites below.
+# Picoware tile collection game.
 import json
 from binascii import a2b_base64
 from time import ticks_ms, ticks_diff, ticks_add

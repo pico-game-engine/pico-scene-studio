@@ -325,7 +325,8 @@ def _progress(vm, action, slot, items):
     collect()
     try:
         if slot:
-            path = __file__+"."+slot+".sav"
+            # Keep existing save slots when upgrading a .py game to bytecode.
+            path = __file__.rsplit(".", 1)[0]+".py."+slot+".sav"
         if action in ("checkpoint", "save"):
             now = ticks_ms()
             timers = {k:[max(1,ticks_diff(v[0],now)),v[1]] for k,v in _timers.items()}

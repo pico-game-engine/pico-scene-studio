@@ -117,10 +117,20 @@ def deliver(s, folder, name, play):
     assert play("reopened") == trace
     assert s.call("build.check")["bytes"] > 0
     archive = folder / (name + ".zip")
-    assert s.call("build.package", path=archive.name)["bytes"] == archive.stat().st_size
+    result = s.call("build.package", path=archive.name)
+    assert result["bytes"] == archive.stat().st_size
+    preview = s.edit("build.install")
+    assert result["digest"] == preview["digest"] and not preview["installed"]
     with zipfile.ZipFile(archive) as package:
         assert package.testzip() is None
-        assert f"picoware/apps/games/Game_{name}.py" in package.namelist()
+        base = f"picoware/apps/games/Game_{name}"
+        ext = ".mpy" if result["compiled"] else ".py"
+        assert set(package.namelist()) == {base+ext, base+".dat", "README.txt"}
+        assert result["dataBytes"] == len(package.read(base+".dat")) > 0
+        assert result["moduleBytes"] == len(package.read(base+ext)) > 0
+        assert b"#@start " not in package.read(base+ext)
+        if result["compiled"]:
+            assert package.read(base+ext).startswith(b"M\x06")
     if len(sys.argv) > 2:
         with (Path(sys.argv[2]) / archive.name).open("xb") as out:
             out.write(archive.read_bytes())

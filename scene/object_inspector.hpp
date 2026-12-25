@@ -355,7 +355,7 @@ inline void ObjectInspector::setupTransform(QWidget *existing) {
         message({});e.applyTransform(e.selected,o);
     });
     auto *group=button(transform->box,"Transform Group",[this]{e.groupTransform->trigger();});
-    bindings<<[=,this]{
+    bindings<<[=]{
         const bool editable=valid() && !object().placement;
         link->setVisible(editable);link->setChecked(linkScale);
         group->setVisible(e.selection.size()>1);
@@ -401,7 +401,7 @@ inline void ObjectInspector::setupIdentity() {
     button(tools,"Solo",[this]{e.setVisibility(Editor::Visibility::Isolate);});
     auto *id=button(identity->box,"Copy object ID",[this]{if(current())QApplication::clipboard()->setText(properties::key(object()));});
     identity->box->addWidget(text("Labels, hiding and locking affect the editor only."));
-    bindings<<[=,this]{
+    bindings<<[=]{
         if(!valid()) return;
         auto common=[this](QLineEdit *w,QString Object::*member){
             auto v=object().*member;
@@ -433,7 +433,7 @@ inline void ObjectInspector::setupIdentity() {
             if(e.scene.objects[i].asset==object().asset && e.scene.objects[i].selectable()) hits.insert(i);
         e.changeSelection(hits,SelectOperation::Replace);
     });
-    bindings<<[=,this]{
+    bindings<<[=]{
         if(!appearance->available) return;
         replace->clear();
         for(auto it=e.library.cbegin();it!=e.library.cend();++it) {
@@ -497,7 +497,7 @@ inline void ObjectInspector::setupInteraction() {
     auto *finish=toggle("Finish game","Finish",&ObjectEvent::finish);
     interaction->box=outer;
     outer->addWidget(e.objectNodes);
-    bindings<<[=,this]{
+    bindings<<[=]{
         if(!freeProp())return;
         auto &v=object().event;
         interaction->heading->setText(v.trigger.isEmpty()?"Interaction":v.trigger=="touch"?"Interaction   ·   Touch":"Interaction   ·   Interact");
@@ -579,7 +579,7 @@ inline void ObjectInspector::setupCollision() {
     auto *overlay=check(collision,"Show box in 2D Layout","ShowBox",[this](bool){schedule();});
     auto *hint=text();collision->box->addWidget(hint);
     auto *component=components->addAction("Collision box",[this,fit]{fit();reveal(collision);});
-    bindings<<[=,this]{
+    bindings<<[=]{
         component->setVisible(room());
         if(e.layoutView->inspectorBox) {e.layoutView->inspectorBox.reset();e.layoutView->update();}
         if(!room())return;

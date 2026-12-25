@@ -2255,16 +2255,70 @@ struct StudioTest {
         host.buildApp(Editor::BuildTarget::Package);
         const auto files=unzip(zip);
         CHECK(files["README.txt"].contains("Cardputer"));
-        CHECK(files["picoware/apps/games/Game_BeaconRun.py"].contains("TARGET_SIZE = (240, 135)"));
+        const auto base=QStringLiteral("picoware/apps/games/Game_BeaconRun");
+        CHECK(files[base+".dat"].contains("#@start "));
+        CHECK(files[base+".mpy"].startsWith("M\x06") || files[base+".py"].contains("TARGET_SIZE = (240, 135)"));
+        CHECK(!files[base+".py"].contains("#@start ") && !files[base+".mpy"].contains("#@start "));
         CHECK(host.buildLog.contains("Cardputer"));
         QTest::qWait(45);
+        host.buildText->moveCursor(QTextCursor::End);
         capture(host.toolShelf->panel,"board-package");
         host.buildWindow->reject();
         host.buildApp(Editor::BuildTarget::Check);
         QTest::qWait(45);
+        host.buildText->moveCursor(QTextCursor::End);
         capture(host.toolShelf->panel,"board-check");
         host.buildWindow->reject();
-        host.newProject(false,Starter::Tiles,root.filePath("Gems"));
+        host.newProject(false,Starter::Tiles,root.filePath("GemTrail"));
+#ifdef Q_OS_UNIX
+        // Exercise the real prompts, including Cancel. Only the test double
+        // can be selected. check_install.py separately runs the SD transaction.
+        const auto remote=root.filePath("mpremote");
+        CHECK(writeBytesToFile(remote,R"SH(#!/bin/sh
+if [ "$2" = list ]; then
+    echo "/dev/example TEST123 2e8a:0005 PicoCalc"
+elif [ "$3" = soft-reset ]; then
+    if grep -q "^LEGACY_APPROVED = ''" "$7"; then
+        printf 'STUDIO_LEGACY %064d\n' 1
+    elif grep -q "^APPROVED = ''" "$7"; then
+        printf 'STUDIO_CONFLICT %064d\n' 2
+    else
+        sed -n "s/^EXPECTED = '\(.*\)'/STUDIO_VERIFIED \1/p" "$7"
+    fi
+fi
+)SH").isEmpty());
+        CHECK(QFile::setPermissions(remote,QFile::ReadOwner|QFile::ExeOwner));
+        const auto path=qgetenv("PATH");
+        qputenv("PATH",root.path().toUtf8()+":"+path);
+        CHECK(GamePackage::findTool("mpremote")==remote);
+        for(bool cancel:{true,false}) {
+            int prompts=0;
+            QTimer answer;
+            QObject::connect(&answer,&QTimer::timeout,&host,[&] {
+                auto *box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                if(!box) return;
+                CHECK(box->defaultButton()==box->button(QMessageBox::Cancel));
+                const bool legacy=++prompts==1;
+                CHECK(prompts<=2 && box->text().contains("Game_GemTrail.dat"));
+                capture(box,legacy?"usb-move":"usb-replace");
+                if(!legacy && cancel) box->reject();
+                else for(auto *button:box->buttons()) if(box->buttonRole(button)==QMessageBox::AcceptRole) {
+                    button->click();
+                    break;
+                }
+            });
+            answer.start(50);
+            host.buildApp(Editor::BuildTarget::Device);
+            answer.stop();
+            CHECK(prompts==2);
+            CHECK(host.buildLog.contains("Installed and verified")!=cancel);
+        }
+        qputenv("PATH",path);
+        QTest::qWait(45);
+        host.buildText->moveCursor(QTextCursor::End);
+        capture(host.toolShelf->panel,"usb-install");
+        host.buildWindow->reject();
+#endif
         select(-1,12,true);
         host.togglePlayAction->trigger();
         CHECK(host.tileWorkspace && host.tileWorkspace->screen().monochrome());
@@ -4549,9 +4603,12 @@ struct StudioTest {
         auto bytes=buildPicoCalcApp(world,library,error);
         CHECK(error.isEmpty() && bytes.contains("FLOW, LEVELS, TILES"));
         auto package=root.filePath("Flow.zip");
-        CHECK(GamePackage::write(package,"Game_Flow",bytes,false,false,{},true).isEmpty());
+        const auto deployment=buildGame(world,library,error);
+        CHECK(error.isEmpty() && deployment.data.contains("#@flow ") && !deployment.module.contains("#@flow "));
+        CHECK(GamePackage::write(package,"Game_Flow",deployment,false,false,{},true).isEmpty());
         auto contents=unzip(package);
-        CHECK(contents.value("picoware/apps/games/Game_Flow.py")==bytes);
+        CHECK(contents.value("picoware/apps/games/Game_Flow"+deployment.extension)==deployment.module);
+        CHECK(contents.value("picoware/apps/games/Game_Flow.dat")==deployment.data);
         CHECK(contents.value("README.txt").contains("menu item"));
         // Prompt changes in the player must leave room offsets byte-accurate.
         auto marker=QByteArray("ENTRY, HUD, ROOMS, HAS_CHIME = json.loads(a2b_base64(b'");
@@ -5617,13 +5674,16 @@ struct StudioTest {
             CHECK(loadPlayWorld(manifest,path,entry,path,entry,library,world).isEmpty());
             auto bytes=buildPicoCalcApp(world,library,error);
             CHECK(error.isEmpty() && bytes.contains("def start("));
-            CHECK(GamePackage::write(folder+".zip","Game_Test",bytes,bool(entry.tiles),bool(entry.arena),
+            const auto deployed=buildGame(world,library,error);
+            CHECK(error.isEmpty() && !deployed.module.isEmpty() && !deployed.data.isEmpty());
+            CHECK(GamePackage::write(folder+".zip","Game_Test",deployed,bool(entry.tiles),bool(entry.arena),
                                      {{"author","Sample Author"}}).isEmpty());
             const auto game = unzip(folder+".zip");
             CHECK(game.value("README.txt").contains("Sample Author"));
             CHECK(game.value("README.txt").contains("Applications > Games"));
             CHECK(!game.contains("picoware/apps/Game_Test.py"));
-            CHECK(game.value("picoware/apps/games/Game_Test.py")==bytes);
+            CHECK(game.value("picoware/apps/games/Game_Test"+deployed.extension)==deployed.module);
+            CHECK(game.value("picoware/apps/games/Game_Test.dat")==deployed.data);
             const auto scenes = projectScenes(manifest);
             CHECK(scenes.size()==world.rooms.size());
             CHECK(GamePackage::archiveProject(folder+"-source.zip",manifest,scenes).isEmpty());
@@ -5657,7 +5717,7 @@ struct StudioTest {
         auto *search = reader->findChild<QLineEdit*>();
         auto *topics = reader->findChild<QListWidget*>();
         CHECK(topics->count()>=28);
-        for (auto term : {"indexForId","streamRadius","Stream scenery in a C++ game","PicoTennis","Lob projectile","Test Installed Game","Review Unused Assets","Share Scene Rules","Example games","Skyline.xm","Firefly.mid","Controller lane","Gem Patrol","tiles.actor","midi.lane","midi.live","graph.draft","studio.recovery","Route result","tiles.edit","hud.edit","studio.log","city.place","studio.pie","build.install","asset.generate","object.event","terrain.sculpt","studio.settings","prefab.update","project.dashboard","project.create_level","world.update","play.project","Copy node ID","Audio reward","graph.set_arguments","studio.coverage","Split branches","Signal or timeout","graph.place_clip","MIDI","tracker","Share input","VGM","Open Audio Studio","MCP","Subgraphs","Shield Practice","Interaction denied","Wait Then","Collect N","Object Properties","Open Object Properties from the pie menu","Add components","Link scale axes","Fit box to model","Project Assets","Upgrade Project","Project tracks","Rule Explorer","object tabs","Use layers","Tools dock","Audio Studio","piano roll","Sound FX","music loop","pickup sound","Target board","Preview board","Customize ribbon","key tips","Space X","divider between them","Resize the Node Editor","Command palette","Debug Scene","Package and Reveal","Create and Play","Solo selected layer","Live node updates","Preview a draft Game Flow","Build did not run","Guard patrol","Graph diagnostics","Typed reward","UI Designer","First game walkthrough","Estimated startup peak","Beacon Run","World Map","Advance quest","Remember room","Watch for player","Edit collision box","Camera timeline","Insert Linked Prefab","Sky Ferry","Run prop function","Collision box","State machine","Performance profiler","Design panel","Cloud Run","Round Trip","Edit waypoints","Bind control","Input cooldown","Calculate variable","Camera pan","Animation state","Breakpoint","Switchyard","Track manager","Design HUD","Stream scenery","Props collide","Save Prop Prefab","Pick in view","Trade items","Answer chosen","Set checkpoint","Market Day","Random item","Game Settings","HUD item indicator","AND NOT","Timer expires","Repeat timer","Beat the Clock","Open target","Play Inspector","Set counter","Game Flow","Title Menu Setup","Fail level","Back Up and Install","Applications → Games","Logo Editor","Edit Logo","Game Flow canvas","Project Browser","Recover scene","Check Game Compatibility","Archive Project","Customize pie menus","Hover help","Scene node reference","Play sound","Project Dashboard","Duplicate level","Save, check and package",
+        for (auto term : {"mpy-cross","brew install mpremote","dataDigest","indexForId","streamRadius","Stream scenery in a C++ game","PicoTennis","Lob projectile","Test Installed Game","Review Unused Assets","Share Scene Rules","Example games","Skyline.xm","Firefly.mid","Controller lane","Gem Patrol","tiles.actor","midi.lane","midi.live","graph.draft","studio.recovery","Route result","tiles.edit","hud.edit","studio.log","city.place","studio.pie","build.install","asset.generate","object.event","terrain.sculpt","studio.settings","prefab.update","project.dashboard","project.create_level","world.update","play.project","Copy node ID","Audio reward","graph.set_arguments","studio.coverage","Split branches","Signal or timeout","graph.place_clip","MIDI","tracker","Share input","VGM","Open Audio Studio","MCP","Subgraphs","Shield Practice","Interaction denied","Wait Then","Collect N","Object Properties","Open Object Properties from the pie menu","Add components","Link scale axes","Fit box to model","Project Assets","Upgrade Project","Project tracks","Rule Explorer","object tabs","Use layers","Tools dock","Audio Studio","piano roll","Sound FX","music loop","pickup sound","Target board","Preview board","Customize ribbon","key tips","Space X","divider between them","Resize the Node Editor","Command palette","Debug Scene","Package and Reveal","Create and Play","Solo selected layer","Live node updates","Preview a draft Game Flow","Build did not run","Guard patrol","Graph diagnostics","Typed reward","UI Designer","First game walkthrough","Estimated startup peak","Beacon Run","World Map","Advance quest","Remember room","Watch for player","Edit collision box","Camera timeline","Insert Linked Prefab","Sky Ferry","Run prop function","Collision box","State machine","Performance profiler","Design panel","Cloud Run","Round Trip","Edit waypoints","Bind control","Input cooldown","Calculate variable","Camera pan","Animation state","Breakpoint","Switchyard","Track manager","Design HUD","Stream scenery","Props collide","Save Prop Prefab","Pick in view","Trade items","Answer chosen","Set checkpoint","Market Day","Random item","Game Settings","HUD item indicator","AND NOT","Timer expires","Repeat timer","Beat the Clock","Open target","Play Inspector","Set counter","Game Flow","Title Menu Setup","Fail level","Back Up and Install","Applications → Games","Logo Editor","Edit Logo","Game Flow canvas","Project Browser","Recover scene","Check Game Compatibility","Archive Project","Customize pie menus","Hover help","Scene node reference","Play sound","Project Dashboard","Duplicate level","Save, check and package",
                           "Set category", "Blender executable", "Send to Studio", "Cancel a Blender edit", "Bake in Blender",
                           "Save to Library and Return to Scene", "compact library", "Quad View", "Review bake",
                           "Delete from Library", "Rename in Library", "Select in Scene",

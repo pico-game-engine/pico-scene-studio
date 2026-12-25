@@ -4374,18 +4374,18 @@ void Editor::buildApp(BuildTarget targetKind) {
             QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes) return;
     }
     QStringList bakedAssets;
-    const auto bytes = buildPicoCalcApp(world, assets, error, &bakedAssets);
+    const auto game = buildGame(world,assets,error,&bakedAssets,targetKind==BuildTarget::AppFile);
     if (!error.isEmpty()) { fail(error); return; }
-    report<<runtimeBudget(bytes);
+    report<<game.budget;
     if (!bakedAssets.isEmpty()) {
         report << "" << "Textures baked to face colors" << bakedAssets;
         qInfo().noquote() << "PicoCalc textures baked to face colors:" << bakedAssets.join(", ");
     }
-    qInfo() << "Picoware app generated," << bytes.size() << "bytes";
+    qInfo() << "Picoware app generated," << game.size() << "bytes";
     if (targetKind == BuildTarget::Check) {
         lastOutput.clear();
         checkRevision=revision;
-        report << "" << "Build check passed" << QString("SD app size   %1 bytes").arg(bytes.size())
+        report << "" << "Build check passed" << QString("SD app size   %1 bytes").arg(game.size())
                << "Device heap and frame time require testing on hardware.";
         buildLog = report.join('\n');
         showBuildOutput();
@@ -4410,9 +4410,9 @@ void Editor::buildApp(BuildTarget targetKind) {
             if(!issue.isEmpty()) { fail(issue);return; }
             const auto port=QInputDialog::getItem(this,"Test Installed Game","Run "+app+" and restart this PicoCalc?",ports,0,false,&ok);
             if(!ok) return;
-            const auto digest=QString::fromLatin1(QCryptographicHash::hash(bytes,QCryptographicHash::Sha256).toHex());
+            const auto digest=game.digest();
             QJsonObject result;
-            issue=testInstalledGame(this,app,digest,{{"keys",keys},{"port",port},{"digest",digest},{"confirm",true},{"capture",true}},result);
+            issue=testInstalledGame(this,app,game,{{"keys",keys},{"port",port},{"digest",digest},{"confirm",true},{"capture",true}},result);
             if(!issue.isEmpty()) {fail(issue);return;}
             report<<"Device Play · "+port<<QString::fromUtf8(QJsonDocument(result["stats"].toObject()).toJson());
             buildLog=report.join('\n');
@@ -4425,12 +4425,12 @@ void Editor::buildApp(BuildTarget targetKind) {
             box.exec();
             return;
         }
-        const auto install = installOnPicoCalc(this,app,bytes);
+        const auto install = installOnPicoCalc(this,app,game);
         if (install.cancelled) {attempt.clear();return;}
         if (!install.device.isEmpty()) report << "Device   " + install.device;
         lastOutput.clear();
         if (install.error.isEmpty()) {
-            report << "" << "Installed and verified" << "SD checksum matched. Use Build → Test Installed Game… for a separate launch check." << "SD game   " + QString::fromLatin1(GamePackage::gamesDir) + app + ".py"
+            report << "" << "Installed and verified" << "Both SD checksums matched. Use Build → Test Installed Game… for a separate launch check." << "SD game   " + QString::fromLatin1(GamePackage::gamesDir) + app + game.extension + " and " + app + ".dat"
                    << "Open " + app + " under Applications → Games.";
             statusBar()->showMessage("Installed. Open " + app + " under Applications → Games.");
         } else {
@@ -4461,11 +4461,11 @@ void Editor::buildApp(BuildTarget targetKind) {
     if (output.isEmpty()) {attempt.clear();return;}
     const QFileInfo target(output);
     const QString app = package ? GamePackage::appName(name) : target.completeBaseName();
-    error = package ? GamePackage::write(output,app,bytes,opening.tiles.has_value(),opening.arena.has_value(),projectInfo(project),!world.flow.isEmpty()) : writeBytesToFile(output,bytes);
+    error = package ? GamePackage::write(output,app,game,opening.tiles.has_value(),opening.arena.has_value(),projectInfo(project),!world.flow.isEmpty()) : writeBytesToFile(output,game.module);
     if (!error.isEmpty()) { fail("Cannot write "+output + ": " + error); return; }
     report << "" << (package ? "Package ready" : "App built")
-           << QString("SD game   %1%2.py (%3 bytes)").arg(GamePackage::gamesDir,app).arg(bytes.size());
-    if (package) report << "Install instructions   README.txt";
+           << QString("SD game   %1%2%3 (%4 bytes)").arg(GamePackage::gamesDir,app,game.extension).arg(game.module.size());
+    if (package) report << "SD data   "+app+".dat" << "Install instructions   README.txt";
     report << "Saved to   " + QDir::toNativeSeparators(output);
     lastOutput = output;
     if(package) {packageRevision=revision;packagePath=output;}
