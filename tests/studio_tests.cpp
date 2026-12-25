@@ -917,12 +917,39 @@ struct StudioTest {
         };
         success->menu()->popup(success->mapToGlobal(QPoint()));
         auto *sound=success->menu()->actions().at(1);
-        CHECK(sound->text()=="Play sound…");
+        CHECK(sound->text()=="Play sound");
         sound->trigger();success->menu()->hide();
-        CHECK(applyFx && !host.nodeEditor->pending());
+        auto *clips=host.nodeEditor->findChild<QComboBox*>("NodeValueChoices");
+        CHECK(!applyFx && host.nodeEditor->pending() && canvas->isVisible());
+        CHECK(canvas->current()>=0 && canvas->graph[canvas->current()].op=="sound");
+        CHECK(clips && clips->isVisible() && clips->currentText()=="Coin" && clips->findText("Meadow")<0);
+        const auto created=logic::encode(canvas->graph);
+        clips->showPopup();QTest::keyClick(clips->view(),Qt::Key_Escape);
+        CHECK(logic::encode(canvas->graph)==created && !applyFx);
+        // Add Step uses the same insertion path, including timed one-shot music.
+        QPushButton *addStep=nullptr;
+        for(auto *b:host.nodeEditor->findChildren<QPushButton*>())if(b->text()=="Add Step…")addStep=b;
+        CHECK(addStep && addStep->isEnabled());
+        QTimer::singleShot(0,addStep,[]{
+            auto *delay=qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+            CHECK(delay);
+            delay->setIntValue(200);delay->accept();
+        });
+        addStep->click();
+        auto *actions=qobject_cast<QMenu*>(QApplication::activePopupWidget());
+        CHECK(actions);
+        for(auto *a:actions->actions())if(a->text()=="Play music once"){a->trigger();break;}
+        actions->hide();
+        CHECK(!applyFx && canvas->current()>=0 && canvas->graph[canvas->current()].op=="musicOnce");
+        CHECK(clips->isVisible() && clips->currentText()=="Meadow" && clips->findText("Coin")<0);
+        canvas->history(true);
+        CHECK(logic::encode(canvas->graph)==created);
+        host.nodeEditor->locateNode(canvas->graph.size()-1);
         QString effect;
         for(const auto &c:audio_studio::factoryClips())if(c.effect){effect=c.value;break;}
-        CHECK(applyFx(effect));
+        CHECK(clips->findData(effect)>=0 && clips->currentData()!=effect);
+        clips->activated(clips->findData(effect));
+        CHECK(!applyFx && canvas->graph.last().value==effect);
         CHECK(host.nodeEditor->pending() && host.nodeEditor->apply());
         CHECK(host.scene.rules.last().toArray().at(0)=="success:"+host.scene.objects[6].id.toString(QUuid::WithoutBraces));
         CHECK(host.scene.rules.last().toArray().at(4)==effect);
@@ -957,7 +984,9 @@ struct StudioTest {
         applyFx={};
         contact->menu()->popup(contact->mapToGlobal(QPoint()));
         contact->menu()->actions().at(1)->trigger();contact->menu()->hide();
-        CHECK(applyFx && applyFx(effect) && host.nodeEditor->apply());
+        CHECK(!applyFx && clips->isVisible() && clips->currentText()=="Coin");
+        clips->activated(clips->findData(effect));
+        CHECK(!applyFx && host.nodeEditor->apply());
         host.nodeEditor->editAudio=audioEditor;
         host.openNodes();QTest::qWait(60);
         CHECK(events->isVisible() && events->graph.size()==2);
@@ -969,7 +998,7 @@ struct StudioTest {
             (100./(events->world({100,0}).x()-events->world({}).x()));
         QTest::mouseClick(events,Qt::LeftButton,{},local.toPoint());
         auto *contactMenu=qobject_cast<QMenu*>(QApplication::activePopupWidget());
-        CHECK(contactMenu && contactMenu->actions().at(1)->text()=="Play sound…");
+        CHECK(contactMenu && contactMenu->actions().at(1)->text()=="Play sound");
         contactMenu->close();
         auto preset=studio_nodes::objectPresets().first();
         const auto beforeReplace=serialize(host.scene,host.library);
@@ -3480,6 +3509,32 @@ fi
         flow->editAudio=[&](audio_studio::Clip clip,audio_studio::ApplyTrack apply){
             CHECK(clip.effect && clip.value==effects.first());applyClip=apply;
         };
+        QMenu *flowAdd=nullptr;
+        for(auto *b:flow->findChildren<QToolButton*>())if(b->text()=="Add Node")flowAdd=b->menu();
+        QPushButton *flowUndo=nullptr;
+        for(auto *b:flow->findChildren<QPushButton*>())if(b->text()=="Undo")flowUndo=b;
+        CHECK(flowAdd && flowUndo);
+        const auto beforeAudio=flow->document();
+        for(QString kind:{"music","sound"}) {
+            flowAdd->aboutToShow();
+            for(auto *a:flowAdd->actions())if(a->text()==flow::name(kind)){a->trigger();break;}
+            const auto draft=flow->document();
+            CHECK(!applyClip && draft.size()==beforeAudio.size()+1);
+            auto *tracks=flow->findChild<QComboBox*>("FlowClipChoices");
+            CHECK(tracks && tracks->isVisible() && tracks->count()>1);
+            CHECK(tracks->currentText()==(kind=="music"?"Meadow":"Coin"));
+            CHECK(tracks->findText(kind=="music"?"Coin":"Meadow")<0);
+            const auto node=draft["n1"].toObject();
+            CHECK(node["kind"]==kind && node["clip"]==tracks->currentData().toString());
+            tracks->showPopup();QTest::keyClick(tracks->view(),Qt::Key_Escape);
+            CHECK(flow->document()==draft && !applyClip);
+            tracks->setCurrentIndex((tracks->currentIndex()+1)%tracks->count());
+            const auto selected=tracks->currentData().toString();
+            tracks->activated(tracks->currentIndex());
+            CHECK(!applyClip && flow->document()["n1"].toObject()["clip"]==selected);
+            flowUndo->click();CHECK(flow->document()==draft);
+            flowUndo->click();CHECK(flow->document()==beforeAudio);
+        }
         flow->restoreDraft({{"start",QJsonObject{{"kind","start"},{"to",QJsonArray{"n1"}}}},
                             {"n1",QJsonObject{{"kind","sound"},{"clip",effects.first()},{"to",QJsonArray{"n2"}},{"x",240}}},
                             {"n2",QJsonObject{{"kind","exit"},{"x",480}}}});

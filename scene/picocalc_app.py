@@ -64,8 +64,60 @@ def _mesh_from_data(data):
     return mesh
 
 
-def _mesh_batches(rows):
-    return [(owner, caster, _mesh(data)) for owner, caster, data in rows]
+def _batch(source):
+    line = source.readline()
+    if not line.startswith(b"#@batch "):
+        raise ValueError("Missing geometry batch")
+    return json.loads(line[8:])
+
+
+def _geometry(source, size, collision=False):
+    # The partition tree and broad-phase bounds stay live. Each payload
+    # consists of independently compressed groups of at most 26 triangles.
+    begin = source.tell()
+    end = begin + size
+    if _sd_stream:
+        source.seek(end)
+        return (begin, end)
+    items = bytearray() if collision else []
+    while source.tell() < end:
+        owner, caster, encoded = _batch(source)
+        if collision:
+            items.extend(_unpack(encoded))
+        else:
+            items.append((owner, caster, _mesh(encoded)))
+    return items
+
+
+# Pin individual batches, including those in multi-batch partitions. A
+# rotating cache misses on every frame when draw order exceeds capacity.
+_mesh_cache = {}
+_cache_left = 0
+
+
+def _stream_batches(source, span):
+    global _cache_left
+    at, end = span
+    while at < end:
+        cached = _mesh_cache.get(at)
+        if cached is not None:
+            at, batch = cached
+            yield batch
+            continue
+        start = at
+        source.seek(start)
+        owner, caster, encoded = _batch(source)
+        at = source.tell()
+        if owner in _hidden or caster in _hidden or owner in _invisible or caster in _invisible:
+            continue
+        data = _unpack(encoded)
+        batch = (owner, caster, _mesh_from_data(data))
+        # Budget for native triangles, wrapper and dictionary overhead.
+        cost = 256 + 64*(len(data)//38)
+        if cost <= _cache_left:
+            _mesh_cache[start] = (at, batch)
+            _cache_left -= cost
+        yield batch
 
 
 def _collider(row):
@@ -106,12 +158,16 @@ def _sample_grid(n, heights, x, z):
     return .01*(d*(x+z-1)+b*(1-z)+c*(1-x))
 
 
-def _terrain_chunk(grid, colors):
+def _terrain_chunk(grid, colors, index=None):
     # Shared sample grid, native render mesh per chunk, no triangle colliders.
     n, width, depth, side, rise, heights, meshes = grid
     across = n//side
-    x0 = len(meshes)%across*side
-    z0 = len(meshes)//across*side
+    slot = len(meshes) if index is None else index
+    x0 = slot%across*side
+    z0 = slot//across*side
+    if isinstance(colors, int):
+        meshes.append((((x0+side*.5)/n-.5)*width, ((z0+side*.5)/n-.5)*depth, colors))
+        return
     mesh = engine.Sprite3D(False)
     if not mesh.reserve_triangles(2*side*side):
         raise MemoryError("Could not load terrain")
@@ -132,10 +188,12 @@ def _terrain_chunk(grid, colors):
             if not (mesh.add_triangle(x,a*sy,z, x,c*sy,t, r,b*sy,z, first,False)
                     and mesh.add_triangle(r,d*sy,t, r,b*sy,z, x,c*sy,t, second,False)):
                 raise MemoryError("Could not create terrain triangles")
+    if index is not None:
+        return mesh
     meshes.append((((x0+side*.5)/n-.5)*width, ((z0+side*.5)/n-.5)*depth, mesh))
 
 
-def _draw_terrain(direction):
+def _draw_terrain(direction, source=None):
     order = []
     for index, (ox, oz, base, cs, sn, grid) in enumerate(_terrain):
         n, width, depth, side, _, _, meshes = grid
@@ -152,7 +210,11 @@ def _draw_terrain(direction):
             if distance+reach > 0:
                 order.append((-distance, index, i, mesh, eye, aim, height))
     order.sort()
-    for _, _, _, mesh, eye, aim, height in order:
+    for _, index, slot, mesh, eye, aim, height in order:
+        if isinstance(mesh, int):
+            source.seek(mesh)
+            colors = _unpack(json.loads(source.readline()[7:])[0])
+            mesh = _terrain_chunk(_terrain[index][5], colors, slot)
         _level.render_3d_sprite(mesh, eye, aim, height)
 
 
@@ -260,6 +322,9 @@ def _revisit(data):
 
 def _load_room(name, vm=None, restoring=False):
     global _room, _ground, _x, _z, _heading, _hidden, _inside, _radius, _budget
+    global _cache_left
+    _mesh_cache.clear()
+    _cache_left = 0
     _clear_actors()
     if _rt:
         _rt.__init__()
@@ -317,7 +382,7 @@ def _load_room(name, vm=None, restoring=False):
                 data = _unpack(row[1])
                 grid[5][row[0]:row[0]+len(data)] = data
             elif tag == b"land":
-                _terrain_chunk(grid, _unpack(row[0]))
+                _terrain_chunk(grid, offset if _sd_stream else _unpack(row[0]))
             elif tag == b"terrain":
                 row[5] = grids[row[5]]
                 _terrain.append(row)
@@ -346,7 +411,8 @@ def _load_room(name, vm=None, restoring=False):
                     _read_model(source,i,row)
                     source.seek(pos)
             elif tag == b"mesh":
-                _objects[i] = _collider(row)
+                row[5] = _geometry(source, row[5], True)
+                _objects[i] = row
             elif tag == b"event":
                 _events[row[0]] = row[1]
             elif tag == b"nodes":
@@ -355,11 +421,11 @@ def _load_room(name, vm=None, restoring=False):
                 _batches = [None] * row[0]
                 node_index = 0
             elif tag == b"node":
-                row[6] = _mesh_batches(row[6])
+                row[6] = _geometry(source, row[6])
                 _batches[node_index] = row
                 node_index += 1
             elif tag == b"ground":
-                _ground = _mesh_batches(row)
+                _ground = _geometry(source, row[0]) if row[0] else None
     _index_rules(_logic)
     seen = set()
     for rule in _logic:
@@ -397,6 +463,10 @@ def _load_room(name, vm=None, restoring=False):
     _hidden = {i for i, e in _events.items() if e["remove"] and (name, e["id"]) in _done}
     _inside = set()
     collect()
+    if _sd_stream:
+        # A heap scan takes several milliseconds on PicoCalc. Size the
+        # cache once per room and reserve space for scenery and gameplay.
+        _cache_left = min(65536, max(0, mem_free()-65536))
     if not restoring:
         if name in _visits:
             _revisit(_visits.pop(name))
@@ -651,22 +721,34 @@ def _blocked(x, z, only=None):
         if i in _yaw:
             c,s = cos(_yaw[i]),sin(_yaw[i])
             px,pz = c*px+s*pz,-s*px+c*pz
-        for offset in range(0, len(data), 38):
-            f = unpack_from("<9fH", data, offset)
-            positive = negative = False
-            for i in (0, 3, 6):
-                j = (i+3) % 9
-                dx, dz = f[j]-f[i], f[j+2]-f[i+2]
-                ox, oz = px-f[i], pz-f[i+2]
-                side = dx*oz - dz*ox
-                positive |= side > 0
-                negative |= side < 0
-                square = dx*dx + dz*dz
-                t = max(0, min(1, (ox*dx+oz*dz)/square)) if square else 0
-                if (ox-t*dx)**2 + (oz-t*dz)**2 <= .22**2:
-                    return True
-            if positive != negative:
+        if isinstance(data, tuple):
+            with open(_DATA_FILE, "rb") as source:
+                source.seek(data[0])
+                while source.tell() < data[1]:
+                    if _hits_faces(_unpack(_batch(source)[2]), px, pz):
+                        return True
+        elif _hits_faces(data, px, pz):
+            return True
+    return False
+
+
+def _hits_faces(data, px, pz):
+    for offset in range(0, len(data), 38):
+        f = unpack_from("<9fH", data, offset)
+        positive = negative = False
+        for i in (0, 3, 6):
+            j = (i+3) % 9
+            dx, dz = f[j]-f[i], f[j+2]-f[i+2]
+            ox, oz = px-f[i], pz-f[i+2]
+            side = dx*oz - dz*ox
+            positive |= side > 0
+            negative |= side < 0
+            square = dx*dx + dz*dz
+            t = max(0, min(1, (ox*dx+oz*dz)/square)) if square else 0
+            if (ox-t*dx)**2 + (oz-t*dz)**2 <= .22**2:
                 return True
+        if positive != negative:
+            return True
     return False
 
 
@@ -823,16 +905,24 @@ def _split_views(views, node, fx, fz):
 def _draw(draw):
     global _x,_z,_eye_height,_heading
     if not _rt:
-        return _draw_scene(draw)
+        return _render_room(draw)
     player = _x,_z,_eye_height,_heading
     _x,_z,_eye_height,_heading = _rt.view()
     try:
-        _draw_scene(draw)
+        _render_room(draw)
     finally:
         _x,_z,_eye_height,_heading = player
 
 
-def _draw_scene(draw):
+def _render_room(draw):
+    if _sd_stream and (_ground or _batches or _terrain):
+        with open(_DATA_FILE, "rb") as source:
+            _draw_scene(draw, source)
+    else:
+        _draw_scene(draw)
+
+
+def _draw_scene(draw, source=None):
     global _last_draw, _frame_cost
     _last_draw = ticks_ms()
     if _levels:
@@ -844,6 +934,8 @@ def _draw_scene(draw):
     horizon = int(size.y * .52)
     draw.fill_rectangle(Vector(0, horizon), Vector(size.x, size.y-horizon), 0x31ec if _arena or _mono else 0xBDF7)
     def render_batches(groups):
+        if source is not None:
+            groups = _stream_batches(source, groups)
         for owner, caster, mesh in groups:
             if owner not in _hidden and caster not in _hidden and owner not in _invisible and caster not in _invisible:
                 if _profile:
@@ -854,7 +946,7 @@ def _draw_scene(draw):
     if _ground:
         render_batches(_ground)
     if _terrain:
-        _draw_terrain(direction)
+        _draw_terrain(direction, source)
     views = _sprite_views(draw, direction.x, direction.y) if _billboards else []
     if _models:
         _model_views(views,direction.x,direction.y)
@@ -988,7 +1080,8 @@ def run(vm, button=None):
 
 def stop(vm):
     _quiet(vm)
-    global _game, _level, _objects, _batches, _ground, _arena, _terrain
+    global _game, _level, _objects, _batches, _ground, _arena, _terrain, _logic
+    _logic = ()
     _arena = None
     _objects = []
     _batches = []
@@ -1006,5 +1099,6 @@ def stop(vm):
     _index_rules(())
     _level = None
     _game = None
+    _mesh_cache.clear()
     _clear_actors()
     collect()

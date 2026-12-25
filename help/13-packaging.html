@@ -22,7 +22,7 @@
 <li>When <b>Package ready</b> appears, check the scene list and the SD game name. Click <b>Open output folder</b> to find the ZIP. You can rename the ZIP before sending it. The app name inside stays the same.</li>
 </ol>
 <p>Check the SD name when your project name contains spaces, punctuation or accents. For example, <b>Moon Run</b> becomes <b>Game_Moon_Run_3120cbde00</b> and <b>Moon_Run</b> stays <b>Game_Moon_Run</b>. The suffix stays the same on later builds. An older copy under a previous name remains on the card.</p>
-<p><img src="images/board-package.png" width="520" alt="Build Output listing the Cardputer target, Beacon Run rooms, game filename and saved ZIP location"></p>
+<p><img src="images/board-package.png" width="520" alt="Build Output showing automatic storage streaming, the Beacon Run player and data file, and the saved ZIP location"></p>
 <h2>Install the game you received</h2>
 <ol>
 <li>Unzip the archive and read <b>README.txt</b> for the game name and controls. In this example the player is <b>Game_BeaconRun.mpy</b> and <b>Game_BeaconRun.dat</b> holds the room geometry, billboard frames and rules.</li>
@@ -46,4 +46,11 @@
 <li>Choose <b>Build → Package profile…</b>, enter a name and choose a folder.</li>
 <li>Use <b>Package and Reveal</b> (Ctrl+Shift+F8). Confirm any file replacement. Studio writes the playable ZIP and opens its folder. Without a usable profile you can choose the output file.</li>
 </ol>
+<h2 id="streaming">Automatic storage streaming</h2>
+<ol>
+<li>Open <b>Cloud Run</b> or <b>Timed Gate</b>. Choose <b>Build → Check Game Compatibility</b> and look for <b>Automatic storage streaming</b> in Build Output.</li>
+<li>Choose <b>Build → Package Game…</b>. Install the player and its matching <code>.dat</code> together. Rebuild both when updating a game.</li>
+<li>Start the game. On a device without PSRAM or with less than 512 KiB free on the MicroPython heap at level entry, the player reads assets as needed. Keep the SD card inserted. <a href="14-usb-install.html">Test Installed Game…</a> reports <code>storageStreaming</code> and frame times.</li>
+</ol>
+<p>Tile levels keep map rows and up to 16 recently used sprite frames. Rooms keep collision bounds, terrain heights and the drawing order. The player reads static geometry and detailed collision faces in batches of up to 26 triangles, reuses decoded batches within a 64 KiB estimated cache budget, builds visible terrain chunks and fetches rule clips when they play. The cache budget shrinks to leave 64 KiB free at room entry. On a tight heap, tile levels rotate existing sprite entries after the first four. Larger heaps can preload these resources. Storage reads can slow redraws. Live actors, game state and the player still need RAM. For large cities also use <a href="36-live-props.html#stream">Stream scenery</a> to limit active props.</p>
 </body></html>

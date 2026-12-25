@@ -6,11 +6,18 @@ _levels = 0
 _safe = (0, 0, 320, 320)
 _board_inputs = None
 _project_keys = {}
+_sd_stream = False
 
 
 def _configure_display(draw):
-    global _safe, _mono, _levels, _pico_tones, _project_keys
+    global _safe, _mono, _levels, _pico_tones, _project_keys, _sd_stream
     import picoware_boards as boards
+    # A PSRAM-capable board may still be running with only internal RAM.
+    # Use the actual MicroPython heap, without initializing a PSRAM allocator.
+    _sd_stream = not getattr(boards, "BOARD_HAS_PSRAM", False)
+    if not _sd_stream:
+        from gc import mem_free
+        _sd_stream = mem_free() < 512*1024
     w, h = int(draw.size.x), int(draw.size.y)
     if TARGET_SIZE and (w, h) != TARGET_SIZE:
         raise ValueError("Game needs %dx%d. Rebuild with Automatic for this screen." % TARGET_SIZE)
@@ -678,6 +685,17 @@ def _strike(i,params,items,events):
                 events.append("signal:"+signal)
 
 
+def _rule_operand(action, arg, instance):
+    # Clip offsets and prop indices are both integers, including offset zero.
+    if type(arg)==int:
+        if action in ("music","musicOnce","sound","soundIdle"):
+            with open(_DATA_FILE,"rb") as source:
+                return _read_tone(source,arg)
+        if instance is not None and arg==_copies.get(instance,instance):
+            return instance
+    return arg
+
+
 def _dispatch(vm, trigger, rows, score, items, arena, events, instance, budget, args=None):
     global _hp, _max_hp, _music, _profile, _remember
     global _ending, _failed, _random, _dialogue, _asked, _answer
@@ -699,8 +717,7 @@ def _dispatch(vm, trigger, rows, score, items, arena, events, instance, budget, 
             if len(row)!=7:
                 continue
             action, arg = row[5], row[6]
-        if instance is not None and type(arg)==int and arg==_copies.get(instance,instance):
-            arg = instance
+        arg = _rule_operand(action,arg,instance)
         profile = _profile
         if profile:
             started = ticks_us()
@@ -882,8 +899,18 @@ def _draw_hud(draw, items):
             draw.text(Vector(x+5,y+1),text,0xffff)
 
 
+def _read_tone(source, offset):
+    source.seek(offset)
+    line = source.readline()
+    if not line.startswith(b"#@clip "):
+        raise ValueError("Missing game clip")
+    return json.loads(line[7:])[0]
+
+
 def _room_tones(source, row):
     # Resolve only the saved tones referenced by this room.
+    if _sd_stream:
+        return
     tones = {}
     resume = source.tell()
     for rule in row:
@@ -892,8 +919,7 @@ def _room_tones(source, row):
                 at = rule[k+1]
                 if isinstance(at, int):
                     if at not in tones:
-                        source.seek(at)
-                        tones[at] = json.loads(source.readline()[7:])[0]
+                        tones[at] = _read_tone(source,at)
                     rule[k+1] = tones[at]
     if tones:
         source.seek(resume)

@@ -208,37 +208,30 @@ class NodeWorkspace final : public NodeEditor {
     static constexpr auto libraryKey="gameplay/nodeGroups";
 
     void pickStep(int source,QUuid id,QString outcome,int delay,QString op={},QString clip={}) {
+        const int prop=scene.objectIndex(id);
+        if(!id.isNull() && (prop<0 ||
+            (interactionTrigger(outcome) && scene.objects[prop].event.trigger.isEmpty())))return;
         if(op.isEmpty()) {
             auto *list=new QMenu(this);
             list->setAttribute(Qt::WA_DeleteOnClose);
             const auto before=encode(canvas->graph);
+            const auto token=prop>=0?scene.objects[prop].editor:nullptr;
             for(const auto &item:canvas->catalog.actionsFor(outcome)) {
                 list->addAction(caption(item),this,[=]{
+                    if(!id.isNull() && (scene.objectIndex(id)!=prop || scene.objects[prop].editor!=token))return;
                     if(before==encode(canvas->graph))pickStep(source,id,outcome,delay,item);
                 })->setToolTip(studio_hints::operation(item));
             }
             showNodePicker(list,QCursor::pos(),"Search actions");
             return;
         }
-        const int prop=scene.objectIndex(id);
-        if(!id.isNull() && prop<0)return;
-        auto insert=[=,before=encode(canvas->graph),token=prop>=0?scene.objects[prop].editor:nullptr](QString value) {
-            if(before!=encode(canvas->graph))return false;
-            if(!id.isNull() && (scene.objectIndex(id)!=prop || scene.objects[prop].editor!=token ||
-                (interactionTrigger(outcome) && scene.objects[prop].event.trigger.isEmpty())))return false;
-            auto next=canvas->graph;
-            int index=-1;
-            auto issue=subgraphs::addStep(next,source,op,value,delay,index,id,outcome);
-            if(!issue.isEmpty()) {status->setText(issue);return false;}
-            canvas->checkpoint();canvas->graph=std::move(next);
-            canvas->selected={index};canvas->refresh();
-            locateNode(index,id);
-            return true;
-        };
-        const auto value=stepValue(op,id);
-        if(!clip.isEmpty())insert(clip);
-        else if((musicClip(op) || effectClip(op)) && editAudio)editAudio({value,effectClip(op),{},op=="musicOnce"},insert);
-        else insert(value);
+        auto next=canvas->graph;
+        int index=-1;
+        auto issue=subgraphs::addStep(next,source,op,stepValue(op,id,clip),delay,index,id,outcome);
+        if(!issue.isEmpty()) {status->setText(issue);return;}
+        canvas->checkpoint();canvas->graph=std::move(next);
+        canvas->selected={index};canvas->refresh();
+        locateNode(index,id);
     }
 
     void refreshLibrary() override {

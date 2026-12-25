@@ -211,6 +211,11 @@ def song_timeline(folder, edit):
     call("build.package",path="score.zip")
     with zipfile.ZipFile(folder/"score.zip") as package:
         payload=package.read("picoware/apps/games/Game_score.dat")
+        level=json.loads(payload.split(b"#@map ")[1])
+        assert all(payload[at:at+7]==b"#@tile " for at in level["frames"])
+        for rule in level["rules"]:
+            if rule[3] in ("sound","music"):
+                assert payload[rule[4]:rule[4]+7]==b"#@clip "
         assert a["clip"].encode() in payload and full["clip"].encode() in payload
         assert b"Private verse" not in payload and b"patterns" not in payload and b"tracks" not in payload
     with reopened_archive(folder/"timeline.zip"):
@@ -275,7 +280,8 @@ def shared_audio(folder, edit):
     assert edit("audio.shared", operation="locate", **doors[0])["nodeId"] == first
     assert call("project.inspect")["currentRoom"] == rooms[0]
     runtime = call("build.check")["runtime"]
-    assert any("SD payload" in row and "resident per room" in row for row in runtime), runtime
+    assert any("SD payload" in row and "streamed on playback" in row for row in runtime), runtime
+    assert any("Automatic storage streaming" in row for row in runtime)
     call("build.package", path="together.zip")
     change("unique", **doors[1])
     change("update", clipId=shared, clip=changed)
@@ -297,6 +303,12 @@ def shared_audio(folder, edit):
             module = "picoware/apps/games/Game_" + label + ext
             records = "picoware/apps/games/Game_" + label + ".dat"
             app = package.read(records)
+            assert b"#@batch " in app
+            for line in app.splitlines(keepends=True):
+                if line.startswith(b"#@batch "):
+                    raw = base64.b64decode(json.loads(line[8:])[2])
+                    size = int.from_bytes(raw[:4],"big")
+                    assert 0 < size <= 26*38 and size%38==0
             assert renamed.encode() not in package.read(module)
             assert b"Unused|" not in app and shared.encode() not in app
             assert app.count(renamed.encode()) == 1
@@ -1901,6 +1913,20 @@ with tempfile.TemporaryDirectory() as work:
         assert edit("object.behavior",id=pine2)["assembly"]==assembly
         edit("studio.undo")
         assert call("graph.list")["nodes"]==info["nodes"]
+        create_fx=dict(objectId=pine,outcome="success",op="sound")
+        preview=edit("graph.add_step",**create_fx,preview=True)
+        assert preview["nodes"][-1]["value"]==coin["clip"]==by_op["sound"]["default"]
+        assert call("graph.list")["nodes"]==info["nodes"]
+        new_fx=edit("graph.add_step",**create_fx)["nodeId"]
+        choices=call("graph.presets",nodeId=new_fx)
+        assert choices["current"]==coin["clip"] and choices["type"]=="Sound FX"
+        call("graph.update_node",True,revision=choices["revision"],nodeId=new_fx,choice="Meadow")
+        edit("graph.update_node",nodeId=new_fx,choice="Jump")
+        assert call("graph.presets",nodeId=new_fx)["current"].startswith("Jump|")
+        edit("studio.undo")
+        assert call("graph.presets",nodeId=new_fx)["current"]==coin["clip"]
+        edit("studio.undo")
+        assert call("graph.list")["nodes"]==info["nodes"]
         assert edit("graph.add_step",objectId=pine,outcome="success",op="sound",value=coin["clip"],preview=True)["valid"]
         step=edit("graph.add_step",objectId=pine,outcome="success",op="sound",value=coin["clip"])
         edit("graph.update_node",nodeId=step["nodeId"],note="Reward")
@@ -2151,6 +2177,17 @@ with tempfile.TemporaryDirectory() as work:
         graph = {"start": dict(kind="start", to=["n1"]),
                  "n1": dict(kind="menu", title="Choose", choices=["Play", "Exit"], to=["n2", "n3"]),
                  "n2": dict(kind="level", scene=room, to=["", ""]), "n3": dict(kind="exit", to=[])}
+        saved_flow=call("flow.inspect")["graph"]
+        for kind,initial,other in [("music","Meadow","Orbit"),("sound","Coin","Jump")]:
+            audio=edit("flow.edit",graph=graph,operation="put",id="n4",node=dict(kind=kind,to=["n1"]))["graph"]
+            assert audio["n4"]["clip"]==presets[initial]["clip"]
+            audio=edit("flow.edit",graph=audio,operation="connect",id="start",port=0,target="n4")["graph"]
+            assert call("flow.check",graph=audio)["valid"]
+            invalid=edit("flow.edit",graph=audio,operation="put",id="n4",node=dict(audio["n4"],clip=""))
+            assert invalid["validation"]
+            changed=edit("flow.edit",graph=audio,operation="put",id="n4",node=dict(audio["n4"],clip=presets[other]["clip"]))
+            assert not changed["validation"] and changed["graph"]["n4"]["clip"]==presets[other]["clip"]
+            assert call("flow.inspect")["graph"]==saved_flow
         trimmed=edit("flow.edit",graph=graph,operation="removeButton",id="n1",port=0)["graph"]
         assert trimmed["n1"]["choices"]==["Exit"] and trimmed["n1"]["to"]==["n3"]
         call("flow.edit",True,revision=call("studio.status")["revision"],graph=trimmed,operation="removeButton",id="n1",port=0)

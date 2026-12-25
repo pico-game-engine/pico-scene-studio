@@ -8,14 +8,14 @@
 <li>Read the reason in <b>Build Output</b>, then close its tab and inspect the highlighted connection in <b>Scene rules</b>.</li>
 <li>Reconnect the loose socket or use <b>Revert</b> to discard pending rule edits. Run <b>Build → Check Game Compatibility</b> again to see the new result.</li>
 </ol>
-<p>For a streamed room, compare the initial active count in Build Output with the full-room estimate. Follow <a href="36-live-props.html#stream">Stream scenery and check device budgets</a> to display live free heap and draw time in the exported game.</p>
+<p>The estimates include the full room buffers. <a href="13-packaging.html#streaming">Automatic storage streaming</a> can reduce actual memory use on the device. For a streamed room, compare the initial active count in Build Output with the full-room estimate. Follow <a href="36-live-props.html#stream">Stream scenery and check device budgets</a> to display live free heap and draw time in the exported game.</p>
 <ol>
 <li>Open <b>Beacon Run - Harbor.picoproject</b> and choose <b>Build → Check Game Compatibility</b>.</li>
 <li>Look for all three rooms in <b>Build Output</b>. <b>Build check passed</b> means Studio generated the player and data. Nothing is written to the card.</li>
 <li>Compare <b>Estimated at start</b> for Harbor, Lookout and Tower. The three largest asset totals appear below each room. <b>Estimated startup peak</b> combines the initial active asset buffers with estimated node execution, object records and temporary loading workspace. Look at the active page count when tuning streaming. Logic JSON is the serialized size before ID packing. The timer count is the number of named timers in the graph. Use these estimates to choose which assets to simplify, then verify free heap with <b>Device budget</b>.</li>
 <li>If an object fails, open the named room with <a href="29-project-browser.html">Project Browser</a>. For a City road, add <a href="07-city.html#stream">Stream scenery</a> and check again.</li>
 </ol>
-<p><img src="images/board-check.png" width="560" alt="Build check and target resolution for a Cardputer export of Beacon Run"></p>
+<p><img src="images/board-check.png" width="560" alt="Build check showing automatic storage streaming and the estimated temporary allocation for Beacon Run"></p>
 <p><b>Textures baked to face colors</b> lists the textured models converted for the app. Each triangle gets one color. The <a href="25-textures.html#picocalc">original textures</a> stay in your library and scene.</p>
 <p><b>Device memory warning</b> means a room’s estimated startup peak or resident buffers reach or exceed the roughly 176 KiB available after importing the 3D player on the reference PicoCalc. The check stops before compiling that room. Reduce billboard resolution, simplify the models or split the scene. The regular build lets you continue for a device with more available memory.</p>
 <p>Try ten distinct 128 × 128 billboards in a room. Each sampled frame uses 18 KiB including its mask, so the estimate reaches 180 KiB. Change <b>Pixels</b> to 64 and bake again to reduce the frame total to 45 KiB.</p>

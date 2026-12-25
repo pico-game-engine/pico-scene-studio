@@ -86,6 +86,7 @@ def test():
                 game.run(vm)
     gc.collect()
     info = dict(loadMs=load,freeBefore=before,freeBytes=gc.mem_free(),frames=count,
+                storageStreaming=getattr(game,"_sd_stream",False),
                 maxMs=slow,heldMaxMs=held,meanMs=total//max(count,1),mode=vm.draw.get_mode(),
                 screen=(getattr(game,"_screen",None) or {}).get("kind","level"),
                 room=getattr(game,"_room",""),counters=getattr(game,"_counters",{}))

@@ -1,6 +1,7 @@
 #include "project_assets.hpp"
 #include "game_flow.hpp"
-#include "room_audio.hpp"
+#include "node_catalog.hpp"
+#include "tile_storage.hpp"
 #include "gameplay.hpp"
 #include "asset_document.hpp"
 #include <QDir>
@@ -297,9 +298,12 @@ QString edit(QJsonObject &graph,const QJsonObject &request,QJsonObject &result) 
         result["group"]=QJsonObject{{"entry",id},{"nodes",nodes}};
     } else if(op=="put") {
         auto updated=request["node"].toObject();
+        const auto kind=updated["kind"].toString();
         if((id!="start" && !QRegularExpression("^n[0-9]{1,6}$").match(id).hasMatch()) ||
-           name(updated["kind"].toString()).isEmpty() || (id=="start")!=(updated["kind"]=="start") ||
+           name(kind).isEmpty() || (id=="start")!=(kind=="start") ||
            (!graph.contains(id) && graph.size()>=128))return "Choose a valid node and ID.";
+        if(!graph.contains(id) && (kind=="music" || kind=="sound") && !updated.contains("clip"))
+            updated["clip"]=studio_nodes::defaultValue(kind);
         graph[id]=updated;
     } else if(node.isEmpty())return "Select an existing Game Flow node.";
     else if(op=="connect") {
@@ -466,14 +470,7 @@ void appendPlayer(QByteArray &app,QByteArray &records,const PlayWorld &world,QSt
             auto path=node["scene"].toString();
             levels[path]=it.key();
             if (tiles) {
-                auto map=world.rooms.value(path).tiles->json();
-                auto rows=map.value("rules").toArray();
-                for(int i=0;i<rows.size();++i) {
-                    auto row=rows.at(i).toArray();
-                    room_audio::compact(row,clips);
-                    rows[i]=row;
-                }
-                if(!rows.isEmpty())map["rules"]=rows;
+                auto map=writeTileData(records,*world.rooms.value(path).tiles,clips);
                 map["levelId"]=path;
                 node["map"]=store(map);
             }

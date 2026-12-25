@@ -7,7 +7,7 @@
 #include "project.hpp"
 #include "input_map.hpp"
 #include "game_package.hpp"
-#include "room_audio.hpp"
+#include "tile_storage.hpp"
 #include "score.hpp"
 #include "navigation.hpp"
 #include "play_geometry.hpp"
@@ -371,6 +371,7 @@ static bool writeRoom(QTextStream &out, const Scene &scene, const Library &libra
         const auto rotation = object.orientation();
         const bool page=stream && object.event.trigger.isEmpty() && !targets.contains(object.id);
         const bool independent=page || movable.contains(object.id);
+        QVector3D low,high;
         QByteArray packed;
         QDataStream faces(&packed, QIODevice::WriteOnly);
         faces.setByteOrder(QDataStream::LittleEndian);
@@ -382,6 +383,11 @@ static bool writeRoom(QTextStream &out, const Scene &scene, const Library &libra
             for (int i = 0; i < 9; i += 3) {
                 const auto point = rotation.rotatedVector({float(face.v[i] * object.scale[0]),
                     float(face.v[i+1] * object.scale[1]), float(face.v[i+2] * object.scale[2])});
+                if(!f && !i) low=high=point;
+                else for(int axis=0;axis<3;++axis) {
+                    low[axis]=qMin(low[axis],point[axis]);
+                    high[axis]=qMax(high[axis],point[axis]);
+                }
                 worldFace.points[i/3] = point + QVector3D(object.position.x(), object.height, object.position.y());
                 faces << point.x() << point.y() << point.z();
             }
@@ -395,7 +401,7 @@ static bool writeRoom(QTextStream &out, const Scene &scene, const Library &libra
             }
             // The top bit in the packed page shape identifies a road.
             record(out,page?"page":"actor",{object.position.x(),object.position.y(),object.height,shapes.value(packed) | (road ? 32768 : 0)});
-        } else record(out,"mesh",{object.position.x(),object.position.y(),object.height,encodePlayMesh(packed)});
+        } else writeCollider(out,object.position.x(),object.position.y(),object.height,low,high,packed);
         writeEvent(index,object.event);
     }
     writePlayGeometry(out, geometry, scene.shadows);
@@ -440,12 +446,12 @@ static QStringList measureBudget(const QByteArray &app, const GamePackage::Build
     };
     qint64 offset=0,toneBytes=0,roomBytes=0;
     QMap<qint64,int> sizes;
-    const bool tileMap=game && game->data.startsWith('{');
+    bool tileMap=false;
     const QByteArray prefix="exec(_unpack(b'";
     for(const auto &line:app.split('\n')) {
         const auto pos=offset;
         offset+=line.size()+1;
-        if(tileMap && pos==0) continue;  // Consumed by json.load, outside the Python parser.
+        if(line.startsWith("#@tile ")) {tileMap=true;continue;}
         if(!line.startsWith("#@")) {
             source+=line.size();
             if(line.startsWith(prefix)) staged+=packed(line.mid(prefix.size()));
@@ -453,7 +459,10 @@ static QStringList measureBudget(const QByteArray &app, const GamePackage::Build
         }
         record=qMax<qint64>(record,line.size());
         QJsonArray mappedRules;
-        if(line.startsWith("#@flow ")) {
+        if(line.startsWith("#@map ")) {
+            mappedRules=QJsonDocument::fromJson(line.mid(6)).object()["rules"].toArray();
+            if(mappedRules.isEmpty())continue;
+        } else if(line.startsWith("#@flow ")) {
             mappedRules=QJsonDocument::fromJson(QByteArray::fromBase64(line.mid(7))).object()["rules"].toArray();
             if(mappedRules.isEmpty())continue;
         }
@@ -480,12 +489,11 @@ static QStringList measureBudget(const QByteArray &app, const GamePackage::Build
             roomBytes=qMax(roomBytes,bytes);
         }
         if(tag=="#@start") {parts=0;nodes=0;}
-        if(tag=="#@node" || tag=="#@ground") {
-            auto rows=QJsonDocument::fromJson(line.mid(tag.size()+1)).array();
-            if(tag=="#@node") {++nodes;rows=rows.last().toArray();}
-            for(auto batch:rows) parts+=packed(batch.toArray().last().toString().toLatin1())+48;
+        if(tag=="#@node") ++nodes;
+        if(tag=="#@batch") {
+            parts+=packed(QJsonDocument::fromJson(line.mid(8)).array().last().toString().toLatin1())+48;
             peak=qMax(peak,parts+nodes*112);
-        } else if(tag=="#@shape" || tag=="#@mesh" || tag=="#@land" || tag=="#@frame" || tag=="#@heights") {
+        } else if(tag=="#@shape" || tag=="#@land" || tag=="#@frame" || tag=="#@heights") {
             packed(QJsonDocument::fromJson(line.mid(tag.size()+1)).array().last().toString().toLatin1());
         }
     }
@@ -496,10 +504,11 @@ static QStringList measureBudget(const QByteArray &app, const GamePackage::Build
         if(!compiled) report<<"mpy-cross not found · exporting source. Install mpy-cross for lower startup memory.";
     }
     if(!compiled) report<<QString("MicroPython parser input · %1 bytes including packed literals · %2 staged source bytes").arg(source).arg(staged);
-    if(tileMap) report<<"Tile map and sprites · loaded from SD at startup";
+    report<<"Automatic storage streaming · active without PSRAM or below 512 KiB free heap";
+    if(tileMap) report<<"Tile map stays in memory · streaming caches up to 16 sprite frames";
     else {
         report<<QString("Largest room record %1 bytes · largest inflate buffer %2 · window up to %3").arg(record).arg(largest).arg(window);
-        if(peak) report<<QString("Static partitions and batches · up to %1 bytes per room before native overhead").arg(peak);
+        if(peak) report<<QString("Static geometry and collision · up to %1 bytes per room before native overhead · streaming reads at most 26 triangles per batch").arg(peak);
     }
     const auto temporary=qMax(record,qMax(window,largest));
     if(compiled && temporary) report<<QString("Precompiled · largest estimated temporary data block %1 bytes").arg(temporary);
@@ -507,7 +516,7 @@ static QStringList measureBudget(const QByteArray &app, const GamePackage::Build
     if(app.contains("|T1|") || (game && game->data.contains("|T1|")))
         report<<QString("Arrangement limits per clip · %1 events · %2 bytes · %3 patterns · %4 positions · 180 seconds")
                 .arg(score::maxEvents).arg(score::maxBytes).arg(score::maxPatterns).arg(score::maxSlots);
-    if(toneBytes)report<<QString("Room rule tones · SD payload %1 bytes · up to %2 bytes resident per room before object overhead").arg(toneBytes).arg(roomBytes);
+    if(toneBytes)report<<QString("Room rule tones · SD payload %1 bytes · up to %2 bytes per room before object overhead · streamed on playback").arg(toneBytes).arg(roomBytes);
     if(qMax(record,largest)>=8192 || (!compiled && source*2>196608))
         report<<"Memory risk · large contiguous allocations can fail even with free heap. Use Test Installed Game.";
     return report;
@@ -618,10 +627,15 @@ static QByteArray playerSource(const PlayWorld &world, const Library &library, Q
             app.replace("Center to restart","Center to continue");
             flow::appendPlayer(app,data ? *data : app,world,error);
         } else {
-            const auto map=QJsonDocument(entry->tiles->json()).toJson(QJsonDocument::Compact);
+            app+="\n";
+            auto &records=data ? *data : app;
+            const auto clips=room_audio::writeClips(records,world);
+            const auto map=QJsonDocument(writeTileData(records,*entry->tiles,clips)).toJson(QJsonDocument::Compact);
             if(data) {
-                *data=map;
-                return identified(app)+"with open(_DATA_FILE, 'rb') as _map:\n    GAME = json.load(_map)\ndel _map\n";
+                *data+="#@map ";
+                const auto offset=QByteArray::number(data->size());
+                *data+=map;
+                return identified(app)+"with open(_DATA_FILE, 'rb') as _map:\n    _map.seek("+offset+")\n    GAME = json.load(_map)\ndel _map\n";
             }
             app+="\nGAME = json.loads(a2b_base64(b'"+map.toBase64()+"'))\n";
         }

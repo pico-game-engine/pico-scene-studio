@@ -1,5 +1,6 @@
 # Picoware tile collection game.
 import json
+from gc import mem_free
 from binascii import a2b_base64
 from time import ticks_ms, ticks_diff, ticks_add
 from picoware.system.vector import Vector
@@ -117,8 +118,38 @@ def _spans(frame):
     return spans
 
 
-def _draw_sprite(draw, x, y, cell, sprite):
-    for left, top, end, color in _sprites[sprite]:
+_recent_frames = []
+
+
+def _read_frame(source, offset):
+    source.seek(offset)
+    line = source.read(72)
+    if len(line)!=72 or line[-1]!=10 or not line.startswith(b"#@tile "):
+        raise ValueError("Missing tile frame")
+    return _spans(line[7:71].decode())
+
+
+def _sprite_spans(sprite, files):
+    if not _sd_stream:
+        return _sprites[sprite]
+    for i, entry in enumerate(_recent_frames):
+        if entry[0]==sprite:
+            if i:
+                _recent_frames.insert(0,_recent_frames.pop(i))
+            return entry[1]
+    # A layered map can use a dozen different sprites in the same frame.
+    # Rotate existing entries at low heap instead of growing the cache.
+    if len(_recent_frames)>=16 or (len(_recent_frames)>=4 and mem_free()<=65536):
+        _recent_frames.pop()
+    if not files:
+        files.append(open(_DATA_FILE,"rb"))
+    spans = _read_frame(files[0],_sprites[sprite])
+    _recent_frames.insert(0,(sprite,spans))
+    return spans
+
+
+def _draw_sprite(draw, files, x, y, cell, sprite):
+    for left, top, end, color in _sprite_spans(sprite, files):
         px, py = left * cell // 8, top * cell // 8
         draw.fill_rectangle(Vector(x + px, y + py), Vector(end * cell // 8 - px, (top+1)*cell//8-py), color)
 
@@ -147,6 +178,17 @@ def _score_text(playing):
 
 
 def _draw(vm):
+    # Open on the first miss only. Layered maps can need many different
+    # tiles on the first frame, and opening each one on SD is expensive.
+    files = []
+    try:
+        _paint_tiles(vm, files)
+    finally:
+        if files:
+            files[0].close()
+
+
+def _paint_tiles(vm, files):
     draw = _DisplayInk(vm.draw) if _levels else vm.draw
     left,top,width,height = _safe
     mid = top+height//2-(4 if height<100 else 7)
@@ -180,20 +222,20 @@ def _draw(vm):
                 color = 0 if _levels else (0x2348 if (x+y)%2 else 0x29e8)
                 draw.fill_rectangle(Vector(px,py), Vector(cell,cell), color)
                 if bg and bg[y][x]!=".":
-                    _draw_sprite(draw,px,py,cell,9+int(bg[y][x]))
+                    _draw_sprite(draw,files,px,py,cell,9+int(bg[y][x]))
                 if tile == "#":
                     draw.fill_rectangle(Vector(px+1,py+1),Vector(cell-2,cell-2),0xffff if _mono else 0xad55 if _levels else 0x432d)
                     draw.fill_rectangle(Vector(px+1,py+1),Vector(cell-2,max(1,cell//8)),0xffff if _levels else 0x74b3)
                 elif (x,y) in _gems:
-                    _draw_sprite(draw,px,py,cell,2+_frame)
+                    _draw_sprite(draw,files,px,py,cell,2+_frame)
                 if (x,y)==_player:
-                    _draw_sprite(draw,px,py,cell,_player_frame(ticks_ms()))
+                    _draw_sprite(draw,files,px,py,cell,_player_frame(ticks_ms()))
                 if fg and fg[y][x]!=".":
-                    _draw_sprite(draw,px,py,cell,9+int(fg[y][x]))
+                    _draw_sprite(draw,files,px,py,cell,9+int(fg[y][x]))
         for i,a in enumerate(_actors):
             x,y = a[0],a[1]
             if sx<=x<sx+w and sy<=y<sy+h and (x,y)!=_player:
-                _draw_sprite(draw,ox+(x-sx)*cell,oy+(y-sy)*cell,cell,len(_sprites)-len(_actors)+i)
+                _draw_sprite(draw,files,ox+(x-sx)*cell,oy+(y-sy)*cell,cell,len(_sprites)-len(_actors)+i)
     if _mode=="walking":
         _draw_hud(draw,_items)
     _draw_dialogue(draw)
@@ -207,9 +249,15 @@ def start(vm):
     _center_held = False
     if GAME["sound"] or any(r[3] in ("chime","music","sound","musicOnce","soundIdle") or (len(r)==7 and r[5] in ("chime","music","sound","musicOnce","soundIdle")) for r in GAME.get("rules",())):
         _prepare_chime(vm)
-    _sprites = [_spans(frame) for frame in GAME["frames"]+GAME.get("art",[])]
+    _recent_frames.clear()
+    _sprites = GAME["frames"]+GAME.get("art",[])
     for actor in GAME.get("actors",()):
-        _sprites.append(_spans(actor["pixels"]))
+        _sprites.append(actor["pixels"])
+    if not _sd_stream:
+        with open(_DATA_FILE,"rb") as source:
+            _room_tones(source,GAME.get("rules",()))
+            for i,offset in enumerate(_sprites):
+                _sprites[i] = _read_frame(source,offset)
     _restart()
     _draw(vm)
     return True
@@ -283,6 +331,7 @@ def stop(vm):
     _tracks.clear()
     _audio_clock.clear()
     _sprites = []
+    _recent_frames.clear()
     _gems = set()
 
 

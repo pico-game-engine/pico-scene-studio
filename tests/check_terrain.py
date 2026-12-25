@@ -99,3 +99,20 @@ env["_terrain"].append([0, 0, 1, 1, 0, [2, 4, 12, 1, 2, pack("<9H", *samples), [
 for _ in range(2):
     assert height(0, 0) == 9 and height(.75, 0) == 16 and height(0, 3) == 5
     env["_terrain"].reverse()
+
+# Compare every draw call when the grid holds only SD offsets. Two terrain
+# instances share the same samples and must retain their own camera transforms.
+from io import BytesIO
+import json
+records = BytesIO()
+expected = [(m.faces, eye, aim, h) for m, eye, aim, h in calls]
+env.update(json=json, _unpack=lambda data: pack("<HH", 11, 12)*64)
+env["_terrain"] = env["_terrain"][:2]
+tile[6].clear()
+for i in range(16):
+    env["_terrain_chunk"](tile, records.tell())
+    records.write(b'#@land ["colors"]\n')
+calls.clear()
+env["_draw_terrain"](SimpleNamespace(x=0, y=1), records)
+assert [(m.faces, eye, aim, h) for m, eye, aim, h in calls] == expected
+assert all(type(item[2]) is int for item in tile[6])

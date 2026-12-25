@@ -97,17 +97,20 @@ void appendFace(QVector<Batch> &batches, const Surface &face) {
     writePolygon(out, face);
 }
 
-QJsonArray pack(const QVector<Batch> &batches) {
+void writeGroup(QTextStream &out,const char *tag,QJsonArray header,const QVector<Batch> &batches) {
     // Keep each inflate window within 1 KiB on a fragmented PicoCalc heap.
     // A packed face is nine floats and one RGB565 color.
     constexpr int faceBytes = 9 * 4 + 2;
     constexpr int chunkBytes = (1024 / faceBytes) * faceBytes;
-    QJsonArray rows;
+    QByteArray rows;
     for (const auto &batch : batches)
-        for (qsizetype offset = 0; offset < batch.mesh.size(); offset += chunkBytes)
-            rows.append(QJsonArray{batch.owner, batch.caster,
-                                   encodePlayMesh(batch.mesh.mid(offset, chunkBytes))});
-    return rows;
+        for (qsizetype offset = 0; offset < batch.mesh.size(); offset += chunkBytes) {
+            const QJsonArray row{batch.owner,batch.caster,encodePlayMesh(batch.mesh.mid(offset,chunkBytes))};
+            rows+="#@batch "+QJsonDocument(row).toJson(QJsonDocument::Compact)+"\n";
+        }
+    // Length in bytes lets the SD player skip the whole group with one seek.
+    header.append(qint64(rows.size()));
+    out<<"#@"<<tag<<' '<<QJsonDocument(header).toJson(QJsonDocument::Compact)<<'\n'<<rows;
 }
 
 struct Node {
@@ -204,6 +207,12 @@ QVector<ShadowPatch> meshShadows(const QVector<PlayFace> &faces) {
     return result;
 }
 
+void writeCollider(QTextStream &out,float x,float z,float height,const QVector3D &low,
+                   const QVector3D &high,const QByteArray &faces) {
+    writeGroup(out,"mesh",{x,z,QJsonArray{low.x(),low.y(),low.z()},
+        QJsonArray{high.x(),high.y(),high.z()},height},{{-1,-1,faces}});
+}
+
 void writePlayGeometry(QTextStream &out, const QVector<PlayFace> &faces, bool shadows) {
     QVector<Surface> surfaces;
     QVector<Batch> ground;
@@ -250,12 +259,9 @@ void writePlayGeometry(QTextStream &out, const QVector<PlayFace> &faces, bool sh
         if (!back.isEmpty()) { node.back = pending.size(); pending.append(std::move(back)); }
         nodes.append(std::move(node));
     }
-    auto record = [&](const char *name, const QJsonArray &row) {
-        out << "#@" << name << ' ' << QJsonDocument(row).toJson(QJsonDocument::Compact) << '\n';
-    };
-    record("nodes", {qint64(nodes.size())});
-    record("ground", pack(ground));
+    out<<"#@nodes ["<<nodes.size()<<"]\n";
+    writeGroup(out,"ground",{},ground);
     for (const auto &n : nodes)
-        record("node", {n.plane.n.x(), n.plane.n.y(), n.plane.n.z(), n.plane.offset,
-                        n.front, n.back, pack(n.batches)});
+        writeGroup(out,"node",{n.plane.n.x(), n.plane.n.y(), n.plane.n.z(), n.plane.offset,
+                               n.front, n.back},n.batches);
 }

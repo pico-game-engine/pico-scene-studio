@@ -387,12 +387,13 @@ class FlowPanel final : public FlowEditor {
         issue=project_assets::Store(QFileInfo(manifest).absoluteDir()).save("screenGroup",label,result["group"]);
         message(issue.isEmpty() ? "Saved under Add Node → Screen Groups." : issue);
     }
-    QString insert(QJsonObject &graph,QString kind,QPointF pos,QString path={}) {
+    QString insert(QJsonObject &graph,QString kind,QPointF pos,QString path={},QString clip={}) {
         int i=1;
         while (graph.contains("n"+QString::number(i))) ++i;
         const auto id="n"+QString::number(i);
         QJsonObject n{{"kind",kind},{"x",qRound(pos.x())},{"y",qRound(pos.y())}};
         if (kind=="level") n["scene"]=path;
+        if (!clip.isEmpty()) n["clip"]=clip;
         if (kind=="branch") {n["test"]="has";n["value"]="Key";}
         if (kind=="menu" || kind=="over") {
             n["title"]=kind=="over" ? "Game Over" : QFileInfo(manifest).completeBaseName().left(32);
@@ -443,27 +444,7 @@ class FlowPanel final : public FlowEditor {
             return false;
         };
         while (overlaps()) pos+=QPointF(0,148);
-        if(!dropped.isEmpty()) {
-            const auto id=insert(g,kind,pos);
-            auto n=g[id].toObject();n["clip"]=dropped;g[id]=n;
-            canvas->current=id;change(g);canvas->frame();
-            return;
-        }
-        if(kind=="music" || kind=="sound") {
-            if(!editAudio)return;
-            for(const auto &clip:audio_studio::factoryClips()) if(clip.effect==(kind=="sound")) {
-                editAudio(clip,[this,g,kind,pos,project=manifest](const QString &value) mutable {
-                    if(project!=manifest || canvas->graph!=g)return false;
-                    auto id=insert(g,kind,pos);
-                    auto n=g[id].toObject();n["clip"]=value;g[id]=n;
-                    canvas->current=id;change(g);canvas->frame();
-                    return true;
-                });
-                break;
-            }
-            return;
-        }
-        canvas->current=insert(g,kind,pos,path);
+        canvas->current=insert(g,kind,pos,path,dropped);
         change(g);canvas->frame();
     }
     void loadImage(const QString &path) {
@@ -613,8 +594,11 @@ class FlowPanel final : public FlowEditor {
             tracks->setObjectName("FlowClipChoices");
             tracks->setAccessibleName(kind=="music"?"Music":"Sound FX");
             studio_nodes::fillChoices(tracks,studio_nodes::valueChoices(clips,0,manifest,nullptr,true),node["clip"].toString());
-            connect(tracks,&QComboBox::activated,tracks,[this,tracks,target]{
-                if(canvas->current==target) field("clip",tracks->currentData().toString(),true);
+            connect(tracks,&QComboBox::activated,tracks,[this,tracks,target,kind]{
+                auto updated=canvas->graph.value(target).toObject();
+                if(canvas->current!=target || updated["kind"]!=kind)return;
+                updated["clip"]=tracks->currentData().toString();
+                editDraft({{"operation","put"},{"node",updated}});
             });
             tracks->setContextMenuPolicy(Qt::ActionsContextMenu);
             auto *open=tracks->addAction("Open Audio Studio");

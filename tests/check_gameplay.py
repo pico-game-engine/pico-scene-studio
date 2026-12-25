@@ -673,3 +673,70 @@ for question in ("step", "pickup", "enter:2,1,1,1"):
     play_button(2)
     assert env["_mode"]=="won" and env["_ending"]=="Through the gate"
     assert env["_score"]==1 and not env["_pending_tile"] and env["_items"]=={"Pass"}
+
+# Storage mode follows the running board and actual free heap. Exercise the
+# player's seek, eviction and collision paths without requiring native drawing.
+from io import BytesIO
+from struct import pack, unpack_from
+import gc
+
+with patch.dict(sys.modules, {"picoware_boards": boards}):
+    for capable,free,stream in [(False, 2000000, True),(True, 120000, True),(True, 2000000, False)]:
+        boards.BOARD_HAS_PSRAM=capable
+        with patch.object(gc,"mem_free",return_value=free,create=True):
+            player["_configure_display"](draw)
+            assert player["_sd_stream"] is stream
+
+storage=dict(json=json, _mono=False, _sd_stream=True, _recent_frames=[], _PALETTE=(0,1,2,3))
+for path in [tiles,runtime]:
+    functions=ast.parse(path.read_text())
+    functions.body=[f for f in functions.body if isinstance(f,ast.FunctionDef)]
+    exec(compile(functions,str(path),"exec"),storage)
+with TemporaryDirectory() as work:
+    data=Path(work)/"demo.dat"
+    frames=[str(i%3+1)*64 for i in range(18)]
+    data.write_bytes(b"".join(b"#@tile "+frame.encode()+b"\n" for frame in frames))
+    storage.update(_DATA_FILE=str(data),_sprites=[i*72 for i in range(len(frames))],mem_free=lambda:65536)
+    files=[]
+    for i in [0,1,2,3,4,0,5,1]:
+        assert storage["_sprite_spans"](i,files)==storage["_spans"](frames[i])
+        assert len(storage["_recent_frames"])<=4
+    storage["mem_free"]=lambda:100000
+    for i in range(18):
+        assert storage["_sprite_spans"](i,files)==storage["_spans"](frames[i])
+    assert [entry[0] for entry in storage["_recent_frames"]]==list(range(17,1,-1))
+    storage["mem_free"]=lambda:50000
+    storage["_sprite_spans"](0,files)
+    assert len(storage["_recent_frames"])==16 and storage["_recent_frames"][0][0]==0
+    assert len(files)==1
+    files[0].close()
+    batches=b'#@batch [0,-1,"first"]\n#@batch [1,-1,"second"]\n'
+    source=BytesIO(batches)
+    span=storage["_geometry"](source,len(batches))
+    assert span==(0,len(batches)) and source.tell()==len(batches)
+    storage.update(_mesh=lambda s:s, _hidden={0}, _invisible=set(), _mesh_cache={}, _cache_left=512,
+                   _unpack=lambda s:s, _mesh_from_data=lambda data:data, mem_free=lambda:100000)
+    assert list(storage["_stream_batches"](source,span))==[(1,-1,"second")]
+    # Only the visible batch is pinned. Revealing the first must still read it.
+    assert list(storage["_mesh_cache"])==[batches.index(b"\n")+1]
+    single=(0,batches.index(b"\n")+1)
+    storage["_hidden"].clear()
+    assert list(storage["_stream_batches"](source,single))==[(0,-1,"first")]
+    assert list(storage["_stream_batches"](BytesIO(),single))==[(0,-1,"first")]
+    assert list(storage["_stream_batches"](BytesIO(),span))==[(0,-1,"first"),(1,-1,"second")]
+    storage["_mesh_cache"].clear()
+    assert storage["_cache_left"]==0
+    assert len(list(storage["_stream_batches"](source,span)))==2 and not storage["_mesh_cache"]
+    storage.update(_cache_left=256,_unpack=lambda s:s*38)
+    assert len(list(storage["_stream_batches"](source,span)))==2 and not storage["_mesh_cache"]
+    storage["_sd_stream"]=False
+    source.seek(0)
+    assert storage["_geometry"](source,len(batches))==[(0,-1,"first"),(1,-1,"second")]
+    # The first chunk misses. Only the second intersects the player's radius.
+    data.write_bytes(batches)
+    faces={"first":pack("<9fH",4,0,4,5,1,4,4,1,5,0),"second":pack("<9fH",0,0,0,1,1,0,0,1,1,0)}
+    storage.update(_unpack=faces.get,unpack_from=unpack_from,_hidden=set(),_arena=None,
+                   _rt=None,_pages={},_terrain=[],_solid={},_events={},_scale={},_yaw={})
+    for geometry in [span,b"".join(faces.values())]:
+        storage["_objects"]=[(0,0,(0,0,0),(5,1,5),0,geometry)]
+        assert storage["_blocked"](.3,.3) and not storage["_blocked"](2,2)

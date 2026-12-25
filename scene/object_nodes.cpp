@@ -657,7 +657,7 @@ void ObjectNodes::outcomeMenu(QMenu *popup,QString outcome) {
         });
     };
     popup->addSection(outcomes[outcome]->text());
-    for(const auto &op:canvas->catalog.quickActions(outcome))option(caption(op)+"…",op);
+    for(const auto &op:canvas->catalog.quickActions(outcome))option(caption(op),op);
     option("Add action…",{});
     for(auto it=linked.begin();it!=linked.end();++it) {
         const auto n=canvas->graph[it.key()];
