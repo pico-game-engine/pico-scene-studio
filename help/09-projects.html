@@ -28,10 +28,10 @@
 <h2>Make an existing scene the opening level</h2>
 <ol>
 <li>Open a scene you have already made and choose <b>Project → Create Project from Current Scene…</b>. Enter a new project folder name. The editor copies your current layout, including unsaved edits and the imported assets it uses, into <b>scenes/main.picoscene</b>.</li>
-<li>To make a second room in that project, use <b>File → Save as…</b> and save a copy as <b>scenes/second.picoscene</b>. Edit the copy and save it.</li>
+<li>Click <b>+</b> beside the level tabs and enter <b>second</b> for a blank room. To start from a copy instead, right-click the current tab and choose <b>Duplicate level…</b>.</li>
 <li>Choose <b>Project → Choose Opening Scene…</b> and select <b>second.picoscene</b>. The project now opens and builds that room. Keep the <b>.picoproject</b> and its scene files together when moving the project.</li>
 </ol>
-<p><a href="29-project-browser.html">Project Browser</a> lists saved rooms. Use <a href="30-compatibility.html">Check Game Compatibility</a> to test your build before installation.</p>
+<p><a href="29-project-browser.html">Project Explorer</a> lists saved rooms and groups. Double-click a level to open it in a tab. Use <a href="30-compatibility.html">Check Game Compatibility</a> to test your build before installation.</p>
 <p>New projects use the device screen at launch. To preview a different display or export for one board, choose <a href="29-project-browser.html#board">Project Settings</a>.</p>
 <h2>Install the game on a PicoCalc</h2>
 <p>Direct exports use the same <b>Game_</b> prefix as USB and ZIP builds. For example, entering <b>math.py</b> creates <b>Game_math.py</b> so Picoware can load your game separately from its math module. Check <b>Build Output</b> for the final filename.</p>

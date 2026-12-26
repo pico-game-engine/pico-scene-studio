@@ -3,6 +3,23 @@
 <body>
 <p><a href="38-sky-ferry.html#functions">Give props separate counters and state machines</a> or <a href="38-sky-ferry.html#panel">design an interactive panel</a> from Scene rules.</p>
 <h1>Build a gameplay rule and reuse it in another project</h1>
+<h2 id="code">Edit Code on one node or a level definition</h2>
+<ol>
+<li>Choose <b>Gameplay → Node Editor → Scene rules</b>. Right-click an action and choose <b>Edit Code</b>. You can also use <b>Shift+F10</b>, the <b>Menu</b> key, the rule list or the <b>Edit Code</b> button in Properties. For a blank action, choose <b>Add Node → Action → Custom Code</b> and connect it to a trigger.</li>
+<li>Leave <b>This node</b> selected. In a room or tile game, replace the text with the example below. Choose <b>Check</b>. The graph stays unchanged.</li>
+</ol>
+<pre>if player.health &lt; 25:
+    coins += 50
+else:
+    coins += 10</pre>
+<p><img src="images/node-code.png" width="700" alt="Edit Code inside Scene rules with a health check, two rewards and This node selected"></p>
+<ol start="3">
+<li>Choose <b>Apply Code</b>. Look for <b>&lt;/&gt;</b> on the node. Choose <b>Apply</b> if the graph has pending edits. Each time that action runs it adds 50 to the coins counter below 25 health, or 10 otherwise.</li>
+<li>Open another instance of the same operation. Choose <b>Level definition</b> before typing. Check how many nodes will change. Enter <code>coins += 3</code> and choose <b>Apply Code</b>. Other instances in this level and new uses inherit the change. The first node keeps its local override. Action and Else nodes use the same definition for the same operation.</li>
+<li>Open the first node, keep <b>This node</b> selected and choose <b>Reset → Apply Code</b> to inherit the definition. Resetting <b>Level definition</b> restores the built-in behavior for all inheriting nodes. <b>Cancel</b> or <b>Esc</b> discards a draft. Use graph Undo before applying or <b>Edit → Undo</b> afterward.</li>
+</ol>
+<p><b>Node language.</b> Studio compiles a small Python-style language into ordinary gameplay rules for Play and export. Use the operation name shown in the editor, such as <code>message("Welcome")</code>, <code>chime()</code> or <code>setFlag("ready")</code>. <code>value</code> means the current instance’s input. <code>original()</code> runs the built-in operation. <code>pass</code> does nothing. Use <b>Save Group</b> to reuse a coded rule.</p>
+<p>A trigger accepts one event, such as <code>pickup()</code>. A condition accepts one test, such as <code>flag("ready")</code> or <code>coins &gt;= 10</code>. Actions accept one step per line, counter assignments like <code>points = coins * 2</code> and simple <code>if</code> blocks with one indented step per arm. The <code>else</code> arm is optional. Start a comment line with <code>#</code>. Use up to 4096 characters and 32 steps. Multistep actions use the game's function call budget. Loops, imports, nested blocks and arbitrary Python are unavailable. For a linked Scene rules node on the Object tab or a placed clip in Project Explorer, right-click and choose <b>Edit Code</b>. Built-in prop event fields use their own editor.</p>
 <h2>Remove a node, rule or linked action</h2>
 <ol>
 <li>In <b>Gem Audio</b>, open <b>Gameplay → Scene rules</b>. Click the header of <b>Loop music</b>.</li>
@@ -237,6 +254,13 @@
 <p><img src="images/clock-nodes.png" width="620" alt="Score equals and Counter below lead to End game or Else Fail level"></p>
 <p>Use one numbered <b>Action</b> and one <b>Else</b> on a condition other than <b>Always</b>. The condition is checked once for the pair. Save either branch with <b>Save Group</b> to keep the whole decision. Other conditions can still have multiple independent numbered actions.</p>
 <p>Use <b>Start timer</b> or <b>Repeat timer</b> with <code>bell=1000</code>. Set <b>Timer expires</b>, <b>Timer running</b> or <b>Cancel timer</b> to <code>bell</code>. See <a href="22-gameplay.html#clock">Beat the Clock</a> for timer behavior.</p>
+<h3>Run two actions once</h3>
+<ol>
+<li>Connect <b>Item picked up</b> to <b>Do Once</b> and name the counter <code>local.prize</code>.</li>
+<li>Connect both <b>Show message</b> and <b>Play chime</b> to that gate. Enter a message, click <b>Check rules</b> and apply the graph.</li>
+<li>Pick up two items. The first pickup shows the message and plays the chime. The second does neither.</li>
+</ol>
+<p>Within one event, actions with the same gate name and identical conditions share a successful decision, including in rules-only saves. Use different gate names for independent rewards. A nested function or a later event sees the gate closed. <b>Cooldown ready</b> starts its timer only when the complete condition passes and the cooldown contributes to that result.</p>
 <h2 id="owned-timers">Delay an object action</h2>
 <ol>
 <li>Open <b>Locked Chest</b> and follow the chest’s <b>Success</b> actions in <b>Scene rules</b>. Find <b>Start timer</b> with <code>step=1500</code> and the matching <b>Timer expires</b> handler.</li>
@@ -288,10 +312,13 @@
 <p>For a shared behavior in one scene, edit the function once. Use <b>Save Group</b> for an independent copy. For functions with inputs, see <a href="40-studio-workflows.html#functions">typed functions</a>. <b>Reward function</b> and <b>Typed reward</b> both define <code>reward</code> with different parameters. When you insert both presets, Studio gives the second definition and its calls a unique name. See <a href="49-subgraphs.html">Subgraphs and nested calls</a> to extract a rule or detach one caller.</p>
 <h2>Drag a wire to connect or add a node</h2>
 <ol>
-<li>Click <b>Add Rule</b>. Drag from the <b>+</b> on <b>Always</b> to empty canvas. Choose <b>Play chime</b>. A new action appears with its wire already connected.</li>
-<li>Right-click the left socket on <b>Play chime</b> to disconnect it. The input turns red. Drag from that input toward <b>Always</b>. Compatible nodes light up and the wire snaps to the socket when you hover over a node.</li>
-<li>Release over <b>Always</b>. The input returns to gold. Click <b>Check rules</b> to verify the connection. Press <b>Esc</b> while dragging to cancel a wire.</li>
+<li>In <b>Scene rules</b>, click <b>Add Rule</b>. Drag the round output on the right of <b>Always</b>. Green plus signs mark compatible sockets. Unavailable nodes fade.</li>
+<li>Release on empty canvas. In <b>Find compatible nodes</b>, type <b>Play chime</b>. Use the arrow keys and press <b>Enter</b> or click a result. The new action appears with its wire connected.</li>
+<li>Right-click the left socket on <b>Play chime</b> to disconnect it. Drag from that input toward <b>Always</b>. A check mark and <b>Connect</b> show where the wire will snap. Release to reconnect it.</li>
 </ol>
+<p><b>Replace input</b> means releasing will move an existing wire to a new source. <b>Cannot connect</b> marks an invalid target, including a loop. Press <b>Esc</b> during the drag or in the picker to cancel. <b>Ctrl+Z</b> undoes a completed edit.</p>
+<p><img src="images/wire-targets.png" width="680" alt="The check mark on Bell previews replacing its input. Green plus signs mark the other compatible inputs."></p>
+<p>Drag the bottom diamond on <b>Play sound</b> for a shared Sound FX value. Drop on a highlighted diamond to replace that node’s clip with the source clip. Drop on empty space to find a matching node by name or choose <b>Add Play sound</b> to create another action on the same branch. Both actions now use the same clip. Sharing with an existing node keeps its execution wires in place.</p>
 <p>You can also connect a trigger straight to an action. To insert a condition later, click that action’s left socket and choose a condition under <b>Add Condition</b>. Both wires are connected for you.</p>
 <p>Each action checks its condition when its number comes up. A previous action may already have changed the inventory or shield. Select an action and click <b>Earlier</b> or <b>Later</b> to change its number. Moving nodes leaves those numbers alone. An <b>End game</b> action ends the sequence.</p>
 <h2>Work on the scene canvas</h2>

@@ -28,10 +28,10 @@
 <p>If a tool fails to open, <a href="15-workspace.html#log">check the Studio log</a>.</p>
 <p><a href="33-terrain.html">Generate, save and place walkable terrain assets</a> in a 3D room.</p>
 <p><a href="32-generator.html">Generate trees, rocks and buildings</a> with adjustable settings and reusable presets.</p>
-<p>Place a crate, walk up to it, and save the scene. The starter village gives you buildings for scale. Choose <b>File → New</b> if you prefer an empty layout.</p>
+<p>Studio starts with an empty <b>Untitled</b> level. Choose <b>Add Asset</b> to place a crate, walk up to it and save the scene. To make a second level, use <a href="29-project-browser.html#start">Project Explorer</a> beside the level tab.</p>
 <p>To follow the guide while you work, <a href="15-workspace.html#dock-help">dock Help beside your scene</a>. Learn to <a href="42-ribbon.html">customize the ribbon and pin commands</a>. For the view selector and tools under the pointer, see <a href="15-workspace.html">Use canvas overlays and pie menus</a>.</p>
 <p><a href="34-game-flow.html">Build a start menu with Game Flow</a>, add a logo and connect levels, retries and credits.</p>
-<p>Use the <a href="23-node-editor.html">Node Editor and Node Library</a> to connect gameplay rules and reuse groups across projects. <a href="23-node-editor.html#explorer">Find a rule by object, trigger or action</a>. Try <a href="23-node-editor.html#presets">node presets for a hidden clue or a score milestone</a>.</p>
+<p>Use the <a href="23-node-editor.html">Node Editor and Node Library</a> to connect gameplay rules and reuse groups across projects. <a href="23-node-editor.html#code">Edit code on one node or its level definition</a>. <a href="23-node-editor.html#explorer">Find a rule by object, trigger or action</a>. Try <a href="23-node-editor.html#presets">node presets for a hidden clue or a score milestone</a>.</p>
 <p><a href="10-events.html#switch">Open a timed gate</a>, <a href="22-gameplay.html#counters">count interactions</a> and watch the result in <a href="05-play.html#inspector">Play Inspector</a>.</p>
 <p><a href="37-game-mechanics.html">Build Cloud Run and Round Trip</a> with custom controls, platform physics, layered tiles, animation, camera moves, functions, waypoints and breakpoints.</p>
 <p><a href="36-live-props.html">Build Switchyard</a> with moving props, collision events, health, reusable prefabs, HUD elements and music. Watch the live nodes and check the streaming budget.</p>
@@ -49,11 +49,11 @@
 <p>To space props vertically or tilt a row together, see <a href="20-arrange-3d.html">Align to a height, distribute along Y and rotate groups in 3D</a>.</p>
 <h2>Manage games</h2>
 <p><a href="44-project-assets.html">Project Assets, shared folders and duplicate files</a> · <a href="44-project-assets.html#upgrade">Upgrade an existing project</a></p>
-<p><a href="28-project-tools.html">Welcome, recent projects and Recover scene</a> · <a href="29-project-browser.html#board">Target board, screen size and grayscale</a> · <a href="29-project-browser.html">Project Browser, Project Settings and Archive Project</a> · <a href="30-compatibility.html">Check Game Compatibility</a></p>
+<p><a href="28-project-tools.html">Welcome, recent projects and Recover scene</a> · <a href="29-project-browser.html">Project Explorer, level tabs and groups</a> · <a href="29-project-browser.html#board">Target board, screen size and grayscale</a> · <a href="29-project-browser.html">Project Browser, Project Settings and Archive Project</a> · <a href="30-compatibility.html">Check Game Compatibility</a></p>
 <h2>Start the editor from a terminal</h2>
 <p>On macOS, install the Xcode Command Line Tools and run <code>brew install cmake qt libarchive</code> before the first build. The launcher looks for the full Qt installation, including Multimedia.</p>
 <ol>
-<li>On Linux or macOS, open a terminal in the Studio repository and run <code>./start-editor.sh</code>. On Windows, run <code>start-editor.cmd</code>. Choose <b>Continue to editor</b> on the Welcome screen to see the starter village.</li>
+<li>On Linux or macOS, open a terminal in the Studio repository and run <code>./start-editor.sh</code>. On Windows, run <code>start-editor.cmd</code>. You should see a blank 3D grid and <b>Player start</b>. If Welcome opens, choose <b>Continue to editor</b>.</li>
 <li>On Linux with Python 3 and Tk, watch the <b>Starting Pico Scene Studio</b> window during a longer build. It shows the current step, elapsed time and the percentage when available. Choose <b>Hide</b> to keep building in the background. The editor opens automatically. A quick launch skips this window.</li>
 <li>If you see <b>Build failed</b>, read the error details, choose <b>Close</b> and run the launcher again after correcting the problem. Without Tk, the terminal shows the build output.</li>
 <li>To reopen your own game directly, pass its project or scene path. For example, run <code>./start-editor.sh "My Game/My Game.picoproject"</code> to open that project's starting scene.</li>

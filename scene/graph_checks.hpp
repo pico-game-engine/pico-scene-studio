@@ -17,7 +17,7 @@ inline QList<Finding> inspectGraph(const QJsonArray &rows,const Scene &scene,int
     if(scene.tiles) for(const auto &actor:scene.tiles->actors)
         reachable.insert("signal:"+actor.name);
     QHash<QString,int> entryRows;
-    QHash<QString,QHash<int,QStringList>> calls;
+    QHash<QString,QHash<int,QStringList>> immediate;
     QMap<QString,QString> writes;
     auto handler=[](QString event){return event.startsWith("function:") ? event.section('|',0,0) : event;};
     for(int n=0;n<rows.size();++n) {
@@ -70,24 +70,31 @@ inline QList<Finding> inspectGraph(const QJsonArray &rows,const Scene &scene,int
     for(const auto &e:edges) {
         all[e.from]<<e.to;
         if(e.immediate) sync[e.from]<<e.to;
-        if(e.immediate && e.to.startsWith("function:"))calls[e.from][e.row]<<e.to;
+        if(e.immediate)immediate[e.from][e.row]<<e.to;
         if(!events.contains(e.to) && e.immediate) issues.append({e.row,"Missing handler for "+e.to});
     }
-    // Bound direct synchronous calls without expanding shared definitions.
-    // Count the triggering dispatch once, and only the more expensive arm
-    // of an Action/Else pair. Separate conditions may all pass in one tick.
-    QHash<QString,int> costs;
-    for(int depth=0;depth<32 && !calls.isEmpty();++depth) {
-        QHash<QString,int> next;
-        for(auto it=calls.cbegin();it!=calls.cend();++it) {
-            int cost=1;
+    // Calls and queued signals have separate budgets but share the same
+    // triggering event. Count the more expensive arm per row for each limit.
+    // Saturation bounds cycles and avoids expanding branching call trees.
+    using Cost=QPair<int,int>; // additional calls, queued events
+    QHash<QString,Cost> costs;
+    for(int depth=0;depth<65 && !immediate.isEmpty();++depth) {
+        QHash<QString,Cost> next;
+        for(auto it=immediate.cbegin();it!=immediate.cend();++it) {
+            Cost cost{};
             for(const auto &arms:it.value()) {
-                int branch=0;
-                for(const auto &target:arms)branch=qMax(branch,costs.value(target,1));
-                cost+=branch;
-                if(cost>32)break;
+                Cost branch{};
+                for(const auto &target:arms) {
+                    auto child=costs.value(target);
+                    if(target.startsWith("function:"))++child.first;
+                    else ++child.second;
+                    branch.first=qMax(branch.first,child.first);
+                    branch.second=qMax(branch.second,child.second);
+                }
+                cost.first=qMin(32,cost.first+branch.first);
+                cost.second=qMin(33,cost.second+branch.second);
             }
-            next[it.key()]=qMin(cost,33);
+            next[it.key()]=cost;
         }
         if(costs==next)break;
         costs=std::move(next);
@@ -95,10 +102,12 @@ inline QList<Finding> inspectGraph(const QJsonArray &rows,const Scene &scene,int
     int maximum=0;
     for(auto it=entryRows.cbegin();it!=entryRows.cend();++it) {
         if(it.key().startsWith("function:"))continue;
-        const int cost=costs.value(it.key(),1);
-        maximum=qMax(maximum,cost);
-        if(cost>32)issues.append({it.value(),"Possible call limit exceeded · "+it.key()+
-            " may need more than 32 dispatches. Split the work across events."});
+        const auto cost=costs.value(it.key());
+        maximum=qMax(maximum,1+cost.first);
+        if(cost.first>=32)issues.append({it.value(),"Possible call limit exceeded · "+it.key()+
+            " may need more than 32 dispatches including the trigger. Split the work across timers."});
+        if(cost.second>32)issues.append({it.value(),"Possible signal limit exceeded · "+it.key()+
+            " may queue more than 32 events. Split the work across timers."});
     }
     if(peak)*peak=maximum;
     auto queue=reachable.values();

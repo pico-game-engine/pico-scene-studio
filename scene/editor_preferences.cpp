@@ -25,7 +25,7 @@ bool isChoice(const QString &key,QAction *a) {
 
 QJsonObject EditorSettings::inspect() const {
     Object defaults{{"theme",editorThemes().first()},{"ribbonMode",ribbonModes.first()},
-                    {"expandPlay",true},{"welcome",true},{"previewEdits",true},{"monitorKeys",true},
+                    {"expandPlay",true},{"welcome",false},{"previewEdits",true},{"monitorKeys",true},
                     {"musicChip","studio"},{"fxChip","studio"},{"midiGrid","1/16"},{"midiVelocity",100},{"midiVoice","high"}};
     const auto chips=Array::fromStringList(studio_chip::chips());
     Object choices{{"theme",Array::fromStringList(editorThemes())},{"ribbonMode",Array::fromStringList(ribbonModes)},

@@ -39,6 +39,7 @@
 #include <utility>
 
 #include "node_canvas.hpp"
+#include "node_code_panel.hpp"
 #include "rule_explorer.hpp"
 #include "subgraph_menu.hpp"
 #include "route_editor.hpp"
@@ -47,6 +48,68 @@
 #include "function_design.hpp"
 #include "adventure_design.hpp"
 #include "cutscene_editor.hpp"
+
+// A wire can offer the entire action catalog. Keep it in one scrolling column.
+void studio_nodes::showWirePicker(QMenu *menu,QPoint pos,QString hint,QList<WireChoice> rows) {
+    menu->clear();
+    auto *panel=new QWidget;
+    auto *layout=new QVBoxLayout(panel);
+    layout->setContentsMargins(6,6,6,6);layout->setSpacing(4);
+    struct WireSearch final : QLineEdit {
+        QListWidget *list=new QListWidget;
+        void keyPressEvent(QKeyEvent *event) override {
+            const auto key=event->key();
+            if(key!=Qt::Key_Up && key!=Qt::Key_Down){QLineEdit::keyPressEvent(event);return;}
+            int i=list->currentRow(),count=list->count();
+            for(int j=0;j<count;++j) {
+                i=(i+(key==Qt::Key_Down?1:count-1))%count;
+                if(!list->item(i)->isHidden()){list->setCurrentRow(i);break;}
+            }
+        }
+    };
+    auto *search=new WireSearch;
+    search->setPlaceholderText(hint);search->setAccessibleName(hint);
+    auto *list=search->list;
+    list->setAccessibleName("Compatible connections");
+    list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    list->setFocusPolicy(Qt::NoFocus);
+    layout->addWidget(search);layout->addWidget(list);
+    const int rowHeight=list->fontMetrics().height()+9;
+    for(const auto &choice:rows) {
+        auto *row=new QListWidgetItem(choice.title+"  ·  "+choice.detail,list);
+        row->setToolTip(choice.hint);
+        row->setSizeHint(QSize(0,rowHeight));
+        row->setData(Qt::UserRole,choice.title);
+    }
+    list->setFixedHeight(qMin(9,int(rows.size()))*rowHeight+12);
+    panel->setFixedWidth(qBound(300,search->fontMetrics().horizontalAdvance("M")*30,420));
+    auto *widget=new QWidgetAction(menu);
+    widget->setDefaultWidget(panel);menu->addAction(widget);
+    auto filter=[list](QString text){
+        text=text.trimmed();
+        int match=-1;
+        for(int i=0;i<list->count();++i) {
+            auto *item=list->item(i);
+            const bool show=(item->text()+" "+item->toolTip()).contains(text,Qt::CaseInsensitive);
+            item->setHidden(!show);
+            if(show && (match<0 || (item->data(Qt::UserRole).toString().compare(text,Qt::CaseInsensitive)==0 &&
+                list->item(match)->data(Qt::UserRole).toString().compare(text,Qt::CaseInsensitive)!=0)))match=i;
+        }
+        list->setCurrentRow(match);
+        if(match>=0)list->scrollToItem(list->item(match));
+    };
+    QObject::connect(search,&QLineEdit::textChanged,panel,filter);
+    filter({});
+    auto accept=[menu,list,rows=std::move(rows)]{
+        const int row=list->currentRow();
+        if(row<0 || list->item(row)->isHidden())return;
+        auto run=rows[row].run;
+        menu->close();run();
+    };
+    QObject::connect(list,&QListWidget::itemClicked,panel,accept);
+    QObject::connect(search,&QLineEdit::returnPressed,panel,accept);
+    menu->popup(pos);search->setFocus();
+}
 
 namespace {
 using namespace studio_nodes;
@@ -200,6 +263,9 @@ class NodeWorkspace final : public NodeEditor {
     bool editingArgument=false;
     bool standalone=true;
     Canvas *canvas = new Canvas;
+    CodePanel *codePanel=new CodePanel;
+    QStackedWidget *ruleStack=new QStackedWidget;
+    bool codePending() const override {return ruleStack->currentWidget()==codePanel && codePanel->dirty();}
     RuleExplorer *explorer=new RuleExplorer(*canvas,scene);
     SubgraphMenu *subgraphMenu=new SubgraphMenu(*canvas,*explorer,this);
     InterfaceDesigner *designer;
@@ -430,7 +496,7 @@ class NodeWorkspace final : public NodeEditor {
         if(findings.isEmpty()) {
             auto summary=ruleSummary(rows,error);
             if(peak>1 && summary.startsWith("Rules checked"))
-                summary+=QString(" · Direct calls including trigger, up to %1/32").arg(peak);
+                summary+=QString(" · Calls including trigger and calls from signals, up to %1/32").arg(peak);
             status->setText(summary);status->setToolTip(summary);
             return;
         }
@@ -462,10 +528,12 @@ class NodeWorkspace final : public NodeEditor {
         dialog.present();
     }
 
-    void describeRules() {
+    void describeRules(const QJsonArray *compiled=nullptr) {
         const auto &graph=canvas->graph;
         QJsonArray rows;
-        const auto issue=compile(graph,kind,rows);
+        QString issue;
+        if(compiled)rows=*compiled;
+        else issue=compile(graph,kind,rows);
         QString text;
         if (!issue.isEmpty()) text=issue;
         else if (graph.isEmpty()) text="Add a rule or drag in a library group.";
@@ -522,10 +590,12 @@ class NodeWorkspace final : public NodeEditor {
         explorer->sync(layout);
         const bool previous=dirty;
         dirty=layout!=initial;
+        QJsonArray rows;
+        bool validated=false;
         if (!dirty) sceneIssue.clear();
         else if (live || !sceneIssue.isEmpty()) {
-            QJsonArray rows;
             sceneIssue=validateDraft(rows);
+            validated=sceneIssue.isEmpty();
             if (live && sceneIssue.isEmpty() && !editingArgument && !canvas->editingValue() && publishRules) {
                 if (sourceRules!=rules() || sourceLayout!=scene.nodeLayout) {
                     sceneIssue="Scene changed. Use Revert to reload or Apply to review replacing it.";
@@ -540,6 +610,7 @@ class NodeWorkspace final : public NodeEditor {
                 }
             }
         }
+        describeRules(validated ? &rows : nullptr);
         showFeedback();
         if (graphChanged && (dirty || previous)) graphChanged();
         if (previous==dirty) return;
@@ -587,6 +658,9 @@ class NodeWorkspace final : public NodeEditor {
 
   public:
     explicit NodeWorkspace(const Scene &source,const Library &library) : scene(source),assets(library) {
+        cuts=new CutscenePane(this);
+        cuts->hide();
+        cuts->returnToGraph=[this]{if(returnToGraph)returnToGraph();};
         // The scroll area must let us shrink before the compact layout can take over.
         setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Ignored);
         setMinimumSize(310,212);
@@ -639,7 +713,43 @@ class NodeWorkspace final : public NodeEditor {
         layout->addWidget(pages,1);
         auto *scenePage=new QWidget;
         scenePage->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Ignored);
-        pages->addWidget(scenePage);
+        pages->addWidget(ruleStack);
+        ruleStack->addWidget(scenePage);
+        ruleStack->addWidget(codePanel);
+        codePanel->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Ignored);
+        codePanel->done=[this]{
+            ruleStack->setCurrentIndex(0);
+            canvas->setFocus();
+            if(pendingChanged)pendingChanged();
+        };
+        codePanel->changed=[this]{if(pendingChanged)pendingChanged();};
+        canvas->editCode=[this](int i){
+            if(codePending() || i<0 || i>=canvas->graph.size())return;
+            canvas->finishEdit();
+            canvas->selected={i};canvas->refresh();
+            const auto snapshot=encode(canvas->graph);
+            codePanel->save=[this,i,snapshot](bool shared,const QString &source,bool preview)->QString{
+                if(snapshot!=encode(canvas->graph))return "The graph changed. Cancel and reopen Edit Code.";
+                auto next=canvas->graph;
+                auto issue=node_code::change(next,i,shared,source,kind);
+                if(!issue.isEmpty())return issue;
+                QJsonArray rows;
+                int problem=-1;
+                issue=compile(next,kind,rows,&problem);
+                // Disconnected nodes are valid drafts. Full validation still runs at Apply.
+                if(!issue.isEmpty() && (problem<0 || !issue.startsWith("Connect the red")))return issue;
+                if(issue.isEmpty() && kind!=GameKind::Arena) {
+                    issue=scene.checkTargets(rows);
+                    if(!issue.isEmpty())return issue;
+                }
+                if(!preview && encode(next)!=snapshot) {
+                    canvas->checkpoint();canvas->graph=std::move(next);canvas->refresh();
+                }
+                return {};
+            };
+            ruleStack->setCurrentWidget(codePanel);
+            codePanel->open(canvas->graph,i);
+        };
         object=new ObjectNodes(source,library);
         object->pasteBehavior=[this](int i,ObjectEvent ev,QUuid id,QJsonArray rows,QJsonArray layout,QJsonObject *plan){
             return pasteBehavior ? pasteBehavior(i,ev,id,rows,layout,plan) : QString("No scene open.");
@@ -661,6 +771,12 @@ class NodeWorkspace final : public NodeEditor {
             publishRules(rows,encode(next));
             reloadGraph();
             return {};
+        };
+        object->editCode=[this](int i,QUuid id){
+            if(dirty || codePending() || i<0 || i>=canvas->graph.size() || canvas->graph[i].id!=id) {
+                showSceneRules();status->setText("Finish scene edits to refresh object links.");return;
+            }
+            openNodeEditor(i,true);
         };
         object->openRule=[this](int i,bool edit){
             if(dirty || i<0 || i>=canvas->graph.size()){showSceneRules();status->setText("Apply scene rules to refresh object links.");return;}
@@ -900,6 +1016,11 @@ class NodeWorkspace final : public NodeEditor {
         design->setObjectName("DesignNode");
         design->setIcon(studio_icons::commandIcon("Edit"));
         form->addRow(design);
+        auto *code=new QPushButton("Edit Code");
+        code->setObjectName("EditNodeCode");
+        code->setToolTip("Edit this node or the level definition. Right-click a scene node for the same command.");
+        form->addRow(code);
+        connect(code,&QPushButton::clicked,this,[this]{canvas->editCode(canvas->current());});
         auto *advanced=new QCheckBox("Advanced");
         advanced->setObjectName("AdvancedNodeValue");
         advanced->setToolTip("Show the stored value for manual editing.");
@@ -1036,7 +1157,7 @@ class NodeWorkspace final : public NodeEditor {
             for(int j=0;j<canvas->graph.size();++j) {
                 const auto &other=canvas->graph[j];
                 if(j==i || !compatibleValue(node,other) || other.value.isEmpty() || other.value.startsWith("arg.")) continue;
-                auto label=type=="Object"?propName(other.value):other.value.section('|',0,0);
+                auto label=type=="Cutscene"?cutscene::read(other.value)["name"].toString():type=="Object"?propName(other.value):other.value.section('|',0,0);
                 choices.addAction(QString("%1 · %2 · %3").arg(j+1).arg(caption(other.op),label))->setData(j);
             }
             if(choices.actions().size()==1) choices.addAction("No matching input yet")->setEnabled(false);
@@ -1126,7 +1247,7 @@ class NodeWorkspace final : public NodeEditor {
             if(node.op=="function" || node.op=="call") functionDialog(this,canvas->graph,i,apply,manifestPath,editAudio);
             else if(node.op=="box") boxDialog(this,scene,assets,node.value,apply);
             else if(node.op=="lob") lobDialog(this,node.value,apply);
-            else if(node.op=="cutscene") editSequence(i);
+            else if(node.op=="cutscene") editSequence(i,true);
             else if(node.op=="timeline" || node.op=="cameraPath") timelineDialog(this,node.op,node.value,apply);
             else if(node.op=="route" || node.op=="guard") editRoute(this,scene,node.value,node.op=="guard",apply);
             else if(node.op=="machine") machineDialog(this,node.value,apply);
@@ -1145,7 +1266,7 @@ class NodeWorkspace final : public NodeEditor {
         auto *later=button("Later",order,[this]{canvas->reorder(1);});
         panel->addStretch();
         canvas->setToolTip("Click an action number to toggle a breakpoint. Double-click a header to zoom in. Home frames all.\n"
-                           "Drag a diamond to share values. Drag a clip here to create a rule. Click + to add a node or drag to connect. Right-click a node or empty space for a pie. Right-click an input to disconnect.");
+                           "Drag + to connect or a diamond to share a value. Matching sockets glow. Drop on empty space to search. Drag a clip here to create a rule. Right-click a node or empty space for a pie. Right-click an input to disconnect.");
         status->setTextFormat(Qt::PlainText);
         status->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
         status->setWordWrap(false);
@@ -1179,6 +1300,9 @@ class NodeWorkspace final : public NodeEditor {
         canvas->addPieCommands=[this,check,save,design](QMenu &menu,auto &actions,QPoint,int index) {
             // Use the node under the pointer even if it is in a multi-selection.
             if(index>=0 && index<canvas->graph.size()) {
+                actions[PieCommand::EditCode]=menu.addAction("Edit Code",this,[this,index,id=canvas->graph[index].id]{
+                    if(index<canvas->graph.size() && canvas->graph[index].id==id)canvas->editCode(index);
+                });
                 auto title=designerLabel(canvas->graph[index]);
                 if(subgraphs::integerCall(canvas->graph,index))
                     actions[PieCommand::RouteInteger]=menu.addAction("Route integer result…",this,
@@ -1224,13 +1348,14 @@ class NodeWorkspace final : public NodeEditor {
             form->setRowVisible(other,false);
             form->setRowVisible(pickOther,false);
             form->setRowVisible(design,false);
+            form->setRowVisible(code,i>=0);
             const auto type=i<0?QString():valueType(canvas->graph[i].op);
             form->setRowVisible(linkValue,!type.isEmpty());
             if(!type.isEmpty()) {
                 const auto id=canvas->graph[i].sharedValue;
                 int count=0;
                 if(!id.isNull()) for(const auto &n:canvas->graph) if(n.sharedValue==id) ++count;
-                linkValue->setText(count>1?QString("Shared %1 · %2 nodes…").arg(type).arg(count):"Share input…");
+                linkValue->setText(count>1?QString("Shared %1 · %2 nodes…").arg(type).arg(count):type=="Cutscene"?"Reuse cutscene…":"Share input…");
                 linkValue->setToolTip("Connect a "+type+" value. Changes affect all linked nodes. Choose Make unique to detach.");
             }
             design->setIcon(studio_icons::commandIcon("Edit"));
@@ -1249,7 +1374,6 @@ class NodeWorkspace final : public NodeEditor {
             operation->clear();argument->clear();
             operation->setEnabled(i>=0);argument->setEnabled(false);
             title->setText(count>1 ? QString("%1 nodes selected").arg(count) : "Node Properties");
-            describeRules();
             if (i<0) return;
             side->setCurrentWidget(propertyView);
             const auto &n=canvas->graph[i];
@@ -1370,7 +1494,6 @@ class NodeWorkspace final : public NodeEditor {
             assignValue(canvas->graph,i,value);
             undo->setEnabled(true);redo->setEnabled(false);
             updatePending();
-            describeRules();
             canvas->update();
         });
         connect(argument,&QLineEdit::editingFinished,this,[=]{
@@ -1385,7 +1508,6 @@ class NodeWorkspace final : public NodeEditor {
             updatePending();
             undo->setEnabled(!canvas->undo.isEmpty());
             redo->setEnabled(!canvas->redo.isEmpty());
-            describeRules();
         });
         auto shortcut=[this](QKeySequence seq,auto fn) {
             auto *key=new QShortcut(seq,canvas);
@@ -1491,7 +1613,8 @@ class NodeWorkspace final : public NodeEditor {
 
     QJsonObject draftData() const override {
         QJsonObject data;
-        if (dirty) data["graph"]=encode(canvas->graph);
+        if (dirty || codePending()) data["graph"]=encode(canvas->graph);
+        if(codePending())data["nodeCode"]=codePanel->draft();
         if(gameSettings->pending())data["settings"]=gameSettings->draftData();
         if(designerPending())data["designer"]=designer->draftData();
         if (const auto *flow=flowEditor->draft()) data["flow"]=*flow;
@@ -1513,6 +1636,12 @@ class NodeWorkspace final : public NodeEditor {
             canvas->refresh();
             canvas->frame();
         } else if (flowEditor->pending()) showFlow();
+        if(data.contains("nodeCode")) {
+            const auto draft=data["nodeCode"].toObject();
+            for(int i=0;i<canvas->graph.size();++i)if(canvas->graph[i].id==QUuid(draft["id"].toString())) {
+                canvas->editCode(i);codePanel->restore(draft);break;
+            }
+        }
         if(data.contains("settings") && !scene.tiles) {
             gameSettings->restoreDraft(data["settings"].toObject());
             if(!dirty && !flowEditor->pending())showSettings();
@@ -1524,7 +1653,7 @@ class NodeWorkspace final : public NodeEditor {
         showSceneRules();
         explorer->locate(index,prop);
     }
-    bool pending() const override { return dirty || gameSettings->pending() || flowEditor->pending(); }
+    bool pending() const override { return dirty || codePending() || gameSettings->pending() || flowEditor->pending(); }
     void setLiveUpdates(bool enabled) override {
         canvas->finishEdit();
         live=enabled;
@@ -1534,8 +1663,9 @@ class NodeWorkspace final : public NodeEditor {
     }
     QString blockingIssue() const override { return scope->currentIndex()==2 ? flowIssue : sceneIssue; }
 
+    QJsonArray cutsceneGraph;
     void editCutscene() override {
-        if(scene.arena)return;
+        if(scene.arena || cuts->pending())return;
         sync();
         const auto &graph=canvas->graph;
         const int selected=canvas->current();
@@ -1543,6 +1673,7 @@ class NodeWorkspace final : public NodeEditor {
             editSequence(selected);
             return;
         }
+        if(cuts->active() && cutsceneGraph==encode(graph))return;
         QStringList names;
         QList<int> indices;
         for(int i=0;i<graph.size();++i)if(graph[i].op=="cutscene") {
@@ -1555,12 +1686,15 @@ class NodeWorkspace final : public NodeEditor {
             return;
         }
         const auto original=encode(graph);
-        auto choice=QInputDialog::getItem(window(),"Cutscene Editor","Choose a cutscene",names,0,false);
-        if(!choice.isEmpty() && original==encode(graph))editSequence(indices.at(names.indexOf(choice)));
+        cuts->choose(names,[this,original,indices](int row){
+            if(original==encode(canvas->graph))editSequence(indices.at(row));
+            else editCutscene();
+        });
     }
 
-    void editSequence(int i) {
+    void editSequence(int i,bool fromNode=false) {
         const auto original=encode(canvas->graph);
+        if(!cuts->pending())cutsceneGraph=original;
         auto draft=canvas->graph;
         const bool creating=i<0;
         if(creating) {
@@ -1579,27 +1713,28 @@ class NodeWorkspace final : public NodeEditor {
             appendGroup(draft,fromRules(QJsonArray{QJsonArray{"start","always","","cutscene",cutscene::write(sequence)}}));
             i=draft.size()-1;
         }
-        cutsceneDialog(this,scene,assets,draft,i,[this](const QString &id){return propName(id);},
-            [this,original,i](Graph next){
-                if(encode(canvas->graph)!=original) {
-                    status->setText("Rules changed. Reopen the cutscene.");
-                    return;
-                }
+        cuts->edit(scene,assets,draft,i,[this](const QString &id){return propName(id);},
+            [this,original,i](Graph next) -> QString {
+                sync();
+                if(encode(canvas->graph)!=original || sourceRules!=rules() || sourceLayout!=scene.nodeLayout)
+                    return "Rules changed. Undo the graph change or cancel and reopen the cutscene.";
                 canvas->checkpoint();
                 canvas->graph=std::move(next);
                 canvas->refresh();
                 if(dirty && !sceneRulesVisible() && returnToGraph)returnToGraph();
                 if(sceneRulesVisible() && canvas->current()!=i)locateNode(i);
-            },creating);
+                return {};
+            },creating,fromNode);
     }
 
-    void openNodeEditor(int index) override {
+    void openNodeEditor(int index,bool code=false) override {
         if(index<0 || index>=canvas->graph.size()) return;
         showSceneRules();
         canvas->openBranch(index);
         canvas->selected={index};
         canvas->refresh();
-        canvas->designer(index);
+        if(code || canvas->graph[index].op=="code")canvas->editCode(index);
+        else canvas->designer(index);
     }
     void reload() override {
         loadSettings();
@@ -1607,6 +1742,7 @@ class NodeWorkspace final : public NodeEditor {
     }
 
     void reloadGraph() {
+        ruleStack->setCurrentIndex(0);
         kind=scene.tiles ? GameKind::Tiles : scene.arena ? GameKind::Arena : GameKind::Room;
         canvas->finishEdit(true);
         canvas->catalog=Catalog(kind);
@@ -1657,11 +1793,12 @@ class NodeWorkspace final : public NodeEditor {
     void sync() override {
         if (!gameSettings->pending() && gameSettings->stale()) loadSettings();
         if (sourceRules==rules() && sourceLayout==scene.nodeLayout) return;
-        if (!dirty) reloadGraph();
+        if (!dirty && !codePending()) reloadGraph();
         else status->setText("Scene rules changed. Revert to reload.");
     }
 
     QString resolveGraphDraft(bool discard,bool preview,QJsonArray &rows) override {
+        if(codePending())return "Apply Code or Cancel the node code draft first.";
         if(!dirty) return "No pending scene graph.";
         if(canvas->editingValue()) return "Finish editing the current node value first.";
         if(!discard) {
@@ -1680,6 +1817,11 @@ class NodeWorkspace final : public NodeEditor {
     }
 
     bool apply() override {
+        if(codePending()) {
+            showSceneRules();
+            codePanel->setToolTip("Apply Code or Cancel before saving the graph.");
+            return false;
+        }
         object->finishEdit();
         canvas->finishEdit();
         if (!dirty && !gameSettings->pending()) return true;

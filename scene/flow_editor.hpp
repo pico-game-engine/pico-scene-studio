@@ -15,6 +15,8 @@ class FlowEditor : public QWidget {
     virtual const QJsonObject *draft() const = 0;
     virtual void restoreDraft(const QJsonObject &graph)=0;
     virtual void locate(const QString &id,int port,const QStringList &cycle)=0;
+    virtual void openItem(const QString &id)=0;
+    virtual void previewAsset(const QString &key)=0;
     virtual void checkFlow() = 0;
     std::function<void(const QString &)> checked;
     virtual bool apply() = 0;

@@ -12,6 +12,7 @@
 #include <QCryptographicHash>
 #include "subgraphs.hpp"
 #include "node_choices.hpp"
+#include "node_wires.hpp"
 #include "midi.hpp"
 #include <QBuffer>
 #include <QPlainTextEdit>
@@ -42,6 +43,9 @@ inline Array graphNodes(const logic::Graph &graph) {
         const auto &n=graph[i];
         auto info=nodeInfo(n,i);
         info["note"]=n.note;
+        info["code"]=n.code;
+        info["levelCode"]=graph.definitions.value(n.definitionKey());
+        info["builtInCode"]=logic::node_code::original(n);
         if(n.op=="cutscene") info["sequence"]=cutscene::read(n.value);
         if(n.type==logic::Action) info["rule"]=++row;
         info["editor"]=logic::designerLabel(n);
@@ -102,7 +106,12 @@ inline QString readGraph(const Array &nodes,logic::Graph &graph,const Scene &sce
             n.value("group").toInt(),n.value("name").toString(),n.value("join").toString("AND")};
         row.append(n.value("sharedValue").toString());
         row.append(n.contains("nodeId")?n.value("nodeId"):QJsonValue(QUuid::createUuid().toString(QUuid::WithoutBraces)));
-        if(n.contains("note"))row.append(n["note"]);
+        if(n.contains("code") || n.contains("levelCode")) {
+            if((n.contains("code") && !n["code"].isString()) || (n.contains("levelCode") && !n["levelCode"].isString()))
+                return "Node code must be text.";
+            row.append(n.value("note").toString());
+            row.append(Array{n.value("code").toString(),n.value("levelCode").toString()});
+        } else if(n.contains("note"))row.append(n["note"]);
         layout.append(row);
     }
     graph=logic::decode(layout);
@@ -202,7 +211,7 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
     auto target=studio_mcp::path(root,args["path"].toString());
     auto status=[&]() -> Obj {
         return {{"workspace",root},{"revision",revision},{"scene",file},{"project",project},
-            {"pending",nodeEditor->pending()},{"designerPending",nodeEditor->designerPending()},{"modified",isWindowModified()},{"recovered",recovered},{"selection",selected},
+            {"pending",nodeEditor->pending()},{"designerPending",nodeEditor->designerPending()},{"cutscenePending",nodeEditor->cuts->pending()},{"modified",isWindowModified()},{"recovered",recovered},{"selection",selected},
             {"canUndo",history.canUndo()},{"canRedo",history.canRedo()},{"playing",stop->isEnabled() || bool(projectPlayer)},{"playingProject",bool(projectPlayer)}};
     };
     auto debugStatus=[&]() -> Obj {
@@ -370,6 +379,14 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
     }
     if(name=="studio.quit" && liveMidi && liveMidi->active()) return error("Close midi.live before quitting.");
     if(name=="audio.note") return audio_studio::noteEdit(args);
+    if(name=="audio.preview") {
+        const auto clip=args["clip"].toString(),family=args["family"].toString();
+        if((family!="music" && family!="fx") || !audio_studio::audible(clip))
+            return error("Supply an audible game clip and family music or fx.");
+        if(audio->recordingTake())return error("Finish the recording first.");
+        audio->previewClip({clip,family=="fx"});
+        return {{"clip",clip},{"family",family},{"status",TrackPlayer::status()},{"revision",revision}};
+    }
     if(name=="midi.render" && args.contains("clip")) {
         const auto clip=args["clip"].toString();
         if(args.contains("song") || args.contains("track") || args.contains("channel") || args.contains("chip") ||
@@ -388,7 +405,12 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
     }
     if(name=="studio.problems") {
         scanProblems();
-        return {{"issues",diagnostics(issues)}};
+        if(args.contains("dismissFailure")) {
+            if(lastFailure.isEmpty() || args["dismissFailure"].toString()!=lastFailure)
+                return error("Check the current lastFailure before dismissing it.");
+            dismissFailure();
+        }
+        return {{"issues",diagnostics(issues)},{"lastFailure",lastFailure}};
     }
     auto objects=[&](const auto &list) {
         Arr props;
@@ -485,6 +507,8 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
             data["effectPriority"]=s->effectPriority;data["roomMusic"]=s->roomMusic;
             data["effectRemainingMs"]=s->effectLeft;
             data["musicPaused"]=s->musicPaused;data["musicOnce"]=s->musicOnce;
+            if(!s->room.cut.isEmpty())data["cutscene"]=Obj{{"name",s->room.cut.value("name")},
+                {"setRoom",s->room.cut.value("setRoom").toString()},{"timeMs",s->room.cutTime}};
             data["trace"]=Arr::fromStringList(s->executionLog);
             data["traceRow"]=s->traceRow;
             data["traceElse"]=s->traceElse;
@@ -496,6 +520,10 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
             }
             data["liveValues"]=values;
             data["state"]=tileWorkspace ? tileWorkspace->flowState() : playView()->flowState();
+            if(!tileWorkspace && playView()->isPlaying()) {
+                auto pose=playView()->view();
+                data["playerPose"]=Arr{pose.eye.x(),pose.eye.y(),pose.heading};
+            }
         }
         return data;
     }
@@ -616,6 +644,11 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
         focusGame->setChecked(args["enabled"].toBool());
         return {{"enabled",focusGame->isChecked()}};
     }
+    if(nodeEditor->codePending() && name!="graph.list" && name!="graph.presets" && name!="graph.check")
+        return error("Apply Code or Cancel the node code draft first.");
+    if(nodeEditor->cuts->pending() && (name=="play.start" || name=="scene.save" || name=="graph.open_editor" ||
+       name=="studio.undo" || name=="studio.redo" || name=="project.open_level" || name=="project.create_level"))
+        return error("Apply or Cancel the cutscene draft first.");
     if(name=="play.start" && scene.tiles && !stop->isEnabled()) {
         // Return map errors to the client before a toolbar action can open a modal dialog.
         const auto issue=scene.tiles->playError();
@@ -687,7 +720,7 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
         if(preview)return plan;
         return objects(scene.objects);
     }
-    if(name=="project.settings" || name=="world.update" || name=="game.settings" || name=="play.project")
+    if(name=="project.organize" || name=="project.settings" || name=="world.update" || name=="game.settings" || name=="play.project")
         return projectTool(name,args,root);
     if(name=="audio.shared") {
         if(project.isEmpty() || path(root,project).isEmpty())return error("Open a workspace project.");
@@ -778,7 +811,9 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
     const bool level=name=="project.create_level" || name=="project.open_level" || name=="project.set_opening";
     if(name=="scene.open" || name=="project.open" || name=="project.create" ||
        name=="project.from_scene" || name=="project.upgrade" || level) {
-        if(isWindowModified()) return error("Save or undo edits before switching documents.");
+        const bool fromCurrent=name=="project.from_scene" && project.isEmpty() && !nodeEditor->pending() &&
+                               !nodeEditor->cuts->pending() && !recovered;
+        if(isWindowModified() && !fromCurrent) return error("Save or undo edits before switching documents.");
         QString manifest,source=target;
         if(level || name=="project.upgrade") {
             if(path(root,project).isEmpty()) return error("Open a workspace project first.");
@@ -791,7 +826,7 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
                 if(path(root,file).isEmpty() || !rooms.contains(relativeProjectScene(project,file)))
                     return error("Open a saved project level first.");
                 const bool preview=args["preview"].toBool();
-                auto issue=writeLevel(args["name"].toString().trimmed(),args["duplicate"].toBool(),room,preview);
+                auto issue=writeLevel(args["name"].toString().trimmed(),args["duplicate"].toBool(),room,preview,args["sourceRoom"].toString(),args["parent"].toString());
                 if(!issue.isEmpty()) return error(issue);
                 if(preview) return {{"room",room},{"revision",revision}};
             } else if(!rooms.contains(room)) return error("Choose a room from project.inspect.");
@@ -835,6 +870,7 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
             if(!issue.isEmpty()) return error(issue);
             if(QFileInfo(file)==QFileInfo(source)) {
                 nodeEditor->flowEditor->reset(project);
+                updateRooms();
                 return status();
             }
         }
@@ -1027,7 +1063,7 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
             report<<"Build check passed"<<"Device heap and frame time require testing on hardware.";
             buildLog=report.join('\n');
             return {{"runtime",Arr::fromStringList(game.budget)},{"compiled",game.extension==".mpy"},{"moduleBytes",game.module.size()},{"dataBytes",game.data.size()},{"bytes",game.size()},{"rooms",world.rooms.size()},
-                {"entry",world.entry},{"includedRooms",Arr::fromStringList(world.rooms.keys())}};
+                {"entry",world.entry},{"includedRooms",Arr::fromStringList(world.rooms.keys())},{"cutsceneSets",Arr::fromStringList(world.sets.keys())}};
         }
         auto base=QFileInfo(project.isEmpty()?file:project).completeBaseName();
         if(base.isEmpty()) base="Untitled";
@@ -1154,7 +1190,18 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
         for(const auto &entry:studio_nodes::valueChoices(graph,targetIndex,project,&scene,false))
             choices.append(Obj{{"label",entry.label},{"value",entry.value},{"source",entry.source}});
         const auto &n=graph[targetIndex];
-        return {{"revision",revision},{"type",studio_nodes::choiceType(n.op)},{"current",n.value},{"choices",choices}};
+        const studio_nodes::WireOptions options(graph,targetIndex,studio_nodes::Catalog(kind));
+        auto ids=[&](const QSet<int> &indices){
+            Arr result;
+            for(int i=0;i<graph.size();++i)if(indices.contains(i))
+                result.append(graph[i].id.toString(QUuid::WithoutBraces));
+            return result;
+        };
+        Arr add;
+        for(auto type:{logic::Condition,logic::Action,logic::Else})if(options.add.contains(type))add.append(types[type]);
+        Obj wires{{"inputSources",ids(options.inputs)},{"outputTargets",ids(options.outputs)},
+                  {"valueTargets",ids(options.values)},{"addTypes",add},{"linkedActions",Arr::fromStringList(options.linkedActions)}};
+        return {{"revision",revision},{"type",studio_nodes::choiceType(n.op)},{"current",n.value},{"choices",choices},{"wires",wires}};
     }
     if(name=="hud.inspect") return {{"revision",revision},{"layers",inspectLayers(graph)}};
     if(name=="hud.edit") {
@@ -1167,9 +1214,16 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
         if(args.contains("objectId") && (id.isNull() || scene.objectIndex(id)<0))return error("Choose a valid prop.");
         if(id.isNull() && args.contains("outcome"))return error("An outcome needs an objectId.");
         const auto op=args["op"].toString();
-        const auto value=studio_nodes::stepValue(op,id,args["value"].toString());
-        auto issue=logic::subgraphs::addStep(graph,targetIndex,op,value,args.value("delayMs").toInt(0),
-            added,id,args["outcome"].toString("success"));
+        QString issue;
+        if(args["shareValue"].toBool()) {
+            if(args.contains("value") || args.contains("delayMs") || args.contains("objectId"))
+                return error("A linked action uses its source value and branch.");
+            issue=studio_nodes::addLinkedAction(graph,targetIndex,studio_nodes::Catalog(kind),op,added);
+        } else {
+            const auto value=studio_nodes::stepValue(op,id,args["value"].toString());
+            issue=logic::subgraphs::addStep(graph,targetIndex,op,value,args.value("delayMs").toInt(0),
+                added,id,args["outcome"].toString("success"));
+        }
         if(!issue.isEmpty())return error(issue);
         details["index"]=added;
     } else if(name=="graph.route_result") {
@@ -1370,14 +1424,29 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
         if(args["saveScene"].toBool() && (recovered || path(root,file).isEmpty()))
             return error("Save to a workspace scene first.");
         if(args.contains("source") && args["source"].toObject().isEmpty()) return error("Supply the MIDI source and conversion settings.");
+    } else if(name=="graph.update_node" && (args.contains("code") || args.contains("codeScope") || args.contains("resetCode"))) {
+        for(auto key:{"choice","value","op","note","stepMs","shareFrom","shareFromId","input","inputId","sequence","track","insertKeyMs"})
+            if(args.contains(key))return error("Edit code separately from other node properties.");
+        const auto scope=args.value("codeScope").toString("node");
+        const auto body=args["code"].toString();
+        if((scope!="node" && scope!="level") || (args["resetCode"].toBool()?args.contains("code"):body.trimmed().isEmpty()))
+            return error("Choose node or level, and supply code or resetCode=true.");
+        auto issue=logic::node_code::change(graph,targetIndex,scope=="level",body,kind);
+        if(!issue.isEmpty())return error(issue);
+        details["index"]=targetIndex;
+        Arr affected;
+        for(const auto &n:graph)if(scope=="node"?n.id==graph[targetIndex].id:
+            n.code.isEmpty() && n.definitionKey()==graph[targetIndex].definitionKey())
+            affected.append(n.id.toString(QUuid::WithoutBraces));
+        details["affectedNodeIds"]=affected;
     } else if(name=="graph.update_node" || name=="graph.open_editor") {
         int i=targetIndex;
         if(i<0 || i>=graph.size()) return error("No such node.");
         if(name=="graph.open_editor") {
-            QTimer::singleShot(0,this,[this,i,expected=revision]{
+            QTimer::singleShot(0,this,[this,i,expected=revision,code=args["editCode"].toBool()]{
                 if(revision==expected && !nodeEditor->pending()) {
                     nodePanel->open();
-                    nodeEditor->openNodeEditor(i);
+                    nodeEditor->openNodeEditor(i,code);
                 }
             });
             return {{"queued",true}};
@@ -1407,6 +1476,23 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
             }
             auto problem=logic::shareValue(graph,i,from);
             if(!problem.isEmpty()) return error(problem);
+        }
+        if(args.contains("insertKeyMs") || args.contains("track")) {
+            if(op!="cutscene" || !args.contains("insertKeyMs") || args.contains("sequence") || args.contains("value") || args.contains("choice"))
+                return error("Use insertKeyMs and an optional track on a Play cutscene node.");
+            auto data=cutscene::read(node.value);
+            cutscene::Timeline timeline;
+            auto issue=timeline.load(data);
+            int clip=-1,key=-1,duration=data["duration"].toInt();
+            auto before=timeline.save(data["name"].toString(),duration);
+            if(issue.isEmpty())issue=timeline.insertKey(scene,args["insertKeyMs"].toInt(-1),duration,args["track"].toString("camera"),clip,key);
+            if(!issue.isEmpty())return error(issue);
+            if(timeline.save(data["name"].toString(),duration)!=before) {
+                issue=cutscene::update(scene,graph,i,timeline.save(data["name"].toString(),duration));
+                if(!issue.isEmpty())return error(issue);
+            }
+            details["sequence"]=cutscene::read(node.value);
+            details["clip"]=clip;details["key"]=key;
         }
         if(args.contains("sequence")) {
             if(op!="cutscene" || args.contains("value") || args.contains("choice")) return error("Use sequence alone on a Play cutscene node.");
@@ -1439,6 +1525,11 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
     int index=-1;
     auto issue=logic::compile(graph,kind,rows,&index);
     if(issue.isEmpty()) issue=scene.checkTargets(rows);
+    if(issue.isEmpty()) {
+        auto assets=library;
+        QMap<QString,Scene> sets;
+        issue=loadCutsceneSets(project,relativeProjectScene(project,file),rows,assets,sets);
+    }
     if(!issue.isEmpty()) return {{"error",issue},{"index",index}};
     if(details.contains("index")) details["nodeId"]=graph[details["index"].toInt()].id.toString(QUuid::WithoutBraces);
     if(name!="graph.check") {

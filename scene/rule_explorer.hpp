@@ -376,6 +376,9 @@ public:
             add("Show in graph",[this,item]{activate(item);});
             const int i=item->data(0,Qt::UserRole).toInt();
             if(i<0 || i>=canvas.graph.size()) return;
+            if(canvas.editCode)add("Edit Code",[this,i,id=canvas.graph.at(i).id]{
+                if(i<canvas.graph.size() && canvas.graph.at(i).id==id)canvas.editCode(i);
+            });
             add("Remove Rule…",[this,i,id=canvas.graph.at(i).id]{
                 if(i<canvas.graph.size() && canvas.graph.at(i).id==id)canvas.removeSelection({i},"rule");
             });

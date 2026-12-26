@@ -271,7 +271,7 @@ QIcon commandIcon(QString text) {
         mark("Arrange Nodes",M::Arrange);
         mark("Cancel|Close|Clear|Clear search|Clear route|None|Clear face tint|Clear parts and poses",M::Close);
         mark("Getting started|Set as opening scene",M::Home);
-        mark("Contents|Article|First steps|Rooms",M::List);
+        mark("Contents|Article|First steps|Rooms|Project Explorer",M::List);
         mark("Floor",M::Floor);mark("Wall",M::Wall);mark("Gem",M::Gem);mark("Player start",M::Flag);
         for(int i=0;i<3;++i) {
             const QString axis=QString("XYZ").mid(i,1);

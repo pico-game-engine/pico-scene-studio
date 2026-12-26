@@ -6,7 +6,7 @@
 #include <QWidget>
 #include <functional>
 
-namespace studio_nodes { struct Preset; }
+namespace studio_nodes { struct Preset; class CutscenePane; }
 struct Scene;
 struct PlayState;
 struct ObjectEvent;
@@ -38,7 +38,9 @@ class NodeEditor : public QWidget {
     virtual void sync() = 0;
     virtual QJsonObject draftData() const=0;
     virtual void restoreDraft(const QJsonObject &data)=0;
-    virtual void openNodeEditor(int index)=0;
+    virtual void openNodeEditor(int index,bool code=false)=0;
+    virtual bool codePending() const=0;
+    studio_nodes::CutscenePane *cuts=nullptr;
     virtual void editCutscene()=0;
     virtual void locateNode(int index,QUuid prop={})=0;
     virtual bool pending() const = 0;

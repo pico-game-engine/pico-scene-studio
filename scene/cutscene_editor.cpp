@@ -1,6 +1,9 @@
 #include "cutscene_editor.hpp"
 #include "cutscene_path.hpp"
 #include "tile_workspace.hpp"
+#include "studio_tools.hpp"
+#include <QFile>
+#include <QDir>
 #include <QDialogButtonBox>
 #include <QComboBox>
 #include <QCheckBox>
@@ -12,7 +15,7 @@
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
-#include <QShortcut>
+#include <QResizeEvent>
 #include <QSlider>
 #include <QSplitter>
 #include <QTableWidget>
@@ -31,8 +34,23 @@ QPushButton *push(QHBoxLayout *layout,QString text,std::function<void()> run={})
     return button;
 }
 
-class Workspace final : public QDialog {
-    const Scene &scene;
+}
+
+class CutscenePane::Workspace final : public QWidget {
+    CutscenePane *pane;
+    const Scene &liveScene;
+    Scene scene;
+    Library previewAssets;
+    QComboBox *location=nullptr;
+    QString manifest,currentRoom,previewRoom,locationError;
+    QString loadSet(QMap<QString,Scene> &sets) {
+        const QJsonArray rows{QJsonArray{"start","always","","cutscene",write(d.data())}};
+        return loadCutsceneSets(manifest,currentRoom,rows,previewAssets,sets);
+    }
+    bool fromNode;
+    QSplitter *splitter=new QSplitter;
+    QBoxLayout *header=new QHBoxLayout,*transport=new QHBoxLayout;
+    bool dirty=false;
     Scene copy;
     const logic::Graph graph;
     int index;
@@ -61,7 +79,7 @@ class Workspace final : public QDialog {
     PlayState mix;
     Data baked;
     QString issue;
-    std::function<void(logic::Graph)> apply;
+    std::function<QString(logic::Graph)> apply;
     std::function<void()> updateCommands;
     QString title(QString k) const {return labels.value(k,"Missing prop");}
     bool linked(QString id) const {
@@ -88,10 +106,8 @@ class Workspace final : public QDialog {
             copy=scene;
             monitor->scrubCut(copy,scene,baked,at);
             path->shot=monitor->view();
-            if(path->isVisible()) {
-                if(!animated.isEmpty())path->updateObjects(animated);
-                else path->update();
-            }
+            if(!animated.isEmpty())path->updateObjects(animated);
+            else path->update();
         }
         line->clear();
         if(timer.isActive())mix.advance(qMax(0,at-previous),[](const QString &){});
@@ -112,9 +128,15 @@ class Workspace final : public QDialog {
     void refresh() {
         halt();
         baked=d.data();
-        issue=prepare(scene,baked);
+        bool changed=baked!=initial.data();
+        if(changed!=dirty) {
+            dirty=changed;
+            if(pane->modified)pane->modified();
+        }
+        issue=locationError.isEmpty()?prepare(scene,baked):locationError;
         play->setEnabled(issue.isEmpty());
         status->setText(issue.isEmpty()?QString():issue);
+        if(path && !issue.isEmpty())path->path.clear();
         if(path && issue.isEmpty()) {
             path->path.clear();
             // Include the previous selection once to restore removed motion.
@@ -150,6 +172,18 @@ class Workspace final : public QDialog {
     void sync() {
         QSignalBlocker b(name),l(length),s(scrub);
         name->setText(d.name);length->setValue(d.duration);
+        if(location) {
+            location->setCurrentIndex(location->findData(d.setRoom));
+            if(d.setRoom!=previewRoom) {
+                previewRoom=d.setRoom;
+                QMap<QString,Scene> sets;
+                locationError=loadSet(sets);
+                scene=sets.value(d.setRoom,liveScene);
+                copy=scene;
+                animated.clear();
+                path->rebuild(copy);
+            }
+        }
         scrub->setMaximum(d.duration);
         strip->rebuild();controls();
         auto id=bin->currentItem()?bin->currentItem()->data(Qt::UserRole).toString():QString();
@@ -200,16 +234,19 @@ class Workspace final : public QDialog {
         halt();
         if(creating || d.data()!=initial.data()) {
             auto next=graph;
-            auto error=cutscene::update(scene,next,index,d.data());
+            QMap<QString,Scene> sets;
+            auto error=loadSet(sets);
+            if(error.isEmpty())error=cutscene::update(liveScene,next,index,d.data());
             if(!error.isEmpty()){status->setText(error);return;}
             QStringList affected;
             for(int i=0;i<next.size();++i)if(i!=index && graph[i].value!=next[i].value)
                 affected<<read(next[i].value)["name"].toString();
             if(!affected.isEmpty() && QMessageBox::question(this,"Update linked clips",
                 "Also update "+affected.join(", ")+"?",QMessageBox::Apply|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Apply)return;
-            apply(std::move(next));
+            error=apply(std::move(next));
+            if(!error.isEmpty()){status->setText(error);return;}
         }
-        accept();
+        pane->finish();
     }
     void place(Clip c) {
         if(c.end()>60000){status->setText("The clip extends past 60 seconds.");return;}
@@ -293,16 +330,46 @@ class Workspace final : public QDialog {
         auto s=d.current;
         if(!d.fixed(s.clip))properties(s.clip,d.clips[s.clip].source,s.key);
     }
+    void insertKey(QString track={},int at=-1) {
+        halt();
+        int i=d.current.clip,key=-1;
+        if(at<0)at=scrub->value();
+        if(track.isEmpty() && i>=0) {
+            const auto selected=d.frames(i).at(d.current.key).toArray();
+            if(selected.size()>=7)track=d.clips[i].track(selected.at(1).toString());
+            else {
+                QMenu choices(this);
+                for(auto k:d.tracks(i))if(!cue(k))choices.addAction(title(k))->setData(k);
+                if(choices.actions().size()==1)track=choices.actions().first()->data().toString();
+                else if(!choices.isEmpty()) {
+                    auto *a=choices.exec(scrub->mapToGlobal(QPoint(0,scrub->height())));
+                    if(!a)return;
+                    track=a->data().toString();
+                }
+            }
+        }
+        if(track.isEmpty())track="camera";
+        begin();
+        auto error=d.insertKey(scene,at,d.duration,track,i,key);
+        if(error.isEmpty()) {
+            auto data=d.data();
+            error=prepare(scene,data);
+        }
+        if(!error.isEmpty()){d=before;status->setText(error);return;}
+        bool exists=d.data()==before.data();
+        d.select({i,key});finish();seek(at);
+        status->setText(title(track)+(exists?" key selected":" key inserted"));
+    }
     void addKey(QString k,bool record=false);
     void buildMenus();
     void shelfAction(QString id,int action);
     void arrange(const Library &assets);
 public:
-    Workspace(QWidget *parent,const Scene &source,const Library &assets,const logic::Graph &g,int node,
-              const std::function<QString(QString)> &propName,std::function<void(logic::Graph)> commit,bool create)
-        :QDialog(parent),scene(source),copy(source),graph(g),index(node),creating(create),apply(std::move(commit)) {
-        setObjectName("CutsceneEditor");setWindowTitle(creating?"New cutscene · Game starts":"Edit cutscene");resize(1040,726);
-        setWindowFlag(Qt::WindowMaximizeButtonHint);
+    Workspace(CutscenePane *parent,const Scene &source,const Library &assets,const logic::Graph &g,int node,
+              const std::function<QString(QString)> &propName,std::function<QString(logic::Graph)> commit,bool create,bool direct)
+        :QWidget(parent),pane(parent),liveScene(source),scene(source),fromNode(direct),copy(source),
+         graph(g),index(node),creating(create),apply(std::move(commit)) {
+        setObjectName("CutsceneEditor");setWindowTitle(creating?"New cutscene · Game starts":"Edit cutscene");
         auto data=read(graph[index].value);
         d.name=data["name"].toString("Intro");d.duration=data["duration"].toInt(1500);
         d.load(data);
@@ -317,13 +384,68 @@ public:
         }
         for(int i=0;i<d.clips.size();++i)if(d.tracks(i).contains("camera")){d.select({i,-1});break;}
         initial=d;
-        arrange(assets);buildMenus();
+        previewAssets=assets;arrange(previewAssets);buildMenus();
         QTimer::singleShot(0,this,[this]{
+            if(pane->editor!=this)return;
             if(path)path->resetScene();
             sync();
             if(path)path->fit();
-            strip->setFocus();
+            if(isVisible())strip->setFocus();
         });
+    }
+    bool pending() const {return dirty;}
+    bool returnsToGraph() const {return fromNode;}
+    bool matches(const logic::Graph &other,int i) const {
+        return index==i && graph[index].id==other[i].id && logic::encode(graph)==logic::encode(other);
+    }
+    void conflict(){status->setText("Finish this draft before editing another cutscene.");}
+    QJsonObject state() const {
+        return {{"name",d.name},{"nodeId",creating?QString():graph[index].id.toString(QUuid::WithoutBraces)},
+                {"creating",creating},{"pending",dirty},{"playing",timer.isActive()},
+                {"timeMs",scrub->value()},{"sequence",d.data()},{"issue",issue}};
+    }
+    void hideEvent(QHideEvent *e) override {
+        halt();
+        QWidget::hideEvent(e);
+    }
+    void arrangeViews() {
+        // Keep the timeline alongside one view on smaller bottom docks.
+        // On side docks the preview sits above the tracks.
+        bool single=width()<910 || library->isChecked();
+        if(path) {
+            path->setVisible(mode->isChecked() && !(single && library->isChecked()));
+            monitor->setVisible(!mode->isChecked() || !single);
+            mode->setEnabled(!library->isChecked());
+        } else tiles->setVisible(!library->isChecked() || width()>=910);
+    }
+    void resizeEvent(QResizeEvent *e) override {
+        QWidget::resizeEvent(e);
+        const auto w=e->size().width();
+        header->setDirection(w<(creating?730:635)+(location?145:0)?QBoxLayout::TopToBottom:QBoxLayout::LeftToRight);
+        transport->setDirection(w<690?QBoxLayout::TopToBottom:QBoxLayout::LeftToRight);
+        arrangeViews();
+        auto orientation=w<610?Qt::Vertical:Qt::Horizontal;
+        if(splitter->orientation()!=orientation) {
+            splitter->setOrientation(orientation);
+            splitter->setSizes(orientation==Qt::Vertical?QList<int>{185,230}:QList<int>{430,610});
+        }
+    }
+    // Local shortcuts must win over the main window's Duplicate and Undo,
+    // including when the draft has no previous edit.
+    bool eventFilter(QObject *object,QEvent *event) override {
+        if(event->type()==QEvent::ShortcutOverride || event->type()==QEvent::KeyPress) {
+            auto *key=static_cast<QKeyEvent*>(event);
+            const QKeySequence seq(key->keyCombination());
+            if(seq==QKeySequence(Qt::Key_Space)) {
+                if(event->type()==QEvent::KeyPress && !key->isAutoRepeat())toggle();
+                event->accept();return true;
+            }
+            for(auto *a:strip->actions())if(seq==a->shortcut()) {
+                if(event->type()==QEvent::KeyPress && a->isEnabled())a->trigger();
+                event->accept();return true;
+            }
+        }
+        return QWidget::eventFilter(object,event);
     }
     ~Workspace() override {
         halt();
@@ -332,16 +454,55 @@ public:
     }
 };
 
-void Workspace::arrange(const Library &assets) {
+void CutscenePane::Workspace::arrange(const Library &assets) {
     auto *layout=new QVBoxLayout(this);
-    auto *top=new QHBoxLayout;
-    layout->addLayout(top);
+    layout->setContentsMargins(5,3,5,4);layout->setSpacing(3);
+    auto *fields=new QHBoxLayout,*top=new QHBoxLayout;
+    layout->addLayout(header);header->addLayout(fields,1);header->addLayout(top);
+    header->setSpacing(3);fields->setSpacing(4);top->setSpacing(4);
     name->setObjectName("SequenceName");name->setAccessibleName("Sequence name");name->setMaxLength(13);
     name->setMinimumWidth(60);name->setMaximumWidth(185);
     length->setAccessibleName("Duration in milliseconds");length->setRange(1,60000);length->setSuffix(" ms");
-    if(creating)top->addWidget(new QLabel("Game starts"));
-    top->addWidget(name,1);top->addWidget(length);top->addStretch();
-    auto *splitter=new QSplitter(Qt::Vertical);
+    if(creating)fields->addWidget(new QLabel("Game starts"));
+    fields->addWidget(name,1);fields->addWidget(length);
+    if(!scene.tiles && pane->projectLocation) {
+        const auto where=pane->projectLocation();
+        manifest=where.first;currentRoom=where.second;
+        if(!manifest.isEmpty() || !d.setRoom.isEmpty()) {
+            location=new QComboBox;
+            location->setObjectName("CutsceneSet");
+            location->setAccessibleName("Playback level");
+            location->setToolTip("Choose the scenery for this trigger. Separate sets play camera and cues, then return.");
+            location->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+            location->setMinimumContentsLength(9);
+            location->addItem("Current level",QString());
+            QFile projectFile(manifest);
+            QJsonObject levels;
+            if(!manifest.isEmpty() && projectFile.open(QIODevice::ReadOnly) && projectFile.size()<=4*1024*1024)
+                levels=QJsonDocument::fromJson(projectFile.readAll()).object().value("explorer")["levels"].toObject();
+            QMap<QString,QString> names;
+            if(!manifest.isEmpty())for(const auto &room:projectScenes(manifest)) {
+                if(room==currentRoom)continue;
+                QFile file(QFileInfo(manifest).dir().filePath(room));
+                if(!file.open(QIODevice::ReadOnly) || file.size()>32*1024*1024)continue;
+                auto header=QJsonDocument::fromJson(file.readAll()).object();
+                if(header.isEmpty() || header.contains("tiles") || header.contains("arena"))continue;
+                names[room]=levels.value(room)["name"].toString(QFileInfo(room).completeBaseName());
+            }
+            for(auto it=names.cbegin();it!=names.cend();++it) {
+                QString label="Separate set · "+it.value();
+                if(names.values().count(it.value())>1)label+=" ("+it.key()+")";
+                location->addItem(label,it.key());
+                location->setItemData(location->count()-1,it.key(),Qt::ToolTipRole);
+            }
+            if(location->findData(d.setRoom)<0)location->addItem("Missing · "+d.setRoom,d.setRoom);
+            fields->addWidget(location,1);
+            connect(location,&QComboBox::activated,this,[this](int i){
+                begin();d.setRoom=location->itemData(i).toString();finish();
+            });
+        }
+    }
+    fields->addStretch();
     splitter->setChildrenCollapsible(false);
     layout->addWidget(splitter,1);
     auto *upper=new QWidget;
@@ -355,48 +516,59 @@ void Workspace::arrange(const Library &assets) {
     auto *use=new QHBoxLayout;list->addLayout(use);
     auto pick=[this](int n){if(auto *item=bin->currentItem())shelfAction(item->data(Qt::UserRole).toString(),n);};
     push(use,"Insert",[pick]{pick(0);});push(use,"Delete source",[pick]{pick(2);});
-    library=push(top,"Library");library->setCheckable(true);
-    connect(library,&QPushButton::toggled,shelf,&QWidget::setVisible);
+    library=push(fields,"Library");library->setCheckable(true);
+    connect(library,&QPushButton::toggled,this,[this](bool show){
+        shelf->setVisible(show);
+        arrangeViews();
+    });
     monitor=new Monitor(copy,assets);monitor->setParent(upper);
     if(scene.tiles) {
         monitor->hide();tiles=tileCutPreview(*copy.tiles,upper);
-        views->addWidget(tiles,1);
+        tiles->setMinimumSize(160,128);views->addWidget(tiles,1);
     } else {
         path=new PathView(copy,assets,d);views->addWidget(path,3);
         views->addWidget(monitor,2);
         mode=push(top,"3D path");mode->setCheckable(true);mode->setChecked(true);
         connect(mode,&QPushButton::toggled,this,[this](bool show){
-            path->setVisible(show);if(show)path->rebuild(copy);
+            arrangeViews();if(show)path->rebuild(copy);
         });
-        push(top,"Frame path",[this]{mode->setChecked(true);path->fit();});
+        push(top,"Frame path",[this]{library->setChecked(false);mode->setChecked(true);path->fit();});
         auto *record=push(top,"Add camera key",[this]{addKey("camera",true);});
         record->setObjectName("RecordCamera");
         record->setToolTip("Capture X, Z, height and yaw from the free view at the playhead. Playback stays level.");
-        connect(mode,&QPushButton::toggled,record,&QPushButton::setEnabled);
+        auto canRecord=[this,record]{record->setEnabled(mode->isChecked() && !library->isChecked());};
+        connect(mode,&QPushButton::toggled,record,canRecord);
+        connect(library,&QPushButton::toggled,record,canRecord);
     }
     auto *lower=new QWidget;
     auto *bottom=new QVBoxLayout(lower);bottom->setContentsMargins(0,0,0,0);
     line->setAlignment(Qt::AlignCenter);line->setTextFormat(Qt::PlainText);
     line->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);bottom->addWidget(line);
-    auto *bar=new QHBoxLayout;bottom->addLayout(bar);
-    play=push(bar,"Play",[this]{toggle();});
+    auto *seekBar=new QHBoxLayout,*bar=new QHBoxLayout;
+    layout->insertLayout(1,transport);
+    transport->addLayout(seekBar,1);transport->addLayout(bar);
+    transport->setSpacing(4);seekBar->setSpacing(4);bar->setSpacing(4);
+    play=push(seekBar,"Play",[this]{toggle();});
     play->setToolTip("Play from here or pause (Space)");
-    time->setMinimumWidth(65);bar->addWidget(time);
+    time->setMinimumWidth(65);seekBar->addWidget(time);
     scrub->setObjectName("SequenceTime");scrub->setAccessibleName("Playhead in milliseconds");
-    bar->addWidget(scrub,1);
+    seekBar->addWidget(scrub,1);
+    auto *insertButton=push(seekBar,"Insert keyframe",[this]{insertKey();});
+    insertButton->setObjectName("InsertKeyframe");
+    insertButton->setToolTip("Insert a pose on the selected motion track at the playhead (Insert). Select an existing key without replacing it.");
     auto *add=push(bar,"Add");add->setMenu(addition);
     edit=push(bar,"Edit clip",[this]{editCurrent();});
     remove=push(bar,"Remove clip",[this]{erase();});
     auto *more=push(bar,"More");more->setMenu(commands);
     bottom->addWidget(strip,1);
-    splitter->addWidget(lower);splitter->setSizes({360,295});
+    splitter->addWidget(lower);splitter->setSizes({430,610});
     status->setWordWrap(true);status->setTextFormat(Qt::PlainText);
     status->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
     auto *footer=new QHBoxLayout;layout->addLayout(footer);
     footer->addWidget(status,1);
     auto *buttons=new QDialogButtonBox(QDialogButtonBox::Apply|QDialogButtonBox::Cancel);
     footer->addWidget(buttons);
-    connect(buttons,&QDialogButtonBox::rejected,this,&QDialog::reject);
+    connect(buttons,&QDialogButtonBox::rejected,this,[this]{pane->finish();});
     connect(buttons->button(QDialogButtonBox::Apply),&QPushButton::clicked,this,[this]{commit();});
     connect(name,&QLineEdit::textChanged,this,[this]{d.name=name->text();refresh();});
     connect(length,&QSpinBox::valueChanged,this,[this]{
@@ -430,11 +602,11 @@ void Workspace::arrange(const Library &assets) {
         Q_UNUSED(del)
     };
     connect(bin,&QListWidget::itemActivated,this,[pick]{pick(1);});
-    auto *f10=new QShortcut(QKeySequence(Qt::Key_F10),this);
-    connect(f10,&QShortcut::activated,this,[this,more]{commands->exec(more->mapToGlobal(QPoint(0,more->height())));});
+    strip->installEventFilter(this);
+    if(path)path->installEventFilter(this);
 }
 
-void Workspace::shelfAction(QString id,int action) {
+void CutscenePane::Workspace::shelfAction(QString id,int action) {
     if(action==0){insert(id,scrub->value());return;}
     if(action==1){properties(-1,id,-1);return;}
     if(!d.sources.contains(id)) {
@@ -449,7 +621,7 @@ void Workspace::shelfAction(QString id,int action) {
     begin();d.sources.remove(id);finish();
 }
 
-void Workspace::buildMenus() {
+void CutscenePane::Workspace::buildMenus() {
     for(auto k:QStringList{"camera","player","message","music","sound"}) {
         if(k=="player" && !tiles)continue;
         addition->addAction(title(k),this,[this,k]{addKey(k);});
@@ -486,6 +658,7 @@ void Workspace::buildMenus() {
         return action;
     };
     auto *change=command("Edit clip",{},[this]{editCurrent();});
+    command("Insert keyframe",QKeySequence(Qt::Key_Insert),[this]{insertKey();});
     auto *bezier=command("Bézier handles",{},[this]{curve();});
     auto *unique=command("Make unique",{},[this] {
         int i=d.current.clip;
@@ -509,8 +682,6 @@ void Workspace::buildMenus() {
     command("Zoom in",QKeySequence::ZoomIn,[this]{strip->zoomBy(1.5);});
     command("Zoom out",QKeySequence::ZoomOut,[this]{strip->zoomBy(1/1.5);});
     command("Fit timeline",{},[this]{strip->zoomBy(0);});
-    auto *space=new QShortcut(QKeySequence(Qt::Key_Space),strip);
-    connect(space,&QShortcut::activated,this,[this]{toggle();});
     updateCommands=[=] {
         auto s=d.current;bool can=!d.fixed(s.clip);
         change->setText(s.key>=0?"Edit key…":"Edit clip…");del->setText(remove->text());
@@ -523,9 +694,28 @@ void Workspace::buildMenus() {
         bezier->setText(r.size()==8?"Remove Bézier handles":"Add Bézier handles");
     };
     connect(commands,&QMenu::aboutToShow,this,updateCommands);
+    strip->trackMenu=[=](QPoint pos,QString track,int at,Selection s) {
+        updateCommands();
+        QMenu menu;
+        if(s.clip>=0)menu.addAction(change);
+        if(s.key<0 && !cue(track) && (s.clip>=0 || (track=="camera" && at<d.duration))) {
+            menu.addAction("Insert keyframe here",[this,track,at]{insertKey(track,at);})
+                ->setEnabled(!d.locked.contains(track) && !d.muted.contains(track) && (s.clip<0 || !d.fixed(s.clip)));
+        }
+        if(s.clip>=0) {
+            menu.addAction(bezier);
+            menu.addSeparator();
+            for(auto *a:{unique,divide,group,duplicate,copyClip})menu.addAction(a);
+        } else {
+            menu.addAction("Move playhead here",[this,at]{seek(at);});
+        }
+        if(clipboard)menu.addAction("Paste clip here",[this,at]{auto c=*clipboard;c.start=at;place(c);});
+        if(s.clip>=0) {menu.addSeparator();menu.addAction(del);}
+        menu.exec(pos);
+    };
 }
 
-void Workspace::addKey(QString k,bool record) {
+void CutscenePane::Workspace::addKey(QString k,bool record) {
     halt();
     if(d.locked.contains(k)){status->setText("Unlock the track first.");return;}
     int at=scrub->value();
@@ -608,7 +798,7 @@ void Workspace::addKey(QString k,bool record) {
     else finish();
 }
 
-void Workspace::properties(int i,QString id,int selected,bool adding) {
+void CutscenePane::Workspace::properties(int i,QString id,int selected,bool adding) {
     halt();
     if(protectedSource(id)){status->setText("Unlock linked tracks to edit their source.");return;}
     auto source=d.sources.value(id,external.value(id));
@@ -756,11 +946,66 @@ void Workspace::properties(int i,QString id,int selected,bool adding) {
     panel.resize(620,450);
     if(panel.exec()!=QDialog::Accepted && adding){d=before;sync();}
 }
+CutscenePane::CutscenePane(QWidget *parent):QWidget(parent) {
+    auto *box=new QVBoxLayout(this);
+    box->setContentsMargins(0,0,0,0);
 }
-void cutsceneDialog(QWidget *parent,const Scene &scene,const Library &library,
-                    const logic::Graph &graph,int index,const std::function<QString(QString)> &propName,
-                    const std::function<void(logic::Graph)> &apply,bool creating) {
-    Workspace editor(parent,scene,library,graph,index,propName,apply,creating);
-    editor.exec();
+
+bool CutscenePane::pending() const {return editor && editor->pending();}
+QJsonObject CutscenePane::state() const {return editor?editor->state():QJsonObject{};}
+
+void CutscenePane::clear() {
+    const bool changed=pending();
+    QWidget *old=editor?static_cast<QWidget*>(editor):chooser;
+    editor=nullptr;chooser=nullptr;
+    if(old) {
+        layout()->removeWidget(old);
+        old->hide();
+        old->setObjectName({});
+        old->deleteLater();
+    }
+    if(changed && modified)modified();
+}
+
+void CutscenePane::finish() {
+    const bool back=editor && editor->returnsToGraph();
+    clear();
+    if(hidePanel)hidePanel();
+    if(back && returnToGraph)returnToGraph();
+}
+
+void CutscenePane::choose(const QStringList &names,std::function<void(int)> select) {
+    clear();
+    chooser=new QWidget;
+    auto *box=new QVBoxLayout(chooser);
+    box->addStretch();
+    auto *row=new QHBoxLayout;
+    box->addLayout(row);
+    row->addStretch();
+    auto *choices=new QComboBox;
+    choices->setObjectName("CutsceneChoices");
+    choices->setAccessibleName("Choose a cutscene");
+    choices->addItems(names);
+    row->addWidget(choices);
+    push(row,"Open",[choices,select]{select(choices->currentIndex());});
+    push(row,"Cancel",[this]{finish();});
+    row->addStretch();
+    box->addStretch();
+    layout()->addWidget(chooser);
+    choices->setFocus();
+}
+
+void CutscenePane::edit(const Scene &scene,const Library &library,const logic::Graph &graph,int index,
+                        const std::function<QString(QString)> &propName,
+                        std::function<QString(logic::Graph)> apply,bool creating,bool fromNode) {
+    if(!editor || !editor->matches(graph,index)) {
+        if(pending())editor->conflict();
+        else {
+            clear();
+            editor=new Workspace(this,scene,library,graph,index,propName,std::move(apply),creating,fromNode);
+            layout()->addWidget(editor);
+        }
+    }
+    if(fromNode && showPanel)showPanel();
 }
 }

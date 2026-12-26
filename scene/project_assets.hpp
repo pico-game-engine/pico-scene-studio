@@ -54,5 +54,5 @@ public:
 using AssetCommand=std::function<QString(const QJsonObject &,QJsonObject &)>;
 QString shareRules(const QString &manifest,const QString &source,const QJsonObject &request,QJsonObject &result);
 QString manage(const QString &manifest,const QJsonObject &request,QJsonObject &result);
-void browse(QWidget *parent,const QString &manifest,std::function<void(const Entry &,const QJsonValue &)> use,AssetCommand command);
+void browse(QWidget *parent,const QString &manifest,std::function<void(const Entry &,const QJsonValue &)> use,AssetCommand command,QString preferred={});
 }

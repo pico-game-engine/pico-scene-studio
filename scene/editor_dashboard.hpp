@@ -220,7 +220,7 @@ dashboard::Model Editor::dashboardModel(bool capture) {
     return m;
 }
 
-void Editor::createLevel(bool duplicate) {
+void Editor::createLevel(bool duplicate,QString source,QString group) {
     if(project.isEmpty() || file.isEmpty()) return;
     if(isWindowModified() || nodeEditor->pending()) {
         if(QMessageBox::question(this,"Save current level","Save the current scene and Game Flow before creating a level?",
@@ -228,10 +228,10 @@ void Editor::createLevel(bool duplicate) {
     }
     const auto title=duplicate ? "Duplicate level" : "New level";
     const auto name=QInputDialog::getText(this,title,"New level name",QLineEdit::Normal,
-        duplicate ? QFileInfo(file).completeBaseName()+" copy" : QString()).trimmed();
+        duplicate ? QFileInfo(source.isEmpty()?file:source).completeBaseName()+" copy" : QString()).trimmed();
     if(name.isEmpty()) return;
     QString relative;
-    auto issue=writeLevel(name,duplicate,relative,false);
+    auto issue=writeLevel(name,duplicate,relative,false,source,group);
     if(!issue.isEmpty()) {QMessageBox::warning(this,title,issue);return;}
     const auto path=QFileInfo(project).absoluteDir().filePath(relative);
     openRoom(relative);
@@ -240,7 +240,7 @@ void Editor::createLevel(bool duplicate) {
             "Level created. Connect it in Game Flow or World Map.",8000);
 }
 
-QString Editor::writeLevel(QString name,bool duplicate,QString &relative,bool preview) {
+QString Editor::writeLevel(QString name,bool duplicate,QString &relative,bool preview,QString source,QString group) {
     auto folder=QFileInfo(project).absoluteDir();
     relative="scenes/"+name+(name.endsWith(".picoscene",Qt::CaseInsensitive)?"":".picoscene");
     const auto path=folder.filePath(relative);
@@ -248,12 +248,19 @@ QString Editor::writeLevel(QString name,bool duplicate,QString &relative,bool pr
        name.contains('\\') || QFileInfo::exists(path) || QFileInfo(path).isSymLink() ||
        QFileInfo(folder.filePath("scenes")).isSymLink() || (!preview && !folder.mkpath("scenes")))
         return "Choose an unused level name without path separators in a writable project.";
+    if(!source.isEmpty() && (!duplicate || !projectScenes(project).contains(source)))return "Choose a saved level to duplicate.";
+    QFile manifest(project);
+    if(!manifest.open(QIODevice::ReadOnly) || manifest.size()>flow::manifestLimit)return "Cannot read the project.";
+    auto data=QJsonDocument::fromJson(manifest.readAll()).object()["explorer"].toObject();
+    manifest.close();
+    if(!group.isEmpty() && !data["groups"].toArray().contains(group))return "Choose an existing level group.";
     if(preview) return {};
     if(duplicate) {
-        if(!QFile::copy(file,path)) return "Could not copy the current level.";
+        if(!QFile::copy(source.isEmpty()?file:folder.filePath(source),path)) return "Could not copy the current level.";
     } else {
-        const auto starter=starterWorld(scene.tiles ? Starter::Tiles : Starter::Room);
-        auto bytes=serialize(starter.rooms.value(starter.entry),library);
+        Scene blank;
+        if(scene.tiles)blank.tiles=TileGame::starter();
+        auto bytes=serialize(blank,library);
         const auto id=project_assets::projectId(project);
         if(!id.isEmpty()) {
             auto error=project_assets::Store(folder).encodeScene(bytes,id,QFileInfo(path).completeBaseName());
@@ -265,6 +272,17 @@ QString Editor::writeLevel(QString name,bool duplicate,QString &relative,bool pr
             const auto reason=out.errorString();
             out.remove();
             return reason;
+        }
+    }
+    auto levels=data["levels"].toObject();
+    if(!group.isEmpty() || levels.contains(relative)) {
+        if(group.isEmpty())levels.remove(relative);
+        else levels[relative]=QJsonObject{{"group",group}};
+        data["levels"]=levels;
+        auto issue=writeManifest(project,"explorer",data);
+        if(!issue.isEmpty()) {
+            QFile::remove(path); // Only the new file created by this command.
+            return issue;
         }
     }
     return {};

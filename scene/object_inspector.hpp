@@ -368,15 +368,23 @@ inline void ObjectInspector::setupTransform(QWidget *existing) {
     };
     for(auto *w:{e.x,e.y,e.z,e.rotationX,e.angle,e.rotationZ,e.scale[0],e.scale[1],e.scale[2]}) {
         w->setContextMenuPolicy(Qt::CustomContextMenu);
-        connect(w,&QWidget::customContextMenuRequested,this,[this,w](QPoint p){
+        auto menu=[this,w](QPoint p){
             QMenu m;
             const bool scale=w==e.scale[0] || w==e.scale[1] || w==e.scale[2];
             m.addAction("Copy value",[w]{QApplication::clipboard()->setText(QString::number(w->value()));});
-            m.addAction("Paste value",[w]{bool ok=false;auto n=QApplication::clipboard()->text().toDouble(&ok);
-                if(ok && n>=w->minimum() && n<=w->maximum()) w->setValue(n);});
+            bool ok=false;
+            const auto value=QApplication::clipboard()->text().toDouble(&ok);
+            m.addAction("Paste value",[w,value]{w->setValue(value);})
+                ->setEnabled(ok && value>=w->minimum() && value<=w->maximum());
             m.addAction("Reset value",[this,w,scale]{w->setValue(scale?1:w==e.y && e.selected==-1?1.4:0);});
             m.exec(w->mapToGlobal(p));
-        });
+        };
+        connect(w,&QWidget::customContextMenuRequested,this,menu);
+        for(auto key:{QKeySequence(Qt::Key_Menu),QKeySequence(Qt::SHIFT|Qt::Key_F10)}) {
+            auto *shortcut=new QShortcut(key,w);
+            shortcut->setContext(Qt::WidgetWithChildrenShortcut);
+            connect(shortcut,&QShortcut::activated,w,[w,menu]{menu(w->rect().center());});
+        }
     }
 }
 inline void ObjectInspector::setupIdentity() {

@@ -129,18 +129,55 @@ void Editor::setupCommands(QMenu *files,QMenu *projects,QMenu *editMenu,QMenu *v
     setting("Automatically check project","checks/auto","autoCheck");
     setting("Preview linked changes","checks/confirm","previewLinkedChanges");
     setting("Update item references on rename","checks/relink","relinkItems");
-    roomsDock=new QDockWidget("Rooms",this);roomsDock->setObjectName("StudioRooms");
-    roomList=new QListWidget;roomList->setObjectName("ProjectRooms");roomsDock->setWidget(roomList);
-    addDockWidget(Qt::LeftDockWidgetArea,roomsDock);roomsDock->hide();updateRooms();
-    viewMenu->addAction(roomsDock->toggleViewAction());
-    connect(roomsDock,&QDockWidget::visibilityChanged,this,[this](bool shown){if(shown) updateRooms();});
-    connect(roomList,&QListWidget::itemClicked,this,[this](QListWidgetItem *item){openRoom(item->text());});
-    itemShortcuts(roomList,[this](auto add,auto *item){
-        add("Open scene",[this,path=item->text()]{openRoom(path);});
+    roomsDock=new QDockWidget("Project Explorer",this);
+    roomsDock->setObjectName("StudioRooms");
+    roomsDock->setWidget(explorer);
+    addDockWidget(Qt::LeftDockWidgetArea,roomsDock);roomsDock->hide();
+    auto *explore=roomsDock->toggleViewAction();
+    explore->setIcon(studio_icons::glyph(studio_icons::Mark::List));
+    explore->setToolTip("Show or hide Project Explorer · Search, group and switch levels");
+    explorer->toggle->setDefaultAction(explore);
+    explorer->toggle->setAccessibleName("Project Explorer");
+    explorer->toggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    viewMenu->addAction(explore);
+    // Retain the Rooms shortcut and previously pinned commands.
+    auto *rooms=viewMenu->addAction("Rooms");
+    rooms->setCheckable(true);rooms->setProperty("panelToggle",true);
+    connect(rooms,&QAction::triggered,roomsDock,&QDockWidget::setVisible);
+    connect(explore,&QAction::toggled,rooms,&QAction::setChecked);
+    explorer->refresh=[this]{updateRooms();};
+    // Index committed changes after a burst of edits, including Undo and Redo.
+    auto *refreshTree=new QTimer(explorer);
+    refreshTree->setSingleShot(true);
+    connect(refreshTree,&QTimer::timeout,explorer,[this]{
+        if(explorer->isVisible())explorer->refreshLevel(scene,library);
     });
-    auto *enterRoom=new QShortcut(QKeySequence(Qt::Key_Return),roomList);
-    enterRoom->setContext(Qt::WidgetShortcut);
-    connect(enterRoom,&QShortcut::activated,this,[this]{if(auto *item=roomList->currentItem())openRoom(item->text());});
+    connect(&history,&QUndoStack::indexChanged,explorer,[this,refreshTree]{
+        if(explorer->isVisible())refreshTree->start(180);
+    });
+    explorer->run=[this](QString op,QJsonObject item){projectAction(op,item);};
+    explorer->save=[this](QJsonObject data){
+        if(project.isEmpty() || stop->isEnabled() || projectPlayer)return QString("Open a project and stop Play first.");
+        return writeManifest(project,"explorer",data);
+    };
+    connect(roomsDock,&QDockWidget::visibilityChanged,this,[this,first=true](bool shown) mutable {
+        if(!shown)return;
+        updateRooms();
+        if(!first)return;
+        first=false;
+        // The scene views are docks too. Give them the remaining width on first open.
+        QTimer::singleShot(0,roomsDock,[this]{
+            if(!roomsDock->isVisible() || roomsDock->isFloating() || dockWidgetArea(roomsDock)!=Qt::LeftDockWidgetArea
+                || roomsDock->width()<width()*2/5)return;
+            QList<QDockWidget*> docks{roomsDock};
+            const int extent=qBound(200,width()/4,275);
+            QList<int> sizes{extent};
+            for(auto *view:{mapDock,previewDock})if(view && view->isVisible() && !view->isFloating())docks<<view;
+            for(int i=1;i<docks.size();++i)sizes<<(width()-extent)/(docks.size()-1);
+            resizeDocks(docks,sizes,Qt::Horizontal);
+        });
+    });
+    updateRooms();
     playGameAction->setShortcut(Qt::Key_F9);
     auto *check=buildMenu->actions().first();check->setShortcut(Qt::Key_F8);
     auto *debug=viewMenu->addAction("Debug Scene",this,[this] {
@@ -175,31 +212,37 @@ void Editor::setupCommands(QMenu *files,QMenu *projects,QMenu *editMenu,QMenu *v
     QAction *world=nullptr;
     for(auto *a:projects->actions()) if(a->text()=="World Map…")world=a;
     if(world)world->setShortcut(QKeySequence("Ctrl+Shift+M"));
-    list->setContextMenuPolicy(Qt::CustomContextMenu);
-    connect(list,&QListWidget::customContextMenuRequested,this,[this,world](QPoint point) {
-        auto *item=list->itemAt(point);int index=list->row(item)-1;
-        if(!item || index<0 || index>=scene.objects.size() || !scene.objects[index].selectable())return;
+    itemShortcuts(list,[this,world](auto add,auto *item) {
+        const int index=list->row(item)-1;
+        if(index< -1 || index>=scene.objects.size() || (index>=0 && !scene.objects[index].selectable()))return;
         select(index);
-        QMenu menu(this);
-        menu.addAction("Object Properties",propertiesPanel,&ObjectInspector::openFromPie);
-        if(scene.objects[index].placement) menu.addAction(editGrid);
-        else menu.addAction(scene.objects[index].terrain?"Terrain Editor…":"Edit Asset…",this,[this,index]{
-            openAsset(scene.objects[index].asset,index);
-        });
-        if(scene.objects[index].terrain) {menu.exec(list->viewport()->mapToGlobal(point));return;}
-        menu.addAction("Open Node Editor",this,&Editor::openNodes)->setEnabled(objectNodes->isEnabled());
-        menu.addSeparator();
-        auto favorites=QSettings("PicoGameEngine","SceneStudio").value("gameplay/presets/favorites").toStringList();
-        for(const auto &preset:studio_nodes::behaviorLibrary(project)) if(preset.available &&
-                (preset.name=="Collectible" || favorites.contains(preset.key()))) {
-            menu.addAction(preset.name,this,[this,index,preset] {
-                if(!applyNodes())return;
-                if(index==selected && objectNodes->isEnabled() && nodeEditor->applyObjectPreset(preset))openNodes();
-            });
+        add("Object Properties",[this]{propertiesPanel->openFromPie();});
+        if(index==-1) {
+            add("Reset Direction",[this]{angle->setValue(0);})->setEnabled(angle->value()!=0);
+            return;
         }
-        if(world)menu.addAction("Link door in World Map…",this,&Editor::openWorldMap)->setEnabled(world->isEnabled());
-
-        menu.exec(list->viewport()->mapToGlobal(point));
+        const auto &obj=scene.objects.at(index);
+        if(obj.placement)add(editGrid->text(),[this]{editGrid->trigger();});
+        else add(obj.terrain?"Terrain Editor…":"Edit Asset…",[this,index]{openAsset(scene.objects[index].asset,index);});
+        if(objectNodes->isEnabled())add("Open Node Editor",[this]{openNodes();});
+        if(world && world->isEnabled() && worldDoor(scene,index))
+            add("Link door in World Map…",[this]{openWorldMap();});
+        if(objectNodes->isEnabled()) {
+            auto favorites=QSettings("PicoGameEngine","SceneStudio").value("gameplay/presets/favorites").toStringList();
+            for(const auto &preset:studio_nodes::behaviorLibrary(project)) if(preset.available &&
+                    (preset.name=="Collectible" || favorites.contains(preset.key()))) {
+                add("Apply behavior · "+preset.name,[this,index,preset] {
+                    if(!applyNodes())return;
+                    if(index==selected && objectNodes->isEnabled() && nodeEditor->applyObjectPreset(preset))openNodes();
+                });
+            }
+        }
+        const QJsonObject target{{"kind","prop"},{"standalone",project.isEmpty()},
+            {"room",relativeProjectScene(project,file)},{"name",item->text().section("  #",0,0)},
+            {"objectId",obj.id.toString()}};
+        add({},{});
+        if(duplicateAction->isEnabled())add("Duplicate object",[this,target]{projectAction("duplicateProp",target);});
+        add("Remove object…",[this,target]{projectAction("remove",target);});
     });
     toolsForRibbon.budget=buildMenu->addAction("Resource budget…");
     toolsForRibbon.profile=buildMenu->addAction("Package profile…",this,[this] {

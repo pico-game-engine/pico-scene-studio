@@ -3,6 +3,57 @@
 #include <QtMath>
 
 namespace cutscene {
+// Remap both the baked player data and the editable timeline. Do not
+// substitute UUIDs in dialogue, audio, or references outside the copy.
+QString remapTargets(const QString &text,const QMap<QUuid,QUuid> &ids) {
+    auto data=read(text);
+    auto mapped=[&](QString key) {
+        const auto target=ids.constFind(QUuid(key));
+        return target==ids.cend()?key:target->toString(QUuid::WithoutBraces);
+    };
+    auto frames=[&](QJsonArray rows) {
+        for(int i=0;i<rows.size();++i) {
+            auto row=rows[i].toArray();
+            if(row.size()<7)continue;
+            row[1]=mapped(row[1].toString());
+            rows[i]=row;
+        }
+        return rows;
+    };
+    data["frames"]=frames(data["frames"].toArray());
+    if(data.contains("sources")) {
+        QMap<QString,QString> renamed;
+        auto sources=data["sources"].toObject();
+        for(const auto &key:sources.keys()) {
+            auto source=sources[key].toObject();
+            const auto poses=frames(source["frames"].toArray());
+            if(poses==source["frames"].toArray())continue;
+            // Editing a retargeted source must not overwrite the original.
+            source["frames"]=poses;
+            const auto id=QUuid::createUuidV5(QUuid(),key.toUtf8()+write(source).toUtf8()).toString(QUuid::WithoutBraces);
+            renamed[key]=id;
+            sources.remove(key);
+            sources[id]=source;
+        }
+        data["sources"]=sources;
+        auto clips=data["clips"].toArray();
+        for(int i=0;i<clips.size();++i) {
+            auto clip=clips[i].toObject();
+            const auto key=clip["source"].toString();
+            if(renamed.contains(key))clip["source"]=renamed[key];
+            for(auto field:{"bind","target"})if(clip.contains(field))clip[field]=mapped(clip[field].toString());
+            clips[i]=clip;
+        }
+        data["clips"]=clips;
+        for(auto field:{"locked","muted"})if(data.contains(field)) {
+            auto tracks=data[field].toArray();
+            for(int i=0;i<tracks.size();++i)tracks[i]=mapped(tracks[i].toString());
+            data[field]=tracks;
+        }
+    }
+    return write(data);
+}
+
 using Row=QJsonArray;
 using Data=QJsonObject;
 
@@ -56,6 +107,7 @@ static bool vectorOf(Row r,int count) {
 }
 QString Timeline::load(const Data &d) {
     *this={};
+    setRoom=d["setRoom"].toString();
     const int duration=d["duration"].toInt();
     if(duration<1 || duration>60000) return "Set a duration between 1 and 60000 ms.";
     if(!d.contains("clips") && !d.contains("sources")) {
@@ -158,6 +210,7 @@ Data Timeline::save(QString name,int duration) const {
     Row uses;
     for(auto &c:clips) uses.append(c.json());
     Data d{{"name",name},{"duration",duration},{"sources",library},{"clips",uses}};
+    if(!setRoom.isEmpty())d["setRoom"]=setRoom;
     if(!muted.isEmpty())d["muted"]=Row::fromStringList(muted.values());
     if(!locked.isEmpty())d["locked"]=Row::fromStringList(locked.values());
     return d;
@@ -182,6 +235,81 @@ static Row sample(const Path &path,int t) {
     return row;
 }
 static QPointF xz(const Row &r) {return {r[2].toDouble(),r[3].toDouble()};}
+
+QString Timeline::insertKey(const Scene &scene,int at,int duration,QString track,int &clip,int &key) {
+    if(at<0 || at>duration)return "Place the playhead inside the sequence.";
+    if(locked.contains(track) || muted.contains(track))return "Unlock and unmute the track first.";
+    auto contains=[&](int i){
+        return i>=0 && i<clips.size() && clips[i].start<=at && at<=clips[i].end() && tracks(i).contains(track);
+    };
+    if(!contains(clip)) {
+        clip=-1;
+        for(int i=0;i<clips.size();++i)if(contains(i)) {
+            clip=i;
+            if(clips[i].start==at)break;
+        }
+    }
+    if(clip<0) {
+        if(track!="camera" || at==duration)return "Move the playhead onto a motion clip.";
+        int end=qMin(duration,at+1500);
+        for(int i=0;i<clips.size();++i)if(clips[i].start>at && tracks(i).contains(track))end=qMin(end,clips[i].start);
+        auto eye=scene.tiles?QPointF(scene.tiles->start()):scene.spawn;
+        Row pose{0,track,eye.x(),eye.y(),scene.tiles?0.:scene.eyeHeight,scene.tiles?0.:scene.heading,1};
+        Data data;
+        auto issue=bake(scene,data);
+        if(!issue.isEmpty())return issue;
+        Path path;
+        for(auto entry:data["frames"].toArray()) {
+            auto f=entry.toArray();
+            if(f[1]==track)path[f[0].toInt()]=f;
+        }
+        if(!path.isEmpty()){pose=sample(path,at);pose[0]=0;}
+        auto source=add("Camera",end-at,{pose});
+        clip=clips.size();key=0;
+        clips.append({source,at,end-at,0,end-at});
+        return {};
+    }
+    const auto &c=clips[clip];
+    for(int i=0;i<clips.size();++i)if(clips[i].source==c.source && fixed(i))return "Unlock the linked clip first.";
+    auto rows=frames(clip);
+    int local=c.localTime(at);
+    Path path;
+    QMap<int,int> indices;
+    for(int i=0;i<rows.size();++i) {
+        auto row=rows.at(i).toArray();
+        if(row.size()<7 || c.track(row[1].toString())!=track)continue;
+        int time=row[0].toInt();
+        if(time==local){key=i;return {};}
+        path[time]=row;indices[time]=i;
+    }
+    if(path.isEmpty())return "Choose a camera, player or prop track.";
+    auto row=sample(path,local);
+    row[0]=local;
+    if(row.size()==8)row.removeLast();
+    // Split a cubic at the playhead without straightening either side.
+    auto b=path.lowerBound(local);
+    if(b!=path.begin() && b!=path.end() && (b->size()==8 || std::prev(b)->size()==8)) {
+        auto a=std::prev(b);
+        float u=float(local-a.key())/(b.key()-a.key());
+        auto mix=[u](QVector3D p,QVector3D q){return p+(q-p)*u;};
+        auto p=position(*a),q=position(*b);
+        auto h=a->size()==8?p+handle(*a,1):p+(q-p)/3;
+        auto k=b->size()==8?q+handle(*b,0):q+(p-q)/3;
+        auto l=mix(p,h),m=mix(h,k),r=mix(k,q),center=position(row);
+        auto adjust=[&](auto it,int side,QVector3D offset) {
+            Row f=*it;
+            Row handles=f.size()==8?f.at(7).toArray():Row{coordinates({}),coordinates({})};
+            handles[side]=coordinates(offset);
+            if(f.size()==8)f.removeLast();
+            f.append(handles);rows[indices[it.key()]]=f;
+        };
+        adjust(a,1,l-p);adjust(b,0,r-q);
+        row.append(Row{coordinates(mix(l,m)-center),coordinates(mix(m,r)-center)});
+    }
+    key=rows.size();rows.append(row);
+    sources[c.source]["frames"]=rows;
+    return {};
+}
 
 QString Timeline::bake(const Scene &scene,Data &d) const {
     // Bake motion before camera targeting. Holds and cuts are explicit keys
@@ -303,6 +431,13 @@ QString update(const Scene &scene,logic::Graph &graph,int index,Data d) {
     QMap<int,QString> changes{{index,write(d)}};
     for(int i=0;i<graph.size();++i) {
         if(i==index || graph[i].op!="cutscene")continue;
+        if(!graph[index].sharedValue.isNull() && graph[index].sharedValue==graph[i].sharedValue) {
+            auto shared=read(logic::linkedValue(graph[i],changes[index]));
+            issue=prepare(scene,shared);
+            if(!issue.isEmpty())return QString("Linked node %1: ").arg(i+1)+issue;
+            changes[i]=write(shared);
+            continue;
+        }
         auto other=read(graph[i].value);
         auto library=other["sources"].toObject();
         bool changed=false;

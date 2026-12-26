@@ -20,6 +20,9 @@
 class LayoutView : public SelectionView {
   public:
     LayoutView(const Scene &scene, const Library &library);
+    struct Framing {QPointF center;double zoom;};
+    Framing framing() const {return {center,zoom};}
+    void restoreFraming(Framing state){center=state.center;zoom=state.zoom;invalidateSurface();}
     void fit();
     void cancelDrag();
     void frameContents();
@@ -147,6 +150,12 @@ class Preview : public SelectionView {
     int traceRow() const { return mode==Editing || currentRoom!=world.entry ? 0 : (state.traceElse?-1:1)*state.traceRow; }
     bool isPaused() const { return mode == Paused; }
     bool isPlaying() const { return mode == Playing; }
+    struct Framing {ViewPose pose;double distance;bool parallel;};
+    Framing framing() const {return {camera,orbitDistance,orthographic};}
+    void restoreFraming(Framing state) {
+        camera=state.pose;orbitDistance=state.distance;orthographic=state.parallel;
+        needsFrame=false;cameraChanged();
+    }
     const ViewPose &view() const { return camera; }
     void setSelected(int index, const QSet<int> &objects);
     std::function<void(int)> select;
@@ -227,6 +236,7 @@ class Preview : public SelectionView {
     bool walkable(QPointF p) const;
     void step();
     void stepCut(int ms,bool skip);
+    std::unique_ptr<Preview> setView;
     QMap<QUuid,Object> cutOrigins;
     void render();
     const Scene &visibleScene() const;

@@ -69,6 +69,7 @@ constexpr CommandInfo commands[] = {
     {"flow-links","Connect","Choose an output, then its destination or Disconnect."},
     {"node-designer","Open editor","Open the dedicated editor for this node."},
     {"route-integer","Route integer result…","Choose named exits and a fallback for this call."},
+    {"edit-code","Edit Code","Edit this node or its shared level definition."},
 };
 static_assert(std::size(commands)==int(C::Count));
 

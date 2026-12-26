@@ -24,6 +24,7 @@ class ObjectNodes final : public QWidget {
     void trace(const QSet<int> &path);
     std::function<void(QUuid,QString,QString,QString)> addOutcome;
     std::function<void(int,bool)> openRule;
+    std::function<void(int,QUuid)> editCode;
     std::function<QString(const QSet<int>&)> removeLinked;
     std::function<bool()> pendingRules;
     QList<studio_nodes::Preset> libraryEntries() const;

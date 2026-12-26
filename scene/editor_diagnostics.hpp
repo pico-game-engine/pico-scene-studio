@@ -1,6 +1,11 @@
 #pragma once
 #include "studio_icons.hpp"
 // Editor-owned views share the same selection, undo stack and project paths.
+void Editor::dismissFailure() {
+    retryCommand={};lastFailure.clear();externalFailure=false;retryButton->hide();
+    statusBar()->clearMessage();scanProblems();
+}
+
 void Editor::setupProblems(QMenu *viewMenu) {
     setCorner(Qt::BottomLeftCorner,Qt::BottomDockWidgetArea);
     setCorner(Qt::BottomRightCorner,Qt::BottomDockWidgetArea);
@@ -19,7 +24,10 @@ void Editor::setupProblems(QMenu *viewMenu) {
     auto *go=new QPushButton("Show issue");
     retryButton=new QPushButton("Retry");
     retryButton->hide();
-    for(auto *b:{check,go,retryButton}) row->addWidget(b);
+    dismissButton=new QPushButton("Dismiss last failure");
+    dismissButton->hide();
+    connect(dismissButton,&QPushButton::clicked,this,&Editor::dismissFailure);
+    for(auto *b:{check,go,retryButton,dismissButton}) row->addWidget(b);
     layout->addLayout(row);
     problemList=new QTreeWidget;
     problemList->setRootIsDecorated(false);
@@ -35,15 +43,10 @@ void Editor::setupProblems(QMenu *viewMenu) {
     detail->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
     layout->addWidget(detail);
     connect(problemList,&QTreeWidget::currentItemChanged,this,[detail,go](QTreeWidgetItem *item){
-        go->setEnabled(item && item->text(0)!="Hint");
+        go->setEnabled(item && item->data(0,Qt::UserRole).toBool());
         detail->setText(item?item->text(2):QString());
     });
     go->setEnabled(false);
-    auto *dismiss=problemList->addAction("Dismiss last failure");
-    connect(dismiss,&QAction::triggered,this,[this] {
-        retryCommand={};lastFailure.clear();externalFailure=false;retryButton->hide();
-        statusBar()->clearMessage();scanProblems();
-    });
     problems->setWidget(page);
     addDockWidget(Qt::BottomDockWidgetArea,problems);
     problems->hide();
@@ -84,10 +87,12 @@ void Editor::setupProblems(QMenu *viewMenu) {
         const int i=problemList->indexOfTopLevelItem(item);
         if(i>=0 && i<issues.size()) locateIssue(issues.at(i));
     });
-    itemShortcuts(problemList,[this,dismiss](auto add,auto *item){
-        if(problemList->indexOfTopLevelItem(item)<issues.size())
+    itemShortcuts(problemList,[this](auto add,auto *item){
+        if(item->data(0,Qt::UserRole).toBool())
             add("Go to source",[this,item]{problemList->itemActivated(item,0);});
-        add(dismiss->text(),[dismiss]{dismiss->trigger();});
+        add("Copy details",[item]{QApplication::clipboard()->setText(item->text(1)+" · "+item->text(2));});
+        if(item->data(0,Qt::UserRole+1).toBool())
+            add(dismissButton->text(),[this]{dismissFailure();});
     });
     connect(go,&QPushButton::clicked,this,[this] {
         if(auto *item=problemList->currentItem()) problemList->itemActivated(item,0);
@@ -164,7 +169,8 @@ void Editor::scanProblems() {
                                             : logic::sceneGraph(scene.nodeLayout,rows,kind);
     issues=graphIssues(graph,scene);
     issues+=projectIssues(project,file,scene,library,nodeEditor->flowEditor->draft());
-    if(!lastFailure.isEmpty() && (externalFailure || (!nodeEditor->blockingIssue().isEmpty() && issues.isEmpty())))
+    const bool failureRow=!lastFailure.isEmpty() && (externalFailure || (!nodeEditor->blockingIssue().isEmpty() && issues.isEmpty()));
+    if(failureRow)
         issues.prepend({Issue::General,retryLabel,lastFailure});
     std::stable_sort(issues.begin(),issues.end(),[](const auto &a,const auto &b){return a.warning<b.warning;});
     const int previous=problemList->indexOfTopLevelItem(problemList->currentItem());
@@ -173,6 +179,8 @@ void Editor::scanProblems() {
     for(const auto &item:issues) {
         if(!item.warning) ++errors;
         auto *line=new QTreeWidgetItem(problemList,{item.warning?"Warning":"Error",item.location,item.message});
+        line->setData(0,Qt::UserRole,item.kind!=Issue::General);
+        line->setData(0,Qt::UserRole+1,failureRow && line==problemList->topLevelItem(0));
         line->setForeground(0,item.warning ? QColor("#edc36e") : QColor("#ff887c"));
         line->setToolTip(1,item.location);line->setToolTip(2,item.message);
     }
@@ -189,6 +197,8 @@ void Editor::scanProblems() {
             lastFailure.clear();
         } else summary=retryLabel+" blocked · "+summary;
     }
+    // A blocked build may have individual diagnostics but no failure row.
+    dismissButton->setVisible(!failureRow && !lastFailure.isEmpty());
     problemSummary->setText(summary);problemSummary->setToolTip(summary+" "+lastFailure);
     if(issues.isEmpty())problemSummary->setText(retryCommand?"Ready to retry "+retryLabel:"Checks passed");
     if(issues.isEmpty() && !retryCommand) {

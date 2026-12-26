@@ -233,7 +233,7 @@ StartChoice welcomeScreen(QWidget *parent, const QStringList &recoveries) {
     auto *bottom = new QHBoxLayout;
     QSettings settings("PicoGameEngine","SceneStudio");
     auto *startup = new QCheckBox("Show on startup");
-    startup->setChecked(settings.value("files/welcome",true).toBool());
+    startup->setChecked(settings.value("files/welcome",false).toBool());
     bottom->addWidget(startup,1);
     auto *close = new QPushButton("Continue to editor");
     bottom->addWidget(close);
@@ -255,55 +255,6 @@ QStringList projectScenes(const QString &manifest) {
     }
     result.sort(Qt::CaseInsensitive);
     return result;
-}
-
-void browseScenes(QWidget *parent, const QString &manifest, const QString &current, std::function<void(SceneChoice)> open) {
-    auto &d=*new ToolForm(parent);
-    d.setObjectName("projectBrowser");
-    d.setWindowTitle("Project Browser");
-    auto *layout = new QVBoxLayout(&d);
-    const auto root = QFileInfo(manifest).absoluteDir();
-    QString opening;
-    projectOpeningScene(manifest,opening);
-    auto *label = new QLabel(QFileInfo(manifest).fileName());
-    label->setToolTip(QDir::toNativeSeparators(root.path()));
-    label->setTextFormat(Qt::PlainText);
-    label->setWordWrap(true);
-    layout->addWidget(label);
-    auto *list = new QListWidget;
-    layout->addWidget(list);
-    for (const auto &relative : projectScenes(manifest)) {
-        const auto path = root.filePath(relative);
-        auto *item = new QListWidgetItem(relative + (QFileInfo(path)==QFileInfo(opening) ? "   ·   Opening scene" : ""), list);
-        item->setData(Qt::UserRole,path);
-        if (QFileInfo(path)==QFileInfo(current)) list->setCurrentItem(item);
-    }
-    if (!list->currentItem()) list->setCurrentRow(0);
-    layout->addWidget(new QLabel("Use File → Save as… inside this folder to add a scene."));
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Open|QDialogButtonBox::Cancel);
-    auto *set = buttons->addButton("Set as opening scene",QDialogButtonBox::ActionRole);
-    auto *remove=buttons->addButton("Remove Level…",QDialogButtonBox::ActionRole);
-    remove->setToolTip("Move an unused level to recovery. Open a different level first.");
-    QObject::connect(remove,&QPushButton::clicked,&d,[list,&d,open]{
-        if(auto *item=list->currentItem()) {
-            SceneChoice choice{item->data(Qt::UserRole).toString(),false,true};
-            d.accept();open(choice);
-        }
-    });
-    layout->addWidget(buttons);
-    auto select = [list,&d,open](bool change) {
-        if (auto *item = list->currentItem()) {
-            SceneChoice choice{item->data(Qt::UserRole).toString(),change};
-            d.accept();
-            open(choice);
-        }
-    };
-    QObject::connect(set,&QPushButton::clicked,&d,[select]{select(true);});
-    QObject::connect(list,&QListWidget::itemActivated,&d,[select]{select(false);});
-    QObject::connect(buttons,&QDialogButtonBox::accepted,&d,[select]{select(false);});
-    QObject::connect(buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);
-    d.resize(530,330);
-    d.present();
 }
 
 QJsonObject projectInfo(const QString &manifest) {

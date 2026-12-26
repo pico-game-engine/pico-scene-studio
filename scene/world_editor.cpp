@@ -12,6 +12,9 @@
 #include <QLabel>
 #include <QPainter>
 #include <QMouseEvent>
+#include <QContextMenuEvent>
+#include <QMenu>
+#include <QShortcut>
 #include <QScrollArea>
 #include <QPushButton>
 #include <QFileInfo>
@@ -139,15 +142,24 @@ QStringList resourceBudget(const Scene &room,const Library &assets,qint64 *peak)
 namespace {
 class DoorMap : public QWidget {
 public:
-    DoorMap(){setToolTip("Click a room to inspect its doors. Arrows show travel between scenes.");}
+    DoorMap(){setToolTip("Select a door, then left-click a destination room to link it. Right-click for Set destination. Arrows show travel between scenes.");}
     QMap<QString,QStringList> links;
     QSet<QString> reachable,entries;
     QString source;
     std::function<void(QString)> choose;
+    std::function<void(QString,QPoint)> menu;
     QRect card(int i) const {return {24+i%3*244,40+i/3*126,192,60};}
     void mousePressEvent(QMouseEvent *e) override {
+        if(e->button()!=Qt::LeftButton)return;
         int i=0;
         for(auto path:links.keys()) if(card(i++).contains(e->pos())) {choose(path);return;}
+    }
+    void contextMenuEvent(QContextMenuEvent *e) override {
+        int i=0;
+        for(auto path:links.keys()) if(card(i++).contains(e->pos())) {
+            if(path!=source)menu(path,e->globalPos());
+            return;
+        }
     }
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);
@@ -243,7 +255,9 @@ void editWorld(QWidget *parent,const QString &manifest,const QString &file,const
         if(worldDoor(current,i))
             door.addItem(QString("%1 · %2").arg(i+1).arg(o.asset),i);
     }
-    link.setEnabled(door.count()>0);
+    door.setPlaceholderText("Select a door");
+    door.setAccessibleName("Door prop");
+    dest.setAccessibleName("Destination room");
     auto field=[&](QString label,double n,double limit){
         auto spin=new QDoubleSpinBox;
         spin->setRange(-limit,limit);spin->setDecimals(3);spin->setValue(n);
@@ -273,17 +287,40 @@ void editWorld(QWidget *parent,const QString &manifest,const QString &file,const
         map->update();
     };
     auto chooseDoor=[&]{
-        if(door.count()) dest.setCurrentIndex(dest.findData(current.objects[door.currentData().toInt()].event.destination));
+        bool selected=door.currentIndex()>=0;
+        link.setEnabled(selected);
+        dest.setEnabled(selected);
+        dest.setCurrentIndex(selected?dest.findData(current.objects[door.currentData().toInt()].event.destination):-1);
     };
     QObject::connect(&door,&QComboBox::currentIndexChanged,&d,chooseDoor);
-    door.setCurrentIndex(qMax(0,door.findData(selected)));chooseDoor();
+    door.setCurrentIndex(door.findData(selected));chooseDoor();
     auto connectDoor=[&door,&dest,&current,refresh]{
-        if(!door.count() || dest.currentIndex()<0) return;
+        if(door.currentIndex()<0 || dest.currentIndex()<0) return;
         auto &e=current.objects[door.currentData().toInt()].event;
         setDoorDestination(e,dest.currentData().toString());
         refresh();
     };
-    map->choose=[map,&dest,connectDoor](QString path){if(path!=map->source) {dest.setCurrentIndex(dest.findData(path));connectDoor();}};
+    map->choose=[map,&door,&dest,connectDoor](QString path){
+        if(path==map->source || door.currentIndex()<0)return;
+        dest.setCurrentIndex(dest.findData(path));connectDoor();
+    };
+    map->menu=[map,&door,&dest](QString path,QPoint pos){
+        auto *m=new QMenu(map);
+        m->setAttribute(Qt::WA_DeleteOnClose);
+        const auto label=dest.itemText(dest.findData(path));
+        if(door.currentIndex()<0)m->addAction("Select a door first")->setEnabled(false);
+        else m->addAction("Set destination · "+label,[map,&door,index=door.currentIndex(),path]{
+            if(door.currentIndex()==index)map->choose(path);
+        });
+        m->popup(pos);
+    };
+    for(auto key:{QKeySequence(Qt::Key_Menu),QKeySequence(Qt::SHIFT|Qt::Key_F10)}) {
+        auto *shortcut=new QShortcut(key,&dest);
+        shortcut->setContext(Qt::WidgetShortcut);
+        QObject::connect(shortcut,&QShortcut::activated,&dest,[map,&dest]{
+            if(dest.currentIndex()>=0)map->menu(dest.currentData().toString(),dest.mapToGlobal(dest.rect().center()));
+        });
+    }
     QObject::connect(&link,&QPushButton::clicked,&d,connectDoor);
     refresh();
     auto &buttons=d.control<QDialogButtonBox>(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);

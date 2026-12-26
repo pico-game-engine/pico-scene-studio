@@ -100,6 +100,16 @@ inline QString unique(QString base,const QSet<QString> &used) {
         if(!used.contains(candidate))return candidate;
     }
 }
+// A sequence emits <name>Done implicitly. Keep the suffix and the
+// 13-character sequence name limit when isolating a bundled handler.
+inline QString uniqueCallback(const QString &key,const QSet<QString> &used) {
+    if(!key.endsWith("Done") || key.size()>17 || !used.contains(key))return unique(key,used);
+    for(int i=2;;++i) {
+        const auto suffix="_"+QString::number(i);
+        const auto candidate=key.chopped(4).left(13-suffix.size())+suffix+"Done";
+        if(!used.contains(candidate))return candidate;
+    }
+}
 inline void relink(Node &node,const QString &oldName,const QString &replacement) {
     if(node.op=="machine") {
         auto parts=node.value.split(';');
@@ -131,6 +141,50 @@ inline QString setSignature(Graph &graph,int index,const QString &value) {
     return {};
 }
 
+// Renaming a sequence also changes the player-owned <name>Skipped counter.
+// Limit replacements to counter operands, never dialogue or item names.
+inline void relinkSkipped(const Graph &before,Graph &after) {
+    QHash<QString,QString> renamed;
+    for(int i=0;i<before.size();++i)if(before[i].op=="cutscene" && before[i].value!=after[i].value) {
+        const auto old=cutscene::read(before[i].value)["name"].toString();
+        const auto name=cutscene::read(after[i].value)["name"].toString();
+        if(name!=old)renamed.insert(old+"Skipped",name+"Skipped");
+    }
+    if(renamed.isEmpty())return;
+    static const QRegularExpression token(R"((?<![A-Za-z0-9_.])[A-Za-z_][A-Za-z_0-9]*Skipped\b)");
+    auto rewrite=[&](QString text) {
+        auto matches=token.globalMatch(text);
+        int delta=0;
+        while(matches.hasNext()) {
+            const auto m=matches.next();
+            if(!renamed.contains(m.captured()))continue;
+            const auto value=renamed.value(m.captured());
+            text.replace(m.capturedStart()+delta,m.capturedLength(),value);
+            delta+=value.size()-m.capturedLength();
+        }
+        return text;
+    };
+    for(auto &n:after) {
+        if(!n.value.contains("Skipped"))continue;
+        if(n.op=="equals" || n.op=="atleast" || n.op=="below" || n.op=="once" ||
+           n.op=="set" || n.op=="add" || n.op=="calc" || n.op=="compare" || n.op=="return")
+            n.value=rewrite(n.value);
+        if(n.op=="call" && n.value.contains('|')) {
+            auto parts=n.value.split('|');
+            auto args=parts[1].split(',');
+            for(auto &a:args)if(!a.contains('@'))a=rewrite(a);
+            parts[1]=args.join(',');
+            parts[2]=rewrite(parts[2]);
+            n.value=parts.join('|');
+        }
+        if(n.op=="hud" && n.value.section('|',1,1)=="counter") {
+            auto parts=n.value.split('|');
+            parts[2]=rewrite(parts[2]);
+            n.value=parts.join('|');
+        }
+    }
+}
+
 // Rename bundled senders and receivers together. A listener without a
 // sender (for example Signal or timeout) still listens to the room.
 inline void isolateCallbacks(Graph &part,const Graph &existing) {
@@ -151,11 +205,12 @@ inline void isolateCallbacks(Graph &part,const Graph &existing) {
         const auto prefix=key.section(':',0,0)+":";
         QSet<QString> names;
         for(const auto &other:taken)if(other.startsWith(prefix))names.insert(other.mid(prefix.size()));
-        const auto fresh=unique(key.mid(prefix.size()),names);
+        const auto fresh=uniqueCallback(key.mid(prefix.size()),names);
         aliases.insert(key,fresh);
         taken.insert(prefix+fresh);
     }
     if(aliases.isEmpty())return;
+    const auto before=part;
     auto signalName=[&](const QString &key){return aliases.value("signal:"+key,key);};
     for(auto &n:part) {
         if(n.op=="signal")n.value=signalName(n.value);
@@ -164,6 +219,7 @@ inline void isolateCallbacks(Graph &part,const Graph &existing) {
             n.value=aliases.value("choice:"+key,key)+n.value.mid(key.size());
         } else if(n.type==Action || n.type==Else)n.value=mapRuleSignals(n.op,n.value,signalName);
     }
+    relinkSkipped(before,part);
 }
 // Only definitions brought by a preset get new names. A call to an existing
 // definition without an embedded body is deliberately a link.

@@ -53,7 +53,8 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
     };
     bindTool("output",cmd.output,&Editor::showBuildOutput);
     bindTool("budget",cmd.budget,&Editor::showBudget);
-    bindTool("projectBrowser",cmd.browser,&Editor::openProjectBrowser);
+    bindPanel("projectBrowser",cmd.browser,roomsDock->toggleViewAction(),[this]{openProjectBrowser();});
+    panelShortcuts.insert("explorer",roomsDock->toggleViewAction());
     bindTool("worldMap",cmd.world,&Editor::openWorldMap);
     panelShortcuts.insert("problems",problems->toggleViewAction());
     panelShortcuts.insert("rooms",roomsDock->toggleViewAction());
@@ -275,9 +276,8 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
     };
     auto *nodes=ribbon->group(R::Gameplay,"Logic");
     nodes->action(cmd.nodes,{},viewportIcon(ViewportIcon::Nodes),true);
-    auto *cutscene=gameplay("Cutscene Editor",
-        "Edit the selected cutscene or choose one. With none, start a draft for Game starts.",
-        [this]{nodeEditor->editCutscene();});
+    auto *cutscene=cutscenePanel->toggleAction();
+    cutscene->setToolTip("Show or hide the cutscene timeline. Hiding pauses the preview and keeps edits.");
     nodes->action(cutscene,{},{},true);
     nodes->action(cmd.library,{},viewportIcon(ViewportIcon::Library));
     auto *sound=ribbon->group(R::Gameplay,"Audio");
@@ -417,7 +417,6 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
     workspace->action(cmd.saveLayout);
     workspace->action(cmd.restoreLayout);
     auto *windows=ribbon->group(R::View,"Project");
-    windows->action(cmd.browser);
     windows->action(roomsDock->toggleViewAction());
     windows->action(cmd.inspector);
     windows->action(problems->toggleViewAction());

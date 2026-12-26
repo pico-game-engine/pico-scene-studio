@@ -93,7 +93,7 @@ inline QJsonArray instanceRules(const QJsonArray &rules,const QMap<QUuid,QUuid> 
     reserved.unite(callbackNames(rules));
     auto localize=[&](const QString &key) {
         if(key.isEmpty() || names.contains(key))return;
-        const auto alias=logic::subgraphs::unique(key,reserved);
+        const auto alias=logic::subgraphs::uniqueCallback(key,reserved);
         names.insert(key,alias);
         reserved.insert(alias);
     };
@@ -140,6 +140,7 @@ inline QJsonArray instanceRules(const QJsonArray &rules,const QMap<QUuid,QUuid> 
         for (int i=3;i<row.size();i+=2) {
             auto op=row[i].toString(),value=row[i+1].toString();
             if (objectAction(op)) row[i+1]=link(value);
+            if (op=="cutscene") row[i+1]=cutscene::remapTargets(value,ids);
             row[i+1]=mapRuleSignals(op,row[i+1].toString(),[&](const QString &cue){return names.value(cue,cue);});
             if(op=="call") {
                 const auto fn=value.section('|',0,0);
@@ -177,7 +178,9 @@ inline QString appendInstance(logic::Graph &graph,const QJsonArray &rules,const 
     auto issue=validateRules(extra,kind);
     if(!issue.isEmpty())return issue;
     auto part=logic::sceneGraph(layout,rules,kind);
+    const auto before=part;
     if(!logic::rebindRows(part,extra,kind))return "Could not remap behavior connections.";
+    logic::subgraphs::relinkSkipped(before,part);
     logic::isolateValues(part);
     double top=0,first=part.first().pos.y();
     int group=0;

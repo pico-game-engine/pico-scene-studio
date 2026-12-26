@@ -19,6 +19,11 @@ class LayerProperties final : public QStackedWidget {
     }
 public:
     std::function<void()> changed;
+    void focusLabel() {
+        auto &field=currentIndex()==2?title:name;
+        field.setFocus(Qt::ShortcutFocusReason);
+        field.selectAll();
+    }
     LayerProperties() {
         auto *empty=new QLabel("Choose a layer to edit its properties.");
         empty->setAlignment(Qt::AlignCenter);

@@ -33,13 +33,13 @@ bool namedTrigger(const QString &op) {
 }
 bool needsValue(const QString &op) {
     return op!="musicPlaying" && op!="fxPlaying" && op!="stopSound" && op!="pauseMusic" && op!="resumeMusic" &&
-           op!="remember" && op!="cameraFollow" && op!="stopMusic" && op!="always" && op!="chime" && op!="empty" && op!="allow" && op!="checkpoint" && op!="respawn";
+           op!="remember" && op!="cameraFollow" && op!="stopMusic" && op!="always" && op!="chime" && op!="code" && op!="empty" && op!="allow" && op!="checkpoint" && op!="respawn";
 }
 
 RuleVocabulary::RuleVocabulary(GameKind kind) {
     triggers<<"pressed"<<"held"<<"released"<<"function";
     tests<<"compare"<<"cooldown"<<"once";
-    actions<<"bind"<<"calc"<<"call"<<"return";
+    actions<<"bind"<<"calc"<<"call"<<"return"<<"code";
     triggers<<"timer"<<"signal"<<"choice"<<"enter"<<"leave";
     tests<<"running"<<"flag"<<"count"<<"chance";
     actions<<"after"<<"every"<<"cancel"<<"setFlag"<<"clearFlag"<<"emit"<<"grant"<<"consume"<<"trade"
@@ -125,6 +125,13 @@ QString checkOperand(const QString &op,const QString &value) {
             }
         }
         const cutscene::Plan plan(data);
+        if(data.contains("setRoom")) {
+            if(data["setRoom"].toString().isEmpty())return "Choose a saved 3D set or omit setRoom.";
+            if(plan.tracks.size()!=1 || !plan.tracks.contains("camera"))
+                return "Separate sets use camera and cue tracks only. Use Current level for prop animation.";
+            for(auto item:data["clips"].toArray())if(!item.toObject()["target"].toString().isEmpty())
+                return "Aim at a point on the separate set instead of a current-level prop.";
+        }
         for(auto i=plan.tracks.begin();i!=plan.tracks.end();++i) {
             auto issue=(i.key()=="camera" || i.key()=="player")?checkOperand("cameraPath",*i):checkOperand("timeline",i.key()+"|"+*i);
             if(!issue.isEmpty()) return issue;
@@ -475,7 +482,7 @@ QString checkOperand(const QString &op,const QString &value) {
     return {};
 }
 
-QString checkRow(const QJsonArray &row, const RuleVocabulary &v) {
+QString checkRow(const QJsonArray &row, const RuleVocabulary &v, const QJsonArray &validatedChain) {
     if (row.size()!=5 && row.size()!=7) return "Expected one action and an optional Else action.";
     QStringList r;
     for (int i=0;i<row.size();++i) {
@@ -497,7 +504,7 @@ QString checkRow(const QJsonArray &row, const RuleVocabulary &v) {
         const auto chain=row[2].toArray();
         if (chain.isEmpty()) return "Connect a condition.";
         bool gated=false;
-        for (const auto &value:chain) {
+        if(chain!=validatedChain) for (const auto &value:chain) {
             if(gated) return "Place Do Once last so a failed requirement leaves the gate open.";
             const auto part=value.toArray();
             if (part.size()!=3 || !part[2].isString() ||
@@ -526,6 +533,10 @@ QString checkRow(const QJsonArray &row, const RuleVocabulary &v) {
 }
 }
 
+namespace logic::node_code {
+QString operandIssue(const QString &op,const QString &value) {return checkOperand(op,value);}
+}
+
 bool validAction(const QString &name) {return identifier(name);}
 
 bool usesAction(const QJsonArray &rule,const QString &action) {
@@ -537,9 +548,11 @@ QString validateRules(const QJsonArray &rules, GameKind kind) {
     QHash<QString,QString> signatures;
     QSet<QString> returns;
     QSet<QUuid> parents,children;
+    QJsonArray validatedChain;
     for (int i=0;i<rules.size();++i) {
         const auto row=rules.at(i).toArray();
-        const auto error=checkRow(row,v);
+        const auto error=checkRow(row,v,validatedChain);
+        if(row[1]=="chain")validatedChain=row[2].toArray();
         if (!error.isEmpty()) return QString("Rule %1 — %2").arg(i+1).arg(error);
         const auto event=row[0].toString();
         for(int j=3;j<row.size();j+=2) if(row[j]=="attach") {
@@ -566,6 +579,8 @@ QString validateRules(const QJsonArray &rules, GameKind kind) {
     }
     for(auto spec:signatures) if(spec.contains('|') && !returns.contains(spec))
         return "Add an unconditional Return value to "+spec.section('|',0,0);
+    validatedChain={};
+    QString validatedEvent;
     for(auto v:rules) {
         auto row=v.toArray();
         const auto event=row[0].toString();
@@ -580,9 +595,13 @@ QString validateRules(const QJsonArray &rules, GameKind kind) {
             return {};
         };
         auto tests=row[1]=="chain" ? row[2].toArray() : QJsonArray{QJsonArray{"AND",row[1],row[2]}};
-        for(auto test:tests) if(test.toArray()[1]=="compare") {
-            auto error=checkArgs(test.toArray()[2].toString());
-            if(!error.isEmpty()) return error;
+        if(event!=validatedEvent || tests!=validatedChain) {
+            for(auto test:tests) if(test.toArray()[1]=="compare") {
+                auto error=checkArgs(test.toArray()[2].toString());
+                if(!error.isEmpty()) return error;
+            }
+            validatedEvent=event;
+            validatedChain=tests;
         }
         for(int i=3;i<row.size();i+=2) {
             const auto op=row[i].toString(),value=row[i+1].toString();
@@ -593,8 +612,8 @@ QString validateRules(const QJsonArray &rules, GameKind kind) {
             if(!clip_arg::kind(op).isEmpty() && value.startsWith("arg.") &&
                !params.contains(value.mid(4)+":"+clip_arg::kind(op)))
                 return "Use a matching "+clip_arg::kind(op)+" parameter for "+value;
-            if(op=="calc" || op=="return") {
-                auto error=checkArgs(value);
+            if(op=="calc" || op=="return" || op=="lob") {
+                auto error=checkArgs(op=="lob" ? value.section('|',1).section(',',0,5) : value);
                 if(!error.isEmpty()) return error;
             }
             if(op!="call" && op!="invoke") continue;
@@ -816,13 +835,23 @@ bool RuleContext::run(const QJsonArray &rules, const QString &trigger, PlayState
         if(!fn.isEmpty()) events.prepend("function:"+fn);
     }
     const int initial=events.size()-1;
-    bool allowed=true;
+    bool allowed=true,overflow=false;
+    auto enqueue=[&](const QString &event) {
+        if(events.size()<initial+1+32)events<<event;
+        else {
+            if(!overflow)state.record("Signal limit reached");
+            overflow=true;
+        }
+    };
     auto dispatch=[&](auto &dispatch,QString event,bool countCall,const QMap<QString,int> *parameters=nullptr,
                       int *output=nullptr,const QMap<QString,QString> *clips=nullptr)->bool {
       if(countCall && ++calls>32) {
           state.record("Function limit reached");
           return false;
       }
+      // One shared Do Once output compiles to several ordered rows. Keep
+      // its decision local to this dispatch, including across nested calls.
+      QHash<QString,QJsonValue> admitted;
       int index=0;
       for (const auto &row : rules) {
         ++index;
@@ -837,12 +866,7 @@ bool RuleContext::run(const QJsonArray &rules, const QString &trigger, PlayState
                 return CounterExpression(value,counters,prefix(),parameters).evaluate(true,result) && result;
             }
             if(test=="once") return counters.value(scoped(value))==0;
-            if(test=="cooldown") {
-                const auto k=PlayState::timerKey(value.section('=',0,0),instance);
-                if(state.timers.contains(k)) return false;
-                state.timers[k]={value.section('=',1).toInt(),0};
-                return true;
-            }
+            if(test=="cooldown")return !state.timers.contains(PlayState::timerKey(value.section('=',0,0),instance));
             if (test=="always") return true;
             if (test=="healthBelow") return state.hp<value.toInt();
             if (test=="flag") return state.flags.contains(value);
@@ -876,25 +900,36 @@ bool RuleContext::run(const QJsonArray &rules, const QString &trigger, PlayState
             failures<<(invert?"NOT "+test:test)+" "+value+" · actual "+actual;
             return false;
         };
-        bool passed=false;
-        if (r[1]=="chain") {
-            const auto chain=r[2].toArray();
-            for (int i=0;i<chain.size();++i) {
-                const auto part=chain[i].toArray();
-                const auto join=part[0].toString();
-                bool result=matches(part[1].toString(),part[2].toString(),join.endsWith("NOT"));
-                if (!i) passed=result;
-                else if (join.startsWith("OR")) passed=passed || result;
-                else passed=passed && result;
+        const auto chain=r[2].toArray();
+        QString gate;
+        if(r[1]=="once")gate=scoped(r[2].toString());
+        else if(!chain.isEmpty() && chain.last().toArray()[1]=="once")
+            gate=scoped(chain.last().toArray()[2].toString());
+        bool passed=!gate.isEmpty() && admitted.value(gate)==r[2];
+        if(!passed) {
+            QStringList cooldowns;
+            if(r[1]=="chain") {
+                for(int i=0;i<chain.size();++i) {
+                    const auto part=chain[i].toArray();
+                    const auto join=part[0].toString();
+                    const auto op=part[1].toString(),value=part[2].toString();
+                    const bool either=join.startsWith("OR"),invert=join.endsWith("NOT");
+                    const bool result=matches(op,value,invert);
+                    if(op=="cooldown" && result && !invert && (!either || !passed))cooldowns<<value;
+                    passed=!i ? result : either ? passed || result : passed && result;
+                    if(!passed)cooldowns.clear();
+                }
+            } else {
+                passed=matches(r[1].toString(),r[2].toString());
+                if(passed && r[1]=="cooldown")cooldowns<<r[2].toString();
             }
-        } else passed=matches(r[1].toString(),r[2].toString());
-        // Consume a gate only on the true path, before a nested call can re-enter it.
-        if(passed) {
-            if(r[1]=="once") counters[scoped(r[2].toString())]=1;
-            else if(r[1]=="chain") {
-                const auto last=r[2].toArray().last().toArray();
-                if(last[1]=="once") counters[scoped(last[2].toString())]=1;
+            // Commit before an action can re-enter the gate through a call.
+            if(passed && !gate.isEmpty()) {
+                counters[gate]=1;
+                admitted.insert(gate,r[2]);
             }
+            for(const auto &value:cooldowns)
+                state.timers[PlayState::timerKey(value.section('=',0,0),instance)]={value.section('=',1).toInt(),0};
         }
         if (!passed && event.startsWith("object:")) allowed=false;
         if(!passed) state.record(QString("#%1 %2 · expected %3").arg(index).arg(event,failures.join(", ")));
@@ -1014,8 +1049,7 @@ bool RuleContext::run(const QJsonArray &rules, const QString &trigger, PlayState
         else if (action=="setFlag") state.flags.insert(arg);
         else if (action=="clearFlag") state.flags.remove(arg);
         else if (action=="emit") {
-            if (events.size()>=32) {state.record("Signal limit reached"); return false;}
-            events<<"signal:"+arg;
+            enqueue("signal:"+arg);
         }
         else if (action=="ask") {
             state.dialogue=arg.split('|');
@@ -1047,8 +1081,8 @@ bool RuleContext::run(const QJsonArray &rules, const QString &trigger, PlayState
         else if (action=="hurtPlayer" || action=="recover") {
             const int before=state.hp;
             state.hp=std::clamp(before+(action=="recover" ? 1 : -1)*arg.toInt(),0,state.maxHp);
-            if (state.hp!=before && events.size()<32)
-                events<<(state.hp==0 ? "death" : state.hp<before ? "hurt" : "healed");
+            if (state.hp!=before)
+                enqueue(state.hp==0 ? "death" : state.hp<before ? "hurt" : "healed");
         }
         else if (action=="hud") state.hud[arg.section('|',0,0)]=arg;
         else if (action=="clearHud") state.hud.remove(arg);
@@ -1062,7 +1096,7 @@ bool RuleContext::run(const QJsonArray &rules, const QString &trigger, PlayState
             ++state.effectSerial;
         } else if (action=="sound" || action=="soundIdle") {
             const auto outcome=state.requestEffect(arg,action=="soundIdle");
-            if(!outcome.isEmpty() && events.size()<32) events<<outcome;
+            if(!outcome.isEmpty())enqueue(outcome);
         } else if (action=="queueMusic" && !state.music.isEmpty()) state.queuedMusic=arg;
         else if (action=="keepMusic") state.roomMusic=arg=="on";
         else if (action=="musicMarker") state.markerBeats=state.music.isEmpty()?0:arg.toInt();
@@ -1092,10 +1126,7 @@ bool RuleContext::run(const QJsonArray &rules, const QString &trigger, PlayState
                 if(!counters[key]) {
                     commands.append({"destroy",target+"|"});
                     if(f[2]!="-") state.give(items,f[2]);
-                    if(f[3]!="-") {
-                        if(events.size()>=32) {state.record("Signal limit reached");return false;}
-                        events<<"signal:"+f[3];
-                    }
+                    if(f[3]!="-")enqueue("signal:"+f[3]);
                 }
                 continue;
             }
@@ -1166,7 +1197,7 @@ bool RuleContext::run(const QJsonArray &rules, const QString &trigger, PlayState
         ending="Game over"; failed=true; state.timers.clear();
         return false;
     }
-    return allowed;
+    return allowed && !overflow;
 }
 
 int PlayState::quantity(const QSet<QString> &items,const QString &name) const {

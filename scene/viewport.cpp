@@ -701,6 +701,7 @@ std::optional<int> Preview::setMode(Mode next) {
         carry={};
         runRules("start");
     }
+    if(next!=Playing)setView.reset();
     if (next!=Playing && (currentRoom!=world.entry || actors)) buildLevel(scene);
     if (next==Editing) actors.reset();
     if (next!=Playing) {
@@ -793,6 +794,7 @@ void Preview::stepCut(int ms,bool skip) {
     }
     tracks.sync(state);
     if(at>=plan.duration) {
+        setView.reset();
         room.cut={};room.cutTime=-1;cutOrigins.clear();
         state.counters[plan.name+"Skipped"]=int(skip);
         runRules("signal:"+plan.name+"Done");
@@ -936,6 +938,17 @@ void Preview::step() {
 void Preview::render() {
     if (!game || game->current_level->getEntityCount() != visibleScene().objects.size() || imageRect().isEmpty())
         return;
+    // Keep the live level, player pose and actors intact behind a separate camera.
+    const auto key=isPlaying()?state.room.cut.value("setRoom").toString():QString();
+    if(!key.isEmpty() && world.sets.contains(key)) {
+        const Scene &stage=world.sets.constFind(key).value();
+        if(!setView || &setView->scene!=&stage) {
+            setView=std::make_unique<Preview>(stage,library);
+            setView->buildLevel(stage);
+            setView->editorLevel()->hiddenObjects.clear();
+        }
+    } else setView.reset();
+    auto *output=setView?setView.get():this;
     auto view = viewCamera();
     if (isPlaying()) {
         for(auto it=state.room.machines.cbegin();it!=state.room.machines.cend();++it) {
@@ -955,7 +968,8 @@ void Preview::render() {
                 pose={key.point,key.height,key.yaw};
             }
         }
-        pico_studio::v4::setView(*game->getCamera(),pose.eye.x(),pose.eye.y(),pose.yaw,pose.y);
+
+        pico_studio::v4::setView(*output->game->getCamera(),pose.eye.x(),pose.eye.y(),pose.yaw,pose.y);
         auto a=qDegreesToRadians(pose.yaw);
         view.eye={float(pose.eye.x()),float(pose.y),float(pose.eye.y())};
         view.forward={float(cos(a)),0,float(sin(a))};view.right={float(-sin(a)),0,float(cos(a))};
@@ -972,7 +986,8 @@ void Preview::render() {
             if (slot>=0) selection.insert(slot);
         }
     }
-    editorLevel()->drawScene(*game, visibleScene(), library, view, selection, isPlaying(), gridVisible, shading, world.target.display.monochrome());
+    output->editorLevel()->drawScene(*output->game,setView?setView->scene:visibleScene(),library,view,
+        setView?QSet<int>{}:selection,isPlaying(),gridVisible,shading,world.target.display.monochrome());
     if (isPlaying() && arena) editorLevel()->drawArena(*arena,library);
     lastRenderMs = timer.nsecsElapsed()/1e6;
     update();
@@ -1507,7 +1522,7 @@ void Preview::paintEvent(QPaintEvent *) {
     if (!game)
         return;
     if (isPlaying()) {
-        auto frame=editorLevel()->image();
+        auto frame=(setView?setView.get():this)->editorLevel()->image();
         if (frame.isNull()) return;
         QPainter overlay(&frame);
         overlay.setFont(font());

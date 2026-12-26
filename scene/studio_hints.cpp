@@ -400,8 +400,6 @@ public:
         if(event->type()!=QEvent::ToolTip)return false;
         auto *w=qobject_cast<QWidget*>(obj);
         if(!w || w->property("customHoverHelp").toBool())return false;
-        // Asset cards already provide formatted Qt tooltips.
-        if(w->toolTip().startsWith("<qt>"))return false;
         auto *help=static_cast<QHelpEvent*>(event);
         return show(w,help,{},describe(w,help->pos()));
     }

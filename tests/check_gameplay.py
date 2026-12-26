@@ -466,6 +466,29 @@ assert rules(vm,"start",[["start","always","","toggleSolid",1],
                          ["start","always","","toggleEnabled",0]],0,items)
 assert blocked(3,0) and not env["_invisible"] and not env["_disabled"]
 assert not rules(vm,"signal:s",[["signal:s","always","","emit","s"]],0,items)
+# Count signals separately from their trigger, and drain accepted work on overflow.
+for burst in (31,32,33):
+    rows=[["start","always","","emit","ping"]]*burst+[["signal:ping","always","","add","seen=1"]]
+    env["_counters"]["seen"]=0
+    assert rules(vm,"start",rows,0,items)==(burst<=32)
+    assert env["_counters"]["seen"]==min(32,burst)
+# All outputs of one gate share its first admission. Neither nested calls nor
+# the next event may enter it again. A failed chain leaves the cooldown ready.
+branches=[["start","once","paid","call","nested"],
+          ["function:nested","once","paid","add","unexpected=1"],
+          ["start","once","paid","add","award=1"],
+          ["start","once","paid","add","bonus=1"]]
+for _ in range(2):
+    assert rules(vm,"start",branches,0,items)
+assert env["_counters"]["award"]==env["_counters"]["bonus"]==1 and "unexpected" not in env["_counters"]
+conditions=[["AND","flag","armed"],["AND","cooldown","delay=500"]]
+retry=[["start","chain",conditions,"add","success=1"]]
+assert rules(vm,"start",retry,0,items) and "delay" not in env["_timers"]
+env["_flags"].add("armed")
+assert rules(vm,"start",retry,0,items) and "delay" in env["_timers"]
+assert rules(vm,"start",retry,0,items) and env["_counters"]["success"]==1
+env["_flags"].remove("armed")
+del env["_timers"]["delay"]
 assert not rules(vm,"start",[["start","always","","trade","Key=2|Coin=3"]],0,items)
 assert items=={"Key"} and env["_message"]=="Need Key=2"
 

@@ -293,6 +293,8 @@ public:
         connect(del,&QShortcut::activated,&remove,&QPushButton::click);
         itemShortcuts(&layers,[this,erase](auto action,auto *item){
             const int i=item->data(Qt::UserRole).toInt();
+            action("Edit layer properties",[this]{properties.focusLabel();});
+            action({},{});
             action("Remove Layer",[this,i,id=draft.at(i).id,erase]{if(i<draft.size() && draft.at(i).id==id)erase(i);});
         });
         auto *position=new QHBoxLayout;

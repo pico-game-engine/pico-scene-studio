@@ -27,7 +27,7 @@ inline QString displayValue(const logic::Node &n) {
     if(audioValue(n.op)) return clipName(n.value);
     if(n.op=="call" || n.op=="function" || n.op=="hud") return n.value.section('|',0,0);
     if(n.op=="panel") return n.value.section('|',1,1);
-    if(n.op=="cutscene") return "Edit cutscene…";
+    if(n.op=="cutscene") return cutscene::read(n.value)["name"].toString("Edit cutscene…");
     if(n.op=="cameraPath") return "Edit timeline…";
     return n.value;
 }

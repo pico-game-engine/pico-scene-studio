@@ -1236,9 +1236,8 @@ public:
                 arrange(value);
             });
             add("Preview",[this,item,value]{
-                if(score::timed(value))previewClip({value,item->data(Qt::UserRole+1).toBool()});
-                else {list->itemClicked(item);start();}
-            });
+                previewClip({value,item->data(Qt::UserRole+1).toBool()});
+            })->setEnabled(audible(value));
             if(!project.isEmpty() && shared)add("Shared clips…",[this,item]{
                 shared({item->data(Qt::UserRole).toString(),item->data(Qt::UserRole+1).toBool()},{});
             });

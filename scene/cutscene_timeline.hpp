@@ -21,6 +21,7 @@ struct Clip {
 };
 
 struct Timeline {
+    QString setRoom;
     QMap<QString,QJsonObject> sources;
     QList<Clip> clips;
     QSet<QString> muted,locked;
@@ -30,6 +31,7 @@ struct Timeline {
     QString add(QString name,int duration,QJsonArray rows);
     QSet<QString> tracks(int index) const;
     bool fixed(int index) const;
+    QString insertKey(const Scene &scene,int at,int duration,QString track,int &clip,int &key);
     QString bake(const Scene &scene,QJsonObject &sequence) const;
 };
 QVector3D position(const QJsonArray &row);

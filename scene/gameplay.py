@@ -587,12 +587,7 @@ def _matches(test, value, score, items, arena, instance=None, args=None):
     if test=="once":
         return not _counters.get(_scoped(value,instance),0)
     if test=="cooldown":
-        name,ms = value.split("=")
-        name = _timer_key(name,instance)
-        if name in _timers:
-            return False
-        _timers[name] = (ticks_add(ticks_ms(),int(ms)),0)
-        return True
+        return _timer_key(value.split("=")[0],instance) not in _timers
     if test=="always":
         return True
     if test=="healthBelow":
@@ -620,22 +615,44 @@ def _matches(test, value, score, items, arena, instance=None, args=None):
         return arena is not None and arena.shield==int(value)
     if test=="chain":
         passed = None
+        cooldowns = None
         for join, op, arg in value:
             result = _matches(op, arg, score, items, arena,instance,args)
             if join.endswith("NOT"):
                 result = not result
+            elif op=="cooldown" and result and not (passed and join.startswith("OR")):
+                if cooldowns is None:
+                    cooldowns = []
+                cooldowns.append(arg)
             if passed is None:
                 passed = result
             elif join.startswith("OR"):
                 passed = passed or result
             else:
                 passed = passed and result
+            if not passed:
+                cooldowns = None
+        if cooldowns:
+            for timer in cooldowns:
+                _arm_cooldown(timer,instance)
         return passed
     name, number = value.split("=")
     count, limit = _counters.get(_scoped(name,instance), 0), int(number)
     if test=="equals":
         return count==limit
     return count>=limit if test=="atleast" else count<limit
+
+
+def _arm_cooldown(value,instance):
+    name,ms = value.split("=")
+    _timers[_timer_key(name,instance)] = (ticks_add(ticks_ms(),int(ms)),0)
+
+
+def _enqueue(events, budget, event):
+    if len(events)<budget[1]:
+        events.append(event)
+    else:
+        budget[2] = False  # drain accepted work before reporting overflow
 
 
 def _rules(vm, trigger, rows, score, items, arena=None, instance=None):
@@ -650,7 +667,7 @@ def _rules(vm, trigger, rows, score, items, arena=None, instance=None):
         if fn:
             events.insert(0,"function:"+fn)
     allowed = True
-    budget = [32]
+    budget = [32,len(events)+32,True]
     for event in events:
         result = _dispatch(vm,event,rows,score,items,arena,events,instance,budget)
         if result is False:
@@ -661,7 +678,7 @@ def _rules(vm, trigger, rows, score, items, arena=None, instance=None):
         _ending, _failed = "Game over", True
         _timers.clear()
         return False
-    return allowed
+    return allowed and budget[2]
 
 
 def _call(vm,arg,rows,score,items,arena,events,instance,budget,args):
@@ -777,7 +794,7 @@ def _advance_quest(arg,items):
             _give(items,item)
 
 
-def _strike(i,params,items,events):
+def _strike(i,params,items,events,budget):
     maximum,damage,drop,signal = params.split(",")
     key = "@"+str(i)+".$hp"
     hp = _counters.get(key,int(maximum))
@@ -788,9 +805,7 @@ def _strike(i,params,items,events):
             if drop!="-":
                 _give(items,drop)
             if signal!="-":
-                if len(events)>=32:
-                    return False
-                events.append("signal:"+signal)
+                _enqueue(events,budget,"signal:"+signal)
 
 
 def _rule_operand(action, arg, instance):
@@ -808,16 +823,27 @@ def _dispatch(vm, trigger, rows, score, items, arena, events, instance, budget, 
     global _hp, _max_hp, _music, _profile, _remember
     global _ending, _failed, _random, _dialogue, _asked, _answer
     allowed = True
+    admitted = None
     indices = _by_trigger.get(trigger,()) if rows is _indexed_rows else range(len(rows))
     for index in indices:
         row = rows[index]
         if trigger != row[0]:
             continue
-        if _matches(row[1], row[2], score, items, arena,instance,args):
-            if row[1]=="once":
-                _counters[_scoped(row[2],instance)] = 1
-            elif row[1]=="chain" and row[2][-1][1]=="once":
-                _counters[_scoped(row[2][-1][2],instance)] = 1
+        gate = None
+        if row[1]=="once":
+            gate = _scoped(row[2],instance)
+        elif row[1]=="chain" and row[2][-1][1]=="once":
+            gate = _scoped(row[2][-1][2],instance)
+        if gate and admitted and admitted.get(gate)==row[2]:
+            action, arg = row[3], row[4]
+        elif _matches(row[1], row[2], score, items, arena,instance,args):
+            if gate:
+                _counters[gate] = 1
+                if admitted is None:
+                    admitted = {}
+                admitted[gate] = row[2]
+            if row[1]=="cooldown":
+                _arm_cooldown(row[2],instance)
             action, arg = row[3], row[4]
         else:
             if trigger.startswith("object:"):
@@ -877,16 +903,16 @@ def _dispatch(vm, trigger, rows, score, items, arena, events, instance, budget, 
             elif action in ("hurtPlayer","recover"):
                 before = _hp
                 _hp = max(0,min(_max_hp,_hp+(1 if action=="recover" else -1)*int(arg)))
-                if _hp!=before and len(events)<32:
-                    events.append("death" if not _hp else "hurt" if _hp<before else "healed")
+                if _hp!=before:
+                    _enqueue(events,budget,"death" if not _hp else "hurt" if _hp<before else "healed")
             elif action=="hud":
                 _hud[arg.split("|")[0]] = arg
             elif action=="clearHud":
                 _hud.pop(arg,None)
             elif action in _AUDIO_ACTIONS:
                 outcome = _audio_action(vm, action, args[arg[4:]] if arg.startswith("arg.") else arg,trigger)
-                if outcome and len(events)<32:
-                    events.append(outcome)
+                if outcome:
+                    _enqueue(events,budget,outcome)
             elif action in ("lob","strike","guard","timeline","navigate","route","move","rotate","patrol","follow","idle","wander","chase","flee","spawn","duplicate","destroy"):
                 i,params = arg
                 if instance is not None and _copies.get(instance,instance)==i:
@@ -894,8 +920,7 @@ def _dispatch(vm, trigger, rows, score, items, arena, events, instance, budget, 
                 if action=="lob":
                     _lob(i,params,instance,args)
                 elif action=="strike":
-                    if _strike(i,params,items,events) is False:
-                        return False
+                    _strike(i,params,items,events,budget)
                 else:
                     _actor(action,i,params)
             elif action in ("after", "every"):
@@ -922,9 +947,7 @@ def _dispatch(vm, trigger, rows, score, items, arena, events, instance, budget, 
             elif action=="clearFlag":
                 _flags.discard(arg)
             elif action=="emit":
-                if len(events)>=32:
-                    return False
-                events.append("signal:"+arg)
+                _enqueue(events,budget,"signal:"+arg)
             elif action=="ask":
                 _dialogue, _answer, _asked = arg.split("|"), 0, ticks_ms()
                 return False

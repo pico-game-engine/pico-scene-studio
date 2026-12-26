@@ -108,7 +108,7 @@ def _animate(i,m,dt):
 def _start_cut(arg):
     if _rt.cut:
         return
-    name,duration,paths,cues = arg
+    name,duration,paths,cues = arg[:4]
     camera = None
     props = []
     for i,keys in paths:
@@ -117,12 +117,13 @@ def _start_cut(arg):
         elif i not in _destroyed:
             _actor("timeline",i,keys)
             props.append((i,_motions.pop(i)))
-    _rt.cut = [name,duration,props,cues,camera,ticks_ms(),-1]
+    stage = [arg[4],None] if len(arg)>4 else None
+    _rt.cut = [name,duration,props,cues,camera,ticks_ms(),-1,stage]
 
 
 def _step_cut(vm,skip):
     global _actor_time
-    name,duration,props,cues,camera,start,before = _rt.cut
+    name,duration,props,cues,camera,start,before,stage = _rt.cut
     now = ticks_ms()
     at = duration if skip else min(duration,max(0,ticks_diff(now,start)))
     _rt.cut[6] = at

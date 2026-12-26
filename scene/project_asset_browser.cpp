@@ -212,6 +212,7 @@ class Browser final : public ToolForm {
         use(item,data);
     }
 public:
+    void focusPath(const QString &path){populate(path);}
     Browser(QWidget *host,QString path,decltype(use) callback,AssetCommand run)
         : ToolForm(host),manifest(path),root(QFileInfo(path).absoluteDir()),use(std::move(callback)),command(std::move(run)) {
         setWindowTitle("Project Assets");
@@ -312,8 +313,9 @@ public:
 };
 }
 
-void browse(QWidget *parent,const QString &manifest,std::function<void(const Entry &,const QJsonValue &)> use,AssetCommand command) {
+void browse(QWidget *parent,const QString &manifest,std::function<void(const Entry &,const QJsonValue &)> use,AssetCommand command,QString preferred) {
     auto *browser=new Browser(parent,manifest,std::move(use),std::move(command));
+    if(!preferred.isEmpty())browser->focusPath(preferred);
     browser->present();
 }
 }

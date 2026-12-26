@@ -221,6 +221,8 @@ ObjectNodes::ObjectNodes(const Scene &source,const Library &assets) : scene(sour
         if(linked.contains(i)) {
             const int rule=linked[i];
             auto label=designerLabel(canvas->graph[i]);
+            if(editCode)actions[PieCommand::EditCode]=menu.addAction("Edit Code",this,
+                [this,rule,id=canvas->graph[i].id]{editCode(rule,id);});
             actions[PieCommand::NodeDesigner]=menu.addAction(label.isEmpty()?QString("Open Scene rules"):label,this,
                 [this,rule,label]{if(openRule)openRule(rule,!label.isEmpty());});
         }
@@ -569,6 +571,7 @@ void ObjectNodes::refreshGraph(bool reset) {
                 QStringList labels;
                 for(const auto &prop:op.split('|'))labels<<QString("#%1").arg(scene.objectIndex(QUuid(prop))+1);
                 next.append(Node{Trigger,"collision",labels.join(" / "),QPointF(interaction?392:0,y)});
+                next.last().id=graph[linked[port]].id;
             } else {
                 ports[port]=op;
                 next.append(Node{op=="contact"?Trigger:Condition,outcomes[op]->text()+" +",{},QPointF(interaction?392:0,y),

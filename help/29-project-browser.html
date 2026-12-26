@@ -1,22 +1,48 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Project Settings, target board, screen size, Project Browser and Archive Project</title></head>
+<html lang="en"><head><meta charset="utf-8"><title>Project Explorer, level tabs, Project Browser, Project Settings, target board and Archive Project</title></head>
 <body>
-<h1>Browse rooms and share an editable project</h1>
+<h1>Organize levels with Project Explorer</h1>
+<h2 id="start">Start a project from a blank level</h2>
+<ol>
+<li>Launch Studio or choose <b>File → New</b>. Click <b>Project Explorer</b> beside <b>Untitled</b>. The dock shows your current level under <b>Levels</b>. Use <b>Open…</b> if you already have a project or scene.</li>
+<li>Choose <b>Add → Add Asset</b>. Double-click a crate in <b>Asset Library</b>. Expand <b>Objects</b> in Project Explorer to see it. Undo removes the crate from both the view and the tree.</li>
+<li>Click <b>Create project…</b> and type a new folder name such as <b>Harbor Game</b>. Studio saves the current level as <b>main</b>, including any objects you placed. A standalone scene file stays intact.</li>
+<li>Click <b>+</b> and enter <b>Pier</b>. The new level opens with an empty 3D grid. Switch back to <b>main</b> to see the crate again.</li>
+</ol>
+<p><img src="images/project-start.png" width="650" alt="The empty Untitled level with Create project, Open and Add in Project Explorer"></p>
+<p>You can also start with <b>+</b> or <b>Add → New group…</b>. Studio asks for a new project folder first. Cancel the folder chooser to keep working on the standalone level. For a furnished example, choose <a href="21-new-game.html">Project → New Game…</a>. A new level in a tile game uses the starter tile map.</p>
+<p>Each level in a <b>.picoproject</b> has its own scene file, so you can build several rooms at the same coordinates. Only the active level appears in the viewport. The project keeps shared assets and <a href="34-game-flow.html">Game Flow</a> together.</p>
+<h2 id="tabs">Switch levels without overlapping them</h2>
+<ol>
+<li>Open <b>BeaconRun.picoproject</b>. Click <b>Project Explorer</b> beside the level tabs. You can also use <b>View → Project Explorer</b>, <b>View → Rooms</b> or <b>Project → Project Browser…</b>. They show and hide the same dock.</li>
+<li>Expand <b>Levels</b>. Double-click <b>second</b> or select it and press Enter. The exit room replaces the first room and a second tab appears.</li>
+<li>Click the first tab to return. Studio remembers the 3D camera, map framing and selected objects for each room during this session. A dot marks unsaved changes. Choose <b>Save</b>, <b>Discard</b> or <b>Cancel</b> when prompted. Cancel keeps you in the current level.</li>
+<li>Click <b>+</b> to start a new level, or right-click a level and choose <b>Duplicate level…</b> to copy it. Enter <b>Cave</b>. Studio opens <b>scenes/Cave.picoscene</b>. Use <b>Close tab</b> to put a tab away while keeping the file. One level stays open.</li>
+</ol>
+<p><img src="images/project-explorer.png" width="650" alt="Beacon Run with two level tabs, the active room in the 3D View and Project Explorer docked on the left"></p>
+<h2 id="groups">Group levels into chapters</h2>
+<ol>
+<li>Select <b>Levels</b> and choose <b>Add → New group…</b>. Enter <b>Chapter 1</b>. With that group selected, repeat to create <b>Harbor</b> inside it.</li>
+<li>Drag <b>main</b> onto <b>Harbor</b>. Alternatively, select the level, press Shift+F10 or the Menu key and choose <b>Move to group…</b>. Choose <b>Levels</b> to move an item back to the top.</li>
+<li>Right-click <b>second</b> and choose <b>Rename…</b> or press F2. Enter <b>Lookout</b>. The label changes in the tree and tab. The filename, doors and Game Flow links stay the same.</li>
+<li>Type <b>Lookout</b> in <b>Search project…</b> to see that level and matching items. Clear the search to see the full tree again.</li>
+</ol>
+<p><img src="images/project-browser.png" width="275" alt="Project Explorer showing main in Chapter 1 and Harbor, with Lookout in Chapter 1"></p>
+<p>The project saves groups and display names immediately. Open <b>Project actions</b> (… beside Remove) for <b>Undo organization</b> or <b>Redo organization</b> while the same set of levels is open. To dissolve a group, select it and click <b>Remove</b>. Review the prompt. Its contents move up one level.</p>
+<p>Expand a category to find screens, characters, objects, cutscenes, music, sounds, prefabs and assets. Double-click an item or right-click for its named action. Scene items show the owning level. Opening one switches to that level if needed. A prefab asks before insertion. Use <b>Project actions → Refresh project</b> after external edits. <b>Scene Objects</b> still lists the current room.</p>
+<h2>Work on the object you clicked</h2>
+<ol>
+<li>Expand <b>Objects</b> and right-click a different prop. Choose <b>Open Object Properties</b>. Studio selects that prop in its own level. Use <b>Menu</b> or <b>Shift+F10</b> on a focused row for the same commands.</li>
+<li>Use <b>Open Node Editor</b> for the prop’s rules or <b>Edit Asset…</b> for its artwork. For a cutscene, choose <b>Edit cutscene</b> or <b>Show in Node Editor</b> to see its trigger.</li>
+<li>On a prop in the current level, try <b>Duplicate object</b> and then <b>Remove object…</b> on the copy. Cancel to keep it. Confirm to remove that instance and use <b>Undo</b> to restore it. The library asset stays available.</li>
+</ol>
 <h2>Remove a level from a project</h2>
 <ol>
-<li>Open the level you want to keep. Save pending changes. In <b>Project Browser</b>, select an unused level and choose <b>Remove Level…</b>.</li>
-<li>If it is the opening scene, choose a different opening scene first. Retarget any door or Game Flow links, save and try again.</li>
+<li>Open the level you want to keep. Save pending changes. In <b>Project Explorer</b>, select an unused level and click <b>Remove</b> or right-click and choose <b>Remove Level…</b>.</li>
+<li>If it is the opening scene, right-click another level and choose <b>Set as opening scene</b> first. Retarget any cutscene set, door or Game Flow links, save and try again.</li>
 <li>Confirm the move to <code>.studio/recovery</code>. The level leaves the project list. Removing only its node in <a href="34-game-flow.html">Game Flow</a> keeps the scene file.</li>
 </ol>
-
-<p>Open a <b>.picoproject</b> first. These commands are disabled for standalone scenes.</p>
-<ol>
-<li>Open <b>BeaconRun.picoproject</b> and choose <b>Project → Project Browser…</b>. The browser opens in <a href="15-workspace.html#tools">Tools</a>. The opening scene is marked in the list.</li>
-<li>Select <b>scenes/second.picoscene</b> and click <b>Open</b>. You should see the exit room. Use <b>Set as opening scene</b> only if the game should start there.</li>
-<li>Choose <b>Project → Duplicate level…</b> and enter <b>Cave</b>. Studio opens <b>scenes/Cave.picoscene</b>. Use <b>Project → New level…</b> for a fresh room or tile map. Both commands also appear under <b>World</b> in the <a href="45-project-dashboard.html">Project Dashboard</a>. Link it with <a href="10-events.html">Go to scene</a> to include it in gameplay.</li>
-</ol>
-<p><img src="images/project-browser.png" width="530" alt="Project Browser listing the two BeaconRun rooms"></p>
-<p>With a saved <a href="34-game-flow.html">Game Flow</a>, the opening scene controls which document opens in Studio. The graph controls where Play Game and the SD app start.</p>
+<p>With a saved <a href="34-game-flow.html">Game Flow</a>, the opening scene controls which document opens in Studio. The graph controls where Play Game and the SD app start. Use <a href="10-events.html">Go to scene</a> or a door to connect levels during play.</p>
 <p>With an agent, follow <a href="51-mcp.html#levels">Create a level and test the project</a> to link a new room and verify which levels the build includes.</p>
 <h2 id="board">Choose the game screen in Project Settings</h2>
 <p>For game keys, open <a href="53-input-manager.html">Input Manager…</a> beside <b>Game controls</b>. Its Apply button saves the controls separately from these display settings.</p>
@@ -46,7 +72,7 @@
 <p>The archive includes the manifest and saved scenes throughout the project folder, including unused rooms. Keep unrelated projects in separate folders. New and upgraded projects also include non-hidden files under <code>assets/</code>, <code>graphs/</code> and <code>prefabs/</code>. Files linked through symbolic links, local recovery data and builds are excluded. Older projects retain their embedded imports until you choose <a href="44-project-assets.html#upgrade">Upgrade Project…</a>. For players use <a href="13-packaging.html">Build → Package Game…</a>.</p>
 <h2>Switch rooms and link a door</h2>
 <ol>
-<li>Show <b>View → Rooms</b> and click the destination room name. Respond to any unsaved change prompt. The selected room opens.</li>
+<li>Open <b>Project Explorer</b> and double-click the destination room name. Respond to any unsaved change prompt. The selected room opens.</li>
 <li>Right-click a door in <b>Scene Objects</b> and choose <b>Link door in World Map…</b>. With a door already selected, Ctrl+Shift+M opens the same map. Click a room on the map, confirm with <b>OK</b> and save with Ctrl+S. Check the link with <b>View → Check project</b>.</li>
 </ol>
 <h2>Preview PicoCalc colors</h2><ol><li>Open Project Settings and select <b>Preview PicoCalc RGB332 in Play</b>. Save the project.</li><li>Choose <b>Play Game</b>. Colors now use three red bits, three green bits and two blue bits. Check Build Output for mesh color collisions. This setting only changes desktop Play.</li></ol>

@@ -16,6 +16,10 @@ QJsonObject Editor::projectTool(const QString &name,const QJsonObject &args,cons
         return {{"boards",boards},{"desktopKeys",Arr::fromStringList(game_input::keys(true).keys())},
                 {"deviceKeys",Arr::fromStringList(game_input::keys(false).keys())}};
     }
+    if(name=="project.inspect" && project.isEmpty()) {
+        return {{"revision",revision},{"standalone",true},{"rooms",Arr{}},{"currentRoom",""},
+                {"explorer",explorer->inspect(scene,library,{})}};
+    }
     Obj header;
     if(!project.isEmpty()) {
         QFile manifest(path(root,project));
@@ -24,6 +28,20 @@ QJsonObject Editor::projectTool(const QString &name,const QJsonObject &args,cons
         header=QJsonDocument::fromJson(manifest.readAll()).object();
         if(header["version"]!=1) return error("Invalid project manifest.");
     } else if(name!="build.budget" && name!="game.settings") return error("Open a workspace project first.");
+    if(name=="project.organize") {
+        Obj result;
+        if(args["operation"]=="closeTab") {
+            auto room=args["room"].toString();
+            if(room==current || !explorer->openTabs().contains(room))return error("Choose an inactive open tab.");
+            if(!preview && !args["confirm"].toBool())return error("Confirm closing this tab.");
+            if(!preview)explorer->closeTab(room);
+            return {{"tabs",Arr::fromStringList(explorer->openTabs())},{"preview",preview},{"revision",revision}};
+        }
+        auto issue=explorer->organize(args,result);
+        if(!issue.isEmpty())return error(issue);
+        result["revision"]=revision;
+        return result;
+    }
     if(name=="project.settings") {
         auto settings=game_input::readSettings(header["game"].toObject());
         const auto before=settings.value("inputs").toObject();
@@ -98,12 +116,15 @@ QJsonObject Editor::projectTool(const QString &name,const QJsonObject &args,cons
         Obj result{{"rooms",Arr::fromStringList(rooms)},{"sharedGraph",header["sharedGraph"].toObject()},{"settings",game_input::readSettings(header["game"].toObject())},{"assets",data},
             {"revision",revision},{"currentRoom",current},{"openingRoom",header["openingScene"]},
             {"flowConfigured",header.contains("flow")},{"sharedAssets",!project_assets::projectId(project).isEmpty()}};
+        result["explorer"]=explorer->inspect(scene,library,explorerFlow());
         PlayWorld world;
         auto assets=library;
         issue=flow::load(project,file,scene,assets,world);
         if(issue.isEmpty()) {
             result["entry"]=world.entry;
             for(const auto &room:world.rooms.keys()) rooms.removeAll(room);
+            result["cutsceneSets"]=Arr::fromStringList(world.sets.keys());
+            for(const auto &room:world.sets.keys())rooms.removeAll(room);
             result["unreachable"]=Arr::fromStringList(rooms);
             issue=checkPlayerStarts(world,assets,true);
         }

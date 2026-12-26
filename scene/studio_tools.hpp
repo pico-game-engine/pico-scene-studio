@@ -22,9 +22,7 @@ enum class StartAction { Close, NewGame, Open, Recent, Guide, Recover };
 struct StartChoice { StartAction action = StartAction::Close; QString path; };
 StartChoice welcomeScreen(QWidget *parent, const QStringList &recoveries);
 
-struct SceneChoice { QString path; bool opening = false, remove=false; };
 QStringList projectScenes(const QString &manifest);
-void browseScenes(QWidget *parent, const QString &manifest, const QString &current, std::function<void(SceneChoice)> open);
 QJsonObject projectInfo(const QString &manifest);
 QString mergeProjectSettings(QJsonObject &info,const QJsonObject &patch);
 void editProjectInfo(QWidget *parent, QJsonObject info, std::function<void(QJsonObject)> apply,QAction *inputs);

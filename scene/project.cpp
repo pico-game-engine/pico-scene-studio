@@ -1,4 +1,5 @@
 #include "project_assets.hpp"
+#include "studio_tools.hpp"
 #include "gameplay.hpp"
 #include "game_flow.hpp"
 #include "arena.hpp"
@@ -156,6 +157,30 @@ QString projectOpeningScene(const QString &manifest, QString &sceneFile) {
     return {};
 }
 
+QString loadCutsceneSets(const QString &manifest,const QString &room,const QJsonArray &rules,
+                         Library &library,QMap<QString,Scene> &sets) {
+    for(auto raw:rules) {
+        const auto row=raw.toArray();
+        for(int i=3;i+1<row.size();i+=2)if(row[i]=="cutscene") {
+            const auto key=cutscene::read(row[i+1].toString())["setRoom"].toString();
+            if(key.isEmpty())continue;
+            if(key==room)return "Choose Current level to play on this level.";
+            if(sets.contains(key))continue;
+            if(manifest.isEmpty() || !projectScenes(manifest).contains(key))
+                return "Choose a saved project level for the cutscene set: "+key;
+            Scene stage;
+            auto error=readSceneFile(QFileInfo(manifest).dir().filePath(key),library,stage);
+            if(!error.isEmpty())return key+": "+error;
+            if(stage.tiles || stage.arena)return key+": choose a regular 3D level for the set.";
+            // A set contributes scenery only. Never follow doors or run its rules.
+            stage.rules={};stage.nodeLayout={};
+            for(auto &object:stage.objects)object.event={};
+            sets.insert(key,stage);
+        }
+    }
+    return {};
+}
+
 QString loadPlayWorld(const QString &manifest, const QString &entryPath, const Scene &entry,
                       const QString &editedPath, const Scene &edited, Library &library, PlayWorld &world) {
     world = {};
@@ -180,6 +205,8 @@ QString loadPlayWorld(const QString &manifest, const QString &entryPath, const S
     while (!pending.isEmpty()) {
         const auto name = pending.takeLast();
         const auto room = world.rooms.value(name);
+        const auto issue=loadCutsceneSets(manifest,name,room.rules,library,world.sets);
+        if(!issue.isEmpty())return name+": "+issue;
         for (int i=0; i<room.objects.size(); ++i) {
             const auto &o = room.objects[i];
             const auto &dest = o.event.destination;
@@ -270,7 +297,10 @@ static bool writeRoom(QTextStream &out, const Scene &scene, const Library &libra
                     if(room_audio::toneAction(cue.at(1).toString())) cue[2]=clips.value(cue.at(2).toString());
                     cues.append(cue);
                 }
-                row[i+1]=QJsonArray{plan.name,plan.duration,paths,cues};
+                QJsonArray playback{plan.name,plan.duration,paths,cues};
+                const auto stage=cutscene::read(row.at(i+1).toString())["setRoom"].toString();
+                if(!stage.isEmpty())playback.append("@set/"+stage);
+                row[i+1]=playback;
                 continue;
             }
             if (!objectAction(row.at(i).toString())) continue;
@@ -719,6 +749,12 @@ static QByteArray playerSource(const PlayWorld &world, const Library &library, Q
         for (const auto &obj : room->objects)
             if (!obj.event.trigger.isEmpty() && obj.event.sound) sound = true;
         if (!writeRoom(out,room.value(),library,baked,clips,error)) { error.prepend(room.key() + ": "); return {}; }
+        out << "#@end\n";
+    }
+    for(auto stage=world.sets.cbegin();stage!=world.sets.cend();++stage) {
+        out.flush();
+        offsets["@set/"+stage.key()]=records.size();
+        if(!writeRoom(out,stage.value(),library,baked,clips,error)){error.prepend(stage.key()+": ");return {};}
         out << "#@end\n";
     }
     const QJsonArray settings{world.entry,world.hud.json(),offsets,sound};

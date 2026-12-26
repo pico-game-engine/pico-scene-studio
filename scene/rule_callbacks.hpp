@@ -1,4 +1,5 @@
 #pragma once
+#include "cutscene.hpp"
 #include <QSet>
 #include <QStringList>
 
@@ -6,6 +7,14 @@
 template<typename F>
 inline QString mapRuleSignals(const QString &op,QString value,F map) {
     if(op=="emit")return map(value);
+    if(op=="cutscene") {
+        auto data=cutscene::read(value);
+        const auto done=data["name"].toString()+"Done";
+        const auto alias=map(done);
+        if(alias==done)return value;
+        data["name"]=alias.chopped(4);
+        return cutscene::write(data);
+    }
     if(op=="panel") {
         auto parts=value.split('|');
         for(int i=5;i<parts.size();++i) {

@@ -20,6 +20,8 @@ class SelectionView : public QWidget {
     std::function<void(bool)> editingGesture;
     std::function<bool(const QString &, QVector3D)> place;
     std::function<QString(const QString &)> placementIssue;
+    std::function<QPointF(QPointF)> snapPlacement;
+    void previewAsset(const QString &key);
     int blocker=-1;
     std::optional<QPointF> dropPoint;
     QString dropKey,dropError;
@@ -47,6 +49,7 @@ class SelectionView : public QWidget {
     virtual QSet<int> objectsInRegion(const QPainterPath &path) const = 0;
 
   private:
+    QPolygon dropSites;
     QPainterPath region() const;
     void extend(QPointF point);
     SelectTool tool = SelectTool::Pointer, gesture = SelectTool::Pointer;

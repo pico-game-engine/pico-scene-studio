@@ -3,8 +3,9 @@
 <title>Problems, draft recovery, Debug Scene and command palette</title></head>
 <body>
 <h1>Find a problem and test the fix</h1>
-<p>Right-click a problem and choose <b>Go to source</b> to jump to the affected item. The same menu offers <b>Dismiss last failure</b>.</p>
-<p>Click the state beside <b>Problems</b> at the bottom of the editor, or use <b>View → Check project</b> (Ctrl+Shift+F7). Use the severity and room or node name to decide where to start. Warnings can remain after a successful check. Right-click the list and choose <b>Dismiss last failure</b> to clear the retry prompt. Current project errors stay visible.</p>
+<p>Right-click a row or press Menu or Shift+F10. Choose <b>Copy details</b> to copy the location and message. <b>Go to source</b> appears for issues with a source.</p>
+<p>Click the state beside <b>Problems</b> at the bottom of the editor, or use <b>View → Check project</b> (Ctrl+Shift+F7). Use the severity and room or node name to decide where to start. Warnings can remain after a successful check. On a failed operation’s own row, choose <b>Dismiss last failure</b> to clear the retry prompt. Hints and unrelated warnings cannot dismiss a failure. Current project errors stay visible.</p>
+<p>If a failed operation has several diagnostics and no single failure row, <b>Dismiss last failure</b> appears beside <b>Retry</b>.</p>
 <h2 id="repair">Repair a disconnected rule</h2>
 <ol>
 <li>Open <b>Project → Node Editor</b> and edit a connection in <b>Scene rules</b>. Leave an action input disconnected. Press F5.</li>

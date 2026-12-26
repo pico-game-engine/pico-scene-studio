@@ -339,31 +339,8 @@ def _revisit(data):
         _profile = _Profile()
 
 
-def _load_room(name, vm=None, restoring=False):
-    global _room, _ground, _x, _z, _heading, _hidden, _inside, _radius, _budget
-    global _cache_left
-    _mesh_cache.clear()
-    _cache_left = 0
-    _clear_actors()
-    if _rt:
-        _rt.__init__()
-    global _terrain, _eye_offset, _eye_height, _room_time, _batches, _arena, _logic, _objects
-    _logic = ()
-    _index_rules(())
-    _arena = None
-    _sprites.clear()
-    _billboards.clear()
-    _frames.clear()
-    _objects.clear()
-    _batches = []
-    _events.clear()
-    _open_targets.clear()
-    if _mix.get("keep")==0:
-        _audio_action(vm,"stopMusic","")
-    _leave_room()
-    _ground = None
-    _terrain.clear()
-    collect()
+def _read_room(name, scenery=False):
+    global _ground, _x, _z, _heading, _eye_offset, _objects, _logic, _arena, _batches
     grids = []
     # Seek directly to this room's records on SD.
     with open(_DATA_FILE, "rb") as source:
@@ -374,6 +351,8 @@ def _load_room(name, vm=None, restoring=False):
             if line == b"#@end\n":
                 break
             tag, raw = line[2:].split(b" ", 1)
+            if scenery and tag in (b"obstacle", b"event", b"rules"):
+                continue
             if tag in (b"shape", b"paged"):
                 # Avoid doubling a contiguous list of hundreds of offsets on
                 # a fragmented heap. The high bit of the ID remains the road flag.
@@ -392,13 +371,15 @@ def _load_room(name, vm=None, restoring=False):
                 i = next_object
                 next_object += 1
             if tag == b"start":
+                next_object = 0
+                if scenery:
+                    continue
                 _x, _z, degrees, _eye_offset, count = row
                 # Reserve the exact object index before any grids or meshes
                 # fragment the heap. Terrain, rivals and unloaded props keep slots.
                 _objects = [None] * count
                 # Wider cells limit the number of small bytearrays in cities.
                 _pages.pitch = 84 if count>=1000 else 8
-                next_object = 0
                 _heading = radians(degrees)
             elif tag == b"obstacle":
                 _obstacles.append(row)
@@ -429,7 +410,8 @@ def _load_room(name, vm=None, restoring=False):
                 _billboards[i] = row
                 rx = sqrt((sx*cos(yaw))**2+(sz*sin(yaw))**2)/2
                 rz = sqrt((sx*sin(yaw))**2+(sz*cos(yaw))**2)/2
-                _objects[i] = (x,z,(-rx,0,-rz),(rx,sy,rz),bottom,None)
+                if not scenery:
+                    _objects[i] = (x,z,(-rx,0,-rz),(rx,sy,rz),bottom,None)
             elif tag == b"actor" or tag == b"page":
                 if tag==b"page":
                     _pages.add(i,row)
@@ -438,6 +420,9 @@ def _load_room(name, vm=None, restoring=False):
                     _read_model(source,i,row)
                     source.seek(pos)
             elif tag == b"mesh":
+                if scenery:
+                    source.seek(source.tell()+row[5])
+                    continue
                 row[5] = _geometry(source, row[5], True)
                 _objects[i] = row
             elif tag == b"event":
@@ -453,6 +438,34 @@ def _load_room(name, vm=None, restoring=False):
                 node_index += 1
             elif tag == b"ground":
                 _ground = _geometry(source, row[0]) if row[0] else None
+
+
+def _load_room(name, vm=None, restoring=False):
+    global _room, _ground, _x, _z, _heading, _hidden, _inside, _radius, _budget
+    global _cache_left
+    _mesh_cache.clear()
+    _cache_left = 0
+    _clear_actors()
+    if _rt:
+        _rt.__init__()
+    global _terrain, _eye_offset, _eye_height, _room_time, _batches, _arena, _logic, _objects
+    _logic = ()
+    _index_rules(())
+    _arena = None
+    _sprites.clear()
+    _billboards.clear()
+    _frames.clear()
+    _objects.clear()
+    _batches = []
+    _events.clear()
+    _open_targets.clear()
+    if _mix.get("keep")==0:
+        _audio_action(vm,"stopMusic","")
+    _leave_room()
+    _ground = None
+    _terrain.clear()
+    collect()
+    _read_room(name)
     _index_rules(_logic)
     seen = set()
     for rule in _logic:
@@ -930,6 +943,31 @@ def _split_views(views, node, fx, fz):
     return front, back
 
 
+def _swap_scenery(data):
+    # Only the renderer changes. The live room retains its actors, events,
+    # inventory, timers and collision geometry throughout the shot.
+    global _ground, _terrain, _batches, _sprites, _billboards, _frames
+    global _hidden, _invisible, _models, _rt
+    previous = (_ground,_terrain,_batches,_sprites,_billboards,_frames,
+                _hidden,_invisible,_models,_rt)
+    (_ground,_terrain,_batches,_sprites,_billboards,_frames,
+     _hidden,_invisible,_models,_rt) = data
+    return previous
+
+
+def _draw_set(draw,stage):
+    if stage[1] is None:
+        _mesh_cache.clear()
+        collect()
+    previous = _swap_scenery(stage[1] or (None,[],[],{},{},{},(),(),{},None))
+    try:
+        if stage[1] is None:
+            _read_room(stage[0],True)
+        _render_room(draw)
+    finally:
+        stage[1] = _swap_scenery(previous)
+
+
 def _draw(draw):
     global _x,_z,_eye_height,_heading
     if not _rt:
@@ -937,7 +975,10 @@ def _draw(draw):
     player = _x,_z,_eye_height,_heading
     _x,_z,_eye_height,_heading = _rt.view()
     try:
-        _render_room(draw)
+        if _rt.cut and _rt.cut[7]:
+            _draw_set(draw,_rt.cut[7])
+        else:
+            _render_room(draw)
     finally:
         _x,_z,_eye_height,_heading = player
 

@@ -389,6 +389,7 @@ QString load(const QString &manifest, const QString &editedPath, const Scene &ed
         if (world.entry.isEmpty()) { world.entry=path; world.hud=rooms.hud; world.target=rooms.target; }
         else if (world.rooms.value(world.entry).tiles.has_value()!=rooms.rooms.value(path).tiles.has_value())
             return "Use either tile levels or 3D levels in one game.";
+        world.sets.insert(rooms.sets);
         for (auto r=rooms.rooms.cbegin();r!=rooms.rooms.cend();++r) {
             if (r->tiles && !r->tiles->playError().isEmpty()) return r.key()+": "+r->tiles->playError();
             world.rooms.insert(r.key(),r.value());

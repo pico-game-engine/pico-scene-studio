@@ -3,6 +3,24 @@
 <title>MCP tools — let an agent edit a scene, test Play and package a game</title></head>
 <body>
 <h1>Use Studio with an MCP client</h1>
+<h2>Edit node code</h2>
+<ol>
+<li>Call <code>graph.list</code> and inspect <code>nodeId</code>, <code>builtInCode</code>, <code>levelCode</code> and <code>code</code> (the local override). Use <code>graph.open_editor</code> with <code>editCode=true</code> to open the visual editor. For a new blank action use <code>graph.add_step</code> with <code>op=code</code>.</li>
+<li>Call <code>graph.update_node</code> with an action’s ID, revision, <code>codeScope="level"</code>, <code>code="coins += 3"</code> and <code>preview=true</code>. Inspect <code>affectedNodeIds</code> and the compiled rules. Repeat without preview to apply. Use <code>codeScope="node"</code> for a local override.</li>
+<li>Send <code>resetCode=true</code> instead of code to remove that scope’s change. Read <code>graph.list</code> again to verify inheritance. <code>studio.undo</code> restores the previous edit. See <a href="23-node-editor.html#code">Edit Code</a> for language examples.</li>
+</ol>
+<h2>Find compatible node connections</h2>
+<ol>
+<li>Open Gem Audio and use <code>graph.list</code> to find the <b>Play sound</b> node. Pass its <code>nodeId</code> to <code>graph.presets</code>. Under <code>wires</code>, read <code>inputSources</code>, <code>outputTargets</code> and <code>valueTargets</code> for matching node IDs. For a new execution wire, match <code>addTypes</code> to the catalog in <code>graph.list</code>.</li>
+<li>To connect existing nodes, call <code>graph.update_node</code> on the receiving node with <code>inputId</code> for execution or <code>shareFromId</code> for a shared value. Use the source node’s ID and current revision. Preview first with <code>preview=true</code>.</li>
+<li>To add a second action that uses the same clip, call <code>graph.add_step</code> with the original sound’s <code>nodeId</code>, current revision, <code>shareValue=true</code> and <code>op=sound</code> from <code>linkedActions</code>. Preview, then repeat without preview. Both nodes should have the same <code>sharedValue</code> and <code>inputId</code>. Use <code>studio.undo</code> with the new revision to revert.</li>
+</ol>
+<h2>Use context menu commands through MCP</h2>
+<ol>
+<li>Read a clip with <code>audio.music.edit</code> and its <code>nodeId</code>. Send the returned <code>clip</code> to <code>audio.preview</code> with <code>family=music</code> or <code>family=fx</code>. Check the returned audio status. The draft stays unchanged.</li>
+<li>Read <code>studio.problems</code> for issue details. To dismiss a failed operation, pass its exact nonempty <code>lastFailure</code> text as <code>dismissFailure</code> to the same tool. Check that the field clears.</li>
+</ol>
+<p>For Scene Objects use <code>scene.select</code> then <code>scene.duplicate</code> or <code>scene.remove</code>. Use <code>scene.player</code> for heading, <code>world.inspect</code> and <code>world.update</code> for a door, and <code>hud.inspect</code> and <code>hud.edit</code> for a layer. For a keyframe use <code>graph.update_node</code> with <code>insertKeyMs</code> and <code>track</code>. Preview edits with the current revision before applying them.</p>
 <h2>Remove items through MCP</h2>
 <ol>
 <li>Read <code>graph.list</code>. Send <code>graph.remove</code> with <code>revision</code>, <code>nodeIds</code> and <code>preview=true</code>. Inspect <code>removedNodeIds</code> and the remaining rules. Use <code>scope=rule</code> for connected steps or <code>scope=subgraph</code> on an unused Function entry.</li>
@@ -144,12 +162,31 @@
 <h2 id="levels">Create a level and test the project</h2>
 <ol>
 <li>Use <code>project.create</code> with starter <code>room</code> and a new folder name. Read <code>project.inspect</code> and keep the original <code>currentRoom</code>. Use the latest revision from <code>studio.status</code> for each edit.</li>
-<li>Call <code>project.create_level</code> with name <b>Vault</b> and <code>preview</code> set to true to check the filename. Repeat without preview for <b>New level…</b>. For <b>Duplicate level…</b> also set <code>duplicate</code> to true. Studio opens <b>scenes/Vault.picoscene</b>. The new room appears under <code>unreachable</code> until you connect it.</li>
+<li>Call <code>project.create_level</code> with name <b>Vault</b> and <code>preview</code> set to true to check the filename. Repeat without preview for <b>New level…</b>. A new 3D level starts blank. Tile games use the starter map. For <b>Duplicate level…</b> also set <code>duplicate</code> to true. Studio opens <b>scenes/Vault.picoscene</b>. The new room appears under <code>unreachable</code> until you connect it.</li>
 <li>Call <code>project.open_level</code> with the original relative path as <code>room</code>. Use <code>world.inspect</code> to find the crate’s door ID. Call <code>world.update</code> with that ID as <code>door</code> and <code>scenes/Vault.picoscene</code> as <code>destination</code>. The crate now leads to Vault. Use an empty destination for <b>Stay here</b>. You can also set the player start with <code>x</code>, <code>z</code> and <code>heading</code>.</li>
 <li>Check <code>build.budget</code> for estimates across all rooms. <code>build.check</code> should now include both rooms. Use <code>studio.undo</code> to reverse the link or <code>scene.save</code> with <code>overwrite</code> set to true to keep it.</li>
 <li>Start <b>Play Game</b> with <code>play.project</code>. Check <code>game</code> in <code>play.inspect</code> for the current screen, choices or room. Send keys with <code>play.input</code> and finish with <code>play.stop</code>. Use <code>play.start</code> for the current scene alone.</li>
 </ol>
 <p>For <a href="29-project-browser.html">Choose Opening Scene…</a> use <code>project.set_opening</code> with a listed room. <code>openingRoom</code> tells you which document opens. With a saved <a href="34-game-flow.html">Game Flow</a>, <code>entry</code> is the first level found from Game Start. Menu choices can take you to different levels. Check <code>playError</code> if the game cannot start.</p>
+<h2 id="explorer">Organize levels with Project Explorer</h2>
+<p>A fresh Studio session or <code>scene.new</code> gives you an empty 3D level. <code>project.inspect</code> reports <code>standalone=true</code> and shows the active level and its contents under <code>explorer.items</code>. The temporary <code>@current</code> identifier is only for display. To place a prop, call <code>scene.place</code> with an asset key, x and z. Use <code>project.from_scene</code> with the current revision and a new folder path to keep the level including unsaved props. Read <code>project.inspect</code> again to get the saved room path. For an existing game use <code>project.open</code>.</p>
+<ol>
+<li>Use <code>studio.panels</code> with <code>panel="explorer"</code> and <code>open=true</code> for the dock. Read <code>project.inspect</code> for <code>explorer.groups</code>, <code>levels</code>, <code>tabs</code> and <code>items</code>. Use the exact relative room path even if two display names match.</li>
+<li>Call <code>project.organize</code> with the current <code>revision</code>, <code>operation="addGroup"</code>, <code>name="Chapter 1"</code> and <code>preview=true</code>. Stop here to cancel. To save, repeat without preview and with <code>confirm=true</code>. Use a fresh revision and the same preview and confirmation steps for each operation.</li>
+<li>Add <b>Harbor</b> with <code>parent="Chapter 1"</code>. Use <code>move</code> with <code>room</code> and <code>parent="Chapter 1/Harbor"</code>. Inspect again to see the group. The path and gameplay links stay unchanged. An empty parent means <b>Levels</b>.</li>
+<li>Use <code>rename</code> with a new <code>name</code>. Target either a <code>room</code> or a full <code>group</code> path for rename and move. <code>removeGroup</code> promotes the contents. <code>undo</code> and <code>redo</code> apply to organization changes.</li>
+</ol>
+<p><code>project.create_level</code> accepts a <code>parent</code> group and, with <code>duplicate=true</code>, a saved <code>sourceRoom</code>. Use <code>project.open_level</code> to switch, then <code>project.organize</code> with <code>operation="closeTab"</code> and the inactive <code>room</code> to close a tab. To move an unused level to recovery, preview and confirm <code>project.remove_level</code>.</p>
+<p>Use the item’s owning room and identifier with <code>graph.open_editor</code> for cutscenes and audio nodes, <code>object.inspect</code> for props or <code>tiles.actor</code> for actor changes. Use <code>flow.inspect</code> for screens, <code>project.asset_read</code> for shared assets and <code>prefab.insert</code> with <code>preview=true</code> to review a prefab.</p>
+<p>For an Explorer prop, check <code>selectable</code> and <code>objectNodes</code>, open its room if needed, then call <code>scene.select</code> with its <code>objectId</code> as <code>id</code>. Preview <code>scene.duplicate</code> or <code>scene.remove</code> with <code>preview=true</code>. Repeat without preview to apply. Use <code>studio.undo</code> to restore the previous scene.</p>
+<p>For a library drop, use <code>scene.place</code> with the asset key and the X and Z shown in the view. Check the result in <code>scene.objects</code>. Use <code>studio.undo</code> to remove the placement.</p>
+<h2 id="cutscene-actions">Reuse cutscenes and insert keyframes</h2>
+<ol>
+<li>Use <code>graph.list</code> to find two <code>cutscene</code> actions on separate triggers. Call <code>graph.update_node</code> with the second <code>nodeId</code> and the first as <code>shareFromId</code>. Inspect <code>sharedValue</code> on both. Use <code>shareFrom=-1</code> to unlink.</li>
+<li>For <a href="54-cutscenes.html#sets">a separate set</a>, pass the second node’s <code>sequence</code> with <code>setRoom</code> set to a different saved 3D room path from <code>project.inspect</code>. Omit that field to return to the current level. The timeline is shared and the room choice belongs to each action.</li>
+<li>For <b>Insert keyframe</b> send <code>insertKeyMs=750</code> and <code>track="camera"</code> instead of a sequence. The track may also be <code>player</code> or a prop UUID. Check the returned frames. Preview each edit with the current revision and <code>preview=true</code>, then repeat without preview to apply. <code>studio.undo</code> reverses a change.</li>
+<li>Use <code>play.inspect</code> during playback for the cutscene name, setRoom and timeMs. Compare <code>playerPose</code> before and after the cutaway to verify the return. <code>build.check</code> lists separate sets under <code>cutsceneSets</code>.</li>
+</ol>
 <h2 id="inputs">Map game keys and test named actions</h2>
 <ol>
 <li>Read <code>project.inspect</code> and keep a copy of <code>settings.inputs</code>. Read <code>project.boards</code> for <code>desktopKeys</code>, <code>deviceKeys</code> and board IDs. The preview-only board cannot override device keys.</li>
@@ -378,7 +415,17 @@
 <ol><li>Send <code>midi.notes</code> a song with track 0, channel 9, start 0, grid 120 and <code>hits=[[36,0,96]]</code>. A channel 10 kick appears on the first step. Velocity zero removes it.</li>
 <li>Use the returned song with track 0, start 0, exclusive end 1920, grid 120, strength 50 and swing 40 for a partial quantize. Use <code>smooth=true</code> with <code>midi.lane</code> to ease a ramp. Discard the returned copy to cancel.</li>
 <li>During recording, inspect <code>midi.live</code> status for <code>clockLosses</code>, <code>maxPollGapMs</code> and <code>inputDisconnected</code>. After disconnection stop or cancel, keep the desired song, close and explicitly reopen an available port.</li></ol>
+<h3>Check node behavior</h3>
+<ol>
+<li>Use <code>graph.list</code> to read each action’s compatible <code>outcomes</code>. Attach prop requires an unconditional Game starts rule. For Lob projectile, declare each numeric <code>arg.</code> input on the enclosing function.</li>
+<li>Send the proposed nodes to <code>graph.check</code>. Read <code>issues</code> for possible signal queue and function call overruns. Use <code>graph.apply</code> with <code>preview=true</code> to review the compiled rules before applying.</li>
+<li>Preview <code>graph.save_group</code> on a cutscene action to check its Done handler. For a prop copy, preview <code>object.behavior</code> and inspect <code>changes.added</code> for the new track targets and matching completion signal. Use <code>studio.undo</code> to reverse an applied behavior copy.</li>
+</ol>
 <h2 id="cutscene">Edit a cutscene</h2>
+<ol>
+<li>Open Sun Key and call <code>studio.panels</code> with <code>panel="cutscene"</code> and <code>open=true</code>. Check <code>panels.cutscene</code> and read the selected draft’s <code>cutscene.nodeId</code>, <code>sequence</code>, <code>timeMs</code> and <code>pending</code> status.</li>
+<li>Use <code>toggle=true</code> instead of <code>open</code> to pause and hide the dock. Opening it again resumes editing. Hiding keeps the draft. Check <code>studio.status</code> for <code>cutscenePending</code> before switching documents.</li>
+</ol>
 <p>For <b>Gameplay → Cutscene Editor</b>, call <code>graph.list</code> and use the exact <code>nodeId</code> of a <code>cutscene</code> action. To open its timeline in Studio, send the ID and revision to <code>graph.open_editor</code>. To create a first cutscene without a dialog, preview <code>graph.append</code> with a <code>start</code> trigger and a <code>cutscene</code> action carrying the sequence. Set the action’s <code>input</code> to the trigger’s index in the combined graph. Apply only after reviewing the preview.</p>
 <p>For a <a href="54-cutscenes.html">clip timeline</a>, use <code>graph.update_node</code> with <code>revision</code>, <code>nodeId</code> and a structured <code>sequence</code>. Try this sequence with <code>preview=true</code>.</p>
 <pre>{

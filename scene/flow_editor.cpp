@@ -62,6 +62,14 @@ class FlowCanvas final : public QWidget {
     QString current="start";
     QStringList highlighted;
     int markedPort=-1;
+    QString artwork,hoveredScreen;
+    static bool acceptsArt(const QString &kind) {
+        return kind=="menu" || kind=="splash" || kind=="over";
+    }
+    QString artworkTarget(QPointF pixel) const {
+        const auto id=hit(world(pixel));
+        return acceptsArt(graph.value(id).toObject()["kind"].toString())?id:QString();
+    }
     std::function<void()> inspect,erase,open;
     std::function<void(int,QString)> edit;
     std::function<void(QPoint,QPointF,QString)> menu;
@@ -179,6 +187,11 @@ class FlowCanvas final : public QWidget {
             p.translate(position(n));
             p.setBrush(QColor("#21313b"));
             p.setPen(QPen(it.key()==current ? mint : QColor("#536671"),it.key()==current ? 2.5:1));
+            if(!artwork.isEmpty() && acceptsArt(kind)) {
+                const bool over=it.key()==hoveredScreen;
+                p.setPen(QPen(QColor("#70ebbc"),(over?4:2)/zoom,over?Qt::SolidLine:Qt::DashLine));
+                p.setBrush(over?QColor("#26564d"):QColor("#213f40"));
+            }
             p.drawRoundedRect(bounds(n).translated(-position(n)),7,7);
             p.fillRect(6,8,3,14,accent);
             QFont f=font(); f.setPixelSize(13);f.setBold(true);p.setFont(f);
@@ -275,16 +288,26 @@ class FlowCanvas final : public QWidget {
     }
     void dragEnterEvent(QDragEnterEvent *e) override {
         if(dynamic_cast<const audio_studio::ClipDrag*>(e->mimeData()) || e->mimeData()->hasUrls() ||
-           e->mimeData()->hasFormat(sceneAssetMime))e->acceptProposedAction();
+           (!artwork.isEmpty() && e->mimeData()->data(sceneAssetMime)==artwork.toUtf8()))e->acceptProposedAction();
     }
+    void dragMoveEvent(QDragMoveEvent *e) override {
+        if(!e->mimeData()->hasFormat(sceneAssetMime)){e->acceptProposedAction();return;}
+        const auto id=artworkTarget(e->position());
+        if(id!=hoveredScreen){hoveredScreen=id;update();}
+        if(!id.isEmpty() && !artwork.isEmpty())e->acceptProposedAction();
+        else e->ignore();
+    }
+    void dragLeaveEvent(QDragLeaveEvent *) override {hoveredScreen.clear();update();}
     void dropEvent(QDropEvent *e) override {
         if(auto *data=dynamic_cast<const audio_studio::ClipDrag*>(e->mimeData())) {
             dropClip(data->clip,world(e->position()));
             e->setDropAction(Qt::CopyAction);e->accept();return;
         }
         auto urls=e->mimeData()->urls();
-        if (e->mimeData()->hasFormat(sceneAssetMime))
-            drop(QString::fromUtf8(e->mimeData()->data(sceneAssetMime)),world(e->position()),true);
+        if (e->mimeData()->hasFormat(sceneAssetMime)) {
+            if(artwork.isEmpty() || e->mimeData()->data(sceneAssetMime)!=artwork.toUtf8() || artworkTarget(e->position()).isEmpty())return;
+            drop(artwork,world(e->position()),true);
+        }
         else if (!urls.isEmpty()) drop(urls.first().toLocalFile(),world(e->position()),false);
         e->acceptProposedAction();
     }
@@ -802,7 +825,7 @@ class FlowPanel final : public FlowEditor {
             } else {
                 const auto id=canvas->hit(pos);
                 const auto kind=canvas->graph.value(id).toObject()["kind"].toString();
-                if (kind!="menu" && kind!="splash" && kind!="over") {message("Drop an image onto a menu or splash.");return;}
+                if (!FlowCanvas::acceptsArt(kind)) {message("Drop an image onto a menu, splash or game over screen.");return;}
                 canvas->current=id;inspect();
                 if (asset && assetImage) {
                     const auto art=encodePicture(assetImage(path));
@@ -852,6 +875,16 @@ class FlowPanel final : public FlowEditor {
     void restoreDraft(const QJsonObject &graph) override {
         refresh();
         if (loaded && graph.contains("start")) change(graph);
+    }
+    void previewAsset(const QString &key) override {
+        canvas->artwork.clear();
+        canvas->hoveredScreen.clear();
+        if(!key.isEmpty() && canvas->isVisible() && assetImage && !assetImage(key).isNull())canvas->artwork=key;
+        canvas->update();
+    }
+    void openItem(const QString &id) override {
+        locate(id,-1,{});
+        if(canvas->current==id && canvas->graph.contains(id))canvas->open();
     }
     void locate(const QString &id,int port,const QStringList &cycle) override {
         refresh();

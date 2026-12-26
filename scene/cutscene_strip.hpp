@@ -121,12 +121,13 @@ public:
     std::function<void()> changed,begin,finish,edit;
     std::function<void(Selection,bool)> choose;
     std::function<void(QString,int)> insert;
+    std::function<void(QPoint,QString,int,Selection)> trackMenu;
     std::function<void(QPoint)> popup;
     explicit Strip(Draft &draft):d(draft) {
         setObjectName("ClipTimeline");setAccessibleName("Cutscene timeline");
         setFocusPolicy(Qt::StrongFocus);setAcceptDrops(true);setMouseTracking(true);
         setMinimumHeight(127);
-        setToolTip("Click the ruler to seek. Drag clips or edges. Ctrl-click to group. Alt bypasses snap. Right-click a track to mute or lock.");
+        setToolTip("Click the ruler to seek. Drag clips or edges. Ctrl-click to group. Alt bypasses snap. Right-click a motion clip to insert a key here, or a track name to mute or lock. Menu or Shift+F10 uses the playhead.");
     }
     void rebuild() {
         lanes.clear();
@@ -284,7 +285,12 @@ public:
             viewport()->update();return;
         }
         auto s=hit(e->pos());
-        if(s.clip>=0){choose(s,false);popup(e->globalPos());}
+        int at=ms(e->pos().x());
+        if(s.clip>=0) {
+            at=qBound(d.clips[s.clip].start,at,d.clips[s.clip].end());
+            choose(s,false);
+        }
+        trackMenu(e->globalPos(),k,at,s);
     }
     void keyPressEvent(QKeyEvent *e) override {
         for(auto *action:actions())if(action->isEnabled() && action->shortcut()==QKeySequence(e->keyCombination())) {

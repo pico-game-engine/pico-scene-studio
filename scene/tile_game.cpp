@@ -333,6 +333,7 @@ QString TileGame::cutsceneError(const QJsonArray &actions) const {
     for(auto rule:actions) {
         const auto row=rule.toArray();
         for(int i=3;i<row.size();i+=2) if(row[i]=="cutscene") {
+            if(cutscene::read(row[i+1].toString()).contains("setRoom"))return "Separate sets require a 3D level.";
             const cutscene::Plan plan(row[i+1].toString());
             for(auto key:plan.tracks.keys()) if(key!="player" && key!="camera")
                 return "Choose Camera or Player for a tile cutscene.";

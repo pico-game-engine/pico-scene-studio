@@ -16,9 +16,12 @@ struct PlayWorld {
     ItemIndicator hud;
     QJsonObject flow;
     GameTarget target;
+    QMap<QString,Scene> sets;
 };
 QStringList runtimeBudget(const QByteArray &app);
 QByteArray saveSchema(const PlayWorld &world,const Library &library);
+QString loadCutsceneSets(const QString &manifest,const QString &room,const QJsonArray &rules,
+                         Library &library,QMap<QString,Scene> &sets);
 QString checkPlayerStarts(const PlayWorld &world, const Library &library, bool includeEntry);
 PlayWorld starterWorld(Starter starter);
 QString createTennisExample(const QString &folder, QString &manifest);

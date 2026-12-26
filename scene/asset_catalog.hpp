@@ -8,6 +8,7 @@
 #include <QMessageBox>
 #include "selection_view.hpp"
 #include <QListWidget>
+#include <QPointer>
 #include <QMimeData>
 #include <QComboBox>
 #include <QLineEdit>
@@ -119,6 +120,20 @@ class AssetList final : public QListWidget {
     }
     QSet<QString> favorites;
 
+  public:
+    std::function<void(QString)> previewDrag;
+
+  protected:
+    void startDrag(Qt::DropActions actions) override {
+        const auto items=selectedItems();
+        if(items.isEmpty())return;
+        QPointer<AssetList> source(this);
+        if(previewDrag)previewDrag(items.first()->data(Qt::UserRole).toString());
+        QListWidget::startDrag(actions);
+        // Qt returns here on drop, Escape and release outside the editor.
+        if(source && previewDrag)previewDrag({});
+    }
+
     QMimeData *mimeData(const QList<QListWidgetItem *> &items) const override {
         auto *data = new QMimeData;
         if (!items.isEmpty()) {
@@ -202,7 +217,8 @@ class AssetList final : public QListWidget {
             QString tip = displayName + "\n" + source + " · " + type + "\n" + detail;
             if (displayName != asset.name) tip += "\nOriginal name · " + asset.name;
             if (board) tip += QString("\n%1 fps · %2 units high").arg(asset.fps).arg(asset.worldHeight);
-            setToolTip("<qt>" + tip.toHtmlEscaped().replace("\n", "<br>") + "</qt>");
+            // The shared hover renderer escapes names and formats line breaks.
+            setToolTip(tip);
         }
         const QString &name() const { return displayName; }
         QString search;

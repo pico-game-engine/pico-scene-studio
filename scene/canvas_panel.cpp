@@ -267,7 +267,8 @@ void CanvasPanel::dockAt(Qt::DockWidgetArea area, bool restoreLayout) {
     if (position==Position::Help || position==Position::Tools) dock->setMinimumSize(264,184);
     // The scroll area keeps the controls reachable on short windows.
     if ((position==Position::Nodes || position==Position::Studio) && (area==Qt::TopDockWidgetArea || area==Qt::BottomDockWidgetArea))
-        dock->setMinimumHeight(160);
+        dock->setMinimumHeight(objectName()=="AudioPanel" ?
+            qBound(160,content->widget()->minimumSizeHint().height()+44,300) : 160);
     dock->setFeatures(QDockWidget::NoDockWidgetFeatures);
     dock->toggleViewAction()->setVisible(false);
     auto *emptyTitle = new QWidget;
@@ -403,6 +404,10 @@ void CanvasPanel::fitToCanvas() {
     if(fullCanvas && !collapsed) {setGeometry(area);return;}
     int w = qMin(panelSize.width(), area.width());
     const bool compactLibrary = position == Position::Library && host->width() <= 1100;
+    // On short canvases stack the collapsed Scene Objects bar directly below
+    // the viewport title. Keep room for the library controls and navigation.
+    const int browserTop = area.height() < 460 && (compactLibrary || compactLibraryOpen) ? 24 : 56;
+    const int libraryTop = compactLibrary ? browserTop + 36 : 56;
     if (!placed && compactLibrary)
         w = qMin(w, qMax(226, host->width() / 4 - 14));
     if (!placed)
@@ -411,7 +416,7 @@ void CanvasPanel::fitToCanvas() {
     if (!placed && host->centralWidget() && host->centralWidget()->objectName() == "AssetCanvas")
         available = qMax(110, available - (position == Position::Inspector ? 92 : 56));
     if (!placed && position == Position::Library)
-        available = qMax(110, available - (compactLibrary ? 92 : 56) - 56);
+        available = qMax(110, available - libraryTop - 56);
     const int h = qMin(collapsed ? layout()->minimumSize().height() : panelSize.height(), available);
     const int dx = area.width() - w, dy = area.height() - h;
     int x = qRound(dx * anchor.x()), y = qRound(dy * anchor.y());
@@ -422,13 +427,13 @@ void CanvasPanel::fitToCanvas() {
             auto *browser = host->findChild<QFrame *>("SceneObjects", Qt::FindDirectChildrenOnly);
             x = qMin(dx, qMax(238, browser ? browser->width() + 10 : 0));
         }
-        y = qMin(dy, position == Position::Inspector ? 92 : 56);
+        y = qMin(dy, position == Position::Inspector ? 92 : browserTop);
         if (position == Position::Nodes || position == Position::Studio) { x = dx / 2; y = dy; }
         if (position == Position::Help) { x = dx; y = dy / 2; }
         if (compactLibrary) {
             // Leave the map center available as a drop target below the browser header.
             x = 0;
-            y = qMin(dy, 92);
+            y = qMin(dy, libraryTop);
         }
     }
     setGeometry(QRect(area.topLeft() + QPoint(x, y), QSize(w, h)));

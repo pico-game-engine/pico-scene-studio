@@ -4,13 +4,38 @@
 <body>
 <h1>Edit and play a cutscene</h1>
 <p>Choose <b>File → Open…</b> and try one of the three editable scenes in <code>examples</code>. Each has a <b>Play cutscene</b> node connected to the start trigger. In Game Flow, entering that level starts the same sequence.</p>
-<h2>Open the timeline from the ribbon</h2>
+<h2>Dock the Cutscene Editor</h2>
 <ol>
-<li>Open <b>Sun Key.picoscene</b> and choose <b>Gameplay → Cutscene Editor</b>. The timeline opens with the camera and key tracks. In compact mode look for the clapperboard beside <b>Node Editor</b>.</li>
-<li>Drag the playhead to preview the shot. Click <b>Cancel</b> to leave the scene unchanged.</li>
-<li>In a scene with several cutscenes, select a <b>Play cutscene</b> node in <b>Scene rules</b> first, or choose from the list when you open the editor. Node numbers distinguish matching names.</li>
+<li>Open <b>Sun Key.picoscene</b> and choose <b>Gameplay → Cutscene Editor</b>. The timeline opens under the scene with the camera and key tracks. The clapperboard beside <b>Node Editor</b> and <b>View → Cutscene Editor</b> both show the panel is open.</li>
+<li>Drag the playhead to preview the shot. Choose <b>Dock → Dock Right</b> to place the timeline beside the scene. Choose <b>Dock Bottom</b> to move it back.</li>
+<li>Click the clapperboard again to hide the dock. Playback pauses and your draft stays available. Reopen it and click <b>Cancel</b> to discard the draft.</li>
+<li>In a scene with several cutscenes, select a <b>Play cutscene</b> node in <b>Scene rules</b> first, or choose from the list in the dock and click <b>Open</b>. Node numbers distinguish matching names.</li>
 </ol>
+<p><img src="images/cutscene-dock.png" width="720" alt="Sun Key open in Studio with the Cutscene Editor docked under the scene"></p>
+<p>Finish edits with <b>Apply</b> or <b>Cancel</b> before saving or playing the scene. If you change scene rules while a draft is hidden, the editor prevents the draft from overwriting them. Undo the conflicting rule change or cancel the draft and reopen it.</p>
 <p>With no cutscenes, the button opens a draft. <b>Apply</b> adds a <b>Game starts</b> rule that plays it. If <b>Live node updates</b> is off, review the rule and click <b>Apply</b> in the Node Editor too. Stop Play before editing. Cutscenes are available in 3D rooms and tile games.</p>
+<h2 id="insert">Insert a keyframe</h2>
+<ol>
+<li>Select a camera, player or prop clip. Move the playhead between two diamonds. With no motion track selected, Studio uses Camera.</li>
+<li>Click <b>Insert keyframe</b> next to the playhead or focus the timeline and press <b>Insert</b>. A selected diamond appears at the interpolated pose. Press again to select the same key. If a clip contains several motion tracks, choose one by name.</li>
+<li>Drag the new camera key in the 3D view or click <b>Edit key</b> for exact values. Use <b>Remove key</b> or Ctrl+Z to undo the insertion. Use <b>Add camera key</b> to record the free view instead.</li>
+</ol>
+<p>For a precise point on a specific track, right-click the body of a motion clip and choose <b>Insert keyframe here</b>. The playhead moves to the new diamond. In a gap on Camera this starts a camera clip. Right-click a diamond for <b>Edit key…</b> or an empty lane for <b>Move playhead here</b>. Menu or Shift+F10 opens the selection commands at the playhead. Find zoom, snap and history under <b>More</b>.</p>
+<h2 id="triggers">Choose a cutscene from game stats</h2>
+<ol>
+<li>In <b>Node Editor → Scene rules</b>, connect <b>Enter zone</b> to <b>Counter at least</b> with <code>reputation=5</code>, then to <b>Play cutscene</b>. Edit that sequence and name it <code>Welcome</code>.</li>
+<li>Connect the same zone to <b>Counter below</b> with <code>reputation=5</code> and a second <b>Play cutscene</b> named <code>Refused</code>. Entering the zone now plays one of the two sequences. For a one-time event add <b>Do Once</b> with a local counter on the branch.</li>
+<li>For a second entrance, connect another trigger to another <b>Play cutscene</b>. In its Properties choose <b>Reuse cutscene…</b> and pick <b>Welcome</b> by name and node number. Both actions now share edits within this level. Use the shared input menu and <b>Make unique</b> to detach the timeline.</li>
+<li>Connect <b>Signal received</b> for <code>WelcomeDone</code> to <b>Give item</b>, and <code>RefusedDone</code> to a different outcome. Test with <b>Set counter</b> at <b>Game starts</b> using 4, then 5.</li>
+</ol>
+<h2 id="sets">Cut away to another 3D level and return</h2>
+<ol>
+<li>Use <a href="29-project-browser.html">Project Explorer</a> to create a level called <b>Lookout</b>. Place scenery, save it and return to the gameplay level.</li>
+<li>Edit the desired <b>Play cutscene</b> action. Choose <b>Separate set · Lookout</b> in the playback level list. Scrub or edit the camera path against that scenery. Other triggers can keep <b>Current level</b> even when sharing this timeline.</li>
+<li>Click <b>Apply</b> and test the trigger in Play. The set supplies only the scenery. Its start rules, doors and player spawn stay inactive. On completion or Enter to skip, control returns at the same position in the gameplay level.</li>
+</ol>
+<p><img src="images/cutscene-set.png" width="650" alt="Lookout selected as the separate set, with Insert keyframe beside the playhead at 0.750 seconds"></p>
+<p>Separate sets use a saved 3D project level with a camera track and optional dialogue, music and sound. Use <b>Current level</b> for prop animation, aiming at a live prop or playing in a tile level. A standalone cinematic level can also run from <b>Game starts</b> and use its Done signal to end the level in <a href="34-game-flow.html">Game Flow</a>.</p>
 <h2>Sun Key · 3D</h2>
 <ol>
 <li>Open <b>Sun Key.picoscene</b>. Press <b>F5</b>. The camera approaches a forest gate and a key rises, turns and settles in front of you.</li>
@@ -36,7 +61,7 @@
 <p><img src="images/boot-tax.png" width="720" alt="Boot Tax cutscene editor with a close-up of Pip in the dunes"></p>
 <h2>Move the camera in 3D</h2>
 <ol>
-<li>Open <b>Sun Key</b> and edit its cutscene. The free view on the left shows the camera path in cyan. The gold outline shows the current shot. Toggle <b>3D path</b> to give the shot the full width.</li>
+<li>Open <b>Sun Key</b> and edit its cutscene. The free view in the dock shows the camera path in cyan. The gold outline shows the current shot. Toggle <b>3D path</b> to see the shot alone. In a narrow dock switch between the path and the shot with the same button. Close <b>Library</b> to return to the view.</li>
 <li>Click a camera diamond on the timeline or a point in the free view. Both views select the same key. Drag the point on the ground plane, Shift-drag for height or pull an X, Y or Z handle. Drag the gold rotation handle horizontally for yaw. The shot updates as you drag.</li>
 <li>Right-click the key and choose <b>Add Bézier handles</b>. Drag the purple handles to bend the path. Dashed segments mark cuts. Use <b>Frame path</b> to find the path again.</li>
 <li>To record a position, move the playhead between keys. Use WASD to fly, Q/E for height and right-drag to look. Middle-drag pans, Shift+middle orbits and the wheel zooms. Click <b>Add camera key</b>. Playback records position and yaw with a level horizon. Replacing an existing key requires confirmation.</li>
@@ -50,7 +75,7 @@
 <li>Editing source keys changes every linked use, including other cutscenes in the same scene graph. Use <b>Make unique</b> first for an independent version. Ctrl-click several blocks and choose <b>Create compound clip…</b> to save their combined motion and cues as a new source.</li>
 <li><b>Remove clip</b> removes the selected placement. <b>Remove key</b> edits its source. Use <b>Delete source</b> in the library after removing its placements. <b>Cancel</b> discards the draft. <b>Apply</b> commits it as one graph edit.</li>
 </ol>
-<p>Focus the timeline and press Up or Down to select a clip, Left or Right to seek, Space to play, F2 to edit or Shift+F10 or Menu for actions. F10 opens <b>More</b>. Use Ctrl+Z to undo and Ctrl+Shift+Z to redo while editing the timeline.</p>
+<p>Focus the timeline and press Up or Down to select a clip, Left or Right to seek, Space to play, F2 to edit or Shift+F10 or Menu for actions. F10 shows the main ribbon key tips. Use Ctrl+Z to undo and Ctrl+Shift+Z to redo while editing the timeline.</p>
 <h2>Build your own sequence</h2>
 <ol>
 <li>Add a <b>Play cutscene</b> action to a 3D room or tile scene and connect it to a trigger. Name it <code>Arrival</code>. Set the length to 3000 ms.</li>
@@ -58,5 +83,11 @@
 <li>Add <b>Dialogue</b> with up to 36 characters. For Music or Sound FX choose a named clip from an audio node in this scene. The cue stores a copy. Scrubbing is silent. Playback auditions cues crossed from the chosen time.</li>
 <li>Connect a Signal trigger named <code>ArrivalDone</code> to the next task. Check <code>ArrivalSkipped=1</code> to distinguish a skip. The player regains the camera and controls once. Skipping places moving objects at their final poses, omits pending cues and keeps already started audio under the usual playback controls. Back exits the game.</li>
 </ol>
+<h3>Reuse the completion handler</h3>
+<ol>
+<li>Select the <b>Play cutscene</b> action for <code>Arrival</code> and choose <b>Save Group…</b>.</li>
+<li>Choose the saved group in <b>Project groups</b> and click <b>Insert Group</b>. The group includes the <code>ArrivalDone</code> handler. When the name is taken, its copy uses a matching sequence name, Done signal and Skipped counter.</li>
+</ol>
+<p>When you copy a prop’s behavior to another prop, its motion keys and camera targets follow the new owner. Other props keep their original tracks. Sources with retargeted keys are independent of the original.</p>
 <p>Use up to 13 letters, digits or underscores for the name and start with a letter or underscore. A sequence supports 96 compiled frames, 32 poses per track, 60 seconds and 16 KiB of playback data. Curves, targeting, holds and loops can use multiple poses. Use the same name in your signal and counter when you rename the sequence. See <a href="51-mcp.html#cutscene">MCP operations</a> and <a href="43-audio-studio.html#playback">playback controls</a>.</p>
 </body></html>

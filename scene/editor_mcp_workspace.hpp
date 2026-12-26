@@ -23,7 +23,7 @@ QJsonObject Editor::workspaceTool(const QString &name,const QJsonObject &args,co
             const auto checked=path(root,file);
             if(!checked.isEmpty() && QFileInfo(checked).isFile()) recent.append(checked);
         }
-        return {{"recent",recent},{"showOnStartup",preview && args.contains("showOnStartup")?args["showOnStartup"].toBool():prefs.value("files/welcome",true).toBool()},
+        return {{"recent",recent},{"showOnStartup",preview && args.contains("showOnStartup")?args["showOnStartup"].toBool():prefs.value("files/welcome",false).toBool()},
                 {"actions",Arr{"project.create","project.open","scene.open","studio.help"}}};
     }
     if(name=="studio.walkthrough") {
@@ -97,7 +97,7 @@ QJsonObject Editor::workspaceTool(const QString &name,const QJsonObject &args,co
     }
     if(name=="studio.panels") {
         const QMap<QString,CanvasPanel*> available{{"tools",toolShelf->panel},{"audio",audioPanel},
-            {"designer",designerPanel},{"help",helpPanel},{"nodes",nodePanel},{"inspector",playInspector},
+            {"designer",designerPanel},{"cutscene",cutscenePanel},{"help",helpPanel},{"nodes",nodePanel},{"inspector",playInspector},
             {"properties",inspectorPanel},{"assets",libraryPanel},{"objects",panels.first()}};
         if(args.contains("panel") || args.contains("open") || args.contains("toggle")) {
             const auto key=args["panel"].toString();
@@ -125,7 +125,7 @@ QJsonObject Editor::workspaceTool(const QString &name,const QJsonObject &args,co
         for(auto it=panelShortcuts.begin();it!=panelShortcuts.end();++it) state[it.key()]=it.value()->isChecked();
         Arr tabs;
         for(int i=0;i<toolShelf->count();++i) tabs.append(toolShelf->tabText(i));
-        return {{"panels",state},{"tools",tabs},{"expanded",nodeEditor->expandGraph->isChecked()},
+        return {{"panels",state},{"cutscene",nodeEditor->cuts->state()},{"tools",tabs},{"expanded",nodeEditor->expandGraph->isChecked()},
                 {"minimap",nodeEditor->minimap->isChecked()}};
     }
     if(name=="studio.pie") {

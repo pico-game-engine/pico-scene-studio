@@ -5,7 +5,7 @@
 <h1>Scene node reference</h1>
 <p>Choose <b>Add Node → Music</b> or <b>Add Node → Sound FX</b> to insert audio actions directly. Right-click a clip node and choose <b>Open Audio Studio</b> to <a href="23-node-editor.html#shortcuts">edit its current track</a>. A <a href="43-audio-studio.html#timeline">song timeline</a> opens in Arrange. Loop music plays the intro and repeats the marked positions. Once-only music and effects play to the end, including any tail.</p>
 <p>Choose <b>Gameplay → Node Editor → Scene rules → Add Node</b>. The menu follows the current game type. Room means a 3D room, Tiles means a tile game, and Arena means an arena game. <b>Else</b> uses the same actions when a condition fails.</p>
-<p><a href="#triggers">30 triggers</a> · <a href="#conditions">20 conditions</a> · <a href="#actions">94 actions</a></p>
+<p><a href="#triggers">30 triggers</a> · <a href="#conditions">20 conditions</a> · <a href="#actions">95 actions</a></p>
 <h2>Find the audio actions</h2>
 <ol>
 <li>Open <b>Gem Audio.picoscene</b> and choose <b>Gameplay → Node Editor → Scene rules</b>.</li>
@@ -58,11 +58,11 @@
 <p><b>Always</b> · All three<br>Pass every time the trigger fires. Connect directly to an action for the same result.</p>
 <p><b>Chance (%)</b> · All three<br>Roll a percentage for each rule evaluation. To share one roll across several actions, call a function when the test passes.</p>
 <p><b>Compare expressions</b> · All three<br>Evaluate a comparison between integer expressions, counters or parameters.</p>
-<p><b>Cooldown ready</b> · All three<br>Let the first action through, then block the same cooldown name for the specified milliseconds. Use a distinct name for each independent ability.</p>
+<p><b>Cooldown ready</b> · All three<br>Start the cooldown only when the full condition passes and uses this test. Use a distinct name for each independent ability.</p>
 <p><b>Counter at least</b> · All three<br>Pass when the counter reaches or exceeds the given number.</p>
 <p><b>Counter below</b> · All three<br>Pass when the counter is smaller than the given number.</p>
 <p><b>Counter equals</b> · All three<br>Compare a named counter with an exact number.</p>
-<p><b>Do Once</b> · All three<br>Pass once when all requirements match. Set the gate counter to 0 to reset it. Use self.prize per prop or local.prize per room.</p>
+<p><b>Do Once</b> · All three<br>Run all actions on this gate once when its requirements match. Set the counter to 0 to reset it. Use self.prize per prop or local.prize per room.</p>
 <p><b>Flag set</b> · All three<br>Check whether the named flag is set.</p>
 <p><b>Has item</b> · All three<br>Pass if the player carries the named item.</p>
 <p><b>Health below</b> · Room, Tiles<br>Pass when current player health falls below the threshold.</p>
@@ -93,12 +93,13 @@
 <p><b>Track quest</b> · Room<br>Choose an active quest by name for the Objective HUD.</p>
 <p><b>Advance quest</b> · Room<br>Move a quest from the expected stage to the next specified stage.</p>
 <p><b>Allow event</b> · Room<br>Let the object event continue when its condition passes.</p>
-<p><b>Lob projectile</b> · Room<br>Arc a prop. X, Z and rise are relative centimetres. Use expressions for distance, arc, time and bounce. Test counters at arrival to send a hit or miss signal.</p>
-<p><b>Attach prop</b> · Room<br>At Start, attach the target child to the second prop (parent). Placement defines the offset. Follow translation, height and yaw.</p>
+<p><b>Lob projectile</b> · Room<br>Arc a prop. X, Z and rise are relative centimetres. Use numbers, counters or declared numeric function inputs for motion. Test global counters at arrival to send a hit or miss signal.</p>
+<p><b>Attach prop</b> · Room<br>Connect to Game starts without a condition. Attach the child to the second prop (parent). Placement defines the offset. Follow translation, height and yaw.</p>
 <p><b>Animate prop</b> · Room<br>Animate the prop relative to its starting pose. Timeline cues can send signals.</p>
 <p><b>Animation state</b> · Tiles<br>Assign frames and timing to a named tile animation state.</p>
 <p><b>Ask question</b> · All three<br>Display a question and choices. Use Answer chosen to react to the selection.</p>
 <p><b>Bind control</b> · All three<br>Map a named input to a device control. Use that name with the input triggers.</p>
+<p><b>Custom Code</b> · All three<br>Edit Code to write actions and conditional steps. An empty Custom Code node does nothing. <a href="23-node-editor.html#code">Edit node code</a>.</p>
 <p><b>Calculate variable</b> · All three<br>Calculate an integer expression and store the result in a variable.</p>
 <p><b>Call function</b> · All three<br>Run the named function before continuing this rule. Set arguments and the result counter in Properties.</p>
 <p><b>Camera follow</b> · Tiles<br>Return the tile camera to following the player.</p>

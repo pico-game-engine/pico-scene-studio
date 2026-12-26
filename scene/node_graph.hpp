@@ -1,5 +1,6 @@
 #pragma once
 #include "gameplay.hpp"
+#include "cutscene.hpp"
 #include <QHash>
 #include <QJsonObject>
 #include <QJsonDocument>
@@ -21,6 +22,8 @@ struct Node {
     QUuid sharedValue; // Editor only. Compile shared inputs to ordinary rule operands.
     QUuid id=QUuid::createUuid(); // Scene-local identity, independent of execution order.
     QString note;
+    QString code; // Local override. Shared definitions belong to the level graph.
+    QString definitionKey() const {return QString::number(type==Else?Action:type)+":"+op;}
     bool takesValue() const {
         return namedTrigger(op) || op=="prompt" || (type!=Trigger && needsValue(op));
     }
@@ -28,7 +31,19 @@ struct Node {
 
 // One incoming wire per node. A trigger or condition can feed several actions.
 // Action order in this list, independent of geometry, is the runtime rule order.
-using Graph = QVector<Node>;
+struct Graph : QVector<Node> {
+    using QVector<Node>::QVector;
+    QMap<QString,QString> definitions;
+    QString source(const Node &n) const {
+        return !n.code.isEmpty() || definitions.isEmpty() ? n.code : definitions.value(n.definitionKey());
+    }
+    void clear() {QVector<Node>::clear();definitions.clear();}
+};
+namespace node_code {
+QString original(const Node &node);
+QString change(Graph &graph,int index,bool shared,const QString &source,GameKind kind);
+QString compile(const Graph &graph,GameKind kind,QJsonArray &rows,int *problem);
+}
 
 inline bool accepts(Type from, Type to) {
     return (from == Trigger && (to == Condition || to == Action)) ||
@@ -37,7 +52,7 @@ inline bool accepts(Type from, Type to) {
 
 inline bool allowedOnOutcome(const QString &op,const QString &outcome) {
     if(outcome.isEmpty())return true;
-    return op!="return" && op!="budget" && op!="stream" && op!="remember" &&
+    return op!="return" && op!="attach" && op!="budget" && op!="stream" && op!="remember" &&
         (op!="allow" || outcome=="object");
 }
 inline bool musicClip(const QString &op) {return op=="music" || op=="queueMusic" || op=="musicOnce";}
@@ -64,6 +79,7 @@ inline QString designerLabel(const Node &node) {
 // Shared inputs are typed and local to one scene. Sharing never merges
 // execution flow, so a change in canvas position cannot reorder actions.
 inline QString valueType(const QString &op) {
+    if(op=="cutscene") return "Cutscene";
     if(musicClip(op)) return "Music";
     if(effectClip(op)) return "Sound FX";
     if(op=="flag" || op=="setFlag" || op=="clearFlag") return "Flag";
@@ -113,21 +129,53 @@ inline bool compatibleValue(const Node &a,const Node &b) {
     auto type=valueType(a.op);
     return !type.isEmpty() && type==valueType(b.op);
 }
+// Playback location belongs to the action. The timeline is shared.
+inline QString linkedValue(const Node &target,const QString &value) {
+    if(target.op!="cutscene") return value;
+    auto sequence=cutscene::read(value);
+    sequence["setRoom"]=cutscene::read(target.value).value("setRoom");
+    return cutscene::write(sequence);
+}
 inline void assignValue(Graph &g,int index,QString value) {
     const auto id=g[index].sharedValue;
     if(id.isNull()) g[index].value=value;
-    else for(auto &node:g) if(node.sharedValue==id) node.value=value;
+    else for(int i=0;i<g.size();++i) if(g[i].sharedValue==id)
+        g[i].value=i==index?value:linkedValue(g[i],value);
 }
 inline QString shareValue(Graph &g,int target,int source) {
     if(target<0 || target>=g.size() || source< -1 || source>=g.size() || source==target)
         return "Choose two different nodes.";
-    if(source<0) {g[target].sharedValue={};return {};}
+    if(source<0) {
+        auto &node=g[target];
+        if(node.op=="cutscene" && !node.sharedValue.isNull()) {
+            // Detaching the timeline must also stop its source keys propagating.
+            auto data=cutscene::read(node.value);
+            const auto prior=data["sources"].toObject();
+            if(!prior.isEmpty()) {
+                QJsonObject library;
+                QMap<QString,QString> ids;
+                for(auto it=prior.begin();it!=prior.end();++it) {
+                    const auto id=QUuid::createUuid().toString(QUuid::WithoutBraces);
+                    ids[it.key()]=id;library[id]=it.value();
+                }
+                auto clips=data["clips"].toArray();
+                for(int i=0;i<clips.size();++i) {
+                    auto clip=clips.at(i).toObject();
+                    clip["source"]=ids.value(clip["source"].toString());
+                    clips[i]=clip;
+                }
+                data["sources"]=library;data["clips"]=clips;node.value=cutscene::write(data);
+            }
+        }
+        node.sharedValue={};
+        return {};
+    }
     auto &from=g[source];
     if(!compatibleValue(from,g[target])) return "Choose a matching value type.";
     if(from.value.isEmpty()) return "Set the source value before sharing it.";
     if(from.sharedValue.isNull()) from.sharedValue=QUuid::createUuid();
     g[target].sharedValue=from.sharedValue;
-    g[target].value=from.value;
+    g[target].value=linkedValue(g[target],from.value);
     return {};
 }
 inline void isolateValues(Graph &part) {
@@ -198,7 +246,7 @@ inline QString caption(const QString &op) {
         {"cancel","Cancel timer"}, {"running","Timer running"},
         {"set","Set counter"}, {"add","Add to counter"}, {"equals","Counter equals"},
         {"atleast","Counter at least"}, {"below","Counter below"}, {"open","Open target"},
-        {"go","Go to scene"}, {"empty","Add action"}, {"prompt","Interact"},
+        {"code","Custom Code"},{"go","Go to scene"}, {"empty","Add action"}, {"prompt","Interact"},
         {"start","Game starts"}, {"pickup","Item picked up"}, {"step","Player steps"},
         {"touch","Touch object"}, {"interact","Interact"}, {"hit","Hit rival"},
         {"out","Rival out"}, {"damage","Take damage"},
@@ -210,7 +258,7 @@ inline QString caption(const QString &op) {
     return labels.value(op,op);
 }
 
-inline QString compile(const Graph &graph, GameKind kind, QJsonArray &rows, int *problemNode=nullptr) {
+inline QString compileNative(const Graph &graph, GameKind kind, QJsonArray &rows, int *problemNode, const QJsonArray &helpers={}) {
     rows = {};
     QSet<int> used;
     QHash<int,int> alternatives,actions;
@@ -224,7 +272,7 @@ inline QString compile(const Graph &graph, GameKind kind, QJsonArray &rows, int 
         if(!node.sharedValue.isNull()) {
             const auto &prior=graph[bindings.value(node.sharedValue,i)];
             const auto type=valueType(node.op);
-            if(type.isEmpty() || type!=valueType(prior.op) || node.value!=prior.value)
+            if(type.isEmpty() || type!=valueType(prior.op) || (node.value!=prior.value && linkedValue(node,node.value)!=linkedValue(node,prior.value)))
                 return "Shared inputs must have the same type and value. Make the input unique or reconnect it.";
             bindings.insert(node.sharedValue,i);
         }
@@ -232,17 +280,26 @@ inline QString compile(const Graph &graph, GameKind kind, QJsonArray &rows, int 
         if (node.input < 0 || node.input >= graph.size() || !accepts(graph[node.input].type, node.type))
             return QString("Connect the red input on %1.").arg(caption(node.op));
         used.insert(node.input);
-        if (node.type==Condition) {
-            int steps=0;
-            for (int n=i;n>=0 && n<graph.size() && graph[n].type==Condition;n=graph[n].input)
-                if (++steps>graph.size()) return "Disconnect the loop between conditions.";
-        }
         if (node.type==Action) ++actions[node.input];
         if (node.type==Else) {
             if (alternatives.contains(node.input)) return "Connect only one Else per condition.";
             alternatives.insert(node.input,i);
         }
     }
+    // Every condition has exactly one validated parent. Mark each path once,
+    // including disconnected cycles which no action would otherwise visit.
+    QVector<int> visited(graph.size(),-1);
+    for(int i=0;i<graph.size();++i) {
+        for(int n=i;graph[n].type==Condition;n=graph[n].input) {
+            if(visited[n]==i) {
+                if(problemNode)*problemNode=n;
+                return "Disconnect the loop between conditions.";
+            }
+            if(visited[n]>=0)break;
+            visited[n]=i;
+        }
+    }
+    QHash<int,QPair<int,QJsonArray>> paths;
     for (int i = 0; i < graph.size(); ++i) {
         if (problemNode) *problemNode=i;
         const auto &node = graph[i];
@@ -256,10 +313,21 @@ inline QString compile(const Graph &graph, GameKind kind, QJsonArray &rows, int 
         }
         int root=node.input;
         QJsonArray chain;
-        while (graph[root].type==Condition) {
-            const auto &test=graph[root];
-            chain.prepend(QJsonArray{test.join,test.op,test.value});
-            root=test.input;
+        auto path=paths.constFind(root);
+        if(path!=paths.cend()) {
+            root=path->first;
+            chain=path->second;
+        } else if(graph[root].type==Condition) {
+            QList<int> tests;
+            while(graph[root].type==Condition) {
+                tests.prepend(root);
+                root=graph[root].input;
+            }
+            for(int index:tests) {
+                const auto &test=graph[index];
+                chain.append(QJsonArray{test.join,test.op,test.value});
+            }
+            if(actions.value(node.input)>1)paths.insert(node.input,{root,chain});
         }
         const auto &trigger=graph[root];
         QString event=trigger.op;
@@ -281,7 +349,14 @@ inline QString compile(const Graph &graph, GameKind kind, QJsonArray &rows, int 
         rows.append(row);
     }
     if (problemNode) *problemNode=-1;
+    for(const auto &row:helpers)rows.append(row);
     return validateRules(rows, kind);
+}
+
+inline QString compile(const Graph &graph,GameKind kind,QJsonArray &rows,int *problemNode=nullptr) {
+    for(const auto &node:graph)if(!graph.source(node).isEmpty())
+        return node_code::compile(graph,kind,rows,problemNode);
+    return compileNative(graph,kind,rows,problemNode);
 }
 
 inline Graph fromRules(const QJsonArray &rows) {
@@ -389,12 +464,15 @@ inline QString setClip(Graph &graph,GameKind kind,const QString &clip,bool fx,co
 
 inline QJsonArray encode(const Graph &graph) {
     QJsonArray nodes;
+    auto definitions=graph.definitions;
     for (const auto &n : graph) {
         QJsonArray row{int(n.type), n.op, n.value, n.pos.x(), n.pos.y(), n.input, n.group, n.name};
         row.append(n.join);
         row.append(n.sharedValue.isNull()?QString():n.sharedValue.toString(QUuid::WithoutBraces));
         row.append(n.id.toString(QUuid::WithoutBraces));
-        if(!n.note.isEmpty())row.append(n.note);
+        const auto definition=definitions.isEmpty()?QString():definitions.take(n.definitionKey());
+        if(!n.note.isEmpty() || !n.code.isEmpty() || !definition.isEmpty())row.append(n.note);
+        if(!n.code.isEmpty() || !definition.isEmpty())row.append(QJsonArray{n.code,definition});
         nodes.append(row);
     }
     return nodes;
@@ -408,7 +486,7 @@ inline bool readLayoutMetadata(Node &node,const QJsonArray &r,int ordinal) {
         node.sharedValue=QUuid(r[9].toString());
         if(node.sharedValue.isNull())return false;
     }
-    if(r.size()==12) {
+    if(r.size()>=12) {
         if(!r[11].isString() || r[11].toString().size()>240)return false;
         node.note=r[11].toString();
     }
@@ -425,13 +503,24 @@ inline Graph decode(const QJsonArray &nodes, bool allowDisconnected=false) {
     for (const auto &value : nodes) {
         const auto r = value.toArray();
         int type = r[0].toInt(-1), input = r[5].toInt(-2), group = r[6].toInt(-1);
-        if ((r.size()<8 || r.size()>12) || type<Trigger || type>Else || !r[1].isString() || !r[2].isString() ||
+        if ((r.size()<8 || r.size()>13) || type<Trigger || type>Else || !r[1].isString() || !r[2].isString() ||
             !r[3].isDouble() || !r[4].isDouble() || std::abs(r[3].toDouble())>1e7 ||
             std::abs(r[4].toDouble())>1e7 || group<0 || group>nodes.size() || !r[7].isString() ||
             (type==Trigger ? input!=-1 : input<(allowDisconnected ? -1 : 0) || input>=nodes.size())) return {};
         graph << Node{Type(type), r[1].toString(), r[2].toString(),
                       {r[3].toDouble(),r[4].toDouble()}, input, group, r[7].toString()};
         if(!readLayoutMetadata(graph.last(),r,graph.size()))return {};
+        if(r.size()==13) {
+            const auto code=r[12].toArray();
+            if(code.size()!=2 || !code[0].isString() || !code[1].isString() ||
+               code[0].toString().size()>4096 || code[1].toString().size()>4096)return {};
+            graph.last().code=code[0].toString();
+            const auto key=graph.last().definitionKey(),body=code[1].toString();
+            if(!body.isEmpty()) {
+                if(graph.definitions.contains(key) && graph.definitions.value(key)!=body)return {};
+                graph.definitions[key]=body;
+            }
+        }
         const auto id=graph.last().id;
         if(seen.contains(id))return {};
         seen.insert(id);
@@ -446,6 +535,8 @@ inline Graph subset(const Graph &graph, const QList<int> &order) {
     Graph result;
     for (int index : order) {
         auto n = graph[index];
+        if(!graph.definitions.isEmpty() && graph.definitions.contains(n.definitionKey()))
+            result.definitions.insert(n.definitionKey(),graph.definitions.value(n.definitionKey()));
         n.input = indices.value(n.input,-1);
         if (n.group) {
             if (!groups.contains(n.group)) groups.insert(n.group,groups.size()+1);

@@ -23,6 +23,9 @@ inline void appendGroup(Graph &graph,Graph part,const QString &name={},std::opti
     const auto delta=drop ? *drop-bounds(part).center() : origin-bounds(part).topLeft();
     const int base=graph.size();
     for(auto &n:part) {
+        // Import a preset's definition as a local override, without changing unrelated instances.
+        if(n.code.isEmpty() && part.definitions.value(n.definitionKey())!=graph.definitions.value(n.definitionKey()))
+            n.code=part.definitions.value(n.definitionKey());
         n.pos+=delta;
         if(n.input>=0)n.input+=base;
         n.group=name.isEmpty()?0:base+1;

@@ -83,7 +83,8 @@ class TileBoard : public QWidget {
     enum Mode { Editing, Title, Walking, Won };
     TileBoard(TileGame &source, QWidget *parent) : QWidget(parent), source(source) {
         setFocusPolicy(Qt::StrongFocus);
-        setMinimumSize(250,250);
+        // Leave space for the docked audio transport and save controls at 720p.
+        setMinimumSize(250,200);
         logicTimer.setInterval(20);
         connect(&logicTimer,&QTimer::timeout,this,[this] {
             if(debugger && debugger->paused) return;

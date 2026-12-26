@@ -39,7 +39,41 @@ void SelectionView::extend(QPointF point) {
         points.append(point);
 }
 
+void SelectionView::previewAsset(const QString &key) {
+    dropSites.clear();
+    dropPoint.reset();
+    dropGhost={};
+    dropKey=key;
+    dropError.clear();
+    if(!key.isEmpty() && place && isVisible() && acceptDrops()) {
+        dropError=placementIssue?placementIssue(key):QString();
+        if(dropError.isEmpty()) {
+            // Sample the actual placement surface once per drag. The cursor
+            // still uses a full-resolution hit test, independent of this grid.
+            const int step=qMax(28,qMax(width(),height())/34);
+            for(int y=height()/2%step;y<height();y+=step)
+                for(int x=width()/2%step;x<width();x+=step)
+                    if(placementAt({double(x),double(y)}))dropSites<<QPoint(x,y);
+        }
+    }
+    update();
+}
+
 void SelectionView::drawSelectionRegion(QPainter &p) const {
+    if(!dropSites.isEmpty()) {
+        p.save();
+        const auto area=(p.hasClipping()?p.clipBoundingRect():QRectF(rect())).adjusted(2,2,-2,-2);
+        p.setRenderHint(QPainter::Antialiasing);
+        const bool over=dropPoint && placementAt(*dropPoint);
+        p.setPen(QPen(QColor(105,239,196,over?235:165),over?3:2));
+        p.setBrush(Qt::NoBrush);
+        p.drawRoundedRect(area,4,4);
+        p.setPen(QPen(QColor(15,48,48,125),4,Qt::SolidLine,Qt::RoundCap));
+        p.drawPoints(dropSites);
+        p.setPen(QPen(QColor(133,255,213,200),2,Qt::SolidLine,Qt::RoundCap));
+        p.drawPoints(dropSites);
+        p.restore();
+    }
     if(dropPoint) {
         const auto point=placementAt(*dropPoint);
         p.save();
@@ -53,7 +87,12 @@ void SelectionView::drawSelectionRegion(QPainter &p) const {
         p.setPen(QPen(color,2));
         p.setBrush(QColor(13,31,37,206));
         p.drawEllipse(*dropPoint,15,15);
-        const auto label=valid ? QString("%1 · %2, %3").arg(dropKey).arg(point->x(),0,'f',1).arg(point->z(),0,'f',1)
+        QPointF target;
+        if(valid) {
+            target={point->x(),point->z()};
+            if(snapPlacement)target=snapPlacement(target);
+        }
+        const auto label=valid ? QString("%1 · %2, %3").arg(dropKey).arg(target.x(),0,'f',2).arg(target.y(),0,'f',2)
                                : dropError.isEmpty()?QString("Move onto visible ground in Edit mode"):dropError;
         QRect box=p.fontMetrics().boundingRect(label).adjusted(-8,-5,8,5);
         box.moveTopLeft(QPoint(qBound(0,int(dropPoint->x())+16,qMax(0,width()-box.width()-1)),qMax(1,int(dropPoint->y())-40)));
@@ -166,6 +205,8 @@ void SelectionView::dragEnterEvent(QDragEnterEvent *e) {
         dropKey=QString::fromUtf8(e->mimeData()->data(sceneAssetMime));
         dropError=placementIssue?placementIssue(dropKey):QString();
         dropGhost=qvariant_cast<QImage>(e->mimeData()->imageData());
+        dropPoint=e->position();
+        update();
         e->acceptProposedAction();
     }
 }
@@ -181,7 +222,9 @@ void SelectionView::dragMoveEvent(QDragMoveEvent *e) {
 void SelectionView::dropEvent(QDropEvent *e) {
     dropPoint.reset();update();
     if (!place || !e->mimeData()->hasFormat(sceneAssetMime)) return;
+    const auto key=QString::fromUtf8(e->mimeData()->data(sceneAssetMime));
+    if(placementIssue && !placementIssue(key).isEmpty())return;
     if (const auto point = placementAt(e->position()))
-        if (place(QString::fromUtf8(e->mimeData()->data(sceneAssetMime)), *point))
+        if (place(key, *point))
             e->acceptProposedAction();
 }

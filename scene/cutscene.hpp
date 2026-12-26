@@ -13,6 +13,7 @@ inline QJsonObject read(const QString &text) {
 inline QString write(const QJsonObject &value) {
     return QString::fromUtf8(QJsonDocument(value).toJson(QJsonDocument::Compact));
 }
+QString remapTargets(const QString &text,const QMap<QUuid,QUuid> &ids);
 inline bool cue(const QString &kind) {
     return kind=="message" || kind=="music" || kind=="sound";
 }
