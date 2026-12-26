@@ -50,10 +50,15 @@ inline bool accepts(Type from, Type to) {
            (from == Condition && (to == Condition || to == Action || to == Else));
 }
 
+inline QString requiredTrigger(const QString &op) {
+    if(op=="attach" || op=="remember" || op=="stream" || op=="budget")return "start";
+    if(op=="return")return "function";
+    if(op=="allow")return "object";
+    return {};
+}
 inline bool allowedOnOutcome(const QString &op,const QString &outcome) {
-    if(outcome.isEmpty())return true;
-    return op!="return" && op!="attach" && op!="budget" && op!="stream" && op!="remember" &&
-        (op!="allow" || outcome=="object");
+    const auto required=requiredTrigger(op);
+    return outcome.isEmpty() || required.isEmpty() || required==outcome;
 }
 inline bool musicClip(const QString &op) {return op=="music" || op=="queueMusic" || op=="musicOnce";}
 inline bool effectClip(const QString &op) {return op=="sound" || op=="soundIdle";}

@@ -43,6 +43,9 @@ inline Array graphNodes(const logic::Graph &graph) {
     for(int i=0;i<graph.size();++i) {
         const auto &n=graph[i];
         auto info=nodeInfo(n,i);
+        Array objects;
+        for(const auto &id:studio_nodes::inspectTargets(graph,i))objects.append(id.toString(QUuid::WithoutBraces));
+        if(!objects.isEmpty())info["objectIds"]=objects;
         info["note"]=n.note;
         info["code"]=n.code;
         info["levelCode"]=graph.definitions.value(n.definitionKey());
@@ -1147,7 +1150,10 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
             const logic::Node n{logic::Type(p.block),p.op};
             Obj block{{"type",types.at(p.block)},{"op",p.op},{"label",p.name},{"hint",p.description},
                       {"category",p.category},{"family",logic::audioFamily(p.op)},{"takesValue",n.takesValue()}};
-            if(p.op=="watch")block["choices"]=studio_nodes::triggerChoices();
+            if(p.op=="watch") {
+                block["choices"]=studio_nodes::triggerChoices();
+                block["firstActions"]=Arr::fromStringList(kit.actionsFor("watch"));
+            }
             else if(n.takesValue())block["default"]=studio_nodes::defaultValue(p.op);
             if(p.block==logic::Action && kind==GameKind::Room) {
                 Arr outcomes;
@@ -1205,7 +1211,15 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
         for(auto type:{logic::Condition,logic::Action,logic::Else})if(options.add.contains(type))add.append(types[type]);
         Obj wires{{"inputSources",ids(options.inputs)},{"outputTargets",ids(options.outputs)},
                   {"valueTargets",ids(options.values)},{"addTypes",add},{"linkedActions",Arr::fromStringList(options.linkedActions)}};
-        if(kind==GameKind::Room && logic::accepts(logic::Trigger,n.type))
+        auto operations=[&](const QMap<logic::Type,QStringList> &byType) {
+            Obj result;
+            for(auto it=byType.cbegin();it!=byType.cend();++it)result[types.at(it.key())]=Arr::fromStringList(it.value());
+            return result;
+        };
+        wires["stepActions"]=Arr::fromStringList(studio_nodes::stepActions(graph,targetIndex,0,studio_nodes::Catalog(kind)));
+        wires["addOperations"]=operations(options.addOperations);
+        wires["inputOperations"]=operations(options.inputOperations);
+        if(options.inputOperations.value(logic::Trigger).contains("watch"))
             wires["objectTriggers"]=studio_nodes::triggerChoices();
         return {{"revision",revision},{"type",studio_nodes::choiceType(n.op)},{"current",n.value},{"choices",choices},{"wires",wires}};
     }
@@ -1243,7 +1257,9 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
                 return error("A linked action uses its source value and branch.");
             issue=studio_nodes::addLinkedAction(graph,targetIndex,studio_nodes::Catalog(kind),op,added);
         } else {
-            const auto value=studio_nodes::stepValue(op,id,args["value"].toString());
+            if(targetIndex>=0 && !studio_nodes::stepActions(graph,targetIndex,args["delayMs"].toInt(),studio_nodes::Catalog(kind)).contains(op))
+                return error("Choose an action available for this step.");
+            const auto value=studio_nodes::branchStepValue(graph,targetIndex,op,id,args["value"].toString());
             issue=logic::subgraphs::addStep(graph,targetIndex,op,value,args.value("delayMs").toInt(0),
                 added,id,args["outcome"].toString("success"));
         }

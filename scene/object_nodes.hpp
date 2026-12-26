@@ -39,6 +39,7 @@ class ObjectNodes final : public QWidget {
     std::function<QString(int,ObjectEvent,QUuid,QJsonArray,QJsonArray,QJsonObject*)> pasteBehavior;
     std::function<void(int,const ObjectEvent &,bool,bool)> commit;
     std::function<void(int)> selectObject;
+    std::function<void(QList<QUuid>)> inspectObjects;
     std::function<QString()> checkRules;
     std::function<void()> frameObject;
     std::function<void(int)> editGate;

@@ -465,12 +465,31 @@ def shared_audio(folder, edit):
     print("Saved and rules-only tile levels, MIDI sources and missing clip recovery passed", flush=True)
 
 
+def check_catalog(kind):
+    graph=call("graph.list")
+    for group in ("trigger","condition","action"):
+        ids=[b["op"] for b in graph["catalog"] if b["type"]==group]
+        assert ids==graph[group+"s"] and len(set(ids))==len(ids)
+    assert ("watch" in graph["triggers"])==(kind=="room")
+    assert ("step" in graph["triggers"])==(kind=="tiles")
+    assert ("fire" in graph["triggers"])==(kind=="arena")
+    if kind!="room":
+        assert not graph["objectTriggers"] and all("outcomes" not in b for b in graph["catalog"])
+    print(kind,"runtime and catalog counts",*[len(graph[key]) for key in ("triggers","conditions","actions")],flush=True)
+
+
 def node_regressions(edit):
     call("project.create",path="node-checks",starter="exploration")
     props=call("scene.objects")["objects"]
     source,target,door=[next(p["id"] for p in props if p["asset"]==asset)
                         for asset in ("crate","wooden-table","wooden-door")]
     graph=call("graph.list")
+    check_catalog("room")
+    for obj in (source,target):
+        edit("object.update",id=obj,properties={"name":"Twin"})
+    graph=call("graph.list")
+    first=next(b for b in graph["catalog"] if b["op"]=="watch")["firstActions"]
+    assert set(first)==set(graph["actions"])-{"return","attach","stream","budget","remember","allow"}
     assert len(graph["objectTriggers"])==26
     assert next(b for b in graph["catalog"] if b["op"]=="watch")["choices"]==graph["objectTriggers"]
     for option in graph["objectTriggers"]:
@@ -483,11 +502,33 @@ def node_regressions(edit):
     for bad in (dict(kind="collision",partnerId=source),dict(kind="enter",distanceCm=-1),
                 dict(kind="hold",durationMs=2),dict(kind="signal",name="invalid signal"),dict(kind="look",angle=361)):
         call("graph.add_step",True,revision=graph["revision"],objectId=source,trigger=bad,op="chime",preview=True)
+    for action in first:
+        result=edit("graph.add_step",objectId=source,trigger=dict(kind="enter"),op=action,preview=True)
+        assert result["nodes"][-1]["objectIds"]==[source]
+    assert call("graph.list")==graph
     created=edit("graph.add_step",objectId=source,trigger=dict(kind="enter",distanceCm=375),op="message",value="Welcome")
     trigger=created["triggerId"]
     before=call("graph.list")
     assert call("graph.presets",nodeId=created["nodeId"])["wires"]["objectTriggers"]==graph["objectTriggers"]
-    assert "objectTriggers" not in call("graph.presets",nodeId=trigger)["wires"]
+    wires=call("graph.presets",nodeId=trigger)["wires"]
+    assert "objectTriggers" not in wires and wires["addOperations"]["action"]==first
+    assert wires["addOperations"]["condition"]==graph["conditions"]
+    assert wires["stepActions"]==first
+    moved=edit("graph.add_step",nodeId=trigger,op="move",preview=True)
+    assert moved["nodes"][-1]["value"].startswith(source+"|")
+    call("graph.add_step",True,revision=before["revision"],nodeId=trigger,op="budget",preview=True)
+    assert call("graph.presets",nodeId=created["nodeId"])["wires"]["inputOperations"]["trigger"]==graph["triggers"]
+    assert before["nodes"][-1]["objectIds"]==[source]
+    assert call("object.inspect",id=source)["name"]==call("object.inspect",id=target)["name"]=="Twin"
+    call("object.update",True,revision=graph["revision"],id=source,properties={"name":"Stale"})
+    plan=edit("graph.remove",nodeIds=[trigger],scope="rule",preview=True)
+    assert plan["removedNodeIds"]==[n["nodeId"] for n in before["nodes"][-3:]]
+    assert call("graph.list")==before
+    edit("graph.remove",nodeIds=[trigger],scope="rule")
+    assert call("graph.list")["rules"]==graph["rules"]
+    edit("studio.undo")
+    assert call("graph.list")["nodes"]==before["nodes"]
+    before=call("graph.list")
     call("graph.add_step",True,revision=before["revision"],objectId=target,nodeId=trigger,op="watch",trigger=dict(kind="seen"))
     change=dict(kind="hold",objectId=target)
     assert edit("graph.update_node",nodeId=trigger,trigger=change,preview=True)["trigger"]["objectId"]==target
@@ -503,10 +544,13 @@ def node_regressions(edit):
     assert before["nodes"]==call("graph.list")["nodes"]
     edit("graph.update_node",nodeId=trigger,trigger=dict(kind="collision",partnerId=target))
     assert call("graph.list")["nodes"][-3]["trigger"]["partnerId"]==target
+    assert call("graph.list")["nodes"][-1]["objectIds"]==[source,target]
     edit("studio.undo")
     assert call("graph.list")["rules"]==before["rules"]
     edit("studio.undo")
     assert call("graph.list")["rules"]==graph["rules"]
+    edit("studio.undo")
+    edit("studio.undo")
     print("All object trigger previews, references, invalid inputs, edit and Undo passed",flush=True)
     graph=call("graph.list")
     assert not next(b for b in graph["catalog"] if b["op"]=="attach")["outcomes"]
@@ -588,6 +632,7 @@ def node_regressions(edit):
 
 def integer_routes(folder,edit):
     call("project.create", path="routing", starter="tiles")
+    check_catalog("tiles")
     edit("tiles.edit",sound=False)
     preset=next(p for p in call("graph.presets")["presets"] if p["name"]=="Item reward")
     edit("graph.insert_preset",key=preset["key"])
@@ -2764,6 +2809,7 @@ with tempfile.TemporaryDirectory() as work:
         edit("project.asset",operation="cleanup",confirm=True,digest=trash["digest"])
         assert edit("build.install")["digest"]==before
         call("project.create", path="arena", starter="arena")
+        check_catalog("arena")
         before_arena = edit("game.settings")["arena"]
         arena = dict(enemyHP=8, shield=5, interval=2000,cooldown=125,magazine=3,reload=500,damage=2)
         for bad in [dict(cooldown=0),dict(magazine=-2),dict(damage=1.5),dict(reload=10001)]:

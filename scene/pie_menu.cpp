@@ -152,6 +152,9 @@ void showPieMenu(QWidget *view, QPoint global, PieContext context, const QHash<P
     if(actions.contains(PieCommand::Trigger) && !layout.contains(PieCommand::Trigger) &&
        (context==PieContext::ObjectNode || context==PieContext::SceneNode))
         layout.append(PieCommand::Trigger);
+    if((context==PieContext::SceneNode || context==PieContext::ObjectNode) &&
+       actions.contains(PieCommand::Properties) && !layout.contains(PieCommand::Properties))
+        layout.append(PieCommand::Properties);
     if(actions.contains(PieCommand::EditCode))
         layout.append(PieCommand::EditCode);
     QSet<PieCommand> disabled;

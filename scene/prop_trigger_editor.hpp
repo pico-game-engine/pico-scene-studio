@@ -22,5 +22,5 @@ QString wireTrigger(logic::Graph &graph,const Scene &scene,int input,QUuid owner
 QString setTrigger(logic::Graph &graph,const Scene &scene,int index,QUuid owner,
                    const QJsonObject &settings,const QString &action={},const QString &argument={});
 void triggerEditor(QWidget *parent,const Scene &scene,const Library &library,QUuid owner,
-                   const logic::Graph &graph,TriggerRequest request,std::function<QString(logic::Graph)> apply);
+                   const QString &manifest,const logic::Graph &graph,TriggerRequest request,std::function<QString(logic::Graph)> apply);
 }

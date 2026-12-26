@@ -6,6 +6,7 @@
 #include "studio_icons.hpp"
 #include "play_media.hpp"
 #include <QLabel>
+#include <QListWidget>
 #include "node_design.hpp"
 #include "room_design.hpp"
 #include <QCheckBox>

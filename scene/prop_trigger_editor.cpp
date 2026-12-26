@@ -1,5 +1,7 @@
 #include "prop_trigger_editor.hpp"
 #include "node_commands.hpp"
+#include "node_choices.hpp"
+#include "node_wires.hpp"
 #include "tool_form.hpp"
 #include <QComboBox>
 #include <QFormLayout>
@@ -51,7 +53,7 @@ QJsonArray triggerChoices() {
 }
 QString setTrigger(Graph &graph,const Scene &scene,int index,QUuid owner,
                    const QJsonObject &settings,const QString &action,const QString &argument) {
-    if(scene.tiles || !scene.canOpen(-1,scene.objectIndex(owner)))return "Choose a free prop in a 3D room.";
+    if(scene.tiles || scene.arena || !scene.canOpen(-1,scene.objectIndex(owner)))return "Choose a free prop in a 3D room.";
     Spec spec;
     auto issue=create(owner.toString(QUuid::WithoutBraces),settings,spec);
     if(!issue.isEmpty())return issue;
@@ -77,7 +79,7 @@ QString setTrigger(Graph &graph,const Scene &scene,int index,QUuid owner,
 
 QString wireTrigger(Graph &graph,const Scene &scene,int input,QUuid owner,
                     const QJsonObject &settings,QPointF position) {
-    if(input<0 || input>=graph.size() || !accepts(Trigger,graph[input].type))
+    if(!WireOptions(graph,input,Catalog(GameKind::Room)).inputOperations.value(Trigger).contains("watch"))
         return "Choose a compatible action or condition input.";
     const int root=graph.size();
     graph.append(Node{Trigger,"watch",{},position});
@@ -88,7 +90,7 @@ QString wireTrigger(Graph &graph,const Scene &scene,int input,QUuid owner,
 }
 
 void triggerEditor(QWidget *parent,const Scene &scene,const Library &library,QUuid owner,
-                   const Graph &graph,TriggerRequest request,std::function<QString(Graph)> apply) {
+                   const QString &manifest,const Graph &graph,TriggerRequest request,std::function<QString(Graph)> apply) {
     const int index=request.index;
     const bool branch=index<0 && request.input<0;
     auto *dialog=new ToolForm(parent);
@@ -155,16 +157,46 @@ void triggerEditor(QWidget *parent,const Scene &scene,const Library &library,QUu
     once->setChecked(initial.once);form->addRow(once);
     auto *action=combo("First action");
     action->setObjectName("TriggerAction");
-    for(const auto &op:QStringList{"message","chime","give","emit","setFlag","add","hide","show","destroy","toggleVisible","toggleSolid","toggleEnabled"})
+    for(const auto &op:Catalog(GameKind::Room).actionsFor("watch")) {
         action->addItem(caption(op),op);
+        action->setItemData(action->count()-1,Catalog::description(op),Qt::ToolTipRole);
+    }
+    auto *choices=combo("Use existing");
+    choices->setObjectName("TriggerChoices");
+    auto *advanced=new QCheckBox("Advanced");
+    form->addRow(advanced);
     auto *arg=new QLineEdit;
     arg->setObjectName("TriggerValue");
+    arg->setAccessibleName("Value");
     form->addRow("Value",arg);
-    auto changeAction=[=]{
+    auto showValue=[=]{
         const auto op=action->currentData().toString();
-        arg->setText(objectAction(op)?QString():defaultValue(op));
-        form->setRowVisible(arg,branch && !objectAction(op) && needsValue(op));
+        const bool takes=objectAction(op)?!actorDefault(op).isEmpty():needsValue(op);
+        form->setRowVisible(arg,branch && takes && (advanced->isHidden() || advanced->isChecked()));
     };
+    auto changeAction=[=,&scene]{
+        const auto op=action->currentData().toString();
+        const auto value=objectAction(op)?actorDefault(op):needsValue(op)?defaultValue(op):QString();
+        arg->setText(value);
+        arg->setPlaceholderText(value);
+        ValueChoices available;
+        if(branch && namedValue(op)) {
+            auto graph=original;
+            graph.append(Node{Action,op,value});
+            available=valueChoices(graph,graph.size()-1,manifest,&scene,true);
+        }
+        fillChoices(choices,available,value);
+        form->setRowVisible(choices,!available.isEmpty());
+        const bool serialized=audioValue(op) || value.contains('|') || value.contains(',') || value.contains(';');
+        form->setRowVisible(advanced,branch && serialized);
+        advanced->setChecked(false);
+        showValue();
+    };
+    QObject::connect(advanced,&QCheckBox::toggled,dialog,showValue);
+    QObject::connect(choices,&QComboBox::activated,dialog,[=]{arg->setText(choices->currentData().toString());});
+    QObject::connect(arg,&QLineEdit::textEdited,dialog,[=](const QString &text){
+        choices->setCurrentIndex(choices->findData(text.trimmed()));
+    });
     form->setRowVisible(action,branch);
     QObject::connect(action,&QComboBox::currentIndexChanged,dialog,changeAction);
     changeAction();

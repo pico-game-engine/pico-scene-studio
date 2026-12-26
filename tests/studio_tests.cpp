@@ -1313,6 +1313,63 @@ struct StudioTest {
         CHECK(rows[0].toArray()[0]=="pickup" && rows[0].toArray()[1]=="healthBelow");
     }
 
+    static void catalogAccess(Editor &host,studio_nodes::Canvas *canvas) {
+        using namespace logic;
+        for(auto starter:{Starter::Tiles,Starter::Arena,Starter::Exploration}) {
+            auto room=starterWorld(starter).rooms.first();
+            if(starter==Starter::Exploration) {
+                room.objects[6].instanceName="Twin";
+                room.objects[7].instanceName="Twin";
+            }
+            host.setDocument(room,{},{});
+            const auto kind=starter==Starter::Tiles?GameKind::Tiles:starter==Starter::Arena?GameKind::Arena:GameKind::Room;
+            CHECK(canvas->catalog.kind==kind);
+            if(kind==GameKind::Room) {
+                const auto before=serialize(host.scene,host.library);
+                host.select(6);
+                host.nodeEditor->inspectObjects({room.objects[6].id,room.objects[7].id});
+                auto *targets=qobject_cast<QMenu*>(QApplication::activePopupWidget());
+                CHECK(targets && targets->actions().size()==2);
+                CHECK(targets->actions()[0]->text().contains("Twin  #7"));
+                CHECK(targets->actions()[1]->text().contains("Twin  #8"));
+                targets->actions()[1]->trigger();
+                targets->close();
+                CHECK(host.selected==7 && serialize(host.scene,host.library)==before);
+            }
+            const RuleVocabulary runtime(kind);
+            auto *library=canvas->library;
+            const auto menus=host.nodeEditor->addNodeMenu->actions();
+            for(auto type:{Trigger,Condition,Action,Else}) {
+                const auto expected=type==Trigger?runtime.triggers:type==Condition?runtime.tests:runtime.actions;
+                QMenu *menu=nullptr;
+                for(auto *a:menus)if(a->text()==studio_nodes::titles[type])menu=a->menu();
+                CHECK(menu);
+                QStringList actual;
+                for(auto *a:menu->actions())if(!a->menu() && !a->isSeparator()) {
+                    auto op=a->data().toString();
+                    CHECK(!op.isEmpty() && a->text()==caption(op));
+                    actual<<op;
+                }
+                if(actual!=expected)qFatal("Menu %d in kind %d has %lld operations, expected %lld",
+                    int(type),int(kind),static_cast<long long>(actual.size()),static_cast<long long>(expected.size()));
+                CHECK(QSet<QString>(actual.begin(),actual.end()).size()==actual.size());
+                if(type==Else)continue; // The library has one entry for both action exits.
+                for(const auto &op:expected) {
+                    library->search->setText(caption(op));
+                    bool found=false;
+                    for(auto *item:library->list->findItems(caption(op),Qt::MatchRecursive|Qt::MatchExactly)) {
+                        auto *entry=library->entry(item);
+                        if(entry && entry->block==type && entry->op==op && entry->available)found=true;
+                    }
+                    if(!found)qFatal("Missing library operation %s",qPrintable(op));
+                }
+            }
+            library->search->setText("Player enters range");
+            CHECK(bool(library->current())==(kind==GameKind::Room));
+            library->search->clear();
+        }
+    }
+
     static void wireTargets() {
         using namespace logic;
         studio_nodes::Canvas c;
@@ -1325,6 +1382,29 @@ struct StudioTest {
                  {Action,"sound","Bell|90|523,784",{540,200},4}};
         c.refresh();c.show();QTest::qWait(25);
         c.restore(studio_nodes::Canvas::Camera{1,c.rect().center()});
+        using studio_nodes::WireOptions;
+        auto initial=WireOptions(c.graph,1,c.catalog);
+        CHECK(!initial.add.contains(Else) && initial.addOperations[Action].contains("stream"));
+        CHECK(!initial.addOperations[Action].contains("return") && !initial.addOperations[Action].contains("allow"));
+        auto other=WireOptions(c.graph,4,c.catalog);
+        CHECK(!other.addOperations[Action].contains("attach") && !other.addOperations[Action].contains("remember"));
+        auto branch=c.graph;
+        branch[4].op="once";
+        branch[2].op="budget";
+        CHECK(!WireOptions(branch,4,c.catalog).add.contains(Condition));
+        CHECK(WireOptions(branch,4,c.catalog).add.contains(Else));
+        CHECK(!WireOptions(branch,4,c.catalog).outputs.contains(2));
+        CHECK(WireOptions(branch,2,c.catalog).inputOperations[Trigger]==QStringList{"start"});
+        CHECK(!WireOptions(branch,3,c.catalog).outputs.contains(1));
+        CHECK(WireOptions(branch,1,c.catalog).inputOperations[Trigger]==QStringList{"start"});
+        CHECK(!initial.add.contains(Condition));
+        CHECK(!WireOptions(branch,2,c.catalog).inputOperations.contains(Condition));
+        CHECK(!studio_nodes::stepActions(branch,1,100,c.catalog).contains("budget"));
+        branch[0].op="function";branch[0].value="reward|amount:int|int";
+        CHECK(WireOptions(branch,1,c.catalog).addOperations[Action].contains("return"));
+        branch[2].op="return";
+        CHECK(!WireOptions(branch,3,c.catalog).outputs.contains(1));
+        CHECK(WireOptions(branch,1,c.catalog).inputOperations[Trigger]==QStringList{"function"});
         auto chain=c.graph;
         chain[4].input=1;
         CHECK(!studio_nodes::WireOptions(chain,4,c.catalog).outputs.contains(1));
@@ -1344,7 +1424,7 @@ struct StudioTest {
         };
         const QPoint output(456,98),target(540,254),blank(480,160);
         drag(output,target);
-        CHECK(highlighted(QPoint(294,258)) && !highlighted(QPoint(44,258)));
+        CHECK(highlighted(QPoint(544,102)) && !highlighted(QPoint(294,258)) && !highlighted(QPoint(44,258)));
         const auto capture=qEnvironmentVariable("STUDIO_TOOL_CAPTURE");
         if(!capture.isEmpty())CHECK(c.grab().save(QDir(capture).filePath("wire-targets.png")));
         drop(target);
@@ -1477,6 +1557,7 @@ struct StudioTest {
             QTest::qWait(50);
             CHECK(!host.cutscenePanel->toggleAction()->isChecked());
         };
+        catalogAccess(host,canvas);
         // A cutscene edits a draft in isolation, including its camera preview.
         {
             Scene tower;
@@ -1728,6 +1809,17 @@ struct StudioTest {
             QTest::qWait(70);
         }
         capture("object-nodes");
+        if(!output.isEmpty()) {
+            for(int i=0;i<events->graph.size();++i)if(events->graph[i].op=="give")events->selected={i};
+            QTimer::singleShot(0,events,[&]{
+                auto *pie=events->window()->findChild<QWidget*>("CanvasPie");
+                CHECK(pie);
+                CHECK(events->window()->grab(pie->geometry().adjusted(-75,-15,75,15).intersected(events->window()->rect())).save(QDir(output).filePath("object-node-pie.png")));
+                QTest::keyClick(pie,Qt::Key_Escape);
+            });
+            QContextMenuEvent menu(QContextMenuEvent::Keyboard,QPoint(),events->mapToGlobal(QPoint()));
+            QApplication::sendEvent(events,&menu);
+        }
         QTest::keyClick(host.list,Qt::Key_Down);
         CHECK(host.selected==7 && events->isVisible() && events->graph.first().op=="prompt");
         capture("door-nodes");
@@ -1746,6 +1838,15 @@ struct StudioTest {
             auto *form=tool();
             CHECK(form && form->findChild<QComboBox*>("ObjectTriggerKind")->currentData()=="hold");
             CHECK(selector->currentText()=="Interact");
+            auto *action=form->findChild<QComboBox*>("TriggerAction");
+            const auto actions=canvas->catalog.actionsFor("watch");
+            CHECK(action && action->count()==actions.size());
+            for(int i=0;i<actions.size();++i)CHECK(action->itemData(i)==actions[i]);
+            action->setCurrentIndex(action->findData("sound"));
+            auto *values=form->findChild<QComboBox*>("TriggerChoices");
+            CHECK(values && values->isVisible() && values->currentText()=="Coin" && values->findText("Meadow")==-1);
+            CHECK(!form->findChild<QLineEdit*>("TriggerValue")->isVisible());
+            capture("trigger-action",form->parentWidget()->parentWidget());
             form->reject();
             auto *ed=host.nodeEditor;
             ed->setLiveUpdates(false);
@@ -1759,6 +1860,23 @@ struct StudioTest {
             for(auto *group:choices->actions())
                 for(auto *a:group->menu()->actions())entries[a->data().toString()]=a;
             CHECK(entries.size()==26);
+            auto *props=host.propertiesPanel->findChild<QComboBox*>("PropertyTrigger");
+            host.inspectorPanel->open();QTest::qWait(50);
+            CHECK(props);
+            for(const auto &d:prop_trigger::catalog()) {
+                CHECK(selector->findData("watch:"+d.key)>=0);
+                CHECK(props->findData("watch:"+d.key)>=0);
+            }
+            host.select(-2);
+            entries["enter"]->trigger();
+            form=tool();
+            CHECK(form);
+            auto *target=form->findChild<QComboBox*>("ObjectTriggerTarget");
+            CHECK(target && target->currentIndex()==-1 && target->isEnabled());
+            form->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Apply)->click();
+            CHECK(form->isVisible() && logic::encode(canvas->graph)==draft);
+            form->reject();
+            host.select(7);ed->showLibrary();
             for(const auto &d:prop_trigger::catalog()) {
                 CHECK(entries.contains(d.key) && entries[d.key]->text()==d.label);
                 library->search->setText(d.label);
@@ -1811,6 +1929,51 @@ struct StudioTest {
             for(int i=0;i<events->graph.size();++i)if(events->graph[i].op=="watch")trigger=i;
             CHECK(trigger>0);
             const auto prior=serialize(host.scene,host.library);
+            {
+                auto level=host.scene;
+                const auto door=level.objects[7].position;
+                Preview player(level,host.library);
+                player.resize(360,270);
+                player.rebuild(level);
+                CHECK(!player.setMode(Preview::Playing));
+                auto cross=[&](double distance) {
+                    auto pose=player.framing();
+                    pose.pose.eye=door+QPointF(distance,0);
+                    player.restoreFraming(pose);
+                    QTest::qWait(110);
+                };
+                cross(4);
+                player.liveState()->recent.clear();
+                for(int visit=1;visit<=2;++visit) {
+                    cross(2.8);
+                    cross(2.9);
+                    cross(4);
+                    CHECK(player.liveState()->recent.filter("Welcome").size()==visit);
+                }
+                player.setMode(Preview::Editing);
+            }
+            host.select(6);
+            ed->locateNode(0);
+            QTest::qWait(70);
+            CHECK(canvas->isVisible() && canvas->graph[0].op=="watch");
+            auto pie=[&](QString label) {
+                QTimer::singleShot(0,canvas,[canvas,label] {
+                    auto *menu=canvas->window()->findChild<QWidget*>("CanvasPie");
+                    CHECK(menu);
+                    for(auto *b:menu->findChildren<QPushButton*>())if(b->text()==label){b->click();return;}
+                    qFatal("Missing pie action %s",qPrintable(label));
+                });
+                QTest::keyClick(canvas,Qt::Key_F10,Qt::ShiftModifier);
+                QTest::qWait(40);
+            };
+            pie("Add Trigger");
+            form=tool();
+            CHECK(form && form->findChild<QComboBox*>("ObjectTriggerTarget")->currentData()==owner);
+            form->reject();
+            pie("Properties");
+            CHECK(host.selected==7 && host.propertiesPanel->isVisible());
+            CHECK(serialize(host.scene,host.library)==prior);
+            host.openNodes();QTest::qWait(50);
             for(bool keyboard:{false,true}) {
                 events->selected={keyboard?trigger:0};
                 const auto scale=100./(events->world({100,0}).x()-events->world({0,0}).x());
@@ -4771,6 +4934,40 @@ fi
         capture("object-properties",&w);
         capture("door-properties",ins);
         searchBox->setText("Trigger");capture("interaction-properties",ins);searchBox->clear();
+        {
+            const auto before=serialize(w.scene,w.library);
+            auto *remove=panel->findChild<QPushButton*>("PropertyRemoveTrigger");
+            CHECK(remove && !remove->isEnabled());
+            for(bool apply:{false,true}) {
+                choose("Trigger","watch:enter");
+                auto *form=tool(w,"Add Trigger");
+                auto *target=form->findChild<QComboBox*>("ObjectTriggerTarget");
+                CHECK(!target->isEnabled() && QUuid(target->currentData().toString())==w.scene.objects[door].id);
+                form->findChild<QLineEdit*>("TriggerValue")->setText("Welcome");
+                form->findChild<QDialogButtonBox*>()->button(apply?QDialogButtonBox::Apply:QDialogButtonBox::Cancel)->click();
+                QTest::qWait(60);
+                if(!apply)CHECK(serialize(w.scene,w.library)==before);
+            }
+            CHECK(remove->isEnabled() && w.scene.rules.last().toArray()[4]=="Welcome");
+            CHECK(w.scene.objects[door].event.required=="Brass Key");
+            const auto withTrigger=serialize(w.scene,w.library);
+            for(bool cancel:{true,false}) {
+                remove->menu()->popup(remove->mapToGlobal(QPoint()));
+                CHECK(remove->menu()->actions().size()==1);
+                auto *entry=remove->menu()->actions().first();
+                CHECK(entry->text().contains("Player enters range"));
+                QTimer::singleShot(0,&w,[cancel]{
+                    auto *review=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                    CHECK(review && review->text().contains("Show message"));
+                    review->button(cancel?QMessageBox::Cancel:QMessageBox::Yes)->click();
+                });
+                remove->menu()->hide();entry->trigger();QTest::qWait(60);
+                if(cancel)CHECK(serialize(w.scene,w.library)==withTrigger);
+            }
+            CHECK(w.scene.rules.isEmpty());
+            w.history.undo();CHECK(serialize(w.scene,w.library)==withTrigger);
+            w.history.undo();CHECK(serialize(w.scene,w.library)==before);
+        }
         w.select(crate);QTest::qWait(60);
         input("PropertyTags","loot, kitchen");
         input("PropertyLayer","Pickups");

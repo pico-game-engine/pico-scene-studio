@@ -1,5 +1,6 @@
 #pragma once
 #include "node_catalog.hpp"
+#include "prop_references.hpp"
 #include "subgraphs.hpp"
 #include <QRectF>
 #include <optional>
@@ -11,6 +12,17 @@ inline QRectF bounds(const Graph &graph) {
     QRectF box;
     for (const auto &n : graph) box |= QRectF(n.pos,QSizeF(widthNode,heightNode));
     return box;
+}
+
+// A step can act on a different prop than the one that fired its branch.
+inline QList<QUuid> inspectTargets(const Graph &graph,int i) {
+    if(i<0 || i>=graph.size())return {};
+    auto ids=prop_refs::targets(graph[i].op,graph[i].value);
+    const int root=subgraphs::root(graph,i);
+    if(root>=0 && root!=i)
+        for(const auto &id:prop_refs::targets(graph[root].op,graph[root].value))
+            if(!ids.contains(id))ids.append(id);
+    return ids;
 }
 
 // Commands edit a working graph. The caller owns validation and Undo.

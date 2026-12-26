@@ -547,19 +547,20 @@ class Canvas final : public QWidget {
             suggestions=object ? QStringList{"sound","message","give","particles","rotate"} :
                 n.op=="start" ? QStringList{"music","message","after"} : QStringList{"message","sound","add","after"};
             if(n.op=="musicEnd")suggestions.prepend("music");
-            for(const auto &op:suggestions) if(catalog.operations(Action).contains(op))
+            for(const auto &op:suggestions) if(options.addOperations.value(Action).contains(op))
                 rows.append({caption(op),"Suggested",studio_hints::operation(op),[=]{addNode(Action,op,pos,source);}});
         }
         for (Type type : {Trigger,Condition,Action,Else}) {
-            if (!(upstream?accepts(type,graph[source].type):options.add.contains(type)) || (actionsOnly && type!=Action)) continue;
+            const auto operations=(upstream?options.inputOperations:options.addOperations).value(type);
+            if (operations.isEmpty() || (actionsOnly && type!=Action)) continue;
             const bool replace=upstream && graph[source].input>=0 &&
                                !accepts(graph[graph[source].input].type,type);
             const auto detail=(replace ? "Replace input with " : "Add ")+titles[type];
-            if(type==Trigger && catalog.kind==GameKind::Room && configureTrigger)
+            if(type==Trigger && operations.contains("watch") && configureTrigger)
                 for(const auto &d:prop_trigger::catalog())
                     rows.append({d.label,detail+" · Object · "+d.group,"Configure a prop trigger",
                         [=]{configureTrigger({d.key,-1,source,pos},{});}});
-            for (const auto &op:catalog.operations(type))if(type!=Action || !suggestions.contains(op))
+            for (const auto &op:operations)if(type!=Action || !suggestions.contains(op))
                 rows.append({caption(op),detail,studio_hints::operation(op),[=]{addNode(type,op,pos,source,upstream);}});
         }
         if(rows.isEmpty()){report("Select the Action or Else to extend that outcome.");return;}

@@ -289,7 +289,14 @@ class NodeWorkspace final : public NodeEditor {
             list->setAttribute(Qt::WA_DeleteOnClose);
             const auto before=encode(canvas->graph);
             const auto token=prop>=0?scene.objects[prop].editor:nullptr;
-            for(const auto &item:canvas->catalog.actionsFor(outcome)) {
+            const auto options=source>=0?stepActions(canvas->graph,source,delay,canvas->catalog):
+                canvas->catalog.actionsFor(outcome);
+            if(options.isEmpty()) {
+                list->deleteLater();
+                status->setText("Choose a connected action or an available branch.");
+                return;
+            }
+            for(const auto &item:options) {
                 list->addAction(caption(item),this,[=]{
                     if(!id.isNull() && (scene.objectIndex(id)!=prop || scene.objects[prop].editor!=token))return;
                     if(before==encode(canvas->graph))pickStep(source,id,outcome,delay,item);
@@ -300,7 +307,7 @@ class NodeWorkspace final : public NodeEditor {
         }
         auto next=canvas->graph;
         int index=-1;
-        auto issue=subgraphs::addStep(next,source,op,stepValue(op,id,clip),delay,index,id,outcome);
+        auto issue=subgraphs::addStep(next,source,op,branchStepValue(next,source,op,id,clip),delay,index,id,outcome);
         if(!issue.isEmpty()) {status->setText(issue);return;}
         canvas->checkpoint();canvas->graph=std::move(next);
         canvas->selected={index};canvas->refresh();
@@ -317,9 +324,9 @@ class NodeWorkspace final : public NodeEditor {
         if(!issue.isEmpty())status->setText(issue);
         object->refreshRules();
     }
-    void sceneTrigger(TriggerRequest request,std::optional<Preset> preset={}) {
+    void sceneTrigger(TriggerRequest request,std::optional<Preset> preset={},std::optional<QUuid> target={}) {
         if(kind!=GameKind::Room || request.index>=canvas->graph.size() || request.input>=canvas->graph.size())return;
-        QUuid owner=selectedProp;
+        QUuid owner=target.value_or(selectedProp);
         if(request.index>=0) {
             const auto &n=canvas->graph[request.index];
             if(propReference(n.op))owner=QUuid(n.value.section('|',0,0));
@@ -327,7 +334,7 @@ class NodeWorkspace final : public NodeEditor {
         const auto before=encode(canvas->graph);
         const auto first=int(canvas->graph.size());
         const auto rows=sourceRules,layout=sourceLayout;
-        triggerEditor(this,scene,assets,owner,canvas->graph,request,[=](Graph next)->QString{
+        triggerEditor(this,scene,assets,owner,manifestPath,canvas->graph,request,[=](Graph next)->QString{
             if(before!=encode(canvas->graph) || rows!=rules() || layout!=scene.nodeLayout || kind!=GameKind::Room)
                 return "Scene changed. Reopen this trigger.";
             if(before==encode(next))return {};
@@ -819,7 +826,7 @@ class NodeWorkspace final : public NodeEditor {
             if(pos<0 || index>=canvas->graph.size())return;
             const auto before=encode(canvas->graph);
             const auto token=scene.objects.at(pos).editor;
-            triggerEditor(this,scene,assets,owner,canvas->graph,{key,index,-1,{},true},[=](Graph next)->QString{
+            triggerEditor(this,scene,assets,owner,manifestPath,canvas->graph,{key,index,-1,{},true},[=](Graph next)->QString{
                 const int prop=scene.objectIndex(owner);
                 if(prop<0 || scene.objects[prop].editor!=token || object->pendingRules() ||
                    before!=encode(canvas->graph) || sourceRules!=rules() || sourceLayout!=scene.nodeLayout)
@@ -890,6 +897,7 @@ class NodeWorkspace final : public NodeEditor {
             locateNode(trigger,scene.objects[i].id);
             status->setText("Set conditions before Allow event. Connect Else for a failed check.");
         };
+        object->inspectObjects=[this](QList<QUuid> ids){if(inspectObjects)inspectObjects(ids);};
         object->selectObject=[this](int i){if (selectObject) selectObject(i);};
         object->commit=[this](int i,const ObjectEvent &event,bool typing,bool rename){
             if (commitObject) commitObject(i,event,typing,rename);
@@ -1394,8 +1402,15 @@ class NodeWorkspace final : public NodeEditor {
             else canvas->editNode(i);
         };
         canvas->addPieCommands=[this,check,save,design](QMenu &menu,auto &actions,QPoint,int index) {
-            if(kind==GameKind::Room && index>=0)
-                actions[PieCommand::Trigger]=menu.addAction("Add Trigger",this,[this]{sceneTrigger({});});
+            if(kind==GameKind::Room && index>=0 && index<canvas->graph.size()) {
+                const auto ids=inspectTargets(canvas->graph,index);
+                if(!ids.isEmpty() && inspectObjects)
+                    actions[PieCommand::Properties]=menu.addAction("Properties",this,[this,ids]{inspectObjects(ids);});
+                actions[PieCommand::Trigger]=menu.addAction("Add Trigger",this,[this,ids]{
+                    // Several referenced props need an explicit choice in the Object selector.
+                    sceneTrigger({},{},ids.isEmpty()?selectedProp:ids.size()==1?ids.first():QUuid());
+                });
+            }
             // Use the node under the pointer even if it is in a multi-selection.
             if(index>=0 && index<canvas->graph.size()) {
                 actions[PieCommand::EditCode]=menu.addAction("Edit Code",this,[this,index,id=canvas->graph[index].id]{
@@ -1873,6 +1888,7 @@ class NodeWorkspace final : public NodeEditor {
             }
             for(const auto &op:canvas->catalog.operations(type)) {
                 auto *action=sub->addAction(caption(op),this,[this,type,op]{canvas->insertBlock(type,op);});
+                action->setData(op);
                 action->setToolTip(studio_hints::operation(op));
                 const auto family=audioFamily(op);
                 if(type!=Action || family.isEmpty())continue;

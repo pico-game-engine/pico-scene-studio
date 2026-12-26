@@ -1502,6 +1502,28 @@ Editor::Editor() {
         select(i);
         list->scrollToItem(list->item(i+1));
     };
+    nodeEditor->inspectObjects=[this](QList<QUuid> ids) {
+        auto open=[this,rev=revision](const QUuid &id) {
+            const int i=scene.objectIndex(id);
+            if(rev!=revision || i<0 || !scene.objects.at(i).selectable()) {
+                statusBar()->showMessage("Object changed, hidden or locked. Reopen its menu.",5000);
+                return;
+            }
+            nodeEditor->selectObject(i);
+            propertiesPanel->openFromPie();
+        };
+        if(ids.size()==1){open(ids.first());return;}
+        auto *menu=new QMenu(this);
+        menu->setAttribute(Qt::WA_DeleteOnClose);
+        for(const auto &id:ids) {
+            const int i=scene.objectIndex(id);
+            if(i<0)continue;
+            menu->addAction("Properties · "+list->item(i+1)->text().replace("&","&&"),
+                this,[open,id]{open(id);})->setEnabled(scene.objects.at(i).selectable());
+        }
+        if(menu->isEmpty()){delete menu;return;}
+        menu->popup(QCursor::pos());
+    };
     nodeEditor->frameTarget = [this] {
         if (layoutView->isVisible()) layoutView->frameSelection();
         for (auto *view:sceneViews) if (view->isVisible()) view->frameSelection();

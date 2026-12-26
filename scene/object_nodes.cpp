@@ -279,6 +279,14 @@ ObjectNodes::ObjectNodes(const Scene &source,const Library &assets) : scene(sour
                     else if(openRule)openRule(rule,!label.isEmpty());
                 });
         }
+        if(i>=0 && index>=0 && index<scene.objects.size() && inspectObjects) {
+            // Projected nodes display names in place of serialized IDs.
+            auto ids=projection && linked.contains(i)?inspectTargets(projection->graph,linked.value(i)):QList<QUuid>{};
+            const auto owner=scene.objects[index].id;
+            if(!ids.contains(owner))ids.prepend(owner);
+            if(canvas->graph[i].op=="open" && !event.openTarget.isNull())ids.append(event.openTarget);
+            actions[PieCommand::Properties]=menu.addAction("Properties",this,[this,ids]{inspectObjects(ids);});
+        }
         if(i>=0) {
             auto *action=actions[PieCommand::Delete];
             action->setEnabled(removeNode->isEnabled());

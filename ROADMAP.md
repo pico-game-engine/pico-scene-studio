@@ -2,9 +2,9 @@
 
 [Completed](#completed) · [Awaiting verification](#implemented-awaiting-verification) · [Remaining development](#remaining-development) · [Future ideas](#future-ideas)
 
-**Milestone 2 passed desktop checks.** With [Stream scenery](help/06-files.html#stream) set to 24, a compiled C++ export of the full city loaded 6 of 1,939 placements at spawn. The largest count across 1,681 sampled positions was 12. [Milestone 20](#runtime-stress-test) also passed the full-city streaming check on PicoCalc.
+**26 December 2026 · dev working tree** · 25 completed, 6 awaiting verification, 4 in development or planned and 3 future ideas.
 
-**Next step** · Verify the [milestone 25 archive](#arrangements) on a second computer without MIDI devices. Live MIDI still needs [keyboard, clock and platform checks](#live-midi).
+**Next step** · Set [PicoCalc performance and memory budgets](#runtime-budgets) for milestone 35. Use the silent baseline for the [physical audio checks](#physical-audio). The [archive portability check](#arrangements) can proceed independently on a second computer without MIDI devices.
 
 Each milestone has one permanent ID. When its status changes, move the row and keep the number. The 2D and 3D starters share ID 4.
 
@@ -25,13 +25,13 @@ These capabilities are available in the stated environments. Device checks for n
 | 3 | Interaction rules and player feedback | Key and Door passed pickup, prompt, HUD, travel and restart checks on PicoCalc. |
 | 4 | 2D and 3D authoring | [Gem Trail](help/11-tile-games.html) and [Beacon Run](help/12-exploration.html) passed desktop, simulator and PicoCalc playthroughs. |
 | 5 | Packaging and direct USB installation | [Package Game](help/13-packaging.html) and [USB installation](help/14-usb-install.html) put assets in a separate `.dat` file. Studio uses `.mpy` bytecode when it finds `mpy-cross` and reports a `.py` fallback otherwise. [Build Picoware App](help/09-projects.html) still exports one Python source file. |
-| 6 | Canvas and workspace layout | [Canvas overlays](help/15-workspace.html), saved layouts and detachable views preserve camera and selection. |
-| 7 | Placement and editing | Asset search, transforms, tile brushes, [editor shortcuts](#direct-access-audit), panel toggles and [preferences](help/16-appearance.html) are available. |
+| 6 | Canvas and workspace layout | [Project Explorer and level tabs](help/29-project-browser.html) organize rooms and their contents. [Canvas overlays](help/15-workspace.html), saved layouts and detachable views preserve camera and selection. |
+| 7 | Placement and editing | Asset search, transforms, tile brushes, [Object Properties and component removal](help/46-object-properties.html#removal), [editor shortcuts](#direct-access-audit), panel toggles and [preferences](help/16-appearance.html) are available. |
 | 8 | Play and Build controls | Both Play modes and packaging passed desktop checks. The [Build menu](#installation-checks) also passed installation and launch checks on PicoCalc. |
 | 10 | Editor operations through MCP | The [stdio test](tests/check_mcp.py) covers project, graph, asset, Play, history and delivery operations. See the [tool mapping](#node-editor-and-mcp-progress). |
 | 11 | Separate Music and Sound FX nodes | [Audio Studio](help/43-audio-studio.html) supports [direct assignment and scene saving](help/43-audio-studio.html#quick), editable arrangements, game preview, project tracks and typed clip inputs. [Gem Audio](examples/Gem%20Audio.picoscene) exercises independent triggers. |
 | 12 | Desktop MIDI editing and conversion | Docked recorder, [piano roll](help/50-midi.html#resize) with pan, wheel zoom, move and resize, [MIDI files](help/50-midi.html) in formats 0, 1 and 2, track and event edits, controller lanes, MIDI export, WAV rendering and tone conversion. |
-| 13 | Reusable game logic | [Construction Kit](#node-construction-kit) covers object outcomes, ordered actions, typed calls, groups, breakpoints, stable node IDs and graph recovery. |
+| 13 | Reusable game logic | [Construction Kit](#node-construction-kit) covers outcomes, ordered actions, typed calls, groups, breakpoints, stable IDs and graph recovery. 3D rooms support [26 object triggers](help/23-node-editor.html#trigger-library) and [Edit Code](help/23-node-editor.html#code) supports node and level overrides. |
 | 15 | [MCP workflow audit](#coverage) | The desktop tests cover draft conflicts and Undo, workspace recovery, MIDI takes, and creating, testing, reopening and packaging both game types. Physical keyboard input also passed on Linux. |
 | 16 | Gameplay audit fixes | [Exit Run](examples/Exit%20Run.picoscene), [Gate Patrol](examples/Gate%20Patrol.picoscene), [Key Delivery](examples/Key%20Delivery/Key%20Delivery.picoproject), [Guard Duty](examples/Guard%20Duty.picoscene) and [Target Practice](examples/Target%20Practice.picoscene) cover all six gameplay tasks. |
 | 17 | Desktop chiptune previews and tracker conversion | [Chip voices](help/50-midi.html#chip) and [XM, MOD, IT and S3M conversion](help/50-midi.html#tracker) depend on the available libraries. Games play compact tones. |
@@ -42,23 +42,31 @@ These capabilities are available in the stated environments. Device checks for n
 | 26 | [Playback controls](#playback-controls) | Queues, fades, markers, room continuity and effect arbitration in Play and SD games. PicoCalc ran a mixed audio sequence and restored volume on exit. |
 | 27 | [MIDI editing and rendering](#conversion) | Drum grid, range edits, controller ramps, a built-in bank of 16 synthesized instrument families and expanded conversion reports. A test reduction matched the MicroPython simulator trace. |
 | 29 | [Back and relaunch](help/14-usb-install.html) | Timed Gate and Cloud Run returned twice to the physical PicoCalc desktop and passed [the relaunch check](#back-check). |
-| 33 | [Cutscene editor](#cutscene-editor) | Play and edit [Sun Key](examples/Sun%20Key.picoscene) in 3D, [Star Courier](examples/Star%20Courier.picoscene) in 2D and [Boot Tax](examples/Boot%20Tax.picoscene) in third person. Tested completion and skipping in the Tower on PicoCalc. |
+| 33 | [Cutscene editor](#cutscene-editor) | The [docked timeline](help/54-cutscenes.html) supports reusable clips and editable 3D camera paths. Play [Sun Key](examples/Sun%20Key.picoscene), [Star Courier](examples/Star%20Courier.picoscene) and [Boot Tax](examples/Boot%20Tax.picoscene). The Tower check on PicoCalc covered completion and skipping. |
+| 34 | [Node Editor completeness and discoverability](#node-discovery) | Add Node and Node Library cover the runtime catalog across all three game types. The editor and MCP share all 26 object triggers, 90 first actions and branch compatibility checks. |
+| 36 | [Properties and workspace consistency](#workspace-checks) | Graph shortcuts open the referenced prop by ID. Desktop checks cover keyboard access, duplicate names, removal, Undo, dock state and scaled layouts. |
 
 ## Implemented, awaiting verification
 
 | ID | Check | What would close it |
 | --- | --- | --- |
-| 9 | First-time creator walkthrough | Observe someone using both starters on fresh and customized layouts. Try a prop, a pickup rule, a gem, Quad View, keyboard navigation, layout restore and installation. Record where they hesitate and retest. |
+| 9 | First-time creator walkthrough | Observe a new creator using both starters on fresh and customized layouts. Ask them to show a message when approaching a door without naming the menu. Record the route, hesitations and prompts needed. Repeat after fixes. Include a prop, a pickup rule, a gem, Quad View, keyboard navigation, layout restore and installation. |
 | 14 | Linux MIDI input, recording and playback | Both clip types passed [physical input and conversion](#keyboard). Check sustain, controllers, clock, reconnect, external playback and timing during game play. |
 | 19 | Audio responsiveness on PicoCalc | Run the [speaker and timing checks](#physical-audio) and record input latency, sound, drift, frame time and heap. Compare chip previews with the relevant hardware separately. |
 | 21 | Additional display profiles | Measure contrast, controls and memory on Flipper Zero and POOM with the applicable monochrome or grayscale [board profiles](help/29-project-browser.html#board). |
 | 22 | File compatibility | Compare [MIDI round trips](#file-checks) with an independent reader. Check additional tracker dialects with real projects and document conversion losses. |
-| 25 | Editable arrangements and longer songs | The [timeline, playback and budget checks](#arrangements) passed. Verify the original Music and Sound FX files on a second computer without MIDI devices. |
-| 28 | [Live MIDI](#live-midi) | Verify clock loss, reconnect, input latency and loop overdub on hardware. Build and exercise the optional RtMidi ports on Windows and macOS. |
+| 25 | Editable arrangements and longer songs | On a second computer without MIDI devices, open the [same archive](#arrangements) in the editor and through MCP. Compare both original files byte for byte and verify both edited sequences. |
 
 ## Remaining development
 
-The current numbered development tasks have implementations. The [verification list](#implemented-awaiting-verification) tracks the remaining platform, hardware and user checks.
+Work in the order below. Record the build and environment for each result. Move a milestone to [awaiting verification](#implemented-awaiting-verification) once only platform, device or user checks remain.
+
+| ID | Work | What would close it |
+| --- | --- | --- |
+| 35 | [PicoCalc performance and memory budgets](#runtime-budgets) | Set numerical limits and measure frame time, input polling and heap as scene and rule counts grow. |
+| 37 | [Automated gameplay comparisons](#gameplay-parity) | Run identical inputs in desktop Play and exported games in the simulator. Fail on differences in behavior. |
+| 38 | [Project migration and recovery](#project-integrity) | Round-trip older projects and recover interrupted edits without changing the source or losing references. |
+| 28 | [Live MIDI](#live-midi) | Finish transport, Thru protection, MIDI Learn and opt-in SysEx. Check editor and MCP behavior, then exercise physical ports on Linux, Windows and macOS. |
 
 ## Future ideas
 
@@ -75,6 +83,62 @@ These proposals depend on hardware, platform support or measured performance. Th
 **Reference and test procedures** · [Editor](#editor-evidence) · [MCP](#coverage) · [Audio and MIDI](#audio) · [Runtime](#runtime-stress-test)
 
 The sections below explain how to reproduce checks and interpret results. Update the status tables above when work changes.
+
+<a id="node-discovery"></a>
+
+<details>
+<summary>Milestone 34 · Find and use every eligible node</summary>
+
+**Desktop results · 26 December 2026** · The [editor](tests/studio_tests.cpp) and [MCP](tests/check_mcp.py) checks compare triggers, conditions and actions by ID. The counts are 30 / 18 / 96 in rooms, 22 / 17 / 62 in tile games and 28 / 17 / 48 in arenas. The 26 prop triggers are choices under one room operation. All 90 eligible first actions appear in Add Trigger and pass MCP preview. In Beacon Run, desktop Play recorded one Welcome message per entry over two crossings of the 300 cm boundary. A fresh MCP process reopened the saved project with identical rules, node IDs, layout and prop references. First-time creator observation remains in milestone 9.
+
+1. For 3D rooms, tile games and arenas, list the runtime triggers, conditions and actions. Compare their IDs with the shared catalog, Add Node, Node Library search, context menus, compatible wire choices, outcome pickers and MCP. Record why a choice is unavailable in a given scene or on a given socket.
+2. In Beacon Run, find **Player enters range** through [Scene rules](help/23-node-editor.html#trigger-library), [Object Nodes](help/23-node-editor.html#triggers) and [Object Properties](help/46-object-properties.html#object-triggers). Cancel once, then add a message at 300 cm. Cross the boundary twice. Expect one message per entry and an unchanged door interaction.
+3. Check all 26 [object trigger definitions](scene/prop_trigger.hpp) against the choices for an eligible prop. Repeat with no selection and two identically named props. Compare [MCP previews](help/51-mcp.html#object-triggers), invalid targets, Apply and Undo with the editor. Save and reopen the graph.
+
+**Pass when** every eligible operation is reachable by name, incompatible connections are excluded, and both interfaces produce the same branches and object IDs. Keep the [trigger behavior tests](tests/check_prop_triggers.py) separate from the checks that a creator can find the controls.
+
+</details>
+
+<a id="workspace-checks"></a>
+
+<details>
+<summary>Milestone 36 · Properties and workspace consistency</summary>
+
+**Desktop results · 26 December 2026** · Linux Release build with Qt offscreen at 100% and 125%. The ribbon checks span 665 to 1540 logical pixels in width, including F10, overflow, pins and restored layouts. The editor checks cover selecting a different prop, distinguishing duplicate names by number, cancelling, applying, undoing and reopening a hidden cutscene draft. MCP checks cover the referenced object IDs, stale revisions, invalid targets, removal preview and Undo.
+
+1. Start with one prop selected. Open another prop from Scene Objects, Project Explorer, the graph and Properties using right-click and Menu or Shift+F10 where available. Confirm the exact item and level. Check the [canvas exceptions](#direct-access-audit).
+2. Cancel a change, then apply it and undo it. Review dependent actions before removing a branch. Verify the other prop, shared sources and unrelated rules remain unchanged. Repeat through [MCP](#node-editor-and-mcp-progress), including a stale revision and an invalid target.
+3. At minimum and wide window sizes, repeat at 100% and 125% scaling. Use F10 to reach commands, including overflow. Check pinned shortcuts, active panel indicators, shared dock tab switching and layout restore. Hide and reopen a cutscene draft.
+
+**Pass when** every applicable command remains reachable, selection and draft ownership stay correct, and cancellation leaves scene data unchanged. Record the window size and scaling for each failure.
+
+</details>
+
+<a id="gameplay-parity"></a>
+
+<details>
+<summary>Milestone 37 · Automated comparisons across players</summary>
+
+1. Use the same scene, initial state and timed inputs in desktop Play and the packaged SD player under Picoware MicroPython. Cover simultaneous prop contacts, a denied interaction, a room transition, save and restore, and a cutscene skip.
+2. Automate fixture export and the existing [routing](tests/routing_sim.py), [shared audio](tests/shared_audio_sim.py) and [delivery](tests/mcp_delivery_sim.py) simulator runs alongside the [desktop tests](CMakeLists.txt). Exercise sound on and off.
+3. Compare ordered actions, messages, counters, room IDs and final state. Report the first differing input and event. Keep actual frame and audio timings in the [physical checks](#runtime-budgets).
+
+**Pass when** a clean checkout can run the comparison unattended with the documented simulator dependencies. A deliberate event mismatch must fail the check. Report a missing simulator as skipped and require a successful simulator run before closing this milestone.
+
+</details>
+
+<a id="project-integrity"></a>
+
+<details>
+<summary>Milestone 38 · Project migration and recovery</summary>
+
+1. Keep fixtures for a rules-only scene, a saved graph layout and an older multi-room project with shared clips. Open a copy, edit, save, archive and reopen in a fresh workspace through the editor and MCP.
+2. Check room paths, object and node identities, wire order, node overrides, level definitions, shared clip links and independent copies. Compare gameplay before and after migration. Check that the second save preserves the migrated identities.
+3. Exercise an interrupted save, a stale recovery snapshot and a damaged archive. Preview recovery, cancel, then recover a valid snapshot to a new path.
+
+**Pass when** the recovered copy opens and plays with the expected edits, invalid input leaves the active project intact, and checksums of the original fixtures remain unchanged. Keep [second-computer MIDI portability](#arrangements) under milestone 25.
+
+</details>
 
 <a id="editor-evidence"></a>
 <a id="editor-settings-audit"></a>
@@ -261,6 +325,10 @@ Use [studio.coverage](help/51-mcp.html) to check the running build. Tracker tool
 
 | Creator action | MCP operation |
 | --- | --- |
+| [Browse level tabs and organize groups](help/51-mcp.html#explorer) | `project.inspect`, `project.from_scene`, `project.organize`, `studio.panels` |
+| [Find and edit object triggers](help/51-mcp.html#object-triggers) | `graph.presets`, `graph.add_step`, `graph.update_node`, `graph.list` |
+| [Override or reset node and level code](help/23-node-editor.html#code) | `graph.list`, `graph.update_node` with `codeScope` and `code` or `resetCode` |
+| [Share a cutscene or insert a camera keyframe](help/51-mcp.html#cutscene-actions) | `graph.update_node` with `shareFromId` or `insertKeyMs`, `play.inspect` |
 | [Create a friendly actor or enemy and test contact](help/51-mcp.html#actors) | `tiles.actor`, `tiles.inspect`, `play.inspect` |
 | Move and resize notes in Music, Sound FX and MIDI | `audio.note`, `midi.notes`, `studio.panels` |
 | [Preserve and export an imported MIDI file](help/51-mcp.html#save-music) | `midi.read` with `includeOriginal`, `midi.convert` with `includeSource`, `midi.write` with `original` |
@@ -320,7 +388,7 @@ A mapping can cover part of a workflow. Welcome lists only recent workspace docu
 
 **Desktop audit results**
 
-The tracker-enabled build reported 130 palette commands, 21 additional workflows and 138 standard tools. The [inventory](scene/command_coverage.json) links every palette command and every standard tool. The [MCP tests](tests/check_mcp.py) flag stale commands, missing links, duplicate IDs and unknown tools. The extra workflows are a manual inventory. Add entries for new context menus, gestures and dialog operations when shipping a feature.
+The [inventory](scene/command_coverage.json) maps 137 palette commands and 25 additional workflows to 148 distinct tool names. One palette mapping is partial (Package and Reveal). Use `studio.coverage` and `tools/list` to check availability in the running build. The [MCP tests](tests/check_mcp.py) flag stale commands, missing links, duplicate IDs and unknown tools. Record tested behavior separately below. Add new context menus, gestures and dialog operations to the manual workflow inventory.
 
 | Workflow | Verified behavior | Scope |
 | --- | --- | --- |
@@ -462,13 +530,20 @@ Open Gem Audio, right-click Play sound and choose Open Audio Studio → MIDI….
 
 **Recorder audit follow-up** · The [Recording tab](help/50-midi.html#takes) and MCP transport support first-note start, count-in, manual latency compensation, a system-bell metronome, loop passes, overdub and replacement. Local recovery copies protect recorded takes. Export MIDI or Save to project keeps a portable source. Test coverage includes missing clock pulses, held-key releases, quantization, filtered event editing, silent conversion and reopening a node draft. Physical checks below remain separate.
 
+**Milestone 28 · Remaining implementation**
+
+- The [editor](scene/midi_editor.cpp) follows Clock, Start and Stop. The [MCP input path](scene/midi_live.cpp) accepts clock pulses and channel events. Share transport handling, including Continue and Song Position Pointer, and test that resuming from a chosen position preserves the beat in both interfaces.
+- Thru currently forwards channel events. Add feedback protection and test a looped route. Expand the four MIDI Learn targets (Play, Stop, Record and Loop) and expose the same choices through MCP.
+- Keep [live SysEx](scene/midi_ports.cpp) disabled by default. Require explicit selection of the device and transfer. Reading a file containing SysEx must never send it automatically.
+- The [desktop workflow](.github/workflows/scene-studio.yml) can build without RtMidi. Add Windows and macOS jobs that install RtMidi, configure with `-DSTUDIO_USE_RTMIDI=ON` and assert that the packaged app reports the backend. Record physical port tests separately. Reuse [milestone 14](#keyboard) results for matching Linux builds.
+
 **Live recording acceptance criteria**
 
 1. List and reconnect MIDI inputs and outputs on Linux, Windows and macOS. Route by port, track and channel. Provide input monitoring, a message monitor, optional Thru with feedback protection and a panic control that releases held notes.
 2. Record in real time or step by step with count-in, metronome, latency compensation, loop overdub and replace. Let **MIDI Learn** bind keys, pads, knobs and transport controls to either tab. Store local port assignments separately from portable project mappings.
 3. Send and receive MIDI Clock, Start, Continue, Stop and Song Position Pointer. Select one clock source. Handle clock loss, reconnect and cancellation predictably. Track support for [MIDI 1.0 messages](https://midi.org/summary-of-midi-1-0-messages) by input, output, recording and playback, including system messages and opt-in SysEx transfer.
 
-**Pass when** a virtual loopback test captures a keyboard chord, sustain, knob movement and a pad effect with measured timing. Replay to an external synth, switch clock sources, unplug during a held note and reconnect without stuck or duplicate notes. Record virtual and physical results separately for each platform.
+**Pass when** a virtual loopback test captures a keyboard chord, sustain, knob movement and a pad effect with measured timing. On hardware, measure input latency, overdub a loop, replay to an external synth, interrupt and switch clock sources, unplug during a held note and reconnect without stuck or duplicate notes. Record virtual and physical results separately for each platform.
 
 </details>
 
@@ -478,13 +553,13 @@ Open Gem Audio, right-click Play sound and choose Open Audio Studio → MIDI….
 <details>
 <summary>PicoCalc speaker, input and timing checks</summary>
 
-The [Picoware MicroPython binding](https://github.com/jblanked/Picoware/blob/ab992746f224100ae2ae2c92e99283a1a035952c/src/MicroPython/audio/audio_mp.c#L121-L141) calls a blocking tone function. On the [PicoCalc PWM path](https://github.com/jblanked/Picoware/blob/ab992746f224100ae2ae2c92e99283a1a035952c/src/MicroPython/audio/audio.c#L2265-L2309), an audible 125 ms step can hold the calling game loop for 125 ms. The simulator returns immediately. Check the installed firmware revision before drawing conclusions about a device.
+**Milestone 19 · Current playback path** · The [SD player](scene/gameplay.py) starts PicoCalc PWM notes with zero duration on board ID 3 and releases them on a later audio tick. A slow frame can delay that release. Other boards receive the note duration. On the referenced [MicroPython binding](https://github.com/jblanked/Picoware/blob/ab992746f224100ae2ae2c92e99283a1a035952c/src/MicroPython/audio/audio_mp.c#L121-L141) and [PWM implementation](https://github.com/jblanked/Picoware/blob/ab992746f224100ae2ae2c92e99283a1a035952c/src/MicroPython/audio/audio.c#L2265-L2309), a positive duration can block the caller. Check the installed firmware and measure the current build against the [silent baseline](#runtime-budgets).
 
 1. Run the same short loop and pickup sequence in the simulator, then on PicoCalc. Compare movement with silence, music alone and rapid pickups in Gem Trail and a busy Beacon Run room. Include held input, a short tap during a long note, Back, restart and relaunch.
 2. Log the longest gap between input polls, frame times, free heap before and after audio starts, missed notes and loop drift. Check the quiet baseline against the game’s frame budget. Record the board, firmware and build with the results.
 3. Try rendering a short loop and effect to PCM WAV in Studio and playing them from SD with the existing [WAV player](https://github.com/jblanked/Picoware/blob/ab992746f224100ae2ae2c92e99283a1a035952c/src/MicroPython/audio/audio.c#L2629-L2685). Measure file-open delays, loop gaps, overlap and contention with scene loads. If compact tones need a nonblocking firmware API, track that dependency separately. Moving the same blocking call into a frame timer still stalls the frame.
 
-**Pass when** a physical run shows input and rendering continue during sustained notes, the short tap registers, the game stays within its frame budget and Back stops all audio. Record the passing playback method and its cost before making it the default. Keep silent play available if audio fails.
+**Pass when** a physical run shows input and rendering continue during sustained notes, the short tap registers, the game stays within its frame budget and Back stops all audio. Record the playback method, audible defects, measured drift and cost. Keep silent play available if audio fails.
 
 </details>
 
@@ -588,11 +663,26 @@ Test MIDI Polyphonic Expression (MPE) with independent bends and pressure on sim
 
 </details>
 
+<a id="runtime-budgets"></a>
+
+<details>
+<summary>Milestone 35 · PicoCalc performance and memory budgets</summary>
+
+1. Establish a quiet baseline on the same board, firmware, display mode and packaged build. For Gem Trail, Beacon Run and LoadProbe, publish a target frame rate, maximum frame and input polling gaps in milliseconds, and minimum free heap in bytes before judging a candidate build.
+2. Repeat a fixed route with silence, music and music plus rapid effects. In the 3D test vary active props, trigger subscriptions and concurrent rules separately. Record the counts, simultaneous contacts and any missing or duplicate events. The [SD player](scene/prop_triggers.py) decodes subscriptions on room entry and [caches instances](scene/actors.py). Include spawning, removal and room changes.
+3. Record median, 95th percentile and worst frame times, longest input polling gap, missed taps, lowest free heap and heap after each of ten restart cycles. Measure loading and distant jumps separately from continuous gameplay. Label scripted input separately from [physical key and speaker checks](#physical-audio).
+
+**Pass when** all supported workloads meet the published limits, each expected event fires exactly once per qualifying transition and repeated restarts show no sustained heap loss. Report the first failing load and retain the baseline for comparison. Earlier [arrangement and playback runs](#arrangements) measured gameplay calls. They do not establish frame or physical input budgets.
+
+</details>
+
 <a id="studio-and-runtime-follow-up"></a>
 <a id="runtime-stress-test"></a>
 
 <details>
 <summary>Runtime stress test and streaming limits</summary>
+
+**Milestone 2 · Desktop checks** · With [Stream scenery](help/06-files.html#stream) set to 24, a compiled C++ export of the full city loaded 6 of 1,939 placements at spawn. The largest count across 1,681 sampled positions was 12.
 
 **Milestone 20 · PicoCalc, Heap mode** · The compiled SD game loaded the complete layout in 11.1 seconds with radius 24 and six active placements at spawn. Large road meshes load in chunks of up to 26 triangles. Two road probes gave a surface height of 0.06. An edited building blocked movement again after eviction and a 494-byte SD save and restore. Free heap was 103,440 bytes after restore. The measured jumps took 592–1,416 ms including height checks, collision, drawing and garbage collection. These times measure transitions between distant positions.
 

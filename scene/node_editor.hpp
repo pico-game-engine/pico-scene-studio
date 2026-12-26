@@ -73,4 +73,5 @@ class NodeEditor : public QWidget {
     std::function<void(int,const ObjectEvent &,bool,bool)> commitObject;
     std::function<void()> frameTarget;
     std::function<void(int)> selectObject;
+    std::function<void(QList<QUuid>)> inspectObjects;
 };
