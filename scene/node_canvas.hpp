@@ -1,4 +1,5 @@
 #pragma once
+#include "interaction_fields.hpp"
 #include "studio_hints.hpp"
 #include "clip_drag.hpp"
 #include "node_wires.hpp"
@@ -116,7 +117,7 @@ class Canvas final : public QWidget {
     };
     std::optional<EventTools> eventTools;
     bool outcome(int i) const {
-        return eventTools && graph[i].type<Action && graph[i].op!="collision" && eventTools->projected && eventTools->projected(i);
+        return eventTools && graph[i].type<Action && graph[i].op!="collision" && graph[i].op!="watch" && eventTools->projected && eventTools->projected(i);
     }
     bool hasField(int i) const {return graph[i].takesValue() || outcome(i);}
     QRectF operationBox(int i) const {
@@ -182,6 +183,7 @@ class Canvas final : public QWidget {
         if(valueType(n.op)!=valueType(op)) n.sharedValue={};
         n.op=op;
         if (!n.takesValue()) n.value.clear();
+        else if(sameTarget && op=="watch")n.value=id+defaultValue(op);
         else if (sameTarget) n.value=id+((op=="collision" || op=="attach") ? "|" : actorDefault(op).isEmpty() ? QString() : "|"+actorDefault(op));
         else if (!keep && n.sharedValue.isNull()) n.value=defaultValue(op);
         refresh();
@@ -397,7 +399,7 @@ class Canvas final : public QWidget {
             showNodePicker(picker,position,"Find "+choiceType(node.op).toLower()+"…");
             return;
         }
-        if(!eventTools && designer && (graph[i].op=="function" || graph[i].op=="call" ||
+        if(!eventTools && designer && (graph[i].op=="watch" || graph[i].op=="function" || graph[i].op=="call" ||
            graph[i].op=="cutscene" || graph[i].op=="cameraPath" || graph[i].op=="hud" || graph[i].op=="panel")) {
             selected={i};refresh();designer(i);return;
         }
@@ -410,8 +412,7 @@ class Canvas final : public QWidget {
             eventTools->menu(i,mapToGlobal(last.toPoint()));
             return;
         }
-        if (eventTools) edit->setMaxLength(graph[i].op=="prompt" ? 24 :
-            graph[i].op=="has" || graph[i].op=="give" ? 28 : 80);
+        if (eventTools) edit->setMaxLength(interaction_fields::capacity(graph[i].op,graph[i].value));
         else beforeEdit=graph;
         editing=i;
         edit->setText(graph[i].value);

@@ -1,4 +1,5 @@
 #include "editor_settings.hpp"
+#include "play_collision.hpp"
 #include "input_map.hpp"
 #include "midi.hpp"
 #include "tracker.hpp"
@@ -211,6 +212,9 @@ class Editor : public QMainWindow {
     int objectTextEdit=-1;
     QVector<int> itemConsumers;
     QString originalItem;
+    QString updateStart(const Scene &draft,bool previewOnly);
+    QString assetIssue(const Object &o,const QString &asset) const;
+    QString removeComponent(int index,const QString &key,bool previewOnly);
     void changeObjectEvent(int index,const ObjectEvent &next,bool continuing,bool rename);
     QString writeManifest(const QString &manifest,const QString &key,QJsonValue value);
     void editInputs(const QString &action);
@@ -1478,7 +1482,7 @@ Editor::Editor() {
             beforeEdit("edit gameplay");
             scene.nodeLayout=layout;
             if (scene.tiles) scene.tiles->rules=rules;
-            else scene.rules=rules;
+            else {scene.rules=rules;playView()->updateRules();}
         } else commitGameplay(rules,layout,arena);
     };
     nodeEditor->publishRules = [this](const QJsonArray &rules,const QJsonArray &layout) {
@@ -1853,10 +1857,10 @@ Editor::Editor() {
             if (field == x) target.setX(value);
             if (field == z) target.setY(value);
             if (selected == -1) {
-                beforeEdit("move player start");
-                scene.spawn = target;
-                if (field == y) scene.eyeHeight = value;
-                edit();
+                auto draft=scene;
+                draft.spawn=target;
+                if(field==y)draft.eyeHeight=value;
+                propertiesPanel->setPlayerStart(draft);
             } else {
                 const double height = field == y ? value : scene.objects.at(selected).height;
                 moveSelection(selected, target, height, false);
@@ -1877,9 +1881,13 @@ Editor::Editor() {
         edit();
     });
     connect(angle, &QDoubleSpinBox::valueChanged, this, [this](double v) {
+        if(selected<0) {
+            if(selected==-1) {auto draft=scene;draft.heading=v;propertiesPanel->setPlayerStart(draft);}
+            return;
+        }
         beforeEdit("edit transform");
         const Scene old=scene;
-        (selected < 0 ? scene.heading : scene.objects[selected].angle) = v;
+        scene.objects[selected].angle=v;
         const bool terrain=selected>=0 && scene.objects.at(selected).terrain;
         if (terrain) resnap(old);
         edit(terrain);
@@ -3819,6 +3827,61 @@ void Editor::openNodes() {
     nodeEditor->setFocus();
 }
 
+QString Editor::updateStart(const Scene &draft,bool previewOnly) {
+    if(qAbs(draft.spawn.x())>worldRadius || qAbs(draft.spawn.y())>worldRadius || qAbs(draft.heading)>360 ||
+       draft.eyeHeight<.3 || draft.eyeHeight>3)return "Invalid player transform.";
+    if(draft.spawn==scene.spawn && draft.heading==scene.heading && draft.eyeHeight==scene.eyeHeight)return {};
+    const auto issue=playerStartError(draft,library);
+    if(!issue.isEmpty() || previewOnly)return issue;
+    beforeEdit("move player start");
+    scene.spawn=draft.spawn;scene.heading=draft.heading;scene.eyeHeight=draft.eyeHeight;
+    showSelection(selected);edit();
+    return {};
+}
+
+QString Editor::assetIssue(const Object &o,const QString &asset) const {
+    if(!o.selectable() || o.terrain || o.placement || asset=="terrain" || !library.contains(asset) ||
+        library.constFind(asset)->terrain || assets->removed.contains(asset))return "Choose an available model for a free prop.";
+    if(scene.arena && (o.asset=="humanoid" || asset=="humanoid"))return "Arena rivals cannot be swapped.";
+    if(!library.constFind(asset)->billboard.isEmpty() && (o.rotationX || o.rotationZ))
+        return "Reset pitch and roll before switching to a billboard.";
+    return {};
+}
+
+QString Editor::removeComponent(int index,const QString &key,bool previewOnly) {
+    if(index<0 || index>=scene.objects.size() || scene.tiles)return "Select a free prop.";
+    const auto &o=scene.objects.at(index);
+    if(!o.selectable() || o.placement || o.terrain || (scene.arena && o.asset=="humanoid"))return "Select a free prop.";
+    if(nodeEditor->pending() || nodeEditor->cuts->pending())return "Finish pending node or cutscene edits first.";
+    for(const auto &c:properties::components) {
+        if(c.key!=key)continue;
+        const auto old=properties::componentBinding(scene,o,c);
+        if(old.op.isEmpty())return "This component is not present.";
+        if(c.ops.isEmpty()) {
+            auto draft=scene;
+            auto &event=draft.objects[index].event;
+            if(key=="chime")event.sound=false;
+            else {
+                if(!properties::consumers(scene,index).isEmpty())return "Other props require this item. Change their requirements first.";
+                event={};
+            }
+            auto issue=draft.checkTargets();
+            if(!issue.isEmpty() || previewOnly)return issue;
+            select(index);
+            changeObjectEvent(index,event,false,false);
+            return {};
+        }
+        QJsonArray rows,layout;
+        auto issue=properties::patch(scene,old,{},rows,layout);
+        if(issue.isEmpty() && nodeEditor->checkLinkedAudio)issue=nodeEditor->checkLinkedAudio(layout);
+        if(!issue.isEmpty() || previewOnly)return issue;
+        commitGameplay(rows,layout,scene.arena);
+        nodeEditor->sync();playView()->updateRules();
+        return {};
+    }
+    return "Unknown component. See object.inspect for available components.";
+}
+
 void Editor::changeObjectEvent(int index,const ObjectEvent &next,bool continuing,bool rename) {
     if (scene.objects.at(index).terrain) return;
     if (playView()->isPlaying() || playView()->isPaused()) changeMode(Preview::Editing);
@@ -3830,19 +3893,7 @@ void Editor::changeObjectEvent(int index,const ObjectEvent &next,bool continuing
         originalItem=previous.give;
         // Capture references once. Intermediate keystrokes may be empty or
         // coincide with another pickup name and must never capture its doors.
-        if (rename && !previous.give.isEmpty() && previous.give!=next.give) {
-            for (int i=0;i<scene.objects.size();++i) {
-                const auto &ev=scene.objects.at(i).event;
-                if (i==index || ev.trigger.isEmpty()) continue;
-                if (ev.give==previous.give) {itemConsumers.clear();break;}
-                if (ev.required==previous.give) itemConsumers.append(i);
-            }
-            for (const auto &row:scene.rules) {
-                const auto rule=row.toArray();
-                for (int i=3;i<rule.size();i+=2)
-                    if (rule.at(i)=="give" && rule.at(i+1)==previous.give) itemConsumers.clear();
-            }
-        }
+        if(rename && previous.give!=next.give)itemConsumers=properties::consumers(scene,index);
     }
     const bool membershipChanged=previous.trigger.isEmpty()!=next.trigger.isEmpty();
     if (rename && !next.trigger.isEmpty() && QSettings("PicoGameEngine","SceneStudio").value("checks/relink",true).toBool()) {

@@ -1,4 +1,5 @@
 #include "cutscene.hpp"
+#include "prop_references.hpp"
 #include "project_assets.hpp"
 #include "studio_icons.hpp"
 #include "node_editor.hpp"
@@ -8,6 +9,7 @@
 #include "node_graph.hpp"
 #include "graph_checks.hpp"
 #include "object_nodes.hpp"
+#include "prop_trigger_editor.hpp"
 #include <QStackedWidget>
 #include <QTabBar>
 #include "document.hpp"
@@ -143,7 +145,7 @@ class NodeWorkspace final : public NodeEditor {
             }
         }
         QHash<int,QString> live;
-        if(state && !dirty) {
+        if(state && !dirty && canvas->isVisible()) {
             const auto owner=explorer->activeProp();
             for(int i=0;i<canvas->graph.size();++i) {
                 auto value=liveValue(canvas->graph.at(i),*state,owner);
@@ -171,6 +173,9 @@ class NodeWorkspace final : public NodeEditor {
     QString propName(const QString &value) const {
         if (value.contains('|')) {
             const auto arg=value.section('|',1);
+            const auto spec=prop_trigger::Spec::read(value);
+            if(!prop_trigger::definition(spec.kind).key.isEmpty() && spec.value()==value)
+                return spec.label()+" · "+propName(spec.owner)+(QUuid(spec.arg).isNull()?QString():" / "+propName(spec.arg));
             return propName(value.section('|',0,0))+" · "+(QUuid(arg).isNull() ? arg : propName(arg));
         }
         if (value.isEmpty()) return "Pick prop";
@@ -647,7 +652,16 @@ class NodeWorkspace final : public NodeEditor {
         QWidget::keyPressEvent(event);
     }
 
+    void fitNodeWorkspace(int width) {
+        // The enclosing scroll area handles compact docks. Let the form,
+        // canvas and footer keep separate rows even beside a tool shelf.
+        if(scope->currentIndex()==1) {
+            const int row=qMax(32,fontMetrics().height()+15);
+            setMinimumSize(365,width<665?240+7*row:110+5*row);
+        } else setMinimumSize(310,212);
+    }
     void resizeEvent(QResizeEvent *event) override {
+        fitNodeWorkspace(event->size().width());
         layoutCommands(event->size().width());
         bottom->setDirection(event->size().width()<550 ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
         const bool stacked=event->size().width()<580 && event->size().height()>=345;
@@ -754,7 +768,37 @@ class NodeWorkspace final : public NodeEditor {
         object->pasteBehavior=[this](int i,ObjectEvent ev,QUuid id,QJsonArray rows,QJsonArray layout,QJsonObject *plan){
             return pasteBehavior ? pasteBehavior(i,ev,id,rows,layout,plan) : QString("No scene open.");
         };
-        object->pendingRules=[this]{return dirty;};
+        object->pendingRules=[this]{return dirty || codePending() || designerPending();};
+        object->configureTrigger=[this](QUuid owner,int index) {
+            if(object->pendingRules() || sourceRules!=rules() || sourceLayout!=scene.nodeLayout) {
+                status->setText("Apply or revert Scene rules first.");return;
+            }
+            const int pos=scene.objectIndex(owner);
+            if(pos<0 || index>=canvas->graph.size())return;
+            const auto before=encode(canvas->graph);
+            const auto token=scene.objects.at(pos).editor;
+            triggerEditor(this,scene,assets,owner,canvas->graph,index,[=](Graph next)->QString{
+                const int prop=scene.objectIndex(owner);
+                if(prop<0 || scene.objects[prop].editor!=token || object->pendingRules() ||
+                   before!=encode(canvas->graph) || sourceRules!=rules() || sourceLayout!=scene.nodeLayout)
+                    return "Scene changed. Reopen this trigger.";
+                QJsonArray rows;
+                auto issue=compile(next,kind,rows);
+                if(issue.isEmpty())issue=scene.checkTargets(rows);
+                if(!issue.isEmpty())return issue;
+                if(before!=encode(next)) {
+                    publishRules(rows,encode(next));
+                    reloadGraph();
+                    object->refreshRules();
+                }
+                return {};
+            });
+        };
+        object->extendTrigger=[this](int i,QUuid id){
+            if(object->pendingRules() || sourceRules!=rules() || sourceLayout!=scene.nodeLayout ||
+               i<0 || i>=canvas->graph.size() || canvas->graph[i].id!=id)return;
+            pickStep(i,{},canvas->graph[i].op,0);
+        };
         object->addOutcome=[this](QUuid id,QString outcome,QString op,QString clip){pickStep(-1,id,outcome,0,op,clip);};
         object->removeLinked=[this](const QSet<int> &requested) -> QString {
             if(dirty || designer->pending() || sourceRules!=rules() || sourceLayout!=scene.nodeLayout)
@@ -859,6 +903,7 @@ class NodeWorkspace final : public NodeEditor {
             picking=-1;
             object->pickOpenTarget(-1);
             pages->setCurrentIndex(i);
+            fitNodeWorkspace(width());
             lastAction->setVisible(i==1 && sceneStatus->currentWidget()==sceneAction);
             if(ribbonChanged)ribbonChanged();
             showFeedback();
@@ -1175,6 +1220,16 @@ class NodeWorkspace final : public NodeEditor {
             int i=canvas->current();
             if (i<0) return;
             const auto node=canvas->graph[i];
+            if(node.op=="watch") {
+                const auto before=encode(canvas->graph);
+                triggerEditor(this,scene,assets,{},canvas->graph,i,[=](Graph next)->QString{
+                    if(before!=encode(canvas->graph) || sourceRules!=rules() || sourceLayout!=scene.nodeLayout)
+                        return "Scene changed. Reopen this trigger.";
+                    if(before!=encode(next)){canvas->checkpoint();canvas->graph=next;canvas->refresh();}
+                    return {};
+                });
+                return;
+            }
             if(choiceType(node.op)=="Input") {
                 if(editInput) editInput(node.value);
                 return;
@@ -1401,6 +1456,11 @@ class NodeWorkspace final : public NodeEditor {
                     design->setText(n.op=="lob" ? "Edit lob…" : n.op=="guard" ? "Guard patrol…" : n.op=="box" ? "Edit collision box…" : n.op=="timeline" ? "Edit timeline…" : n.op=="machine" ? "Edit states…" : n.op=="invoke" ? "Edit function…" : "Edit waypoints…");
                     form->setRowVisible(design,true);
                 }
+                if(n.op=="watch"){
+                    design->setText("Edit object trigger…");
+                    form->setRowVisible(design,true);
+                    status->setText(prop_trigger::Spec::read(n.value).label());
+                }
                 const auto param=actorDefault(n.op);
                 const bool structured=!param.isEmpty() && !design->isHidden();
                 form->setRowVisible(advanced,structured);
@@ -1550,9 +1610,7 @@ class NodeWorkspace final : public NodeEditor {
         int action=-1;
         for (int i=0; i<canvas->graph.size(); ++i) {
             const auto &node=canvas->graph[i];
-            if (!propReference(node.op)) continue;
-            if (QUuid(node.value.section('|',0,0))!=id &&
-                !((node.op=="collision" || node.op=="attach") && QUuid(node.value.section('|',1,1))==id)) continue;
+            if (!prop_refs::targets(node.op,node.value).contains(id)) continue;
             if (node.type==Trigger) return i;
             if (action<0) action=i;
         }

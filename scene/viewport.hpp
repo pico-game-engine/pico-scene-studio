@@ -252,6 +252,7 @@ class Preview : public SelectionView {
     void startActors();
     void stepActors(double dt);
     void collisions();
+    int sensorDelta=0;
     QUuid instance;
     void advanceTargets(int ms);
     QMap<QString,QSet<QString>> completed;

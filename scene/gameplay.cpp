@@ -1,6 +1,7 @@
 #include "cutscene_timeline.hpp"
 #include "score.hpp"
 #include "gameplay.hpp"
+#include "prop_trigger.hpp"
 #include "expression.hpp"
 #include <QRegularExpression>
 #include <algorithm>
@@ -29,7 +30,7 @@ bool actorAction(const QString &op) {return actors.contains(op);}
 QString actorDefault(const QString &op) {return actors.value(op);}
 bool objectAction(const QString &op) {return controls.contains(op) || actorAction(op);}
 bool namedTrigger(const QString &op) {
-    return op=="rivalHit" || op=="rivalOut" || op=="pressed" || op=="held" || op=="released" || op=="function" || op=="contact" || op=="collision" || op=="timer" || op=="signal" || op=="choice" || interactionTrigger(op) || op=="enter" || op=="leave";
+    return op=="watch" || op=="rivalHit" || op=="rivalOut" || op=="pressed" || op=="held" || op=="released" || op=="function" || op=="contact" || op=="collision" || op=="timer" || op=="signal" || op=="choice" || interactionTrigger(op) || op=="enter" || op=="leave";
 }
 bool needsValue(const QString &op) {
     return op!="musicPlaying" && op!="fxPlaying" && op!="stopSound" && op!="pauseMusic" && op!="resumeMusic" &&
@@ -58,7 +59,7 @@ RuleVocabulary::RuleVocabulary(GameKind kind) {
         tests<<"stage";
         actions<<"box"<<"machine"<<"notify"<<"invoke"<<"avatar"<<"body"<<"leap"<<"rig"<<"panel"<<"particles"<<"profile";
         tests<<"inState";
-        triggers<<"revisit"<<"object"<<"success"<<"denied"<<"contact"<<"collision";
+        triggers<<"revisit"<<"object"<<"success"<<"denied"<<"contact"<<"collision"<<"watch";
         actions<<"navigate"<<"route"<<"move"<<"rotate"<<"patrol"<<"follow"<<"idle"<<"wander"<<"chase"<<"flee"
                <<"spawn"<<"duplicate"<<"destroy"<<"stream"<<"budget";
         actions<<"allow";
@@ -332,6 +333,19 @@ QString checkOperand(const QString &op,const QString &value) {
         for (auto pitch:notes)
             if (pitch!="0" && !number(pitch,40,5000)) return "Use 40–5000 Hz or 0 for a rest.";
         return {};
+    }
+    if(op=="watch") {
+        using namespace prop_trigger;
+        const auto s=Spec::read(value);
+        const auto d=definition(s.kind);
+        if(d.key.isEmpty() || s.value()!=value || !checkOperand("contact",s.owner).isEmpty())return "Choose a prop and configure its trigger.";
+        auto valid=[](int v,bool used,int min,int max){return used ? v>=min && v<=max : v==0;};
+        if(!valid(s.cm,d.fields&Range,1,100000) || !valid(s.angle,d.fields&Cone,1,360) ||
+           !valid(s.ms,d.fields&Duration,50,3600000) || s.cooldown<0 || s.cooldown>3600000 ||
+           (s.once!=0 && s.once!=1))return "Check distance, angle, interval and cooldown.";
+        if(d.fields&Partner)return checkOperand("collision",s.owner+"|"+s.arg);
+        if(d.fields&Name)return identifier(s.arg)?QString():QString("Use a name of 1–20 letters, digits or underscores starting with a letter or underscore.");
+        return s.arg.isEmpty()?QString():QString("Unexpected trigger parameter.");
     }
     if (op=="collision" || op=="attach") {
         const auto ids=value.split('|');
@@ -824,6 +838,14 @@ QString PlayState::describe(const QSet<QString> &items) const {
 }
 
 bool RuleContext::run(const QJsonArray &rules, const QString &trigger, PlayState &state, const QMap<QString,int> *parameters,int *output,const QMap<QString,QString> *clips) {
+    state.indexRules(rules);
+    auto transition=[&](QUuid id,const QString &event){
+        const auto old=state.room.machines.value(id).state;
+        auto fn=state.room.transition(id,event);
+        const auto next=state.room.machines.value(id).state;
+        if(notifyProp && old!=next){notifyProp("stateOut",id,old);notifyProp("stateIn",id,next);}
+        return fn;
+    };
     auto &counters=state.counters;
     auto prefix=[&](){return instance.isNull()?QString("self.") : "@"+instance.toString(QUuid::WithoutBraces)+".";};
     auto scoped=[&](QString k){return k.startsWith("self.") ? prefix()+k.mid(5) : k;};
@@ -831,7 +853,7 @@ bool RuleContext::run(const QJsonArray &rules, const QString &trigger, PlayState
     // triggering event to finish. A typed return exits only its own frame.
     QStringList events{trigger};
     if(!instance.isNull() && (trigger.startsWith("contact:") || trigger.startsWith("collision:") || trigger.startsWith("object:"))) {
-        auto fn=state.room.transition(instance,trigger.startsWith("contact:")?"touch":trigger.startsWith("collision:")?"hit":"use");
+        auto fn=transition(instance,trigger.startsWith("contact:")?"touch":trigger.startsWith("collision:")?"hit":"use");
         if(!fn.isEmpty()) events.prepend("function:"+fn);
     }
     const int initial=events.size()-1;
@@ -852,11 +874,11 @@ bool RuleContext::run(const QJsonArray &rules, const QString &trigger, PlayState
       // One shared Do Once output compiles to several ordered rows. Keep
       // its decision local to this dispatch, including across nested calls.
       QHash<QString,QJsonValue> admitted;
-      int index=0;
-      for (const auto &row : rules) {
-        ++index;
-        const auto r=row.toArray();
-        if (r[0]!=event) continue;
+      if(notifyProp && (event=="start" || event=="revisit" || event.startsWith("timer:") || event.startsWith("signal:")))
+          notifyProp(event.section(':',0,0),event.startsWith("timer:")?instance:QUuid(),event.section(':',1));
+      const auto indices=state.byTrigger.value(event);
+      for (int index:indices) {
+        const auto r=rules.at(index-1).toArray();
         QStringList failures;
         auto evaluate=[&](const QString &test,const QString &value) -> bool {
             if(test=="stage") return counters.value("$"+value.section('=',0,0))==value.section('=',1).toInt();
@@ -1123,7 +1145,9 @@ bool RuleContext::run(const QJsonArray &rules, const QString &trigger, PlayState
                 const int hp=counters.value(key,f[0].toInt());
                 if(hp<=0) continue;
                 counters[key]=qMax(0,hp-f[1].toInt());
+                if(notifyProp)notifyProp("damage",id,{});
                 if(!counters[key]) {
+                    if(notifyProp)notifyProp("defeat",id,{});
                     commands.append({"destroy",target+"|"});
                     if(f[2]!="-") state.give(items,f[2]);
                     if(f[3]!="-")enqueue("signal:"+f[3]);
@@ -1134,9 +1158,12 @@ bool RuleContext::run(const QJsonArray &rules, const QString &trigger, PlayState
                 const auto param=arg.section('|',1);
                 if(action=="box") state.room.boxes[id]=HitBox::parse(param);
                 else if(action=="avatar") {state.room.avatar=id;state.solidity[id]=false;}
-                else if(action=="machine") state.room.machines[id]={param,param.section(';',0,0),0};
+                else if(action=="machine") {
+                    state.room.machines[id]={param,param.section(';',0,0),0};
+                    if(notifyProp)notifyProp("stateIn",id,param.section(';',0,0));
+                }
                 else {
-                    auto fn=action=="invoke" ? param : state.room.transition(id,param);
+                    auto fn=action=="invoke" ? param : transition(id,param);
                     const auto old=instance,owner=source;
                     instance=id;source=QUuid(arg.section('|',0,0));
                     bool ok=fn.isEmpty() || dispatch(dispatch,"function:"+fn,true);
@@ -1226,10 +1253,21 @@ void PlayState::leaveRoom() {
     flags.removeIf([](const QString &name){return name.startsWith("local.");});
 }
 
+void PlayState::indexRules(const QJsonArray &rules) {
+    if(indexedRows==rules)return;
+    indexedRows=rules;byTrigger.clear();zoneRows={};
+    for(int i=0;i<rules.size();++i) {
+        const auto t=rules[i].toArray()[0].toString();
+        byTrigger[t].append(i+1);
+        if(t.startsWith("enter:") || t.startsWith("leave:"))zoneRows.append(rules[i]);
+    }
+}
+
 QStringList PlayState::zoneEvents(const QJsonArray &rules,QPointF p) {
+    indexRules(rules);
     QStringList events;
     QSet<QString> now;
-    for (const auto &row:rules) {
+    for (const auto &row:zoneRows) {
         const auto trigger=row.toArray().at(0).toString();
         if (!trigger.startsWith("enter:") && !trigger.startsWith("leave:")) continue;
         const auto name=trigger.section(':',1);

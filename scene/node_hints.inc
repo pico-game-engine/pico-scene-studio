@@ -16,6 +16,7 @@
 {"death","Run when player health reaches zero. Choose how to handle defeat."},
 {"revisit","Run when a remembered room is restored on a return visit."},
 {"object","Run for this prop before its item requirement is checked. A failed gate can block its interaction."},
+{"watch","Run a separate branch on a prop for proximity, contact, input, detection, lifecycle, combat, movement, state, timer or signal events."},
 {"contact","Run when the player makes contact with the selected prop."},
 {"collision","Run when the two selected props make contact. Check their collision layers and masks."},
 {"touch","React to an automatic touch interaction. In Scene rules this follows the object’s item check."},

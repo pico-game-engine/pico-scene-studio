@@ -1,6 +1,8 @@
 #pragma once
 #include "document.hpp"
-#include "node_graph.hpp"
+#include "interaction_fields.hpp"
+#include "scenery_plan.hpp"
+#include "node_commands.hpp"
 #include <QVector3D>
 
 namespace properties {
@@ -30,6 +32,52 @@ inline Binding binding(const QJsonArray &rows,const QString &id,const QStringLis
     }
     return b;
 }
+inline int actionIndex(const logic::Graph &graph,int row) {
+    for(int i=0;i<graph.size();++i)
+        if(graph[i].type==logic::Action && row--==0)return i;
+    return -1;
+}
+
+struct Component {
+    QString key,label;
+    QStringList ops;
+    QString trigger="start";
+};
+inline const QList<Component> components{
+    {"interaction","Interaction",{}},{"chime","Interaction chime",{}},
+    {"box","Collision box",{"box"}},{"blocking","Blocking override",{"solid","passable","toggleSolid"}},
+    {"motion","Movement",motions},{"machine","State machine",{"machine"}},{"timeline","Timeline",{"timeline"}},
+    {"object","Interaction FX",{"sound","soundIdle"},"object"},
+    {"success","Success FX",{"sound","soundIdle"},"success"},
+    {"denied","Denied FX",{"sound","soundIdle"},"denied"},
+    {"contact","Contact FX",{"sound","soundIdle"},"contact"}
+};
+inline Binding componentBinding(const Scene &scene,const Object &o,const Component &c) {
+    if(c.ops.isEmpty()) {
+        Binding b;
+        if(!o.event.trigger.isEmpty() && (c.key=="interaction" || o.event.sound))b.op=c.key;
+        return b;
+    }
+    if(scene.arena)return {};
+    return binding(scene.rules,key(o),c.ops,c.trigger=="start"?"start":c.trigger+":"+key(o));
+}
+inline QList<int> consumers(const Scene &scene,int source) {
+    const auto item=scene.objects.at(source).event.give;
+    QList<int> result;
+    if(item.isEmpty())return result;
+    for(int i=0;i<scene.objects.size();++i) {
+        const auto &ev=scene.objects.at(i).event;
+        if(i==source || ev.trigger.isEmpty())continue;
+        if(ev.give==item)return {};
+        if(ev.required==item)result.append(i);
+    }
+    for(const auto &row:scene.rules) {
+        const auto rule=row.toArray();
+        for(int i=3;i+1<rule.size();i+=2)
+            if(rule.at(i)=="give" && rule.at(i+1)==item)return {};
+    }
+    return result;
+}
 inline QString patch(const Scene &scene,const Binding &old,const QJsonArray &replacement,
                      QJsonArray &rows,QJsonArray &layout) {
     if(old.ambiguous) return "Several or conditional actions control this property. Edit them in Scene rules.";
@@ -37,23 +85,14 @@ inline QString patch(const Scene &scene,const Binding &old,const QJsonArray &rep
     Graph graph=sceneGraph(scene.nodeLayout,scene.rules,GameKind::Room);
     rows=scene.rules;
     if(old.index>=0) {
-        int row=-1,action=-1;
-        for(int i=0;i<graph.size();++i)
-            if(graph[i].type==Action && ++row==old.index) {action=i;break;}
+        const int action=actionIndex(graph,old.index);
         if(action<0) return "Open Scene rules to review this binding.";
         if(replacement.isEmpty()) {
             rows.removeAt(old.index);
             QSet<int> drop{action};
-            for(int parent=graph[action].input;parent>=0;parent=graph[parent].input) {
-                bool shared=false;
-                for(int i=0;i<graph.size();++i)
-                    if(!drop.contains(i) && graph[i].input==parent) shared=true;
-                if(shared) break;
-                drop.insert(parent);
-            }
-            QList<int> keep;
-            for(int i=0;i<graph.size();++i) if(!drop.contains(i)) keep<<i;
-            graph=subset(graph,keep);
+            const auto issue=studio_nodes::removalPlan(graph,drop);
+            if(!issue.isEmpty())return issue;
+            studio_nodes::removeNodes(graph,drop);
         } else {
             rows[old.index]=replacement;
             auto &target=graph[action];

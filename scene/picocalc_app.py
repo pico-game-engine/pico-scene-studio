@@ -288,8 +288,8 @@ def _restore(data, vm):
 
 
 def _resume(elapsed):
-    global _actor_time
-    _actor_time = ticks_ms()
+    global _actor_time, _sensor_time
+    _sensor_time = _actor_time = ticks_ms()
     if _profile:
         _profile.last = _actor_time
     if _rt:
@@ -484,6 +484,9 @@ def _load_room(name, vm=None, restoring=False):
                 if name2 not in seen:
                     seen.add(name2)
                     _pairs.append((name2,i,-1))
+        if trigger not in seen and trigger.startswith("watch:"):
+            seen.add(trigger)
+            _subscribe(trigger)
         if trigger not in seen and (trigger.startswith("collision:") or trigger.startswith("contact:")):
             seen.add(trigger)
             ids = trigger.split(":")[1].split("|")
@@ -494,7 +497,8 @@ def _load_room(name, vm=None, restoring=False):
         collect()
     if not restoring:
         _stream()
-    _room_time = ticks_ms()
+    global _sensor_time
+    _sensor_time = _room_time = ticks_ms()
     _eye_height = _eye_offset + _ground_at(_x, _z)
     _room = name
     if _rt:
@@ -584,7 +588,7 @@ def _feedback(interact, vm):
     previous = _prompt
     _prompt = ""
     dirty = bool(_open_targets) and _close_targets()
-    if _pairs and _collisions(vm):
+    if (_pairs or _sensors) and _collisions(vm):
         dirty = True
         if _restored or _ending or _dialogue or (_rt and _rt.panel):
             return True
@@ -647,6 +651,8 @@ def _feedback(interact, vm):
                     _prompt = ""
             if rule["remove"]:
                 _hidden.add(chosen)
+                if _sensors:
+                    _notify_prop("destroy",chosen)
             if "openTarget" in rule:
                 target = rule["openTarget"]
                 _hidden.add(target)

@@ -5,6 +5,7 @@
 #include <QSignalBlocker>
 #include <QTimer>
 #include <QMimeData>
+#include <QAbstractItemView>
 
 // The editor owns the document and all undo commands. These controls are
 // projections of that document, including the actual rules used by the game.
@@ -25,6 +26,21 @@ class ObjectInspector final : public QWidget {
     QLabel *image,*kind,*notice,*live;
     QPushButton *add;
     QMenu *components;
+    QHash<QString,QPushButton*> effects;
+    logic::Graph graph;
+    QJsonArray graphRows,graphLayout;
+    QStringList sharedSounds(int index) const;
+    void setupMenus();
+    void contextMenu(QWidget *w,std::function<void(QMenu*)> populate);
+    void removalMenu(QMenu *menu,QStringList keys={});
+    void ruleMenu(QMenu *menu,const QStringList &ops={},const QString &event={});
+    void openRule(int index);
+    void editBinding(const QStringList &ops);
+    void referenceMenu(QComboBox *box,bool asset);
+    void clearComponent(const QString &key) {
+        if(!current() || !freeProp())return;
+        message(e.removeComponent(e.selected,key,false));schedule();
+    }
     QList<Section*> sections;
     QList<Run> bindings;
     QTimer pending;
@@ -59,7 +75,14 @@ class ObjectInspector final : public QWidget {
     void filter() {
         const auto term=search->text().trimmed();
         for(auto *s:sections) {
-            const bool show=s->available && (s->heading->text()+" "+s->terms).contains(term,Qt::CaseInsensitive);
+            bool match=(s->heading->text()+" "+s->terms).contains(term,Qt::CaseInsensitive);
+            if(s->available && !match) {
+                for(auto *b:s->body->findChildren<QAbstractButton*>())
+                    if(!b->isHidden() && b->text().contains(term,Qt::CaseInsensitive)) {match=true;break;}
+                if(!match)for(auto *l:s->body->findChildren<QLabel*>())
+                    if(!l->isHidden() && l->text().contains(term,Qt::CaseInsensitive)) {match=true;break;}
+            }
+            const bool show=s->available && match;
             s->heading->setVisible(show);
             const bool open=show && (s->heading->isChecked() || !term.isEmpty());
             s->heading->setArrowType(open ? Qt::DownArrow : Qt::RightArrow);
@@ -195,13 +218,17 @@ class ObjectInspector final : public QWidget {
             name->setText(valid()?QString("%1 objects").arg(e.selection.size()):e.selected==-1?"Player start":"No selection");
             kind->setText(valid()?"Shared labels and group position":e.selected==-1?"Position, eye height and heading":"Select an object in the scene.");
         }
+        if(room() && (graphRows!=e.scene.rules || graphLayout!=e.scene.nodeLayout)) {
+            graphRows=e.scene.rules;graphLayout=e.scene.nodeLayout;
+            graph=logic::sceneGraph(graphLayout,graphRows,GameKind::Room);
+        }
         for(const auto &sync:std::as_const(bindings)) sync();
         filter();
     }
     void editEvent(std::function<void(ObjectEvent &)> mutate,bool rename=false) {
         if(!current() || !freeProp()) return;
         schedule();
-        if(e.nodeEditor->pending()) {message("Apply or revert the pending node edits first.");return;}
+        if(e.nodeEditor->pending() || e.nodeEditor->cuts->pending()) {message("Finish pending node or cutscene edits first.");return;}
         ObjectEvent ev=object().event;
         mutate(ev);
         if(ev.trigger.isEmpty()) ev={};
@@ -221,13 +248,14 @@ class ObjectInspector final : public QWidget {
         if(!current() || !room()) return false;
         schedule();
         const auto id=properties::key(object());
-        if(e.nodeEditor->pending()) {
-            message("Apply or revert the pending node edits first.");return false;
+        if(e.nodeEditor->pending() || e.nodeEditor->cuts->pending()) {
+            message("Finish pending node or cutscene edits first.");return false;
         }
         const auto old=rule(ops,when);
         if(when=="start") arg=id+(arg.isEmpty()?QString():"|"+arg);
         QJsonArray rows,nodes;
         auto error=properties::patch(e.scene,old,op.isEmpty()?QJsonArray{}:QJsonArray{when,"always","",op,arg},rows,nodes);
+        if(error.isEmpty() && e.nodeEditor->checkLinkedAudio)error=e.nodeEditor->checkLinkedAudio(nodes);
         message(error);
         if(!error.isEmpty()) return false;
         if(rows!=e.scene.rules) {
@@ -236,15 +264,6 @@ class ObjectInspector final : public QWidget {
             e.playView()->updateRules();
         }
         return true;
-    }
-    void locateRule(int row) {
-        if(!current())return;
-        if(e.nodeEditor->pending()) {message("Apply or revert the pending node edits first.");return;}
-        const auto graph=logic::sceneGraph(e.scene.nodeLayout,e.scene.rules,GameKind::Room);
-        int n=0;
-        for(int i=0;i<graph.size();++i) if(graph.at(i).type==logic::Action && n++==row) {
-            e.nodePanel->open();e.nodeEditor->locateNode(i,bound);return;
-        }
     }
     void setupTransform(QWidget *existing);
     void setupIdentity();
@@ -255,6 +274,11 @@ class ObjectInspector final : public QWidget {
     void setupDetails();
     void updateRuntime();
 public:
+    void setPlayerStart(const Scene &draft) {
+        const auto issue=e.updateStart(draft,false);
+        if(!issue.isEmpty())e.showSelection(-1);
+        message(issue);
+    }
     void openFromPie() {
         e.inspectorPanel->open();
         refresh();
@@ -274,7 +298,7 @@ public:
     ~ObjectInspector() override {qDeleteAll(sections);}
     ObjectInspector(Editor &editor,QWidget *existing):e(editor) {
         setObjectName("ObjectProperties");
-        setMinimumWidth(218);
+        setMinimumWidth(208);
         setStyleSheet(R"(
             QToolButton#PropertySection {text-align:left; font-weight:600; padding:5px 6px; border-radius:3px;}
             QToolButton#PropertySection:checked:enabled {background:palette(highlight); color:palette(highlighted-text);}
@@ -297,7 +321,17 @@ public:
         setupTransform(existing);setupIdentity();setupInteraction();setupCollision();setupLogic();setupMedia();setupDetails();
         add=new QPushButton(studio_icons::glyph(Mark::Add),"Add");
         add->setAccessibleName("Add Component");add->setToolTip("Add Component");
-        add->setMenu(components);bar->addWidget(add);
+        add->setMenu(components);
+        auto *actions=new QHBoxLayout;
+        layout->insertLayout(2,actions);
+        actions->addWidget(add);
+        auto *remove=new QPushButton("Remove");
+        remove->setObjectName("RemoveComponent");remove->setAccessibleName("Remove Component");
+        remove->setToolTip("Remove a component from this prop. The source asset stays available.");
+        auto *menu=new QMenu(remove);remove->setMenu(menu);actions->addWidget(remove);
+        connect(menu,&QMenu::aboutToShow,this,[this,menu]{menu->clear();removalMenu(menu);});
+        bindings<<[this,remove]{remove->setVisible(freeProp());};
+        setupMenus();
         layout->addStretch();
         connect(search,&QLineEdit::textChanged,this,[this]{
             filter();
@@ -423,14 +457,15 @@ inline void ObjectInspector::setupIdentity() {
     };
     appearance=section("Appearance","model asset source library replace instances visible enabled startup");
     auto *replace=combo(appearance,"Asset","Asset",[this](QString asset){
-        if(asset==object().asset || asset=="terrain" || !e.library.contains(asset) || e.library[asset].terrain) return;
-        if(e.scene.arena && (object().asset=="humanoid" || asset=="humanoid")) return;
-        if(!e.library[asset].billboard.isEmpty() && (object().rotationX || object().rotationZ)) {
-            message("Reset pitch and roll before switching to a billboard.");schedule();return;
-        }
-        e.beforeEdit("replace asset");
-        e.scene.objects[e.selected].asset=asset;e.refreshList(e.selection);e.edit(true);previewKey.clear();
+        if(!freeProp() || asset==object().asset)return;
+        auto next=object();
+        const auto issue=e.assetIssue(next,asset);
+        message(issue);
+        if(!issue.isEmpty()) {schedule();return;}
+        next.asset=asset;
+        e.commitObject(e.selected,next,false,false);
     });
+    referenceMenu(replace,true);
     auto *edit=row(appearance);
     button(edit,"Edit asset",[this]{e.toolsForRibbon.editAsset->trigger();});
     button(edit,"Locate",[this]{if(current()){e.assetBrowser->findAsset(object().asset);e.openLibrary();}});
@@ -444,9 +479,11 @@ inline void ObjectInspector::setupIdentity() {
     bindings<<[=]{
         if(!appearance->available) return;
         replace->clear();
+        QHash<QString,int> names;
+        for(const auto &a:std::as_const(e.library))++names[a.name];
         for(auto it=e.library.cbegin();it!=e.library.cend();++it) {
             if(it.key()=="terrain" || it->terrain || e.assets->removed.contains(it.key()) || (e.scene.arena && it.key()=="humanoid" && object().asset!="humanoid"))continue;
-            replace->addItem(it->name,it.key());
+            replace->addItem(names[it->name]>1?it->name+" · "+it.key():it->name,it.key());
         }
         replace->setCurrentIndex(replace->findData(object().asset));replace->setEnabled(freeProp());
     };
@@ -467,7 +504,9 @@ inline void ObjectInspector::setupIdentity() {
 inline void ObjectInspector::setupInteraction() {
     interaction=section("Interaction","trigger touch interact collectible pickup door prompt destination required reward give item finish open target",true);
     auto *when=combo(interaction,"Trigger","Trigger",[this](QString s){
-        editEvent([s](ObjectEvent &v){v.trigger=s;});
+        if(s==object().event.trigger)return;
+        if(s.isEmpty())clearComponent("interaction");
+        else editEvent([s](ObjectEvent &v){v.trigger=s;});
     });
     when->addItem("None","");when->addItem("Touch","touch");when->addItem("Interact","interact");
     auto *details=new QWidget;
@@ -478,12 +517,28 @@ inline void ObjectInspector::setupInteraction() {
         auto *w=line(interaction,label,id,[this,member](QString s){
             editEvent([=](ObjectEvent &v){v.*member=s;},member==&ObjectEvent::give);
         });
-        bindings<<[this,w,member]{if(freeProp()) w->setText(object().event.*member);};
+        const auto key=id.toLower();
+        connect(w,&QLineEdit::inputRejected,this,[this,w]{message(QString("Limit · %1 characters").arg(w->maxLength()));});
+        bindings<<[this,w,member,key]{
+            if(!freeProp())return;
+            const auto &value=object().event.*member;
+            w->setMaxLength(interaction_fields::capacity(key,value));
+            w->setText(value);
+        };
         return w;
     };
     auto *prompt=editText("Prompt","Prompt",&ObjectEvent::prompt);
     editText("Requires","Required",&ObjectEvent::required);
     editText("Give item","Give",&ObjectEvent::give);
+    auto *links=text();fields->addWidget(links);
+    bindings<<[this,links]{
+        if(!freeProp())return;
+        QStringList names;
+        for(int i:properties::consumers(e.scene,e.selected))names<<e.list->item(i+1)->text();
+        links->setVisible(!names.isEmpty());
+        links->setText((QSettings("PicoGameEngine","SceneStudio").value("checks/relink",true).toBool()?
+            "Renaming this item also updates ":"Required by ")+names.join(", "));
+    };
     editText("Success","Message",&ObjectEvent::message);
     editText("Failure","Otherwise",&ObjectEvent::otherwise);
     auto *dest=combo(interaction,"Go to","Destination",[this](QString s){
@@ -492,6 +547,7 @@ inline void ObjectInspector::setupInteraction() {
     auto *target=combo(interaction,"Open target","Target",[this](QString s){
         editEvent([=](ObjectEvent &v){v.openTarget=QUuid(s);});
     });
+    referenceMenu(target,false);
     auto *duration=new QSpinBox;duration->setRange(1,300);duration->setSuffix(" s");duration->setKeyboardTracking(false);
     field(interaction,"Open for",duration,"OpenSeconds");
     connect(duration,&QSpinBox::valueChanged,this,[this](int n){editEvent([=](ObjectEvent &v){v.openSeconds=n;});});
@@ -542,13 +598,17 @@ inline void ObjectInspector::setupInteraction() {
 inline void ObjectInspector::setupCollision() {
     collision=section("Collision","solid pass through passable sensor platform box width height depth offset layer mask fit");
     auto *solid=combo(collision,"Blocking","Blocking",[this](QString s){
-        writeRule({"solid","passable","toggleSolid"},s);
+        if(s==rule({"solid","passable","toggleSolid"}).op)return;
+        if(s.isEmpty())clearComponent("blocking");
+        else writeRule({"solid","passable","toggleSolid"},s);
     });
     solid->addItem("Automatic","");solid->addItem("Solid","solid");solid->addItem("Pass through","passable");
     auto *mode=combo(collision,"Shape","Shape",[this](QString s){
         const auto old=rule({"box"});
         HitBox box=old.index<0?HitBox():HitBox::parse(old.value);box.kind=s;
-        writeRule({"box"},s.isEmpty()?"":"box",box.text());
+        if(s.isEmpty() && old.index<0)return;
+        if(s.isEmpty())clearComponent("box");
+        else writeRule({"box"},"box",box.text());
     });
     mode->addItem("Model","");mode->addItem("Solid box","solid");mode->addItem("Sensor","sensor");mode->addItem("Platform","platform");
     auto *details=new QWidget;auto *form=new QFormLayout(details);form->setContentsMargins(0,0,0,0);form->setVerticalSpacing(4);
@@ -583,6 +643,7 @@ inline void ObjectInspector::setupCollision() {
         b.offset=bounds.low.y();b.height=qMax(.01,double(bounds.size().y()));
         writeRule({"box"},"box",b.text());
     };
+    auto *designer=button(collision->box,"Edit collision box…",[this]{editBinding({"box"});});
     auto *fitButton=button(collision->box,"Fit box to model",fit);
     auto *overlay=check(collision,"Show box in 2D Layout","ShowBox",[this](bool){schedule();});
     auto *hint=text();collision->box->addWidget(hint);
@@ -598,6 +659,7 @@ inline void ObjectInspector::setupCollision() {
         overlay->setEnabled(!b.ambiguous && b.index>=0);
         if(overlay->isEnabled() && overlay->isChecked()) {e.layoutView->inspectorBox=box;e.layoutView->update();}
         mode->setCurrentIndex(b.ambiguous?-1:mode->findData(box.kind));mode->setEnabled(!b.ambiguous);
+        designer->setVisible(b.index>=0);
         fitButton->setEnabled(!b.ambiguous && bounds.valid);
         details->setVisible(b.index>=0 && !b.ambiguous);
         solid->setCurrentIndex(blocking.ambiguous?-1:solid->findData(blocking.op));
@@ -608,3 +670,4 @@ inline void ObjectInspector::setupCollision() {
 }
 
 #include "inspector_behaviour.hpp"
+#include "inspector_menus.hpp"

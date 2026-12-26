@@ -1056,6 +1056,11 @@ class Composer final : public Workspace {
             if(!midiActive() && !arrangementActive()) mode(initial.effect);
             return;
         }
+        if(applyNode && !nodeTarget.isEmpty() &&
+           (nodeBuffer.value!=nodeSource || nodeBuffer.page || nodeBuffer.timeline)) {
+            message("Use track or Cancel the current draft before opening another sound.");
+            return;
+        }
         nodeTarget=initial.target;nodeSource=initial.value;
         if(!applyNode) previousMode=roll->fx;
         applyNode=std::move(apply);
@@ -1339,7 +1344,7 @@ public:
             stop();
             if(!applyNode) {add({current().value,roll->fx});return;}
             if(applyNode(current().value)) {finishNode();back();}
-            else message("The rule changed. Save this track, then reopen the node to edit it.");
+            else message("Track not applied. Review the selected rule or Cancel to keep the original.");
         });
         tick.setInterval(12);tick.setTimerType(Qt::PreciseTimer);
         connect(&tick,&QTimer::timeout,this,[this]{advance();});

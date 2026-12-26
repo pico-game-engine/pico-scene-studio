@@ -1,4 +1,5 @@
 #include "tool_form.hpp"
+#include "interaction_fields.hpp"
 #include "event_dialog.hpp"
 #include "project.hpp"
 #include <QComboBox>
@@ -16,8 +17,9 @@ void itemChoices(QComboBox &box, const Scene &scene, const QString &value) {
     for (const auto &obj : scene.objects) names << obj.event.required << obj.event.give;
     names << scene.hud.item << value;
     names.removeAll(""); names.removeDuplicates(); names.sort(Qt::CaseInsensitive);
-    box.clear(); box.setEditable(true); box.addItem(""); box.addItems(names); box.setCurrentText(value);
-    box.lineEdit()->setMaxLength(28);
+    box.clear(); box.setEditable(true);
+    box.lineEdit()->setMaxLength(interaction_fields::capacity("give",value));
+    box.addItem(""); box.addItems(names); box.setCurrentText(value);
 }
 
 void sceneChoices(QComboBox &dest, const QString &manifest, const QString &current) {

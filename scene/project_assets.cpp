@@ -632,11 +632,12 @@ QString shareRules(const QString &manifest,const QString &source,const QJsonObje
                     node.value=key+"="+QString::number(value);
                 }
             }
-            if(!objectAction(node.op) && !interactionTrigger(node.op) && node.op!="contact" && node.op!="collision") continue;
+            if(!objectAction(node.op) && !interactionTrigger(node.op) && node.op!="watch" && node.op!="contact" && node.op!="collision") continue;
             auto parts=node.value.split('|');
             const int count=(node.op=="collision" || node.op=="attach")?2:1;
             if(parts.size()<count) return "Choose the source props first.";
-            for(int i=0;i<count;++i) {
+            for(int i=0;i<(node.op=="watch"?3:count);++i) {
+                if(node.op=="watch" && i && (i==1 || QUuid(parts.value(i)).isNull()))continue;
                 const int old=level.objectIndex(QUuid(parts[i]));
                 if(old<0) return "Missing source prop.";
                 if(room.objectIndex(level.objects[old].id)>=0) continue;

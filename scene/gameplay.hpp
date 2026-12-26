@@ -95,6 +95,11 @@ struct PlayState {
     void leaveRoom();
     int quantity(const QSet<QString> &items,const QString &name) const;
     void give(QSet<QString> &items,const QString &name,int count=1);
+    // Derived indices, never serialized. Retain the implicitly shared source
+    // so edits, Undo and room switches invalidate the index automatically.
+    QJsonArray indexedRows,zoneRows;
+    QHash<QString,QList<int>> byTrigger;
+    void indexRules(const QJsonArray &rules);
     QStringList zoneEvents(const QJsonArray &rules,QPointF position);
     QString answer();
     QJsonObject snapshot(const QSet<QString> &items) const;
@@ -133,6 +138,7 @@ struct RuleContext {
     QUuid source, instance;
     std::function<void(int,const QString &)> beforeAction;
     int calls=0;
+    std::function<void(QString,QUuid,QString)> notifyProp;
     bool run(const QJsonArray &rules, const QString &trigger, PlayState &state,
              const QMap<QString,int> *parameters=nullptr,int *output=nullptr,
              const QMap<QString,QString> *clips=nullptr);

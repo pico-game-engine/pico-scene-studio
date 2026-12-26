@@ -1,7 +1,9 @@
 #include "project_assets.hpp"
 #include "tool_form.hpp"
+#include "interaction_fields.hpp"
 #include "object_nodes.hpp"
 #include "prefabs.hpp"
+#include "prop_references.hpp"
 #include "studio_icons.hpp"
 #include "event_dialog.hpp"
 #include "node_canvas.hpp"
@@ -23,6 +25,31 @@
 #include <QVBoxLayout>
 
 using namespace studio_nodes;
+
+static QString propLabel(const Scene &scene,int i) {
+    if(i<0 || i>=scene.objects.size())return "Missing prop";
+    const auto &o=scene.objects.at(i);
+    return QString("%1 #%2").arg(o.instanceName.isEmpty()?o.asset:o.instanceName).arg(i+1);
+}
+
+struct ObjectNodes::Projection {
+    QJsonArray rows,layout;
+    Graph graph;
+    QHash<QUuid,QList<int>> actions;
+    QSet<QUuid> physical;
+    QHash<int,int> roots;
+    std::optional<QString> warning;
+    explicit Projection(const Scene &s):rows(s.rules),layout(s.nodeLayout),
+        graph(sceneGraph(layout,rows,GameKind::Room)),physical(physicalRuleTargets(rows)) {
+        for(int i=0;i<graph.size();++i)if(graph[i].type>=Action) {
+            const int root=subgraphs::root(graph,i);
+            if(root<0)continue;
+            roots.insert(i,root);
+            const auto &n=graph[root];
+            for(auto id:prop_refs::targets(n.op,n.value))actions[id].append(i);
+        }
+    }
+};
 
 QString itemWarning(const Scene &scene,const QJsonArray &rules,bool standalone) {
     const auto issue=scene.checkTargets(rules);
@@ -48,8 +75,12 @@ QString itemWarning(const Scene &scene,const QJsonArray &rules,bool standalone) 
     }
     for (int i=0;i<rules.size();++i) {
         const auto r=rules.at(i).toArray();
-        if (r.at(1)=="has" && !sources.contains(r.at(2).toString()))
-            return QString("No local source for “%1” · needed by rule %2").arg(r.at(2).toString()).arg(i+1);
+        auto tests=r[1]=="chain"?r[2].toArray():QJsonArray{QJsonArray{"AND",r[1],r[2]}};
+        for(auto v:tests) {
+            const auto t=v.toArray();
+            if(t[1]=="has" && !t[0].toString().endsWith("NOT") && !sources.contains(t[2].toString()))
+                return QString("No local source for “%1” · needed by rule %2").arg(t[2].toString()).arg(i+1);
+        }
     }
     return {};
 }
@@ -112,6 +143,13 @@ ObjectNodes::ObjectNodes(const Scene &source,const Library &assets) : scene(sour
         branches->addWidget(b);
     }
     branches->addStretch();
+    addTrigger=new QPushButton("Add Trigger");
+    addTrigger->setObjectName("AddObjectTrigger");
+    addTrigger->setToolTip("Add an independent trigger. Select its header to remove it or right-click to edit.");
+    connect(addTrigger,&QPushButton::clicked,this,[this]{
+        if(configureTrigger && index>=0 && index<scene.objects.size() && scene.objects[index].editor==target.lock())
+            configureTrigger(scene.objects[index].id,-1);
+    });
     body=new QHBoxLayout;
     outer->addLayout(body,1);
     canvas=new Canvas;
@@ -160,8 +198,18 @@ ObjectNodes::ObjectNodes(const Scene &source,const Library &assets) : scene(sour
     when=new QComboBox;
     when->addItems({"No event","Touch object","Interact"});
     form->addRow("Trigger",when);
+    auto *triggerTools=new QHBoxLayout;
+    triggerTools->addWidget(addTrigger);
+    extend=new QPushButton("Add Action…");
+    extend->setObjectName("ExtendObjectTrigger");
+    extend->setToolTip("Add another action to the selected trigger in Scene rules.");
+    connect(extend,&QPushButton::clicked,this,[this]{
+        const int i=canvas->current();
+        if(extendTrigger && linked.contains(i))extendTrigger(linked[i],canvas->graph[i].id);
+    });
+    triggerTools->addWidget(extend);
+    form->addRow(triggerTools);
     prompt=new QLineEdit;
-    prompt->setMaxLength(24);
     form->addRow("Prompt",prompt);
     need=new QComboBox;
     give=new QComboBox;
@@ -170,16 +218,13 @@ ObjectNodes::ObjectNodes(const Scene &source,const Library &assets) : scene(sour
         box->setInsertPolicy(QComboBox::NoInsert);
         box->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         box->setMinimumContentsLength(5);
-        box->lineEdit()->setMaxLength(28);
     }
     need->lineEdit()->setPlaceholderText("Always");
     form->addRow("Has item",need);
     otherwise=new QLineEdit;
-    otherwise->setMaxLength(80);
     form->addRow("Otherwise",otherwise);
     form->addRow("Give item",give);
     message=new QLineEdit;
-    message->setMaxLength(80);
     form->addRow("Message",message);
     dest=new DestinationBox(manifest);
     dest->setMinimumContentsLength(6);
@@ -201,6 +246,7 @@ ObjectNodes::ObjectNodes(const Scene &source,const Library &assets) : scene(sour
     outer->addLayout(footer);
     summary=new QLabel;
     summary->setTextFormat(Qt::PlainText);
+    summary->setMinimumHeight(summary->fontMetrics().height()+2);
     summary->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
     footer->addWidget(summary,1);
     related=new QPushButton;
@@ -224,7 +270,11 @@ ObjectNodes::ObjectNodes(const Scene &source,const Library &assets) : scene(sour
             if(editCode)actions[PieCommand::EditCode]=menu.addAction("Edit Code",this,
                 [this,rule,id=canvas->graph[i].id]{editCode(rule,id);});
             actions[PieCommand::NodeDesigner]=menu.addAction(label.isEmpty()?QString("Open Scene rules"):label,this,
-                [this,rule,label]{if(openRule)openRule(rule,!label.isEmpty());});
+                [this,rule,label,i,id=canvas->graph[i].id]{
+                    if(i>=canvas->graph.size() || canvas->graph[i].id!=id)return;
+                    if(canvas->graph[i].op=="watch" && configureTrigger)configureTrigger(scene.objects[index].id,rule);
+                    else if(openRule)openRule(rule,!label.isEmpty());
+                });
         }
         if(i>=0) {
             auto *action=actions[PieCommand::Delete];
@@ -243,7 +293,8 @@ ObjectNodes::ObjectNodes(const Scene &source,const Library &assets) : scene(sour
         button(C::SaveGroup,savePreset);
         button(C::CheckRules,check);
         actions[C::FrameObject]=menu.addAction("Frame Object",this,[this]{if (frameObject) frameObject();});
-        if (event.trigger.isEmpty()) {
+        if(linked.contains(i) && canvas->graph[i].type==Trigger)button(C::AddAction,extend);
+        else if (event.trigger.isEmpty()) {
             actions[C::AddAction]=menu.addAction("Add event",canvas->start,&QPushButton::click);
         } else {
             actions[C::AddAction]=menu.addAction("Add Action",this,[this,global]{chooseNode(-1,global);});
@@ -280,6 +331,7 @@ void ObjectNodes::resizeEvent(QResizeEvent *e) {
     commands->setDirection(e->size().width()<540 ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
     footer->setDirection(narrow ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
     properties->setMinimumWidth(narrow ? 0 : 295);
+    properties->setMinimumHeight(narrow?124:0);
     properties->setMaximumSize(narrow ? QWIDGETSIZE_MAX : 295,narrow ? 228 : QWIDGETSIZE_MAX);
     QWidget::resizeEvent(e);
 }
@@ -296,7 +348,8 @@ bool ObjectNodes::setTarget(int i,const QString &project) {
         canvas->selected.clear();
     }
     index=i;
-    canvas->catalog=Catalog(scene.arena?GameKind::Arena:GameKind::Room);
+    const auto kind=scene.arena?GameKind::Arena:GameKind::Room;
+    if(canvas->catalog.kind!=kind){canvas->catalog=Catalog(kind);projection.reset();}
     if (i<0) {
         manifest=project;
         target.reset();
@@ -305,7 +358,7 @@ bool ObjectNodes::setTarget(int i,const QString &project) {
     }
     const auto &obj=scene.objects[i];
     if (!switched && event.json()==obj.event.json()) {
-        if (isVisible()) { refreshGraph(); updateState(); }
+        if (isVisible()) refreshGraph();
         return false;
     }
     target=obj.editor;
@@ -323,6 +376,7 @@ void ObjectNodes::showEvent(QShowEvent *e) {
 // Item names are the actual runtime links. Do not equate similar names or
 // assume that a missing producer is an error (inventory travels across rooms).
 void ObjectNodes::updateLinks() {
+    if(projection)projection->warning.reset();
     if (auto *old=related->menu()) {
         related->setMenu(nullptr);
         old->deleteLater();
@@ -336,7 +390,7 @@ void ObjectNodes::updateLinks() {
         const bool consumer=!event.give.isEmpty() && obj.event.required==event.give;
         if (!source && !consumer) continue;
         QString label=source ? "Given by " : "Used by ";
-        label+=obj.asset+" #"+QString::number(i+1);
+        label+=propLabel(scene,i);
         menu->addAction(label,this,[this,i]{if (selectObject) selectObject(i);});
         linkedIndex=i;
     }
@@ -360,6 +414,9 @@ void ObjectNodes::populate() {
     loading=true;
     typing=nullptr;
     when->setCurrentIndex(event.trigger=="touch" ? 1 : event.trigger=="interact" ? 2 : 0);
+    prompt->setMaxLength(interaction_fields::capacity("prompt",event.prompt));
+    message->setMaxLength(interaction_fields::capacity("message",event.message));
+    otherwise->setMaxLength(interaction_fields::capacity("otherwise",event.otherwise));
     prompt->setText(event.prompt);
     itemChoices(*need,scene,event.required);
     itemChoices(*give,scene,event.give);
@@ -378,9 +435,8 @@ void ObjectNodes::populate() {
     }
     for (auto *input:{prompt,message,otherwise}) input->setCursorPosition(0);
     loading=false;
-    refreshGraph();
     updateLinks();
-    updateState();
+    refreshGraph();
 }
 
 void ObjectNodes::updateState() {
@@ -395,9 +451,11 @@ void ObjectNodes::updateState() {
             removable|=n.op!="always" && n.op!="empty";
         }
     }
-    removeNode->setText(clear?"Clear Event":remote?"Remove Linked Action":"Remove Node");
+    bool branch=false;
+    for(int i:canvas->selected)branch|=linked.contains(i) && canvas->graph[i].type==Trigger;
+    removeNode->setText(branch?"Remove Trigger":clear?"Clear Event":remote?"Remove Linked Action":"Remove Node");
     removeNode->setEnabled(removable && !port && !(local && remote));
-    removeNode->setToolTip(port?"Outcome connectors stay in the graph. Select an action instead.":
+    removeNode->setToolTip(branch?"Review and remove this trigger and its connected actions. Undo restores them.":port?"Outcome connectors stay in the graph. Select an action instead.":
         local && remote?"Select local or linked actions separately.":clear?"Clear the interaction on this prop.":
         removable?"Remove the selection from this interaction. Undo restores the change.":"Select a condition or action to remove.");
     const bool active=!event.trigger.isEmpty();
@@ -405,7 +463,11 @@ void ObjectNodes::updateState() {
         it.value()->setVisible(!scene.arena);
         it.value()->setEnabled(index>=0 && (active || it.key()=="contact"));
     }
-    const bool contact=index>=0 && index<scene.objects.size() && hasPhysicalRule(scene.rules,scene.objects[index].id);
+    const bool contact=projection && index>=0 && index<scene.objects.size() && projection->physical.contains(scene.objects[index].id);
+    addTrigger->setVisible(!scene.arena);
+    extend->setVisible(branch && canvas->selected.size()==1);
+    extend->setEnabled(!pendingRules || !pendingRules());
+    addTrigger->setEnabled(index>=0 && scene.canOpen(-1,index) && (!pendingRules || !pendingRules()));
     copy->setEnabled((active || contact) && (!pendingRules || !pendingRules()));
     savePreset->setEnabled(copy->isEnabled() && event.destination.isEmpty() && event.openTarget.isNull());
     savePreset->setToolTip("Save reusable logic without a scene destination or target prop");
@@ -420,10 +482,11 @@ void ObjectNodes::updateState() {
     for (auto *box:{once,remove,sound,finish}) box->setEnabled(active);
     finish->setEnabled(active && event.openTarget.isNull());
     message->setEnabled(active);
-    QString hint=itemWarning(scene,scene.rules,manifest.isEmpty());
+    if(projection && !projection->warning)projection->warning=itemWarning(scene,scene.rules,manifest.isEmpty());
+    QString hint=projection?*projection->warning:itemWarning(scene,scene.rules,manifest.isEmpty());
     if (!event.destination.isEmpty() && manifest.isEmpty()) hint="Standalone scene · choose Stay here to remove the project link.";
     if (hint.isEmpty()) {
-        if (!active) hint=contact?"Contact or collision rules can run without an event. See Scene rules for collision partners.":"Choose a preset or add an event.";
+        if (!active) hint=contact?"Independent triggers run without a Touch or Interact event.":"Choose a preset or add an event.";
         else {
             QStringList effects;
             if (event.once) effects<<"Run once";
@@ -500,13 +563,23 @@ void ObjectNodes::save(QLineEdit *field,bool rename) {
     }
     if (!when->currentIndex()) populate();
     else {
-        refreshGraph();
-        if (event.give!=old.give || event.required!=old.required) updateLinks();
-        updateState();
+        if(event.give!=old.give || event.required!=old.required || event.destination!=old.destination)updateLinks();
+        if(field==prompt && !canvas->graph.isEmpty() && canvas->graph.first().op=="prompt") {
+            canvas->graph.first().value=event.prompt;
+            canvas->update();
+        } else refreshGraph();
     }
 }
 
+void ObjectNodes::refreshRules() {
+    if(isVisible() && index>=0 && index<scene.objects.size())refreshGraph(true);
+}
+
 void ObjectNodes::refreshGraph(bool reset) {
+    if(!projection || projection->rows!=scene.rules || projection->layout!=scene.nodeLayout) {
+        projection=std::make_shared<Projection>(scene);
+        reset=true;
+    }
     Graph next;
     linked.clear();ports.clear();
     const bool interaction=!event.trigger.isEmpty();
@@ -522,8 +595,7 @@ void ObjectNodes::refreshGraph(bool reset) {
         if (!event.destination.isEmpty()) add("go",event.destination);
         if (!event.openTarget.isNull()) {
             const int i=scene.objectIndex(event.openTarget);
-            add("open",i<0 ? "Missing target" : QString("#%1 · %2 s · %3").arg(i+1).arg(event.openSeconds)
-                .arg(library.constFind(scene.objects[i].asset)->name));
+            add("open",i<0 ? "Missing target" : propLabel(scene,i)+QString(" · %1 s").arg(event.openSeconds));
         }
         if(scene.arena) {
             if (next.size()==2) add("empty",{});
@@ -535,30 +607,21 @@ void ObjectNodes::refreshGraph(bool reset) {
     if(!scene.arena && index>=0 && index<scene.objects.size()) {
         auto builtins=interaction ? next.mid(2) : Graph{};
         if(interaction)next.resize(2);
-        const auto graph=sceneGraph(scene.nodeLayout,scene.rules,GameKind::Room);
-        // Lay out each outcome as a left-to-right sequence. These wires
-        // are a projection, the editable rules keep their original inputs.
+        const auto &graph=projection->graph;
         if(interaction)next[1].pos.setX(196);
         double y=0;
-        // A collision belongs to an ordered pair. Show each pair separately
-        // and link its header back to the exact trigger in Scene rules.
         QStringList branches{"success","denied","object","contact"};
         QHash<QString,QList<int>> actions;
         QHash<QString,int> triggers;
         const auto id=scene.objects[index].id;
-        for(int i=0;i<graph.size();++i) if(graph[i].type>=Action) {
-            const int root=subgraphs::root(graph,i);
-            if(root<0)continue;
+        for(auto i:projection->actions.value(id)) {
+            const int root=projection->roots.value(i);
             const auto &trigger=graph[root];
-            if(trigger.op=="collision") {
-                const auto pair=trigger.value.split('|');
-                if(QUuid(pair.value(0))!=id && QUuid(pair.value(1))!=id)continue;
-                if(!triggers.contains(trigger.value)) {
-                    branches<<trigger.value;
-                    triggers.insert(trigger.value,root);
-                }
-                actions[trigger.value]<<i;
-            } else if(QUuid(trigger.value)==id)actions[trigger.op]<<i;
+            if(trigger.op=="collision" || trigger.op=="watch") {
+                const auto key=QString::number(root);
+                if(!triggers.contains(key)) {branches<<key;triggers.insert(key,root);}
+                actions[key]<<i;
+            } else actions[trigger.op]<<i;
         }
         for(const auto &op:branches) {
             const bool collision=triggers.contains(op);
@@ -568,18 +631,32 @@ void ObjectNodes::refreshGraph(bool reset) {
             const int port=next.size();
             if(collision) {
                 linked[port]=triggers.value(op);
+                const auto &source=graph[linked[port]];
+                auto header=source;
+                header.pos={double(interaction?392:0),y};
+                header.input=-1;
+                header.group=0;
                 QStringList labels;
-                for(const auto &prop:op.split('|'))labels<<QString("#%1").arg(scene.objectIndex(QUuid(prop))+1);
-                next.append(Node{Trigger,"collision",labels.join(" / "),QPointF(interaction?392:0,y)});
-                next.last().id=graph[linked[port]].id;
+                for(auto prop:prop_refs::targets(source.op,source.value))
+                    labels<<propLabel(scene,scene.objectIndex(prop));
+                header.value=labels.join(" / ");
+                if(source.op=="watch") {
+                    auto spec=prop_trigger::Spec::read(source.value);
+                    header.value=spec.label();
+                    if(labels.size()>1)header.value+=" · "+labels.join(" / ");
+                    header.note=header.value;
+                }
+                next.append(header);
             } else {
                 ports[port]=op;
                 next.append(Node{op=="contact"?Trigger:Condition,outcomes[op]->text()+" +",{},QPointF(interaction?392:0,y),
                     op=="object"?0:op=="contact"?-1:1});
             }
             auto child=[&](Node n) {
-                n.pos={next[port].pos.x()+196.*(next.size()-port),y};
-                n.input=next.size()-1;
+                const int slot=next.size()-port-1;
+                n.pos={next[port].pos.x()+196.*(slot%3+1),y+122.*(slot/3)};
+                n.input=port;
+                n.group=0;
                 next<<n;
             };
             if(op=="success")for(const auto &n:builtins)child(n);
@@ -589,14 +666,24 @@ void ObjectNodes::refreshGraph(bool reset) {
                 auto n=graph[i];
                 if(objectAction(n.op)) {
                     const int targetIndex=scene.objectIndex(QUuid(n.value.section('|',0,0)));
-                    n.value=QString("#%1 %2").arg(targetIndex+1).arg(n.value.section('|',1));
+                    const auto tail=n.value.section('|',1);
+                    n.value=propLabel(scene,targetIndex)+" "+(QUuid(tail).isNull()?tail:propLabel(scene,scene.objectIndex(QUuid(tail))));
                 }
                 if(musicClip(n.op) || effectClip(n.op))n.value=n.value.section('|',0,0);
-                if(n.input>=0 && graph[n.input].type==Condition && graph[n.input].op!="always")
-                    n.note=(n.type==Else?"Else · ":"If ")+caption(graph[n.input].op);
+                QStringList conditions;
+                for(int j=n.input;j>=0 && graph[j].type==Condition;j=graph[j].input) {
+                    const auto &t=graph[j];
+                    if(t.op!="always" || t.join.endsWith("NOT"))
+                        conditions.prepend(t.join+" "+caption(t.op)+" "+t.value);
+                }
+                if(!conditions.isEmpty()) {
+                    auto text=conditions.join(" ");
+                    if(text.startsWith("AND "))text.remove(0,4);
+                    n.note=(n.type==Else?"Else · ":"If ")+text+(n.note.isEmpty()?QString():" · "+n.note);
+                }
                 child(n);
             }
-            y+=122;
+            y+=122*qMax(1,int((next.size()-port+1)/3));
             if(op=="success" || op=="denied")next[port].note=op=="success" ?
                 (event.once ? "Run once" : QString()) : event.required.isEmpty() ? "Set Has item to use" : "Missing "+event.required;
         }
@@ -689,7 +776,8 @@ void ObjectNodes::chooseNode(int i,QPoint where) {
     if(ports.contains(i)) {outcomeMenu(menu,ports[i]);menu->popup(where);return;}
     if(linked.contains(i)) {
         const int rule=linked[i];
-        if(openRule)openRule(rule,!designerLabel(canvas->graph[i]).isEmpty());
+        if(canvas->graph[i].op=="watch" && configureTrigger)configureTrigger(scene.objects[index].id,rule);
+        else if(openRule)openRule(rule,!designerLabel(canvas->graph[i]).isEmpty());
         return;
     }
     const auto op=i<0 ? QString() : canvas->graph[i].op;

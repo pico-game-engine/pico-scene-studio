@@ -48,6 +48,8 @@ class _RoomTools:
             self.boxes[i] = (int(f[0]),int(f[1]),float(f[2])/2,float(f[3]),float(f[4])/2,float(f[5]),f[6])
         elif op=="machine":
             self.machines[i] = [param,param.split(";")[0],0]
+            if _sensors:
+                _notify_prop("stateIn",i,self.machines[i][1])
         elif op=="avatar":
             self.avatar = i
             _solid[i] = False
@@ -63,6 +65,9 @@ class _RoomTools:
                 old,when,new,fn,pose = row.split(",")
                 if old==machine[1] and when==event:
                     machine[1],machine[2] = new,int(pose)
+                    if _sensors and old!=new:
+                        _notify_prop("stateOut",i,old)
+                        _notify_prop("stateIn",i,new)
                     return None if fn=="-" else fn
 
     def command(self,op,arg):

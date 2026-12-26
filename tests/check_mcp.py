@@ -471,6 +471,28 @@ def node_regressions(edit):
     source,target,door=[next(p["id"] for p in props if p["asset"]==asset)
                         for asset in ("crate","wooden-table","wooden-door")]
     graph=call("graph.list")
+    assert len(graph["objectTriggers"])==26
+    for option in graph["objectTriggers"]:
+        cfg=option["defaults"].copy()
+        if "partnerId" in cfg:cfg["partnerId"]=target
+        if "name" in cfg:cfg["name"]="bell"
+        preview=edit("graph.add_step",objectId=source,trigger=cfg,op="add",value="count=1",preview=True)
+        assert preview["nodes"][-3]["trigger"]==dict(cfg,objectId=source)
+    assert graph==call("graph.list")
+    for bad in (dict(kind="collision",partnerId=source),dict(kind="enter",distanceCm=-1),
+                dict(kind="hold",durationMs=2),dict(kind="signal",name="invalid signal"),dict(kind="look",angle=361)):
+        call("graph.add_step",True,revision=graph["revision"],objectId=source,trigger=bad,op="chime",preview=True)
+    created=edit("graph.add_step",objectId=source,trigger=dict(kind="enter",distanceCm=375),op="message",value="Welcome")
+    trigger=created["triggerId"]
+    before=call("graph.list")
+    edit("graph.update_node",nodeId=trigger,trigger=dict(kind="collision",partnerId=target))
+    assert call("graph.list")["nodes"][-3]["trigger"]["partnerId"]==target
+    edit("studio.undo")
+    assert call("graph.list")["rules"]==before["rules"]
+    edit("studio.undo")
+    assert call("graph.list")["rules"]==graph["rules"]
+    print("All object trigger previews, references, invalid inputs, edit and Undo passed",flush=True)
+    graph=call("graph.list")
     assert not next(b for b in graph["catalog"] if b["op"]=="attach")["outcomes"]
     call("graph.add_step",True,revision=graph["revision"],objectId=door,outcome="success",op="attach",value=source,preview=True)
     start=dict(type="trigger",op="start")
@@ -2116,6 +2138,14 @@ with tempfile.TemporaryDirectory() as work:
         edit("studio.redo")
         print("Preferences, view modes, generators, library and mesh edits passed",flush=True)
 
+        swap=dict(id=pine,properties={"asset":tree})
+        assert edit("object.update",preview=True,**swap)["asset"] == tree
+        assert call("object.inspect",id=pine)["asset"] == painted
+        call("object.update",True,revision=call("studio.status")["revision"],id=pine,properties={"asset":"missing-model"})
+        assert edit("object.update",**swap)["asset"] == tree
+        edit("studio.undo")
+        assert call("object.inspect",id=pine)["asset"] == painted
+        call("object.event",True,revision=call("studio.status")["revision"],id=pine,event={"trigger":"touch","give":"X"*29})
         props = dict(name="Token pine", tags="forest, pickup", layer="Grove", yaw=45, scale=[1.1,1.2,1.1], ground=True)
         orig = call("object.inspect",id=pine)
         edit("object.update",id=pine,properties=props,preview=True)
@@ -2127,6 +2157,16 @@ with tempfile.TemporaryDirectory() as work:
         assert not call("object.inspect",id=pine)["event"]["trigger"]
         edit("object.event",id=pine,event=event)
         edit("object.event",id=pine2,event=dict(trigger="interact",required="Token"))
+        rename=edit("object.event",id=pine,event=dict(give="Badge"),preview=True)
+        assert [p["id"] for p in rename["relinked"]] == [pine2]
+        assert call("object.inspect",id=pine2)["event"]["required"] == "Token"
+        call("object.update",True,id=pine,properties={"removeComponent":"interaction"},revision=rename["revision"])
+        remove_event=dict(id=pine2,properties={"removeComponent":"interaction"})
+        assert edit("object.update",preview=True,**remove_event)["preview"]
+        assert call("object.inspect",id=pine2)["event"]["trigger"] == "interact"
+        edit("object.update",**remove_event)
+        assert not call("object.inspect",id=pine2)["event"]["trigger"]
+        edit("studio.undo")
         edit("object.event",id=pine,event=dict(give="Badge"))
         assert call("object.inspect",id=pine2)["event"]["required"] == "Badge"
         edit("studio.undo")
@@ -2181,6 +2221,16 @@ with tempfile.TemporaryDirectory() as work:
         assert call("graph.list")["nodes"]==info["nodes"]
         assert edit("graph.add_step",objectId=pine,outcome="success",op="sound",value=coin["clip"],preview=True)["valid"]
         step=edit("graph.add_step",objectId=pine,outcome="success",op="sound",value=coin["clip"])
+        component=next(c for c in call("object.inspect",id=pine)["components"] if c["key"]=="success")
+        assert component["nodeId"] == step["nodeId"]
+        removal=dict(id=pine,properties={"removeComponent":"success"})
+        before_fx=call("graph.list")["nodes"]
+        edit("object.update",preview=True,**removal)
+        assert call("graph.list")["nodes"] == before_fx
+        edit("object.update",**removal)
+        assert not any(c["key"]=="success" for c in call("object.inspect",id=pine)["components"])
+        edit("studio.undo")
+        assert call("graph.list")["nodes"] == before_fx
         edit("graph.update_node",nodeId=step["nodeId"],note="Reward")
         assert call("graph.list")["nodes"][-1]["note"]=="Reward"
         call("object.event",True,id=pine,event={"trigger":""},revision=call("studio.status")["revision"])

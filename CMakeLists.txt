@@ -28,7 +28,7 @@ endforeach()
 configure_file(scene/engine_config.hpp "${port}/engine_config.hpp" COPYONLY)
 add_library(studio-core OBJECT scene/cutscene_timeline.cpp scene/cutscene_editor.cpp scene/score.cpp scene/score_editor.cpp scene/tracker.cpp scene/mcp.cpp scene/midi.cpp scene/chip_audio.cpp scene/midi_ports.cpp scene/midi_live.cpp scene/midi_editor.cpp scene/studio_icons.cpp scene/studio_hints.cpp scene/project_dashboard.cpp scene/project_explorer.cpp scene/ribbon.cpp scene/save_path.cpp scene/studio_tools.cpp scene/appearance.cpp scene/editor_preferences.cpp scene/editor_settings.cpp scene/canvas_panel.cpp scene/pie_menu.cpp scene/pie_layout.cpp scene/pie_editor.cpp scene/room_tools.cpp scene/world_editor.cpp scene/input_map.cpp scene/input_editor.cpp scene/mechanics.cpp scene/tile_game.cpp scene/tile_workspace.cpp scene/events.cpp scene/event_dialog.cpp scene/project.cpp scene/project_assets.cpp scene/project_asset_browser.cpp scene/starters.cpp scene/new_game.cpp scene/game_package.cpp scene/device_install.cpp scene/gameplay.cpp scene/actors.cpp scene/play_media.cpp scene/audio_studio.cpp scene/shared_audio_dialog.cpp scene/arena.cpp scene/play_collision.cpp scene/play_geometry.cpp scene/help_reader.cpp scene/city.cpp scene/terrain.cpp scene/terrain_panel.cpp scene/assets.cpp scene/asset_document.cpp scene/asset_geometry.cpp scene/asset_boolean.cpp
     scene/asset_catalog.cpp scene/asset_generator.cpp scene/asset_workspace.cpp scene/asset_canvas.cpp scene/blender.cpp scene/studio_log.cpp scene/document.cpp scene/viewport.cpp scene/selection_view.cpp
-    scene/game_flow.cpp scene/project_checks.cpp scene/flow_editor.cpp scene/flow_player.cpp scene/flow_screen.cpp scene/node_editor.cpp scene/node_code.cpp scene/node_code_panel.cpp scene/node_presets.cpp scene/object_nodes.cpp scene/editor_view.cpp scene/gpu_raster.cpp scene/gpu_device.cpp scene/display.cpp scene/gizmo.cpp ${engine_sources})
+    scene/game_flow.cpp scene/project_checks.cpp scene/flow_editor.cpp scene/flow_player.cpp scene/flow_screen.cpp scene/node_editor.cpp scene/node_code.cpp scene/node_code_panel.cpp scene/node_presets.cpp scene/object_nodes.cpp scene/prop_trigger_editor.cpp scene/editor_view.cpp scene/gpu_raster.cpp scene/gpu_device.cpp scene/display.cpp scene/gizmo.cpp ${engine_sources})
 target_include_directories(studio-core PUBLIC scene "${port}")
 target_link_libraries(studio-core PUBLIC Qt6::Widgets Qt6::Multimedia LibArchive::LibArchive ZLIB::ZLIB)
 find_path(OPENMPT_INCLUDE_DIR libopenmpt/libopenmpt.hpp)
@@ -86,7 +86,7 @@ set_source_files_properties("${bridge}" PROPERTIES QT_RESOURCE_ALIAS "scene/brid
 file(GLOB_RECURSE tennis_files CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
     "examples/PicoTennis/assets/*.picoasset" "examples/PicoTennis/graphs/*.picoasset"
     "examples/PicoTennis/scenes/*.picoscene")
-qt_add_resources(studio-core studio_assets PREFIX "/" FILES ${tennis_files} "examples/PicoTennis/PicoTennis.picoproject" scene/command_coverage.json "${bridge}" scene/blender_session.py packaging/studio.png ${assets} ${previews} scene/raster.comp library/exit-beacon.bin scene/device_play.py scene/install_app.py scene/game_chime.py scene/tile_app.py scene/gem.wav scene/picocalc_app.py scene/arena.py scene/gameplay.py scene/picocalc_keys.py scene/actors.py scene/adventure.py scene/room_tools.py scene/frame_profile.py scene/flow_app.py scene/city_grid.hpp scene/scene_stream.hpp scene/scene_mesh.hpp scene/scene_billboard.hpp scene/scene_shadows.hpp)
+qt_add_resources(studio-core studio_assets PREFIX "/" FILES ${tennis_files} "examples/PicoTennis/PicoTennis.picoproject" scene/command_coverage.json "${bridge}" scene/blender_session.py packaging/studio.png ${assets} ${previews} scene/raster.comp library/exit-beacon.bin scene/device_play.py scene/install_app.py scene/game_chime.py scene/tile_app.py scene/gem.wav scene/picocalc_app.py scene/arena.py scene/gameplay.py scene/picocalc_keys.py scene/actors.py scene/prop_triggers.py scene/adventure.py scene/room_tools.py scene/frame_profile.py scene/flow_app.py scene/city_grid.hpp scene/scene_stream.hpp scene/scene_mesh.hpp scene/scene_billboard.hpp scene/scene_shadows.hpp)
 
 file(GLOB help_pages RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/help/*.html" "${CMAKE_CURRENT_SOURCE_DIR}/help/images/*.png")
@@ -175,6 +175,8 @@ if(BUILD_TESTING)
     if(Python3_Interpreter_FOUND)
         add_test(NAME billboard-playback COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_billboards.py")
         add_test(NAME gameplay-player COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_gameplay.py")
+        add_test(NAME prop-triggers COMMAND Python3::Interpreter tests/check_prop_triggers.py)
+        set_tests_properties(prop-triggers PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
         add_test(NAME dynamic-props COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_actors.py")
         add_test(NAME terrain-player COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_terrain.py")
         add_test(NAME game-install COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_install.py")

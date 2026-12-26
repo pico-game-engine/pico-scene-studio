@@ -273,6 +273,17 @@ static bool writeRoom(QTextStream &out, const Scene &scene, const Library &libra
     for (auto value:scene.rules) {
         auto row=value.toArray();
         const auto event=row.at(0).toString();
+        if(event.startsWith("watch:")) {
+            auto parts=event.mid(6).split('|');
+            for(int k:{0,2}) {
+                const QUuid id(parts[k]);
+                if(id.isNull())continue;
+                targets.insert(id);
+                parts[k]=QString::number(scene.objectIndex(id));
+            }
+            parts<<QString::number(scene.objects.at(parts.first().toInt()).angle);
+            row[0]="watch:"+parts.join('|');
+        }
         if (interactionTrigger(event.section(':',0,0)) || event.startsWith("contact:") || event.startsWith("collision:")) {
             QStringList indices;
             for (const auto &s:event.section(':',1).split('|')) {
@@ -694,10 +705,11 @@ static QByteArray playerSource(const PlayWorld &world, const Library &library, Q
     QFile actors(":/scene/actors.py");
     if (!actors.open(QIODevice::ReadOnly)) {error=actors.errorString();return {};}
     QByteArray app = runtime.readAll() + "\n" + chime.readAll();
-    bool extended=false,profile=false,adventure=false;
+    bool extended=false,profile=false,adventure=false,sensors=false;
     const QStringList tools{"cutscene","cameraPath","machine","notify","invoke","avatar","box","body","leap","rig","particles","panel"};
     for(const auto &room:world.rooms) for(auto v:room.rules) {
         const auto row=v.toArray();
+        sensors|=row[0].toString().startsWith("watch:");
         adventure|=usesAction(row,"cutscene") || usesAction(row,"lob") || usesAction(row,"guard") || usesAction(row,"timeline") || usesAction(row,"cameraPath");
         profile|=usesAction(row,"profile");
         for(int i=3;i<row.size();i+=2) extended|=tools.contains(row[i].toString());
@@ -713,6 +725,11 @@ static QByteArray playerSource(const PlayWorld &world, const Library &library, Q
     app+=includeLibrary(logic.readAll());
     app+=includeLibrary(actors.readAll());
     app+="\ncollect()\n";
+    if(sensors) {
+        QFile extra(":/scene/prop_triggers.py");
+        if(!extra.open(QIODevice::ReadOnly)) {error=extra.errorString();return {};}
+        app+=includeLibrary(extra.readAll());
+    }
     if(adventure) {
         QFile extra(":/scene/adventure.py");
         if(!extra.open(QIODevice::ReadOnly)) {error=extra.errorString();return {};}

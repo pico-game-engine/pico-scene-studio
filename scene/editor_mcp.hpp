@@ -2,6 +2,7 @@
 #include "saved_items.hpp"
 #pragma once
 #include "mcp.hpp"
+#include "prop_trigger_editor.hpp"
 #include "editor_mcp_project.hpp"
 #include "editor_mcp_design.hpp"
 #include "editor_mcp_terrain.hpp"
@@ -46,6 +47,7 @@ inline Array graphNodes(const logic::Graph &graph) {
         info["code"]=n.code;
         info["levelCode"]=graph.definitions.value(n.definitionKey());
         info["builtInCode"]=logic::node_code::original(n);
+        if(n.op=="watch")info["trigger"]=prop_trigger::Spec::read(n.value).json();
         if(n.op=="cutscene") info["sequence"]=cutscene::read(n.value);
         if(n.type==logic::Action) info["rule"]=++row;
         info["editor"]=logic::designerLabel(n);
@@ -1152,7 +1154,7 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
             }
             catalog.append(block);
         }
-        return {{"catalog",catalog},{"revision",revision},{"nodes",nodes},{"rules",rows},{"triggers",Arr::fromStringList(v.triggers)},
+        return {{"objectTriggers",kind==GameKind::Room?studio_nodes::triggerChoices():Arr{}},{"catalog",catalog},{"revision",revision},{"nodes",nodes},{"rules",rows},{"triggers",Arr::fromStringList(v.triggers)},
                 {"conditions",Arr::fromStringList(v.tests)},{"actions",Arr::fromStringList(v.actions)}};
     }
     if(name=="graph.presets" && !args.contains("nodeId") && !args.contains("index")) {
@@ -1215,7 +1217,16 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
         if(id.isNull() && args.contains("outcome"))return error("An outcome needs an objectId.");
         const auto op=args["op"].toString();
         QString issue;
-        if(args["shareValue"].toBool()) {
+        if(args.contains("trigger")) {
+            if(id.isNull() || args.contains("outcome") || args.contains("delayMs") || args.contains("shareValue") ||
+               args.contains("index") || args.contains("nodeId"))return error("Choose an objectId and a separate trigger.");
+            const int root=graph.size();
+            issue=studio_nodes::setTrigger(graph,scene,-1,id,args["trigger"].toObject(),op,args["value"].toString());
+            if(issue.isEmpty()) {
+                added=graph.size()-1;
+                details["triggerId"]=graph[root].id.toString(QUuid::WithoutBraces);
+            }
+        } else if(args["shareValue"].toBool()) {
             if(args.contains("value") || args.contains("delayMs") || args.contains("objectId"))
                 return error("A linked action uses its source value and branch.");
             issue=studio_nodes::addLinkedAction(graph,targetIndex,studio_nodes::Catalog(kind),op,added);
@@ -1424,6 +1435,14 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
         if(args["saveScene"].toBool() && (recovered || path(root,file).isEmpty()))
             return error("Save to a workspace scene first.");
         if(args.contains("source") && args["source"].toObject().isEmpty()) return error("Supply the MIDI source and conversion settings.");
+    } else if(name=="graph.update_node" && args.contains("trigger")) {
+        if(targetIndex<0 || targetIndex>=graph.size())return error("Choose an object trigger.");
+        for(auto it=args.begin();it!=args.end();++it)if(!QStringList{"index","nodeId","revision","trigger","preview"}.contains(it.key()))
+            return error("Change the trigger separately.");
+        auto issue=studio_nodes::setTrigger(graph,scene,targetIndex,QUuid(graph[targetIndex].value.section('|',0,0)),args["trigger"].toObject());
+        if(!issue.isEmpty())return error(issue);
+        details["index"]=targetIndex;
+        details["trigger"]=prop_trigger::Spec::read(graph[targetIndex].value).json();
     } else if(name=="graph.update_node" && (args.contains("code") || args.contains("codeScope") || args.contains("resetCode"))) {
         for(auto key:{"choice","value","op","note","stepMs","shareFrom","shareFromId","input","inputId","sequence","track","insertKeyMs"})
             if(args.contains(key))return error("Edit code separately from other node properties.");

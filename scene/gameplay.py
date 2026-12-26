@@ -144,7 +144,7 @@ def _begin_music(value, once=False, paused=False):
         _audio_clock["music"] = [track[3], 0, track[0], len(track[1]) if track[0] else track[4], once, paused]
 
 _bindings, _down = {}, None
-_rt = _profile = _tile_cut = None
+_sensors = _rt = _profile = _tile_cut = None
 _visits = {}
 _remember = False
 
@@ -800,7 +800,11 @@ def _strike(i,params,items,events,budget):
     hp = _counters.get(key,int(maximum))
     if hp>0:
         _counters[key] = max(0,hp-int(damage))
+        if _sensors:
+            _notify_prop("damage",i)
         if not _counters[key]:
+            if _sensors:
+                _notify_prop("defeat",i)
             _actor("destroy",i,"")
             if drop!="-":
                 _give(items,drop)
@@ -819,11 +823,39 @@ def _rule_operand(action, arg, instance):
     return arg
 
 
+def _inventory_action(action,arg,items,args):
+    parts = arg.split("|")
+    name, number = parts[0].split("=")
+    if action=="grant" and number.startswith("arg."):
+        name,count = args[name[4:]],args[number[4:]]
+        if not 1<=count<=9999:
+            return True
+    else:
+        count = int(number)
+    if action=="grant":
+        _give(items,name,count)
+    elif _quantity(items,name)<count:
+        _notice("Need "+parts[0])
+        return False
+    else:
+        _give(items,name,-count)
+        if action=="trade":
+            name, number = parts[1].split("=")
+            _give(items,name,int(number))
+    return True
+
+
 def _dispatch(vm, trigger, rows, score, items, arena, events, instance, budget, args=None):
     global _hp, _max_hp, _music, _profile, _remember
     global _ending, _failed, _random, _dialogue, _asked, _answer
     allowed = True
     admitted = None
+    if _sensors:
+        if trigger in ("start","revisit"):
+            _notify_prop(trigger)
+        elif trigger.startswith(("timer:","signal:")):
+            kind,name = trigger.split(":",1)
+            _notify_prop(kind,instance if kind=="timer" else None,name)
     indices = _by_trigger.get(trigger,()) if rows is _indexed_rows else range(len(rows))
     for index in indices:
         row = rows[index]
@@ -957,24 +989,8 @@ def _dispatch(vm, trigger, rows, score, items, arena, events, instance, budget, 
                 options = arg.split("|")
                 _give(items, options[_roll(len(options))])
             elif action in ("grant","consume","trade"):
-                parts = arg.split("|")
-                name, number = parts[0].split("=")
-                if action=="grant" and number.startswith("arg."):
-                    name,count = args[name[4:]],args[number[4:]]
-                    if not 1<=count<=9999:
-                        continue
-                else:
-                    count = int(number)
-                if action=="grant":
-                    _give(items,name,count)
-                elif _quantity(items,name)<count:
-                    _notice("Need "+parts[0])
+                if not _inventory_action(action,arg,items,args):
                     return False
-                else:
-                    _give(items,name,-count)
-                    if action=="trade":
-                        name, number = parts[1].split("=")
-                        _give(items,name,int(number))
             elif action in ("solid","passable","toggleSolid"):
                 default = arg not in _events or _events[arg]["trigger"]!="touch"
                 _solid[arg] = not _solid.get(arg,default) if action=="toggleSolid" else action=="solid"

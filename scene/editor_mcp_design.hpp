@@ -29,13 +29,7 @@ QJsonObject Editor::designTool(const QString &name,const QJsonObject &args) {
         draft.spawn={args["x"].toDouble(scene.spawn.x()),args["z"].toDouble(scene.spawn.y())};
         draft.heading=args["heading"].toDouble(scene.heading);
         draft.eyeHeight=args["eyeHeight"].toDouble(scene.eyeHeight);
-        if(qAbs(draft.spawn.x())>worldRadius || qAbs(draft.spawn.y())>worldRadius || qAbs(draft.heading)>360 ||
-           draft.eyeHeight<.3 || draft.eyeHeight>3) return error("Invalid player transform.");
-        if(draft.spawn!=scene.spawn || draft.heading!=scene.heading || draft.eyeHeight!=scene.eyeHeight) {
-            auto issue=playerStartError(draft,library);
-            if(!issue.isEmpty()) return error(issue);
-            if(!preview) applyWorldMap(draft);
-        }
+        if(auto issue=updateStart(draft,preview);!issue.isEmpty())return error(issue);
         return {{"x",draft.spawn.x()},{"z",draft.spawn.y()},{"heading",draft.heading},
             {"eyeHeight",draft.eyeHeight},{"revision",revision}};
     }
@@ -122,6 +116,7 @@ QJsonObject Editor::designTool(const QString &name,const QJsonObject &args) {
         if(!issue.isEmpty())return error(issue);
         return {{"id",id},{"changes",plan},{"event",preview?ev.json():scene.objects[i].event.json()},{"revision",revision}};
     }
+    Arr relinked;
     if(name=="object.event") {
         if(o.terrain || (scene.arena && o.asset=="humanoid")) return error("This object has no interaction editor.");
         const auto patch=args["event"].toObject();
@@ -129,6 +124,9 @@ QJsonObject Editor::designTool(const QString &name,const QJsonObject &args) {
         auto data=o.event.json();
         for(auto it=patch.begin();it!=patch.end();++it) {
             const auto key=it.key();
+            const auto limit=interaction_fields::limit(key);
+            if(limit && it.value().toString().size()>interaction_fields::capacity(key,data[key].toString()))
+                return error(QString("%1 accepts up to %2 characters.").arg(key).arg(limit));
             if(key=="id") {
                 if(it.value()!=data["id"]) return error("Keep the event ID unchanged.");
             } else if(key=="openTarget") {
@@ -141,6 +139,10 @@ QJsonObject Editor::designTool(const QString &name,const QJsonObject &args) {
         }
         if(data["trigger"].toString().isEmpty()) {
             if(patch.size()!=1 || !patch.contains("trigger")) return error("Choose touch or interact to enable an event.");
+            if(!o.event.trigger.isEmpty()) {
+                const auto issue=removeComponent(i,"interaction",true);
+                if(!issue.isEmpty())return error(issue);
+            }
             o.event={};
         } else {
             if(data["id"].toString().isEmpty()) data["id"]=QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -154,6 +156,12 @@ QJsonObject Editor::designTool(const QString &name,const QJsonObject &args) {
         draft.objects[i].event=o.event;
         auto issue=draft.checkTargets();
         if(!issue.isEmpty()) return error(issue);
+        if(patch.contains("give") && !o.event.give.isEmpty() && scene.objects.at(i).event.give!=o.event.give &&
+           QSettings("PicoGameEngine","SceneStudio").value("checks/relink",true).toBool()) {
+            for(int j:properties::consumers(scene,i))
+                relinked.append(Obj{{"id",properties::key(scene.objects[j])},{"name",list->item(j+1)->text()},
+                                    {"before",scene.objects[j].event.required},{"after",o.event.give}});
+        }
         if(!preview && scene.objects.at(i).event.json()!=o.event.json()) {
             select(i);
             changeObjectEvent(i,o.event,false,patch.contains("give"));
@@ -162,11 +170,20 @@ QJsonObject Editor::designTool(const QString &name,const QJsonObject &args) {
     } else if(name=="object.update") {
         const auto p=args["properties"].toObject();
         if(p.isEmpty()) return error("Supply an object property.");
+        if(p.contains("removeComponent")) {
+            if(p.size()!=1)return error("Remove one component separately.");
+            const auto key=p["removeComponent"].toString();
+            auto issue=removeComponent(i,key,preview);
+            if(!issue.isEmpty())return error(issue);
+            return {{"revision",revision},{"id",id},{"removeComponent",key},{"preview",preview}};
+        }
         for(auto it=p.begin();it!=p.end();++it) {
             const auto k=it.key();
             if(k=="name" || k=="tags" || k=="layer") {
                 if(!it.value().isString() || it.value().toString().size()>(k=="name"?80:100))
                     return error("Invalid object label "+k);
+            } else if(k=="asset") {
+                if(!it.value().isString())return error("Choose an asset key from asset.list.");
             } else if(k=="scale") {
                 const auto a=it.value().toArray();
                 if(a.size()!=3) return error("Use scale [x,y,z].");
@@ -190,23 +207,52 @@ QJsonObject Editor::designTool(const QString &name,const QJsonObject &args) {
         o.rotationZ=p["roll"].toDouble(o.rotationZ);
         if(qAbs(o.position.x())>worldRadius || qAbs(o.position.y())>worldRadius || qAbs(o.height)>heightLimit ||
            qAbs(o.rotationX)>360 || qAbs(o.rotationZ)>360 || qAbs(o.angle)>360) return error("Transform outside scene limits.");
+        if(p.contains("asset")) {
+            const auto asset=p["asset"].toString();
+            if(auto issue=assetIssue(o,asset);!issue.isEmpty())return error(issue);
+            o.asset=asset;
+        }
         if((o.terrain || !library.value(o.asset).billboard.isEmpty()) && (o.rotationX || o.rotationZ))
             return error("Only yaw is available for this asset.");
         if(o.terrain && (o.height<0 || o.height>terrainBaseLimit)) return error("Invalid terrain base height.");
         if(p["ground"].toBool()) o.height=scene.ground(o.position);
         else if(!p.contains("y") && previous!=o.position) followGround(o,scene,scene,previous);
         const auto &prior=scene.objects.at(i);
-        if(!preview && (prior.position!=o.position || prior.height!=o.height || prior.angle!=o.angle ||
+        if(!preview && (prior.asset!=o.asset || prior.position!=o.position || prior.height!=o.height || prior.angle!=o.angle ||
            prior.rotationX!=o.rotationX || prior.rotationZ!=o.rotationZ || prior.scale!=o.scale ||
            prior.instanceName!=o.instanceName || prior.tags!=o.tags || prior.layer!=o.layer))
             commitObject(i,o,false,false);
     }
-    Arr rules;
-    const auto uuid=o.id.toString(QUuid::WithoutBraces);
+    Arr rules,components;
+    const auto uuid=properties::key(o);
     for(int row=0;row<scene.rules.size();++row)
-        if(QJsonDocument(scene.rules[row].toArray()).toJson(QJsonDocument::Compact).contains(uuid.toUtf8())) rules.append(row+1);
+        if(prop_refs::references(scene.rules[row].toArray(),o.id))rules.append(row+1);
+    if(!o.terrain && !o.placement && !(scene.arena && o.asset=="humanoid")) {
+        const auto graph=logic::sceneGraph(scene.nodeLayout,scene.rules,scene.arena?GameKind::Arena:GameKind::Room);
+        for(const auto &c:properties::components) {
+            const auto b=properties::componentBinding(scene,o,c);
+            if(b.op.isEmpty())continue;
+            Obj entry{{"key",c.key},{"label",c.label},{"ambiguous",b.ambiguous}};
+            if(!b.ambiguous && b.index>=0) {
+                entry["rule"]=b.index+1;
+                const int index=properties::actionIndex(graph,b.index);
+                if(index>=0) {
+                    const auto &node=graph[index];
+                    entry["nodeId"]=node.id.toString(QUuid::WithoutBraces);
+                    Arr shared;
+                    if(!node.sharedValue.isNull())for(const auto &other:graph)
+                        if(other.sharedValue==node.sharedValue && other.id!=node.id)
+                            shared.append(other.id.toString(QUuid::WithoutBraces));
+                    entry["sharedWith"]=shared;
+                }
+            }
+            components.append(entry);
+        }
+    }
+    const SceneryPlan plan(scene);
     return {{"revision",revision},{"id",uuid},{"prefabSource",o.prefab.value("source").toString()},{"prefabOverrides",prefabOverrides(o)},{"asset",o.asset},{"name",o.instanceName},{"tags",o.tags},{"layer",o.layer},
         {"x",o.position.x()},{"y",o.height},{"z",o.position.y()},{"pitch",o.rotationX},{"yaw",o.angle},{"roll",o.rotationZ},
-        {"scale",Arr{o.scale[0],o.scale[1],o.scale[2]}},{"event",o.event.json()},{"rules",rules},
+        {"scale",Arr{o.scale[0],o.scale[1],o.scale[2]}},{"event",o.event.json()},{"rules",rules},{"components",components},{"relinked",relinked},
+        {"streamable",plan.pages(o,library.value(o.asset))},
         {"locked",o.editor->locked},{"hidden",o.editor->hidden},{"terrain",bool(o.terrain)},{"grid",bool(o.placement)}};
 }

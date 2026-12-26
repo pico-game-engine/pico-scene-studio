@@ -3,8 +3,19 @@
 <body>
 <h1>Edit an object beside the scene</h1>
 <p>Hover over a field to check its purpose, range or shortcut. <b>Audio → Interaction FX…</b> and <b>Contact FX…</b> create separate <a href="23-node-editor.html">Scene rules</a>. An interaction effect can play even when the player lacks a required item. Use <b>Success FX…</b> to play only after the item check passes and <b>Denied FX…</b> for a missing item. A failed condition on Object event can block both outcomes.</p>
-<ol><li>Select a locked prop and set its required item.</li><li>Choose <b>Audio → Denied FX…</b>, select a clip and click <b>Use track</b>.</li><li>Open <a href="23-node-editor.html#outcomes">Object Nodes</a>. You should see the clip on the Denied row.</li></ol><p>Use <b>Clear</b> beside a clip to remove that rule.</p>
+<ol><li>Select a locked prop and set its required item.</li><li>Choose <b>Audio → Denied FX…</b>, select a clip and click <b>Use track</b>.</li><li>Open <a href="23-node-editor.html#outcomes">Object Nodes</a>. You should see the clip on the Denied row.</li></ol><p>Use <b>Clear</b> below a clip to remove that rule.</p>
 <p>Choose <b>View → Object Properties</b> or select a free prop and click <b>Design → Properties ↗</b>. Click a section to fold it. Search properties to reveal matching sections. Clear the search to restore your folds. Drag the title to a highlighted edge to <a href="15-workspace.html">dock the panel</a>.</p>
+<h2 id="shortcuts">Open a component editor</h2>
+<ol>
+<li>Select a free prop. Choose <b>Add → State machine</b>, then type <b>state machine</b> in <b>Search properties…</b>. The Behaviour section opens.</li>
+<li>Click <b>Edit state machine</b> or right-click <b>Initial state</b> and choose <b>Edit states</b> for the named rule. With keyboard focus on the field or section heading, press Menu or Shift+F10. If several rules match, use their trigger and node number to choose one.</li>
+<li>Change the initial state, choose <b>OK</b> and then <b>Apply</b> in Scene rules if live updates are off. The new state appears in Properties. <b>Cancel</b> leaves the rule unchanged.</li>
+</ol>
+<p>Right-click <b>Collision</b>, <b>Movement and AI</b>, <b>Animation</b> or <b>Audio</b> for related editors. Use <b>Behaviour</b> for all matching rules, including attachment parents and cutscene tracks. A simple patrol opens its rule in Scene rules. Guard and route actions have dedicated editors. Right-click a model in the <b>Asset</b> list to edit its library source, or a prop in <b>Open target</b> to inspect it without assigning it.</p>
+<h2 id="removal">Remove one component</h2>
+<ol><li>Select the crate and choose <b>Remove → Remove State machine…</b> beside <b>Add</b>. The same action is on the Behaviour heading’s menu.</li>
+<li>Choose <b>Cancel</b> to leave the machine in place. Choose <b>Yes</b> to remove this rule. The crate and other components remain. Ctrl+Z restores the machine.</li></ol>
+<p>Disabled actions explain which dependencies need attention. Clear dependent interaction sounds and retarget requirements first. Use Scene rules for conditional or multiple actions. <b>Remove object…</b> in Scene Objects removes the entire instance.</p>
 <h2>Work from Scene Objects</h2>
 <ol>
 <li>Right-click a crate in <b>Scene Objects</b>, or focus its row and press Menu or Shift+F10. Choose <b>Object Properties</b>. The panel follows that one crate.</li>
@@ -26,21 +37,24 @@
 <li>Click <b>Add → Collectible</b>. Under <b>Interaction</b>, set <b>Give item</b> to <b>Silver Coin</b>. The preset selects <b>Touch</b>, <b>Activate once</b>, <b>Remove after activation</b> and a chime.</li>
 <li>Click <b>Object Nodes</b>. Check that the touch event gives the Silver Coin. Press <b>F5</b> and walk into the crate. It disappears and the inventory gains the coin. Stop Play and save the scene.</li>
 </ol>
+<p>New prompts accept 24 characters, item names 28, and Success and Failure messages 80. Longer text in older scenes stays intact when you edit another field. The line under <b>Give item</b> identifies props affected by automatic item relinking.</p>
 <p>For a door, choose <b>Interact</b> and enter a prompt, required item and failure message. Choose <b>Go to</b> for a room change, <b>Open target</b> for a timed opening, or <b>Finish game</b> for an ending. Clear the current destination or target before switching between them.</p>
 <p><img src="images/object-properties.png" width="680" alt="Vault entrance selected in Beacon Run with the door interaction and its matching Object Nodes graph"></p>
 <h2>Set up collision and patrol</h2>
 <ol>
 <li>Select a free prop in a 3D room. Choose <b>Add → Collision box</b>. Under <b>Collision</b>, choose <b>Shape → Sensor</b> to detect contact without blocking the player. For a solid obstacle, choose <b>Solid box</b> and set <b>Blocking</b> to <b>Solid</b>.</li>
 <li>Choose <b>Fit box to model</b> to recalculate the box after rotating or scaling the prop. Enable <b>Show box in 2D Layout</b> and switch to <b>2D Layout</b>. A dashed outline shows the selected box on the ground. <b>Model</b> removes the custom box.</li>
-<li>Choose <b>Add → Patrol</b>. Adjust the offsets and speed under <b>Movement and AI</b>. Use <b>Edit in Scene rules</b> for paths and signals. Play to see the prop move. Set <b>On start</b> to <b>None</b> to remove this starting motion.</li>
+<li>Choose <b>Add → Patrol</b>. Adjust the offsets and speed under <b>Movement and AI</b>. Use <b>Edit in Scene rules</b> for a patrol, <b>Guard patrol…</b> for guard settings or <b>Edit waypoints…</b> for a route. Play to see the prop move. Set <b>On start</b> to <b>None</b> to remove this starting motion.</li>
 </ol>
 <p>These controls edit the same <a href="36-live-props.html">scene rules</a> as the Node Editor. Apply or revert pending graph edits first. For multiple or conditional startup actions, edit the graph directly. A startup timeline and continuous motion compete for control of the same prop.</p>
 <h2>Connect a switch to sound and state</h2>
 <ol>
 <li>Select a free prop with no interaction in a 3D room and choose <b>Add → Interact</b>, then <b>Add → State machine</b>. Under <b>Behaviour</b>, choose an <b>Initial state</b>. The starter switches between idle and active with each use.</li>
 <li>Choose <b>Add → Sound effect</b> and click <b>Interaction FX…</b>. Edit the pattern in Audio Studio, keep the same prop selected and click <b>Use track</b>.</li>
-<li>Start Play and use the switch. Expand <b>Debug</b> to see the current state. Stop Play and use <b>Clear</b> next to the interaction effect to remove the sound rule before removing its trigger.</li>
+<li>Start Play and use the switch. Expand <b>Debug</b> to see the current state. Stop Play and use <b>Clear</b> below the interaction effect to remove the sound rule before removing its trigger.</li>
 </ol>
+<p>Reopening the same FX keeps your draft. Finish it with <b>Use track</b> or <b>Cancel</b> before switching effects. <b>Shared with</b> lists other uses of the same input. Review them before confirming an update. To edit only one use, choose <b>Make unique</b> in <a href="23-node-editor.html">Scene rules</a> first. Project links open <a href="43-audio-studio.html#shared">Shared clips…</a>.</p>
+<p><img src="images/property-audio.png" width="238" alt="The crate’s Interaction FX with a shared Player contact sound and a separate Clear button in a narrow dock"></p>
 <h2>Find related settings</h2>
 <ul>
 <li><b>Identity</b> stores editor tags and layer names. Multi-select to edit shared labels. Hide, Lock and Solo affect the editor session. Use <b>Appearance</b> to change starting visibility or swap a model.</li>
@@ -50,4 +64,5 @@
 <li><b>Debug</b> shows live state during Play. Player starts, groups, grid pieces, terrain and arena rivals expose different controls. Tile games use the tile painter.</li>
 </ul>
 <p><a href="51-mcp.html#properties">Give a prop an interaction with MCP tools</a>.</p>
+<p>For more than one trigger, open <a href="23-node-editor.html#triggers">Object Nodes → Add Trigger</a>. A prop can listen for proximity, signals or collisions even when the built-in interaction is off.</p>
 </body></html>

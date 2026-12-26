@@ -59,6 +59,20 @@ _motions, _copies, _yaw = {}, {}, {}
 _destroyed, _contacts, _changed = set(), set(), set()
 _pairs, _cues, _scale = [], [], {}
 _children = {}
+_pending_props, _edges, _instances_by_source = [], {}, {}
+_sensor_time = 0
+
+
+def _instances(source):
+    group = _instances_by_source.get(source)
+    if group is None:
+        group = [source]
+        for j in _copies:
+            if _copies[j]==source:
+                group.append(j)
+        _instances_by_source[source] = group
+    return group
+
 _obstacles,_legs = [],{}
 _radius, _budget, _frame_cost, _actor_time = 0, None, 0, 0
 _page_origin = None
@@ -66,7 +80,9 @@ _page_origin = None
 
 def _clear_actors():
     global _radius, _budget, _page_origin, _actor_time, _frame_cost
-    for table in (_children,_scale,_cues,_obstacles,_legs,_shapes,_pages,_models,_buffers,_motions,_copies,_yaw,_destroyed,_contacts,_changed,_pairs):
+    if _sensors:
+        _sensors.clear()
+    for table in (_pending_props,_edges,_instances_by_source,_children,_scale,_cues,_obstacles,_legs,_shapes,_pages,_models,_buffers,_motions,_copies,_yaw,_destroyed,_contacts,_changed,_pairs):
         table.clear()
     _radius, _budget, _page_origin, _actor_time, _frame_cost = 0, None, None, ticks_ms(), 0
 
@@ -239,6 +255,15 @@ def _copy_actor(i,x,z,slot=None):
         table.pop(slot,None)
     for group in (_destroyed,_disabled,_invisible,_hidden):
         group.discard(slot)
+    if slot in _copies:
+        for key in list(_edges):
+            if key[1]==slot or key[2]==slot:
+                del _edges[key]
+        for key in list(_contacts):
+            if key[1]==slot or key[2]==slot:
+                _contacts.discard(key)
+        _pending_props[:] = [e for e in _pending_props if e[1]!=slot]
+    _instances_by_source.clear()
     _copies[slot] = _copies.get(i,i)
     _legs.pop(slot,None)
     if _rt:
@@ -286,18 +311,25 @@ def _actor(action,i,arg):
         a,b = args
         if action=="duplicate":
             a,b = a+x,b+z
-        if _copy_actor(i,a,b)<0:
+        slot = _copy_actor(i,a,b)
+        if slot<0:
             _notice("Instance limit reached")
+        elif _sensors:
+            _notify_prop("spawn",slot)
         return
     if i in _destroyed:
         return
     _changed.add(i)
     if action=="move":
         _pose(i,x+args[0],z+args[1])
+        if _sensors:
+            _notify_prop("moved",i)
     elif action=="rotate":
         _pose(i,x,z,radians(args[0]))
     elif action=="destroy":
         _destroyed.add(i)
+        if _sensors:
+            _notify_prop("destroy",i)
         _hidden.add(i)
         _motions.pop(i,None)
     elif action=="idle":
@@ -323,6 +355,8 @@ def _advance_actors():
                 if finished is None:
                     finished = []
                 finished.append(i)
+                if _sensors:
+                    _notify_prop("animated",i)
             continue
         if mode=="guard":
             tx,tz = _watch(i,m,x,z,d,now,dt)
@@ -330,6 +364,8 @@ def _advance_actors():
             if mode=="route":
                 tx,tz = m[9][phase]
                 if (tx-x)**2+(tz-z)**2<.000001:
+                    if _sensors:
+                        _notify_prop("waypoint",i)
                     m[7] = (phase+1)%len(m[9])
                     tx,tz = m[9][m[7]]
                     _legs.pop(i,None)
@@ -345,6 +381,8 @@ def _advance_actors():
             tx,tz = (hx,hz) if back else (ex,ez)
             if (tx-x)**2+(tz-z)**2 <= (dt*speed)**2:
                 m[8] = not back
+                if _sensors:
+                    _notify_prop("moved",i)
         elif mode=="wander":
             m[7] += dt*speed/radius
             tx,tz = hx+.7*radius*sin(m[7]),hz+.7*radius*sin(m[7]*1.73)
@@ -373,33 +411,51 @@ def _intersects(i,j):
                     z+a[2]<=v+d[2] and z+b[2]>=v+c[2] and h+a[1]<=y+d[1] and h+b[1]>=y+c[1])
     x,z,a,b,h,_ = _objects[i]
     if j<0:
-        u,v,c,d,y = _x,_z,(-.25,0,-.25),(.25,1.4,.25),_ground_at(_x,_z)
-    else:
-        u,v,c,d,y,_ = _objects[j]
+        # Reject distant contacts before sampling terrain under the player.
+        if x+a[0]>_x+.25 or x+b[0]<_x-.25 or z+a[2]>_z+.25 or z+b[2]<_z-.25:
+            return False
+        ground = _ground_at(_x,_z)
+        return h+a[1]<=ground+1.4 and h+b[1]>=ground
+    u,v,c,d,y,_ = _objects[j]
     return (x+a[0]<=u+d[0] and x+b[0]>=u+c[0] and z+a[2]<=v+d[2] and
             z+b[2]>=v+c[2] and h+a[1]<=y+d[1] and h+b[1]>=y+c[1])
 
 
 def _collisions(vm):
     global _contacts
-    now,events = set(),[]
+    now = set()
     for name,left,right in _pairs:
-        for i in [left]+[k for k in _copies if _copies[k]==left]:
+        others = _instances(right) if right>=0 else None
+        for i in _instances(left):
             if i in _hidden:
                 continue
-            for j in [right]+[k for k in _copies if _copies[k]==right]:
+            if others is None:
+                if _intersects(i,-1):
+                    key = (name,i,-1)
+                    now.add(key)
+                    if key not in _contacts:
+                        _pending_props.append((name,i))
+                continue
+            for j in others:
                 if j in _hidden or not _intersects(i,j):
                     continue
                 key = (name,i,j)
                 now.add(key)
                 if key not in _contacts:
-                    events.append(key)
+                    _pending_props.append((name,i))
     _contacts = now
-    for name,i,j in events:
+    if _sensors:
+        _poll_props()
+    count = min(64,len(_pending_props))
+    for _ in range(count):
+        # A spawn can reuse a destroyed slot and retire its pending events.
+        if not _pending_props:
+            break
+        name,i = _pending_props.pop(0)
         _rules(vm,name,_logic,0,_inventory,instance=i)
         if _ending or _dialogue or _restored or (_rt and _rt.panel):
             break
-    return bool(events)
+    return bool(count)
 
 
 def _actor_snapshot():
@@ -408,7 +464,7 @@ def _actor_snapshot():
         x,z = _objects[i][:2]
         angle = _billboards[i][4] if i in _billboards else _yaw.get(i,0)
         rows.append([i,_copies.get(i,-1),x,z,angle,i in _destroyed,list(_motions.get(i,())),_objects[i][4],_scale.get(i,1)])
-    return [rows,list(_contacts)]
+    return [rows,list(_contacts),[(key,list(l)) for key,l in _edges.items()],list(_pending_props)]
 
 
 def _restore_actors(value):
@@ -424,6 +480,12 @@ def _restore_actors(value):
             _motions[i] = list(motion)
         if i in _events and _events[i]["remove"] and (_room,_events[i]["id"]) in _done:
             _hidden.add(i)
+    _pending_props.clear()
+    _edges.clear()
+    if len(value)>3:
+        for key,latch in value[2]:
+            _edges[tuple(key)] = list(latch)
+        _pending_props.extend(value[3])
     for key in value[1]:
         _contacts.add(tuple(key))
     _stream()
@@ -503,10 +565,12 @@ def _draw_budget(draw):
     draw.text(Vector(x+2,y+h-16),_fit_text(draw,text,w-4),0xfac0 if warn and not _mono else 0xffff)
 
 
-def _clear_segment(a,b):
+def _clear_segment(a,b,sight=False):
     x,z = a
     dx,dz = b[0]-x,b[1]-z
     for l,t,r,h in _obstacles:
+        if sight and ((l<=x<=r and t<=z<=h) or (l<=b[0]<=r and t<=b[1]<=h)):
+            continue
         lo,hi = 0,1
         if abs(dx)<1e-8:
             if x<l or x>r:

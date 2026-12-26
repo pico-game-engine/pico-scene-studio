@@ -31,6 +31,13 @@ inline QList<Finding> inspectGraph(const QJsonArray &rows,const Scene &scene,int
         auto target=[&](QString id) {
             if(scene.objectIndex(QUuid(id))<0) warn("Missing prop · pick an existing target");
         };
+        if(event.startsWith("watch:")) {
+            target(event.mid(6).section('|',0,0));
+            const auto source=event.section('|',1,1);
+            if(source=="signal" || source=="timer")events.insert(source+":"+event.section('|',2,2));
+            auto partner=event.section('|',2,2);
+            if(!QUuid(partner).isNull())target(partner);
+        }
         if(interactionTrigger(event.section(':',0,0)) || event.startsWith("contact:") || event.startsWith("collision:"))
             for(const auto &id:event.section(':',1).split('|')) target(id);
         auto link=[&](QString key,bool immediate=false) {

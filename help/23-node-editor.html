@@ -118,7 +118,7 @@ else:
 <li>Open <a href="12-exploration.html">Beacon Run</a>. Right-click the brass key in the 3D view and choose <b>Nodes</b>. The dock opens on <b>Object · brass-key #7</b>.</li>
 <li>Right-click the <b>Give item</b> header and choose <b>Copy logic</b>. Select the crate. Right-click the empty object graph and choose <b>Paste logic</b>. The crate gets its own pickup event. Choose <b>Edit → Undo</b> to restore the crate.</li>
 </ol>
-<p><img src="images/object-node-pie.png" width="610" alt="Beacon Run with Copy logic highlighted in the brass key’s object node pie"></p>
+<p><img src="images/object-node-pie.png" width="610" alt="Object node wheel with Copy logic on the brass key in Beacon Run"></p>
 <p>On a prop without logic, choose <b>Add event</b>. Once it has a trigger, the same slice becomes <b>Add Action</b>. <b>Frame Object</b> centers the prop in the scene. <b>Save Group</b> stores a reusable event without a destination.</p>
 <ol>
 <li>Right-click empty space in the 3D view and choose <b>Scene Nodes</b>. In <b>Scene rules</b>, right-click the dotted background and choose <b>Add Rule</b>. Three connected nodes appear.</li>
@@ -128,6 +128,28 @@ else:
 <p>Use <b>Edit</b> to change a value or choose an operation. <b>Duplicate</b> copies selected scene nodes together, keeping their input connections. Check the red sockets before applying a rule. On empty graph space, choose <b>Trigger</b>, <b>Condition</b> or <b>Action</b> for a single node.</p>
 <p>With the canvas focused, press <b>Shift+F10</b> or the <b>Menu</b> key for the selection. Use arrows and <b>Enter</b> to choose a slice, or <b>Esc</b> to cancel. Right-click an input socket to disconnect a scene wire or open the object node’s options. <a href="17-pie-menus.html">Customize the wheels</a> separately.</p>
 <p>Try <a href="35-gameplay-nodes.html">Twin Locks and Market Day</a> for <b>Object event</b>, <b>Pick in view</b>, signals, shop dialogue and named saves.</p>
+<h2 id="triggers">Add several triggers to one prop</h2>
+<p>In 3D rooms the <b>Trigger</b> selector controls one built-in interaction. <b>No event</b> leaves independent branches active. <b>Touch object</b> runs automatically near the surface. <b>Interact</b> uses E on desktop or Center on PicoCalc. <b>Attempt</b>, <b>Success</b> and <b>Denied</b> belong to that interaction. <b>Contact</b> also works on its own.</p>
+<ol>
+<li>In Beacon Run, right-click the wooden door and choose <b>Nodes</b>. Use <b>Expand Graph</b> or Ctrl+Shift+Space for more room.</li>
+<li>Click <b>Add Trigger</b>. Choose <b>Proximity · Player enters range</b>, set <b>Distance</b> to 300 cm, choose <b>Show message</b> as the <b>First action</b> and enter “Welcome” in <b>Value</b>. Click <b>Apply</b>.</li>
+<li>Add a second branch with <b>Player leaves range</b> and “Goodbye”. In Play, approach the door and walk away. The two messages appear on opposite crossings. The original key check still works.</li>
+<li>Right-click the trigger header and choose <b>Edit object trigger…</b>. With the header selected, Menu or Shift+F10 opens the same wheel. <b>Cancel</b> discards the form. Select a header and use <b>Add Action…</b> to extend it. Open a linked step in <b>Scene rules</b> to wire conditions or Else. Apply staged scene edits there.</li>
+<li>Select the independent header and click <b>Remove Trigger</b> or press Delete. Review the connected nodes. Cancel keeps the branch. Undo restores a removed branch. <b>Clear Event</b> is for the built-in interaction.</li>
+</ol>
+<p><img src="images/object-triggers.png" width="460" alt="Edit object trigger for the wooden door with a 300 cm range, cooldown and Run once"></p>
+<h3>Choose when a branch runs</h3>
+<ul>
+<li><b>Proximity</b> measures horizontal distance from the prop’s origin. Enter fires on the first inside sample, including starting inside. Leave fires after going 5 cm beyond the distance. <b>While in range</b> repeats at <b>Hold / repeat</b>.</li>
+<li><b>Interaction</b> checks E or Center within range. Hold triggers after the specified milliseconds. Release fires when the button comes up in range. Moving away cancels. An existing Interact event still runs on press.</li>
+<li><b>Contact</b> uses the collision boxes and masks. Choose begins, ends or <b>While touching</b> for the player, or choose <b>Collision with object</b> or <b>Collision ends</b> and an <b>Other prop</b>. The first prop owns the action. Each spawned pair is tracked separately.</li>
+<li><b>Detection</b> uses a horizontal view cone and the navigation obstacles baked for the room. Looking uses the player’s heading. Detected and Lost use the prop’s facing. These are visibility changes, with no vertical or moving-wall occlusion test.</li>
+<li><b>Lifecycle</b> covers scene start, remembered room revisits, spawning a copy and destroying or removing a prop. <b>Combat</b> follows Damage enemy. A lethal strike can trigger damage, defeat and destruction.</li>
+<li><b>Movement</b> covers a Move action or completed patrol leg, reaching a route or guard waypoint, and the end of a prop timeline. <b>State changes</b> use a named state on the prop’s state machine.</li>
+<li><b>Signals and timers</b> listen by name. Signals are broadcast. Avoid emitting the same signal from its own handler. When 64 events are waiting, repeated notifications for the same subscription and instance are combined. An instance timer belongs to the prop that started it. A scene timer can reach all matching props.</li>
+</ul>
+<p><b>Run once</b> and <b>Cooldown</b> apply per subscription and instance. Identical settings share one event and run all its matching actions in rule order. Use at least 50 ms for Hold / repeat. The player remembers active overlaps and pending contacts when a question interrupts a batch. During Play, only the matching action path lights up. Hover a conditional action to see the full test.</p>
+<p>Use <a href="51-mcp.html#object-triggers">structured object triggers over MCP</a> for the same workflow. Arena and tile scenes have their own trigger sets.</p>
 <h2 id="contact">Build a Contact action without an event</h2>
 <ol>
 <li>Open <b>Locked Chest</b> and double-click the wooden table in <b>Scene Objects</b>. Leave the trigger empty.</li>

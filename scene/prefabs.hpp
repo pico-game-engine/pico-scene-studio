@@ -1,5 +1,6 @@
 #pragma once
 #include "document.hpp"
+#include "prop_trigger.hpp"
 #include "gameplay.hpp"
 #include "subgraphs.hpp"
 #include "project_assets.hpp"
@@ -28,7 +29,7 @@ inline QSet<int> propRows(const QJsonArray &rows,const QSet<QUuid> &members,bool
     for(int i=0;i<rows.size();++i) {
         const auto row=rows[i].toArray();
         const auto trigger=row[0].toString();
-        if(interactionTrigger(trigger.section(':',0,0)) || trigger.startsWith("contact:") || trigger.startsWith("collision:"))
+        if(interactionTrigger(trigger.section(':',0,0)) || trigger.startsWith("watch:") || trigger.startsWith("contact:") || trigger.startsWith("collision:"))
             for(const auto &id:trigger.section(':',1).split('|')) if(members.contains(QUuid(id)))result.insert(i);
         if(startup && trigger=="start")
             for(int k=3;k<row.size();k+=2)
@@ -54,7 +55,7 @@ inline QSet<QUuid> physicalRuleTargets(const QJsonArray &rows) {
     QSet<QUuid> targets;
     for(const auto &row:rows) {
         const auto trigger=row.toArray().at(0).toString();
-        if(trigger.startsWith("contact:") || trigger.startsWith("collision:"))
+        if(trigger.startsWith("watch:") || trigger.startsWith("contact:") || trigger.startsWith("collision:"))
             for(const auto &id:trigger.section(':',1).split('|'))targets.insert(QUuid(id));
     }
     targets.remove(QUuid());
@@ -122,7 +123,14 @@ inline QJsonArray instanceRules(const QJsonArray &rules,const QMap<QUuid,QUuid> 
     for (auto v:rules) {
         auto row=v.toArray();
         const auto trigger=row[0].toString(),event=trigger.section(':',0,0),arg=trigger.section(':',1);
-        if (interactionTrigger(event) || event=="contact" || event=="collision") row[0]=event+":"+link(arg);
+        if (event=="watch" || interactionTrigger(event) || event=="contact" || event=="collision") row[0]=event+":"+link(arg);
+        if(event=="watch" && (arg.section('|',1,1)=="signal" || arg.section('|',1,1)=="timer")){
+            auto parts=link(arg).split('|');
+            if(parts.size()==8) {
+                parts[2]=names.value(parts[2],parts[2]);
+                row[0]="watch:"+parts.join('|');
+            }
+        }
         if (event=="signal" || event=="timer" || event=="choice" || event=="function") {
             auto key=arg.section('=',0,0).section('|',0,0);
             row[0]=event+":"+names.value(key,key)+arg.mid(key.size());
@@ -205,16 +213,16 @@ inline QString prepareBehavior(Scene &draft,const QSet<QUuid> &targets,QUuid sou
     QSet<QString> pairs;
     for(const auto &v:rules) {
         const auto trigger=v.toArray()[0].toString();
-        if(!trigger.startsWith("collision:"))continue;
+        if(!trigger.startsWith("collision:") && !(trigger.startsWith("watch:") && !QUuid(trigger.section('|',2,2)).isNull()))continue;
         for(auto id:targets) {
             auto parts=trigger.section(':',1).split('|');
             for(auto &p:parts)if(QUuid(p)==source)p=id.toString(QUuid::WithoutBraces);
-            pairs.insert("collision:"+parts.join('|'));
+            pairs.insert(trigger.section(':',0,0)+":"+parts.join('|'));
         }
     }
     roots.removeIf([&](int i) {
         const auto t=draft.rules[i].toArray()[0].toString();
-        return t.startsWith("collision:") && !pairs.contains(t);
+        return (t.startsWith("collision:") || (t.startsWith("watch:") && !QUuid(t.section('|',2,2)).isNull())) && !pairs.contains(t);
     });
     const auto candidates=linkedRows(draft.rules,roots);
     QSet<int> retained;
@@ -273,9 +281,10 @@ inline QString behaviorDetails(const Scene &scene,const QJsonObject &plan) {
             auto text=logic::caption(op);
             if(trigger.contains(':')) {
                 auto args=trigger.section(':',1).split('|');
-                if(op=="collision" || op=="contact" || interactionTrigger(op))
+                if(op=="watch")text+=" "+label(args.first())+" · "+prop_trigger::Spec::read(trigger.mid(6)).label();
+                else if(op=="collision" || op=="contact" || interactionTrigger(op))
                     for(auto &id:args)id=label(id);
-                text+=" "+args.join(" / ");
+                if(op!="watch")text+=" "+args.join(" / ");
             }
             if(row[1]=="chain") {
                 for(const auto &test:row[2].toArray()) {

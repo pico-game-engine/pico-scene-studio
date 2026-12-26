@@ -439,6 +439,31 @@ struct StudioTest {
     }
 
     static void mechanics(const QDir &root) {
+        {
+            Scene level;
+            Object a,b;
+            a.asset=b.asset="crate";
+            level.objects<<a<<b;
+            const auto left=a.id.toString(QUuid::WithoutBraces),right=b.id.toString(QUuid::WithoutBraces);
+            auto assets=readLibrary();
+            Preview player(level,assets);
+            player.resize(360,270);
+            player.rebuild(level);
+            CHECK(!player.setMode(Preview::Playing));
+            level.rules=QJsonArray{QJsonArray{"collision:"+left+"|"+right,"always","","add","hits=1"},
+                 QJsonArray{"watch:"+left+"|enter||700|0|0|1|0","always","","add","nearby=1"}};
+            CHECK(validateRules(level.rules,GameKind::Room).isEmpty() && level.checkTargets().isEmpty());
+            player.updateRules();
+            QTest::qWait(135);
+            CHECK(player.liveActors() && player.liveState()->counters["hits"]==1 && player.liveState()->counters["nearby"]==1);
+            player.updateRules();
+            QTest::qWait(75);
+            CHECK(player.liveState()->counters["hits"]==1 && player.liveState()->counters["nearby"]==1);
+            level.rules={};player.updateRules();
+            CHECK(player.liveActors()->triggers.isEmpty() && player.liveActors()->watches.isEmpty());
+            player.setMode(Preview::Editing);
+        }
+
         using namespace logic;
         loadEditorAppearance();
         const auto example=QFileInfo(__FILE__).dir().filePath("../examples/Shield Practice.picoscene");
@@ -1698,10 +1723,86 @@ struct StudioTest {
         CHECK(!host.nodePanel->isVisible());
         clickRow(7);
         CHECK(events->isVisible() && events->graph.first().op=="touch");
+        if(!output.isEmpty()) {
+            host.nodeEditor->expandGraph->setChecked(true);
+            QTest::qWait(70);
+        }
         capture("object-nodes");
         QTest::keyClick(host.list,Qt::Key_Down);
         CHECK(host.selected==7 && events->isVisible() && events->graph.first().op=="prompt");
         capture("door-nodes");
+        {
+            auto *add=host.nodeEditor->findChild<QPushButton*>("AddObjectTrigger");
+            CHECK(add && add->isVisible() && add->isEnabled());
+            auto tool=[&]{
+                QTest::qWait(35);
+                for(auto *w:host.findChildren<QDialog*>("ObjectTriggerEditor"))if(w->isVisible())return w;
+                return static_cast<QDialog*>(nullptr);
+            };
+            add->click();
+            auto *form=tool();
+            CHECK(form);
+            auto *kind=form->findChild<QComboBox*>("ObjectTriggerKind");
+            CHECK(kind && kind->count()==26);
+            kind->setCurrentIndex(kind->findData("collision"));
+            auto *buttons=form->findChild<QDialogButtonBox*>();
+            buttons->button(QDialogButtonBox::Apply)->click();
+            CHECK(form->isVisible() && serialize(host.scene,host.library)==saved);
+            kind->setCurrentIndex(kind->findData("enter"));
+            form->findChild<QLineEdit*>("TriggerValue")->setText("Welcome");
+            buttons->button(QDialogButtonBox::Apply)->click();
+            QTest::qWait(70);
+            CHECK(!host.scene.rules.isEmpty() && events->isVisible());
+            CHECK(host.scene.rules.last().toArray()[0].toString().startsWith("watch:"+host.scene.objects[7].id.toString(QUuid::WithoutBraces)+"|enter|"));
+            int trigger=-1;
+            for(int i=0;i<events->graph.size();++i)if(events->graph[i].op=="watch")trigger=i;
+            CHECK(trigger>0);
+            const auto prior=serialize(host.scene,host.library);
+            for(bool keyboard:{false,true}) {
+                events->selected={keyboard?trigger:0};
+                const auto scale=100./(events->world({100,0}).x()-events->world({0,0}).x());
+                auto hit=((events->graph[trigger].pos+QPointF(30,14)-events->world({}))*scale).toPoint();
+                QTimer::singleShot(0,events,[events]{
+                    auto *pie=events->window()->findChild<QWidget*>("CanvasPie");
+                    CHECK(pie);
+                    for(auto *b:pie->findChildren<QPushButton*>())if(b->text().startsWith("Edit object trigger")){b->click();return;}
+                    CHECK(false);
+                });
+                if(keyboard)QTest::keyClick(events,Qt::Key_F10,Qt::ShiftModifier);
+                else QTest::mouseClick(events,Qt::RightButton,{},hit);
+                form=tool();
+                CHECK(form);
+                capture("object-triggers",form->parentWidget()->parentWidget());
+                kind=form->findChild<QComboBox*>("ObjectTriggerKind");
+                CHECK(kind && kind->currentData()=="enter");
+                kind->setCurrentIndex(kind->findData("leave"));
+                form->findChild<QDialogButtonBox*>()->button(keyboard?QDialogButtonBox::Apply:QDialogButtonBox::Cancel)->click();
+                if(!keyboard)CHECK(serialize(host.scene,host.library)==prior);
+            }
+            CHECK(host.scene.rules.last().toArray()[0].toString().contains("|leave|"));
+            host.history.undo();
+            CHECK(serialize(host.scene,host.library)==prior);
+            host.select(7);host.openNodes();QTest::qWait(40);
+            events->selected={trigger};events->refresh();
+            auto *remove=host.nodeEditor->findChild<QPushButton*>("RemoveObjectNode");
+            CHECK(remove->text()=="Remove Trigger" && remove->isEnabled());
+            for(bool cancel:{true,false}) {
+                QTimer::singleShot(0,&host,[cancel]{
+                    auto *review=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                    CHECK(review);
+                    review->button(cancel?QMessageBox::Cancel:QMessageBox::Yes)->click();
+                });
+                remove->click();
+                if(cancel)CHECK(serialize(host.scene,host.library)==prior);
+            }
+            CHECK(host.scene.rules.isEmpty());
+            host.history.undo();
+            CHECK(serialize(host.scene,host.library)==prior);
+            host.history.undo();
+            CHECK(serialize(host.scene,host.library)==saved);
+            host.select(7);host.openNodes();QTest::qWait(40);
+        }
+
         // Both removal entry points must change the denied message only.
         for(bool viaMenu:{true,false}) {
             int denied=-1;
@@ -1850,6 +1951,7 @@ struct StudioTest {
         host.history.undo();
         CHECK(serialize(host.scene,host.library)==saved);
         nodes->setChecked(false);
+        if(!output.isEmpty())host.nodeEditor->expandGraph->setChecked(false);
         sample("Round Trip");
         host.layoutView->select(0);
         CHECK(canvas->isVisible() && canvas->current()>=0 && canvas->graph[canvas->current()].op=="route");
@@ -4707,6 +4809,153 @@ fi
         CHECK(conflict.ambiguous);
         QJsonArray edited,layout;
         CHECK(!properties::patch(w.scene,conflict,{},edited,layout).isEmpty() && existing==w.scene.rules);
+
+        // A legacy interaction must survive a checkbox edit in the other editor.
+        Scene sample=w.scene;
+        sample.rules={};sample.nodeLayout={};
+        for(auto &o:sample.objects)o.event={};
+        sample.objects[door].position=sample.spawn+QPointF(8,0);
+        const auto longKey=QString(39,'K');
+        auto &pickup=sample.objects[crate].event;
+        pickup.trigger="interact";pickup.id="pickup";pickup.give=longKey;
+        pickup.prompt=QString(40,'P');pickup.message=QString(95,'M');pickup.otherwise=QString(90,'F');
+        auto &gate=sample.objects[door].event;
+        gate.trigger="interact";gate.id="gate";gate.required=longKey;
+        w.setDocument(sample,root.filePath("legacy.picoscene"),{});
+        w.select(crate);w.inspectorPanel->open();QTest::qWait(80);
+        CHECK(panel->findChild<QLineEdit*>("PropertyGive")->text()==longKey);
+        button("Object Nodes")->click();QTest::qWait(70);
+        for(auto *cb:w.nodeEditor->findChildren<QCheckBox*>())
+            if(cb->text()=="Run once" && cb->isVisible()){cb->click();break;}
+        auto expected=pickup;expected.once=true;
+        CHECK(w.scene.objects[crate].event.json()==expected.json());
+        CHECK(w.save(false));
+        CHECK(readSceneFile(w.file,w.library,saved).isEmpty());
+        CHECK(saved.objects[crate].event.json()==expected.json() && saved.objects[door].event.required==longKey);
+        CHECK(!w.removeComponent(crate,"interaction",true).isEmpty());
+        w.select(-1);QTest::qWait(40);
+        w.x->setValue(sample.objects[door].position.x());
+        CHECK(w.scene.spawn==sample.spawn && playerStartError(w.scene,w.library).isEmpty());
+        CHECK(panel->findChild<QLabel*>("PropertyNotice")->text().contains("overlaps"));
+
+        const auto child=properties::key(sample.objects[door]);
+        const auto cut=QString(R"({"name":"Lift","duration":1500,"frames":[[0,"camera",0,0,1.4,0,1],[1500,"camera",1,0,2,0,1],[0,"%1",0,0,0,0,1],[1500,"%1",0,0,1,0,1]]})").arg(id);
+        for(QString op:{"attach","cutscene"}) {
+            auto room=sample;room.objects[crate].event={};room.objects[door].event={};
+            room.rules={QJsonArray{"start","always","","stream","12"},
+                        QJsonArray{"start","always","",op,op=="attach"?child+"|"+id:cut}};
+            CHECK(validateRules(room.rules,GameKind::Room).isEmpty() && room.checkTargets().isEmpty());
+            w.setDocument(room,root.filePath("references.picoscene"),{});w.select(crate);
+            w.inspectorPanel->open();search->clear();QTest::qWait(70);
+            CHECK(w.nodeEditor->ruleForProp(QUuid(id))>=0);
+            button("Behaviour")->setChecked(true);button("Performance")->setChecked(true);
+            QStringList labels;
+            for(auto *l:panel->findChildren<QLabel*>())if(l->isVisible())labels<<l->text();
+            CHECK(labels.join(" ").contains("Rule 2") && labels.join(" ").contains("Resident · gameplay reference"));
+            CHECK(!SceneryPlan(room).pages(room.objects[crate],w.library.value("crate")));
+        }
+        // Verify direct editing and removal from a saved graph with shared FX.
+        const QString fx="LongSoundEffect|95|660,880,1320";
+        sample.rules={QJsonArray{"object:"+id,"always","","sound",fx},
+                      QJsonArray{"contact:"+id,"always","","sound",fx},
+                      QJsonArray{"start","always","","machine",id+"|idle;idle,use,active,-,0;active,use,idle,-,0"},
+                      QJsonArray{"start","always","","guard",id+"|"+actorDefault("guard")}};
+        auto graph=logic::fromRules(sample.rules);
+        CHECK(logic::shareValue(graph,2,5).isEmpty());
+        sample.nodeLayout=logic::encode(graph);
+        CHECK(validateRules(sample.rules,GameKind::Room).isEmpty());
+        w.setDocument(sample,root.filePath("components.picoscene"),{});
+        w.select(door);w.inspectorPanel->open();QTest::qWait(50);
+        list->scrollToItem(list->item(crate+1));
+        list->customContextMenuRequested(list->visualItemRect(list->item(crate+1)).center());
+        choosePopup("Object Properties");QTest::qWait(60);CHECK(w.selected==crate);
+        for(QString term:{"Success FX","Denied FX","Contact FX","state machine","Object Nodes","Asset Editor","Field of view","Rotation X"}) {
+            search->setText(term);
+            bool found=false;
+            for(auto *b:panel->findChildren<QToolButton*>("PropertySection"))found|=b->isVisible();
+            CHECK(found);
+        }
+        CHECK(panel->findChild<QDoubleSpinBox*>("MotionField3")->maximum()==20);
+        CHECK(panel->findChild<QDoubleSpinBox*>("MotionField1")->minimum()==1);
+        search->setText("state machine");
+        auto *state=panel->findChild<QComboBox*>("PropertyInitialState");
+        w.activateWindow();QTest::qWait(60);state->setFocus();QTest::qWait(30);
+        CHECK(state->isVisible() && state->hasFocus());
+        QTest::keyClick(state,Qt::Key_F10,Qt::ShiftModifier);
+        auto *popup=qobject_cast<QMenu*>(QApplication::activePopupWidget());
+        CHECK(popup);
+        QString editState;
+        for(auto *a:popup->actions())if(a->text().startsWith("Edit states"))editState=a->text();
+        CHECK(!editState.isEmpty());choosePopup(editState);
+        tool(w,"State machine")->reject();QTest::qWait(60);
+        CHECK(w.scene.rules==sample.rules && !w.nodeEditor->pending());
+        button("Edit state machine")->click();
+        auto *form=tool(w,"State machine");
+        form->findChild<QLineEdit*>()->setText("active");
+        form->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        CHECK(w.nodeEditor->apply());
+        CHECK(properties::binding(w.scene.rules,id,{"machine"}).value.startsWith("active;"));
+        w.history.undo();QTest::qWait(60);CHECK(w.scene.rules==sample.rules);
+        auto *removeComponent=panel->findChild<QPushButton*>("RemoveComponent");
+        CHECK(removeComponent && removeComponent->isVisible());
+        for(bool apply:{false,true}) {
+            removeComponent->menu()->popup(removeComponent->mapToGlobal(QPoint()));
+            QTimer::singleShot(30,&w,[apply]{
+                auto *box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                CHECK(box);box->button(apply?QMessageBox::Yes:QMessageBox::Cancel)->click();
+            });
+            choosePopup("Remove State machine…");QTest::qWait(60);
+            CHECK((properties::binding(w.scene.rules,id,{"machine"}).index<0)==apply);
+        }
+        w.history.undo();QTest::qWait(70);CHECK(w.scene.nodeLayout==sample.nodeLayout);
+        w.nodePanel->toggleAction()->setChecked(false);
+        w.resize(900,650);w.resizeDocks({ins},{238},Qt::Horizontal);
+        search->setText("Audio");QTest::qWait(80);
+        auto *fxButton=button("Interaction FX…");
+        CHECK(fxButton->width()>=fxButton->minimumSizeHint().width() && fxButton->toolTip().contains("Shared with"));
+        CHECK(w.inspectorPanel->findChild<QScrollArea*>()->horizontalScrollBar()->maximum()==0);
+        capture("property-audio",ins);
+        fxButton->click();QTest::qWait(70);
+        auto *track=w.audio->findChild<QLineEdit*>("TrackName");
+        CHECK(track && track->text()=="LongSoundEffect");
+        track->selectAll();QTest::keyClicks(track,"Changed");
+        fxButton->click();QTest::qWait(60);CHECK(track->text()=="Changed");
+        for(bool apply:{false,true}) {
+            QTimer::singleShot(30,&w,[apply]{
+                auto *box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                CHECK(box && box->windowTitle()=="Shared sound");
+                box->button(apply?QMessageBox::Yes:QMessageBox::Cancel)->click();
+            });
+            use->click();QTest::qWait(80);
+            for(int i:{0,1})CHECK(w.scene.rules[i].toArray()[4].toString().startsWith(apply?"Changed|":"LongSoundEffect|"));
+        }
+        w.history.undo();QTest::qWait(50);
+        CHECK(w.scene.rules==sample.rules && w.scene.nodeLayout==sample.nodeLayout);
+        // Inspect a different target from the open list without assigning it.
+        search->setText("Open target");w.activateWindow();QTest::qWait(80);
+        auto *targets=panel->findChild<QComboBox*>("PropertyTarget");
+        const int row=targets->findData(child);CHECK(row>0 && targets->currentIndex()==0);
+        const auto history=w.history.index();
+        for(bool inspect:{false,true}) {
+            targets->showPopup();QTest::qWait(50);
+            auto *view=targets->view();
+            const auto idx=targets->model()->index(row,0);
+            view->scrollTo(idx);
+            const auto point=view->visualRect(idx).center();
+            if(inspect) {
+                QContextMenuEvent rightClick(QContextMenuEvent::Mouse,point,view->viewport()->mapToGlobal(point));
+                QApplication::sendEvent(view->viewport(),&rightClick);
+            } else {
+                view->setCurrentIndex(idx);view->setFocus();
+                QTest::keyClick(view,Qt::Key_Menu);
+            }
+            auto *menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());
+            CHECK(menu && menu->actions().first()->text().contains("Vault entrance"));
+            if(inspect)choosePopup(menu->actions().first()->text());
+            else {QTest::keyClick(menu,Qt::Key_Escape);targets->hidePopup();}
+            QTest::qWait(60);
+            CHECK(w.selected==(inspect?door:crate) && w.history.index()==history && w.scene.objects[crate].event.openTarget.isNull());
+        }
     }
 
     static void workflow(const QDir &root) {
@@ -5018,6 +5267,7 @@ fi
     static void behaviorReuse(Editor &host) {
         Scene room;
         CHECK(readSceneFile(QFINDTESTDATA("../examples/Timed Gate.picoscene"),host.library,room).isEmpty());
+        room.objects[2].instanceName=room.objects[3].instanceName="Gate";
         auto id=[&](int i){return room.objects[i].id.toString(QUuid::WithoutBraces);};
         room.rules={
             QJsonArray{"collision:"+id(2)+"|"+id(3),"always","","add","hits=1"},
@@ -5040,7 +5290,7 @@ fi
         for(auto *w:host.nodeEditor->findChildren<QWidget*>())
             if(auto *c=dynamic_cast<studio_nodes::Canvas*>(w);c && c->eventTools)collisionCanvas=c;
         CHECK(collisionCanvas && collisionCanvas->graph.size()==2);
-        CHECK(collisionCanvas->graph.first().op=="collision" && collisionCanvas->graph.first().value=="#3 / #4");
+        CHECK(collisionCanvas->graph.first().op=="collision" && collisionCanvas->graph.first().value=="Gate #3 / Gate #4");
         CHECK(!collisionCanvas->outcome(0));
         collisionCanvas->eventTools->menu(0,QPoint());
         CHECK(host.nodeEditor->page()==NodeEditor::Page::Rules);

@@ -5,32 +5,71 @@
 #include <QScopeGuard>
 #include <cmath>
 
+void ActorRoom::reindex() {
+    indices.clear();instances.clear();
+    for(int i=0;i<fixed;++i) {
+        const auto id=level.objects.at(i).id;
+        indices.insert(id,i);
+        instances[prototypes.value(id,id)].append(id);
+    }
+}
+void ActorRoom::fire(const Watch &watch,QUuid id,const QString &key) {
+    auto &l=latches[key];
+    if(l.wait || (watch.spec.once && l.used))return;
+    // Keep signal feedback bounded across ticks, as in _fire_prop.
+    if(l.used && pending.size()>=64 && pending.contains({watch.event,id}))return;
+    l.used=true;l.wait=watch.spec.cooldown;
+    pending.append({watch.event,id});
+}
+void ActorRoom::notify(const QString &kind,QUuid id,const QString &arg) {
+    for(const auto &w:watches) {
+        if(w.spec.kind!=kind || w.spec.arg!=arg)continue;
+        if(!id.isNull()) {
+            if(prototypes.value(id,id)==w.owner)fire(w,id,w.event+id.toString());
+        } else for(auto target:instances.value(w.owner))
+            if(!destroyed.contains(target))fire(w,target,w.event+target.toString());
+    }
+}
+void ActorRoom::subscribe(const Scene &room,const Library &library) {
+    triggers.clear();watches.clear();
+    obstacles=navigation::obstacles(room,library);
+    QSet<QString> seen;
+    for(auto v:room.rules) {
+        const auto row=v.toArray();
+        const auto event=row[0].toString();
+        if(event.startsWith("watch:") && !seen.contains(event)) {
+            seen.insert(event);
+            auto s=prop_trigger::Spec::read(event.mid(6));
+            watches.append({event,s,QUuid(s.owner),QUuid(s.arg)});
+        }
+        if((event.startsWith("contact:") || event.startsWith("collision:")) && !seen.contains(event)){
+            triggers<<event;seen.insert(event);
+        }
+        for(int i=3;i<row.size();i+=2)if(row[i]=="machine" && row[i+1].toString().contains(",touch,")){
+            auto name="contact:"+row[i+1].toString().section('|',0,0);
+            if(!seen.contains(name)){triggers<<name;seen.insert(name);}
+        }
+    }
+    pending.removeIf([&](const auto &e){return !seen.contains(e.first);});
+    auto stale=[&](const QString &k){return !seen.contains(k.section('{',0,0));};
+    contacts.removeIf(stale);
+    latches.removeIf([&](auto it){return stale(it.key());});
+}
 bool ActorRoom::start(const Scene &room,const Library &library) {
     const SceneryPlan plan(room);
     radius=plan.radius;
-    bool dynamic=false;
-    for (auto v:room.rules) {
+    subscribe(room,library);
+    bool dynamic=!watches.isEmpty();
+    for(auto v:room.rules) {
         const auto row=v.toArray();
-        const auto event=row[0].toString();
-        if (event.startsWith("contact:") || event.startsWith("collision:")) {
-            if (!triggers.contains(event)) triggers<<event;
-        }
-        for (int i=3;i<row.size();i+=2) {
+        for(int i=3;i<row.size();i+=2) {
             const auto op=row[i].toString(),arg=row[i+1].toString();
             if (op=="budget") {fps=arg.section(',',0,0).toInt();minKB=arg.section(',',1).toInt();}
-            if(op=="attach") {
-                const QUuid parent(arg.section('|',1));
-                children.insert(parent,QUuid(arg.section('|',0,0)));
-            }
-            if(op=="machine" && arg.contains(",touch,")) {
-                auto name="contact:"+arg.section('|',0,0);
-                if(!triggers.contains(name)) triggers<<name;
-            }
+            if(op=="attach")children.insert(QUuid(arg.section('|',1)),QUuid(arg.section('|',0,0)));
             dynamic|=actorAction(op) || op=="cutscene";
         }
     }
     if (!dynamic && !radius && !fps && triggers.isEmpty()) return false;
-    obstacles=navigation::obstacles(room,library);
     level=room;
     authored=room.objects;
     if (radius) {
@@ -42,6 +81,7 @@ bool ActorRoom::start(const Scene &room,const Library &library) {
         }
     }
     fixed=level.objects.size();
+    reindex();
     return true;
 }
 
@@ -76,6 +116,7 @@ void ActorRoom::rebuildObjects(const Scene &room,const Library &library,QPointF 
     authored=room.objects;
     level.objects=std::move(resident);
     fixed=level.objects.size();
+    reindex();
     obstacles=navigation::obstacles(room,library);
     stream(eye,true);
 }
@@ -144,6 +185,8 @@ bool ActorRoom::command(const QString &action,const QString &arg,PlayState &stat
         int slot=-1;
         for (auto old:prototypes.keys()) if (destroyed.contains(old)) {
             slot=level.objectIndex(old);
+            pending.removeIf([&](const auto &e){return e.second==old;});
+            latches.removeIf([&](auto it){return it.key().contains(old.toString());});
             destroyed.remove(old);prototypes.remove(old);changed.remove(old);
             state.room.machines.remove(old);state.room.boxes.remove(old);
             const auto prefix="@"+old.toString(QUuid::WithoutBraces)+".";
@@ -167,15 +210,16 @@ bool ActorRoom::command(const QString &action,const QString &arg,PlayState &stat
         }
         if (slot<0) level.objects.insert(fixed++,copy);
         else level.objects[slot]=copy;
+        reindex();notify("spawn",copy.id);
         return true;
     }
     if (destroyed.contains(id)) return false;
     changed.insert(id);
     if (action=="destroy") {
-        destroyed.insert(id);
+        destroyed.insert(id);notify("destroy",id);
         state.hidden.insert(id); state.disabled.insert(id); state.solidity[id]=false;
         motion.remove(id);
-    } else if (action=="move") obj.position+=delta;
+    } else if (action=="move") {obj.position+=delta;notify("moved",id);}
     else if (action=="rotate") obj.angle=std::remainder(obj.angle+delta.x(),360.);
     else if (action=="idle") motion.remove(id);
     else if(action=="timeline" || action=="guard") {
@@ -215,6 +259,7 @@ void ActorRoom::advance(double dt,QPointF player) {
             const int next=qMin(60000,int(m.phase)+qRound(dt*1000));
             auto key=KeyPose::sample(m.track,int(m.phase),next,cues);
             m.phase=next;
+            if(next>=m.track.section(';',-1).section(',',0,0).toInt())notify("animated",it.key());
             obj.position=m.home+key.point;
             obj.angle=m.yaw+key.yaw;
             obj.height=m.height+key.height;
@@ -241,6 +286,7 @@ void ActorRoom::advance(double dt,QPointF player) {
             } else if(!m.route.isEmpty()) {
                 goal=m.route[m.waypoint];
                 if(QLineF(obj.position,goal).length()<.001) {
+                    notify("waypoint",it.key());
                     m.waypoint=(m.waypoint+1)%m.route.size();
                     goal=m.route[m.waypoint];m.retry=0;
                 }
@@ -258,6 +304,7 @@ void ActorRoom::advance(double dt,QPointF player) {
                 if(m.route.isEmpty()) continue;
                 goal=m.route[m.waypoint];
                 if(QLineF(obj.position,goal).length()<.001) {
+                    notify("waypoint",it.key());
                     m.waypoint=(m.waypoint+1)%m.route.size();
                     goal=m.route[m.waypoint];m.retry=0;
                 }
@@ -270,7 +317,7 @@ void ActorRoom::advance(double dt,QPointF player) {
             goal=m.leg;
         } else if (m.mode=="patrol") {
             goal=m.returning ? m.home : m.end;
-            if (QLineF(obj.position,goal).length()<=dt*m.speed) m.returning=!m.returning;
+            if (QLineF(obj.position,goal).length()<=dt*m.speed) {m.returning=!m.returning;notify("moved",it.key());}
         } else if (m.mode=="wander") {
             m.phase+=dt*m.speed/m.radius;
             goal=m.home+QPointF(std::sin(m.phase),std::sin(m.phase*1.73))*(.7*m.radius);
@@ -293,7 +340,11 @@ QJsonObject ActorRoom::save() const {
             o.angle,destroyed.contains(o.id),m.mode,m.home.x(),m.home.y(),m.end.x(),m.end.y(),m.radius,m.speed,m.phase,m.returning,path,m.waypoint,
             m.track,m.height,m.yaw,m.scale[0],m.scale[1],m.scale[2],o.height,o.scale[0],o.scale[1],o.scale[2]});
     }
-    return {{"actors",rows},{"contacts",QJsonArray::fromStringList(contacts.values())}};
+    QJsonArray edges,queue;
+    for(auto i=latches.begin();i!=latches.end();++i)
+        edges.append(QJsonArray{i.key(),i->inside,i->used,i->elapsed,i->wait});
+    for(const auto &e:pending)queue.append(QJsonArray{e.first,e.second.toString()});
+    return {{"actors",rows},{"contacts",QJsonArray::fromStringList(contacts.values())},{"edges",edges},{"pending",queue}};
 }
 bool ActorRoom::restore(const QJsonObject &data) {
     for (auto v:data["actors"].toArray()) {
@@ -329,6 +380,17 @@ bool ActorRoom::restore(const QJsonObject &data) {
             m.waypoint=r[16].toInt();
             if(m.waypoint<0 || m.waypoint>=m.route.size()) return false;
         }
+    }
+    reindex();
+    for(auto v:data["edges"].toArray()) {
+        auto r=v.toArray();
+        if(r.size()!=5)return false;
+        latches.insert(r[0].toString(),Latch{r[1].toBool(),r[2].toBool(),r[3].toInt(),r[4].toInt()});
+    }
+    for(auto v:data["pending"].toArray()) {
+        auto r=v.toArray();
+        if(r.size()!=2)return false;
+        pending.append({r[0].toString(),QUuid(r[1].toString())});
     }
     for (auto value:data["contacts"].toArray()) contacts.insert(value.toString());
     return true;

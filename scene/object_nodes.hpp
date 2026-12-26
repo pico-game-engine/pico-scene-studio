@@ -21,9 +21,12 @@ class ObjectNodes final : public QWidget {
   public:
     explicit ObjectNodes(const Scene &scene,const Library &library);
     void updateLinks();
+    void refreshRules();
     void trace(const QSet<int> &path);
     std::function<void(QUuid,QString,QString,QString)> addOutcome;
     std::function<void(int,bool)> openRule;
+    std::function<void(QUuid,int)> configureTrigger;
+    std::function<void(int,QUuid)> extendTrigger;
     std::function<void(int,QUuid)> editCode;
     std::function<QString(const QSet<int>&)> removeLinked;
     std::function<bool()> pendingRules;
@@ -74,6 +77,11 @@ class ObjectNodes final : public QWidget {
     void populate();
     void updateState();
     void refreshGraph(bool reset=false);
+    struct Projection;
+    std::shared_ptr<Projection> projection;
+
+    QPushButton *addTrigger,*extend;
+
     void chooseNode(int node,QPoint where);
     void editValue(int node,const QString &text);
     void removeSelected();

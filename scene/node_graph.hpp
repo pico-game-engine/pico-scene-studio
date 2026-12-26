@@ -64,6 +64,7 @@ inline QString audioFamily(const QString &op) {
 }
 
 inline QString designerLabel(const Node &node) {
+    if(node.op=="watch")return "Edit object trigger…";
     const auto &op=node.op;
     if(!clip_arg::kind(op).isEmpty() && node.value.startsWith("arg.")) return "Choose caller…";
     static const QHash<QString,QString> labels{
@@ -228,7 +229,7 @@ inline QString caption(const QString &op) {
         {"move","Move prop"},{"rotate","Rotate prop"},{"patrol","Patrol"},{"follow","Follow player"},
         {"wander","Wander"},{"chase","Chase player"},{"flee","Flee player"},{"idle","Idle"},
         {"spawn","Spawn prop"},{"duplicate","Duplicate prop"},{"destroy","Destroy prop"},
-        {"contact","Player contact"},{"collision","Props collide"},{"stream","Stream scenery"},{"budget","Device budget"},
+        {"watch","Object trigger"},{"contact","Player contact"},{"collision","Props collide"},{"stream","Stream scenery"},{"budget","Device budget"},
         {"health","Set max health"},{"hurtPlayer","Damage player"},{"recover","Heal player"},{"healthBelow","Health below"},
         {"death","Player dies"},{"hurt","Player hurt"},{"healed","Player healed"},
         {"hud","HUD element"},{"clearHud","Remove HUD element"},{"sound","Play sound"},{"music","Loop music"},{"stopMusic","Stop music"},

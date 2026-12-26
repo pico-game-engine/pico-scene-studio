@@ -1,5 +1,6 @@
 #pragma once
 #include "item_shortcuts.hpp"
+#include "prop_references.hpp"
 #include "node_canvas.hpp"
 #include "studio_icons.hpp"
 #include "prefabs.hpp"
@@ -60,10 +61,12 @@ struct RuleIndex {
             auto &part=branches[owner[i]];
             const auto &n=graph[i];
             QString value=displayValue(n);
-            if (propReference(n.op)) {
+            if (propReference(n.op) || n.op=="cutscene") {
                 QStringList names;
-                for (int k=0;k<((n.op=="collision" || n.op=="attach") ? 2 : 1);++k) {
-                    const QUuid id(n.value.section('|',k,k));
+                if(n.op=="cutscene") names<<value;
+                const auto ids=prop_refs::targets(n.op,n.value);
+                if(ids.isEmpty() && n.op!="cutscene")names<<"Missing prop";
+                for (const auto &id:ids) {
                     const int index=scene.objectIndex(id);
                     if (id.isNull() || index<0) { names<<"Missing prop"; continue; }
                     const auto name=scene.objects[index].asset+" #"+QString::number(index+1);

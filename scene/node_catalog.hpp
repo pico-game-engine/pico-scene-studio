@@ -29,7 +29,7 @@ struct Catalog {
     static QString description(const QString &op) {return op+" · "+studio_hints::operation(op);}
 };
 
-inline bool propReference(const QString &op) { return interactionTrigger(op) || op=="contact" || op=="collision" || objectAction(op); }
+inline bool propReference(const QString &op) { return op=="watch" || interactionTrigger(op) || op=="contact" || op=="collision" || objectAction(op); }
 
 inline QString valueHint(const Node &n) {
     static const QMap<QString,QString> examples{
@@ -88,6 +88,7 @@ inline QString defaultValue(const QString &op) {
     if (op=="message") return "Ready!";
     if (op=="fail") return "Game over";
     if (op=="finish") return "You win!";
+    if(op=="watch")return "|enter||300|0|0|0|0";
     if (op=="collision" || op=="attach") return "|";
     if (!actorDefault(op).isEmpty()) return "|"+actorDefault(op);
     if (propReference(op)) return {};

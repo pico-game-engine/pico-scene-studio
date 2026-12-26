@@ -10,6 +10,8 @@ inline void ObjectInspector::setupLogic() {
         const int node=e.nodeEditor->ruleForProp(bound);
         if(node>=0)e.nodeEditor->locateNode(node,bound);else e.nodeEditor->showSceneRules();
     });
+    contextMenu(summary,[this](QMenu *menu){ruleMenu(menu);});
+    contextMenu(rules,[this](QMenu *menu){ruleMenu(menu);});
     button(behaviour->box,"Node Library",[this]{e.nodePanel->open();e.nodeEditor->showLibrary();});
     button(behaviour->box,"Game Settings",[this]{e.nodePanel->open();e.nodeEditor->showSettings();});
     bindings<<[this,summary,rules]{
@@ -19,11 +21,11 @@ inline void ObjectInspector::setupLogic() {
         for(auto v:e.scene.rules) {
             ++n;
             auto r=v.toArray();
-            if(r[0].toString().section(':',1).split('|').contains(properties::key(object())))
-                refs<<QString("Rule %1 → %2").arg(n).arg(logic::caption(r[3].toString()));
-            for(int j=3;j+1<r.size();j+=2)
-                if(objectAction(r[j].toString()) && QUuid(r[j+1].toString().section('|',0,0))==bound)
-                    refs<<QString("Rule %1 · %2").arg(n).arg(logic::caption(r[j].toString()));
+            if(prop_refs::references(r,bound)) {
+                QStringList actions;
+                for(int j=3;j+1<r.size();j+=2)actions<<logic::caption(r[j].toString());
+                refs<<QString("Rule %1 · %2").arg(n).arg(actions.join(" / "));
+            }
         }
         rules->setVisible(room());
         for(int i=0;i<e.scene.objects.size();++i)
@@ -34,6 +36,7 @@ inline void ObjectInspector::setupLogic() {
         summary->setText(refs.isEmpty()?"No linked scene rules.":refs.join('\n'));
     };
 
+    behaviour->terms+=" state machine";
     auto *machine=components->addAction("State machine",[this]{
         if(writeRule({"machine"},"machine","idle;idle,use,active,-,0;active,use,idle,-,0"))reveal(behaviour);
     });
@@ -43,9 +46,9 @@ inline void ObjectInspector::setupLogic() {
         writeRule({"machine"},"machine",definition.join(';'));
     });
     auto *editStates=button(behaviour->box,"Edit state machine",[this]{
-        if(current())locateRule(rule({"machine"}).index);
+        editBinding({"machine"});
     });
-    auto *removeStates=button(behaviour->box,"Remove state machine",[this]{writeRule({"machine"},{});});
+    auto *removeStates=button(behaviour->box,"Remove state machine",[this]{clearComponent("machine");});
     bindings<<[=]{
         machine->setVisible(room());
         auto b=room()?rule({"machine"}):properties::Binding{};
@@ -64,7 +67,9 @@ inline void ObjectInspector::setupLogic() {
     };
     movement=section("Movement and AI","speed follow chase flee patrol waypoint guard path radius distance facing wander");
     auto *mode=combo(movement,"On start","Motion",[this](QString op){
-        if(rule(properties::motions).op!=op)writeRule(properties::motions,op,actorDefault(op));
+        if(rule(properties::motions).op==op)return;
+        if(op.isEmpty())clearComponent("motion");
+        else writeRule(properties::motions,op,actorDefault(op));
     });
     mode->addItem("None","");
     for(const auto &op:properties::motions)mode->addItem(logic::caption(op),op);
@@ -73,7 +78,7 @@ inline void ObjectInspector::setupLogic() {
     for(int i=0;i<4;++i) {
         auto *label=new QLabel;
         auto *value=new QDoubleSpinBox;
-        value->setKeyboardTracking(false);value->setSingleStep(.1);value->setRange(-1000,1000);
+        value->setKeyboardTracking(false);value->setSingleStep(.1);value->setDecimals(2);
         value->setObjectName("MotionField"+QString::number(i));
         auto *r=row(movement);r->addWidget(label);r->addWidget(value,1);
         connect(value,&QDoubleSpinBox::valueChanged,this,[this,i](double n){
@@ -96,10 +101,17 @@ inline void ObjectInspector::setupLogic() {
             label->setVisible(visible);value->setVisible(visible);
             if(!visible)return;
             label->setText(fields[i]);value->setAccessibleName(fields[i]);
+            if(fields[i]=="Speed")value->setRange(b.op=="guard"?.1:.01,b.op=="guard"?20:40);
+            else if(fields[i]=="Radius")value->setRange(.01,1000);
+            else if(fields[i]=="Distance")value->setRange(.1,100);
+            else if(fields[i]=="Field of view")value->setRange(1,360);
+            else if(fields[i]=="Facing")value->setRange(-360,360);
+            else value->setRange(-1000,1000);
+            value->setToolTip(QString("%1 · %2 to %3").arg(fields[i]).arg(value->minimum()).arg(value->maximum()));
             value->setValue(b.value.section(';',0,0).split(',').value(i).toDouble());
         };
     }
-    auto *path=button(movement->box,"Edit in Scene rules",[this]{if(current())locateRule(rule(properties::motions).index);});
+    auto *path=button(movement->box,"Edit in Scene rules",[this]{editBinding(properties::motions);});
     auto *patrol=components->addAction("Patrol",[this]{
         if(writeRule(properties::motions,"patrol",actorDefault("patrol")))reveal(movement);
     });
@@ -115,8 +127,25 @@ inline void ObjectInspector::setupLogic() {
             b.op=="guard"?"Signals · "+b.value.section(',',4,5).section(';',0,0):
             b.op=="route"?QString("%1 waypoints").arg(b.value.count(';')):"One continuous behaviour per prop.");
         path->setVisible(b.index>=0);
+        path->setText(b.ambiguous?"Choose movement rule…":b.op=="guard"?"Guard patrol…":
+                      b.op=="route"?"Edit waypoints…":"Edit in Scene rules");
     };
 }
+inline QStringList ObjectInspector::sharedSounds(int index) const {
+    QStringList uses;
+    if(index<0 || graph[index].sharedValue.isNull())return uses;
+    for(int i=0;i<graph.size();++i) {
+        if(i==index || graph[i].sharedValue!=graph[index].sharedValue)continue;
+        int root=i;
+        while(graph[root].input>=0)root=graph[root].input;
+        const auto &when=graph[root];
+        const int prop=e.scene.objectIndex(QUuid(when.value));
+        const auto name=prop<0?QString():e.list->item(prop+1)->text()+" · ";
+        uses<<QString("%1%2 · node %3").arg(name,logic::caption(when.op)).arg(i+1);
+    }
+    return uses;
+}
+
 inline void ObjectInspector::setupMedia() {
     animation=section("Animation","timeline keyframes poses loop playback fps billboard");
     auto *description=text();animation->box->addWidget(description);
@@ -126,9 +155,20 @@ inline void ObjectInspector::setupMedia() {
         if(b.index<0) {
             if(!writeRule({"timeline"},"timeline","0,0,0,0,0,1,-;1000,0,0,0,0,1,-"))return;
         }
-        locateRule(rule({"timeline"}).index);
+        editBinding({"timeline"});
     });
-    auto *remove=button(animation->box,"Remove timeline",[this]{writeRule({"timeline"},{});});
+    auto *cuts=button(animation->box,"Edit cutscene…",[this]{
+        auto *menu=new QMenu(this);
+        menu->setAttribute(Qt::WA_DeleteOnClose);
+        ruleMenu(menu,{"cutscene"});
+        if(menu->actions().size()==1){menu->actions().first()->trigger();delete menu;}
+        else if(menu->isEmpty())delete menu;
+        else {
+            auto *focus=QApplication::focusWidget();
+            menu->popup(focus?focus->mapToGlobal(focus->rect().center()):QCursor::pos());
+        }
+    });
+    auto *remove=button(animation->box,"Remove timeline",[this]{clearComponent("timeline");});
     button(animation->box,"Asset Editor",[this]{e.toolsForRibbon.editAsset->trigger();});
     bindings<<[=]{
         if(!animation->available)return;
@@ -138,7 +178,10 @@ inline void ObjectInspector::setupMedia() {
             QString("%1 poses · %2 directions · %3 fps").arg(a->poses).arg(a->directions).arg(a->fps);
         if(b.index>=0) label+=QString("\nTimeline · %1 keys").arg(b.value.count(';')+1);
         description->setText(label);
-        timeline->setVisible(room());timeline->setText(b.index<0?"Add timeline":"Edit timeline in Scene rules");
+        cuts->setVisible(room() && std::any_of(graph.cbegin(),graph.cend(),[this](const auto &n){
+            return n.op=="cutscene" && prop_refs::targets(n.op,n.value).contains(bound);
+        }));
+        timeline->setVisible(room());timeline->setText(b.index<0?"Add timeline":"Edit timeline…");
         remove->setVisible(room() && b.index>=0 && !b.ambiguous);
         timeline->setEnabled(b.index>=0 || rule(properties::motions).index<0);
     };
@@ -155,33 +198,73 @@ inline void ObjectInspector::setupMedia() {
         const bool contact=op=="contact";
         const QString label=contact?"Contact FX":op=="success"?"Success FX":op=="denied"?"Denied FX":"Interaction FX";
         auto event=[this,op]{return op+":"+properties::key(object());};
-        auto *r=row(audio);
-        auto *edit=button(r,label,[this,event]{
+        auto *edit=button(audio->box,label,[this,event,op]{
             if(!current() || !room())return;
+            if(e.nodeEditor->pending() || e.nodeEditor->cuts->pending() ||
+               graphRows!=e.scene.rules || graphLayout!=e.scene.nodeLayout) {
+                message("Finish pending edits and reopen the effect.");return;
+            }
             const auto trigger=event();
             const auto old=rule({"sound","soundIdle"},trigger);
             const auto id=bound;
             const auto token=object().editor;
-            e.audio->editNode({old.index<0?"pickup|95|660,880,1320":old.value,true},
-                [this,id,trigger,old,token](const QString &sound){
-                    if(!current() || bound!=id || object().editor!=token || !room() || e.nodeEditor->pending())return false;
-                    auto b=rule({"sound","soundIdle"},trigger);
-                    if(b.index!=old.index || b.value!=old.value || b.op!=old.op)return false;
-                    return writeRule({"sound","soundIdle"},b.index<0?QString("sound"):b.op,sound,trigger);
+            if(old.ambiguous) {
+                auto *menu=new QMenu(this);menu->setAttribute(Qt::WA_DeleteOnClose);
+                ruleMenu(menu,{"sound","soundIdle"},op);
+                auto *button=effects.value(op);
+                menu->popup(button->mapToGlobal(button->rect().center()));return;
+            }
+            const auto index=properties::actionIndex(graph,old.index);
+            const auto target=index<0?trigger:graph[index].id.toString();
+            const auto shared=sharedSounds(index);
+            e.nodeEditor->editAudio({old.index<0?"pickup|95|660,880,1320":old.value,true,target},
+                [this,id,trigger,old,token,target,shared](const QString &sound){
+                    auto matches=[&]{
+                        if(!current() || bound!=id || object().editor!=token || !room() || e.nodeEditor->pending() ||
+                           graphRows!=e.scene.rules || graphLayout!=e.scene.nodeLayout)return false;
+                        const auto b=rule({"sound","soundIdle"},trigger);
+                        const int i=properties::actionIndex(graph,b.index);
+                        return !b.ambiguous && b.index==old.index && b.value==old.value && b.op==old.op &&
+                               (i<0 || (graph[i].id.toString()==target && sharedSounds(i)==shared));
+                    };
+                    if(!matches())return false;
+                    if(!shared.isEmpty() && sound!=old.value) {
+                        const auto question="Also update these linked sounds?\n"+shared.join("\n");
+                        if(QMessageBox::question(this,"Shared sound",question,QMessageBox::Yes|QMessageBox::Cancel,
+                                                  QMessageBox::Cancel)!=QMessageBox::Yes || !matches())return false;
+                    }
+                    return writeRule({"sound","soundIdle"},old.index<0?QString("sound"):old.op,sound,trigger);
                 });
-            e.audioPanel->open();
         });
-        edit->setToolTip(studio_hints::operation(op));
-        auto *clear=button(r,"Clear",[this,event]{if(current())writeRule({"sound","soundIdle"},{},{},event());});
-        clear->setToolTip(contact ? "Remove the sound rule for player contact with this prop." : "Remove the custom interaction sound. The built-in chime is controlled separately.");
-        bindings<<[this,edit,clear,event,contact,label]{
+        effects.insert(op,edit);
+        audio->terms+=" "+label;
+        auto *info=text();audio->box->addWidget(info);
+        auto *clear=button(audio->box,"Clear",[this,op]{clearComponent(op);});
+        clear->setAccessibleName("Clear "+label);
+        clear->setToolTip("Remove this sound rule only. Other uses and the built-in chime stay unchanged.");
+        contextMenu(edit,[this,edit,op,label,event](QMenu *menu){
+            if(rule({"sound","soundIdle"},event()).ambiguous)ruleMenu(menu,{"sound","soundIdle"},op);
+            else menu->addAction("Open Audio Studio · "+label,this,[this,edit,id=bound,rev=e.revision]{
+                if(current() && room() && id==bound && rev==e.revision)edit->click();
+            });
+            removalMenu(menu,{op});
+        });
+        bindings<<[this,edit,clear,info,event,contact,label,op]{
             const bool available=room() && (contact || !object().event.trigger.isEmpty());
-            edit->setVisible(available);clear->setVisible(false);
+            edit->setVisible(available);clear->setVisible(false);info->hide();
             if(!available)return;
-            auto b=rule({"sound","soundIdle"},event());
-            edit->setEnabled(!b.ambiguous);
-            edit->setText(label+
-                          (b.index<0?QString("…"):" · "+b.value.section('|',0,0)));
+            const auto b=rule({"sound","soundIdle"},event());
+            edit->setText(label+"…");
+            QString details;
+            if(b.ambiguous) details="Choose a rule to edit.";
+            else if(b.index>=0) {
+                details=b.value.section('|',0,0);
+                const auto shared=sharedSounds(properties::actionIndex(graph,b.index));
+                if(!shared.isEmpty())details+="\nShared with "+shared.join(", ");
+            }
+            info->setText(details);info->setVisible(!details.isEmpty());
+            edit->setAccessibleName(label+" "+details);
+            edit->setToolTip(studio_hints::operation(op)+"\n"+details);
             clear->setVisible(b.index>=0 && !b.ambiguous);
         };
     }
@@ -222,16 +305,8 @@ inline void ObjectInspector::setupDetails() {
         if(!single())return;
         const auto &o=object();
         auto a=e.library.constFind(o.asset);
-        int count=0;bool pinned=!o.event.trigger.isEmpty(),stream=false;
-        for(auto &p:std::as_const(e.scene.objects)) {count+=p.asset==o.asset;pinned|=p.event.openTarget==o.id;}
-        for(auto r:e.scene.rules) {
-            auto row=r.toArray();
-            pinned|=row[0].toString().section(':',1).split('|').contains(properties::key(o));
-            for(int j=3;j+1<row.size();j+=2) {
-                stream|=row[j]=="stream";
-                pinned|=objectAction(row[j].toString()) && QUuid(row[j+1].toString().section('|',0,0))==o.id;
-            }
-        }
+        const SceneryPlan plan(e.scene);
+        const auto count=std::count_if(e.scene.objects.cbegin(),e.scene.objects.cend(),[&](const auto &p){return p.asset==o.asset;});
         QStringList lines{QString("%1 instance(s) in this room").arg(count)};
         if(o.terrain)lines<<"Terrain · shared grid";
         else if(!a->billboard.isEmpty()) {
@@ -244,8 +319,9 @@ inline void ObjectInspector::setupDetails() {
                 auto img=author::readTexture(a->texture);
                 lines<<QString("Texture · %1 × %2").arg(img.width()).arg(img.height());
             }
-            lines<<(pinned?"Resident · gameplay reference":stream?"Eligible for streaming":"Streaming off");
         }
+        lines<<(!o.event.trigger.isEmpty() || plan.pinned.contains(o.id)?"Resident · gameplay reference":
+                !plan.radius?"Streaming off":plan.pages(o,*a)?"Eligible for streaming":"Resident · asset type");
         stats->setText(lines.join('\n'));
     };
     debug=section("Debug","live state play inspector runtime position visibility collision health execution breakpoint");

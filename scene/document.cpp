@@ -1,6 +1,7 @@
 #include "cutscene.hpp"
 #include "gameplay.hpp"
 #include "document.hpp"
+#include "prop_references.hpp"
 #include "scenery_plan.hpp"
 #include <QFile>
 #include <QSet>
@@ -50,6 +51,10 @@ QString Scene::checkTargets(const QJsonArray &rows) const {
             for (const auto &id:trigger.section(':',1).split('|'))
                 if (!canOpen(-1,objectIndex(QUuid(id))))
                     return QString("Rule %1 needs a valid collision target.").arg(n+1);
+        if(trigger.startsWith("watch:")) {
+            for(const auto &id:prop_refs::targets("watch",trigger.mid(6)))
+                if(!canOpen(-1,objectIndex(id)))return QString("Rule %1 needs a valid object trigger target.").arg(n+1);
+        }
         if (interactionTrigger(trigger.section(':',0,0))) {
             int i=objectIndex(QUuid(trigger.section(':',1)));
             if (!canOpen(-1,i) || objects[i].event.trigger.isEmpty())

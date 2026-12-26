@@ -143,6 +143,13 @@
 <li>To reuse the behavior, select the source with <code>scene.select</code> and include target IDs in <code>also</code>. Preview <code>object.copy_behavior</code> and review the affected IDs. Repeat without preview and with <code>confirm</code> set to true. <code>studio.history</code> should show one new entry.</li>
 </ol>
 <p>Use <code>scene.duplicate</code> to copy the selection. Use <code>scene.player</code> for the player’s start, heading and eye height. Set heading to 0 for <b>Reset Direction</b>.</p>
+<h2 id="prop-components">Inspect and remove prop components</h2>
+<ol>
+<li>Use <code>object.inspect</code> with the prop ID. Check <code>rules</code>, <code>streamable</code> and <code>components</code>. For an unambiguous binding, use its <code>nodeId</code> with <code>graph.update_node</code> or <code>graph.open_editor</code>. Check <code>sharedWith</code> for other affected nodes. Use <code>graph.list</code> for ambiguous bindings.</li>
+<li>Preview <code>object.update</code> with the ID, revision, <code>preview=true</code> and <code>properties={"removeComponent":"machine"}</code>. Use the exact component key from the previous step. Stop here to cancel. A protected component returns an explanation.</li>
+<li>Repeat without preview. The state machine should disappear from <code>object.inspect</code>. Use <code>studio.undo</code> with the new revision to restore it.</li>
+</ol>
+<p>To replace one model, pass an existing <code>asset.list</code> key as <code>properties.asset</code> to <code>object.update</code>. Preview <code>object.event</code> with a new <code>give</code> value to see the affected prop IDs and requirements under <code>relinked</code>. See <a href="46-object-properties.html#shortcuts">Object Properties</a> for text limits and the matching controls.</p>
 <h2 id="preferences">Change editor preferences</h2>
 <ol>
 <li>Call <code>studio.settings</code> with no arguments. Save the original <code>settings</code> values you intend to change. Check <code>choices</code>, <code>ranges</code> and <code>defaults</code>.</li>
@@ -345,6 +352,14 @@
 <li>In <b>Guard Duty</b> find <b>Contact enemy</b> in <code>graph.presets</code>. Pass its key as <code>preset</code> to <code>object.behavior</code> with the prop ID and <code>inputs={"hp":3,"damage":1,"drop":"Coin","signal":"defeated"}</code>. Check the preview before applying with <code>confirm=true</code>. For one step use <code>graph.add_step</code> with <code>objectId</code>, <code>outcome=contact</code>, <code>op=strike</code> and <code>value=3,1,Coin,defeated</code>. Check <code>state.enemies</code> by prop ID during scene play.</li>
 <li>In <b>Target Practice</b> pass <code>arena={"enemyHP":3,"shield":10,"interval":2400,"cooldown":160,"damage":2,"magazine":2,"reload":500}</code> to <code>game.settings</code>. Times are milliseconds. Magazine zero is unlimited. Check <code>state.arena.ammo</code> and <code>state.arena.rivals</code>. The graph triggers are <code>fire</code>, <code>miss</code>, <code>reload</code>, <code>rivalHit:Ace</code> and <code>rivalOut:Ace</code>. Existing <code>hit</code> and <code>out</code> still count every rival.</li>
 </ol>
+<h2 id="object-triggers">Create or edit a prop trigger</h2>
+<ol>
+<li>Use <code>scene.objects</code> to find the prop ID. In a 3D room, <code>graph.list</code> returns <code>objectTriggers</code> grouped by task. Each entry has a label and structured defaults. Fill in a listed <code>partnerId</code> or <code>name</code> when required.</li>
+<li>Call <code>graph.add_step</code> with the current revision, <code>objectId</code>, <code>trigger</code> set to <code>{"kind":"enter","distanceCm":300,"cooldownMs":500,"once":false}</code>, <code>op</code> set to <code>message</code>, <code>value</code> set to <code>Welcome</code> and <code>preview</code> true. Inspect the proposed rules. Skip the next call to cancel.</li>
+<li>Repeat without preview. The returned <code>triggerId</code> identifies the new header. Inspect its <code>trigger</code> in <code>graph.list</code>. Use <code>graph.add_step</code> with that ID as <code>nodeId</code> to add another action to the branch.</li>
+<li>Use <code>graph.update_node</code> with the header’s <code>nodeId</code> and complete replacement <code>trigger</code> settings. Use <code>durationMs</code> for hold or repeat, <code>angle</code> for the cone in degrees and <code>distanceCm</code> for range. Keep the owner. Use <code>graph.remove</code> with <code>scope</code> set to <code>rule</code> and the header ID in <code>nodeIds</code>. Preview the removal before committing. <code>studio.undo</code> restores the branch.</li>
+</ol>
+<p>See <a href="23-node-editor.html#triggers">Add several triggers to one prop</a> for the matching controls and expected Play behavior.</p>
 <h2 id="actors">Test actor contact</h2>
 <ol>
 <li>Open <b>Gem Patrol.picoscene</b> with <code>scene.open</code>. Call <code>tiles.inspect</code> and check <code>actors</code> for Scout. Use the returned revision for edits.</li>

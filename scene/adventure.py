@@ -63,6 +63,8 @@ def _watch(i,m,x,z,d,now,dt=0):
     elif len(m)>11 and m[15]:
         goal = m[15][m[16]]
         if (x-goal[0])**2+(z-goal[1])**2<.000001:
+            if _sensors:
+                _notify_prop("waypoint",i)
             m[16] = (m[16]+1)%len(m[15])
             goal = m[15][m[16]]
             _legs.pop(i,None)
