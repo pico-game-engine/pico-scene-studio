@@ -1,5 +1,6 @@
 #pragma once
 #include "property_rules.hpp"
+#include "prop_trigger_editor.hpp"
 #include <QClipboard>
 #include <QScrollBar>
 #include <QSignalBlocker>
@@ -268,6 +269,16 @@ class ObjectInspector final : public QWidget {
     void setupTransform(QWidget *existing);
     void setupIdentity();
     void setupInteraction();
+    void addTrigger(QString key={}) {
+        if(!current() || !room())return;
+        if(e.nodeEditor->pending() || e.nodeEditor->cuts->pending()) {
+            message("Apply or revert pending edits before adding a trigger.");return;
+        }
+        e.nodeEditor->sync();
+        e.openNodes();
+        e.nodeEditor->addObjectTrigger(bound,key);
+    }
+    void triggerEntries(QMenu *menu,bool remove);
     void setupCollision();
     void setupLogic();
     void setupMedia();
@@ -503,12 +514,40 @@ inline void ObjectInspector::setupIdentity() {
 
 inline void ObjectInspector::setupInteraction() {
     interaction=section("Interaction","trigger touch interact collectible pickup door prompt destination required reward give item finish open target",true);
+    for(const auto &d:prop_trigger::catalog())interaction->terms+=" "+d.group+" "+d.label;
     auto *when=combo(interaction,"Trigger","Trigger",[this](QString s){
+        if(s.startsWith("watch:")) {
+            auto *box=findChild<QComboBox*>("PropertyTrigger");
+            box->setCurrentIndex(box->findData(object().event.trigger));
+            addTrigger(s.mid(6));
+            return;
+        }
         if(s==object().event.trigger)return;
         if(s.isEmpty())clearComponent("interaction");
         else editEvent([s](ObjectEvent &v){v.trigger=s;});
     });
     when->addItem("None","");when->addItem("Touch","touch");when->addItem("Interact","interact");
+    when->setToolTip("Choose Touch or Interact for the built-in event. Add a named trigger to keep the current event.");
+    auto *actions=interaction->box;
+    auto *create=button(actions,"Add Trigger",[this]{addTrigger();});
+    create->setObjectName("PropertyAddTrigger");
+    auto *remove=new QPushButton("Remove Trigger");
+    remove->setAccessibleName("Remove Trigger");
+    remove->setObjectName("PropertyRemoveTrigger");
+    auto *choices=new QMenu(remove);
+    remove->setMenu(choices);
+    actions->addWidget(remove);
+    connect(choices,&QMenu::aboutToShow,this,[this,choices]{choices->clear();triggerEntries(choices,true);});
+    bindings<<[this,create,remove,when]{
+        studio_nodes::triggerCombo(when,room(),"Add · ");
+        create->setVisible(room());remove->setVisible(room());
+        if(!room())return;
+        const bool present=std::any_of(graph.cbegin(),graph.cend(),[this](const auto &n){
+            return n.op=="watch" && QUuid(n.value.section('|',0,0))==bound;
+        });
+        remove->setEnabled(present);
+        remove->setToolTip(present?"Remove Trigger · choose a branch and review its actions.":"No independent triggers on this prop.");
+    };
     auto *details=new QWidget;
     auto *fields=new QVBoxLayout(details);fields->setContentsMargins(0,0,0,0);fields->setSpacing(5);
     interaction->box->addWidget(details);

@@ -25,7 +25,7 @@ class ObjectNodes final : public QWidget {
     void trace(const QSet<int> &path);
     std::function<void(QUuid,QString,QString,QString)> addOutcome;
     std::function<void(int,bool)> openRule;
-    std::function<void(QUuid,int)> configureTrigger;
+    std::function<void(QUuid,int,QString)> configureTrigger;
     std::function<void(int,QUuid)> extendTrigger;
     std::function<void(int,QUuid)> editCode;
     std::function<QString(const QSet<int>&)> removeLinked;

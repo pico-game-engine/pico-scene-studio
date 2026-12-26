@@ -10,6 +10,7 @@
 #include <QJsonDocument>
 #include "event_dialog.hpp"
 #include "node_catalog.hpp"
+#include "prop_trigger.hpp"
 #include "node_choices.hpp"
 #include "subgraphs.hpp"
 #include <QSignalBlocker>
@@ -514,6 +515,14 @@ QList<Preset> blocks(GameKind kind) {
             Preset p{caption(op),categories[type],Catalog::description(op),QJsonArray{}};
             p.block=type;p.op=op;
             result<<p;
+            if(op=="watch")for(const auto &d:prop_trigger::catalog()) {
+                auto named=p;
+                named.name=d.label;
+                named.category="Object triggers · "+d.group;
+                named.description="Object trigger · "+d.group+" · "+d.label;
+                named.triggerKind=d.key;
+                result<<named;
+            }
         }
     }
     return result;
@@ -644,8 +653,13 @@ void PresetBrowser::refresh() {
     const auto parent=current() ? list->currentItem()->parent()->text(0) : QString();
     const QSignalBlocker guard(list);
     list->clear();
-    const QStringList categories={"Favorites","Recently Used","Triggers","Conditions","Actions","Interaction","Inventory","Doors & Travel",
+    QStringList categories={"Favorites","Recently Used","Triggers","Conditions","Actions","Interaction","Inventory","Doors & Travel",
         "Quests & Dialogue","Objectives & Scoring","Timers & Triggers","Mechanics","Functions","Player & Health","Game Flow","Music clips","Sound FX clips","Project groups","My Presets"};
+    int at=categories.indexOf("Triggers")+1;
+    for(const auto &d:prop_trigger::catalog()) {
+        const auto group="Object triggers · "+d.group;
+        if(!categories.contains(group)) categories.insert(at++,group);
+    }
     const bool props=std::any_of(entries.cbegin(),entries.cend(),[](const auto &p){return p.object();});
     const bool rules=std::any_of(entries.cbegin(),entries.cend(),[](const auto &p){return !p.object();});
     QTreeWidgetItem *selected=nullptr;

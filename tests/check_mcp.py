@@ -472,6 +472,7 @@ def node_regressions(edit):
                         for asset in ("crate","wooden-table","wooden-door")]
     graph=call("graph.list")
     assert len(graph["objectTriggers"])==26
+    assert next(b for b in graph["catalog"] if b["op"]=="watch")["choices"]==graph["objectTriggers"]
     for option in graph["objectTriggers"]:
         cfg=option["defaults"].copy()
         if "partnerId" in cfg:cfg["partnerId"]=target
@@ -485,6 +486,21 @@ def node_regressions(edit):
     created=edit("graph.add_step",objectId=source,trigger=dict(kind="enter",distanceCm=375),op="message",value="Welcome")
     trigger=created["triggerId"]
     before=call("graph.list")
+    assert call("graph.presets",nodeId=created["nodeId"])["wires"]["objectTriggers"]==graph["objectTriggers"]
+    assert "objectTriggers" not in call("graph.presets",nodeId=trigger)["wires"]
+    call("graph.add_step",True,revision=before["revision"],objectId=target,nodeId=trigger,op="watch",trigger=dict(kind="seen"))
+    change=dict(kind="hold",objectId=target)
+    assert edit("graph.update_node",nodeId=trigger,trigger=change,preview=True)["trigger"]["objectId"]==target
+    assert before==call("graph.list")
+    edit("graph.add_step",nodeId=trigger,op="chime")
+    wire=dict(nodeId=before["nodes"][-2]["nodeId"],objectId=target,trigger=dict(kind="leave"),op="watch")
+    preview=edit("graph.add_step",preview=True,**wire)
+    assert preview["nodes"][-1]["trigger"]["kind"]=="leave"
+    edit("graph.add_step",**wire)
+    assert call("graph.list")["rules"]==preview["rules"]
+    edit("studio.undo")
+    edit("studio.undo")
+    assert before["nodes"]==call("graph.list")["nodes"]
     edit("graph.update_node",nodeId=trigger,trigger=dict(kind="collision",partnerId=target))
     assert call("graph.list")["nodes"][-3]["trigger"]["partnerId"]==target
     edit("studio.undo")

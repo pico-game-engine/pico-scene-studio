@@ -1143,10 +1143,12 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
         auto nodes=graphNodes(graph);
         Arr catalog;
         for(const auto &p:studio_nodes::blocks(kind)) {
+            if(!p.triggerKind.isEmpty())continue; // Nested variants share one runtime operation.
             const logic::Node n{logic::Type(p.block),p.op};
             Obj block{{"type",types.at(p.block)},{"op",p.op},{"label",p.name},{"hint",p.description},
                       {"category",p.category},{"family",logic::audioFamily(p.op)},{"takesValue",n.takesValue()}};
-            if(n.takesValue())block["default"]=studio_nodes::defaultValue(p.op);
+            if(p.op=="watch")block["choices"]=studio_nodes::triggerChoices();
+            else if(n.takesValue())block["default"]=studio_nodes::defaultValue(p.op);
             if(p.block==logic::Action && kind==GameKind::Room) {
                 Arr outcomes;
                 for(auto op:{"object","success","denied","contact"})if(logic::allowedOnOutcome(p.op,op))outcomes.append(op);
@@ -1203,6 +1205,8 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
         for(auto type:{logic::Condition,logic::Action,logic::Else})if(options.add.contains(type))add.append(types[type]);
         Obj wires{{"inputSources",ids(options.inputs)},{"outputTargets",ids(options.outputs)},
                   {"valueTargets",ids(options.values)},{"addTypes",add},{"linkedActions",Arr::fromStringList(options.linkedActions)}};
+        if(kind==GameKind::Room && logic::accepts(logic::Trigger,n.type))
+            wires["objectTriggers"]=studio_nodes::triggerChoices();
         return {{"revision",revision},{"type",studio_nodes::choiceType(n.op)},{"current",n.value},{"choices",choices},{"wires",wires}};
     }
     if(name=="hud.inspect") return {{"revision",revision},{"layers",inspectLayers(graph)}};
@@ -1217,7 +1221,15 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
         if(id.isNull() && args.contains("outcome"))return error("An outcome needs an objectId.");
         const auto op=args["op"].toString();
         QString issue;
-        if(args.contains("trigger")) {
+        if(op=="watch" && args.contains("trigger")) {
+            if(id.isNull() || targetIndex<0 || targetIndex>=graph.size() || args.contains("value") ||
+               args.contains("outcome") || args.contains("delayMs") || args.contains("shareValue"))
+                return error("Choose an existing input, objectId and trigger.");
+            added=graph.size();
+            issue=studio_nodes::wireTrigger(graph,scene,targetIndex,id,args["trigger"].toObject(),
+                                            graph[targetIndex].pos-QPointF(222,0));
+            if(issue.isEmpty())details["triggerId"]=graph[added].id.toString(QUuid::WithoutBraces);
+        } else if(args.contains("trigger")) {
             if(id.isNull() || args.contains("outcome") || args.contains("delayMs") || args.contains("shareValue") ||
                args.contains("index") || args.contains("nodeId"))return error("Choose an objectId and a separate trigger.");
             const int root=graph.size();
@@ -1439,7 +1451,9 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
         if(targetIndex<0 || targetIndex>=graph.size())return error("Choose an object trigger.");
         for(auto it=args.begin();it!=args.end();++it)if(!QStringList{"index","nodeId","revision","trigger","preview"}.contains(it.key()))
             return error("Change the trigger separately.");
-        auto issue=studio_nodes::setTrigger(graph,scene,targetIndex,QUuid(graph[targetIndex].value.section('|',0,0)),args["trigger"].toObject());
+        const auto settings=args["trigger"].toObject();
+        const auto owner=settings.value("objectId").toString(graph[targetIndex].value.section('|',0,0));
+        auto issue=studio_nodes::setTrigger(graph,scene,targetIndex,QUuid(owner),settings);
         if(!issue.isEmpty())return error(issue);
         details["index"]=targetIndex;
         details["trigger"]=prop_trigger::Spec::read(graph[targetIndex].value).json();

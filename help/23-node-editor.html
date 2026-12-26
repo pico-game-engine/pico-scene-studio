@@ -118,7 +118,7 @@ else:
 <li>Open <a href="12-exploration.html">Beacon Run</a>. Right-click the brass key in the 3D view and choose <b>Nodes</b>. The dock opens on <b>Object · brass-key #7</b>.</li>
 <li>Right-click the <b>Give item</b> header and choose <b>Copy logic</b>. Select the crate. Right-click the empty object graph and choose <b>Paste logic</b>. The crate gets its own pickup event. Choose <b>Edit → Undo</b> to restore the crate.</li>
 </ol>
-<p><img src="images/object-node-pie.png" width="610" alt="Object node wheel with Copy logic on the brass key in Beacon Run"></p>
+<p><img src="images/object-node-pie.png" width="610" alt="Object node wheel with Add Trigger and Copy logic on the brass key in Beacon Run"></p>
 <p>On a prop without logic, choose <b>Add event</b>. Once it has a trigger, the same slice becomes <b>Add Action</b>. <b>Frame Object</b> centers the prop in the scene. <b>Save Group</b> stores a reusable event without a destination.</p>
 <ol>
 <li>Right-click empty space in the 3D view and choose <b>Scene Nodes</b>. In <b>Scene rules</b>, right-click the dotted background and choose <b>Add Rule</b>. Three connected nodes appear.</li>
@@ -128,8 +128,19 @@ else:
 <p>Use <b>Edit</b> to change a value or choose an operation. <b>Duplicate</b> copies selected scene nodes together, keeping their input connections. Check the red sockets before applying a rule. On empty graph space, choose <b>Trigger</b>, <b>Condition</b> or <b>Action</b> for a single node.</p>
 <p>With the canvas focused, press <b>Shift+F10</b> or the <b>Menu</b> key for the selection. Use arrows and <b>Enter</b> to choose a slice, or <b>Esc</b> to cancel. Right-click an input socket to disconnect a scene wire or open the object node’s options. <a href="17-pie-menus.html">Customize the wheels</a> separately.</p>
 <p>Try <a href="35-gameplay-nodes.html">Twin Locks and Market Day</a> for <b>Object event</b>, <b>Pick in view</b>, signals, shop dialogue and named saves.</p>
+<h2 id="trigger-library">Find object triggers in Scene rules</h2>
+<ol>
+<li>Open <b>Beacon Run</b>, select the wooden door and choose <b>Gameplay → Node Editor → Scene rules</b>. Choose <b>Add Node → Object triggers → Proximity → Player enters range</b>. You can also find <b>Object triggers</b> under <b>Trigger</b>.</li>
+<li>Check the <b>Object</b> name and number. With no selection, choose a free prop. Click <b>Cancel</b>. The graph should be unchanged.</li>
+<li>Open <b>Node Library</b>, search for <b>Player enters range</b> and press Enter. Alternatively, drag that result onto empty graph space. Set <b>Distance</b> to 300 cm and enter “Welcome” for <b>Show message</b>. Choose <b>Apply</b>.</li>
+<li>Look for the named trigger connected to <b>Always</b> and <b>Show message</b>. With <b>Live node updates</b> off, click <b>Apply</b> in Scene rules to save the draft to the scene. The door still uses its existing Interact event.</li>
+</ol>
+<p><img src="images/trigger-library.png" width="720" alt="Player enters range in Node Library under Object triggers · Proximity"></p>
+<p><img src="images/trigger-rule.png" width="720" alt="Player enters range connected to the Welcome message for the wooden door in Scene rules"></p>
+<p>Right-click a library result or press Menu or Shift+F10 to add that trigger. On the canvas, right-click empty space and choose <b>Trigger</b> to search, or right-click a node and choose <b>Add Trigger</b>. Drag from an action or condition input into empty space to choose a compatible trigger for that input. This replaces the incoming wire. Reconnect any loose outputs before applying. To keep the existing connections, change the trigger’s <b>Operation</b> instead.</p>
+<p>Search the Rule Explorer by trigger name, group or prop. Right-click a heading or action and choose <b>Edit object trigger</b> for the named branch. If several headers have identical settings, use their node numbers to distinguish them.</p>
 <h2 id="triggers">Add several triggers to one prop</h2>
-<p>In 3D rooms the <b>Trigger</b> selector controls one built-in interaction. <b>No event</b> leaves independent branches active. <b>Touch object</b> runs automatically near the surface. <b>Interact</b> uses E on desktop or Center on PicoCalc. <b>Attempt</b>, <b>Success</b> and <b>Denied</b> belong to that interaction. <b>Contact</b> also works on its own.</p>
+<p>In 3D rooms the <b>Trigger</b> selector offers one built-in interaction and independent branches. Choices starting with <b>Add</b> open a new branch and leave the built-in selection unchanged. <b>No event</b> leaves independent branches active. <b>Touch object</b> runs automatically near the surface. <b>Interact</b> uses E on desktop or Center on PicoCalc. <b>Attempt</b>, <b>Success</b> and <b>Denied</b> belong to that interaction. <b>Contact</b> also works on its own.</p>
 <ol>
 <li>In Beacon Run, right-click the wooden door and choose <b>Nodes</b>. Use <b>Expand Graph</b> or Ctrl+Shift+Space for more room.</li>
 <li>Click <b>Add Trigger</b>. Choose <b>Proximity · Player enters range</b>, set <b>Distance</b> to 300 cm, choose <b>Show message</b> as the <b>First action</b> and enter “Welcome” in <b>Value</b>. Click <b>Apply</b>.</li>

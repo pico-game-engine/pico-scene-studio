@@ -307,6 +307,43 @@ class NodeWorkspace final : public NodeEditor {
         locateNode(index,id);
     }
 
+    QUuid selectedProp;
+    void addObjectTrigger(QUuid owner,QString key) override {
+        object->configureTrigger(owner,-1,key);
+    }
+    void removeObjectTrigger(int index) override {
+        if(index<0 || index>=canvas->graph.size() || canvas->graph[index].op!="watch")return;
+        auto issue=object->removeLinked({index});
+        if(!issue.isEmpty())status->setText(issue);
+        object->refreshRules();
+    }
+    void sceneTrigger(TriggerRequest request,std::optional<Preset> preset={}) {
+        if(kind!=GameKind::Room || request.index>=canvas->graph.size() || request.input>=canvas->graph.size())return;
+        QUuid owner=selectedProp;
+        if(request.index>=0) {
+            const auto &n=canvas->graph[request.index];
+            if(propReference(n.op))owner=QUuid(n.value.section('|',0,0));
+        }
+        const auto before=encode(canvas->graph);
+        const auto first=int(canvas->graph.size());
+        const auto rows=sourceRules,layout=sourceLayout;
+        triggerEditor(this,scene,assets,owner,canvas->graph,request,[=](Graph next)->QString{
+            if(before!=encode(canvas->graph) || rows!=rules() || layout!=scene.nodeLayout || kind!=GameKind::Room)
+                return "Scene changed. Reopen this trigger.";
+            if(before==encode(next))return {};
+            canvas->checkpoint();
+            canvas->graph=std::move(next);
+            const int root=request.index>=0?request.index:first;
+            canvas->selected={root};
+            if(!canvas->visibleNodes.isEmpty())
+                for(int i=first;i<canvas->graph.size();++i)canvas->visibleNodes.insert(i);
+            canvas->refresh();
+            if(request.index<0)canvas->frame();
+            if(preset)presets->used(*preset);
+            return {};
+        });
+    }
+
     void refreshLibrary() override {
         auto entries=blocks(kind)+sceneLibrary(kind,manifestPath,groups);
         if (kind!=GameKind::Tiles) entries.append(object->libraryEntries());
@@ -317,6 +354,10 @@ class NodeWorkspace final : public NodeEditor {
         if (!entry || !entry->available) return;
         // Applying a group can synchronously rebuild the browser.
         const auto copy=*entry;
+        if(copy.op=="watch") {
+            sceneTrigger({copy.triggerKind},copy);
+            return;
+        }
         if(copy.block>=0) {
             canvas->insertBlock(Type(copy.block),copy.op);
         } else if(copy.object()) {
@@ -769,7 +810,8 @@ class NodeWorkspace final : public NodeEditor {
             return pasteBehavior ? pasteBehavior(i,ev,id,rows,layout,plan) : QString("No scene open.");
         };
         object->pendingRules=[this]{return dirty || codePending() || designerPending();};
-        object->configureTrigger=[this](QUuid owner,int index) {
+        canvas->configureTrigger=[this](TriggerRequest request,std::optional<Preset> preset){sceneTrigger(request,preset);};
+        object->configureTrigger=[this](QUuid owner,int index,QString key) {
             if(object->pendingRules() || sourceRules!=rules() || sourceLayout!=scene.nodeLayout) {
                 status->setText("Apply or revert Scene rules first.");return;
             }
@@ -777,7 +819,7 @@ class NodeWorkspace final : public NodeEditor {
             if(pos<0 || index>=canvas->graph.size())return;
             const auto before=encode(canvas->graph);
             const auto token=scene.objects.at(pos).editor;
-            triggerEditor(this,scene,assets,owner,canvas->graph,index,[=](Graph next)->QString{
+            triggerEditor(this,scene,assets,owner,canvas->graph,{key,index,-1,{},true},[=](Graph next)->QString{
                 const int prop=scene.objectIndex(owner);
                 if(prop<0 || scene.objects[prop].editor!=token || object->pendingRules() ||
                    before!=encode(canvas->graph) || sourceRules!=rules() || sourceLayout!=scene.nodeLayout)
@@ -1033,6 +1075,10 @@ class NodeWorkspace final : public NodeEditor {
                     if(editAudio) editAudio({n.value,effectClip(n.op)},{});
                 });
             }
+            if(p->op=="watch") {
+                add("Add object trigger · "+p->name+"…",[this,preset=*p]{insertGroup(&preset);});
+                return;
+            }
             add(p->block>=0?"Add Node":p->object()?"Use on prop…":"Insert Group",[this,preset=*p]{insertGroup(&preset);});
             if(p->block<0 && !p->object()) add("Configure…",[this,preset=*p]{insertGroup(&preset,true);});
         });
@@ -1044,6 +1090,7 @@ class NodeWorkspace final : public NodeEditor {
         title->setObjectName("PanelHeading");
         panel->addWidget(title);
         auto *operation=new QComboBox;
+        operation->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         auto *argument=new QLineEdit;
         auto *form=new QFormLayout;
         operation->setAccessibleName("Operation");
@@ -1221,13 +1268,7 @@ class NodeWorkspace final : public NodeEditor {
             if (i<0) return;
             const auto node=canvas->graph[i];
             if(node.op=="watch") {
-                const auto before=encode(canvas->graph);
-                triggerEditor(this,scene,assets,{},canvas->graph,i,[=](Graph next)->QString{
-                    if(before!=encode(canvas->graph) || sourceRules!=rules() || sourceLayout!=scene.nodeLayout)
-                        return "Scene changed. Reopen this trigger.";
-                    if(before!=encode(next)){canvas->checkpoint();canvas->graph=next;canvas->refresh();}
-                    return {};
-                });
+                sceneTrigger({{},i});
                 return;
             }
             if(choiceType(node.op)=="Input") {
@@ -1353,6 +1394,8 @@ class NodeWorkspace final : public NodeEditor {
             else canvas->editNode(i);
         };
         canvas->addPieCommands=[this,check,save,design](QMenu &menu,auto &actions,QPoint,int index) {
+            if(kind==GameKind::Room && index>=0)
+                actions[PieCommand::Trigger]=menu.addAction("Add Trigger",this,[this]{sceneTrigger({});});
             // Use the node under the pointer even if it is in a multi-selection.
             if(index>=0 && index<canvas->graph.size()) {
                 actions[PieCommand::EditCode]=menu.addAction("Edit Code",this,[this,index,id=canvas->graph[index].id]{
@@ -1426,7 +1469,7 @@ class NodeWorkspace final : public NodeEditor {
             removeRule->setEnabled(i>=0);
             argument->setPlaceholderText({});
             if(i<0)form->setRowVisible(argument,false);
-            operation->clear();argument->clear();
+            operation->clear();operation->setToolTip({});argument->clear();
             operation->setEnabled(i>=0);argument->setEnabled(false);
             title->setText(count>1 ? QString("%1 nodes selected").arg(count) : "Node Properties");
             if (i<0) return;
@@ -1448,7 +1491,8 @@ class NodeWorkspace final : public NodeEditor {
                 operation->addItem(caption(op),op);
                 operation->setItemData(operation->count()-1,studio_hints::operation(op),Qt::ToolTipRole);
             }
-            operation->setCurrentIndex(operation->findData(n.op));
+            if(n.type==Trigger && kind==GameKind::Room)triggerCombo(operation,true,{});
+            operation->setCurrentIndex(operation->findData(n.op=="watch"?"watch:"+n.value.section('|',1,1):n.op));
             if (propReference(n.op)) {
                 form->setRowVisible(props,true);
                 form->setRowVisible(pick,true);
@@ -1459,7 +1503,9 @@ class NodeWorkspace final : public NodeEditor {
                 if(n.op=="watch"){
                     design->setText("Edit object trigger…");
                     form->setRowVisible(design,true);
-                    status->setText(prop_trigger::Spec::read(n.value).label());
+                    const auto label=prop_trigger::Spec::read(n.value).label();
+                    operation->setToolTip(label);
+                    status->setText(label);
                 }
                 const auto param=actorDefault(n.op);
                 const bool structured=!param.isEmpty() && !design->isHidden();
@@ -1541,7 +1587,14 @@ class NodeWorkspace final : public NodeEditor {
             canvas->refresh();
         });
         connect(operation,&QComboBox::activated,this,[=]{
-            canvas->changeOperation(canvas->current(),operation->currentData().toString());
+            const auto key=operation->currentData().toString();
+            const int i=canvas->current();
+            if(i<0)return;
+            if(key.startsWith("watch:") || key=="watch") {
+                const auto &n=canvas->graph[i];
+                operation->setCurrentIndex(operation->findData(n.op=="watch"?"watch:"+n.value.section('|',1,1):n.op));
+                sceneTrigger({key.section(':',1),i});
+            } else canvas->changeOperation(i,key);
         });
         connect(argument,&QLineEdit::textEdited,this,[=](const QString &text){
             int i=canvas->current();
@@ -1588,6 +1641,7 @@ class NodeWorkspace final : public NodeEditor {
         }
         scope->setTabVisible(3,!scene.tiles);
         const bool available=index>=0 && !scene.tiles;
+        selectedProp=available && scene.canOpen(-1,index)?scene.objects[index].id:QUuid();
         switcher->setVisible(!scene.tiles || !standalone);
         scope->setTabVisible(1,!scene.tiles);
         scope->setTabEnabled(2,!standalone);
@@ -1811,6 +1865,12 @@ class NodeWorkspace final : public NodeEditor {
         QMap<QString,QMenu*> audioMenus;
         for(Type type:{Trigger,Condition,Action,Else}) {
             auto *sub=menu->addMenu(titles[type]);
+            if(type==Trigger && kind==GameKind::Room) {
+                auto *named=sub->addMenu("Object triggers");
+                triggerMenu(named,[this](QString key){sceneTrigger({key});});
+                menu->addMenu(named);
+                sub->addSeparator();
+            }
             for(const auto &op:canvas->catalog.operations(type)) {
                 auto *action=sub->addAction(caption(op),this,[this,type,op]{canvas->insertBlock(type,op);});
                 action->setToolTip(studio_hints::operation(op));

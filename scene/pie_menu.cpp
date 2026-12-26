@@ -34,7 +34,7 @@ class CanvasPie final : public QWidget {
         for (int i = 0; i < this->layout.size(); ++i) {
             const auto cmd = this->layout[i];
             QString label = pieLabel(context,cmd);
-            if ((cmd==PieCommand::Select || cmd==PieCommand::AddAction || cmd==PieCommand::FlowEdit ||
+            if ((cmd==PieCommand::Trigger || cmd==PieCommand::Select || cmd==PieCommand::AddAction || cmd==PieCommand::FlowEdit ||
                  cmd==PieCommand::NodeDesigner || cmd==PieCommand::EditAsset || cmd==PieCommand::Delete) && actions.value(cmd))
                 label=actions.value(cmd)->text();
             if (selectionCount > 1 && (cmd == PieCommand::Duplicate || cmd == PieCommand::Remove))
@@ -149,6 +149,9 @@ void showPieMenu(QWidget *view, QPoint global, PieContext context, const QHash<P
         if(layout.size()>=8) layout.removeOne(PieCommand::Edit);
         layout.append(PieCommand::RouteInteger);
     }
+    if(actions.contains(PieCommand::Trigger) && !layout.contains(PieCommand::Trigger) &&
+       (context==PieContext::ObjectNode || context==PieContext::SceneNode))
+        layout.append(PieCommand::Trigger);
     if(actions.contains(PieCommand::EditCode))
         layout.append(PieCommand::EditCode);
     QSet<PieCommand> disabled;
@@ -165,7 +168,10 @@ void showPieMenu(QWidget *view, QPoint global, PieContext context, const QHash<P
     QPointer<CanvasPie> pie = new CanvasPie(host, context, layout, disabled, selectionCount, actions, loop);
     QObject::connect(pie, &QObject::destroyed, &loop, &QEventLoop::quit);
     QObject::connect(view, &QObject::destroyed, &loop, &QEventLoop::quit);
-    const int size = qMin(layout.size()>6 ? 284 : 244, qMin(host->width(), host->height()));
+    // Context shortcuts can extend an eight-sector saved layout. Give the
+    // extra labels the same arc length while keeping the wheel inside its host.
+    const int diameter=layout.size()>8 ? int(layout.size())*38 : layout.size()>6 ? 284 : 244;
+    const int size=qMin(diameter,qMin(host->width(),host->height()));
     const QPoint pos = host->mapFromGlobal(global) - QPoint(size/2, size/2);
     pie->setGeometry(qBound(0, pos.x(), host->width()-size), qBound(0, pos.y(), host->height()-size), size, size);
     pie->show();

@@ -149,11 +149,42 @@ inline void ObjectInspector::editBinding(const QStringList &ops) {
     menu->popup(focus?focus->mapToGlobal(focus->rect().center()):QCursor::pos());
 }
 
+inline void ObjectInspector::triggerEntries(QMenu *menu,bool remove) {
+    if(!current() || !room())return;
+    for(int i=0;i<graph.size();++i) {
+        const auto &n=graph[i];
+        if(n.op!="watch")continue;
+        const auto spec=prop_trigger::Spec::read(n.value);
+        if(QUuid(spec.owner)!=bound)continue;
+        QString label=spec.label();
+        if(prop_trigger::definition(spec.kind).fields&prop_trigger::Partner) {
+            int other=e.scene.objectIndex(QUuid(spec.arg));
+            if(other>=0)label+=" · "+e.list->item(other+1)->text();
+        }
+        menu->addAction((remove?"Remove ":"Edit ")+label+" · node "+QString::number(i+1),this,
+            [this,i,remove,id=bound,rev=e.revision]{
+                if(!current() || !room() || bound!=id || rev!=e.revision)return;
+                if(!remove){openRule(i);return;}
+                if(e.nodeEditor->pending() || e.nodeEditor->cuts->pending() ||
+                   graphRows!=e.scene.rules || graphLayout!=e.scene.nodeLayout) {
+                    message("Finish pending edits and reopen the trigger.");return;
+                }
+                e.nodeEditor->sync();
+                e.nodeEditor->removeObjectTrigger(i);
+            });
+    }
+}
+
 inline void ObjectInspector::setupMenus() {
     auto bind=[this](Section *s,const QStringList &ops,const QStringList &keys) {
         auto populate=[this,s,ops,keys](QMenu *menu) {
             if(s==interaction && freeProp())
                 menu->addAction("Open Object Nodes",this,[this,id=bound]{if(current() && freeProp() && id==bound)e.openNodes();});
+            if(s==interaction && room()) {
+                menu->addAction("Add Trigger…",this,[this,id=bound]{if(bound==id)addTrigger();});
+                triggerEntries(menu,false);
+                triggerEntries(menu,true);
+            }
             if(s==animation || s==appearance)
                 menu->addAction("Edit asset…",this,[this,id=bound]{if(current() && single() && id==bound)e.toolsForRibbon.editAsset->trigger();});
             if(s==behaviour || s==interaction) {
@@ -178,7 +209,7 @@ inline void ObjectInspector::setupMenus() {
             for(auto *w:s->body->findChildren<QDoubleSpinBox*>())contextMenu(w,populate);
         for(auto *w:s->body->findChildren<QPushButton*>()) {
             if(w->contextMenuPolicy()==Qt::CustomContextMenu)continue;
-            if(s==behaviour || s==movement || s==animation || s==collision || w==e.objectNodes)
+            if(s==behaviour || s==movement || s==animation || s==collision || w==e.objectNodes || w->objectName()=="PropertyAddTrigger")
                 contextMenu(w,populate);
         }
     };

@@ -1739,8 +1739,61 @@ struct StudioTest {
                 for(auto *w:host.findChildren<QDialog*>("ObjectTriggerEditor"))if(w->isVisible())return w;
                 return static_cast<QDialog*>(nullptr);
             };
-            add->click();
+            auto *selector=host.nodeEditor->findChild<QComboBox*>("ObjectTriggerSelector");
+            CHECK(selector && selector->findData("watch:hold")>=0);
+            selector->setCurrentIndex(selector->findData("watch:hold"));
+            selector->activated(selector->currentIndex());
             auto *form=tool();
+            CHECK(form && form->findChild<QComboBox*>("ObjectTriggerKind")->currentData()=="hold");
+            CHECK(selector->currentText()=="Interact");
+            form->reject();
+            auto *ed=host.nodeEditor;
+            ed->setLiveUpdates(false);
+            ed->showLibrary();
+            auto *library=canvas->library;
+            const auto draft=logic::encode(canvas->graph);
+            const auto undoCount=canvas->undo.size();
+            auto *choices=ed->addNodeMenu->actions().first()->menu()->actions().first()->menu();
+            CHECK(choices && choices->actions().size()==9);
+            QMap<QString,QAction*> entries;
+            for(auto *group:choices->actions())
+                for(auto *a:group->menu()->actions())entries[a->data().toString()]=a;
+            CHECK(entries.size()==26);
+            for(const auto &d:prop_trigger::catalog()) {
+                CHECK(entries.contains(d.key) && entries[d.key]->text()==d.label);
+                library->search->setText(d.label);
+                bool found=false;
+                for(auto *item:library->list->findItems(d.label,Qt::MatchRecursive|Qt::MatchExactly)) {
+                    const auto *entry=library->entry(item);
+                    if(entry && entry->triggerKind==d.key)found=true;
+                }
+                CHECK(found);
+            }
+            entries["seen"]->trigger();
+            form=tool();
+            CHECK(form && form->findChild<QComboBox*>("ObjectTriggerKind")->currentData()=="seen");
+            const auto owner=host.scene.objects[7].id.toString(QUuid::WithoutBraces);
+            CHECK(form->findChild<QComboBox*>("ObjectTriggerTarget")->currentData()==owner);
+            form->reject();
+            CHECK(logic::encode(canvas->graph)==draft && canvas->undo.size()==undoCount && !ed->pending());
+            library->search->setText("Player enters range");
+            capture("trigger-library",ed);
+            QTest::keyClick(library->search,Qt::Key_Return);
+            form=tool();
+            CHECK(form && form->findChild<QComboBox*>("ObjectTriggerKind")->currentData()=="enter");
+            form->findChild<QLineEdit*>("TriggerValue")->setText("Welcome");
+            form->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Apply)->click();
+            CHECK(ed->pending() && canvas->graph.size()==draft.size()+3);
+            CHECK(canvas->graph[draft.size()].value.startsWith(owner+"|enter|"));
+            capture("trigger-rule",ed);
+            canvas->history(true);
+            CHECK(logic::encode(canvas->graph)==draft && !ed->pending());
+            CHECK(serialize(host.scene,host.library)==saved);
+            library->search->clear();
+            host.openNodes();
+            QTest::qWait(50);
+            add->click();
+            form=tool();
             CHECK(form);
             auto *kind=form->findChild<QComboBox*>("ObjectTriggerKind");
             CHECK(kind && kind->count()==26);

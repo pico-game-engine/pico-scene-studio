@@ -1,4 +1,5 @@
 #pragma once
+#include "prop_trigger.hpp"
 #include "item_shortcuts.hpp"
 #include "prop_references.hpp"
 #include "node_canvas.hpp"
@@ -69,14 +70,21 @@ struct RuleIndex {
                 for (const auto &id:ids) {
                     const int index=scene.objectIndex(id);
                     if (id.isNull() || index<0) { names<<"Missing prop"; continue; }
-                    const auto name=scene.objects[index].asset+" #"+QString::number(index+1);
+                    const auto &obj=scene.objects[index];
+                    const auto name=(obj.instanceName.isEmpty()?obj.asset:obj.instanceName)+" #"+QString::number(index+1);
+                    part.keywords+=" "+obj.asset;
                     objects[index]=name;
                     names<<name;
                     part.props.insert(id);
                 }
                 value=names.join(" + ");
+                if(n.op=="watch") {
+                    const auto spec=prop_trigger::Spec::read(n.value);
+                    value=spec.label()+" · "+value;
+                    part.keywords+=" "+prop_trigger::definition(spec.kind).group;
+                }
             } else if (n.op=="panel") value=value.section('|',1,1);
-            labels[i]=caption(n.op)+(value.isEmpty() ? QString() : " · "+value);
+            labels[i]=n.op=="watch"?value:caption(n.op)+(value.isEmpty() ? QString() : " · "+value);
             part.keywords+=" "+n.op+" "+n.value+" "+n.name+" "+labels[i];
             if (n.type==Trigger) {
                 part.heading=labels[i];
@@ -375,7 +383,24 @@ public:
             else item->setExpanded(!item->isExpanded());
         });
         itemShortcuts(tree,[this](auto add,auto *item){
-            if(!item->parent()) return;
+            QSet<int> headers;
+            auto addHeader=[&](QTreeWidgetItem *row){
+                const int root=logic::subgraphs::root(canvas.graph,row->data(0,Qt::UserRole).toInt());
+                if(root>=0 && canvas.graph[root].op=="watch")headers.insert(root);
+            };
+            if(item->parent())addHeader(item);
+            else for(int j=0;j<item->childCount();++j)addHeader(item->child(j));
+            auto ordered=headers.values();
+            std::sort(ordered.begin(),ordered.end());
+            for(int root:ordered) {
+                const auto label="Edit object trigger · "+prop_trigger::Spec::read(canvas.graph[root].value).label();
+                add(label+(ordered.size()>1?QString(" · node %1").arg(root+1):QString()),
+                    [this,root,id=canvas.graph[root].id]{
+                        if(root<canvas.graph.size() && canvas.graph[root].id==id && canvas.configureTrigger)
+                            canvas.configureTrigger({{},root},{});
+                    });
+            }
+            if(!item->parent())return;
             add("Show in graph",[this,item]{activate(item);});
             const int i=item->data(0,Qt::UserRole).toInt();
             if(i<0 || i>=canvas.graph.size()) return;

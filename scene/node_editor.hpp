@@ -33,6 +33,8 @@ class NodeEditor : public QWidget {
     virtual Page page() const=0;
     virtual bool libraryActive() const=0;
     virtual void showSceneRules() = 0;
+    virtual void addObjectTrigger(QUuid owner,QString kind={})=0;
+    virtual void removeObjectTrigger(int index)=0;
     virtual void refreshObjects() = 0;
     virtual void reload() = 0;
     virtual void sync() = 0;

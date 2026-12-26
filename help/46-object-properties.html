@@ -64,5 +64,10 @@
 <li><b>Debug</b> shows live state during Play. Player starts, groups, grid pieces, terrain and arena rivals expose different controls. Tile games use the tile painter.</li>
 </ul>
 <p><a href="51-mcp.html#properties">Give a prop an interaction with MCP tools</a>.</p>
-<p>For more than one trigger, open <a href="23-node-editor.html#triggers">Object Nodes → Add Trigger</a>. A prop can listen for proximity, signals or collisions even when the built-in interaction is off.</p>
+<h2 id="object-triggers">Add a trigger from Properties</h2>
+<ol>
+<li>Select a free prop in a 3D room and open <b>Interaction → Trigger</b>. Choose <b>Add · Hold to interact · Interaction</b> or click <b>Add Trigger</b> and choose the trigger there.</li>
+<li>Choose a message, set <b>Hold / repeat</b> to 500 ms and click <b>Apply</b>. A separate branch appears in <a href="23-node-editor.html#triggers">Object Nodes</a>. The original Trigger selection stays in place. In Play, hold E or Center near the prop for half a second to see your message.</li>
+<li>Right-click <b>Interaction</b> or press Shift+F10 to edit the named trigger. To remove it, use <b>Remove Trigger</b>, select the branch and review its actions. Cancel keeps it. Undo restores a removed branch.</li>
+</ol>
 </body></html>

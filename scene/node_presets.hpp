@@ -22,11 +22,13 @@ struct Preset {
     int block=-1;
     QString op;
     QString legacyGroupId;
+    QString triggerKind;
     bool clip() const { return category=="Music clips" || category=="Sound FX clips"; }
     bool object() const { return data.isObject(); }
     bool saved() const { return category=="My Presets"; }
     QString key() const {
         if(!legacyGroupId.isEmpty())return "scene/project-id/"+legacyGroupId;
+        if(!triggerKind.isEmpty())return "block/watch/"+triggerKind;
         if(block>=0)return "block/"+category+"/"+op;
         if(clip()) return "clip/"+category+"/"+data.toArray().last().toArray()[2].toString();
         return QString(object() ? "object/" : "scene/")+(saved() ? "saved/" : category=="Project groups" ? "project/" : "builtin/")+name;

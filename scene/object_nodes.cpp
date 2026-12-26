@@ -148,7 +148,7 @@ ObjectNodes::ObjectNodes(const Scene &source,const Library &assets) : scene(sour
     addTrigger->setToolTip("Add an independent trigger. Select its header to remove it or right-click to edit.");
     connect(addTrigger,&QPushButton::clicked,this,[this]{
         if(configureTrigger && index>=0 && index<scene.objects.size() && scene.objects[index].editor==target.lock())
-            configureTrigger(scene.objects[index].id,-1);
+            configureTrigger(scene.objects[index].id,-1,{});
     });
     body=new QHBoxLayout;
     outer->addLayout(body,1);
@@ -196,6 +196,9 @@ ObjectNodes::ObjectNodes(const Scene &source,const Library &assets) : scene(sour
     properties->setWidget(page);
     body->addWidget(properties);
     when=new QComboBox;
+    when->setObjectName("ObjectTriggerSelector");
+    when->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    when->setToolTip("Touch and Interact set the built-in event. Add a named trigger to keep that event and run another branch.");
     when->addItems({"No event","Touch object","Interact"});
     form->addRow("Trigger",when);
     auto *triggerTools=new QHBoxLayout;
@@ -272,7 +275,7 @@ ObjectNodes::ObjectNodes(const Scene &source,const Library &assets) : scene(sour
             actions[PieCommand::NodeDesigner]=menu.addAction(label.isEmpty()?QString("Open Scene rules"):label,this,
                 [this,rule,label,i,id=canvas->graph[i].id]{
                     if(i>=canvas->graph.size() || canvas->graph[i].id!=id)return;
-                    if(canvas->graph[i].op=="watch" && configureTrigger)configureTrigger(scene.objects[index].id,rule);
+                    if(canvas->graph[i].op=="watch" && configureTrigger)configureTrigger(scene.objects[index].id,rule,{});
                     else if(openRule)openRule(rule,!label.isEmpty());
                 });
         }
@@ -287,6 +290,7 @@ ObjectNodes::ObjectNodes(const Scene &source,const Library &assets) : scene(sour
             action->setEnabled(source->isEnabled());
             actions[cmd]=action;
         };
+        if(!scene.arena)button(C::Trigger,addTrigger);
         button(C::Presets,preset);
         button(C::CopyLogic,copy);
         button(C::PasteLogic,paste);
@@ -315,7 +319,15 @@ ObjectNodes::ObjectNodes(const Scene &source,const Library &assets) : scene(sour
         summary->setText("Copied. Select another object and click Paste logic.");
     });
     connect(paste,&QPushButton::clicked,this,[this]{install(copied,{{"source",copiedId.toString()},{"rules",copiedRules},{"layout",copiedLayout}});});
-    for (auto *box:{when,need,give,dest})
+    connect(when,&QComboBox::activated,this,[this]{
+        const auto key=when->currentData().toString();
+        if(!key.startsWith("watch:")) {save();return;}
+        when->setCurrentIndex(event.trigger=="touch"?1:event.trigger=="interact"?2:0);
+        if(!addTrigger->isEnabled()) {summary->setText(addTrigger->toolTip());return;}
+        if(configureTrigger && index>=0 && index<scene.objects.size() && target.lock()==scene.objects[index].editor)
+            configureTrigger(scene.objects[index].id,-1,key.mid(6));
+    });
+    for (auto *box:{need,give,dest})
         connect(box,&QComboBox::activated,this,[this,box]{save(nullptr,box==give);});
     for (auto *box:{once,remove,sound,finish})
         connect(box,&QCheckBox::clicked,this,[this]{save();});
@@ -413,6 +425,7 @@ void ObjectNodes::updateLinks() {
 void ObjectNodes::populate() {
     loading=true;
     typing=nullptr;
+    triggerCombo(when,!scene.arena,"Add · ");
     when->setCurrentIndex(event.trigger=="touch" ? 1 : event.trigger=="interact" ? 2 : 0);
     prompt->setMaxLength(interaction_fields::capacity("prompt",event.prompt));
     message->setMaxLength(interaction_fields::capacity("message",event.message));
@@ -467,7 +480,11 @@ void ObjectNodes::updateState() {
     addTrigger->setVisible(!scene.arena);
     extend->setVisible(branch && canvas->selected.size()==1);
     extend->setEnabled(!pendingRules || !pendingRules());
-    addTrigger->setEnabled(index>=0 && scene.canOpen(-1,index) && (!pendingRules || !pendingRules()));
+    const bool ready=scene.canOpen(-1,index) && (!pendingRules || !pendingRules());
+    addTrigger->setEnabled(ready);
+    addTrigger->setToolTip(ready?"Add an independent trigger. Right-click or use Shift+F10 to edit it.":
+        !scene.canOpen(-1,index)?"Select one free prop in a 3D room.":"Apply or revert Scene rules and finish pending edits first.");
+    extend->setToolTip(ready?"Add another action to this branch.":addTrigger->toolTip());
     copy->setEnabled((active || contact) && (!pendingRules || !pendingRules()));
     savePreset->setEnabled(copy->isEnabled() && event.destination.isEmpty() && event.openTarget.isNull());
     savePreset->setToolTip("Save reusable logic without a scene destination or target prop");
@@ -776,7 +793,7 @@ void ObjectNodes::chooseNode(int i,QPoint where) {
     if(ports.contains(i)) {outcomeMenu(menu,ports[i]);menu->popup(where);return;}
     if(linked.contains(i)) {
         const int rule=linked[i];
-        if(canvas->graph[i].op=="watch" && configureTrigger)configureTrigger(scene.objects[index].id,rule);
+        if(canvas->graph[i].op=="watch" && configureTrigger)configureTrigger(scene.objects[index].id,rule,{});
         else if(openRule)openRule(rule,!designerLabel(canvas->graph[i]).isEmpty());
         return;
     }
@@ -797,6 +814,14 @@ void ObjectNodes::chooseNode(int i,QPoint where) {
         }
         menu->addSeparator();
         option("No event",{});
+        if(!scene.arena) {
+            auto *sub=menu->addMenu("Add Trigger");
+            sub->setEnabled(addTrigger->isEnabled());
+            triggerMenu(sub,[this,token=target](QString key){
+                if(configureTrigger && token.lock() && token.lock()==target.lock() && index>=0 && index<scene.objects.size())
+                    configureTrigger(scene.objects[index].id,-1,key);
+            });
+        }
     } else if (i==1) {
         auto next=event;
         if (editGate && !scene.arena)

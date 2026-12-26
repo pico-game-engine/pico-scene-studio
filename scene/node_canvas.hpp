@@ -4,6 +4,7 @@
 #include "clip_drag.hpp"
 #include "node_wires.hpp"
 #include "node_presets.hpp"
+#include "prop_trigger_editor.hpp"
 #include "node_choices.hpp"
 #include "pie_menu.hpp"
 #include <QContextMenuEvent>
@@ -94,6 +95,7 @@ class Canvas final : public QWidget {
         positionEdit();
         update();
     }
+    std::function<void(TriggerRequest,std::optional<Preset>)> configureTrigger;
     std::function<void()> changed;
     std::function<void(int)> designer,editCode;
     std::function<ValueChoices(int)> choices;
@@ -174,7 +176,12 @@ class Canvas final : public QWidget {
         update();
     }
     void changeOperation(int i,const QString &op) {
-        if (i<0 || graph[i].op==op) return;
+        if(i<0 || i>=graph.size())return;
+        if(op=="watch" && configureTrigger) {
+            configureTrigger({{},i},{});
+            return;
+        }
+        if(graph[i].op==op)return;
         checkpoint();
         auto &n=graph[i];
         const bool sameTarget=propReference(n.op) && propReference(op);
@@ -265,6 +272,10 @@ class Canvas final : public QWidget {
         addNode(type,op,freePosition(pos),source);
     }
     void addNode(Type type, QString op, QPointF pos, int source, bool upstream=false) {
+        if(op=="watch" && configureTrigger) {
+            configureTrigger({{},-1,upstream?source:-1,pos},{});
+            return;
+        }
         checkpoint();
         Node n{type,op,{},pos};
         if (n.takesValue()) n.value = defaultValue(op);
@@ -306,7 +317,7 @@ class Canvas final : public QWidget {
             QStringList names;
             for(int i=0;i<source.size();++i)if(drop.contains(i)) {
                 const auto &n=source[i];
-                auto label=caption(n.op);
+                auto label=n.op=="watch"?prop_trigger::Spec::read(n.value).label():caption(n.op);
                 if(audioValue(n.op))label+=" · "+clipName(n.value);
                 names<<label;
             }
@@ -518,6 +529,8 @@ class Canvas final : public QWidget {
             action->setCheckable(true);
             action->setChecked(n.op==op);
         }
+        if(n.type==Trigger && catalog.kind==GameKind::Room && configureTrigger)
+            triggerMenu(picker->addMenu("Object triggers"),[this,i](QString key){configureTrigger({key,i},{});});
         picker->popup(mapToGlobal((offset+(n.pos+operationBox(i).bottomLeft())*zoom).toPoint()));
     }
     void extendWire(bool clicked,bool actionsOnly=false) {
@@ -530,7 +543,7 @@ class Canvas final : public QWidget {
         QStringList suggestions;
         if(!upstream && options.add.contains(Action)) {
             const auto &n=graph[source];
-            const bool object=interactionTrigger(n.op) || n.op=="contact" || n.op=="has";
+            const bool object=interactionTrigger(n.op) || n.op=="watch" || n.op=="contact" || n.op=="has";
             suggestions=object ? QStringList{"sound","message","give","particles","rotate"} :
                 n.op=="start" ? QStringList{"music","message","after"} : QStringList{"message","sound","add","after"};
             if(n.op=="musicEnd")suggestions.prepend("music");
@@ -542,6 +555,10 @@ class Canvas final : public QWidget {
             const bool replace=upstream && graph[source].input>=0 &&
                                !accepts(graph[graph[source].input].type,type);
             const auto detail=(replace ? "Replace input with " : "Add ")+titles[type];
+            if(type==Trigger && catalog.kind==GameKind::Room && configureTrigger)
+                for(const auto &d:prop_trigger::catalog())
+                    rows.append({d.label,detail+" · Object · "+d.group,"Configure a prop trigger",
+                        [=]{configureTrigger({d.key,-1,source,pos},{});}});
             for (const auto &op:catalog.operations(type))if(type!=Action || !suggestions.contains(op))
                 rows.append({caption(op),detail,studio_hints::operation(op),[=]{addNode(type,op,pos,source,upstream);}});
         }
@@ -606,6 +623,11 @@ class Canvas final : public QWidget {
         if(copy.block>=0) {
             const int i=hit(pt);
             if(i>=0 && !accepts(graph[i].type,Type(copy.block))) {report("Drop on a compatible output or empty space.");return;}
+            if(copy.op=="watch" && configureTrigger) {
+                configureTrigger({copy.triggerKind,-1,-1,freePosition(pt)},copy);
+                e->acceptProposedAction();
+                return;
+            }
             addNode(Type(copy.block),copy.op,freePosition(i<0 ? pt : graph[i].pos+QPointF(222,0)),i);
         } else append(decode(copy.data.toArray()),copy.name,pt);
         library->used(copy);
@@ -785,7 +807,11 @@ class Canvas final : public QWidget {
                 p.setPen(hot ? color : QColor("#3c4b5a"));
                 p.setBrush(hot ? QColor("#334557") : QColor("#18222c"));
                 p.drawRoundedRect(r,4,4);
-                f.setBold(dropdown);f.setPixelSize(13);p.setFont(f);
+                f.setBold(dropdown);f.setPixelSize(13);
+                if(n.op=="watch" && dropdown)
+                    while(f.pixelSize()>11 && QFontMetrics(f).horizontalAdvance(text)>r.width()-29)
+                        f.setPixelSize(f.pixelSize()-1);
+                p.setFont(f);
                 p.setPen(dropdown ? QColor("#f0f5ff") : QColor("#c6d9ec"));
                 const auto label=r.adjusted(7,0,-22,0);
                 p.drawText(label,Qt::AlignVCenter,p.fontMetrics().elidedText(text,Qt::ElideRight,int(label.width())));
@@ -798,7 +824,10 @@ class Canvas final : public QWidget {
                     p.drawLine(icon+QPointF(3,-5),icon+QPointF(5,-3));
                 }
             };
-            field(operationBox(i),caption(n.op),true);
+            const bool watch=n.op=="watch";
+            const auto operation=watch ? (eventTools?n.value.section(" · ",0,0):
+                prop_trigger::definition(n.value.section('|',1,1)).label) : caption(n.op);
+            field(operationBox(i),operation,true);
             if(!eventTools && !valueType(n.op).isEmpty()) {
                 const auto c=QPointF(widthNode/2,heightNode);
                 const QColor stroke(sharing && available?"#83f3c1":"#73dcd0");
@@ -808,6 +837,8 @@ class Canvas final : public QWidget {
             }
             if(outcome(i))
                 field(valueBox,"Add action…",true);
+            else if(watch && eventTools)field(valueBox,n.value.contains(" · ")?n.value.section(" · ",1):"Edit trigger…",false);
+            else if(watch && propName)field(valueBox,propName(n.value.section('|',0,0)),false);
             else if (n.takesValue()) field(valueBox,n.value.isEmpty() ? valueHint(n) :
                 propName && propReference(n.op) ? propName(n.value) : displayValue(n),!eventTools && namedValue(n.op));
             p.restore();
@@ -986,6 +1017,9 @@ class Canvas final : public QWidget {
         const auto pos=freePosition(world(point)-QPointF(widthNode/2,heightNode/2));
         for (const auto &op:catalog.operations(type))
             picker->addAction(caption(op),this,[=]{addNode(type,op,pos,-1);})->setToolTip(studio_hints::operation(op));
+        if(type==Trigger && catalog.kind==GameKind::Room && configureTrigger)
+            for(const auto &d:prop_trigger::catalog())
+                picker->addAction("Object · "+d.group+" · "+d.label,this,[=]{configureTrigger({d.key,-1,-1,pos},{});});
         showNodePicker(picker,mapToGlobal(point.toPoint()),"Find nodes");
     }
     void addRuleAt(QPointF point) {
@@ -1196,7 +1230,7 @@ class Canvas final : public QWidget {
             const int in=port(pt,true),out=port(pt,false);
             const int i=in>=0?in:out>=0?out:hit(pt);
             if(i<0) return studio_hints::show(this,help,eventTools?"Object Nodes":"Scene rules",
-                eventTools?"Right-click to choose an interaction or add an action.":"Use Add Node to create a rule. Drag a connection to empty space for compatible nodes.");
+                eventTools?"Right-click or press Shift+F10 to add a trigger or action.":"Use Add Node to create a rule. Drag a connection to empty space for compatible nodes.");
             const auto &n=graph[i];
             QString detail=studio_hints::operation(n.op);
             if(in>=0) detail=eventTools?"Right-click this input for object event options.":"Input · Drag from a compatible output to connect this node. Right-click to disconnect.";
@@ -1207,7 +1241,7 @@ class Canvas final : public QWidget {
                 detail="Click to set or clear a breakpoint on this rule for Debug Scene.";
             else if(outcome(i) && valueBox.contains(pt-n.pos))detail="Choose an action for this outcome.";
             else if(n.takesValue() && valueBox.contains(pt-n.pos)) {
-                if(!n.value.isEmpty())detail+="\nCurrent value · "+displayValue(n).left(150);
+                if(!n.value.isEmpty())detail+="\nCurrent value · "+(propName && propReference(n.op)?propName(n.value):displayValue(n)).left(150);
                 detail+=!eventTools && namedValue(n.op) ? "\nClick to choose by name." : "\nClick to edit this value.";
             } else if(operationBox(i).contains(pt-n.pos))detail+="\nClick to change the operation.";
             if((n.op=="call" || n.op=="invoke") && in<0 && out<0 && !detail.contains("breakpoint"))
