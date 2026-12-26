@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>A Slightly Dead King — play the 2D adventure and edit dialogue</title></head>
+<body>
+<h1>A Slightly Dead King</h1>
+<p>As Pip Wickle, fix a royal spell before the ambassadors arrive. Take your time. Supper waits for you. This eight-room example opens in its own player and leaves the current project alone. Desktop Play needs Python 3 on your path.</p>
+<h2>Talk to the king</h2>
+<ol>
+<li>Choose <b>Project → A Slightly Dead King…</b>. Select <b>New game</b> with Enter. Press Enter to advance each line or Esc to skip the opening.</li>
+<li>Hold Right to walk and release to stop when the prompt reads <b>Enter / King Reginald</b>. The ruby studs above the parchment mark places to investigate. The pale pointer follows Pip.</li>
+<li>Press Enter, choose <b>Ask about the dog</b> and press Enter. Reginald explains what the dog stole. Keep pressing Enter until Pip can walk again.</li>
+</ol>
+<p><img src="images/king-room.png" width="600" alt="Pip beside the throne in Studio with Ask about the dog selected in Reginald's conversation"></p>
+<p>After Fumbleworth shouts “BE YOUNG!”, press Enter once and watch the spell travel from his staff to the crown. Press Enter again to skip the effect. The framed portrait on the parchment shows how the speaker reacts.</p>
+<p>Speech appears above the speaker in outlined pixel lettering. Studio and PicoCalc use the same letter widths and line breaks. Reginald’s lines are gold and Pip’s are white. Hints and off-screen voices stay below the room. Keep the speaker name when editing a line so the game can match the speaker to the sprite. Pause between lines to watch characters move and leave.</p>
+<p><img src="images/king-intro.png" width="520" alt="The newly skeletal king speaks in gold text above the throne"></p>
+<h2>Use the illustrated inventory</h2>
+<ol>
+<li>After the opening, walk left to <b>Candles</b>, press Enter and choose <b>Take some wax</b>. Advance the conversation. Pip reaches down and the wax icon appears.</li>
+<li>Walk right to <b>Golden griffin</b> and choose <b>Pull its beak</b>. Finish the conversation and press <b>I</b> to open the bag.</li>
+<li>Press Right to highlight the ticket. The heading identifies the target and the name below the icons reads <b>Queue ticket</b>. Press Enter to try it or Esc to keep walking.</li>
+</ol>
+<p><img src="images/king-inventory.png" width="520" alt="A burgundy outline selects the ticket beside the wax in the inventory"></p>
+<p>Left and Right cycle through the icons. Up and Down move between rows in a full bag. Choose the curved arrow to leave. Important solutions show a short illustrated close-up. The reward is already yours when the picture appears.</p>
+<h2>Look around</h2>
+<ol>
+<li>After the opening, press <b>M</b> or choose <b>Look around</b> from the journal or an interaction menu. Use the arrows to move the magnifying glass through the room.</li>
+<li>In the Throne Room select <b>Glass castle</b> and press Enter. Pip comments on the window. Press Enter through his lines and the lens returns to the same spot.</li>
+<li>Select <b>Throne cushion</b>. Look twice for the rest of the story. Press Esc to dismiss a comment or close the list.</li>
+</ol>
+<p><img src="images/king-look.png" width="520" alt="The magnifying glass points at the castle in the throne room window. Glass castle is selected on the parchment."></p>
+<p>The eight rooms have 115 things to inspect. Ten have a second response during the same game session. Looking leaves your puzzles, position and inventory alone. For things you can use, the heading shows <b>Look / walk left</b>, <b>Look / walk right</b> or <b>Look / within reach</b>. Close the list and walk to the spot to interact.</p>
+<h2>Find a way through the castle</h2>
+<p>Stand near an exit and press Enter to travel. The courtyard connects the castle wings. Move close to a character or object and press <b>I</b> to use a bag item there. You can also choose <b>Use item…</b> in the interaction menu. Up and Down wrap through the choices. Esc cancels a menu.</p>
+<p>For a nudge, press <b>H</b>, read the hint and press Enter. Press H again for a direct instruction. The next clue depends on what you have already done.</p>
+<p>While walking, press <b>Esc</b> for the journal. <b>S</b> saves to one slot and <b>L</b> loads it. Move off <b>Cancel</b> and confirm with Enter. Choose <b>Continue</b> on the title screen to resume. Save before the banquet decision to try another ending. Desktop and PicoCalc keep separate saves.</p>
+<h2>Edit a conversation</h2>
+<ol>
+<li>Choose <b>Dialogue…</b>. Right-click the entry for <b>Throne Room / King Reginald / Ask about the dog</b> and choose <b>Edit dialogue</b>. The Menu key and Shift+F10 also work on the selected row.</li>
+<li>Change the first sentence. Keep one page per line and the speaker name followed by a colon and space. Use printable ASCII and keep each page under 109 characters. The opening has 18 fixed cues.</li>
+<li>Click <b>Apply</b> and <b>Close</b>. Ask the king again to hear the changed line. A conversation already in progress finishes with the previous words. <b>Cancel</b> discards a draft. <b>Undo</b> reverses the last applied dialogue change.</li>
+</ol>
+<p>The same editor includes the comments under <b>Look</b> and <b>Look again</b> after the endings. For example, edit <b>Throne Room / Look / Glass castle</b>, then look at that window again.</p>
+<p><b>Save copy…</b> writes your dialogue changes to a new JSON file. Use <b>Open copy…</b> to reapply a saved set. Edits last until Studio exits. The bundled art, room layout and puzzle rules belong to the example source. The dialogue window only changes speech.</p>
+<h2>Play on PicoCalc</h2>
+<p>With <code>mpy-cross</code> installed, click <b>Build PicoCalc…</b> and choose a new ZIP filename. Studio packages the current dialogue, compiled game and art. Follow README.txt inside the archive to copy both files to Picoware. Use a 320 × 320 PicoCalc, press Center for Enter and Back to exit. Save first. Installation is separate from building.</p>
+<h2 id="mcp">Use MCP</h2>
+<p>The <code>adventure.king</code> tool supports <code>operation</code> values <code>inspect</code>, <code>preview</code>, <code>apply</code>, <code>undo</code>, <code>save</code>, <code>open</code>, <code>play</code> and <code>build</code>. Inspect returns numbered entries. Preview or apply an <code>id</code> and <code>text</code> with newlines between pages. Set <code>confirm</code> to true for changes, including undo, loading patches and writing files. Supply a workspace <code>path</code> for open, save or build. Save and build require new filenames.</p>
+<p>To inspect the glass castle, use <code>play</code> with <code>["enter","esc","m","down","down","down","down","down","down","down"]</code> in <code>keys</code>. The <code>motion.focus</code> array gives the lens centre in room pixels, or an empty array when hidden. Append <code>"enter"</code> to hear Pip. Use the numbered entry from <code>inspect</code> with <code>preview</code>, <code>apply</code> and <code>undo</code> to change or restore the line.</p>
+<p>For a fresh replay, send <code>{"operation":"play","keys":["enter","esc","h"]}</code>. The returned <code>view</code> contains the stage, Pip’s X, Y and pose, heading, body, choices, cursor, speaking state, marker positions and title state in order. The heading should say Hint. <code>flags</code> lists story progress and inventory. Replays use no personal save slot.</p>
+<p>Add <code>tick</code> to the key sequence for each 120 ms of animation. The returned <code>motion</code> object includes sprite poses, walking offsets, speech placement, bag icon IDs, new items in <code>loot</code> and the active reward in <code>card</code>. For example, <code>["enter","tick"]</code> shows the wizard speaking. After eight <code>enter</code> presses, <code>spell</code> runs from frame 0 to 16, then returns to −1. <code>portrait</code> identifies the framed face or is −1 when hidden. The <code>reactions</code> map uses sprite IDs as keys and mood values 0 (calm), 1 (shocked), 2 (angry), 3 (worried) and 4 (happy).</p>
+</body></html>

@@ -79,6 +79,7 @@ static Array catalogue(bool ui) {
     add("studio.undo","Undo the last scene edit.","revision:integer");
     add("studio.redo","Redo a scene edit.","revision:integer");
     add("studio.capture","Capture a new PNG. target=game captures active Play, editor (default) captures Studio or the active dialog.","path ?target");
+    add("adventure.king","A Slightly Dead King example. inspect returns rooms and numbered dialogue including Look and Look again. In play, m opens Look around, arrows move the lens, enter examines, esc closes. motion.focus gives the selected pixel coordinates. preview/apply take id and text (one line per page); undo, save/open dialogue patch at path, build a new Picoware zip at path. play replays keys from title and returns state and motion (up/down/left/right/enter/esc/i/h/m/tick). Each tick advances animation by 120 ms. apply, undo, open, save and build require confirm=true.","operation ?id:integer ?text ?keys:array ?path ?confirm:boolean");
     add("project.create","Create and open a project in a new folder. Starter: picoTennis (editable three-court tennis example), room, tiles, exploration, keydoor, arena, maze, dungeon, escape, quest, mystery.","path starter");
     add("project.open","Open a .picoproject in this workspace.","path");
     add("project.dashboard","Read Project Dashboard counts, task states, progress and warnings without opening a window.");

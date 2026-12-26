@@ -2,7 +2,7 @@
 
 [Completed](#completed) · [Awaiting verification](#implemented-awaiting-verification) · [Remaining development](#remaining-development) · [Future ideas](#future-ideas)
 
-**26 December 2026 · dev working tree** · 25 completed, 6 awaiting verification, 4 in development or planned and 3 future ideas.
+**27 December 2026 · dev working tree** · 25 completed, 6 awaiting verification, 4 in development or planned and 4 future ideas.
 
 **Next step** · Set [PicoCalc performance and memory budgets](#runtime-budgets) for milestone 35. Use the silent baseline for the [physical audio checks](#physical-audio). The [archive portability check](#arrangements) can proceed independently on a second computer without MIDI devices.
 
@@ -77,6 +77,7 @@ These proposals depend on hardware, platform support or measured performance. Th
 | 30 | [MPE, MIDI 2.0 and Universal MIDI Packets](#advanced-midi) | Establish compatible endpoints and verify expressive per-note input, playback and MIDI 1.0 fallback. |
 | 31 | [Richer game audio](#audio-experiments) | Test rendered loops, adaptive music and overlapping effects against measured SD, input and frame budgets before considering live synthesis or spatial mixing. |
 | 32 | More board profiles | Evaluate Cardputer and ADV audio individually. Revisit Flipper One and e-paper when their display and runtime details are available. |
+| 39 | Sprite font designer in Studio | Draw and edit glyphs on a pixel grid, set widths, spacing and outlines, then preview real dialogue over a scene at 320 × 320. Save fonts as reusable project assets and use the same lettering in Play and PicoCalc exports. Include MCP support. |
 
 ---
 

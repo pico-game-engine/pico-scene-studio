@@ -161,6 +161,8 @@ QString write(const QString &path, const QString &name, const Build &game, bool 
         if (tiles) controls="Move with the arrows and follow the goal shown at the start of each level.";
         controls="Use Up and Down to choose a menu item and Center to select or continue. "+controls;
     }
+    if (info["king"].toBool())
+        controls="Arrows walk and select. Enter interacts. I opens the bag, H gives a hint, M opens Look around. Use arrows to move the lens and Enter to examine. Esc opens the journal or cancels. S saves and L loads.";
     const auto inputs=info["inputs"].toObject();
     if(!inputs.isEmpty()) {
         controls+="\n\nGame controls take priority during play. Enter is Center on PicoCalc.";

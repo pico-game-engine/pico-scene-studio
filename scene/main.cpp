@@ -1,3 +1,4 @@
+#include "king.hpp"
 #include "editor_settings.hpp"
 #include "play_collision.hpp"
 #include "input_map.hpp"
@@ -590,6 +591,7 @@ Editor::Editor() {
     });
     projects->addSeparator();
     projects->addAction("Share Scene Rules…",this,[this]{shareGraphDialog();});
+    projects->addAction("A Slightly Dead King…", this, [this] { king::open(this); });
     projects->addAction("PicoTennis Example…",this,[this] {
         const auto folder=QFileDialog::getSaveFileName(this,"Name the new tennis project folder","PicoTennis");
         if(folder.isEmpty() || !canReplace()) return;
@@ -4794,6 +4796,10 @@ int main(int argc, char **argv) {
         return 0;
     }
     StudioLog::start(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation));
+    if (paths == QStringList{"--king"}) {
+        king::open(nullptr);
+        return 0;
+    }
     Editor editor;
     if (paths.value(0)=="--mcp" || paths.value(0)=="--mcp-ui" || paths.value(0)=="--mcp-device") {
         const auto root=QDir(paths.value(1)).canonicalPath();

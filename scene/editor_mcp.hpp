@@ -256,6 +256,7 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
     auto *modal=QApplication::activeModalWidget();
     if((projectPlayer && !playerCommand) || (modal && modal!=projectPlayer) || QApplication::activePopupWidget())
         return error("Finish the current dialog first.");
+    if(name=="adventure.king") return king::command(args,target);
     if(name=="studio.coverage" || name=="studio.commands") {
         QFile file(":/scene/command_coverage.json");
         if(!file.open(QIODevice::ReadOnly)) return error("Cannot read the command inventory.");

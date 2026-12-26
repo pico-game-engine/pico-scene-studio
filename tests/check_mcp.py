@@ -943,6 +943,24 @@ with tempfile.TemporaryDirectory() as work:
         first_edit("scene.new")
         assert call("project.inspect")["standalone"] and not call("scene.objects")["objects"]
         print("Blank startup, live Explorer, project creation, independent levels and File New passed",flush=True)
+        def king(operation, bad=False, **args):
+            return call("adventure.king", bad, operation=operation, **args)
+        dialogue = king("inspect")["dialogue"]
+        assert len(dialogue) >= 100
+        first = dialogue[0]
+        edit = dict(id=first["id"], text=first["text"].replace("Pip!", "Pip Wickle!"))
+        king("apply", True, **edit)
+        king("preview", True, id=0, text="Unknown target")
+        assert not king("preview", **edit)["applied"]
+        assert king("inspect")["dialogue"][0] == first
+        king("apply", confirm=True, **edit)
+        assert "Pip Wickle!" in king("play", keys=["enter"])["view"][5]
+        king("save", confirm=True, path="king-lines.json")
+        king("undo", confirm=True)
+        assert king("inspect")["dialogue"][0] == first
+        king("open", confirm=True, path="king-lines.json")
+        assert king("inspect")["dialogue"][0]["text"] == edit["text"]
+        king("undo", confirm=True)
         tools = rpc("tools/list")["tools"]
         assert len({t["name"] for t in tools}) == len(tools)
         assert not any(t["name"] == "studio.command" for t in tools)

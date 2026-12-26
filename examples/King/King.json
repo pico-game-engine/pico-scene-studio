@@ -1,0 +1,1952 @@
+{
+  "intro": "Fumbleworth: Pip! The Essence of Eternal Youth!|Pip: The green bottle, master?|Fumbleworth: Obviously. Now, Your Majesty, think young thoughts.|King: I should like a pony.|Pip: One green bottle. The label's come off.|Fumbleworth: Lovely. By the power vested in me by a very expensive correspondence course...|Fumbleworth: BE YOUNG!|King: ...|King: I appear to have misplaced my skin.|Fumbleworth: PIP! What did you give me?!|Pip: The green bottle.|Fumbleworth: THE OTHER GREEN BOTTLE!|Pip: You said to go by the smell. They both smell like my eyebrows did last Tuesday.|Fumbleworth: We'll discuss your attitude when I get back from my emergency conference on... sand.|Pip: He's gone. He had his swimming trunks on under that robe.|King: The ambassadors arrive at supper. Last time I sneezed, they divided up the coast.|Pip: Right. Put the king back together. Keep the coast. First day on my own.|Pip: There goes his dog with a hand in its mouth. I think it's waving me goodbye.",
+  "rooms": [
+    {
+      "name": "Throne Room",
+      "cast": [
+        [
+          7,
+          160,
+          169
+        ],
+        [
+          14,
+          58,
+          184
+        ]
+      ],
+      "spots": [
+        {
+          "x": 24,
+          "name": "Candles",
+          "rules": [
+            [
+              "Count the candles",
+              "",
+              "",
+              "Pip: One candle for every year of the king's reign.|Pip: Half of them have melted into each other. Much like the years."
+            ],
+            [
+              "Take some wax",
+              "!wax",
+              "wax Wax",
+              "Pip: Drips. Warm, soft and eminently pinchable.|King: If you steal the light, put it back before dark."
+            ]
+          ]
+        },
+        {
+          "x": 69,
+          "name": "Dr Mortis",
+          "rules": [
+            [
+              "Request a death certificate",
+              "!asleep !cert",
+              "doctor",
+              "Mortis: Does he answer to his name?|Pip: Only if you precede it with Your Magnificence.|Mortis: I need him silent and still. Get the sleeping draught from the tower.|Mortis: The moment a patient says 'I'm dead', I have to start the form again."
+            ],
+            [
+              "Examine the patient",
+              "asleep !cert",
+              "cert Death_certificate -asleep",
+              "Mortis: No pulse. No breathing. No skin. I pronounce you legally dead.|King: I object to the adverb.|Pip: He's awake!|Mortis: I got the signature in before the snore finished. Perfectly binding.|Mortis: Here's the certificate. Take it to Nigel before His Majesty gets any better."
+            ],
+            [
+              "Ask about the beak",
+              "",
+              "",
+              "Mortis: It keeps disease at a distance.|Pip: Does it work?|Mortis: Most people cross the street."
+            ],
+            [
+              "Check the diagnosis",
+              "cert",
+              "",
+              "Mortis: Death is a perfectly normal part of life. Just have Nigel stamp it."
+            ]
+          ]
+        },
+        {
+          "x": 114,
+          "name": "Royal carpet",
+          "rules": [
+            [
+              "Examine suspicious lump",
+              "",
+              "",
+              "Pip: A tiny brass key!|Pip: Embroidered into the carpet. That's just malicious."
+            ],
+            [
+              "Read the motto",
+              "",
+              "",
+              "Pip: 'We stand on the shoulders of giants.'|Pip: The previous carpet was very hard to vacuum."
+            ]
+          ]
+        },
+        {
+          "x": 160,
+          "name": "King Reginald",
+          "rules": [
+            [
+              "Ask about the dog",
+              "!hand !asleep",
+              "dog",
+              "King: Barksley ran off with my right hand. Try offering him something meatier.|Pip: Permission to raid the kitchen?|King: Granted. You'll have to take my word for it."
+            ],
+            [
+              "*Hand",
+              "!permit !asleep",
+              "-Hand permit Warrant",
+              "King: Ah! My signing hand! I missed its little ways.|Pip: Can you sign this order for the armoury?|King: Certainly. What did I just sign?|Pip: Written permission to enter, and a modest pay rise on the reverse.|King: Your first forgery. I'm quite moved."
+            ],
+            [
+              "Ask about the banquet",
+              "!silk !asleep",
+              "trousers",
+              "King: Our guests must see me in my ceremonial trousers.|Pip: Sire, there's precious little left to hold them up.|King: That's why we have a Lord Privy Belt. Fetch them from the armoury."
+            ],
+            [
+              "*Sleeping_draught",
+              "!cert !asleep",
+              "-Sleeping_draught asleep",
+              "Pip: Nightcap, sire?|King: Is it the good stuff?|Pip: Guaranteed to put hairs on your... never mind.|King: Zzzzzz.|Pip: I can hear the snores coming out of both sleeves. Doctor!"
+            ],
+            [
+              "Discuss mortality",
+              "!asleep",
+              "consent",
+              "King: You know, my back hasn't hurt once since breakfast.|Pip: Is that because it's on the floor?|King: Promise you'll ask before you put it back."
+            ],
+            [
+              "Listen",
+              "asleep",
+              "",
+              "King: Zzz... annex the pudding... zzz...|Pip: I'd better fetch Dr Mortis before he wakes up and finds out we've lost the custard."
+            ],
+            [
+              "*Restoration_kit",
+              "!feast !asleep",
+              "feast @7",
+              "Pip: I've got the kit. It says 'Serve one monarch at room temperature.'|King: Let's do it at the banquet. I want to see their faces when they see mine.|Pip: Shall I bring the trousers?|King: And the chicken. He has a better grasp of foreign policy than most of my cabinet."
+            ]
+          ]
+        },
+        {
+          "x": 214,
+          "name": "Golden griffin",
+          "rules": [
+            [
+              "Examine",
+              "",
+              "",
+              "Pip: A lion with the head of an eagle. The taxidermist ran out of lion."
+            ],
+            [
+              "Pull its beak",
+              "!ticket",
+              "ticket Queue_ticket",
+              "Griffin: Please take a number.|Pip: I preferred you as furniture."
+            ]
+          ]
+        },
+        {
+          "x": 258,
+          "name": "Wizard's tower",
+          "rules": [
+            [
+              "Climb the spiral stairs",
+              "",
+              "@2",
+              ""
+            ]
+          ]
+        },
+        {
+          "x": 300,
+          "name": "Courtyard",
+          "rules": [
+            [
+              "Go to Courtyard",
+              "",
+              "@1",
+              ""
+            ]
+          ]
+        }
+      ],
+      "look": [
+        [
+          19,
+          103,
+          "Candles",
+          "Pip: The left one's burning at both ends.|King: That's my Minister of Finance."
+        ],
+        [
+          37,
+          49,
+          "Lion banner",
+          "Pip: Mum embroidered that lion. She put a little pocket in the back for its bus fare."
+        ],
+        [
+          58,
+          133,
+          "Dr Mortis",
+          "Pip: He's got a little bag marked 'Before' and a much smaller one marked 'After'."
+        ],
+        [
+          78,
+          88,
+          "Marble column",
+          "Pip: See that nick? That's how tall I was when I started here.|Pip: I have to stand on a book to reach it now."
+        ],
+        [
+          94,
+          118,
+          "Left griffin",
+          "Pip: The sculptor used his own nose. His wife asked him to put it back."
+        ],
+        [
+          94,
+          71,
+          "Pink window",
+          "Pip: Two unicorns, both rearing up. Someone put the stable fees through as a religious expense."
+        ],
+        [
+          136,
+          176,
+          "Royal carpet",
+          "Pip: Visitors are meant to follow the red carpet. It ends just short of kissing his boots."
+        ],
+        [
+          159,
+          39,
+          "Glass castle",
+          "Pip: Every morning the sun puts a little castle on the floor.|Pip: For about ten minutes the cleaner has an estate of her own."
+        ],
+        [
+          161,
+          77,
+          "Throne cushion",
+          "Pip: Years ago I hid a pea under that cushion to see if he was really royal.",
+          "Pip: He had it out, buttered and on a fork before I'd got down the steps."
+        ],
+        [
+          161,
+          124,
+          "King Reginald",
+          "Pip: He still turns his head when somebody opens a biscuit tin. I find that rather cheering."
+        ],
+        [
+          184,
+          123,
+          "Armrest",
+          "Pip: Those little dents are teeth marks.|Pip: He was thirty when they crowned him. It was a long speech."
+        ],
+        [
+          217,
+          118,
+          "Golden griffin",
+          "Pip: There's a little brass plaque. 'Do not feed.' Someone has scratched in 'after midnight'."
+        ],
+        [
+          246,
+          109,
+          "Right candelabrum",
+          "Pip: They used to let me light this one. Then I did the curtains as well."
+        ],
+        [
+          259,
+          64,
+          "Wizard's tower",
+          "Pip: Ninety-three steps to the tower. Ninety-two on the way down. One of them ducks."
+        ],
+        [
+          295,
+          130,
+          "Courtyard",
+          "Pip: The king ordered a door that opened onto a happier world. We got as far as the courtyard."
+        ]
+      ]
+    },
+    {
+      "name": "Courtyard",
+      "cast": [
+        [
+          9,
+          244,
+          183
+        ],
+        [
+          12,
+          102,
+          181
+        ]
+      ],
+      "spots": [
+        {
+          "x": 23,
+          "name": "Throne Room",
+          "rules": [
+            [
+              "Go to Throne Room",
+              "",
+              "@0",
+              ""
+            ]
+          ]
+        },
+        {
+          "x": 64,
+          "name": "Royal garden",
+          "rules": [
+            [
+              "Go to Royal garden",
+              "",
+              "@5",
+              ""
+            ]
+          ]
+        },
+        {
+          "x": 103,
+          "name": "Keith",
+          "rules": [
+            [
+              "Interrogate the chicken",
+              "",
+              "",
+              "Pip: Who crowned you?|Keith: Cluck.|Pip: When?|Keith: Cluck.|Pip: You're right. I should have brought a solicitor."
+            ],
+            [
+              "Bow",
+              "!bow",
+              "bow",
+              "Pip: Your Poultriness.|Keith: ...|Pip: He's extended one foot. I'm expected to kiss it."
+            ],
+            [
+              "Kiss the royal foot",
+              "bow !heir",
+              "heir Gold_feather",
+              "Pip: There. Happy?|Keith: Cluck!|Pip: A gold feather. Engraved 'In case of succession, break glass.'"
+            ],
+            [
+              "Ask for constitutional advice",
+              "heir",
+              "",
+              "Keith: Cluck.|Pip: A surprisingly nuanced position on hereditary rule."
+            ]
+          ]
+        },
+        {
+          "x": 151,
+          "name": "Barrel",
+          "rules": [
+            [
+              "Examine",
+              "!b1",
+              "b1",
+              "Pip: A barrel.|Pip: Made of wood. Contains things.|Pip: Are we expecting further developments?"
+            ],
+            [
+              "Examine",
+              "b1 !b2",
+              "b2",
+              "Pip: Still a barrel."
+            ],
+            [
+              "Examine",
+              "b2 !b3",
+              "b3",
+              "Pip: I'm beginning to worry about you."
+            ],
+            [
+              "Examine",
+              "b3 !b4",
+              "b4 Coin",
+              "Pip: Fine. I'll look underneath.|Pip: A coin.|Pip: Happy now?"
+            ],
+            [
+              "Examine",
+              "b4",
+              "",
+              "Pip: The barrel has retained legal counsel."
+            ],
+            [
+              "Kick",
+              "",
+              "",
+              "Pip: Ow.|Barrel: Ow.|Pip: On balance, I'd rather not know."
+            ]
+          ]
+        },
+        {
+          "x": 194,
+          "name": "Death Office",
+          "rules": [
+            [
+              "Go to Death Office",
+              "",
+              "@4",
+              ""
+            ]
+          ]
+        },
+        {
+          "x": 242,
+          "name": "Sir Render",
+          "rules": [
+            [
+              "Enter the armoury",
+              "!admitted",
+              "guard",
+              "Render: Nobody enters without a written warrant. Signed by the king. In his own hand.|Pip: That last bit's going to be a problem.|Render: Try the kennel. I heard something applauding in there."
+            ],
+            [
+              "*Warrant",
+              "!admitted",
+              "admitted -Warrant @6",
+              "Render: His own hand. There's the tiny crown he puts over the i.|Pip: I thought that was a squashed fly.|Render: That's the Great Seal. In you go."
+            ],
+            [
+              "Visit the armoury",
+              "admitted",
+              "@6",
+              ""
+            ],
+            [
+              "How did you get knighted?",
+              "!bought",
+              "sales",
+              "Render: Thirteen campaigns. Never lost a man.|Pip: What's your secret?|Render: I surrendered before they got there.|Render: Now I sell invisibility cloaks on the side. One coin. Someone dropped one under that barrel."
+            ],
+            [
+              "*Coin",
+              "!bought",
+              "bought -Coin Cloak",
+              "Render: One invisible cloak. No refunds.|Pip: Which bit do I put my head through?|Render: That's a question for the manufacturer."
+            ],
+            [
+              "Complain about the cloak",
+              "bought",
+              "",
+              "Render: I said an invisible cloak. I never said it'd make YOU invisible.|Pip: I want to see your manager.|Render: He's wearing the deluxe model."
+            ]
+          ]
+        },
+        {
+          "x": 296,
+          "name": "Kitchen",
+          "rules": [
+            [
+              "Go to Kitchen",
+              "",
+              "@3",
+              ""
+            ]
+          ]
+        }
+      ],
+      "look": [
+        [
+          27,
+          128,
+          "Throne Room",
+          "Pip: From out here you can hear every word said in the throne room.|Pip: I'm told that's why the hedge is so well informed."
+        ],
+        [
+          18,
+          16,
+          "Oak leaves",
+          "Pip: Every autumn we stick them all back on for the royal portrait."
+        ],
+        [
+          61,
+          84,
+          "Ivy",
+          "Pip: The ivy's got into the state apartments again. Last year it got as far as Deputy Treasurer."
+        ],
+        [
+          69,
+          145,
+          "Royal garden",
+          "Pip: I like the garden. You're allowed to stand still there without being given a tray."
+        ],
+        [
+          99,
+          164,
+          "Keith",
+          "Pip: He walks as if the ground has just been rolled out specially for him.",
+          "Pip: It has. There was a man here at dawn with a very small roller."
+        ],
+        [
+          105,
+          48,
+          "Round tower",
+          "Pip: That's the room where they keep the corners they cut when they built the castle."
+        ],
+        [
+          132,
+          112,
+          "Climbing roses",
+          "Pip: Those roses go all the way up to the princess's window. So did a suitor once.|Pip: The gardener pruned him in March."
+        ],
+        [
+          149,
+          153,
+          "Barrel",
+          "Pip: 'This end up.' On the bottom. I wonder how many people had to turn it over to check."
+        ],
+        [
+          76,
+          20,
+          "Tower roof",
+          "Pip: Red tiles. They make an excellent slide for the first two seconds."
+        ],
+        [
+          159,
+          60,
+          "Royal apartments",
+          "Pip: Three hundred windows and the Queen Mother still has to lean out to get a signal."
+        ],
+        [
+          179,
+          127,
+          "Death Office",
+          "Pip: The narrow door with the splendid view of the cemetery. Staff can see the fruits of their labour."
+        ],
+        [
+          207,
+          121,
+          "Blind arch",
+          "Pip: They bricked up that arch to keep the draught out. Now they have to send a man round to fetch it."
+        ],
+        [
+          244,
+          140,
+          "Sir Render",
+          "Pip: He stands like that for hours. If I listen very closely I can hear a little spoon stirring tea."
+        ],
+        [
+          229,
+          16,
+          "Red pennant",
+          "Pip: That's the emergency flag. It means 'Something's wrong with the other flag.'"
+        ],
+        [
+          281,
+          149,
+          "Kitchen",
+          "Pip: Follow the smell of warm bread. When it changes to hair, you've gone a bit too far."
+        ],
+        [
+          295,
+          125,
+          "Distant castle",
+          "Pip: That's our summer residence. We take a coach round the long way so it feels like a holiday."
+        ]
+      ]
+    },
+    {
+      "name": "Wizard's Tower",
+      "cast": [
+        [
+          8,
+          48,
+          162
+        ]
+      ],
+      "spots": [
+        {
+          "x": 21,
+          "name": "Throne Room",
+          "rules": [
+            [
+              "Go to Throne Room",
+              "",
+              "@0",
+              ""
+            ]
+          ]
+        },
+        {
+          "x": 63,
+          "name": "Enchanted mirror",
+          "rules": [
+            [
+              "Call Fumbleworth",
+              "!called !exposed",
+              "called",
+              "Pip: Master? Are those palm trees?|Fumbleworth: Research, boy. Coastal erosion. It's happening right under my deckchair.|Pip: The king is still a skeleton.|Fumbleworth: Get the emergency kit from the armoury. I left instructions on my desk.|Pip: When did you have time to write instructions?|Fumbleworth: Terrible connection. I can barely see you."
+            ],
+            [
+              "Ask about the bottles",
+              "called",
+              "",
+              "Fumbleworth: The sleeping draught is between the poison and the antidote. The antidote is on the right.|Pip: Were labels really that expensive?|Fumbleworth: The little strings add up."
+            ],
+            [
+              "*Holiday_ticket",
+              "!exposed",
+              "exposed called",
+              "Pip: There's a note on the back of your ticket. 'Switch bottles. Blame Pip.'|Fumbleworth: I crossed out 'blame Pip'.|Pip: You underlined it.|Fumbleworth: Thirty years, boy. Every time I book a holiday he wants to be twenty again.|Pip: So you took him right back to the assembly stage?|Fumbleworth: I thought he'd be busy finding his toes until Thursday."
+            ]
+          ]
+        },
+        {
+          "x": 111,
+          "name": "Three green bottles",
+          "rules": [
+            [
+              "Test the left bottle",
+              "!sleep",
+              "",
+              "Pip: The silver spoon just dissolved. Excellent. Saved me washing it."
+            ],
+            [
+              "Test the middle bottle",
+              "!sleep",
+              "sleep Sleeping_draught",
+              "Pip: A fly sniffed the cork and fell asleep in mid-air.|Pip: Definitely the sleeping draught."
+            ],
+            [
+              "Test the right bottle",
+              "!sleep",
+              "",
+              "Pip: My teaspoon's sprouted a little fork. I'll put them somewhere quiet."
+            ],
+            [
+              "Inspect empty space",
+              "sleep",
+              "",
+              "Pip: Three bottles minus one. I've learnt more today than in two years here."
+            ]
+          ]
+        },
+        {
+          "x": 160,
+          "name": "Window",
+          "rules": [
+            [
+              "Admire the view",
+              "",
+              "",
+              "Pip: From here the peasants look like ants.|Pip: Oh. Ants on the windowsill."
+            ]
+          ]
+        },
+        {
+          "x": 207,
+          "name": "Spell books",
+          "rules": [
+            [
+              "Read Practical Immortality",
+              "",
+              "",
+              "Pip: 'Volume one of an infinite series.'|Pip: I might wait for the abridged edition."
+            ],
+            [
+              "Read Lesser Enchantments",
+              "",
+              "read",
+              "Pip: 'An enchanted rope can only be cut by a royal blade.'|Pip: 'The blade need not be removed from its original packaging.'"
+            ],
+            [
+              "Read Dragon Medicine",
+              "",
+              "recipe",
+              "Pip: 'Chilli sausages provoke violent sneezes. Disguise in wax and present as a lozenge.'|Pip: 'Hold an empty bottle at arm's length. Preferably somebody else's.'"
+            ]
+          ]
+        },
+        {
+          "x": 274,
+          "name": "Writing desk",
+          "rules": [
+            [
+              "Read the handover",
+              "",
+              "note",
+              "Pip: 'In case of accidental monarchy, obtain a licence from Death, a dragon's breath and a Virgin's Tear.'|Pip: 'Combine at the kitchen block with the kit in the armoury. Keep upright. Especially the king.'|Pip: 'P.S. Do the cat.'|Pip: We haven't got a cat."
+            ],
+            [
+              "Search the drawers",
+              "!found",
+              "found Holiday_ticket",
+              "Pip: A ticket to the Isle of Perpetual Lunch. Booked three weeks ago.|Pip: That's odd for an emergency. And that's my name on the back.|Pip: Let's see what he has to say for himself in the mirror."
+            ],
+            [
+              "Take an ink bottle",
+              "!glass",
+              "glass Bottle",
+              "Pip: I'll empty this ink down the drain.|Drain: Thank you.|Pip: The plumbing is learning manners."
+            ]
+          ]
+        }
+      ],
+      "look": [
+        [
+          21,
+          154,
+          "Throne Room",
+          "Pip: I once tried sliding down the banister. It took offence and slid up me."
+        ],
+        [
+          51,
+          76,
+          "Enchanted mirror",
+          "Pip: My reflection's been growing a moustache. I'd rather it had asked.",
+          "Pip: It's shaved it off. Now I feel awful."
+        ],
+        [
+          55,
+          23,
+          "Golden star",
+          "Pip: Top of the class. He awarded it to himself. I had to stay behind and clap."
+        ],
+        [
+          102,
+          64,
+          "Purple banner",
+          "Pip: The first thing he taught me was how to sew stars onto things.|Pip: Still waiting for the second thing."
+        ],
+        [
+          131,
+          61,
+          "Three green bottles",
+          "Pip: It's his system. Green for danger, green for safe, and green for away matches."
+        ],
+        [
+          131,
+          106,
+          "Telescope",
+          "Pip: Set permanently on the baker's window. We can predict an eclipse of the fruit loaf to the minute."
+        ],
+        [
+          162,
+          24,
+          "Brass planets",
+          "Pip: I dust the universe on Thursdays. Last week I dropped a moon down the back of the desk."
+        ],
+        [
+          182,
+          97,
+          "Window",
+          "Pip: I used to sit here and imagine I'd be spotted by a great wizard.|Pip: I should have been more specific."
+        ],
+        [
+          234,
+          79,
+          "Skull",
+          "Pip: My predecessor. He left me a note in his own hand.|Pip: 'Don't let him use you as a bookmark.'"
+        ],
+        [
+          222,
+          125,
+          "Clockwork",
+          "Pip: There's a little wheel that does absolutely nothing. It's the only bit I'm allowed to touch."
+        ],
+        [
+          257,
+          118,
+          "Crystal ball",
+          "Pip: I can see myself looking into a crystal ball.|Pip: It's running about a second behind.",
+          "Pip: Hang on. That one waved first."
+        ],
+        [
+          275,
+          43,
+          "Spell books",
+          "Pip: They're in alphabetical order. Each book starts with A and works its way through to Z."
+        ],
+        [
+          268,
+          143,
+          "Writing desk",
+          "Pip: The little drawer's for unanswered letters. The big drawer's for people who come in person."
+        ],
+        [
+          287,
+          101,
+          "Quill",
+          "Pip: It writes down everything I say. Turn that bit over. And that bit. Stop it."
+        ],
+        [
+          298,
+          105,
+          "Oil lamp",
+          "Pip: I rubbed it for three hours once. Got a blister and a very nice lamp."
+        ]
+      ]
+    },
+    {
+      "name": "Royal Kitchen",
+      "cast": [
+        [
+          11,
+          87,
+          187
+        ]
+      ],
+      "spots": [
+        {
+          "x": 23,
+          "name": "Courtyard",
+          "rules": [
+            [
+              "Go to Courtyard",
+              "",
+              "@1",
+              ""
+            ]
+          ]
+        },
+        {
+          "x": 86,
+          "name": "Bernard",
+          "rules": [
+            [
+              "Request dragon's breath",
+              "!breath",
+              "sick",
+              "Bernard: I'd love to oblige. But I'm on sick leave. Sore throat.|Pip: Have you tried gargling?|Bernard: Last time I gargled, we lost the east wing.|Bernard: A lozenge might help. Your master has a medical book."
+            ],
+            [
+              "Discuss career options",
+              "",
+              "",
+              "Bernard: I want to be an accountant. Everything in neat little columns.|Pip: But what about all that gold you sleep on?|Bernard: That's the other thing I like about accounting."
+            ],
+            [
+              "*Lozenge",
+              "!Bottle",
+              "",
+              "Bernard: Got anything to catch it in? I'm not sneezing into another colander.|Pip: My master keeps spare ink bottles on his desk. I'll empty one."
+            ],
+            [
+              "*Lozenge",
+              "Bottle",
+              "breath -Bottle -Lozenge Dragon_breath",
+              "Pip: One soothing lozenge. Flavour of... orchard.|Bernard: Ooh. Tingly. What sort of orchard?|Pip: A very hot one. Hold still...|Bernard: AAAAATCHOOOO!|Pip: Got it! One bottle of dragon's breath.|Bernard: My throat's clear! My sinuses are clear! The table is clear!|Bernard: I'll be claiming for the table."
+            ]
+          ]
+        },
+        {
+          "x": 148,
+          "name": "Sausages",
+          "rules": [
+            [
+              "Take a link",
+              "!links",
+              "links Sausage Chilli_link",
+              "Pip: I'll take two. One pork, one marked 'Volcanic. Do not bend.'|Bernard: The pork's for the dog. He gets the employee discount."
+            ],
+            [
+              "Read ingredients",
+              "",
+              "",
+              "Pip: Pork, salt, pepper, more pepper, last rites.|Pip: The last part's in very small print."
+            ]
+          ]
+        },
+        {
+          "x": 207,
+          "name": "Copper pot",
+          "rules": [
+            [
+              "Study the royal soup",
+              "",
+              "",
+              "Pip: If you look closely, you can see your future.|Pip: Mine involves a sudden need to sit down."
+            ],
+            [
+              "*Chilli_link",
+              "",
+              "",
+              "Pip: It would be quicker to set fire to the guests."
+            ],
+            [
+              "*Virgin_Tear",
+              "",
+              "",
+              "Pip: That's the last one. I'm not wasting it on soup."
+            ]
+          ]
+        },
+        {
+          "x": 273,
+          "name": "Chopping block",
+          "rules": [
+            [
+              "Read the recipes",
+              "",
+              "",
+              "Pip: 'To coat a sausage, use soft candle wax on this block.'|Pip: 'To restore a monarch, place a licensed kit here with one bottled breath and one Virgin's Tear.'|Pip: 'Wash hands between monarchs.'"
+            ],
+            [
+              "*Wax",
+              "Chilli_link",
+              "-Wax -Chilli_link Lozenge sweet",
+              "Pip: The chilli link fits inside the wax. It looks just like a throat sweet.|Pip: One with the words 'Do not bend' showing through."
+            ],
+            [
+              "*Chilli_link",
+              "Wax",
+              "-Wax -Chilli_link Lozenge sweet",
+              "Pip: I'll roll this in candle wax. One perfectly respectable lozenge.|Pip: My first contribution to medical science."
+            ],
+            [
+              "*Chilli_link",
+              "!Wax",
+              "",
+              "Pip: Needs a coating. Something that drips off a candle."
+            ],
+            [
+              "*Empty_kit",
+              "!licensed",
+              "",
+              "Pip: Some assembly required. A licence from Nigel, dragon's breath, and a Virgin's Tear.|Pip: Have I got all three? Check the bag."
+            ],
+            [
+              "*Empty_kit",
+              "licensed !breath",
+              "",
+              "Pip: The licence is here. I still need a bottled dragon sneeze."
+            ],
+            [
+              "*Empty_kit",
+              "licensed breath !tear",
+              "",
+              "Pip: I've got the licence and the breath. Where's that onion?"
+            ],
+            [
+              "*Empty_kit",
+              "licensed breath tear",
+              "ready Restoration_kit -Empty_kit -Licence -Dragon_breath -Virgin_Tear",
+              "Pip: Lay out the licence. Peel the onion. Pour in the sneeze.|Kit: Thank you. Your monarch is important to us.|Pip: It talks.|Kit: Please return to the throne room. Keep your receipt for seven years following the end of time."
+            ]
+          ]
+        }
+      ],
+      "look": [
+        [
+          17,
+          132,
+          "Courtyard",
+          "Pip: The kitchen door swings both ways. You can tell which by the soup on the opposite wall."
+        ],
+        [
+          20,
+          93,
+          "Bread paddle",
+          "Pip: The cook calls it a peel. I call it 'Yes, ma'am' and keep my distance."
+        ],
+        [
+          67,
+          100,
+          "Oven",
+          "Pip: That's where the royal birthday cake went in. We had to take a wall out to get it back."
+        ],
+        [
+          87,
+          147,
+          "Bernard",
+          "Pip: He sleeps curled round a little pile of copper coins.|Bernard: That's my pension. Stop counting it."
+        ],
+        [
+          143,
+          31,
+          "Chandelier",
+          "Pip: Six candles and a chain directly over the soup. Some days the soup sets."
+        ],
+        [
+          136,
+          82,
+          "Blue window",
+          "Pip: Cook leaves the pies there to cool. I used to be exactly the right height for that job."
+        ],
+        [
+          133,
+          145,
+          "Vegetable basket",
+          "Pip: The carrots have all been peeled to the same length. The short ones are standing on peas."
+        ],
+        [
+          184,
+          66,
+          "Sausages",
+          "Pip: I recognise that knot. Our executioner's taken a second job."
+        ],
+        [
+          190,
+          134,
+          "Tea towel",
+          "Pip: 'Keep separate. One for dishes, one for hands.'|Pip: There's only one towel. I use the middle."
+        ],
+        [
+          227,
+          116,
+          "Copper pot",
+          "Pip: When I lean in, my face gets wider and my ears meet round the back.",
+          "Pip: I've drawn hair on it with a bit of soot. Quite a handsome pot, actually."
+        ],
+        [
+          232,
+          57,
+          "Garlic",
+          "Pip: The cook hangs it up to keep the vampires out. Works on the pastry chef as well."
+        ],
+        [
+          273,
+          52,
+          "Frying pans",
+          "Pip: The big one makes a lovely low note. The little one makes the cook come running."
+        ],
+        [
+          285,
+          140,
+          "Chopping block",
+          "Pip: The rings say the tree was a hundred and ten. The grooves say the cook's left-handed."
+        ],
+        [
+          287,
+          110,
+          "Cleaver",
+          "Pip: 'To Mother, with all our love.' Everybody signed it. Very carefully."
+        ]
+      ]
+    },
+    {
+      "name": "Death Office",
+      "cast": [
+        [
+          10,
+          148,
+          185
+        ]
+      ],
+      "spots": [
+        {
+          "x": 23,
+          "name": "Courtyard",
+          "rules": [
+            [
+              "Go to Courtyard",
+              "",
+              "@1",
+              ""
+            ]
+          ]
+        },
+        {
+          "x": 77,
+          "name": "Forms",
+          "rules": [
+            [
+              "Read a form",
+              "",
+              "",
+              "Pip: 'Are you at present dead? If YES, please explain how you are filling in this form.'|Pip: 'Use a separate sheet for hauntings.'"
+            ],
+            [
+              "Find a queue ticket",
+              "",
+              "",
+              "Pip: 'Ticket dispenser relocated to the golden griffin in the throne room.'|Pip: I wonder which end."
+            ]
+          ]
+        },
+        {
+          "x": 148,
+          "name": "Nigel",
+          "rules": [
+            [
+              "Apply for resurrection",
+              "!licensed",
+              "applied",
+              "Nigel: Deceased's name?|Pip: King Reginald.|Nigel: And your relationship to the deceased?|Pip: I'm the reason we're having this conversation.|Nigel: Ah. Professional capacity. Death certificate and queue ticket, please.|Nigel: The dispenser's in the throne room. Mind the beak."
+            ],
+            [
+              "*Death_certificate",
+              "!ticket",
+              "",
+              "Nigel: Very impressive. But you must take a number. The throne room griffin. Pull the beak."
+            ],
+            [
+              "*Death_certificate",
+              "ticket !rang",
+              "waiting",
+              "Nigel: Ah, number forty-seven. We're serving forty-six.|Pip: Where's forty-six?|Nigel: Dead. Ring the bell with the correct signal to move the queue along. Consult the ledger."
+            ],
+            [
+              "*Death_certificate",
+              "ticket rang",
+              "licensed -Queue_ticket -Death_certificate Licence",
+              "Nigel: Cause of death?|Pip: Administrative convenience.|Nigel: Good. Our most popular package. Here's your licence.|Pip: Didn't I need a witness?|Nigel: Our files show the entire thing was witnessed by a chicken.|Pip: Of course they do."
+            ],
+            [
+              "Why work here?",
+              "",
+              "",
+              "Nigel: Job security. I used to be a necromancer. No repeat business.|Nigel: Or rather, far too much of it."
+            ],
+            [
+              "Ask about the king",
+              "licensed",
+              "",
+              "Nigel: Restoring the king is optional. His licence also covers a change of species or management."
+            ]
+          ]
+        },
+        {
+          "x": 212,
+          "name": "Ledger",
+          "rules": [
+            [
+              "Read bell regulations",
+              "",
+              "bells",
+              "Pip: 'One ring for births. Two for marriages. Three for deaths.'|Pip: 'For a man who is dead on paper but alive in person, subtract his life from his death.'|Pip: At last. A use for arithmetic."
+            ],
+            [
+              "Look up Pip Wickle",
+              "",
+              "",
+              "Pip: 'Cause of death: looked at something he shouldn't.'|Pip: I'll just close this."
+            ]
+          ]
+        },
+        {
+          "x": 288,
+          "name": "Bell",
+          "rules": [
+            [
+              "Ring once",
+              "!rang",
+              "",
+              "Nigel: Congratulations. It's a boy.|Pip: Where?|Nigel: You'll be notified in six to eight weeks."
+            ],
+            [
+              "Ring twice",
+              "!rang",
+              "rang",
+              "Bell: DING. DONG.|Nigel: Forty-seven! Have your documents ready."
+            ],
+            [
+              "Ring three times",
+              "!rang",
+              "",
+              "Nigel: You've just declared yourself dead.|Pip: Can you undo it?|Nigel: In pencil, fortunately."
+            ],
+            [
+              "Ring again",
+              "rang",
+              "",
+              "Nigel: Don't. We're already a fortnight ahead."
+            ]
+          ]
+        }
+      ],
+      "look": [
+        [
+          61,
+          115,
+          "Courtyard",
+          "Pip: That's the way back to the land of the living. You can hear somebody mowing the lawn."
+        ],
+        [
+          34,
+          90,
+          "Iron gate",
+          "Pip: The bars are six inches apart. A ghost could get through easily.|Nigel: They wait. There's a sign."
+        ],
+        [
+          102,
+          46,
+          "Stone column",
+          "Pip: Initials carved by sweethearts. Two dates under each. That's rather nice, actually."
+        ],
+        [
+          146,
+          102,
+          "Forms",
+          "Pip: I filled one of these in when I was eight. The reply came addressed to my estate."
+        ],
+        [
+          125,
+          75,
+          "Green flames",
+          "Pip: Those candles burn cold. They keep the milk beside them."
+        ],
+        [
+          142,
+          143,
+          "Nigel",
+          "Pip: There's a biscuit balanced on his knee. Every time he stamps a form it jumps a little.",
+          "Pip: He's watching me watch the biscuit.|Nigel: It's for half past three."
+        ],
+        [
+          163,
+          37,
+          "Hourglass",
+          "Pip: The sand goes up when Nigel's at lunch.|Nigel: I'm owed time."
+        ],
+        [
+          206,
+          139,
+          "Desk skull",
+          "Pip: He's got a little label under his chin.|Pip: 'If found, please return to the rest of Mr Finch.'"
+        ],
+        [
+          239,
+          95,
+          "Quill",
+          "Pip: It keeps trying to tick the box marked 'Other'. Even when there's no form."
+        ],
+        [
+          197,
+          110,
+          "Ledger",
+          "Pip: Somebody's put a pressed flower between the pages. The stem's still got a little wedding ring on it."
+        ],
+        [
+          239,
+          40,
+          "Skull shelf",
+          "Pip: The one on the left is smiling.|Nigel: His appeal came through this morning."
+        ],
+        [
+          228,
+          71,
+          "Files",
+          "Pip: Births. Deaths. Births again. That's a surprisingly fat folder."
+        ],
+        [
+          273,
+          85,
+          "Little candle",
+          "Pip: That one's been lit for a mouse. I think I like Nigel."
+        ],
+        [
+          296,
+          52,
+          "Bell",
+          "Pip: There's a strip of felt inside it for when somebody dies during the baby's nap."
+        ]
+      ]
+    },
+    {
+      "name": "Royal Garden",
+      "cast": [
+        [
+          15,
+          71,
+          173
+        ],
+        [
+          13,
+          171,
+          182
+        ]
+      ],
+      "spots": [
+        {
+          "x": 22,
+          "name": "Courtyard",
+          "rules": [
+            [
+              "Go to Courtyard",
+              "",
+              "@1",
+              ""
+            ]
+          ]
+        },
+        {
+          "x": 73,
+          "name": "Lady of the Lake",
+          "rules": [
+            [
+              "That's a pond.",
+              "",
+              "",
+              "Lady: It was a lake until the last budget.|Lady: Next year, I'm the Lady of a Damp Flannel.|Pip: Can you still grant boons?|Lady: During office hours. And no more swords. That last one's still stuck."
+            ],
+            [
+              "Ask for a virgin's tear",
+              "",
+              "onion",
+              "Lady: Every apprentice asks that. Look in the vegetable patch.|Pip: What?|Lady: It's a brand of onion. Look for my face on the label. I had a mortgage."
+            ],
+            [
+              "Ask about the royal blade",
+              "",
+              "blade",
+              "Lady: The sword must stay in the stone. That's the rule.|Pip: And the stone?|Lady: What about it?|Pip: Precisely."
+            ],
+            [
+              "*Cloak",
+              "",
+              "invite -Cloak Invitation",
+              "Lady: A towel! How very thoughtful.|Pip: It's an invisible cloak. How can you tell?|Lady: There's a lovely dry patch in the shape of one. Here, have my invitation to the banquet."
+            ]
+          ]
+        },
+        {
+          "x": 121,
+          "name": "Roses",
+          "rules": [
+            [
+              "Smell the roses",
+              "",
+              "",
+              "Pip: Mmm. Smells like a small, wet dog.|Lady: That's what we fertilise them with.|Pip: ...|Lady: His bathwater, boy."
+            ]
+          ]
+        },
+        {
+          "x": 173,
+          "name": "Royal dog",
+          "rules": [
+            [
+              "Ask for the hand",
+              "!hand",
+              "",
+              "Pip: Drop it! Sit! Heel!|Dog: Woof!|Pip: He's offered me a paw. It's got a signet ring on it."
+            ],
+            [
+              "*Sausage",
+              "!hand",
+              "-Sausage Hand hand",
+              "Pip: Trade you the hand for this nice pork sausage.|Dog: Woof!|Pip: There's a good boy.|Hand: Snap!|Pip: There's a bad hand."
+            ],
+            [
+              "*Chilli_link",
+              "",
+              "",
+              "Pip: No. I've seen what that does to the tiles."
+            ],
+            [
+              "Throw a stick",
+              "hand",
+              "",
+              "Pip: Fetch!|Pip: He's fetched a stick, a sceptre and two members of the privy council."
+            ]
+          ]
+        },
+        {
+          "x": 225,
+          "name": "Kennel",
+          "rules": [
+            [
+              "Read nameplate",
+              "",
+              "",
+              "Pip: 'Lord Barksley. Minister without Portfolio.'|Pip: Ate it, presumably."
+            ]
+          ]
+        },
+        {
+          "x": 281,
+          "name": "Onions",
+          "rules": [
+            [
+              "Pull up an onion",
+              "!tear",
+              "pick",
+              "Pip: Three varieties. I can only take one at a time.|Pip: The gardener has a crossbow."
+            ],
+            [
+              "Try the white bulb",
+              "pick !tear",
+              "",
+              "Pip: 'Widow's Lament. For stews and other long engagements.'|Pip: Back you go."
+            ],
+            [
+              "Try the gold bulb",
+              "pick !tear",
+              "tear Virgin_Tear",
+              "Pip: 'Virgin's Tear. As endorsed by the Lady of the Lake.'|Pip: That's the one!"
+            ],
+            [
+              "Try the red bulb",
+              "pick !tear",
+              "",
+              "Pip: 'Bachelor's Regret. May contain traces of yesterday.'|Pip: I'll put that one back."
+            ],
+            [
+              "Inspect the hole",
+              "tear",
+              "",
+              "Pip: An onion-shaped vacancy. Much like my job."
+            ]
+          ]
+        }
+      ],
+      "look": [
+        [
+          16,
+          123,
+          "Courtyard",
+          "Pip: I can hear the guard polishing his armour. He squeaks when he gets to the difficult bits."
+        ],
+        [
+          43,
+          36,
+          "Old tree",
+          "Pip: There's a heart with 'P.W.' in it. I did that when I was nine.",
+          "Pip: No other initials. I was very fond of myself that summer."
+        ],
+        [
+          29,
+          102,
+          "Dolphin fountain",
+          "Pip: A stone fish spitting into its own bath. I can see why they put up a fence."
+        ],
+        [
+          71,
+          132,
+          "Lady of the Lake",
+          "Pip: She has the kind of voice that makes you stand up straight even when you're already standing up."
+        ],
+        [
+          57,
+          155,
+          "Water lilies",
+          "Pip: The frogs turn them over when they want a bit of privacy."
+        ],
+        [
+          104,
+          67,
+          "Roses",
+          "Pip: A red rose means love. A pink rose means gratitude. That bunch means the dog needs a walk."
+        ],
+        [
+          97,
+          119,
+          "Purple flowers",
+          "Pip: Foxgloves. Too small for an adult fox. They'll be last year's."
+        ],
+        [
+          169,
+          160,
+          "Royal dog",
+          "Pip: One ear's up. You can actually see the word 'sausages' going round in there."
+        ],
+        [
+          210,
+          47,
+          "Hilltop tower",
+          "Pip: My room's the one directly under the pigeon loft. In winter I can hear them putting on socks."
+        ],
+        [
+          168,
+          133,
+          "Kennel",
+          "Pip: He's got a porch, a tiled roof and his own bowl.|Pip: I share a landing with a mop."
+        ],
+        [
+          163,
+          110,
+          "Bone sign",
+          "Pip: I painted that. He sat for it, which was very good of him considering the subject."
+        ],
+        [
+          192,
+          148,
+          "Dog bowl",
+          "Pip: Someone's written 'Fido' on the bottom. I think he had a life before politics."
+        ],
+        [
+          262,
+          81,
+          "Trellis",
+          "Pip: The beans have gone over the wall. The gardener's sent a little ladder after them."
+        ],
+        [
+          276,
+          142,
+          "Onions",
+          "Pip: There's a little wooden cross for a spring onion that didn't make it through the winter."
+        ]
+      ]
+    },
+    {
+      "name": "Armoury",
+      "cast": [],
+      "spots": [
+        {
+          "x": 20,
+          "name": "Courtyard",
+          "rules": [
+            [
+              "Go to Courtyard",
+              "",
+              "@1",
+              ""
+            ]
+          ]
+        },
+        {
+          "x": 70,
+          "name": "Sword in the stone",
+          "rules": [
+            [
+              "Pull the sword",
+              "!pulled",
+              "pulled",
+              "Pip: Hnnnng!|Stone: No.|Pip: Fair enough."
+            ],
+            [
+              "Take the stone",
+              "pulled !rock",
+              "rock Sword_and_stone",
+              "Pip: The sword doesn't budge. The stone, however...|Pip: I'm not going to question the carrying capacity of this bag if you don't.|Stone: Neither am I."
+            ],
+            [
+              "Examine the plinth",
+              "rock",
+              "",
+              "Pip: They keep a spare for the tourists."
+            ]
+          ]
+        },
+        {
+          "x": 134,
+          "name": "Shields",
+          "rules": [
+            [
+              "Inspect coat of arms",
+              "",
+              "crest",
+              "Pip: A chicken rampant on a field of gravy.|Pip: That's either the old royal line or the lunch menu."
+            ]
+          ]
+        },
+        {
+          "x": 186,
+          "name": "Helmets",
+          "rules": [
+            [
+              "Shout into a helmet",
+              "",
+              "",
+              "Pip: HELLO!|Helmet: He's out.|Pip: Sorry."
+            ],
+            [
+              "Try one on",
+              "",
+              "",
+              "Pip: The point of the hat sticks out through the visor. I look like a siege engine."
+            ]
+          ]
+        },
+        {
+          "x": 265,
+          "name": "Roped crate",
+          "rules": [
+            [
+              "Untie knot",
+              "!crate",
+              "",
+              "Rope: AUTHENTICATE.|Pip: Please?|Rope: INCORRECT. TWO ATTEMPTS REMAIN.|Pip: I'll need something sharp. And royal."
+            ],
+            [
+              "*Sword_and_stone",
+              "!crate",
+              "crate silk Empty_kit Trousers -Sword_and_stone",
+              "Pip: I'll just swing the whole thing.|Rope: AUTHENTICAAAAA...|Pip: One emergency kit, completely empty. And a pair of ceremonial trousers.|Pip: The tag says to use the kit on the kitchen block once I've got the ingredients."
+            ],
+            [
+              "Read packing slip",
+              "crate",
+              "",
+              "Pip: 'Contents insured against fire, theft and acts of apprentice.'|Pip: Fair."
+            ]
+          ]
+        }
+      ],
+      "look": [
+        [
+          25,
+          92,
+          "Courtyard",
+          "Pip: From this side the door says 'Push'. From the other side it says 'Pull'.|Pip: Someone here knows what they're doing."
+        ],
+        [
+          22,
+          57,
+          "Sunlit window",
+          "Pip: The sun comes in here for exactly nine minutes a day. The cat's never missed it.",
+          "Pip: We haven't got a cat. That's what worries me."
+        ],
+        [
+          65,
+          75,
+          "Sword in the stone",
+          "Pip: The grip's worn smooth where generations of young men have had a really good go."
+        ],
+        [
+          43,
+          156,
+          "Moss",
+          "Pip: Tiny green cushion. In case a very small king gets tired on the way up."
+        ],
+        [
+          98,
+          69,
+          "Spears",
+          "Pip: They used to let us borrow those for the school sports. Until the high jump."
+        ],
+        [
+          127,
+          48,
+          "Shields",
+          "Pip: A lion, an eagle and three little flowers. Guess which regiment never got sent to the front."
+        ],
+        [
+          171,
+          113,
+          "Chain mail",
+          "Pip: One broken link and your whole afternoon comes unravelled.",
+          "Pip: Ah. That's what the little envelope of spare links was for."
+        ],
+        [
+          173,
+          43,
+          "Eagle crest",
+          "Pip: Dad was the model for that eagle. Just the legs."
+        ],
+        [
+          151,
+          96,
+          "Helmets",
+          "Pip: You can tell which one's the captain's. His has a handle for lifting him off his horse."
+        ],
+        [
+          195,
+          79,
+          "Red plume",
+          "Pip: That feather cost the lives of three men. The goose was fine."
+        ],
+        [
+          254,
+          124,
+          "Rope",
+          "Pip: There are two loose ends. One's mine. I was supposed to be sweeping."
+        ],
+        [
+          282,
+          141,
+          "Roped crate",
+          "Pip: The little pictures say 'This way up', 'Keep dry' and 'Do not let Pip open'."
+        ],
+        [
+          279,
+          53,
+          "Halberds",
+          "Pip: A spear with an axe on the end. Someone was playing both teams in the school sports."
+        ]
+      ]
+    },
+    {
+      "name": "Banquet Hall",
+      "cast": [
+        [
+          7,
+          161,
+          182
+        ],
+        [
+          12,
+          252,
+          179
+        ]
+      ],
+      "spots": [
+        {
+          "x": 25,
+          "name": "Throne Room",
+          "rules": [
+            [
+              "Return before the toast",
+              "",
+              "-feast @0",
+              ""
+            ]
+          ]
+        },
+        {
+          "x": 78,
+          "name": "Place cards",
+          "rules": [
+            [
+              "Read the seating plan",
+              "",
+              "",
+              "Pip: Keith has a seat at the head of the table. I'm down as 'assorted staff'.|Pip: Someone has put the ambassadors next to the soup. Brave."
+            ],
+            [
+              "*Invitation",
+              "",
+              "seated -Invitation",
+              "Pip: My very own seat at the high table!|Pip: I've moved six inches to the left. From here I can reach the butter."
+            ]
+          ]
+        },
+        {
+          "x": 161,
+          "name": "King Reginald",
+          "rules": [
+            [
+              "Discuss the options",
+              "",
+              "",
+              "King: I miss the taste of toast. But I can bend down and tie my own shoes again.|Pip: You told me to put you back together.|King: I was frightened, Pip. I think I'd rather you asked me.|Pip: Well, do you want the kit, the trousers or a quiet retirement?|King: I'd trust you with any of the three. For retirement, give Keith his gold feather."
+            ],
+            [
+              "Show evidence against the wizard",
+              "exposed !trial",
+              "trial",
+              "King: 'Blame Pip.' Underlined twice. That little toad.|Pip: He says you never let him have a holiday.|King: He could have asked.|Pip: There's a list of dates on the back.|King: Oh. Well. A fortnight off, then. After that he's in charge of the complaints pit."
+            ],
+            [
+              "*Restoration_kit",
+              "",
+              "human end",
+              "Pip: One last chance, sire. Are you sure?|King: Yes, Pip. I want to feel the sun on my face again.|Pip: By the power vested in me by a pamphlet, BE SLIGHTLY OLDER!|King: My skin! My glorious, wrinkled skin!|King: And my back. Oh, there's my back.|Ambassador: Your Majesty looks well.|King: I was briefly out of the office."
+            ],
+            [
+              "*Trousers",
+              "",
+              "bones end",
+              "Pip: Keep the bones, then?|King: Yes. This morning I touched my toes for the first time in forty years.|Pip: Right. A little stuffing here, some string there...|King: How do I look?|Pip: Almost entirely trousers.|Ambassador: A skeleton! How progressive!|King: From now on every Friday shall be casual. Skin optional."
+            ]
+          ]
+        },
+        {
+          "x": 250,
+          "name": "Keith",
+          "rules": [
+            [
+              "Consult Keith",
+              "",
+              "",
+              "Keith: Cluck.|Pip: I was afraid you'd say that.|King: If he gave you a gold feather, he's next in line."
+            ],
+            [
+              "*Gold_feather",
+              "",
+              "bird end",
+              "King: Would it be dreadful if I just went fishing?|Pip: I think you've earned it. Your Excellencies, I present the heir to the throne.|Ambassador: A chicken?|King: An improvement on my eldest.|Keith: CLUCK!|Pip: His first royal decree abolishes Sundays. Too many close calls with the oven."
+            ]
+          ]
+        },
+        {
+          "x": 296,
+          "name": "Moon",
+          "rules": [
+            [
+              "Look out",
+              "",
+              "",
+              "Pip: The ambassadors are coming up the drive. One of them's brought a fork."
+            ]
+          ]
+        }
+      ],
+      "look": [
+        [
+          17,
+          70,
+          "Throne Room",
+          "Pip: The servants use this door. The guests use it too, once the speeches start."
+        ],
+        [
+          22,
+          99,
+          "Flower vase",
+          "Pip: There's a little folded note in the flowers. 'Sorry about the goose.'"
+        ],
+        [
+          51,
+          109,
+          "Golden jug",
+          "Pip: The wine's older than I am. It's allowed to stay up later, too."
+        ],
+        [
+          84,
+          123,
+          "Place cards",
+          "Pip: My name's in pencil. On the back of somebody else's."
+        ],
+        [
+          77,
+          88,
+          "Candles",
+          "Pip: If you look down the table you can tell who's been leaning over to hear the gossip. Singed eyebrows."
+        ],
+        [
+          131,
+          55,
+          "Unicorn tapestry",
+          "Pip: I used to think the unicorn was trapped in there.",
+          "Pip: Then I saw what happens when the pudding trolley goes past. It follows it with its eyes."
+        ],
+        [
+          103,
+          107,
+          "Grapes",
+          "Pip: Each grape's been peeled. I know because yesterday I had plans."
+        ],
+        [
+          163,
+          133,
+          "King Reginald",
+          "Pip: His napkin's tucked into thin air where his collar used to be. It stays there out of loyalty."
+        ],
+        [
+          131,
+          107,
+          "Roast",
+          "Pip: Please let that be the goose.|Keith: Cluck.|Pip: He's asked me to check for distinguishing marks."
+        ],
+        [
+          184,
+          102,
+          "Silver swan",
+          "Pip: Beautiful workmanship. Individual feathers, a little silver tongue...|Pip: Ow. Real swan."
+        ],
+        [
+          206,
+          113,
+          "Jelly",
+          "Pip: It trembles whenever the king speaks. That's how you know it's been brought up properly."
+        ],
+        [
+          249,
+          163,
+          "Keith",
+          "Pip: He's studying the menu. He's turned it sideways so the other eye can have a go."
+        ],
+        [
+          294,
+          77,
+          "Blue window",
+          "Pip: It's strange. From outside, this room looks so warm and inviting.|Pip: I suppose you can't see the soup."
+        ],
+        [
+          280,
+          41,
+          "Moon",
+          "Pip: Full moon. Somewhere a perfectly ordinary man is waking up in a field with a mouthful of sheep."
+        ]
+      ]
+    }
+  ],
+  "hints": [
+    [
+      "!note",
+      "My master's handover might help.",
+      "Enter the tower from the throne room. Read the writing desk."
+    ],
+    [
+      "!hand",
+      "A royal signature needs a hand.",
+      "Take the sausages from the kitchen. Use the plain sausage on the garden dog."
+    ],
+    [
+      "!permit",
+      "His Majesty needs his signing hand.",
+      "Use the hand on the king in the throne room."
+    ],
+    [
+      "!admitted",
+      "A guard controls access to the armoury.",
+      "Use the warrant on Sir Render in the courtyard."
+    ],
+    [
+      "!rock",
+      "Only the sword must stay put.",
+      "Pull the sword in the armoury. Then take the stone."
+    ],
+    [
+      "!crate",
+      "A royal blade can cut an enchanted rope.",
+      "Use the sword and stone on the armoury crate."
+    ],
+    [
+      "!sleep",
+      "Ask Fumbleworth in the tower mirror about his bottles.",
+      "Test the middle bottle in the tower."
+    ],
+    [
+      "!cert !asleep",
+      "The doctor needs a quiet patient.",
+      "Use the sleeping draught on Reginald, then have Dr Mortis examine him."
+    ],
+    [
+      "!cert",
+      "You need a medical opinion.",
+      "Ask Dr Mortis to examine the patient."
+    ],
+    [
+      "!ticket",
+      "Find a ticket dispenser with a beak.",
+      "Pull the golden griffin's beak in the throne room."
+    ],
+    [
+      "!rang",
+      "The Death Office ledger explains the bell.",
+      "Three minus one. Ring twice."
+    ],
+    [
+      "!licensed",
+      "Nigel can help with the paperwork.",
+      "Use the death certificate on Nigel."
+    ],
+    [
+      "!tear",
+      "The Lady of the Lake knows her onions.",
+      "Pull up an onion in the garden and try the gold bulb."
+    ],
+    [
+      "!glass",
+      "Catch a sneeze in something empty.",
+      "Take an ink bottle from the writing desk in the tower."
+    ],
+    [
+      "!wax",
+      "The sweets need a coating.",
+      "Take wax from the throne room candles."
+    ],
+    [
+      "!sweet",
+      "A medical book in the tower has a recipe.",
+      "Use the wax on the kitchen chopping block."
+    ],
+    [
+      "!breath",
+      "A dragon with a sore throat needs a sweet.",
+      "Give the lozenge to Bernard with the bottle in your bag."
+    ],
+    [
+      "!ready",
+      "Read the recipe in the kitchen.",
+      "Use the empty kit on the chopping block."
+    ],
+    [
+      "!feast",
+      "Report to His Majesty.",
+      "Use the restoration kit on Reginald in the throne room."
+    ],
+    [
+      "",
+      "The final toast is yours.",
+      "Use the kit or trousers on the king, or a gold feather on Keith."
+    ]
+  ],
+  "endings": [
+    "Pip: The ambassadors have put their maps away.|King: Good. Come here, Pip. Arise, Royal Wizard.|Pip: Does that come with a pay rise?|King: Three potatoes a week.|Pip: And the accommodation?|King: You'll have to share with Keith.|Keith: Cluck.",
+    "Pip: They're asking if they can have the coast.|King: Tell them they can have the bit below the tide. At high tide.|Pip: You ought to have thought of that years ago.|King: I couldn't. My back hurt. Now be a good Chief Minister of Bones and find me a cushion.|Pip: The pain's back?|King: No. It's the maracas every time I sit down.",
+    "Pip: Keith's signed the treaty. There's a little wet footprint where the coast used to be.|King: Have we lost it?|Pip: No, he's got us their beach as well.|King: Lovely. I'll open a little bed and breakfast.|Pip: And me?|Keith: Cluck.|Pip: Minister of the Interior. My first duty is to get him out of the tureen."
+  ]
+}

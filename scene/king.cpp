@@ -1,0 +1,669 @@
+#include "king.hpp"
+#include "king_panel.hpp"
+#include "board.hpp"
+#include "game_package.hpp"
+#include "mcp.hpp"
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QDir>
+#include <QFileDialog>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QKeyEvent>
+#include <QLabel>
+#include <QListWidget>
+#include <QMenu>
+#include <QMessageBox>
+#include <QPlainTextEdit>
+#include <QProcess>
+#include <QPushButton>
+#include <QRegularExpression>
+#include <QFile>
+#include <QStandardPaths>
+#include <QTemporaryDir>
+#include <QTimer>
+#include <QVBoxLayout>
+
+namespace king {
+namespace {
+using Obj=QJsonObject;
+using Array=QJsonArray;
+using studio_mcp::error;
+
+QByteArray bytes(const QString &path) {
+    QFile f(path);
+    return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+}
+QByteArray compact(const Array &a) { return QJsonDocument(a).toJson(QJsonDocument::Compact); }
+using namespace animation;
+
+// Dialogue edits are data only. Reconstruct the script from the built-in rules
+// and numbered overrides, never from executable content in a project.
+struct Script {
+    Obj original=QJsonDocument::fromJson(bytes(":/examples/King/King.json")).object();
+    Obj patch;
+    QList<Obj> history;
+
+    Obj materialize(Array *lines=nullptr) const {
+        const auto &edits=patch;
+        int n=0;
+        auto speech=[&](QString location,QString value) {
+            if(value.isEmpty()) return value;
+            const auto key=QString::number(++n);
+            if(edits.contains(key)) value=edits[key].toString();
+            if(lines) lines->append(Obj{{"id",n},{"location",location},{"text",QString(value).replace('|','\n')}});
+            return value;
+        };
+        auto story=original;
+        story["intro"]=speech("Opening",story["intro"].toString());
+        auto rooms=story["rooms"].toArray();
+        for(int i=0;i<rooms.size();++i) {
+            auto room=rooms[i].toObject();
+            auto spots=room["spots"].toArray();
+            for(int j=0;j<spots.size();++j) {
+                auto spot=spots[j].toObject();
+                auto rules=spot["rules"].toArray();
+                for(int k=0;k<rules.size();++k) {
+                    auto r=rules[k].toArray();
+                    auto verb=r[0].toString().replace("*","Use ").replace('_',' ');
+                    r[3]=speech(room["name"].toString()+" / "+spot["name"].toString()+" / "+verb,r[3].toString());
+                    rules[k]=r;
+                }
+                spot["rules"]=rules;
+                spots[j]=spot;
+            }
+            room["spots"]=spots;
+            rooms[i]=room;
+        }
+        auto endings=story["endings"].toArray();
+        for(int i=0;i<endings.size();++i)
+            endings[i]=speech(QString("Ending %1").arg(i+1),endings[i].toString());
+        story["endings"]=endings;
+        // Append observations after the original 114 entries. An existing
+        // numbered dialogue patch must still reach the same cue or ending.
+        for(int i=0;i<rooms.size();++i) {
+            auto room=rooms[i].toObject();
+            auto sights=room["look"].toArray();
+            for(int j=0;j<sights.size();++j) {
+                auto row=sights[j].toArray();
+                for(int k=3;k<row.size();++k) {
+                    const auto verb=k==3 ? " / Look / " : " / Look again / ";
+                    row[k]=speech(room["name"].toString()+verb+row[2].toString(),row[k].toString());
+                }
+                sights[j]=row;
+            }
+            room["look"]=sights;
+            rooms[i]=room;
+        }
+        story["rooms"]=rooms;
+        return story;
+    }
+    void commit(const Obj &next) {
+        if(patch==next) return;
+        if(history.size()>=100) history.removeFirst();
+        history.append(patch);
+        patch=next;
+    }
+};
+Script &session() { static Script script; return script; }
+
+QString validate(const QString &text,int id,int count) {
+    if(id<1 || id>count) return "Choose a dialogue entry.";
+    const auto pages=text.split('|');
+    if(pages.size()>24 || (id==1 && pages.size()!=18)) return "Keep the opening's 18 cues and use up to 24 pages elsewhere.";
+    for(auto page:pages) {
+        if(page.trimmed().isEmpty() || page.size()>108 || page.contains(QRegularExpression("[^ -~]")))
+            return "Use 1 to 108 printable ASCII characters per page.";
+    }
+    return {};
+}
+
+QByteArray pack(const Obj &story) {
+    // Byte offsets keep each stage independently loadable.
+    QByteArray data(512,' ');
+    Array index;
+    auto record=[&](QJsonValue v) {
+        index.append(data.size());
+        const auto row=compact({v});
+        data+=row.mid(1,row.size()-2)+'\n';
+    };
+    for(auto room:story["rooms"].toArray()) record(room);
+    record(story["intro"]);
+    record(story["hints"]);
+    for(auto v:story["endings"].toArray()) record(v);
+    auto writeImage=[&](const QImage &image,bool keyed=true){
+        Q_ASSERT(!image.isNull());
+        for(int y=0;y<image.height();++y)
+            for(int x=0;x<image.width();++x) {
+                auto pixel=image.pixel(x,y);
+                int code=GameDisplay::paletteIndex(pixel);
+                if(keyed) code=qAlpha(pixel)<128 ? 227 : code==227 ? 226 : code;
+                data.append(char(code));
+            }
+    };
+    index.append(data.size());
+    for(int i=0;i<8;++i) writeImage(art("room",i),false);
+    index.append(data.size());
+    for(const auto &sprite:playerFrames()) writeImage(sprite);
+    index.append(data.size());
+    for(int i=0;i<24;++i) {
+        auto slot=canvas(32,32);
+        slot.fill(QColor("#ffd68c"));
+        QPainter(&slot).drawImage(0,0,art("item",i));
+        writeImage(slot,false);
+    }
+    index.append(data.size());
+    for(int i=0;i<12;++i) writeImage(art("reward",i),false);
+    for(int stage=0;stage<13;++stage) {
+        Array layers;
+        for(const auto &track:tracks(story,stage)) {
+            const auto &frame=track.frames.first();
+            layers.append(Array{track.id,track.origin.x(),track.origin.y(),frame.width(),
+                                frame.height(),data.size(),track.frames.size()});
+            for(const auto &image:track.frames) writeImage(image);
+        }
+        record(Array{roomFor(stage),layers});
+    }
+    for(bool bag:{false,true}) {
+        index.append(data.size());
+        writeImage(panel(bag),false);
+    }
+    index.append(data.size());
+    for(int i=0;i<55;++i) writeImage(cameo(i),false);
+    index.append(data.size());
+    for(bool pip:{false,true}) writeImage(waymark(pip));
+    index.append(data.size());
+    writeImage(lens());
+    const auto header=compact(index)+'\n';
+    Q_ASSERT(header.size()<512);
+    data.replace(0,header.size(),header);
+    return data;
+}
+
+QByteArray source(bool device) {
+    auto code=bytes(":/scene/king.py")+'\n'+bytes(device ? ":/scene/king_device.py" : ":/scene/king_desktop.py");
+    if(device) code+='\n'+bytes(":/scene/picocalc_keys.py");
+    return code;
+}
+Obj build(const QString &path) {
+    QTemporaryDir tmp;
+    if(path.isEmpty() || QFileInfo::exists(path) || !tmp.isValid()) return error("Choose a new ZIP file.");
+    const auto compiler=GamePackage::findTool("mpy-cross");
+    if(compiler.isEmpty()) return error("Install mpy-cross to compile the PicoCalc player.");
+    QFile input(tmp.filePath("king.py"));
+    auto code=source(true);
+    if(!input.open(QIODevice::WriteOnly) || input.write(code)!=code.size()) return error("Cannot prepare the player.");
+    input.close();
+    QProcess process;
+    process.setWorkingDirectory(tmp.path());
+    process.start(compiler,{"-o","king.mpy","king.py"});
+    if(!process.waitForFinished() || process.exitCode()!=0) return error("mpy-cross failed. "+process.readAllStandardError());
+    GamePackage::Build game;
+    game.module=bytes(tmp.filePath("king.mpy"));
+    if(!game.module.startsWith("M\x06")) return error("Expected MicroPython v6 bytecode.");
+    game.extension=".mpy";
+    game.data=pack(session().materialize());
+    const QString name="Game_SlightlyDeadKing";
+    auto issue=GamePackage::write(tmp.filePath("game.zip"),name,game,false,false,
+                                  {{"king",true},{"board",3},{"title","A Slightly Dead King"}});
+    if(!issue.isEmpty()) return error(issue);
+    return studio_mcp::writeNew(path,bytes(tmp.filePath("game.zip")));
+}
+
+struct Player {
+    QProcess proc;
+    ~Player() {
+        proc.closeWriteChannel();
+        if(proc.state()!=QProcess::NotRunning && !proc.waitForFinished(500)) {
+            proc.kill();
+            proc.waitForFinished();
+        }
+    }
+    void start(const Obj &story,const QString &slot,bool sprites=false) {
+        auto python=GamePackage::findTool("python3");
+        if(python.isEmpty()) python=GamePackage::findTool("python");
+        QStringList args{"-I","-c",QString::fromUtf8(source(false)),slot};
+        if(sprites) args<<"--sprites";
+        proc.start(python,args);
+        if(proc.waitForStarted()) refresh(story);
+    }
+    void refresh(const Obj &story) {
+        proc.write(QJsonDocument(story).toJson(QJsonDocument::Compact)+'\n');
+    }
+    Obj play(Array keys) {
+        if(proc.state()!=QProcess::Running) return error("Desktop Play requires Python 3.");
+        proc.write(compact(keys)+'\n');
+        while(!proc.canReadLine()) {
+            if(!proc.waitForReadyRead(3000))
+                return error("Player failed. "+proc.readAllStandardError());
+        }
+        const auto result=QJsonDocument::fromJson(proc.readLine()).object();
+        return result.contains("view") ? result : error("Invalid game state.");
+    }
+};
+} // namespace
+
+QJsonObject command(const QJsonObject &args,const QString &path) {
+    const auto op=args["operation"].toString();
+    Array lines;
+    auto story=session().materialize(&lines);
+    if(op=="inspect") {
+        Array rooms;
+        for(auto room:story["rooms"].toArray()) rooms.append(room.toObject()["name"]);
+        return {{"rooms",rooms},{"dialogue",lines},{"canUndo",!session().history.isEmpty()}};
+    }
+    if(op=="play") {
+        const QStringList names{"up","down","right","left","enter","esc","i","h","","","","m","tick"};
+        Array keys;
+        if(args["keys"].toArray().size()>5000) return error("Too many keys.");
+        for(auto k:args["keys"].toArray()) {
+            int code=names.indexOf(k.toString().toLower());
+            if(code<0 || k.toString().isEmpty()) return error("Unknown adventure key.");
+            keys.append(code);
+        }
+        Player player;
+        player.start(story,{});
+        return player.play(keys);
+    }
+    if(op!="preview" && !args["confirm"].toBool()) return error("Confirm the adventure change.");
+    if(op=="save") return studio_mcp::writeNew(path,QJsonDocument(session().patch).toJson());
+    if(op=="build") return build(path);
+    if(op=="undo") {
+        if(session().history.isEmpty()) return error("No dialogue change to undo.");
+        session().patch=session().history.takeLast();
+    } else if(op=="open") {
+        if(path.isEmpty() || QFileInfo(path).size()>256000) return error("Choose a dialogue file.");
+        auto doc=QJsonDocument::fromJson(bytes(path));
+        if(!doc.isObject()) return error("Invalid dialogue file.");
+        auto data=doc.object();
+        for(auto key:data.keys()) {
+            auto issue=validate(data[key].toString(),key.toInt(),lines.size());
+            if(!issue.isEmpty() || key!=QString::number(key.toInt())) return error("Invalid entry "+key);
+        }
+        session().commit(data);
+    } else if(op=="apply" || op=="preview") {
+        int id=args["id"].toInt();
+        auto value=args["text"].toString().replace('\n','|');
+        auto issue=validate(value,id,lines.size());
+        if(!issue.isEmpty()) return error(issue);
+        auto next=session().patch;
+        next[QString::number(id)]=value;
+        if(op=="apply") session().commit(next);
+        return {{"id",id},{"text",value.replace('|','\n')},{"applied",op=="apply"}};
+    } else return error("Unknown adventure operation.");
+    return {{"changes",session().patch.size()},{"canUndo",!session().history.isEmpty()}};
+}
+
+namespace {
+bool success(QWidget *parent,const Obj &result) {
+    if(!result.contains("error")) return true;
+    QMessageBox::warning(parent,"A Slightly Dead King",result["error"].toString());
+    return false;
+}
+
+class DialogueList final : public QListWidget {
+public:
+    using QListWidget::QListWidget;
+    void reload() {
+        int row=currentRow();
+        clear();
+        for(auto item:command({{"operation","inspect"}},{})["dialogue"].toArray()) {
+            auto entry=item.toObject();
+            auto text=entry["text"].toString();
+            auto *line=new QListWidgetItem(QString("%1   %2\n       %3").arg(entry["id"].toInt())
+                .arg(entry["location"].toString(),text.section('\n',0,0)),this);
+            line->setData(Qt::UserRole,text);
+            line->setToolTip(text.toHtmlEscaped());
+        }
+        setCurrentRow(qMax(0,row));
+    }
+    void editLine(QListWidgetItem *item) {
+        if(!item) return;
+        setCurrentItem(item);
+        const int id=row(item)+1;
+        QDialog dialog(this);
+        dialog.setWindowTitle("Edit dialogue");
+        auto layout=new QVBoxLayout(&dialog);
+        layout->addWidget(new QLabel(item->text().section('\n',0,0),&dialog));
+        auto text=new QPlainTextEdit(item->data(Qt::UserRole).toString(),&dialog);
+        layout->addWidget(text);
+        layout->addWidget(new QLabel("One page per line. Use Speaker: followed by the words.",&dialog));
+        auto buttons=new QDialogButtonBox(QDialogButtonBox::Apply|QDialogButtonBox::Cancel,&dialog);
+        layout->addWidget(buttons);
+        connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+        connect(buttons->button(QDialogButtonBox::Apply),&QPushButton::clicked,&dialog,[&]{
+            if(success(&dialog,command({{"operation","apply"},{"id",id},{"text",text->toPlainText()},{"confirm",true}},{})))
+                dialog.accept();
+        });
+        dialog.resize(590,320);
+        if(dialog.exec()) reload();
+    }
+    void contextMenuEvent(QContextMenuEvent *event) override {
+        auto *item=event->reason()==QContextMenuEvent::Keyboard ? currentItem() : itemAt(event->pos());
+        if(!item) return;
+        QMenu menu(this);
+        auto action=menu.addAction(QString("Edit dialogue %1…").arg(row(item)+1));
+        if(menu.exec(event->globalPos())==action) editLine(item);
+    }
+    void keyPressEvent(QKeyEvent *event) override {
+        if(event->key()==Qt::Key_Menu || (event->key()==Qt::Key_F10 && event->modifiers()&Qt::ShiftModifier)) {
+            auto point=visualItemRect(currentItem()).center();
+            QContextMenuEvent context(QContextMenuEvent::Keyboard,point,viewport()->mapToGlobal(point));
+            contextMenuEvent(&context);
+            return;
+        }
+        QListWidget::keyPressEvent(event);
+    }
+};
+
+void dialogue(QWidget *parent) {
+    QDialog panel(parent);
+    panel.setWindowTitle("King · Dialogue");
+    auto layout=new QVBoxLayout(&panel);
+    layout->addWidget(new QLabel("Edits affect future conversations and builds. Save a copy to keep them after Studio closes.",&panel));
+    auto list=new DialogueList(&panel);
+    list->setAlternatingRowColors(true);
+    list->reload();
+    layout->addWidget(list);
+    auto buttons=new QDialogButtonBox(QDialogButtonBox::Close,&panel);
+    layout->addWidget(buttons);
+    QObject::connect(buttons,&QDialogButtonBox::rejected,&panel,&QDialog::reject);
+    QObject::connect(list,&QListWidget::itemActivated,list,&DialogueList::editLine);
+    auto edit=buttons->addButton("Edit dialogue…",QDialogButtonBox::ActionRole);
+    edit->setAutoDefault(false);
+    QObject::connect(edit,&QPushButton::clicked,list,[=]{list->editLine(list->currentItem());});
+    for(QString op:{"undo","open","save"}) {
+        auto button=buttons->addButton(op=="undo" ? "Undo" : op=="open" ? "Open copy…" : "Save copy…",QDialogButtonBox::ActionRole);
+        if(op=="undo") button->setShortcut(QKeySequence::Undo);
+        QObject::connect(button,&QPushButton::clicked,&panel,[&,op]{
+            QString file;
+            if(op=="open") file=QFileDialog::getOpenFileName(&panel,"Open dialogue",{},"Dialogue (*.json)");
+            if(op=="save") file=QFileDialog::getSaveFileName(&panel,"Save new dialogue file","King-lines.json","Dialogue (*.json)");
+            if(op!="undo" && file.isEmpty()) return;
+            if(success(&panel,command({{"operation",op},{"confirm",true}},file))) list->reload();
+        });
+    }
+    panel.resize(710,520);
+    panel.exec();
+}
+
+class Screen final : public QWidget {
+    Array state;
+    QImage background;
+    QList<Track> layers;
+    Obj motion;
+    QList<QImage> letters;
+
+    QImage medallion;
+    int current=-1,lastPortrait=-1;
+    const QColor gold{"#ffd16a"}, cream{"#fff3d4"}, lilac{"#c9b9e8"};
+public:
+    explicit Screen(QWidget *parent):QWidget(parent) {setMinimumSize(368,368);}
+    void loadLetters(const Array &sprites,int pitch) {
+        for(auto sprite:sprites) {
+            const auto data=QByteArray::fromHex(sprite.toString().toLatin1());
+            const int w=data.size()/pitch;
+            QImage indexed(reinterpret_cast<const uchar *>(data.constData()),w,pitch,w,QImage::Format_Indexed8);
+            auto image=indexed.copy();
+            image.setColorTable({0,qRgb(0,0,0),qRgb(255,255,255)});
+            letters.append(image);
+        }
+    }
+    void display(Array view,Obj animation) {
+        motion=animation;
+        state=view;
+        const int index=view[0].toInt();
+        if(current!=index) {
+            current=index;
+            background=art("room",roomFor(index));
+            layers=tracks(session().original,index);
+        }
+        update();
+    }
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);
+        p.fillRect(rect(),QColor("#100d1c"));
+        if(state.isEmpty()) return;
+        const auto side=qMin(width(),height());
+        p.translate((width()-side)/2,(height()-side)/2);
+        p.scale(side/640.,side/640.);
+        p.drawImage(QRect(0,0,640,480),background);
+        auto poses=motion["poses"].toArray();
+        auto offsets=motion["offsets"].toObject();
+        for(const auto &layer:layers) {
+            QPoint pos=layer.origin+QPoint(offsets[QString::number(layer.id)].toInt(),0);
+            const auto &image=layer.frames.at(poses[layer.id].toInt());
+            p.drawImage(QRect(pos*2,image.size()*2),image);
+        }
+        const auto &sprite=playerFrames().at(poses[0].toInt());
+        int x=state[1].toInt()*2,y=state[2].toInt()*2;
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(21,8,39,120));
+        p.drawEllipse(QPoint(x,y-3),34,7);
+        p.drawImage(QRect(x-sprite.width(),y-112,sprite.width()*2,112),sprite);
+        const auto rows=state[6].toArray();
+        const int cursor=state[7].toInt();
+        const bool talking=state[8].toBool(),title=state[10].toBool() && !talking;
+        auto font=[&](int size,bool bold=false,bool serif=false) {
+            QFont f(serif ? "DejaVu Serif" : "DejaVu Sans");
+            f.setPixelSize(size);
+            f.setBold(bold);
+            p.setFont(f);
+        };
+        auto text=[&](int left,int top,int w,int h,QString s,QColor c,int flags=Qt::AlignVCenter|Qt::AlignLeft) {
+            p.setPen(c);
+            p.drawText(QRect(left,top,w,h),flags,s);
+        };
+        const auto focus=motion["focus"].toArray();
+        if(!focus.isEmpty()) {
+            p.drawImage(QRect(focus[0].toInt()*2-28,focus[1].toInt()*2-28,72,72),lens());
+        }
+        const auto card=motion["card"].toArray();
+        const auto loot=motion["loot"].toArray();
+        const auto bag=motion["bag"].toArray();
+        const auto speech=motion["speech"].toArray();
+        if(!speech.isEmpty() && letters.size()==95) {
+            const auto ink=QColor::fromRgb(speech[2].toInt()).rgb();
+            int top=speech[1].toInt();
+            p.save();
+            p.scale(2,2);
+            for(auto line:speech[3].toArray()) {
+                const auto words=line.toString();
+                int width=0;
+                for(auto c:words) width+=letters.at(c.unicode()-32).width();
+                int left=qBound(4,speech[0].toInt()-width/2,316-width);
+                for(auto c:words) {
+                    auto &image=letters[c.unicode()-32];
+                    if(image.color(2)!=ink) image.setColor(2,ink);
+                    p.drawImage(left,top,image);
+                    left+=image.width();
+                }
+                top+=letters.first().height();
+            }
+            p.restore();
+        }
+        if(!card.isEmpty()) {
+            int age=card[2].toInt(), height=38*qMin(4,age+1);
+            QRect box(56,110-height/2,208,height);
+            p.save();
+            p.scale(2,2);
+            p.fillRect(box.adjusted(-4,-4,4,4),QColor("#211630"));
+            p.fillRect(box.adjusted(-2,-2,2,2),gold);
+            p.drawImage(box,art("reward",card[0].toInt()),QRect(0,(152-height)/2,208,height));
+            for(int j=0;j<4;++j)
+                glint(p,j%2 ? 267 : 52,box.y()+(age*7+j*35)%height,2+(j+age)%4);
+            p.restore();
+            if(age>=3) {
+                p.fillRect(104,380,432,51,QColor("#211630"));
+                font(23,true);
+                text(104,380,432,51,card[1].toString(),gold,Qt::AlignCenter);
+            }
+        } else if(!loot.isEmpty()) {
+            int left=320-loot.size()*36;
+            p.fillRect(left-4,17,loot.size()*72+8,78,QColor("#211630"));
+            for(auto id:loot) {
+                p.drawImage(QRect(left,24,64,64),art("item",id.toInt()));
+                left+=72;
+            }
+        }
+        if(title) {
+            p.fillRect(0,0,640,480,QColor(22,9,38,65));
+            p.fillRect(0,48,640,128,QColor(24,12,39,225));
+            p.fillRect(0,48,640,3,gold);
+            p.fillRect(0,173,640,3,gold);
+            font(17,true);
+            text(0,62,640,24,"T H E   M I S A D V E N T U R E S   O F   P I P",lilac,Qt::AlignCenter);
+            font(46,true,true);
+            text(0,85,640,74,"A Slightly Dead King",gold,Qt::AlignCenter);
+        }
+        const QColor ink("#41172c"),wine("#842337");
+        if(!bag.isEmpty()) {
+            p.drawImage(QRect(0,384,640,256),panel(true));
+            font(21,true);
+            text(32,406,576,31,state[4].toString(),wine,Qt::AlignCenter);
+            int first=cursor/12*12;
+            for(int i=first;i<first+12 && i<bag.size();++i) {
+                QRect slot(54+(i%6)*90,442+((i-first)/6)*74,72,72);
+                p.fillRect(slot,i==cursor ? wine : QColor("#ad623e"));
+                p.fillRect(slot.adjusted(3,3,-3,-3),i==cursor ? gold : QColor("#ffd68c"));
+                p.drawImage(slot.adjusted(4,4,-4,-4),art("item",bag[i].toInt()));
+            }
+            font(21,true);
+            text(36,590,506,34,rows[cursor].toString(),ink,Qt::AlignCenter);
+            font(17,true);
+            text(512,590,90,34,QString("%1 / %2").arg(cursor+1).arg(bag.size()),wine,Qt::AlignCenter);
+            return;
+        }
+        p.drawImage(QRect(0,480,640,160),panel(false));
+        int portrait=motion["portrait"].toInt(-1);
+        if(portrait>=0) {
+            if(portrait!=lastPortrait) {
+                medallion=cameo(portrait);
+                lastPortrait=portrait;
+            }
+            p.drawImage(QRect(26,504,120,120),medallion);
+        }
+        int start=portrait>=0 ? 164 : 36;
+        font(22,true);
+        text(start,505,601-start,30,state[4].toString(),wine);
+        if(!rows.isEmpty()) {
+            int first=qMax(0,qMin(int(rows.size())-3,cursor-1));
+            font(17,true);
+            text(524,505,78,30,QString("%1 / %2").arg(cursor+1).arg(rows.size()),wine,Qt::AlignRight|Qt::AlignVCenter);
+            for(int i=first;i<qMin(first+3,int(rows.size()));++i) {
+                int top=535+(i-first)*30;
+                if(i==cursor) p.fillRect(32,top,570,30,wine);
+                font(19,true);
+                text(40,top,560,30,(i==cursor ? "›   " : "    ")+rows[i].toString(),i==cursor ? cream : ink);
+            }
+        } else if(!speech.isEmpty() || current==12) {
+            p.fillRect(164,548,408,2,QColor("#b77542"));
+            font(22,true,true);
+            text(164,555,430,45,current==12 ? "Enter   Skip spell" : "Enter   Continue",ink);
+        } else if(talking) {
+            font(19,true);
+            text(34,537,562,87,state[5].toString(),ink,Qt::TextWordWrap|Qt::AlignTop);
+            text(591,576,25,40,"›",wine);
+        } else {
+            for(auto mx:state[9].toArray()) p.drawImage(QRect(mx.toInt()*2-10,480,22,20),waymark(false));
+            p.drawImage(QRect(x-10,480,22,20),waymark(true));
+            font(22,true,true);
+            text(start,540,601-start,42,state[5].toString(),ink);
+            font(16,true);
+            text(start,585,601-start,32,"I Bag    H Hint    M Look    Esc Journal",wine);
+        }
+
+    }
+};
+
+class Window final : public QDialog {
+    Player player;
+    Screen *screen;
+    QTimer repeat;
+    int held=-1;
+    void send(Array keys) {
+        const auto result=player.play(keys);
+        if(!result.contains("view")) {
+            repeat.stop();
+            success(this,result);
+            reject();
+            return;
+        }
+        auto view=result["view"].toArray();
+        if(view[8].toBool() || !view[6].toArray().isEmpty()) held=-1;
+        if(result.contains("letters")) screen->loadLetters(result["letters"].toArray(),result["pitch"].toInt());
+        screen->display(view,result["motion"].toObject());
+    }
+public:
+    explicit Window(QWidget *parent):QDialog(parent) {
+        setWindowTitle("A Slightly Dead King · Pico Scene Studio");
+        auto layout=new QVBoxLayout(this);
+        layout->setContentsMargins(0,0,0,5);
+        screen=new Screen(this);
+        layout->addWidget(screen,1);
+        auto buttons=new QDialogButtonBox(this);
+        layout->addWidget(buttons);
+        auto add=[&](QString label,auto fn) {
+            auto b=buttons->addButton(label,QDialogButtonBox::ActionRole);
+            b->setAutoDefault(false);
+            connect(b,&QPushButton::clicked,this,[this,fn]{held=-1;fn();setFocus();});
+        };
+        add("Dialogue…",[this]{
+            dialogue(this);
+            player.refresh(session().materialize());
+        });
+        add("Build PicoCalc…",[this]{
+            auto path=QFileDialog::getSaveFileName(this,"New PicoCalc package","SlightlyDeadKing.zip","ZIP (*.zip)");
+            if(!path.isEmpty() && success(this,command({{"operation","build"},{"confirm",true}},path)))
+                QMessageBox::information(this,"PicoCalc package","Saved "+path);
+        });
+        add("Close",[this]{accept();});
+        buttons->setStyleSheet("QPushButton {color:#ebd9f9; background:#392744; border:1px solid #6f5076;"
+                               " padding:5px 13px; border-radius:4px} QPushButton:hover, QPushButton:focus {"
+                               "color:#ffe798; border-color:#ffd16a;} QPushButton:pressed {background:#663f65}");
+        setObjectName("KingGame");
+        setStyleSheet("QDialog#KingGame { background:#100d1c }");
+        resize(660,708);
+        connect(&repeat,&QTimer::timeout,this,[this]{
+            if(!isActiveWindow()) held=-1;
+            if(held>=0) send({held});
+        });
+        repeat.start(42);
+        auto animationClock=new QTimer(this);
+        connect(animationClock,&QTimer::timeout,this,[this]{
+            if(isActiveWindow() && player.proc.state()==QProcess::Running) send({12});
+        });
+        animationClock->start(120);
+        QTimer::singleShot(0,this,[this]{
+            auto dir=QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+            QDir().mkpath(dir);
+            player.start(session().materialize(),QDir(dir).filePath("king.sav"),true);
+            send({});
+            setFocus();
+        });
+    }
+    void keyPressEvent(QKeyEvent *e) override {
+        const QList<int> codes{Qt::Key_Up,Qt::Key_Down,Qt::Key_Right,Qt::Key_Left,Qt::Key_Return,
+            Qt::Key_Escape,Qt::Key_I,Qt::Key_H,Qt::Key_S,Qt::Key_L,0,Qt::Key_M};
+        int code=e->key()==Qt::Key_Enter ? 4 : codes.indexOf(e->key());
+        if(code<0) return QDialog::keyPressEvent(e);
+        if(e->isAutoRepeat()) return;
+        held=code<4 ? code : -1;
+        if(held>=0) repeat.start();
+        send({code});
+    }
+    void keyReleaseEvent(QKeyEvent *e) override {
+        static const QList<int> arrows{Qt::Key_Up,Qt::Key_Down,Qt::Key_Right,Qt::Key_Left};
+        if(!e->isAutoRepeat() && held>=0 && arrows[held]==e->key()) {
+            held=-1;
+            send({10});
+        }
+    }
+};
+} // namespace
+
+void open(QWidget *parent) {
+    Window game(parent);
+    game.exec();
+}
+} // namespace king

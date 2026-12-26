@@ -24,6 +24,7 @@
     "File › Quit": {"id": "file.quit", "tools": ["studio.quit"]},
     "Project › Project Dashboard": {"id": "project.project-dashboard", "tools": ["project.dashboard"]},
     "Project › Share Scene Rules…": {"id": "project.share-scene-rules", "tools": ["project.share_rules"]},
+    "Project › A Slightly Dead King…": {"id": "project.slightly-dead-king", "tools": ["adventure.king"]},
     "Project › PicoTennis Example…": {"id": "project.picotennis-example", "tools": ["project.create"]},
     "Project › New Game…": {"id": "project.new-game", "tools": ["project.create"]},
     "Project › New One-Room Project…": {"id": "project.new-one-room-project", "tools": ["project.create"]},

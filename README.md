@@ -6,6 +6,8 @@
 
 ## Try the example games
 
+Choose **Project → A Slightly Dead King…** or run `./start-editor.sh --king` for the [eight-room adventure](help/55-king.html). Walk with the arrows and press Enter to interact. Press **M** to look around, move the magnifying glass with the arrows and press Enter for a comment. Desktop Play uses Python 3. **Dialogue…** edits conversations and **Build PicoCalc…** packages the game with `mpy-cross`. The [story and artwork](examples/King) are bundled separately from ordinary scene projects.
+
 Choose **Project → PicoTennis Example…** to make an editable copy of [PicoTennis](examples/PicoTennis/PicoTennis.picoproject). Press **F9** for the three-court tour. Use **Enter** to serve and **Left / Right** to line up your return. See the [controls and editor walkthrough](help/52-example-games.html#tennis).
 
 Open [Locked Chest](examples/Locked%20Chest/Locked%20Chest.picoproject) and choose **Play Game**. Start the level, press **E** and listen for the locked sound. Walk forward to collect the key, then press **E** again. The lid lifts, sparks appear and you receive Gold. After 1.5 seconds, press **Enter** to follow the [Game Flow inventory check](help/34-game-flow.html#branch) to **Treasure collected**. [Inspect both branches](help/23-node-editor.html#outcomes) in Object Nodes.
