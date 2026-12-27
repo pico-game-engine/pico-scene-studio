@@ -1,5 +1,8 @@
 """Drive the adventure by button presses, then replay them through Studio MCP."""
 from pathlib import Path
+import base64
+import struct
+import zlib
 import json
 import os
 import subprocess
@@ -194,6 +197,46 @@ def tool(toolname="adventure.king", reject=False, **args):
     return reply['structuredContent']
 
 
+def check_sprite_sources(work):
+    # Two synthetic one-pixel frames with distinct colors and delays.
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag+data))
+    apng = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 6, 0, 0, 0))
+    apng += chunk(b"acTL", struct.pack(">II", 2, 0))
+    gif = b"GIF89a" + bytes.fromhex("01000100800000ff000000ff00")
+    for n, delay in enumerate((12, 24)):
+        gif += bytes.fromhex("21f90400")+bytes([delay])+bytes.fromhex("0000002c0000000001000100000202")
+        gif += bytes([68+n*8, 1, 0])
+        apng += chunk(b"fcTL", struct.pack(">IIIIIHHBB", n, 1, 1, 0, 0, delay, 100, 0, 0))
+        data = zlib.compress(bytes([0, 255*(1-n), 255*n, 0, 255]))
+        apng += chunk(b"fdAT", struct.pack(">I", 2)+data) if n else chunk(b"IDAT", data)
+    for data in (apng+chunk(b"IEND", b""), gif+b";"):
+        src = dict(animation=base64.b64encode(data).decode())
+        both = tool("sprite.compose", source=src)
+        assert both["holds"] == [1, 2], both["holds"]
+        second = tool("sprite.compose", source=dict(src, first=1, last=1))
+        assert second["holds"] == [2] and second["png"] != both["png"]
+        tool("sprite.compose", reject=True, source=dict(src, first=0, last=2))
+    changes = [dict(action="addLayer", name="Glint"),
+               dict(action="line", x=1, y=1, x2=5, y2=1, color="#ffff00", through=2, hold=3),
+               dict(action="shift", region=[1, 1, 5, 1], dx=0, dy=1, through=1)]
+    made = tool("sprite.compose", source=dict(width=8, height=8, count=3), edits=changes)
+    doc = made["document"]
+    cells = doc["layers"][1]["cells"]
+    assert cells[0] == cells[1] != cells[2] and doc["holds"] == [3]*3
+    for bad in [dict(action="clear", region=[1,1,8,8]), dict(action="clear", through=3),
+                dict(action="selectLayer", layer=2), dict(action="moveLayer", to=-1)]:
+        tool("sprite.compose", reject=True, source=dict(document=doc), edits=[bad])
+    save = dict(path="Torch.picosprite", source=dict(document=doc))
+    path = Path(work)/save["path"]
+    tool("sprite.compose", preview=True, **save)
+    assert not path.exists()
+    tool("sprite.compose", confirm=True, **save)
+    assert json.loads(path.read_text()) == doc
+    tool("sprite.compose", reject=True, confirm=True, **save)
+    return doc
+
+
 def check_authoring(work):
     def edit(command, **args):
         return tool(command, revision=tool("studio.status")["revision"], **args)
@@ -233,9 +276,79 @@ def check_authoring(work):
     room.update(cast=[[9,119,194]], props=[[applied["source"],190,180]], spots=[spot("Gate", "@1")])
     edit("adventure.king", operation="editRoom", room=room, confirm=True)
     assert tool("project.inspect")["unreachable"] == []
+    document = check_sprite_sources(work)
+    def shared(action, **args):
+        return edit("adventure.king", operation="editSprite", kind="shared",
+                    action=action, confirm=True, **args)
+
+    created = shared("publish", source=dict(document=document))
+    clip = created["clip"]
+    save()
+    edit("project.open_level", room="scenes/Quay.picoscene")
+    assert not tool(operation="sprite", kind="shared")["sprites"][0]["editable"]
+    shared("placeShared", clip=clip)
+    save()
+    edit("project.open_level", room=start)
+    assert len(tool(operation="sprite", kind="shared", clip=clip)["uses"]) == 1
+    tool(operation="editSprite", kind="shared", action="removeShared", clip=clip, preview=True, reject=True)
+    updated = shared("editShared", clip=clip, edits=[dict(action="flipY", through=2)])
+    assert updated["png"] != created["png"]
+    edit("studio.undo")
+    assert tool(operation="sprite", kind="shared", clip=clip)["png"] == created["png"]
+    edit("studio.redo")
+    save()
+    edit("project.open_level", room="scenes/Quay.picoscene")
+    def placed():
+        return tool(operation="sprite", kind="props", index=0)
+    assert placed()["png"] == updated["png"]
+    tool(operation="editSprite", kind="shared", action="detach", index=0, preview=True)
+    assert placed()["shared"] == clip
+    shared("detach", index=0)
+    assert "shared" not in placed() and placed()["png"] == updated["png"]
+    save()
+    edit("project.open_level", room=start)
+    shared("removeShared", clip=clip)
+    assert not tool(operation="sprite", kind="shared")["sprites"]
+    save()
     player = tool(operation="sprite", kind="player")
     assert len(player["frames"]) == 46
     assert "Talk" in tool(operation="sprite", kind="cast", index=0)["frames"]
+    assert "crate" in tool("asset.list")["assets"]
+    turn = tool("sprite.compose", source={"asset": "crate", "mode": "turntable", "size": 32, "count": 8})
+    assert len(turn["frames"]) == 8 and turn["width"] == 32
+    tool("sprite.compose", source={"asset": "missing"}, reject=True)
+    tool("sprite.compose", source={"sheet": turn["sheet"], "width": 33}, reject=True)
+    tool("sprite.compose", source={}, edits=[{"action": "remove"}], reject=True)
+    tool("sprite.compose", source={}, edits=[{"frame": 1, "hold": 2}], reject=True)
+    edits = [{"action": "line", "x": 1, "y": 2, "x2": 14, "y2": 2, "color": "#ee0099", "hold": 3},
+             {"action": "duplicate"}, {"action": "flipX", "hold": 2}, {"action": "moveFrame", "to": 2}]
+    painted = tool("sprite.compose", source={"sheet": turn["sheet"]}, edits=edits)
+    assert painted["holds"][:3] == [3, 1, 2] and painted["frame"] == 2
+    new = dict(operation="editSprite", kind="props", action="create", x=75, y=140,
+               source={"name": "Beacon", "sheet": painted["sheet"]})
+    tool(preview=True, reject=True, **dict(new, source={}))
+    proposed = tool(preview=True, **new)
+    assert proposed["index"] == 1 and proposed["holds"] == painted["holds"]
+    assert len(tool(operation="inspect")["room"]["props"]) == 1
+    edit("adventure.king", confirm=True, **new)
+    assert tool(operation="sprite", kind="props", index=1, frame=2)["png"] == painted["png"]
+    for elapsed, frame in [(2, 0), (3, 1), (4, 2), (5, 2), (6, 3)]:
+        state = tool(operation="play", fromRoom=True, keys=["tick"]*elapsed)
+        assert state["motion"]["poses"][16] == frame, state["motion"]["poses"]
+    tool(operation="editSprite", kind="props", index=1, preview=True, reject=True,
+         edits=[{"frame": n, "action": "clear"} for n in range(9)])
+    edit("studio.undo")
+    assert len(tool(operation="inspect")["room"]["props"]) == 1
+    edit("studio.redo")
+    save()
+    edit("project.open_level", room="scenes/Quay.picoscene")
+    edit("project.open_level", room=start)
+    reopened = tool(operation="sprite", kind="props", index=1, frame=2)
+    assert reopened["png"] == painted["png"] and reopened["holds"] == painted["holds"]
+    room = tool(operation="inspect")["room"]
+    room["props"].pop()
+    del room["clips"]["props:1"]
+    edit("adventure.king", operation="editRoom", room=room, confirm=True)
     prop = dict(kind="props", index=0)
     original = tool(operation="sprite", **prop)
     change = dict(operation="editSprite", action="duplicate", ticks=2, pixels=[[0,0,"#ff00ccee"]], **prop)

@@ -1,4 +1,5 @@
 #include "cutscene_timeline.hpp"
+#include "sprite_studio.hpp"
 #include "saved_items.hpp"
 #pragma once
 #include "mcp.hpp"
@@ -257,6 +258,32 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
     auto *modal=QApplication::activeModalWidget();
     if((projectPlayer && !playerCommand) || (modal && modal!=projectPlayer) || QApplication::activePopupWidget())
         return error("Finish the current dialog first.");
+    if(name=="sprite.drafts" || name=="sprite.shortcuts") {
+        if(!mcpLocal)return error("Sprite drafts and personal shortcuts require --mcp-ui.");
+        Obj result;
+        auto issue=name=="sprite.drafts"?sprites::draftCommand(args,result):sprites::shortcutCommand(args,result);
+        if(!issue.isEmpty())return error(issue);
+        return result;
+    }
+    if(name=="sprite.compose") {
+        Obj result;
+        auto issue=sprites::compose(library,args,result);
+        if(!issue.isEmpty())return error(issue);
+        if(args.contains("path")) {
+            bool document=target.endsWith(".picosprite",Qt::CaseInsensitive);
+            if((!document && !target.endsWith(".png",Qt::CaseInsensitive)) || QFileInfo::exists(target))
+                return error("Choose a new PNG or .picosprite file.");
+            if(!args["preview"].toBool()) {
+                if(!args["confirm"].toBool())return error("Use confirm=true to save the sprite.");
+                auto saved=writeNew(target,document?QJsonDocument(result["document"].toObject()).toJson(QJsonDocument::Compact):
+                                    QByteArray::fromBase64(result["sheet"].toString().toLatin1()));
+                if(saved.contains("error"))return saved;
+                result["path"]=target;
+            }
+        }
+        result["revision"]=revision;
+        return result;
+    }
     if(name=="adventure.king" && !kingWorkspace) return king::command(args,target);
     if(name=="studio.coverage" || name=="studio.commands") {
         QFile file(":/scene/command_coverage.json");
@@ -433,7 +460,7 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
                 return error("Provide current revision and confirm=true to edit a sprite.");
             auto draft=scene.adventure;
             QJsonObject result;
-            auto issue=king::spriteCommand(project,draft,args,result);
+            auto issue=sprites::adventure(project,draft,args,result,library);
             if(issue.isEmpty() && change) issue=editAdventure(draft,preview);
             if(!issue.isEmpty())return error(issue);
             result["revision"]=revision;

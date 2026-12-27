@@ -1,3 +1,5 @@
+#include "canvas_feedback.hpp"
+#include <QImageReader>
 #include "item_shortcuts.hpp"
 #include "clip_drag.hpp"
 #include "node_choices.hpp"
@@ -55,14 +57,31 @@ QPointF input(const QJsonObject &n) { return position(n)+QPointF(0,18); }
 QPointF output(const QJsonObject &n,int port) { return position(n)+QPointF(widthNode,61+port*23); }
 QRectF bounds(const QJsonObject &n) { return {position(n),QSizeF(widthNode,51+23*outputs(n).size())}; }
 
-class FlowCanvas final : public QWidget {
+class FlowCanvas final : public QWidget, public audio_studio::ClipTarget {
   public:
     QJsonObject graph;
     QMap<QString,QStringList> doors;
     QString current="start";
     QStringList highlighted;
     int markedPort=-1;
-    QString artwork,hoveredScreen;
+    QString artwork;
+    bool draggingScene=false,draggingClip=false;
+    void previewClip(const audio_studio::Clip *clip) override {
+        draggingClip=clip!=nullptr;
+        clearDrop();
+    }
+    enum Payload {None,Picture,Level,Audio} payload=None;
+    QPointF cursor;
+    QString payloadIssue,existingLevel;
+    std::function<QString(QString)> projectScene;
+    QPointF freePosition(QPointF pos) const {
+        auto overlaps=[&]{
+            for(auto v:graph)if(bounds(v.toObject()).intersects(QRectF(pos,QSizeF(widthNode,124))))return true;
+            return false;
+        };
+        while(overlaps())pos+=QPointF(0,148);
+        return pos;
+    }
     static bool acceptsArt(const QString &kind) {
         return kind=="menu" || kind=="splash" || kind=="over";
     }
@@ -186,13 +205,10 @@ class FlowCanvas final : public QWidget {
             p.save();
             p.translate(position(n));
             p.setBrush(QColor("#21313b"));
-            p.setPen(QPen(it.key()==current ? mint : QColor("#536671"),it.key()==current ? 2.5:1));
-            if(!artwork.isEmpty() && acceptsArt(kind)) {
-                const bool over=it.key()==hoveredScreen;
-                p.setPen(QPen(QColor("#70ebbc"),(over?4:2)/zoom,over?Qt::SolidLine:Qt::DashLine));
-                p.setBrush(over?QColor("#26564d"):QColor("#213f40"));
-            }
-            p.drawRoundedRect(bounds(n).translated(-position(n)),7,7);
+            p.setPen(QPen(QColor("#536671"),1));
+            const auto body=bounds(n).translated(-position(n));
+            p.drawRoundedRect(body,7,7);
+            if(it.key()==current)canvas_feedback::border(p,body);
             p.fillRect(6,8,3,14,accent);
             QFont f=font(); f.setPixelSize(13);f.setBold(true);p.setFont(f);
             p.setPen(accent);
@@ -218,6 +234,35 @@ class FlowCanvas final : public QWidget {
                 p.drawEllipse(QPointF(widthNode,y),5,5);
             }
             p.restore();
+        }
+        const bool image=payload==Picture || !artwork.isEmpty();
+        if(wire<0 && !image && !draggingScene && !draggingClip && payload==None)return;
+        p.resetTransform();
+        const auto point=wire>=0?offset+mouse*zoom:cursor;
+        const bool active=wire>=0 || payload!=None;
+        const auto over=active?hit(world(point)):QString();
+        const auto issue=dropIssue(point);
+        if(wire>=0 || image) {
+            for(auto it=shown.begin();it!=shown.end();++it) {
+                const auto n=it.value().toObject();
+                const bool valid=wire>=0?it.key()!="start":acceptsArt(n["kind"].toString()) && payloadIssue.isEmpty();
+                if(!valid && it.key()!=over)continue;
+                const auto box=bounds(n);
+                canvas_feedback::destination(p,QRectF(offset+box.topLeft()*zoom,box.size()*zoom).adjusted(-3,-3,3,3),
+                                             it.key()==over,valid);
+            }
+        } else {
+            canvas_feedback::destination(p,rect().adjusted(3,3,-3,-3),active,issue.isEmpty());
+            if(active && issue.isEmpty()) {
+                const auto box=existingLevel.isEmpty()?
+                    QRectF(freePosition(world(point)),QSizeF(widthNode,payload==Level?97:74)):
+                    bounds(graph.value(existingLevel).toObject());
+                canvas_feedback::destination(p,QRectF(offset+box.topLeft()*zoom,box.size()*zoom),true);
+            }
+        }
+        if(active) {
+            const QString label=wire>=0?"Connect":image?"Set screen artwork":payload==Audio?"Add audio":existingLevel.isEmpty()?"Add level":"Select existing level";
+            canvas_feedback::hint(p,rect(),point.toPoint(),issue.isEmpty()?label:issue,issue.isEmpty());
         }
     }
     void wheelEvent(QWheelEvent *e) override {
@@ -286,19 +331,49 @@ class FlowCanvas final : public QWidget {
         else if (e->key()==Qt::Key_Escape) {wire=-1;moving=panning=false;update();}
         else QWidget::keyPressEvent(e);
     }
+    QString dropIssue(QPointF at) const {
+        if(wire>=0) {
+            auto id=hit(world(at));
+            if(id.isEmpty() || id=="start")return "Connect to a node other than Game Start";
+        }
+        if(!payloadIssue.isEmpty())return payloadIssue;
+        if((payload==Audio || payload==Level) && existingLevel.isEmpty() && graph.size()>=128)
+            return "Game Flow allows up to 128 nodes";
+        if(payload==Picture && artworkTarget(at).isEmpty())return "Choose a menu, splash or game over screen";
+        return {};
+    }
+    void clearDrop() {payload=None;payloadIssue.clear();existingLevel.clear();update();}
     void dragEnterEvent(QDragEnterEvent *e) override {
-        if(dynamic_cast<const audio_studio::ClipDrag*>(e->mimeData()) || e->mimeData()->hasUrls() ||
-           (!artwork.isEmpty() && e->mimeData()->data(sceneAssetMime)==artwork.toUtf8()))e->acceptProposedAction();
+        clearDrop();
+        const auto *mime=e->mimeData();
+        if(dynamic_cast<const audio_studio::ClipDrag*>(mime))payload=Audio;
+        else if(mime->hasFormat(sceneAssetMime)) {
+            payload=Picture;
+            if(artwork.isEmpty() || mime->data(sceneAssetMime)!=artwork.toUtf8())payloadIssue="Choose a billboard or textured model";
+        } else if(mime->hasUrls()) {
+            const auto file=mime->urls().first().toLocalFile();
+            if(file.endsWith(".picoscene",Qt::CaseInsensitive)) {
+                payload=Level;
+                const auto relative=projectScene(file);
+                if(relative.isEmpty())payloadIssue="Choose a level inside this project";
+                else existingLevel=levelId(graph,relative);
+            } else {
+                payload=Picture;
+                if(file.isEmpty() || QImageReader::imageFormat(file).isEmpty())payloadIssue="Choose a readable image";
+            }
+        } else return;
+        cursor=e->position();e->acceptProposedAction();
     }
     void dragMoveEvent(QDragMoveEvent *e) override {
-        if(!e->mimeData()->hasFormat(sceneAssetMime)){e->acceptProposedAction();return;}
-        const auto id=artworkTarget(e->position());
-        if(id!=hoveredScreen){hoveredScreen=id;update();}
-        if(!id.isEmpty() && !artwork.isEmpty())e->acceptProposedAction();
+        cursor=e->position();update();
+        if(payload!=None && dropIssue(cursor).isEmpty())e->acceptProposedAction();
         else e->ignore();
     }
-    void dragLeaveEvent(QDragLeaveEvent *) override {hoveredScreen.clear();update();}
+    void dragLeaveEvent(QDragLeaveEvent *) override {clearDrop();}
     void dropEvent(QDropEvent *e) override {
+        const bool valid=payload!=None && dropIssue(e->position()).isEmpty();
+        clearDrop();
+        if(!valid){e->ignore();return;}
         if(auto *data=dynamic_cast<const audio_studio::ClipDrag*>(e->mimeData())) {
             dropClip(data->clip,world(e->position()));
             e->setDropAction(Qt::CopyAction);e->accept();return;
@@ -312,7 +387,7 @@ class FlowCanvas final : public QWidget {
         e->acceptProposedAction();
     }
 };
-class SceneList final : public QListWidget {
+class SceneList final : public canvas_feedback::Source<QListWidget> {
     QMimeData *mimeData(const QList<QListWidgetItem *> &items) const override {
         auto *data=new QMimeData;
         if (!items.isEmpty()) data->setUrls({QUrl::fromLocalFile(items.first()->data(Qt::UserRole).toString())});
@@ -462,11 +537,7 @@ class FlowPanel final : public FlowEditor {
             canvas->current=levelId(g,path);inspect();canvas->frame();return;
         }
         if(g.size()>=128){message("Game Flow allows up to 128 nodes.");return;}
-        auto overlaps=[&]{
-            for (auto v:g) if (bounds(v.toObject()).intersects(QRectF(pos,QSizeF(widthNode,124)))) return true;
-            return false;
-        };
-        while (overlaps()) pos+=QPointF(0,148);
+        pos=canvas->freePosition(pos);
         canvas->current=insert(g,kind,pos,path,dropped);
         change(g);canvas->frame();
     }
@@ -763,6 +834,8 @@ class FlowPanel final : public FlowEditor {
         tabs->setMaximumWidth(234);tabs->setMinimumWidth(135);
         tabs->addTab(side,"Inspector");
         tabs->addTab(scenes,"Scenes");
+        scenes->previewDrag=[this](bool on){canvas->draggingScene=on;canvas->clearDrop();};
+        canvas->projectScene=[this](QString file){return relativeProjectScene(manifest,file);};
         scenes->setDragDropMode(QAbstractItemView::DragOnly);
         scenes->setDefaultDropAction(Qt::CopyAction);
         scenes->setToolTip("Drag a project scene into the graph or double-click to add it.");
@@ -878,7 +951,7 @@ class FlowPanel final : public FlowEditor {
     }
     void previewAsset(const QString &key) override {
         canvas->artwork.clear();
-        canvas->hoveredScreen.clear();
+        canvas->clearDrop();
         if(!key.isEmpty() && canvas->isVisible() && assetImage && !assetImage(key).isNull())canvas->artwork=key;
         canvas->update();
     }

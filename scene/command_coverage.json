@@ -23,6 +23,7 @@
     "File › Open…": {"id": "file.open", "tools": ["scene.open", "project.open"]},
     "File › Save": {"id": "file.save", "tools": ["scene.save"]},
     "File › Save as…": {"id": "file.save-as", "tools": ["scene.copy"]},
+    "File › Sprite Animator…": {"id": "file.sprite-animator", "tools": ["sprite.compose", "adventure.king", "tiles.edit", "sprite.drafts", "sprite.shortcuts"]},
     "File › Generate Asset…": {"id": "file.generate-asset", "tools": ["asset.generators", "asset.generate"]},
     "File › Quit": {"id": "file.quit", "tools": ["studio.quit"]},
     "Project › Project Dashboard": {"id": "project.project-dashboard", "tools": ["project.dashboard"]},

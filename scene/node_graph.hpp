@@ -417,16 +417,27 @@ inline QString clipDestination(const Graph &graph,const QString &trigger,bool fx
     }
     return {};
 }
+inline QString clipTargetIssue(const Graph &graph,int target,const QString &op) {
+    if(target< -1 || target>=graph.size())return "Unknown clip destination.";
+    if(target<0)return {};
+    if(graph[target].type>=Action) {
+        if(valueType(op)!=valueType(graph[target].op))
+            return "Choose a clip of the same type, a trigger, a condition or empty space.";
+    } else for(const auto &n:graph)if(n.input==target && n.type==Else)
+        return "Open a branch to add another action to this condition.";
+    return {};
+}
+
 inline QString placeClip(Graph &graph,GameKind kind,const QString &value,bool fx,int &target,QPointF position,
                          QString trigger={},bool once=false) {
-    if(target< -1 || target>=graph.size()) return "Unknown clip destination.";
     const QString op=fx?"sound":once?"musicOnce":"music";
+    const auto targetIssue=clipTargetIssue(graph,target,op);
+    if(!targetIssue.isEmpty())return targetIssue;
     if(trigger.isNull())trigger=fx?(kind==GameKind::Arena?"hit":"pickup"):"start";
     const QJsonArray rows{QJsonArray{trigger,"always","",op,value}};
     auto issue=validateRules(rows,kind);
     if(!issue.isEmpty()) return issue;
     if(target>=0 && graph[target].type>=Action) {
-        if(valueType(op)!=valueType(graph[target].op)) return "Choose a clip of the same type, a trigger, a condition or empty space.";
         assignValue(graph,target,value);
         return {};
     }
@@ -439,8 +450,6 @@ inline QString placeClip(Graph &graph,GameKind kind,const QString &value,bool fx
             if(n.input>=0) n.input+=graph.size();
         }
     } else {
-        for(const auto &n:graph) if(n.input==target && n.type==Else)
-            return "Open a branch to add another action to this condition.";
         position=graph[target].pos+QPointF(222,0);
         part.append(Node{Action,op,value,position,target});
     }

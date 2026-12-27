@@ -42,6 +42,7 @@ class EditorView : public pico_studio::v4::ShadowLevel {
                    quint16 color, const QImage &texture, bool selected);
     void layoutMesh(int index, const Object &object, const Asset &asset, bool selected);
     void finishWireframe(const QColor &ink = QColor("#b1c9cd"));
+    void paintSelection(QPainter &p,const QRect &target,const QSet<int> &items,bool merge=false) const;
     int pick(QPoint pixel) const;
     float depthAt(QPoint pixel) const;
 

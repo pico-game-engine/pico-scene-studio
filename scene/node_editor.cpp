@@ -1485,6 +1485,7 @@ class NodeWorkspace final : public NodeEditor {
         side->addTab(propertyView,"Properties");
         connect(side,&QTabWidget::currentChanged,this,[this]{if(ribbonChanged)ribbonChanged();});
         canvas->library=presets;
+        presets->list->previewDrag=[this](bool on){canvas->previewPreset(on?presets->current():nullptr);};
         presets->list->setDragEnabled(true);
         presets->list->setDefaultDropAction(Qt::CopyAction);
         auto *insert=button("Insert Group",presets->buttons,[this]{insertGroup(presets->current());});

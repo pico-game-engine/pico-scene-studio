@@ -1,4 +1,7 @@
 #include "studio_icons.hpp"
+#include "canvas_feedback.hpp"
+#include <QDragMoveEvent>
+#include <optional>
 #include "studio_hints.hpp"
 #include "ribbon.hpp"
 #include "command_strip.hpp"
@@ -16,6 +19,31 @@
 #include <algorithm>
 
 namespace {
+// Keep Qt's insertion line for the exact order, with the same feedback as other drags.
+class GroupOrder final : public QListWidget {
+    bool dragging=false,valid=false;
+    std::optional<QPoint> cursor;
+    void startDrag(Qt::DropActions actions) override {
+        dragging=true;viewport()->update();
+        QListWidget::startDrag(actions);
+        dragging=false;cursor.reset();viewport()->update();
+    }
+    void dragMoveEvent(QDragMoveEvent *e) override {
+        QListWidget::dragMoveEvent(e);
+        valid=e->isAccepted();cursor=e->position().toPoint();viewport()->update();
+    }
+    void dragLeaveEvent(QDragLeaveEvent *e) override {
+        cursor.reset();viewport()->update();QListWidget::dragLeaveEvent(e);
+    }
+    void paintEvent(QPaintEvent *e) override {
+        QListWidget::paintEvent(e);
+        if(!dragging)return;
+        QPainter p(viewport());
+        const auto area=viewport()->rect();
+        canvas_feedback::destination(p,area.adjusted(2,2,-3,-3),cursor.has_value(),!cursor || valid);
+        if(cursor)canvas_feedback::hint(p,area,*cursor,valid?"Move group":"Choose an insertion line",valid);
+    }
+};
 QString labelOf(QAbstractButton *b) {
     return b->text().isEmpty()?b->accessibleName():b->text().remove('&');
 }
@@ -37,7 +65,7 @@ void styleButton(QAbstractButton *b,bool large) {
     }
 }
 }
-SceneRibbon::SceneRibbon(QWidget *parent):QWidget(parent) {
+SceneRibbon::SceneRibbon(QWidget *parent,QStringList labels,QString settingsPrefix):QWidget(parent),prefix(settingsPrefix) {
     setObjectName("SceneRibbon");
     setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
     header=new QWidget(this);
@@ -51,7 +79,8 @@ SceneRibbon::SceneRibbon(QWidget *parent):QWidget(parent) {
     tabs->setExpanding(false);
     tabs->setUsesScrollButtons(false);
     tabs->setElideMode(Qt::ElideNone);
-    for(auto text:{"Design","Insert","Terrain","City","Gameplay","View","Build"}) tabs->addTab(text);
+    if(labels.isEmpty())labels={"Design","Insert","Terrain","City","Gameplay","View","Build"};
+    for(const auto &text:labels)tabs->addTab(text);
     quick->addWidget(tabs);
     tabMenu=popup(header,"Design ▾");
     tabMenu->setIcon(studio_icons::glyph(studio_icons::Mark::List));
@@ -192,13 +221,13 @@ void SceneRibbon::pinMenu(QAbstractButton *button,QAction *action) {
         auto name=action->property("commandName").toString();
         if(name.isEmpty() || !index.contains(name))return;
         QSettings prefs("PicoGameEngine","SceneStudio");
-        auto names=prefs.value("commands/pins").toStringList();
+        auto names=prefs.value(prefix+"commands/pins").toStringList();
         bool remove=names.contains(name);
         QMenu menu;
         auto *toggle=menu.addAction(remove?"Unpin":"Pin to ribbon");
         if(menu.exec(button->mapToGlobal(p))!=toggle)return;
         if(remove)names.removeAll(name);else names<<name;
-        prefs.setValue("commands/pins",names);
+        prefs.setValue(prefix+"commands/pins",names);
         updatePins();
     });
 }
@@ -207,7 +236,7 @@ void SceneRibbon::updatePins() {
         item->widget()->hide();item->widget()->deleteLater();delete item;
     }
     favorites->menu()->clear();
-    for(auto name:QSettings("PicoGameEngine","SceneStudio").value("commands/pins").toStringList()) {
+    for(auto name:QSettings("PicoGameEngine","SceneStudio").value(prefix+"commands/pins").toStringList()) {
         auto *a=index.value(name).data();
         if(!a || !a->isVisible())continue;
         favorites->menu()->addAction(a);
@@ -221,6 +250,8 @@ void SceneRibbon::updatePins() {
             auto icon=studio_icons::commandIcon(a->text());
             a->setIcon(icon.isNull()?studio_icons::glyph(studio_icons::Mark::Pin):icon);
         }
+        b->setAccessibleName(a->text().remove('&'));
+        b->setToolTip(studio_hints::command(a));
         b->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
         pinRow->addWidget(b);
         pinMenu(b,a);
@@ -231,7 +262,7 @@ void SceneRibbon::finish(const QList<QPointer<QAction>> &commands) {
     for(auto a:commands)if(a)index.insert(a->property("commandName").toString(),a);
     quick->addWidget(modeButton);
     ready=true;
-    restore(QSettings("PicoGameEngine","SceneStudio").value("ribbon/state").toMap());
+    restore(QSettings("PicoGameEngine","SceneStudio").value(prefix+"ribbon/state").toMap());
     layoutRibbon();
 }
 void SceneRibbon::setTiles(bool enabled) {
@@ -257,7 +288,7 @@ void SceneRibbon::setMode(Mode m) {
 }
 QVariantMap SceneRibbon::state() const {
     return {{"mode",int(mode)},{"order",order},{"hidden",hidden},
-            {"pins",QSettings("PicoGameEngine","SceneStudio").value("commands/pins").toStringList()}};
+            {"pins",QSettings("PicoGameEngine","SceneStudio").value(prefix+"commands/pins").toStringList()}};
 }
 QStringList SceneRibbon::groupNames() const {
     QStringList names;
@@ -293,14 +324,14 @@ QString SceneRibbon::configure(const QVariantMap &settings,bool preview) {
 void SceneRibbon::restore(const QVariantMap &s) {
     order=s.value("order").toStringList();
     hidden=s.value("hidden").toStringList();
-    if(s.contains("pins"))QSettings("PicoGameEngine","SceneStudio").setValue("commands/pins",s.value("pins"));
+    if(s.contains("pins"))QSettings("PicoGameEngine","SceneStudio").setValue(prefix+"commands/pins",s.value("pins"));
     setMode(Mode(qBound(0,s.value("mode").toInt(),2)));
     updatePins();
 }
 void SceneRibbon::persist() {
     auto settings=state();
     settings.remove("pins"); // Global favorites are shared with the command palette.
-    QSettings("PicoGameEngine","SceneStudio").setValue("ribbon/state",settings);
+    QSettings("PicoGameEngine","SceneStudio").setValue(prefix+"ribbon/state",settings);
 }
 QList<SceneRibbon::Group *> SceneRibbon::ordered(int tab) const {
     QList<Group *> result;
@@ -318,10 +349,10 @@ void SceneRibbon::customize() {
     layout.addWidget(&pages);
     QList<QListWidget*> lists;
     for(int i=0;i<tabs->count();++i) {
-        auto *list=new QListWidget;
+        auto *list=new GroupOrder;
         list->setDragDropMode(QAbstractItemView::InternalMove);
         lists<<list;
-        pages.addTab(list,i==Design?"Design":tabs->tabText(i));
+        pages.addTab(list,prefix.isEmpty() && i==Design?"Design":tabs->tabText(i));
         for(auto *g:ordered(i)) {
             auto *item=new QListWidgetItem(g->name,list);
             item->setCheckState(hidden.contains(groupKey(g))?Qt::Unchecked:Qt::Checked);
@@ -392,8 +423,8 @@ void SceneRibbon::layoutRibbon() {
     body->setGeometry(0,top,w,h);
     const bool expanded=mode==Expanded;
     int x=6;
-    view->setVisible(!tileMode);
-    if(!tileMode) {
+    view->setVisible(!tileMode && prefix.isEmpty());
+    if(view->isVisibleTo(this)) {
         auto size=view->sizeHint();
         view->setGeometry(x,(h-size.height())/2,size.width(),size.height());
         x+=size.width()+5;
@@ -455,7 +486,7 @@ void SceneRibbon::layoutRibbon() {
         auto style=[&](QAbstractButton *button,bool large){
             styleButton(button,large);
             const bool keepLabel=g->large.contains(button) && w>=(expanded?760:960);
-            if(compactGameplay && !button->icon().isNull() && !keepLabel)
+            if((compactGameplay || (!prefix.isEmpty() && w<(expanded?690:910))) && !button->icon().isNull() && !keepLabel)
                 if(auto *tool=qobject_cast<QToolButton*>(button))tool->setToolButtonStyle(Qt::ToolButtonIconOnly);
         };
         int col=6;
@@ -539,8 +570,8 @@ void SceneRibbon::keyTips(bool commands) {
                 tabMenu->setProperty("keyTips",false);
             });
             badge(modeButton,{modeButton->width()/2,0},'R',[this]{modeButton->showMenu();});
-            badge(search,{search->width()/2,0},'S',[this]{search->click();});
-            badge(problems,{problems->width()/2,0},'P',[this]{problems->click();});
+            if(search->isVisible())badge(search,{search->width()/2,0},'S',[this]{search->click();});
+            if(problems->isVisible())badge(problems,{problems->width()/2,0},'P',[this]{problems->click();});
             return;
         }
         for(int i=0;i<tabs->count();++i) if(tabs->isTabVisible(i)) {

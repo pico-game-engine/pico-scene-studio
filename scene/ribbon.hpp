@@ -29,7 +29,7 @@ class SceneRibbon final : public QWidget {
         void add(QAbstractButton *button,bool primary=false);
         void showWhen(bool enabled);
     };
-    explicit SceneRibbon(QWidget *parent);
+    explicit SceneRibbon(QWidget *parent,QStringList labels={},QString settingsPrefix={});
     Group *group(int tab,QString title);
     QTabBar *tabs;
     QComboBox *view;
@@ -54,6 +54,7 @@ class SceneRibbon final : public QWidget {
     QSize minimumSizeHint() const override;
     ~SceneRibbon() override;
   private:
+    const QString prefix;
     QWidget *header,*body,*pins;
     QHBoxLayout *pinRow;
     QToolButton *more,*favorites,*tabMenu;

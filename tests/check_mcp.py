@@ -971,6 +971,16 @@ with tempfile.TemporaryDirectory() as work:
         for operation in coverage["operations"]:
             assert "limit" not in operation or operation["id"] not in {"graph.draft","midi.live","workspace.recover"}
         layout = call("studio.layout")
+        sprite_layout = call("studio.layout", workspace="sprite")
+        assert "0/Preview" in sprite_layout["groups"] and "Onion skin" in sprite_layout["commands"]
+        pin = dict(workspace="sprite", operation="ribbon", ribbon={"pins":["Onion skin"]})
+        assert call("studio.layout", preview=True, **pin)["ribbon"]["pins"] == ["Onion skin"]
+        assert call("studio.layout", workspace="sprite") == sprite_layout
+        call("studio.layout", True, **pin)
+        call("studio.layout", True, **dict(pin, preview=True, ribbon={"pins":["bad"]}))
+        call("studio.layout", confirm=True, **pin)
+        assert call("studio.layout", workspace="sprite")["ribbon"]["pins"] == ["Onion skin"]
+        assert call("studio.layout")["ribbon"] == layout["ribbon"]
         assert "4/Audio" in layout["groups"] and "Gameplay › MIDI…" in layout["commands"]
         assert "Gameplay › Cutscene Editor" in layout["commands"]
         changes = dict(mode=1, pins=["Gameplay › MIDI…"], hidden=["4/Interface"], order=["4/Audio", "4/Logic"])
@@ -1012,6 +1022,9 @@ with tempfile.TemporaryDirectory() as work:
         assert sum(w.get("partial", 0) for w in coverage["workspaces"].values()) == sum("limit" in i for i in entries)
         assert all(item.get("limit") or item.get("test") for item in coverage["operations"])
         commands = call("studio.commands")["commands"]
+        sprite_action = next(c for c in commands if c["commandId"] == "file.sprite-animator")
+        assert sprite_action["shortcuts"] == "Ctrl+Shift+A" and sprite_action["editable"]
+        call("studio.commands", True, commandId="file.sprite-animator", shortcut="Ctrl+S", preview=True)
         assert {c["commandId"] for c in commands} == {c["id"] for c in coverage["commands"]}
         print("Palette mappings", coverage["mapped"], "gaps", coverage["gaps"], flush=True)
         node_code(folder)
@@ -1390,6 +1403,18 @@ with tempfile.TemporaryDirectory() as work:
         edit("studio.undo")
         original=call("tiles.inspect")
         assert original["start"]==[1,1] and original["gems"]==4 and len(original["sprites"])==18
+        stroke = [dict(action="clear"), dict(action="rect", x=1, y=1, x2=6, y2=6, filled=True, color="#edb44e")]
+        draft = dict(source=dict(width=8, height=8), edits=stroke, path="frames.png")
+        rendered = call("sprite.compose", preview=True, **draft)
+        assert not (Path(work) / "frames.png").exists()
+        call("sprite.compose", True, **draft)
+        saved = call("sprite.compose", confirm=True, **draft)
+        assert Path(saved["path"]).read_bytes() == base64.b64decode(rendered["sheet"])
+        call("sprite.compose", True, confirm=True, **draft)
+        changed = edit("tiles.edit", preview=True, sprites=[dict(frame=2, edits=stroke)])
+        assert changed["sprites"][2]["pixels"] == "0"*8 + "02222220"*6 + "0"*8
+        call("tiles.edit", True, revision=original["revision"], sprites=[dict(frame=2, edits=[{"action":"duplicate"}])])
+        assert original == call("tiles.inspect")
         stages = [dict(layer="Gameplay",mark="P",x=2,y=1), dict(layer="Gameplay",mark="*",x=1,y=1),
                   dict(layer="Background",mark="2",x=0,y=1,width=3),dict(layer="Foreground",mark="7",x=4,y=1),
                   dict(layer="Collision",mark="#",x=2,y=1)]
@@ -2159,6 +2184,14 @@ with tempfile.TemporaryDirectory() as work:
         motion["fps"] = 6
         moving = edit("asset.edit", asset=tree, name="Moving", animation=motion)
         assert moving["animated"]
+        animation = {"asset":moving["asset"],"mode":"poses","size":48}
+        first = call("sprite.compose", source=animation)
+        second = call("sprite.compose", source=animation, frame=1)
+        assert len(first["frames"]) == 2 and first["png"] != second["png"]
+        assert call("asset.inspect", asset=moving["asset"])["animation"]["poses"] == motion["poses"]
+        packed = {"name":"Triangle","mesh":base64.b64encode(struct.pack("<9fHBB",0,0,0,1,0,0,0,1,0,0xffff,0,0)).decode(),"uv":"","texture":""}
+        assert call("sprite.compose", source={"model":packed,"front":1,"mode":"still"})["width"] == 32
+        call("sprite.compose", True, source={"model":{}})
         extra=deepcopy(motion)
         extra["parts"] += [dict(extra["parts"][0],parent=0,name="Arm"),dict(extra["parts"][0],parent=1,name="Hand")]
         extra["owners"]="0102"+extra["owners"][4:]
@@ -3089,6 +3122,20 @@ else:
     try:
         rpc("initialize", protocolVersion="2025-11-25", capabilities={}, clientInfo={"name": "test", "version": "1"})
         assert call("studio.commands")["commands"]
+        assert isinstance(call("sprite.drafts")["drafts"], list)
+        call("sprite.drafts", True, id="absent", remove=True, preview=True)
+        def pencil():
+            return next(c for c in call("sprite.shortcuts")["commands"] if c["command"]=="Pencil")
+        assert pencil()["keys"]==["B"]
+        for key in ["E","F10","Menu","Ctrl+Shift+P"]:
+            call("sprite.shortcuts", True, command="Pencil", keys=[key], preview=True)
+        change = dict(command="Pencil", keys=["Ctrl+Alt+B"])
+        call("sprite.shortcuts", preview=True, **change)
+        assert pencil()["keys"]==["B"]
+        call("sprite.shortcuts", confirm=True, **change)
+        assert pencil()["keys"]==change["keys"]
+        call("sprite.shortcuts", command="Pencil", reset=True, confirm=True)
+        assert pencil()["keys"]==["B"]
         call("scene.open", path="Gem Audio.picoscene")
         music = next(n for n in call("graph.list")["nodes"] if n["op"]=="music")
         call("graph.open_editor",index=music["index"])

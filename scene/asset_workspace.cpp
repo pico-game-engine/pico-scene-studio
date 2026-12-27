@@ -5,6 +5,7 @@
 #include "blender.hpp"
 #include "studio_log.hpp"
 #include "asset_workspace.hpp"
+#include "sprite_studio.hpp"
 #include "asset_generator.hpp"
 #include <QRandomGenerator>
 #include <QScrollBar>
@@ -201,8 +202,13 @@ Workspace::Workspace(QWidget *host, const Library &source, QString key, int obje
         accept->setAutoDefault(false);
         accept->setEnabled(browser->assets->currentItem() != nullptr);
         if (destination) {
-            browser->enableMenu(*destination, [&dialog](QMenu &menu, const QString &) {
+            browser->enableMenu(*destination, [this,&dialog](QMenu &menu, const QString &key) {
                 menu.setDefaultAction(menu.addAction(icon(Icon::Open), "Open", &dialog, &QDialog::accept));
+                if(key!="terrain" && destination->contains(key) && !destination->value(key).terrain &&
+                   destination->value(key).billboard.isEmpty())
+                    menu.addAction("Create 2D animation…",&dialog,[this,&dialog,key]{
+                        sprites::start(&dialog,*destination,{},key);
+                    });
             });
         }
         connect(browser->assets, &QListWidget::currentItemChanged, accept,
@@ -660,6 +666,13 @@ bool Workspace::eventFilter(QObject *o, QEvent *e) {
             auto *focus = QApplication::focusWidget();
             if (qobject_cast<QLineEdit *>(focus) || qobject_cast<QAbstractSpinBox *>(focus))
                 return widget != focus && !focus->isAncestorOf(widget);
+        }
+        auto *animator=window()->findChild<QAction *>("SpriteAnimator");
+        if (animator && animator->shortcuts().contains(QKeySequence(k->keyCombination())) &&
+            !qobject_cast<QLineEdit *>(widget) && !qobject_cast<QAbstractSpinBox *>(widget) &&
+            mode()!=BillboardMode && !state.doc.mesh.isEmpty()) {
+            if (!k->isAutoRepeat()) sprites::start(this,library,{}, {},&state.doc,state.pose);
+            return true;
         }
         if (k->matches(QKeySequence::Undo))
             history(false);
@@ -1574,6 +1587,8 @@ void Workspace::animationUi(QHBoxLayout *page, QVBoxLayout *l, QVBoxLayout *r) {
         });
     });
     l->addStretch();
+    button(r,"Create 2D animation…",[this]{sprites::start(this,library,{}, {},&state.doc,state.pose);})
+        ->setToolTip("Render this model or its poses into independent, paintable sprite frames");
     title(r, "Bake billboard");
     auto *resRow = row(r);
     label(resRow, "Pixels");

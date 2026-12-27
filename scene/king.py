@@ -579,7 +579,15 @@ class Game:
                 frame = 5+walks+2*(mood-1)+int(frame in (3,4))
             poses.append(frame)
         for count, ticks in self.place.get('loops', ()):
-            poses.append((t // ticks) % count)
+            if isinstance(ticks, int):
+                poses.append((t // ticks) % count)
+            else:
+                phase = t % sum(ticks)
+                for frame, hold in enumerate(ticks):
+                    if phase < hold:
+                        poses.append(frame)
+                        break
+                    phase -= hold
         elapsed = self.elapsed
         offsets = {}
         if self.traveler == 8 and elapsed < 10:

@@ -1,5 +1,6 @@
 #include "studio_icons.hpp"
 #include "canvas_panel.hpp"
+#include "canvas_feedback.hpp"
 #include <QAction>
 #include <QApplication>
 #include <QCloseEvent>
@@ -21,6 +22,36 @@
 #include <algorithm>
 
 namespace {
+constexpr int dockBand=28;
+class DockGuide final : public QRubberBand {
+public:
+    explicit DockGuide(QWidget *owner):QRubberBand(Rectangle,owner) {}
+    Qt::DockWidgetArea active=Qt::NoDockWidgetArea;
+    QSize extent;
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);
+        const auto bounds=rect().adjusted(2,2,-2,-2);
+        for(auto edge:{Qt::LeftDockWidgetArea,Qt::RightDockWidgetArea,Qt::TopDockWidgetArea,Qt::BottomDockWidgetArea}) {
+            if(edge==active)continue;
+            const bool side=edge==Qt::LeftDockWidgetArea || edge==Qt::RightDockWidgetArea;
+            auto band=side?bounds.adjusted(0,dockBand,0,-dockBand):bounds.adjusted(dockBand,0,-dockBand,0);
+            if(side)band.setWidth(dockBand-3);else band.setHeight(dockBand-3);
+            if(edge==Qt::RightDockWidgetArea)band.moveRight(bounds.right());
+            if(edge==Qt::BottomDockWidgetArea)band.moveBottom(bounds.bottom());
+            canvas_feedback::destination(p,band,false);
+        }
+        if(active==Qt::NoDockWidgetArea)return;
+        auto target=bounds;
+        const int w=qMin(extent.width(),bounds.width()/3),h=qMin(extent.height(),bounds.height()/3);
+        if(active==Qt::LeftDockWidgetArea)target.setWidth(w);
+        if(active==Qt::RightDockWidgetArea)target.setLeft(bounds.right()-w+1);
+        if(active==Qt::TopDockWidgetArea)target.setHeight(h);
+        if(active==Qt::BottomDockWidgetArea)target.setTop(bounds.bottom()-h+1);
+        canvas_feedback::destination(p,target,true);
+        canvas_feedback::hint(p,target,target.center()-QPoint(54,0),"Dock here");
+    }
+};
+
 // Older Transform panels can be narrower than the new Object Properties title.
 // Let the Dock icon stand alone when the full label would clip the title.
 class PanelHeader final : public QWidget {
@@ -153,7 +184,7 @@ CanvasPanel::CanvasPanel(QMainWindow *host, const QString &title, const QString 
     }
     dockButton->setMenu(menu);
     dockButton->setPopupMode(QToolButton::InstantPopup);
-    indicator = new QRubberBand(QRubberBand::Rectangle, host);
+    indicator = new DockGuide(host);
     indicator->setAttribute(Qt::WA_TransparentForMouseEvents);
     detachButton = button("↗", "Detach window",M::Expand);
     auto *close = button("×", "Close panel",M::Close);
@@ -235,27 +266,23 @@ Qt::DockWidgetArea CanvasPanel::dropArea(QPoint global) const {
     const int left = point.x() - bounds.left(), right = bounds.right() - point.x();
     const int top = point.y() - bounds.top(), bottom = bounds.bottom() - point.y();
     const int distance = std::min({left, right, top, bottom});
-    if (distance > 28) return Qt::NoDockWidgetArea;
+    if (distance > dockBand) return Qt::NoDockWidgetArea;
     if (distance == left) return Qt::LeftDockWidgetArea;
     if (distance == right) return Qt::RightDockWidgetArea;
     return distance == top ? Qt::TopDockWidgetArea : Qt::BottomDockWidgetArea;
 }
 
 void CanvasPanel::previewDock(Qt::DockWidgetArea area) {
-    if (area == Qt::NoDockWidgetArea) {
-        indicator->hide();
-        return;
-    }
-    QRect rect = workspaceBounds();
-    const int width = qMin(panelSize.width(), rect.width() / 3);
-    const int height = qMin(panelSize.height(), rect.height() / 3);
-    if (area == Qt::LeftDockWidgetArea) rect.setWidth(width);
-    if (area == Qt::RightDockWidgetArea) rect.setLeft(rect.right() - width + 1);
-    if (area == Qt::TopDockWidgetArea) rect.setHeight(height);
-    if (area == Qt::BottomDockWidgetArea) rect.setTop(rect.bottom() - height + 1);
-    indicator->setGeometry(rect);
-    indicator->show();
-    indicator->raise();
+    if(!dragging || !moved){indicator->hide();return;}
+    auto *guide=static_cast<DockGuide*>(indicator);
+    guide->active=area;
+    guide->extent=panelSize;
+    guide->setGeometry(workspaceBounds());
+    guide->show();
+    // Some styles mask the interior of a native rubber band.
+    guide->clearMask();
+    guide->raise();
+    guide->update();
 }
 
 void CanvasPanel::dockAt(Qt::DockWidgetArea area, bool restoreLayout) {
@@ -527,6 +554,7 @@ void CanvasPanel::syncVisibility() {
 
 bool CanvasPanel::eventFilter(QObject *watched, QEvent *event) {
     if (watched != handle && watched != grip) return false;
+    if(event->type()==QEvent::UngrabMouse || event->type()==QEvent::Hide)indicator->hide();
     if (event->type() == QEvent::MouseButtonPress) {
         auto *mouse = static_cast<QMouseEvent *>(event);
         if (mouse->button() != Qt::LeftButton) return false;

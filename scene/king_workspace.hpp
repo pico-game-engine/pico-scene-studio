@@ -1,5 +1,6 @@
 #pragma once
 #include <QWidget>
+#include "document.hpp"
 #include <QJsonObject>
 #include <QJsonArray>
 #include <functional>
@@ -37,6 +38,9 @@ public:
     void editBackground();
     void tool(QString name);
     void editSprite(bool player=false);
+    const Library *spriteModels=nullptr;
+    void sharedSprites();
+    void createSprite(QPoint at={160,180});
     void edit();
     void openEntry(const QJsonObject &entry);
 private:

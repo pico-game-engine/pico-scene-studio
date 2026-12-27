@@ -40,8 +40,8 @@ public:
         drawWidgets(p,{0,0,320,320},sample,items);
         sample.room.draw(p,sample,items);
         if(handle.isValid()) {
-            p.setPen(QPen(palette().highlight().color(),1,Qt::DashLine));p.setBrush(Qt::NoBrush);
-            p.drawRect(handle.adjusted(0,0,-1,-1));
+            canvas_feedback::border(p,handle.adjusted(0,0,-1,-1));
+            if(dragging)canvas_feedback::destination(p,QRect(2,2,316,316),false);
         }
     }
     void mousePressEvent(QMouseEvent *e) override {
@@ -55,7 +55,7 @@ public:
         if(dragging && e->buttons()&Qt::LeftButton) moveLayer(logical(e->pos())-offset);
     }
     bool dragging=false;
-    void mouseReleaseEvent(QMouseEvent *) override {dragging=false;
+    void mouseReleaseEvent(QMouseEvent *) override {dragging=false;update();
     }
 };
 

@@ -1,4 +1,5 @@
 #include "king.hpp"
+#include "sprite_studio.hpp"
 #include "king_workspace.hpp"
 #include <QToolBar>
 #include "editor_settings.hpp"
@@ -575,6 +576,17 @@ Editor::Editor() {
     files->addAction("Save &as…", QKeySequence::SaveAs, this, [this] { save(true); });
     auto *generateAsset = files->addAction(author::icon(author::Icon::Mesh), "Generate Asset…", this,
                                           [this] { openAsset({}, -1, AssetTool::Generate); });
+    auto *spriteAction=files->addAction(author::icon(author::Icon::Pencil),"Sprite Animator…",this,[this]{
+        if(kingWorkspace)kingWorkspace->createSprite();
+        else if(selection.size()==1 && selected>=0 && selected<scene.objects.size() &&
+                !scene.objects[selected].placement && !scene.objects[selected].terrain &&
+                library.value(scene.objects[selected].asset).billboard.isEmpty())
+            sprites::start(this,library,{},scene.objects[selected].asset);
+        else sprites::start(this,library);
+    });
+    spriteAction->setObjectName("SpriteAnimator");
+    spriteAction->setShortcut(QKeySequence("Ctrl+Shift+A"));
+    spriteAction->setToolTip("Draw an animation, import a PNG sheet or render a 3D model into editable frames");
     meshCommands << generateAsset;
     auto *exportAction = new QAction("Export C++ header…", this);
     connect(exportAction,&QAction::triggered,this,&Editor::exportHeader);
@@ -1009,6 +1021,8 @@ Editor::Editor() {
         menu.setDefaultAction(menuButtonAction(menu, addToScene));
         menuButtonAction(menu, editAsset);
         menuButtonAction(menu, blender);
+        if(!library.value(key).terrain && library.value(key).billboard.isEmpty())
+            menu.addAction("Create 2D animation…",this,[this,key]{sprites::start(this,library,{},key);});
         QSet<int> matches;
         for (int i = 0; i < scene.objects.size(); ++i)
             if (scene.objects[i].asset == key && scene.objects[i].selectable()) matches.insert(i);
@@ -2709,6 +2723,8 @@ void Editor::showAssetMenu(int index, QPoint global) {
     auto *transform = menu.addAction("Edit transform…");
     const bool terrain=bool(scene.objects[index].terrain);
     menu.addAction(terrain ? "Terrain Editor…" : "Edit Asset…",this,[this,index]{openAsset(scene.objects[index].asset,index);});
+    if(!terrain && library.value(scene.objects[index].asset).billboard.isEmpty())
+        menu.addAction("Create 2D animation…",this,[this,key=scene.objects[index].asset]{sprites::start(this,library,{},key);});
     if (terrain) menu.addAction("Save Terrain to Library…",terrainPanel,&TerrainPanel::promptSave);
     menu.addAction("Nodes",this,&Editor::openNodes)->setEnabled(objectNodes->isEnabled());
     menu.addMenu(resetMenu);
@@ -3660,6 +3676,7 @@ void Editor::setUpWorkspace() {
         kingWorkspace=new king::Workspace(scene.adventure,project,[this](const auto &draft){
             return editAdventure(draft);
         },this);
+        kingWorkspace->spriteModels=&library;
         nodeEditor->setAdventure(kingWorkspace);
         kingWorkspace->openNodes=[this]{openNodes();};
         setCentralWidget(kingWorkspace);
@@ -3696,6 +3713,7 @@ void Editor::setUpWorkspace() {
         });
         bar->addAction(newLevelAction);
         bar->addAction(backgroundAction);
+        bar->addAction(findChild<QAction*>("SpriteAnimator"));
         bar->addAction(toolsForRibbon.nodes);
         bar->addAction(toolsForRibbon.library);
         bar->addAction(toolsForRibbon.flow);

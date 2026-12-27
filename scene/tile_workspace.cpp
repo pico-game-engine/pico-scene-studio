@@ -31,6 +31,7 @@
 #include <QShortcut>
 #include <QSpinBox>
 #include "pickup_sound.hpp"
+#include "sprite_studio.hpp"
 #include <QTimer>
 #include <QVBoxLayout>
 #include <optional>
@@ -974,6 +975,33 @@ void TileWorkspace::settings() {
     showRules();
     form.addRow(&sound); form.addRow("Columns",&columns); form.addRow("Rows",&rows); form.addRow("Sprite",&frames);
     form.addRow("Paint color",&colors); form.addRow(&pixels);
+    auto &animate=dialog.control<QPushButton>("Sprite Animator…");
+    form.addRow(&animate);
+    auto openAnimator=[&]{
+        int i=0,slot=frames.currentIndex();
+        auto seq=sprites::tiles(draft,slot,i);
+        sprites::edit(&dialog,seq,[&](const sprites::Sequence &result){
+            sprites::storeTiles(draft,slot,result);
+            pixels.update();
+            return QString();
+        },i);
+    };
+    connect(&animate,&QPushButton::clicked,&dialog,openAnimator);
+    pixels.setFocusPolicy(Qt::StrongFocus);
+    auto *editFrame=new QAction("Edit in Sprite Animator…",&pixels);
+    connect(editFrame,&QAction::triggered,&dialog,openAnimator);
+    for(QWidget *control:{static_cast<QWidget*>(&pixels),static_cast<QWidget*>(&frames)}) {
+        control->addAction(editFrame);
+        if(control==&frames)control->setContextMenuPolicy(Qt::ActionsContextMenu);
+        control->setToolTip("Right-drag erases pixels. Shift+F10 or Menu opens the frame commands.");
+        for(auto key:{QKeySequence(Qt::Key_Menu),QKeySequence("Shift+F10")}) {
+            auto *shortcut=new QShortcut(key,control);
+            shortcut->setContext(Qt::WidgetShortcut);
+            connect(shortcut,&QShortcut::activated,control,[control,editFrame]{
+                QMenu menu;menu.addAction(editFrame);menu.exec(control->mapToGlobal(control->rect().center()));
+            });
+        }
+    }
     auto &buttons=dialog.control<QDialogButtonBox>(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
     form.addRow(&buttons);
     connect(&buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);

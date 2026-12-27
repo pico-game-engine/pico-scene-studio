@@ -1,5 +1,7 @@
 #include "king_workspace.hpp"
+#include "sprite_studio.hpp"
 #include "king.hpp"
+#include "canvas_feedback.hpp"
 #include <QComboBox>
 #include <QListWidget>
 #include <QToolBar>
@@ -98,6 +100,31 @@ class Map final : public QWidget {
         auto f=frame();
         return f.topLeft()+QPoint(p.x()*f.width()/320,p.y()*f.height()/240);
     }
+    QRect spriteRect(const QImage &image,QPoint at) const {
+        return QRect(pixel(at),pixel(at+QPoint(image.width(),image.height())));
+    }
+    void paintDrop(QPainter &p) const {
+        if(!placing)return;
+        const auto zone=castDrop?QRect(pixel({16,96}),pixel({304,234})):frame().adjusted(2,2,-2,-2);
+        const bool valid=over && frame().contains(pointer);
+        canvas_feedback::destination(p,zone,valid);
+        if(!over)return;
+        if(valid) {
+            const auto feet=placement(pointer);
+            const auto at=feet-QPoint(ghost.width()/2,ghost.height());
+            p.save();
+            p.setClipRect(frame());
+            if(!ghost.isNull()) {
+                const auto box=spriteRect(ghost,at);
+                p.setOpacity(.72);p.drawImage(box,ghost);p.setOpacity(1);
+                canvas_feedback::border(p,box,canvas_feedback::target);
+            }
+            p.setBrush(QColor("#162338"));p.setPen(QPen(canvas_feedback::target,2));
+            p.drawEllipse(pixel(feet),5,5);
+            p.restore();
+        }
+        canvas_feedback::hint(p,rect(),pointer,valid?"Place "+dragName:"Drop inside the room",valid);
+    }
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);
         p.fillRect(rect(),QColor("#171720"));
@@ -105,7 +132,12 @@ class Map final : public QWidget {
         p.save();
         p.setClipRect(frame());
         for(auto &[image,at]:characters)
-            p.drawImage(QRect(pixel(at),pixel(at+QPoint(image.width(),image.height()))),image);
+            p.drawImage(spriteRect(image,at),image);
+        if(!walking && selectedSprite>=0 && selectedSprite<characters.size()) {
+            const auto &[image,at]=characters.at(selectedSprite);
+            auto box=spriteRect(image,at).adjusted(-2,-2,2,2).intersected(frame().adjusted(2,2,-2,-2));
+            canvas_feedback::border(p,box);
+        }
         p.restore();
         p.setRenderHint(QPainter::Antialiasing);
         QFont font=p.font();
@@ -132,8 +164,21 @@ class Map final : public QWidget {
             p.setPen(on ? QColor("#23152e") : Qt::white);
             p.drawText(QRect(pos-QPoint(11,11),QSize(22,22)),Qt::AlignCenter,QString::number(i+1));
         }
+        paintDrop(p);
     }
 public:
+    int selectedSprite=-1;
+    bool placing=false,castDrop=false,over=false;
+    QImage ghost;
+    QPoint pointer;
+    QString dragName;
+    QPoint placement(QPoint pos) const {
+        const auto at=logical(pos);
+        return castDrop?QPoint(qBound(16,at.x(),304),qBound(96,at.y(),234)):
+                        QPoint(qBound(0,at.x(),319),qBound(0,at.y(),239));
+    }
+    bool inside(QPoint p) const {return frame().contains(p);}
+    void clearDrop(){placing=over=false;ghost={};update();}
     bool walking=false;
     Array walk;
     QList<QPoint> points;
@@ -151,12 +196,14 @@ public:
         if(walk.isEmpty()) walk={191,234,42,215};
         QString issue;
         background=king::background(manifest,room,issue);
+        auto resolved=room;
+        sprites::resolveLinks(manifest,resolved);
         auto props=room["props"].toArray();
         propCount=props.size();
         for(auto raw:props) {
             auto row=raw.toArray();
             auto image=propImage(manifest,row[0].toString(),issue);
-            image=firstFrame(room,identity(Props,characters.size()),image);
+            image=firstFrame(resolved,identity(Props,characters.size()),image);
             characters.append({image,{row[1].toInt()-image.width()/2,row[2].toInt()-image.height()}});
         }
         for(auto raw:room["cast"].toArray()) {
@@ -223,7 +270,18 @@ Workspace::Workspace(const QJsonObject &source,const QString &manifest,Apply com
     detail->setAccessibleName("How this works");
     column->addWidget(detail,1);
     detail->setMinimumHeight(72);
-    palette=new QListWidget;
+    auto *artwork=new canvas_feedback::Source<QListWidget>;
+    palette=artwork;
+    artwork->previewDrag=[this](bool starting){
+        map->clearDrop();
+        auto *item=palette->currentItem();
+        if(!starting || !item || !(item->flags()&Qt::ItemIsEnabled))return;
+        map->placing=true;
+        map->castDrop=section->currentIndex()==Cast;
+        map->dragName=item->text();
+        map->ghost=item->data(Qt::UserRole+1).value<QImage>();
+        map->update();
+    };
     palette->setAccessibleName("Room artwork");
     palette->setFlow(QListView::LeftToRight);
     palette->setViewMode(QListView::IconMode);
@@ -286,6 +344,8 @@ Workspace::Workspace(const QJsonObject &source,const QString &manifest,Apply com
                       "Choose "+name+", then click in the room to place it.");
     }
     tools->addSeparator();
+    tools->addAction("New sprite…",this,[this]{createSprite();})->setToolTip("Draw an animated prop or render one from a 3D model");
+    tools->addAction("Shared sprites…",this,&Workspace::sharedSprites)->setToolTip("Create, place and edit reusable animations across rooms");
     tools->addAction("Player animation…",this,[this]{editSprite(true);});
     auto options=[this](QPoint p){
         auto item=palette->itemAt(p);
@@ -399,6 +459,14 @@ void Workspace::describe() {
     int mode=section->currentIndex();
     int index=tree->indexOfTopLevelItem(item && item->parent()?item->parent():item);
     map->selected=index;
+    map->selectedSprite=-1;
+    if(index>=0 && (mode==Cast || mode==Props))
+        map->selectedSprite=index+(mode==Cast?room["props"].toArray().size():0);
+    if(index>=0 && mode==Interactions) {
+        const auto owner=room["spots"].toArray().at(index).toObject()["owner"].toString();
+        if(owner.startsWith("cast:") || owner.startsWith("props:"))
+            map->selectedSprite=owner.section(':',1).toInt()+(owner.startsWith("cast:")?room["props"].toArray().size():0);
+    }
     remove->setEnabled(item && (!item->parent() || item->parent()->childCount()>1));
     remove->setToolTip(remove->isEnabled()?"Remove the selected entry from this room":"Keep one action per interaction. Remove the parent to remove the whole interaction.");
     bool placed=mode==Cast || mode==Props;
@@ -460,14 +528,26 @@ void Workspace::menu(QPoint screen) {
     menu.exec(screen);
 }
 bool Workspace::eventFilter(QObject *obj,QEvent *event) {
+    if(obj==map && event->type()==QEvent::DragLeave) {
+        map->over=false;map->update();return true;
+    }
     if(obj==map && (event->type()==QEvent::DragEnter || event->type()==QEvent::DragMove || event->type()==QEvent::Drop)) {
         auto drop=static_cast<QDropEvent*>(event);
-        if(drop->source()!=palette)return false;
-        auto at=map->logical(drop->position().toPoint());
-        if(!QRect(0,0,320,240).contains(at))return false;
-        drop->setDropAction(Qt::CopyAction);
-        drop->accept();
-        if(event->type()==QEvent::Drop)place(at);
+        if(drop->source()!=palette || !map->placing)return false;
+        map->pointer=drop->position().toPoint();
+        map->over=true;
+        map->update();
+        const bool valid=map->inside(map->pointer);
+        // Accept entry through the letterbox so subsequent movement into the room arrives.
+        if(valid || event->type()==QEvent::DragEnter) {
+            drop->setDropAction(Qt::CopyAction);
+            drop->accept();
+        } else drop->ignore();
+        if(event->type()==QEvent::Drop) {
+            auto at=map->placement(map->pointer);
+            map->clearDrop();
+            if(valid)place(at);
+        }
         return true;
     }
     if(obj==map && map->walking && (event->type()==QEvent::MouseButtonPress ||
@@ -573,6 +653,7 @@ bool Workspace::eventFilter(QObject *obj,QEvent *event) {
                         choices.addAction("Remove "+name+"…",this,[this,mode,i]{section->setCurrentIndex(mode);choose(i);removeEntry();});
                     }
                     for(int i=0;i<4;++i) choices.addAction("Place "+section->itemText(i)+"…",this,[this,i,at]{section->setCurrentIndex(i);addEntry(at);});
+                    choices.addAction("New sprite here…",this,[this,at]{createSprite(at);});
                     choices.addAction("Change background…",this,&Workspace::editBackground);
                     choices.exec(screen);
                     return true;
@@ -972,6 +1053,13 @@ void Workspace::form(QJsonObject draft,int mode,int index,int child,QString titl
             auto image=propImage(manifest,path,issue);
             if(!image.isNull()) source->addItem(QPixmap::fromImage(image),file,path);
         }
+        if(row[0].toString().startsWith("sprite:")) {
+            const auto path=row[0].toString();
+            auto resolved=room;
+            sprites::resolveLinks(manifest,resolved);
+            auto image=firstFrame(resolved,identity(Props,index),{});
+            source->insertItem(0,QPixmap::fromImage(image),QFileInfo(path).fileName()+" · drawn sprite",path);
+        }
         source->setCurrentIndex(source->findData(row[0].toString()));
         form->addRow("Sprite",source);
         auto load=new QPushButton("Import PNG…");
@@ -1077,6 +1165,7 @@ void Workspace::fillPalette() {
         auto item=new QListWidgetItem(QPixmap::fromImage(image),label,palette);
         item->setToolTip(label);
         item->setData(Qt::UserRole,data);
+        item->setData(Qt::UserRole+1,image);
     };
     if(currentTool=="Character") {
         for(int i=6;i<=15;++i) {

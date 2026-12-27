@@ -3,6 +3,7 @@
 #include "gameplay.hpp"
 #include "play_collision.hpp"
 #include "viewport.hpp"
+#include "canvas_feedback.hpp"
 #include "navigation.hpp"
 #include "input_map.hpp"
 #include "expression.hpp"
@@ -185,6 +186,13 @@ void LayoutView::paintEvent(QPaintEvent *) {
             const QPointF origin = t.map(obj.position);
             p.drawLine(origin, origin + QPointF(std::cos(yaw), std::sin(yaw)) * 16);
         }
+    }
+    // Draw selected footprints last so later props cannot cover their edges.
+    for(int i:selectedObjects)if(i>=0 && i<scene.objects.size()) {
+        const auto &obj=scene.objects.at(i);
+        if(obj.editor->hidden)continue;
+        const auto box=t.map(footprint(obj)).boundingRect().united(QRectF(t.map(obj.position)-QPointF(5,5),QSizeF(10,10)));
+        canvas_feedback::border(p,box.adjusted(-2,-2,2,2));
     }
     if(inspectorBox && selected>=0 && selected<scene.objects.size()) {
         const auto &b=*inspectorBox;
@@ -1538,6 +1546,7 @@ void Preview::paintEvent(QPaintEvent *) {
     p.setClipRect(target);
     p.drawImage(target, editorLevel()->image());
     if(cleanPreview)return;
+    editorLevel()->paintSelection(p,target,selectedObjects);
     if (orbitMouse && navigation==Navigation::Orbit) {
         p.setPen(QPen(QColor("#123429"),1.5));
         p.setBrush(QColor("#63edb0"));

@@ -1,4 +1,5 @@
 #include "studio_hints.hpp"
+#include "canvas_feedback.hpp"
 #include "selection_view.hpp"
 #include <QApplication>
 #include <QContextMenuEvent>
@@ -65,9 +66,7 @@ void SelectionView::drawSelectionRegion(QPainter &p) const {
         const auto area=(p.hasClipping()?p.clipBoundingRect():QRectF(rect())).adjusted(2,2,-2,-2);
         p.setRenderHint(QPainter::Antialiasing);
         const bool over=dropPoint && placementAt(*dropPoint);
-        p.setPen(QPen(QColor(105,239,196,over?235:165),over?3:2));
-        p.setBrush(Qt::NoBrush);
-        p.drawRoundedRect(area,4,4);
+        canvas_feedback::destination(p,area,over);
         p.setPen(QPen(QColor(15,48,48,125),4,Qt::SolidLine,Qt::RoundCap));
         p.drawPoints(dropSites);
         p.setPen(QPen(QColor(133,255,213,200),2,Qt::SolidLine,Qt::RoundCap));
@@ -94,9 +93,8 @@ void SelectionView::drawSelectionRegion(QPainter &p) const {
         }
         const auto label=valid ? QString("%1 · %2, %3").arg(dropKey).arg(target.x(),0,'f',2).arg(target.y(),0,'f',2)
                                : dropError.isEmpty()?QString("Move onto visible ground in Edit mode"):dropError;
-        QRect box=p.fontMetrics().boundingRect(label).adjusted(-8,-5,8,5);
-        box.moveTopLeft(QPoint(qBound(0,int(dropPoint->x())+16,qMax(0,width()-box.width()-1)),qMax(1,int(dropPoint->y())-40)));
-        p.drawRoundedRect(box,4,4);p.drawText(box,Qt::AlignCenter,label);p.restore();
+        canvas_feedback::hint(p,rect(),dropPoint->toPoint(),label,valid);
+        p.restore();
     }
     if (!drawingRegion()) return;
     p.save();
@@ -202,7 +200,8 @@ bool SelectionView::event(QEvent *event) {
 
 void SelectionView::dragEnterEvent(QDragEnterEvent *e) {
     if (place && e->mimeData()->hasFormat(sceneAssetMime)) {
-        dropKey=QString::fromUtf8(e->mimeData()->data(sceneAssetMime));
+        const auto key=QString::fromUtf8(e->mimeData()->data(sceneAssetMime));
+        if(dropKey!=key)previewAsset(key);
         dropError=placementIssue?placementIssue(dropKey):QString();
         dropGhost=qvariant_cast<QImage>(e->mimeData()->imageData());
         dropPoint=e->position();
@@ -217,10 +216,11 @@ void SelectionView::dragMoveEvent(QDragMoveEvent *e) {
     }
     if (place && dropError.isEmpty() && e->mimeData()->hasFormat(sceneAssetMime) && placementAt(e->position()))
         e->acceptProposedAction();
+    else e->ignore();
 }
 
 void SelectionView::dropEvent(QDropEvent *e) {
-    dropPoint.reset();update();
+    previewAsset({});
     if (!place || !e->mimeData()->hasFormat(sceneAssetMime)) return;
     const auto key=QString::fromUtf8(e->mimeData()->data(sceneAssetMime));
     if(placementIssue && !placementIssue(key).isEmpty())return;

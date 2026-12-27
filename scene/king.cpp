@@ -1,4 +1,5 @@
 #include "king.hpp"
+#include "sprite_studio.hpp"
 #include "studio_tools.hpp"
 #include "king_panel.hpp"
 #include "board.hpp"
@@ -359,6 +360,9 @@ QString Project::load(const QString &manifest,const Obj &active) {
         if(!issue.isEmpty()) return file+" — "+issue;
         auto image=background(manifest,r,issue);
         if(!issue.isEmpty()) return issue;
+        issue=sprites::resolveLinks(manifest,r,active);
+        if(!issue.isEmpty())return file+" — "+issue;
+        r.remove("spriteLibrary");
         issue=loadClips(manifest,r,art);
         if(!issue.isEmpty())return file+" — "+issue;
         auto originalClips=r.take("clips").toObject();
@@ -384,7 +388,7 @@ QString Project::load(const QString &manifest,const Obj &active) {
                     QPoint at(p[1].toInt()-frames.first().width()/2,p[2].toInt()-frames.first().height());
                     art.loops[id].append(Track{16+int(loops.size()),at,frames});
                     auto clip=originalClips[key].toObject();
-                    loops.append(Array{frames.size(),clip["ticks"].toInt(1)});
+                    loops.append(Array{frames.size(),clip.contains("holds")?clip.value("holds"):QJsonValue(clip["ticks"].toInt(1))});
                     continue;
                 }
                 auto sprite=frames.isEmpty()?propImage(manifest,p[0].toString(),issue):frames.first();

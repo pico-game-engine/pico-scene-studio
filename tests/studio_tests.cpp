@@ -30,6 +30,17 @@
 
 #define CHECK(condition) do { if (!(condition)) qFatal("Line %d: %s",__LINE__,#condition); } while (false)
 
+static bool showsGuide(QWidget *widget, QColor color) {
+    const auto image=widget->grab().toImage().convertToFormat(QImage::Format_RGB32);
+    int count=0;
+    for(int y=0;y<image.height();++y) {
+        const auto *pixels=reinterpret_cast<const QRgb*>(image.constScanLine(y));
+        for(int x=0;x<image.width();++x)
+            if(pixels[x]==color.rgb() && ++count>8)return true;
+    }
+    return false;
+}
+
 static QMap<QString,QByteArray> unzip(const QString &path) {
     QFile f(path);
     CHECK(f.open(QIODevice::ReadOnly));
@@ -939,17 +950,19 @@ struct StudioTest {
         auto *map=w.layoutView;
         const auto plain=map->grab().toImage(),plain3D=w.preview->grab().toImage();
         w.assets->previewDrag("crate");
-        CHECK(map->grab().toImage()!=plain && w.preview->grab().toImage()!=plain3D);
+        CHECK(showsGuide(map,canvas_feedback::target));
+        CHECK(showsGuide(w.preview,canvas_feedback::target));
         CHECK(w.scene.objects.isEmpty() && !w.isWindowModified());
         auto drop=[&](QString key,bool cancel) {
             QMimeData data;
             data.setData(sceneAssetMime,key.toUtf8());
             data.setImageData(card->icon().pixmap(64,64).toImage());
 #if QT_VERSION >= QT_VERSION_CHECK(6,12,0)
-            const QPointF point=map->rect().center();
+            QPointF point=map->rect().center();
 #else
-            const QPoint point=map->rect().center();
+            QPoint point=map->rect().center();
 #endif
+            if(cancel)point.setY(map->height()*3/4);
             QDragEnterEvent enter(point,Qt::CopyAction,&data,Qt::LeftButton,{});
             QApplication::sendEvent(map,&enter);
             CHECK(enter.isAccepted());
@@ -957,6 +970,7 @@ struct StudioTest {
             QApplication::sendEvent(map,&move);
             CHECK(move.isAccepted()==(key=="crate"));
             if(cancel) {
+                if(!output.isEmpty())CHECK(w.grab().save(QDir(output).filePath("drag-targets.png")));
                 QDragLeaveEvent leave;
                 QApplication::sendEvent(map,&leave);
             } else {
@@ -976,6 +990,9 @@ struct StudioTest {
         w.assets->previewDrag("crate");
         drop("crate",false);
         CHECK(w.scene.objects.size()==1 && w.scene.objects.first().asset=="crate");
+        CHECK(showsGuide(map,canvas_feedback::selected));
+        w.preview->frameSelection();
+        CHECK(showsGuide(w.preview,canvas_feedback::selected));
         if(!mapVisible)w.mapDock->hide();
         w.libraryPanel->toggleAction()->setChecked(false);
         QTest::qWait(250);
@@ -1613,6 +1630,28 @@ struct StudioTest {
                     // Release the pie gesture before exercising single-button drags.
                     QTest::mouseRelease(path,Qt::RightButton,{},point);
                     capture("cutscene",dialog);
+                    QListWidget *bin=nullptr;
+                    for(auto *list:dialog->findChildren<QListWidget*>())
+                        if(list->accessibleName()=="Clip library")bin=list;
+                    CHECK(bin && bin->currentItem());
+                    QMimeData clip;
+                    clip.setData("application/x-studio-cutscene-source",bin->currentItem()->data(Qt::UserRole).toString().toUtf8());
+                    auto *area=strip->viewport();
+                    const auto previous=area->grab().toImage();
+#if QT_VERSION >= QT_VERSION_CHECK(6,12,0)
+                    const QPointF gutter(5,10),time(126,10);
+#else
+                    const QPoint gutter(5,10),time(126,10);
+#endif
+                    QDragEnterEvent enter(gutter,Qt::CopyAction,&clip,Qt::LeftButton,{});
+                    QApplication::sendEvent(area,&enter);
+                    CHECK(enter.isAccepted() && showsGuide(area,canvas_feedback::blocked));
+                    QDragMoveEvent move(time,Qt::CopyAction,&clip,Qt::LeftButton,{});
+                    QApplication::sendEvent(area,&move);
+                    CHECK(move.isAccepted() && showsGuide(area,canvas_feedback::target));
+                    QDragLeaveEvent leave;
+                    QApplication::sendEvent(area,&leave);
+                    CHECK(area->grab().toImage()==previous && scrub->value()==750);
                     QTest::mouseClick(path,Qt::LeftButton,{},point);
                     CHECK(scrub->value()==1500);
                     QTimer::singleShot(40,dialog,[]{
@@ -2226,6 +2265,7 @@ struct StudioTest {
         add->click();title->setText("Cargo");
         layers->setCurrentRow(2);
         CHECK(title->text()=="Harbor");
+        if(!output.isEmpty())host.designerPanel->restoreDockExtent({1360,420});
         capture("ui-designer");
         title->clear();use->click();
         CHECK(designer->isVisible() && logic::encode(canvas->graph)==before);
@@ -3206,8 +3246,16 @@ struct StudioTest {
 #endif
             QApplication::sendEvent(canvas,&enter);
             CHECK(enter.isAccepted());
+#if QT_VERSION >= QT_VERSION_CHECK(6,12,0)
+            QDragMoveEvent move(QPointF(pos),Qt::CopyAction,&data,Qt::LeftButton,{});
+#else
+            QDragMoveEvent move(pos,Qt::CopyAction,&data,Qt::LeftButton,{});
+#endif
+            QApplication::sendEvent(canvas,&move);
+            CHECK(showsGuide(canvas,move.isAccepted()?canvas_feedback::target:canvas_feedback::blocked));
             QDropEvent e(pos,Qt::CopyAction,&data,Qt::LeftButton,{});
             QApplication::sendEvent(canvas,&e);
+            CHECK(move.isAccepted()==e.isAccepted());
             return e.isAccepted();
         };
         auto center=[&](int i){return pixel(g[i].pos+QPointF(83,45));};
@@ -4671,6 +4719,14 @@ fi
                             {"z",QJsonObject{{"kind","exit"}}}});
         auto *graph=flow->findChild<QWidget*>("GameFlowCanvas");
         CHECK(graph && graph->isVisible());
+        const auto original=flow->document();
+        auto *receiver=dynamic_cast<audio_studio::ClipTarget*>(graph);
+        CHECK(receiver);
+        audio_studio::Clip sound{"Coin|80|784,1047",true};
+        receiver->previewClip(&sound);
+        CHECK(showsGuide(graph,canvas_feedback::target));
+        receiver->previewClip(nullptr);
+        CHECK(!showsGuide(graph,canvas_feedback::target) && flow->document()==original);
         choose(graph,"Scenes");
         QTest::mouseClick(graph,Qt::RightButton,{},QPoint(2,2));
         CHECK(flow->findChild<QTabWidget*>()->currentIndex()==1);
@@ -5731,7 +5787,10 @@ fi
         QTimer::singleShot(60,&host,[&]{
             auto *wizard=qobject_cast<QWizard*>(QApplication::activeModalWidget());
             CHECK(wizard && wizard->currentId()==0);
-            wizard->findChild<QListWidget*>()->setCurrentRow(3);
+            auto *starters=wizard->findChild<QListWidget*>();
+            const auto exploration=starters->findItems("3D Exploration Game",Qt::MatchExactly);
+            CHECK(exploration.size()==1);
+            starters->setCurrentItem(exploration.first());
             wizard->next();
             const auto fields=wizard->currentPage()->findChildren<QLineEdit*>();
             CHECK(fields.size()==4);
@@ -6198,6 +6257,27 @@ fi
                 dialog->accept();
             });
         };
+        const int before=host.scene.objects.size();
+        QTimer::singleShot(40,[&]{
+            CHECK(list->currentKey()=="crate");
+            CHECK(action("Create 2D animation…")->isEnabled());
+            auto path=qEnvironmentVariable("STUDIO_TEST_SCREENSHOTS");
+            if(!path.isEmpty())CHECK(QApplication::activePopupWidget()->grab().save(QDir(path).filePath("library-menu.png")));
+            QTimer::singleShot(60,[]{
+                auto *dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                CHECK(dialog && dialog->objectName()=="NewSpriteDialog");
+                bool exact=false;
+                for(auto *box:dialog->findChildren<QComboBox*>())
+                    if(box->accessibleName()=="3D asset")exact=box->currentData()=="crate";
+                CHECK(exact);
+                dialog->reject();
+            });
+            activate("Create 2D animation…");
+        });
+        auto target=list->visualItemRect(crate).center();
+        QContextMenuEvent right(QContextMenuEvent::Mouse,target,viewport->mapToGlobal(target));
+        QApplication::sendEvent(viewport,&right);
+        CHECK(host.scene.objects.size()==before);
         QTimer::singleShot(40, [&] {
             CHECK(list->currentKey() == "crate");
             CHECK(!action("Delete from Library…")->isEnabled() && !action("Rename in Library…")->isEnabled());
@@ -7604,7 +7684,7 @@ fi
         auto *search = reader->findChild<QLineEdit*>();
         auto *topics = reader->findChild<QListWidget*>();
         CHECK(topics->count()>=28);
-        for (auto term : {"Input Manager","deviceKeys","Input released","Export Original MIDI","includeOriginal","Arrange full take","audio.arrange","mpy-cross","brew install mpremote","dataDigest","indexForId","streamRadius","Stream scenery in a C++ game","PicoTennis","Lob projectile","Test Installed Game","Review Unused Assets","Share Scene Rules","Example games","Skyline.xm","Firefly.mid","Controller lane","Gem Patrol","tiles.actor","midi.lane","midi.live","graph.draft","studio.recovery","Route result","tiles.edit","hud.edit","studio.log","city.place","studio.pie","build.install","asset.generate","object.event","terrain.sculpt","studio.settings","prefab.update","project.dashboard","project.create_level","world.update","play.project","Copy node ID","Audio reward","graph.set_arguments","studio.coverage","Split branches","Signal or timeout","graph.place_clip","MIDI","tracker","Share input","VGM","Open Audio Studio","MCP","Subgraphs","Shield Practice","Interaction denied","Wait Then","Collect N","Object Properties","Open Object Properties from the pie menu","Add components","Link scale axes","Fit box to model","Project Assets","Upgrade Project","Project tracks","Rule Explorer","object tabs","Use layers","Tools dock","Audio Studio","piano roll","Sound FX","music loop","pickup sound","Target board","Preview board","Customize ribbon","key tips","Space X","divider between them","Resize the Node Editor","Command palette","Debug Scene","Package and Reveal","Create and Play","Solo selected layer","Live node updates","Preview a draft Game Flow","Build did not run","Guard patrol","Graph diagnostics","Typed reward","UI Designer","First game walkthrough","Estimated startup peak","Beacon Run","World Map","Advance quest","Remember room","Watch for player","Edit collision box","Camera timeline","Insert Linked Prefab","Sky Ferry","Run prop function","Collision box","State machine","Performance profiler","Design panel","Cloud Run","Round Trip","Edit waypoints","Bind control","Input cooldown","Calculate variable","Camera pan","Animation state","Breakpoint","Switchyard","Track manager","Design HUD","Stream scenery","Props collide","Save Prop Prefab","Pick in view","Trade items","Answer chosen","Set checkpoint","Market Day","Random item","Game Settings","HUD item indicator","AND NOT","Timer expires","Repeat timer","Beat the Clock","Open target","Play Inspector","Set counter","Game Flow","Title Menu Setup","Fail level","Back Up and Install","Applications → Games","Logo Editor","Edit Logo","Game Flow canvas","Project Browser","Recover scene","Check Game Compatibility","Archive Project","Customize pie menus","Hover help","Scene node reference","Play sound","Project Dashboard","Duplicate level","Save, check and package",
+        for (auto term : {"Sprite Animator","onion skin","sprite.compose","Input Manager","deviceKeys","Input released","Export Original MIDI","includeOriginal","Arrange full take","audio.arrange","mpy-cross","brew install mpremote","dataDigest","indexForId","streamRadius","Stream scenery in a C++ game","PicoTennis","Lob projectile","Test Installed Game","Review Unused Assets","Share Scene Rules","Example games","Skyline.xm","Firefly.mid","Controller lane","Gem Patrol","tiles.actor","midi.lane","midi.live","graph.draft","studio.recovery","Route result","tiles.edit","hud.edit","studio.log","city.place","studio.pie","build.install","asset.generate","object.event","terrain.sculpt","studio.settings","prefab.update","project.dashboard","project.create_level","world.update","play.project","Copy node ID","Audio reward","graph.set_arguments","studio.coverage","Split branches","Signal or timeout","graph.place_clip","MIDI","tracker","Share input","VGM","Open Audio Studio","MCP","Subgraphs","Shield Practice","Interaction denied","Wait Then","Collect N","Object Properties","Open Object Properties from the pie menu","Add components","Link scale axes","Fit box to model","Project Assets","Upgrade Project","Project tracks","Rule Explorer","object tabs","Use layers","Tools dock","Audio Studio","piano roll","Sound FX","music loop","pickup sound","Target board","Preview board","Customize ribbon","key tips","Space X","divider between them","Resize the Node Editor","Command palette","Debug Scene","Package and Reveal","Create and Play","Solo selected layer","Live node updates","Preview a draft Game Flow","Build did not run","Guard patrol","Graph diagnostics","Typed reward","UI Designer","First game walkthrough","Estimated startup peak","Beacon Run","World Map","Advance quest","Remember room","Watch for player","Edit collision box","Camera timeline","Insert Linked Prefab","Sky Ferry","Run prop function","Collision box","State machine","Performance profiler","Design panel","Cloud Run","Round Trip","Edit waypoints","Bind control","Input cooldown","Calculate variable","Camera pan","Animation state","Breakpoint","Switchyard","Track manager","Design HUD","Stream scenery","Props collide","Save Prop Prefab","Pick in view","Trade items","Answer chosen","Set checkpoint","Market Day","Random item","Game Settings","HUD item indicator","AND NOT","Timer expires","Repeat timer","Beat the Clock","Open target","Play Inspector","Set counter","Game Flow","Title Menu Setup","Fail level","Back Up and Install","Applications → Games","Logo Editor","Edit Logo","Game Flow canvas","Project Browser","Recover scene","Check Game Compatibility","Archive Project","Customize pie menus","Hover help","Scene node reference","Play sound","Project Dashboard","Duplicate level","Save, check and package",
                           "Set category", "Blender executable", "Send to Studio", "Cancel a Blender edit", "Bake in Blender",
                           "Save to Library and Return to Scene", "compact library", "Quad View", "Review bake",
                           "Delete from Library", "Rename in Library", "Select in Scene",

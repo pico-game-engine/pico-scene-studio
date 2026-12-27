@@ -19,7 +19,6 @@ QString importBackground(const QString &manifest,const QString &path,QJsonObject
 QImage propImage(const QString &manifest,const QString &relative,QString &issue);
 QJsonObject overview(const QString &manifest,const QJsonObject &active,QStringList path);
 QString checkClips(const QString &manifest,const QJsonObject &room);
-QString spriteCommand(const QString &manifest,QJsonObject &room,const QJsonObject &args,QJsonObject &result);
 QImage firstFrame(const QJsonObject &room,const QString &key,QImage fallback);
 QString validateRoom(const QJsonObject &room);
 QWidget *flowLevel(QWidget *parent,const QString &manifest,const QJsonObject &active,int id,const QJsonArray &flags,

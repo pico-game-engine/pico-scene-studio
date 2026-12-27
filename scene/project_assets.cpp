@@ -520,7 +520,7 @@ QString moveUnused(const QString &manifest,const QString &relative,bool level,bo
     } else {
         const auto suffix=target.suffix().toLower();
         if(!studio_tracker::isSequence(relative) &&
-           !QStringList{"ttf","otf","ogg","mp3","wav","picoprefab","blend","obj","gltf","glb","png","jpg","jpeg","bmp","svg"}.contains(suffix))
+           !QStringList{"ttf","otf","ogg","mp3","wav","picoprefab","blend","obj","gltf","glb","gif","apng","picosprite","png","jpg","jpeg","bmp","svg"}.contains(suffix))
             return "Choose an imported source file. Internal records are managed with their assets.";
     }
     auto documents=scenes+root.entryList({"*.picoproject"},QDir::Files|QDir::NoSymLinks);
@@ -771,7 +771,7 @@ QString manage(const QString &manifest,const QJsonObject &request,QJsonObject &r
         else if(suffix=="wav") folder="assets/audio/sfx";
         else if(suffix=="picoprefab") folder="prefabs";
         else if(QStringList{"blend","obj","gltf","glb"}.contains(suffix)) folder="assets/models";
-        else if(QStringList{"png","jpg","jpeg","bmp","svg"}.contains(suffix)) folder="assets/textures";
+        else if(QStringList{"gif","apng","picosprite","png","jpg","jpeg","bmp","svg"}.contains(suffix)) folder="assets/textures";
         else return "Unsupported source file.";
         bool repair=op=="restore" && !path.isEmpty();
         auto dest=repair ? path : folder+"/"+file.fileName();

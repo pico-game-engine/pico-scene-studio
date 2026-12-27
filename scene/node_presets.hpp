@@ -1,5 +1,6 @@
 #pragma once
 #include "events.hpp"
+#include "canvas_feedback.hpp"
 #include "gameplay.hpp"
 #include <QJsonArray>
 #include <QJsonObject>
@@ -47,7 +48,7 @@ bool builtinName(const QString &name,bool object);
 QString configureEnemy(QJsonArray &rows,QJsonObject &inputs);
 bool chooseEvent(QWidget *parent,Preset &preset,const QString &manifest,ObjectEvent &next);
 
-class GroupLibrary final : public QTreeWidget {
+class GroupLibrary final : public canvas_feedback::Source<QTreeWidget> {
   public:
     Qt::DropActions supportedDropActions() const override { return Qt::CopyAction; }
 };

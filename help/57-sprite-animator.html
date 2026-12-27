@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Sprite Animator — draw frames, slice a PNG or render a 3D model</title></head>
+<body>
+<h1>Make a 2D animation</h1>
+<p>Choose <b>File → Sprite Animator…</b> or press <b>Ctrl+Shift+A</b>. In an adventure this adds a new object to the current room. Elsewhere you can save an editable .picosprite file or export a transparent PNG sheet. To change an existing sprite, open it directly as described below.</p>
+<h2>Draw a blinking light in an adventure</h2>
+<ol>
+<li>Right-click empty space in the room and choose <b>New sprite here…</b>. Or click <b>New sprite…</b> and drag the result into position later.</li>
+<li>Choose <b>Blank canvas</b>, name it Beacon, set both dimensions to 16 and click <b>Edit frames</b>.</li>
+<li>Choose a gold swatch. Select <b>Ellipse</b>, check <b>Filled</b> and drag out a lamp. Press <b>Ctrl+D</b> to duplicate the frame. Choose white, press <b>B</b> and draw a highlight.</li>
+<li>Set <b>Hold</b> on frame 2 to 3 and press Enter. The preview should show the lamp for 120 ms and the bright lamp for 360 ms. <b>Set all</b> copies the current hold to every frame. Press Space to pause or resume.</li>
+<li>Choose <b>Apply</b>. Select and drag the object, then press <b>F5</b> to see it blink. Add an action with <b>Interaction and nodes…</b>. Save the room to keep the sprite.</li>
+</ol>
+<p>Use up to 16 frames of 128 × 128 pixels and 1–30 ticks per frame. An adventure room supports eight animated props. Draw at least one visible pixel before placing a new sprite.</p>
+<p><img src="images/sprite-animator.png" width="720" alt="Sprite Animator showing a rendered model, onion skin, live playback and frame strip"></p>
+<h2 id="layers">Paint the same detail on several frames</h2>
+<ol>
+<li>Choose <b>Layers → Add layer</b> (Ctrl+Shift+N). Choose <b>Rename layer…</b> and name it Shine. The active layer appears beside the frame size. Use up to eight layers on props and characters. Tile slots use one.</li>
+<li>Press <b>Ctrl+R</b> for <b>Edit range…</b>. Choose the first and last frames. Draw a white line. Check that the highlighted frames all gain the same mark. One Undo reverses the entire stroke.</li>
+<li>Press <b>M</b> for <b>Select</b> and drag around part of the mark. Press <b>V</b> for <b>Move</b> and drag it. Pixels outside the canvas are cropped. Flip, erase and paint also respect the rectangle. Press <b>Ctrl+Shift+D</b> to deselect and <b>Ctrl+Shift+R</b> to end the range.</li>
+<li>Right-click the active layer selector or press Menu or Shift+F10 on it. Toggle <b>Show layer</b> to compare the preview. Hidden layers cannot be painted. <b>Remove layer…</b> removes its artwork across all frames after confirmation. Keep at least one layer.</li>
+</ol>
+<h2>Start with a model or animation</h2>
+<ol>
+<li>Choose <b>3D model</b> under <b>Start with</b>. Choose a model. From the 3D workspace you can also right-click a mesh in the Asset Library, Gallery, Project Assets, Project Explorer or Scene Objects and choose <b>Create 2D animation…</b>. In the Asset Editor use the same command under <b>Animation</b> to include draft edits.</li>
+<li>Choose <b>Turntable</b> for evenly spaced views of a pose, <b>Animation poses</b> for the model’s poses from one angle, or <b>Still</b> for a single pose. For poses, choose <b>First frame</b> and <b>Last frame</b> to trim the motion. Pick the front, elevation and render size (8–128 px). Watch the preview as you adjust them.</li>
+<li>Click <b>Edit frames</b>. On a 3D canvas, right-click keeps the pie menu. Use the Scene Objects list or select a mesh and press Ctrl+Shift+A. The camera framing stays consistent, and pose timing rounds to the nearest supported tick. Paint on any frame. The source mesh and animation remain unchanged.</li>
+</ol>
+<p><img src="images/sprite-render.png" width="490" alt="3D model source with a turntable preview and camera settings"></p>
+<h2>Import a GIF or animated PNG</h2>
+<ol>
+<li>Under <b>Start with</b> choose <b>GIF or APNG</b>, then <b>Choose animation…</b>. Use files up to 3 MB, 128 × 128 pixels and 512 source frames.</li>
+<li>Select up to 16 consecutive frames. Check the preview and click <b>Edit frames</b>. Delays round to 120 ms ticks. Adjust <b>Hold</b> to change the result.</li>
+</ol>
+<h2>Keep and reuse the artwork</h2>
+<ol>
+<li>Choose <b>Commands → Export sheet…</b> for a horizontal PNG with frame timings. For layers and timings use <b>Save editable copy…</b> (Ctrl+Shift+S) or <b>Save sprite…</b> outside an adventure. Reopen the .picosprite file with <b>Sprite document → Open sprite…</b>. A separate export stays on disk if you cancel the draft.</li>
+<li>Open Sprite Animator again. Choose <b>PNG sprite sheet</b> and <b>Choose PNG…</b>. Check the width and height of <em>one frame</em>. The cells run left to right, then top to bottom. Studio reads timings from its own sheets when the cell sizes match.</li>
+<li>For one pose, use <b>Commands → Frames → Import frame…</b> with a matching PNG, or <b>Export frame…</b> to save it separately. Use <b>Copy frame</b> and <b>Paste frame</b> for images of the same size.</li>
+</ol>
+<h2>Recover an interrupted edit</h2>
+<ol>
+<li>After an interruption choose <b>Recover draft</b> under <b>Start with</b>, then <b>Recover draft…</b>. For fixed gameplay poses, reopen that sprite and choose <b>Sheet → Recover draft…</b>.</li>
+<li>Choose the saved time and name. Inspect the recovered copy before applying it. <b>Delete draft…</b> removes the recovery file. Studio writes a local recovery copy shortly after a change and removes the current session’s copy on normal close.</li>
+</ol>
+<p>For a single animation used in multiple rooms, see <a href="56-adventure.html#shared">Shared sprites</a>.</p>
+<h2>Edit an existing sprite</h2>
+<ul>
+<li>In an <a href="56-adventure.html">adventure</a>, right-click a placed object or character and choose <b>Edit sprite and animation…</b>. Use <b>Player animation…</b> for the player. Character pose slots have fixed gameplay roles. Select a pose to preview its group.</li>
+<li>In <a href="11-tile-games.html">Game and sprites…</a>, choose a frame and click <b>Sprite Animator…</b> or right-click the Sprite selector. Apply to the form, then click <b>OK</b>. Tile games use fixed 8 × 8 slots and a four-color palette.</li>
+<li>Drag a prop thumbnail onto another to reorder it. Right-click a thumbnail or use <b>Menu</b> or <b>Shift+F10</b> for its commands. <b>Remove frame</b> keeps at least one frame. Removing a placed object removes its local frames and leaves imported PNGs alone.</li>
+<li><b>Cancel</b> drops the draft. Studio Undo reverses an applied room edit. Local Undo works stroke by stroke inside Sprite Animator.</li>
+</ul>
+<h2 id="keys">Stay on the canvas</h2>
+<p>Press <b>F1</b> for the current shortcuts. Select a command, record up to two shortcuts and choose <b>Apply</b>. <b>Reset selected</b> restores its defaults. Conflicts appear below the key fields. <b>F10</b> shows ribbon key tips. Use <b>Ctrl+Shift+P</b> to search by command or shortcut. Use <b>Commands</b> to browse every group. Drawing shortcuts work on the canvas and frame strip. Enter returns from a number field to drawing.</p>
+<ul>
+<li><b>B E G I</b> select Pencil, Eraser, Fill and Sample. <b>C</b> opens the paint color for full-color sprites. <b>Shift+G</b> toggles filled shapes. <b>D</b> selects a prop frame’s duration. <b>L R O V</b> select Line, Rectangle, Ellipse and Move. Moving crops pixels at the frame edge. Use <b>[</b> and <b>]</b> to change brush size.</li>
+<li>Right-drag erases, Shift-click samples, middle-drag pans and the wheel zooms. <b>F</b> fits the frame. <b>H</b> toggles the grid. <b>N</b> toggles onion skin, with the previous pose in blue and the next in pink.</li>
+<li>Use Left and Right or comma and period to step through frames. <b>Alt+N</b> inserts a blank prop frame. <b>Alt+Left</b> and <b>Alt+Right</b> reorder. <b>Delete</b> removes a frame. <b>Shift+Delete</b> clears its pixels.</li>
+<li><b>Esc</b> cancels a stroke in progress. <b>Ctrl+Z</b> undoes and <b>Ctrl+Shift+Z</b> redoes. <b>Ctrl+E</b> exports the sheet. <b>Ctrl+S</b> applies the draft or saves an editable standalone sprite.</li>
+</ul>
+<p>See <a href="51-mcp.html#sprites">sprite commands for MCP</a>.</p>
+</body></html>

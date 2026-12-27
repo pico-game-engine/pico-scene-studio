@@ -59,7 +59,7 @@ struct WireChoice {
 void showWirePicker(QMenu *menu,QPoint pos,QString hint,QList<WireChoice> rows);
 
 inline const QRectF valueBox(12,59,widthNode-24,25);
-class Canvas final : public QWidget {
+class Canvas final : public QWidget, public audio_studio::ClipTarget {
   public:
     std::function<QString(const QString &)> propName;
     QSet<int> executing;
@@ -120,6 +120,7 @@ class Canvas final : public QWidget {
         std::function<void()> remove;
         std::function<bool(int)> projected;
         std::function<void(int,audio_studio::Clip)> dropClip;
+        std::function<bool(int)> clipPort;
     };
     std::optional<EventTools> eventTools;
     // Ordered interaction chains use this canvas for hit testing, navigation
@@ -618,15 +619,101 @@ class Canvas final : public QWidget {
             report("Use a highlighted node or drop on empty space to add one.");
         }
     }
-    void dragEnterEvent(QDragEnterEvent *e) override {
-        if(chain && (!library || e->source()!=library->list))return;
-        if((!eventTools || eventTools->dropClip) && dynamic_cast<const audio_studio::ClipDrag*>(e->mimeData())) {
-            e->setDropAction(Qt::CopyAction);e->accept();return;
+    struct DropGuide {
+        QString label,clip,op;
+        int block=-1;
+        bool fromLibrary=false;
+        std::optional<QPointF> cursor;
+    };
+    std::optional<DropGuide> guide;
+
+    void clearDrop() {guide.reset();update();}
+    int dropTarget(const DropGuide &g,QPointF pixel) const {
+        return !g.clip.isEmpty() && !eventTools?valueTarget(world(pixel)):hit(world(pixel));
+    }
+    QString dropIssue(const DropGuide &g,int i) const {
+        if(chain) {
+            if(g.op!="hotspot" && i<0 && current()<0)return "Choose an action or drop on a step";
+        } else if(eventTools) {
+            if(!eventTools->clipPort || !eventTools->clipPort(-1))return "No available object outcome";
+        } else if(!g.clip.isEmpty())return clipTargetIssue(graph,i,g.clip);
+        else if(i>=0 && g.block>=0 && !accepts(graph[i].type,Type(g.block)))
+            return "Drop on a compatible output or empty space";
+        return {};
+    }
+    void paintDrop(QPainter &p) const {
+        if(!guide)return;
+        const auto &g=*guide;
+        p.save();p.resetTransform();
+        const int over=g.cursor?dropTarget(g,*g.cursor):-1;
+        const bool valid=dropIssue(g,over).isEmpty();
+        const bool blank=dropIssue(g,-1).isEmpty();
+        if(blank)canvas_feedback::destination(p,rect().adjusted(3,3,-3,-3),g.cursor && over<0);
+        const bool specific=chain?g.op!="hotspot":eventTools || g.block>=0 || !g.clip.isEmpty();
+        for(int i=0;specific && i<graph.size();++i)if(shown(i)) {
+            const bool focus=i==over || (g.cursor && chain && over<0 && i==current());
+            const bool ok=dropIssue(g,i).isEmpty();
+            if(!focus && (!ok || (eventTools && !eventTools->clipPort(i))))continue;
+            QRectF box(offset+graph[i].pos*zoom,QSizeF(widthNode*zoom,heightNode*zoom));
+            canvas_feedback::destination(p,box.adjusted(-2,-2,2,2),focus,ok);
         }
-        if (library && e->source()==library->list && library->current() && library->current()->available && !library->current()->object())
-            e->acceptProposedAction();
+        if(g.cursor) {
+            QString hint=g.label;
+            if(!valid)hint=dropIssue(g,over);
+            else if(chain && specific)hint+=" · "+graph[over<0?current():over].name;
+            else if(eventTools)hint=over>=0 && eventTools->clipPort(over)?"Add to outcome":"Choose outcome…";
+            else if(!g.clip.isEmpty() && over>=0 && graph[over].type>=Action)hint="Replace "+caption(graph[over].op);
+            else if(specific && over>=0)hint+=" after "+caption(graph[over].op);
+            else if(!chain && g.block>=0) {
+                const auto pos=freePosition(world(*g.cursor));
+                canvas_feedback::destination(p,QRectF(offset+pos*zoom,QSizeF(widthNode*zoom,heightNode*zoom)),true);
+            }
+            canvas_feedback::hint(p,rect(),g.cursor->toPoint(),hint,valid);
+        } else if(!blank)canvas_feedback::hint(p,rect(),{0,0},dropIssue(g,-1),false);
+        p.restore();
+    }
+public:
+    void previewClip(const audio_studio::Clip *clip) override {
+        clearDrop();
+        if(!clip || chain || (eventTools && !eventTools->dropClip))return;
+        guide=DropGuide{clip->effect?"Add sound":"Add music",clip->effect?"sound":"music",{},-1,true,{}};
+    }
+    void previewPreset(const Preset *preset) {
+        clearDrop();
+        if(!preset || !preset->available || preset->object())return;
+        guide=DropGuide{preset->name,{},preset->op,preset->block,true,{}};
+        if(preset->clip())guide->clip=preset->category=="Sound FX clips"?"sound":"music";
+    }
+private:
+    void dragEnterEvent(QDragEnterEvent *e) override {
+        if(library && e->source()==library->list)previewPreset(library->current());
+        else if(!chain && (!eventTools || eventTools->dropClip)) {
+            auto *data=dynamic_cast<const audio_studio::ClipDrag*>(e->mimeData());
+            if(!data)return;
+            const bool local=guide && guide->fromLibrary;
+            previewClip(&data->clip);
+            guide->fromLibrary=local;
+        } else return;
+        if(!guide)return;
+        guide->cursor=e->position();update();
+        e->setDropAction(Qt::CopyAction);e->accept();
+    }
+    void dragMoveEvent(QDragMoveEvent *e) override {
+        if(!guide)return;
+        guide->cursor=e->position();update();
+        if(!dropIssue(*guide,dropTarget(*guide,e->position())).isEmpty()){e->ignore();return;}
+        e->setDropAction(Qt::CopyAction);e->accept();
+    }
+    void dragLeaveEvent(QDragLeaveEvent *) override {
+        if(guide && guide->fromLibrary){guide->cursor.reset();update();}
+        else clearDrop();
     }
     void dropEvent(QDropEvent *e) override {
+        if(guide) {
+            const auto issue=dropIssue(*guide,dropTarget(*guide,e->position()));
+            clearDrop();
+            if(!issue.isEmpty()){report(issue);e->ignore();return;}
+        }
         auto *data=dynamic_cast<const audio_studio::ClipDrag*>(e->mimeData());
         const auto *preset=library && e->source()==library->list?library->current():nullptr;
         if(chain) {
@@ -710,6 +797,7 @@ class Canvas final : public QWidget {
             p.setPen(QColor("#e4eef0"));
             QFont f=font(); f.setBold(true); f.setPixelSize(18); p.setFont(f);
             p.drawText(rect().translated(0,-20),Qt::AlignCenter,eventTools ? "Add object logic" : width()<250 ? "First rule" : "Create your first rule");
+            paintDrop(p);
             return;
         }
         p.setRenderHint(QPainter::Antialiasing);
@@ -790,9 +878,7 @@ class Canvas final : public QWidget {
             if (miniature()) {
                 p.fillRect(box,executing.contains(i) ? QColor("#49f7b2") : color);
                 if (selected.contains(i)) {
-                    p.setPen(QPen(Qt::white,0));
-                    p.setBrush(Qt::NoBrush);
-                    p.drawRect(box);
+                    canvas_feedback::border(p,box);
                 }
                 continue;
             }
@@ -808,6 +894,11 @@ class Canvas final : public QWidget {
             if (executing.contains(i)) outline=QColor("#49f7b2");
             p.setPen(QPen(outline,executing.contains(i) ? 4. : active ? 3. : available || selected.contains(i) ? 2. : 1.));
             p.drawRoundedRect(box,7,7);
+            if(selected.contains(i) && !executing.contains(i))canvas_feedback::border(p,box,canvas_feedback::selected,false,7);
+            if(available || (active && rejected)) {
+                const double pad=3/zoom;
+                canvas_feedback::destination(p,box.adjusted(-pad,-pad,pad,pad),active,available);
+            }
             p.save();p.translate(n.pos);
             p.setPen(Qt::NoPen);p.setBrush(QColor(color.red(),color.green(),color.blue(),38));
             p.drawRoundedRect(QRectF(1,1,widthNode-2,27),6,6);
@@ -976,6 +1067,7 @@ class Canvas final : public QWidget {
                 p.restore();
             }
         }
+        paintDrop(p);
         if (boxing) {
             p.setBrush(QColor(120,196,255,36));p.setPen(QPen(QColor("#91c8ff"),1,Qt::DashLine));
             p.drawRect(QRectF(world(press),world(last)).normalized());

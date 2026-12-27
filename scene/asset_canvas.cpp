@@ -126,6 +126,12 @@ void Canvas::drawModel(QPainter &p, QRect area, int index, int kind, const Mesh 
     }
     r.finishWireframe();
     p.drawImage(0, 0, r.image());
+    if(w.mode()==ModelMode && pick.mode<Edges)r.paintSelection(p,r.image().rect(),selected,true);
+    if(w.mode()==AnimationMode && s.part>0) {
+        QSet<int> faces;
+        for(int i:visible)if(m[i].owner==s.part)faces.insert(i);
+        r.paintSelection(p,r.image().rect(),faces,true);
+    }
     p.setRenderHint(QPainter::Antialiasing);
     for (int i : visible) {
         auto &t = m[i];

@@ -1,5 +1,6 @@
 #pragma once
 #include "tile_edit.hpp"
+#include "sprite_studio.hpp"
 #include "interface_layer.hpp"
 #include "node_commands.hpp"
 #include "subgraphs.hpp"
@@ -177,11 +178,15 @@ QJsonObject Editor::tilesTool(const QString &name,const QJsonObject &args) {
     for(auto sprite:args["sprites"].toArray()) {
         auto spec=sprite.toObject();
         const int frame=spec["frame"].toInt(-1);
-        if(!knownFields(spec,{"frame","pixels"}) || frame<0 || frame>=18 || updated.contains(frame))
+        if(!knownFields(spec,{"frame","pixels","edits"}) || frame<0 || frame>=18 || updated.contains(frame))
             return error("Use each frame index at most once, from 0 to 17.");
         updated.insert(frame);
         if(frame>=4) draft.initArt();
-        draft.pixelFrame(frame)=spec["pixels"].toString();
+        if(spec.contains("edits")) {
+            if(!spec["edits"].isArray() || spec.contains("pixels"))return error("Choose pixel data or a list of drawing edits.");
+            auto issue=sprites::tileEdit(draft.pixelFrame(frame),spec["edits"].toArray());
+            if(!issue.isEmpty())return error(issue);
+        } else draft.pixelFrame(frame)=spec["pixels"].toString();
     }
     TileGame checked;
     if(edit && !TileGame::read(draft.json(),checked)) return error("Check title (1–28 characters) and 8×8 sprite frames (64 digits from 0 to 3).");

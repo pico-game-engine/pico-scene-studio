@@ -1,5 +1,6 @@
 #pragma once
 #include "cutscene_timeline.hpp"
+#include "canvas_feedback.hpp"
 #include <QAbstractScrollArea>
 #include <QApplication>
 #include <QContextMenuEvent>
@@ -9,6 +10,7 @@
 #include <QMimeData>
 #include <QPainter>
 #include <QScrollBar>
+#include <optional>
 #include <QToolTip>
 
 namespace cutscene {
@@ -38,16 +40,16 @@ inline bool menuKey(QKeyEvent *e) {
     return e->key()==Qt::Key_Menu || (e->key()==Qt::Key_F10 && e->modifiers()==Qt::ShiftModifier);
 }
 inline constexpr auto mime="application/x-studio-cutscene-source";
-class Bin : public QListWidget {
+class Bin : public canvas_feedback::Source<QListWidget> {
 public:
     std::function<void(QString,QPoint)> menu;
-    void startDrag(Qt::DropActions) override {
-        if(!currentItem())return;
-        QDrag drag(this);
+    QMimeData *mimeData(const QList<QListWidgetItem*> &items) const override {
+        if(items.isEmpty())return nullptr;
         auto *data=new QMimeData;
-        data->setData(mime,currentItem()->data(Qt::UserRole).toString().toUtf8());
-        drag.setMimeData(data);drag.exec(Qt::CopyAction);
+        data->setData(mime,items.first()->data(Qt::UserRole).toString().toUtf8());
+        return data;
     }
+    Qt::DropActions supportedDropActions() const override {return Qt::CopyAction;}
     void contextMenuEvent(QContextMenuEvent *e) override {
         auto *item=e->reason()==QContextMenuEvent::Keyboard?currentItem():itemAt(e->pos());
         if(!item)return;
@@ -121,6 +123,17 @@ public:
     std::function<void()> changed,begin,finish,edit;
     std::function<void(Selection,bool)> choose;
     std::function<void(QString,int)> insert;
+    std::function<QString(QString,int)> checkDrop;
+    bool fromBin=false;
+    std::optional<QPoint> cursor;
+    QString issue;
+    void clearDrop() {cursor.reset();viewport()->update();}
+    void preview(QDropEvent *e) {
+        cursor=e->position().toPoint();
+        issue=cursor->x()<gutter?"Drop on the timeline":
+            checkDrop(QString::fromUtf8(e->mimeData()->data(mime)),ms(cursor->x()));
+        viewport()->update();
+    }
     std::function<void(QPoint,QString,int,Selection)> trackMenu;
     std::function<void(QPoint)> popup;
     explicit Strip(Draft &draft):d(draft) {
@@ -187,6 +200,7 @@ public:
                 p.setPen(QPen(selected?QColor("#fff0b0"):ink,selected?2:1));
                 p.setBrush(ink.darker(selected?205:275));
                 p.drawRoundedRect(b,5,5);
+                if(selected)canvas_feedback::border(p,b);
                 p.setPen(Qt::white);
                 auto name=d.sources.value(c.source)["name"].toString();
                 if(c.loops>1)name+=QString(" ×%1").arg(c.loops);
@@ -220,6 +234,16 @@ public:
         p.setPen(QPen(QColor("#ff7668"),2));p.drawLine(at,0,at,area.height());
         p.setBrush(QColor("#ff7668"));
         p.drawPolygon(QPolygon{{at-5,1},{at+5,1},{at+5,10},{at,16},{at-5,10}});
+        if(!fromBin && !cursor)return;
+        p.setClipping(false);
+        const bool ok=!cursor || issue.isEmpty();
+        canvas_feedback::destination(p,area.adjusted(gutter,2,-3,-3),cursor.has_value(),ok);
+        if(cursor) {
+            const int time=ms(cursor->x());
+            p.setPen(QPen(ok?canvas_feedback::target:canvas_feedback::blocked,2));
+            p.drawLine(x(time),0,x(time),area.height());
+            canvas_feedback::hint(p,area,*cursor,ok?QString("Insert at %1 ms").arg(time):issue,ok);
+        }
     }
     void mousePressEvent(QMouseEvent *e) override {
         if(e->button()!=Qt::LeftButton)return;
@@ -303,10 +327,21 @@ public:
         else if(e->key()==Qt::Key_Left || e->key()==Qt::Key_Right)seek(playhead+(e->key()==Qt::Key_Right?1:-1)*(e->modifiers()&Qt::ShiftModifier?1:100));
         else QAbstractScrollArea::keyPressEvent(e);
     }
-    void dragEnterEvent(QDragEnterEvent *e) override {if(e->mimeData()->hasFormat(mime))e->acceptProposedAction();}
-    void dragMoveEvent(QDragMoveEvent *e) override {e->acceptProposedAction();}
+    void dragEnterEvent(QDragEnterEvent *e) override {
+        if(!e->mimeData()->hasFormat(mime))return;
+        preview(e);e->acceptProposedAction();
+    }
+    void dragMoveEvent(QDragMoveEvent *e) override {
+        preview(e);
+        if(issue.isEmpty())e->acceptProposedAction();else e->ignore();
+    }
+    void dragLeaveEvent(QDragLeaveEvent *) override {clearDrop();}
     void dropEvent(QDropEvent *e) override {
-        insert(QString::fromUtf8(e->mimeData()->data(mime)),ms(e->position().x()));e->acceptProposedAction();
+        preview(e);
+        const int time=ms(cursor->x());
+        clearDrop();
+        if(!issue.isEmpty()){e->ignore();return;}
+        insert(QString::fromUtf8(e->mimeData()->data(mime)),time);e->acceptProposedAction();
     }
 };
 }

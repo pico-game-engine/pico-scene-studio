@@ -203,6 +203,7 @@ dashboard::Model Editor::dashboardModel(bool capture) {
             {"Background…","Choose or import a room image.",route(backgroundAction)},
             {"Character","Place a character and edit its sprite and animation.",tool("Character")},
             {"Object","Place a prop or import a PNG.",tool("Object")},
+            {"Sprite Animator…","Draw a new sprite or render a 3D model into frames.",route(findChild<QAction*>("SpriteAnimator"))},
             {"Player sprite and animation…","Paint the player poses in this room.",[this]{kingWorkspace->editSprite(true);}}}});
         m.pages.append({"World",Mark::Map,"Rooms","Use exits within an adventure and Game Flow between game types.",{
             edit,{"New Room…","Create an adventure room, tile map or 3D scene.",route(newLevelAction)},

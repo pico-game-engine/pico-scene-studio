@@ -1,4 +1,7 @@
 #include "project_explorer.hpp"
+#include "sprite_studio.hpp"
+#include "canvas_feedback.hpp"
+#include <optional>
 #include "king_workspace.hpp"
 #include "project_assets.hpp"
 #include "studio_icons.hpp"
@@ -130,7 +133,7 @@ public:
         setHeaderHidden(true);setUniformRowHeights(true);setIndentation(16);
         setStyleSheet("QTreeWidget::item {padding: 2px 0;}");
         setDragDropMode(InternalMove);setDefaultDropAction(Qt::MoveAction);
-        setDropIndicatorShown(true);setExpandsOnDoubleClick(true);
+        setDropIndicatorShown(false);setExpandsOnDoubleClick(true);
     }
     void contextMenuEvent(QContextMenuEvent *e) override {
         auto *item=e->reason()==QContextMenuEvent::Keyboard?currentItem():itemAt(e->pos());
@@ -147,11 +150,53 @@ public:
         else if(e->key()==Qt::Key_Delete)owner->remove->click();
         else QTreeWidget::keyPressEvent(e);
     }
+    Obj source;
+    QStringList groups;
+    std::optional<QPoint> cursor;
+    bool available(const Obj &dest) const {
+        return (dest["kind"]=="group" || dest["kind"]=="levels") && groups.contains(dest["group"].toString());
+    }
+    void startDrag(Qt::DropActions actions) override {
+        source=dataOf(currentItem());
+        if(source["kind"]!="level" && source["kind"]!="group"){source={};return;}
+        groups=owner->destinations(source);
+        viewport()->update();
+        QTreeWidget::startDrag(actions);
+        source={};groups.clear();cursor.reset();viewport()->update();
+    }
+    void paintEvent(QPaintEvent *e) override {
+        QTreeWidget::paintEvent(e);
+        if(source.isEmpty())return;
+        QPainter p(viewport());
+        auto *over=cursor?itemAt(*cursor):nullptr;
+        for(auto *row=itemAt({1,1});row;row=itemBelow(row)) {
+            const auto box=visualItemRect(row);
+            if(box.top()>=viewport()->height())break;
+            const bool valid=available(dataOf(row));
+            if(valid || row==over)
+                canvas_feedback::destination(p,box.adjusted(2,2,-3,-2),row==over,valid);
+        }
+        if(!cursor)return;
+        auto dest=dataOf(over);
+        const bool valid=available(dest);
+        const QString label=valid?"Move to "+over->text(0):
+            groups.isEmpty()?"No other group available":"Choose a highlighted group";
+        canvas_feedback::hint(p,viewport()->rect(),*cursor,label,valid);
+    }
+    void dragMoveEvent(QDragMoveEvent *e) override {
+        QTreeWidget::dragMoveEvent(e);
+        cursor=e->position().toPoint();viewport()->update();
+        if(e->source()==this && available(dataOf(itemAt(*cursor)))) {
+            e->setDropAction(Qt::MoveAction);e->accept();
+        } else e->ignore();
+    }
+    void dragLeaveEvent(QDragLeaveEvent *e) override {
+        cursor.reset();viewport()->update();QTreeWidget::dragLeaveEvent(e);
+    }
     void dropEvent(QDropEvent *e) override {
         auto dest=dataOf(itemAt(e->position().toPoint()));
-        auto src=dataOf(currentItem());
-        if(e->source()!=this || (dest["kind"]!="group" && dest["kind"]!="levels") ||
-           (src["kind"]!="level" && src["kind"]!="group")) {e->ignore();return;}
+        auto src=source;
+        if(e->source()!=this || src.isEmpty() || !available(dest)){e->ignore();return;}
         src["parent"]=dest["group"].toString();
         // Rebuild from the saved model, never let QTreeWidget remove source rows.
         e->ignore();
@@ -290,6 +335,7 @@ QJsonArray ProjectExplorer::levelItems(const QString &room,const Scene &level,co
         const bool actor=obj.asset=="humanoid" || obj.tags.contains("character",Qt::CaseInsensitive);
         Obj prop{{"room",room},{"index",i},{"objectId",obj.id.toString(QUuid::WithoutBraces)},
                  {"selectable",obj.selectable()},{"objectNodes",!(level.arena && obj.asset=="humanoid")}};
+        if(assets.contains(obj.asset) && assets.value(obj.asset).billboard.isEmpty())prop["renderSprite"]=true;
         if(!obj.selectable())prop["blocked"]=obj.editor->hidden?"Hidden · Show all objects first":"Locked · Unlock objects first";
         addItem(actor?"Characters":"Objects","prop",name,prop);
     }
@@ -521,7 +567,15 @@ QStringList ProjectExplorer::destinations(const Obj &item) const {
     QStringList choices{""};
     choices+=groupsOf(layoutData);
     choices.removeAll(movingGroup?parentOf(group):group);
-    if(movingGroup)choices.removeIf([&](const QString &g){return inside(g,group);});
+    if(movingGroup) {
+        const auto all=groupsOf(layoutData);
+        int depth=0;
+        for(const auto &path:all)if(inside(path,group))depth=qMax(depth,int(path.count('/')-group.count('/')));
+        choices.removeIf([&](const QString &g){
+            const auto target=join(g,group.section('/',-1));
+            return inside(g,group) || all.contains(target,Qt::CaseInsensitive) || target.count('/')+depth>=12;
+        });
+    }
     return choices;
 }
 
@@ -569,6 +623,10 @@ void ProjectExplorer::showMenu(Obj item,QPoint position,bool tab) {
         else if(kind=="prefab" && !addAsset->isVisible())menu.addAction("Open a 3D room to insert a prefab")->setEnabled(false);
         else if(kind=="model" && !addAsset->isVisible())option("Show in Project Assets","assets");
         else if(auto label=openLabel(kind);!label.isEmpty())option(label,"open");
+        if(kind=="model" && blocked.isEmpty())
+            menu.addAction("Create 2D animation…",this,[this,id=item["assetId"].toString()]{
+                sprites::openProjectModel(this,QFileInfo(manifest).absoluteDir(),id);
+            });
         if(kind=="adventure" && blocked.isEmpty()) {
             auto direct=[&](QString label,QString editor) {
                 menu.addAction(label,this,[this,item,editor]() mutable {
@@ -585,6 +643,7 @@ void ProjectExplorer::showMenu(Obj item,QPoint position,bool tab) {
         if(kind=="prop" && blocked.isEmpty()) {
             if(item.value("objectNodes").toBool())option("Open Node Editor","nodes");
             option("Edit Asset…","editAsset");
+            if(item["renderSprite"].toBool())option("Create 2D animation…","renderSprite");
             if(active) {
                 menu.addSeparator();
                 option("Duplicate object","duplicateProp");

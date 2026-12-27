@@ -82,6 +82,7 @@ QString createRoom(const QString &manifest,const QString &name,const QString &so
         if(copy.isEmpty()) return "Choose an adventure room to duplicate.";
         for(auto key:{"cast","spots","look"}) result[key]=copy[key];
         if(copy.contains("props")) result["props"]=copy["props"];
+        if(copy.contains("clips"))result["clips"]=copy["clips"];
         result["background"]=copy["background"].toString(QString("assets/graphics/room%1.png").arg(copy["id"].toInt()));
     }
     return validateRoom(result);
@@ -148,6 +149,8 @@ QString removeIssue(const QString &manifest,const QString &relative) {
     for(auto raw:rooms)
         if(raw.toObject()["path"]==relative) id=raw.toObject()["id"].toInt();
     if(id<0) return {};
+    if(!document(manifest,relative)["adventure"].toObject()["spriteLibrary"].toObject().isEmpty())
+        return "Remove shared sprite sources from this room before removing the room.";
     if(id<8 && projectInfo(manifest)["king"].toBool()) return "The King's cutscenes require the eight original rooms.";
     for(auto raw:rooms) {
         auto path=raw.toObject()["path"].toString();
@@ -182,6 +185,16 @@ QImage background(const QString &manifest,const Obj &room,QString &issue) {
 }
 
 QImage propImage(const QString &manifest,const QString &relative,QString &issue) {
+    // Drawn sprites have a transparent base. Only their room-local clip stores pixels.
+    if(relative.startsWith("sprite:")) {
+        static const QRegularExpression sprite("^sprite:([0-9]{1,3})x([0-9]{1,3})/([^/\\\\]{1,36})$");
+        const auto match=sprite.match(relative);
+        int w=match.captured(1).toInt(),h=match.captured(2).toInt();
+        if(w<1 || w>128 || h<1 || h>128){issue="Invalid embedded sprite.";return {};}
+        QImage blank(w,h,QImage::Format_ARGB32);
+        blank.fill(Qt::transparent);
+        return blank;
+    }
     auto root=QFileInfo(manifest).absoluteDir();
     QFileInfo file(root.filePath(relative));
     if(relative!="assets/graphics/"+file.fileName() || !relative.endsWith(".png",Qt::CaseInsensitive) ||

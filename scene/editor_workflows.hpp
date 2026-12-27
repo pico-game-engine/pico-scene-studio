@@ -168,6 +168,12 @@ void Editor::projectAction(QString action,QJsonObject item) {
         index=scene.objectIndex(QUuid(item["objectId"].toString()));
         if(index<0 || !scene.objects[index].selectable()){warn("The object is missing, locked or hidden.");return;}
         const auto &obj=scene.objects.at(index);
+        if(action=="renderSprite") {
+            if(!obj.terrain && library.contains(obj.asset) && library.value(obj.asset).billboard.isEmpty())
+                sprites::start(this,library,{},obj.asset);
+            else warn("Select a 3D mesh.");
+            return;
+        }
         if(action=="remove" || action=="duplicateProp") {
             if(nodeEditor->cuts->pending()){warn("Apply or cancel the cutscene draft first.");return;}
             if(action=="remove" && !obj.terrain) {

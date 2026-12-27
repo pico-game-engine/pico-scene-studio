@@ -215,6 +215,11 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
                     gallery->close();
                     if(library.contains(key)) openAsset(key);
                 });
+                if(library.contains(key) && library.value(key).billboard.isEmpty())
+                    add("Create 2D animation…",[this,gallery,key]{
+                        gallery->close();
+                        if(library.contains(key))sprites::start(this,library,{},key);
+                    });
                 return;
             }
             // Terrain editing needs a placed instance. Never create one on right-click.
@@ -234,6 +239,7 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
         connect(items,&QListWidget::itemActivated,items,place);
     });
     assetsGroup->action(cmd.favorites);
+    assetsGroup->action(findChild<QAction*>("SpriteAnimator"),"Sprite Animator",icon(I::Frames));
     auto *prefabs=ribbon->group(R::Insert,"Prefabs");
     for(auto *a:cmd.prefabs)prefabs->action(a);
 

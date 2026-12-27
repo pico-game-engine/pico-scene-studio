@@ -248,22 +248,27 @@ class CutscenePane::Workspace final : public QWidget {
         }
         pane->finish();
     }
-    void place(Clip c) {
-        if(c.end()>60000){status->setText("The clip extends past 60 seconds.");return;}
+    QString placementIssue(const Clip &c) const {
+        if(c.end()>60000)return "The clip extends past 60 seconds.";
         auto rows=d.sources.value(c.source,external.value(c.source))["frames"].toArray();
-        if(rows.isEmpty())return;
-        for(auto r:rows)if(d.locked.contains(c.track(r.toArray()[1].toString()))) {
-            status->setText("Unlock the track first.");return;
-        }
+        if(rows.isEmpty())return "Choose a source with keyframes.";
+        for(auto r:rows)if(d.locked.contains(c.track(r.toArray()[1].toString())))
+            return "Unlock the track first.";
+        return {};
+    }
+    void place(Clip c) {
+        auto issue=placementIssue(c);
+        if(!issue.isEmpty()){status->setText(issue);return;}
         begin();
         if(!d.sources.contains(c.source))d.sources[c.source]=external[c.source];
         d.duration=qMax(d.duration,c.end());
         d.clips<<c;d.select({int(d.clips.size())-1,-1});finish();
     }
-    void insert(QString id,int at) {
+    Clip clipAt(QString id,int at) const {
         int len=d.sources.value(id,external.value(id))["duration"].toInt();
-        place({id,at,len,0,len});
+        return {id,at,len,0,len};
     }
+    void insert(QString id,int at) {place(clipAt(id,at));}
     void erase() {
         auto s=d.current;
         if(d.fixed(s.clip))return;
@@ -582,6 +587,8 @@ void CutscenePane::Workspace::arrange(const Library &assets) {
     });
     strip->title=[this](QString k){return title(k);};
     strip->seek=[this](int at){seek(at);};
+    bin->previewDrag=[this](bool on){strip->fromBin=on;strip->clearDrop();};
+    strip->checkDrop=[this](QString id,int at){return placementIssue(clipAt(id,at));};
     strip->insert=[this](QString id,int at){insert(id,at);};
     auto wire=[this](auto *widget) {
         widget->choose=[this](Selection s,bool extend){choose(s,extend);};

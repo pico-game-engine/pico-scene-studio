@@ -167,7 +167,7 @@ ObjectNodes::ObjectNodes(const Scene &source,const Library &assets) : scene(sour
             if(index<0 || !addOutcome || scene.arena)return;
             const auto token=target;
             QString outcome=ports.value(i);
-            if(outcome.isEmpty()) {
+            if(outcome.isEmpty() || !outcomes.contains(outcome) || !outcomes.value(outcome)->isEnabled()) {
                 QMenu choices(this);
                 for(auto it=outcomes.begin();it!=outcomes.end();++it)if(it.value()->isEnabled())
                     choices.addAction(it.value()->text())->setData(it.key());
@@ -176,6 +176,12 @@ ObjectNodes::ObjectNodes(const Scene &source,const Library &assets) : scene(sour
                 outcome=choice->data().toString();
             }
             addOutcome(scene.objects[index].id,outcome,clip.effect?"sound":"music",clip.value);
+        },
+        [this](int i){
+            if(index<0 || !addOutcome || scene.arena)return false;
+            if(i>=0)return ports.contains(i) && outcomes.contains(ports[i]) && outcomes.value(ports[i])->isEnabled();
+            for(auto *action:outcomes)if(action->isEnabled())return true;
+            return false;
         }
     };
     connect(canvas->start,&QPushButton::clicked,this,[this]{
