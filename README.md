@@ -8,6 +8,8 @@
 
 Choose **Project → A Slightly Dead King…** or run `./start-editor.sh --king` for the [eight-room adventure](help/55-king.html). Walk with the arrows and press Enter to interact. Press **M** to look around, move the magnifying glass with the arrows and press Enter for a comment. Desktop Play uses Python 3. **Dialogue…** edits conversations and **Build PicoCalc…** packages the game with `mpy-cross`.
 
+To [build an adventure](help/56-adventure.html), choose **Project → New Game… → 2D Point and Click Adventure**. Import a PNG with **Background…**, drag **Character** or **Object** thumbnails into the room and choose **Sprite and animation…** to paint frames. Use **Walk Area** to set the floor and starting position, **Hotspot** to add an interaction and **Exit** to link rooms. **New Room…** adds levels. In **Node Editor**, use **Interactions** to edit the selected action and **Game Flow** to connect adventure rooms with tile maps or 3D scenes. Search with **Ctrl+F**, then use **F3** and **Shift+F3** to cycle through results. Use **Ctrl+Shift+F** to [search every room, follow wires and arrange nodes](help/23-node-editor.html#project-search). The [MCP guide](help/56-adventure.html#mcp) covers the same workflow.
+
 Choose **Project → A Slightly Dead King Project…** to make an editable copy, or open [King.picoproject](examples/King/King.picoproject) with **File → Open…**. In the Adventure tab, select **Candles → Take some wax** to see how a dialogue choice gives Pip an item. Follow it to **Royal Kitchen → Chopping block → Use Wax**. **F5** tests the current room and **F9** starts the complete game. See the [project walkthrough](help/55-king.html#project).
 
 Choose **Project → PicoTennis Example…** to make an editable copy of [PicoTennis](examples/PicoTennis/PicoTennis.picoproject). Press **F9** for the three-court tour. Use **Enter** to serve and **Left / Right** to line up your return. See the [controls and editor walkthrough](help/52-example-games.html#tennis).
@@ -175,7 +177,7 @@ New games use [Project Assets](help/44-project-assets.html). Studio stores share
 
 To open a saved project directly, pass its path, for example `./start-editor.sh "My Game/My Game.picoproject"`. Scene files (`.picoscene`) work the same way.
 
-**Project → New Game…** previews ten editable projects, including **2D Maze Runner**, **3D Escape Room**, **3D Dungeon Explorer**, **3D Adventure Quest**, **3D Mystery Game** and **3D Arena Shooter**. Select a preset, click **Next**, choose a project name and parent folder, then click **Create Project**. Press **F5** to play. [New Game walkthrough](help/21-new-game.html)
+**Project → New Game…** previews eleven editable projects, including **2D Point and Click Adventure**, **2D Maze Runner**, **3D Escape Room**, **3D Dungeon Explorer**, **3D Adventure Quest**, **3D Mystery Game** and **3D Arena Shooter**. Select a preset, click **Next**, choose a project name and parent folder, then click **Create Project**. Press **F5** to play. [New Game walkthrough](help/21-new-game.html)
 
 **3D Arena Shooter** starts Pulse Circuit, a 22 × 16 arena with two side lanes, six cover blocks and up to five armed humanoid rivals. Move with WASD, turn with Left/Right or right-drag and fire with Space or a left click. On PicoCalc use the arrows and Center. A gold X shows a hit along with the rival’s remaining HP. A red X marks a rival out. The same pulse-pistol model appears in the asset library.
 

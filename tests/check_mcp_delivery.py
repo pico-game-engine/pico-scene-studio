@@ -40,6 +40,26 @@ def debug(s):
              ("action", "add", "count=1"), ("action", "add", "count=2")]
     s.edit("graph.apply", nodes=[dict(type=t, op=o, value=v, input=min(i-1, 1), x=222*i, y=100)
                                  for i, (t, o, v) in enumerate(steps)])
+    original = s.call("graph.list")["nodes"]
+    assert s.call("graph.open_editor", index=2, direction="upstream", preview=True)["indices"] == [0,1,2]
+    assert s.call("graph.open_editor", index=1, direction="downstream")["indices"] == [1,2,3]
+    assert s.call("graph.list", project=True, search="count=2")["results"][0]["index"] == 3
+    reject(s.call, "graph.open_editor", index=1, direction="both")
+    reject(s.call, "studio.panels", nodeGrid=0)
+    grid = s.call("studio.panels", nodeGrid=24, snapNodes=True)
+    assert grid["nodeGrid"] == 24 and grid["snapNodes"]
+    move = dict(index=1, indices=[2,3], x=251, y=130, grid=24)
+    reject(s.edit,"graph.update_node", **dict(move, grid=-1))
+    reject(s.edit,"graph.update_node", **dict(move, indices=[2,8]))
+    planned = s.edit("graph.update_node", preview=True, **move)["nodes"]
+    assert planned[1]["x"] == 240 and planned[1]["y"] == 120
+    assert planned[3]["x"] == 684 and planned[0] == original[0]
+    assert s.call("graph.list")["nodes"] == original
+    s.edit("graph.update_node", **move)
+    assert s.call("graph.list")["nodes"] == planned
+    s.edit("studio.undo")
+    assert s.call("graph.list")["nodes"] == original
+    s.call("studio.panels", snapNodes=False)
     reject(s.edit, "play.breakpoint", row=3)
     reject(s.call, "play.breakpoint", operation="resume")
     assert s.edit("play.breakpoint", row=1, preview=True)["breakpoint"] == 0
@@ -82,6 +102,7 @@ def clips(s):
         assert s.call("graph.list")["nodes"] == before
         s.edit(add, trigger=trigger, clip=original)
         nodes = s.call("graph.list")["nodes"]
+        assert len(nodes)-1 in s.call("graph.list", search="Draft")["matches"]
         target = nodes[-1]["nodeId"]
         reject(s.edit, edit, nodeId=nodes[0]["nodeId"], clip=clip)
         reject(s.edit, edit, nodeId=target, clip="invalid")

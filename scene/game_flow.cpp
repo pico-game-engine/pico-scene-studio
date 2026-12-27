@@ -1,5 +1,6 @@
 #include "project_assets.hpp"
 #include "game_flow.hpp"
+#include "king.hpp"
 #include "node_catalog.hpp"
 #include "tile_storage.hpp"
 #include "gameplay.hpp"
@@ -366,10 +367,18 @@ QString load(const QString &manifest, const QString &editedPath, const Scene &ed
         if (first.tiles) first.tiles->saveFile=path;
         return loadPlayWorld(manifest,path,first,editedPath,edited,library,rooms);
     };
-    if (!configured) return loadRoom(opening,world);
+    if (!configured) {
+        auto issue=loadRoom(opening,world);
+        if(issue.isEmpty() && !world.rooms.value(world.entry).adventure.isEmpty()) {
+            world.adventureManifest=manifest;
+            world.liveAdventure=edited.adventure;
+        }
+        return issue;
+    }
     error=validate(graph);
     if (!error.isEmpty()) return "Game Flow: "+error;
     world={};
+    int engine=-1;
     QStringList todo{"start"};
     const auto dir=QFileInfo(manifest).absoluteDir();
     while (!todo.isEmpty()) {
@@ -387,8 +396,19 @@ QString load(const QString &manifest, const QString &editedPath, const Scene &ed
         error=loadRoom(full,rooms);
         if (!error.isEmpty()) return error;
         if (world.entry.isEmpty()) { world.entry=path; world.hud=rooms.hud; world.target=rooms.target; }
-        else if (world.rooms.value(world.entry).tiles.has_value()!=rooms.rooms.value(path).tiles.has_value())
-            return "Use either tile levels or 3D levels in one game.";
+        auto first=rooms.rooms.value(path);
+        if(!first.adventure.isEmpty()) {
+            if(world.adventureManifest.isEmpty()) {
+                world.adventureManifest=manifest;
+                world.liveAdventure=edited.adventure;
+                auto checked=king::projectCommand(manifest,edited.adventure,{{"operation","check"}},{});
+                if(checked.contains("error")) return checked["error"].toString();
+            }
+        } else {
+            int type=first.tiles ? 1 : 0;
+            if(engine>=0 && type!=engine) return "Use either tile levels or 3D levels in one game.";
+            engine=type;
+        }
         world.sets.insert(rooms.sets);
         for (auto r=rooms.rooms.cbegin();r!=rooms.rooms.cend();++r) {
             if (r->tiles && !r->tiles->playError().isEmpty()) return r.key()+": "+r->tiles->playError();
@@ -470,7 +490,9 @@ void appendPlayer(QByteArray &app,QByteArray &records,const PlayWorld &world,QSt
         if (node["kind"]=="level") {
             auto path=node["scene"].toString();
             levels[path]=it.key();
-            if (tiles) {
+            if(!world.rooms.value(path).adventure.isEmpty())
+                node["adventure"]=world.rooms.value(path).adventure["id"];
+            else if (tiles) {
                 auto map=writeTileData(records,*world.rooms.value(path).tiles,clips);
                 map["levelId"]=path;
                 node["map"]=store(map);

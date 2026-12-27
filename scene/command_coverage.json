@@ -1,5 +1,8 @@
 {
   "commands": {
+    "Edit › Find Project Nodes…": {"id": "edit.find-project-nodes", "tools": ["graph.list", "project.open_level", "graph.open_editor"]},
+    "Gameplay › Snap Nodes": {"id": "gameplay.snap-nodes", "tools": ["studio.panels", "graph.update_node"]},
+    "Gameplay › Grid Spacing…": {"id": "gameplay.grid-spacing", "tools": ["studio.panels"]},
     "Gameplay › Expand Graph": {"id": "gameplay.expand-graph", "tools": ["studio.panels"]},
     "Gameplay › Minimap": {"id": "gameplay.minimap", "tools": ["studio.panels"]},
     "Gameplay › Add Node": {"id": "gameplay.add-node", "tools": ["graph.list", "graph.add_step", "graph.apply", "graph.place_clip", "graph.append", "graph.duplicate", "graph.remove", "graph.reorder"]},
@@ -35,6 +38,7 @@
     "Project › Create Project from Current Scene…": {"id": "project.create-project-from-current-scene", "tools": ["project.from_scene"]},
     "Project › World Map…": {"id": "project.world-map", "tools": ["studio.panels", "world.inspect", "world.update"]},
     "Project › Project Browser…": {"id": "project.project-browser", "tools": ["project.organize", "project.create_level", "studio.panels", "project.inspect", "project.open_level", "project.set_opening", "project.remove_level"]},
+    "Project › Background…": {"id": "project.adventure-background", "tools": ["adventure.king"]},
     "Project › New level…": {"id": "project.new-level", "tools": ["project.create_level"]},
     "Project › Duplicate level…": {"id": "project.duplicate-level", "tools": ["project.create_level"]},
     "Project › Project Assets…": {"id": "project.project-assets", "tools": ["project.inspect", "project.asset_read", "project.asset"]},

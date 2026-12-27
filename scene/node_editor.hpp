@@ -12,10 +12,24 @@ struct PlayState;
 struct ObjectEvent;
 
 // The panel owns its working graph. Only validated edits enter scene history.
+namespace king {class Workspace;}
+namespace logic {struct Graph;}
+namespace studio_nodes {
+QJsonArray searchRules(const Scene &scene,const logic::Graph &graph,const QString &query);
+QJsonArray searchAdventure(const Scene &scene,const QJsonArray &rows,const QString &query);
+}
 class QMenu;
 class NodeEditor : public QWidget {
   public:
     static NodeEditor *create(const Scene &scene,const Library &library);
+    QAction *findProjectNodes=nullptr,*snapNodes=nullptr,*gridSpacing=nullptr;
+    int nodeGrid=20;
+    std::function<QString()> currentRoom;
+    std::function<bool(const QString &)> revealRoom;
+    virtual QJsonObject projectNodes(const QString &query) const=0;
+    virtual QJsonObject selectLinked(int index,const QString &direction,bool preview)=0;
+    virtual void setNodeGrid(int step)=0;
+    virtual void setAdventure(king::Workspace *room)=0;
     virtual void target(int index, const QString &name, const QString &manifest, bool reveal=false) = 0;
     virtual int ruleForProp(const QUuid &id) const = 0;
     virtual bool applyObjectPreset(const studio_nodes::Preset &preset)=0;

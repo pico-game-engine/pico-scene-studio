@@ -1058,8 +1058,13 @@ struct StudioTest {
         create->click();QTest::qWait(85);
         CHECK(!w.project.isEmpty() && !create->isVisible() && w.scene.objectIndex(placed)==0 && !w.isWindowModified());
         QTimer::singleShot(50,&w,[]{
-            auto *d=qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
-            CHECK(d);d->setTextValue("Next");d->accept();
+            auto *d=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            CHECK(d);
+            auto *type=d->findChild<QComboBox*>("LevelType");
+            auto *name=d->findChild<QLineEdit*>("LevelName");
+            CHECK(type && type->count()==3 && type->currentData()=="room" && name);
+            name->setText("Next");
+            d->accept();
         });
         plus->click();QTest::qWait(100);
         CHECK(tabs->count()==2 && w.scene.objects.isEmpty() && w.file.endsWith("Next.picoscene"));
@@ -2260,6 +2265,11 @@ struct StudioTest {
         findRule("reward give key");
         const auto reward=canvas->current();
         CHECK(reward==95 && canvas->graph[reward].op=="give" && canvas->visibleNodes.size()==3);
+        search->setText("key");
+        QTest::keyClick(search,Qt::Key_F3);
+        CHECK(canvas->current()!=reward);
+        QTest::keyClick(search,Qt::Key_F3,Qt::ShiftModifier);
+        CHECK(canvas->current()==reward && logic::encode(canvas->graph)==ferry && !host.nodeEditor->pending());
         search->clear();
         canvas->focusNode(reward);
         const auto view=canvas->camera();
@@ -5296,9 +5306,9 @@ fi
         open();
         click("World");
         QTimer::singleShot(60,[]{
-            auto *dialog=qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
-            CHECK(dialog);
-            dialog->setTextValue("Cave");
+            auto *dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            CHECK(dialog && dialog->findChild<QLineEdit*>("LevelName"));
+            dialog->findChild<QLineEdit*>("LevelName")->setText("Cave");
             dialog->accept();
         });
         click("Duplicate level…");
@@ -5306,9 +5316,9 @@ fi
         open();
         click("World");
         QTimer::singleShot(60,[]{
-            auto *dialog=qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
-            CHECK(dialog);
-            dialog->setTextValue("Pier");
+            auto *dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            CHECK(dialog && dialog->findChild<QLineEdit*>("LevelName"));
+            dialog->findChild<QLineEdit*>("LevelName")->setText("Pier");
             dialog->accept();
         });
         click("New level…");

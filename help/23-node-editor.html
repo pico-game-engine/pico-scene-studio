@@ -3,6 +3,21 @@
 <body>
 <p><a href="38-sky-ferry.html#functions">Give props separate counters and state machines</a> or <a href="38-sky-ferry.html#panel">design an interactive panel</a> from Scene rules.</p>
 <h1>Build a gameplay rule and reuse it in another project</h1>
+<h2>Switch between interactions and levels</h2>
+<ol>
+<li>Open <a href="55-king.html">A Slightly Dead King Project…</a>. Choose <b>Candles → Take some wax</b> in the room and open <b>Node Editor</b>. The <b>Interactions</b> tab shows that action. The room stays open above the dock.</li>
+<li>Choose <b>Node Library</b> to find requirements and effects. Select a node header and choose <b>Properties → Edit node…</b>. Choose <b>Cancel</b> to inspect it without making a change.</li>
+<li>Switch to <b>Game Flow</b> in the same dock. Click <b>Interactions</b> to return to the selected action. In a tile or 3D scene, the same editor shows <b>Scene rules</b>. The <a href="56-adventure.html">adventure guide</a> explains how to connect them.</li>
+</ol>
+<h2 id="project-search">Find project nodes and follow their wires</h2>
+<ol>
+<li>Open <b>A Slightly Dead King</b>. Choose <b>Edit → Find Project Nodes…</b> or press <b>Ctrl+Shift+F</b>. Type <b>Wax</b>. The list shows the room, interaction or trigger, and step. Hover over a result to see its room file and full text.</li>
+<li>Try <b>Banquet Hall #18</b>. Choose <b>Show in graph</b> or press Enter. The editor opens the Banquet Hall and centers the Restoration kit trigger. Right-click a result or use Menu or Shift+F10 to edit the exact step instead. Cancel leaves it unchanged.</li>
+<li>Click the <b>Dialogue</b> header. Choose <b>Select Upstream</b> to include the trigger. Select the dialogue again with a single click after clearing the selection, then choose <b>Select Downstream</b> to include the flag and level completion. Both commands follow execution wires and include the starting node. Shared values and calls stay separate.</li>
+<li>Choose <b>Grid Spacing…</b> and enter <b>24</b>. Turn on <b>Snap Nodes</b> and drag a selected header. The grabbed node snaps and the rest move together. Turn snapping off to drag freely. Changing grid settings alone leaves all nodes in place.</li>
+</ol>
+<p><img src="images/find-project-nodes.png" width="780" alt="Project search for Wax shows matching steps in the Throne Room, Wizard’s Tower and Royal Kitchen"></p>
+<p>The search includes the current graph draft and reads the other rooms from disk. Switching rooms uses the usual save prompt. If a room could not be read, use the search errors button to see its path. Clear the query to browse all steps. For a single scene use Ctrl+F. In a narrow dock look under <b>More</b> for the graph commands. Grid spacing ranges from 4 to 128 units and applies for this session.</p>
 <h2 id="code">Edit Code on one node or a level definition</h2>
 <ol>
 <li>Choose <b>Gameplay → Node Editor → Scene rules</b>. Right-click an action and choose <b>Edit Code</b>. You can also use <b>Shift+F10</b>, the <b>Menu</b> key, the rule list or the <b>Edit Code</b> button in Properties. For a blank action, choose <b>Add Node → Action → Custom Code</b> and connect it to a trigger.</li>
@@ -86,6 +101,7 @@ else:
 <ol>
 <li>Open <a href="38-sky-ferry.html">Sky Ferry</a> and select <b>brass-key #3</b> in <b>Scene Objects</b>. Its tab opens in <b>Scene rules</b>. It includes the functions the key calls.</li>
 <li>In <b>Find rule, prop or #…</b>, type <code>reward give</code> and press <b>Enter</b>. You should see <b>Function entry</b> with <code>reward</code>, <b>Prop state is</b> with <code>collected</code> and <b>Give item</b> with <code>Key</code>. The action keeps its scene number <b>#32</b>.</li>
+<li>Type <code>Key</code>. Press <b>F3</b> or click the down arrow in the search field to center the next result. <b>Shift+F3</b> or the up arrow moves back. Results wrap at both ends. The status line shows your position in the matches.</li>
 <li>Clear the search and click <b>#33 Hide prop</b>. Click <b>Back</b> to return to the reward or <b>Forward</b> to revisit the hide action. Each graph remembers your zoom and pan while you browse.</li>
 </ol>
 <p><img src="images/prop-rules.png" width="640" alt="Sky Ferry with the brass key tab selected and rule 32 giving the Key when the state is collected"></p>

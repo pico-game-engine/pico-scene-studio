@@ -3,6 +3,13 @@
 <title>MCP tools — let an agent edit a scene, test Play and package a game</title></head>
 <body>
 <h1>Use Studio with an MCP client</h1>
+<p>To search the <a href="23-node-editor.html#explorer">Node Editor</a>, call <code>graph.list</code> with <code>search</code> set to words or a number such as <code>#3</code>. Read the zero-based indices in <code>matches</code> against <code>nodes</code> in that response. Searching leaves the document unchanged. In adventure rooms the same call lists interactions, destinations and available steps. Use <code>graph.open_editor</code> with <code>index</code> and <code>revision</code> to show a matching step, or preview a change directly with <code>graph.update_node</code> and <code>preview=true</code>.</p>
+<h2>Search rooms, select linked nodes and snap a group</h2>
+<ol>
+<li>In King, call <code>graph.list</code> with <code>project=true</code> and <code>search="Banquet Hall #18"</code>. Inspect <code>results</code> and <code>errors</code>. Use the exact <code>room</code> path with <code>project.open_level</code> after saving drafts. Refresh the index after a room change.</li>
+<li>Use <code>graph.open_editor</code> with <code>index</code> and <code>direction="only"</code> to focus a node without a dialog. Use <code>upstream</code> or <code>downstream</code> with <code>preview=true</code> to inspect connected <code>indices</code>. Omit preview to select them.</li>
+<li>Set <code>snapNodes=true</code> and <code>nodeGrid=24</code> with <code>studio.panels</code> for desktop dragging. For a structured move, call <code>graph.update_node</code> with revision, anchor index, x, y, optional additional indices and <code>grid=24</code>. Preview first. Omit grid for exact positions. The whole move takes one Undo.</li>
+</ol>
 <h2>Edit node code</h2>
 <ol>
 <li>Call <code>graph.list</code> and inspect <code>nodeId</code>, <code>builtInCode</code>, <code>levelCode</code> and <code>code</code> (the local override). Use <code>graph.open_editor</code> with <code>editCode=true</code> to open the visual editor. For a new blank action use <code>graph.add_step</code> with <code>op=code</code>.</li>
@@ -29,6 +36,7 @@
 <p><code>flow.edit</code> supports <code>remove</code> with optional <code>reconnect=true</code> and <code>removeButton</code> with a zero-based port. Check and save the draft. <code>asset.edit</code> takes a non-root <code>removePart</code> index. <code>midi.notes</code> returns an edited copy for <code>remove=note</code> with an index or <code>remove=track</code> with a track number, both zero-based.</p>
 <p>Preview saved changes with <code>preview=true</code>, then repeat with <code>confirm=true</code> and no preview. Use <code>project.remove_level</code> with a relative room, <code>project.asset</code> with <code>operation=removeSource</code> and a relative source, <code>studio.layout</code> with <code>operation=remove</code> and name, or <code>build.profile</code> with <code>remove=true</code> and name. Personal collections require <code>--mcp-ui</code>. Call <code>studio.saved_items</code> with kind <code>track</code>, <code>preset</code> or <code>take</code>, then pass the exact listed name as <code>remove</code>.</p>
 <p>Start a separate editor from a trusted local MCP client. Set the server command to the full path of the Studio executable. Give it two arguments, <code>--mcp</code> and the absolute path of an existing working folder. The client talks over standard input and output. A normal editor launch does not start the server.</p>
+<p><a href="56-adventure.html#mcp">Create adventure rooms, import PNGs and edit interaction nodes with MCP</a>.</p>
 <p>For a working client, <a href="52-example-games.html#mcp">run the example games with MCP</a>. The script uses a temporary workspace.</p>
 <h2>Toggle a ribbon panel</h2>
 <ol>

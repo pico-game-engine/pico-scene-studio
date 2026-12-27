@@ -35,7 +35,22 @@ struct RuleIndex {
 
     const Branch &branch(int node) const { return branches[owner[node]]; }
 
-    RuleIndex(const Graph &graph,const Scene &scene) : owner(graph.size(),-1) {
+    bool matches(const Entry &entry,const QStringList &terms) const {
+        const auto text=entry.label+" "+branch(entry.node).keywords;
+        for(const auto &word:terms) {
+            if(word.startsWith('#') && word.mid(1).toInt()>0) {
+                if(!entry.label.startsWith(word+" "))return false;
+            } else if(!text.contains(word,Qt::CaseInsensitive))return false;
+        }
+        return true;
+    }
+    QJsonArray results(const QString &query) const {
+        const auto terms=query.simplified().split(' ',Qt::SkipEmptyParts);
+        QJsonArray found;
+        for(auto &entry:entries)if(matches(entry,terms))found.append(entry.node);
+        return found;
+    }
+    RuleIndex(const Graph &graph,const Scene &scene,bool adventure=false) : owner(graph.size(),-1) {
         QVector<QList<int>> links(graph.size());
         for (int i=0;i<graph.size();++i) {
             const int parent=graph[i].input;
@@ -84,14 +99,18 @@ struct RuleIndex {
                     part.keywords+=" "+prop_trigger::definition(spec.kind).group;
                 }
             } else if (n.op=="panel") value=value.section('|',1,1);
-            labels[i]=n.op=="watch"?value:caption(n.op)+(value.isEmpty() ? QString() : " · "+value);
+            labels[i]=adventure ? n.op+" · "+n.value.section('|',0,0) : n.op=="watch"?value:caption(n.op)+(value.isEmpty() ? QString() : " · "+value);
             part.keywords+=" "+n.op+" "+n.value+" "+n.name+" "+labels[i];
             if (n.type==Trigger) {
-                part.heading=labels[i];
-                part.trigger=n.op+":"+n.value;
+                part.heading=adventure?n.name+" · "+n.value:labels[i];
+                part.trigger=adventure?QString::number(i):n.op+":"+n.value;
                 auto key=part.trigger.section('|',0,0);
                 if (n.op=="choice") key=key.section('=',0,0);
                 destinations[key]<<owner[i];
+            }
+            if(adventure) {
+                if(part.first<0)part.first=i;
+                entries.append({i,QString("#%1  ").arg(i+1)+labels[i]});
             } else if (n.type>=Action) {
                 collectRuleCallbacks(n.op,n.value,part.callbacks);
                 if (n.type==Action) {
@@ -144,6 +163,17 @@ class RuleExplorer final : public QWidget {
     QHash<int,Canvas::Camera> views;
     QHash<QUuid,int> lastRule;
     QHash<int,QTreeWidgetItem*> rows;
+    QList<int> matches;
+    QAction *nextMatch=nullptr,*previousMatch=nullptr;
+    void cycle(int delta) {
+        if(matches.isEmpty())return;
+        int pos=matches.indexOf(current.node);
+        if(pos<0)pos=delta>0?-1:0;
+        pos=(pos+delta+matches.size())%matches.size();
+        activate(rows.value(matches[pos]));
+        canvas.focusNode(matches[pos]);
+        canvas.report(QString("Result %1 of %2 · F3 next · Shift+F3 previous").arg(pos+1).arg(matches.size()));
+    }
     QSet<QString> expanded;
     bool compact=false;
     int key(int node) const { return node<0 ? -1 : index.branch(node).first; }
@@ -217,16 +247,14 @@ class RuleExplorer final : public QWidget {
         const QSignalBlocker guard(tree);
         tree->clear();
         rows.clear();
+        matches.clear();
         QHash<QString,QTreeWidgetItem*> groups;
         const auto terms=search->text().simplified().split(' ',Qt::SkipEmptyParts);
         for (const auto &entry:index.entries) {
             const auto &part=index.branch(entry.node);
             if (!current.prop.isNull() && !part.props.contains(current.prop)) continue;
-            const auto text=entry.label+" "+part.keywords;
-            if (std::any_of(terms.cbegin(),terms.cend(),[&](const QString &word){
-                if (word.startsWith('#') && word.mid(1).toInt()>0) return !entry.label.startsWith(word+" ");
-                return !text.contains(word,Qt::CaseInsensitive);
-            })) continue;
+            if(!index.matches(entry,terms))continue;
+            matches<<entry.node;
             auto *&group=groups[part.trigger];
             if (!group) {
                 group=new QTreeWidgetItem(tree,{part.heading});
@@ -244,6 +272,10 @@ class RuleExplorer final : public QWidget {
             item->setToolTip(0,entry.label);
             rows.insert(entry.node,item);
             group->setText(1,QString::number(group->childCount()));
+        }
+        for(auto *action:{previousMatch,nextMatch})if(action) {
+            action->setVisible(!terms.isEmpty());
+            action->setEnabled(!matches.isEmpty());
         }
         if (rows.isEmpty()) {
             auto *empty=new QTreeWidgetItem(tree,{index.entries.isEmpty() ? "No rules yet" : "No matching rules"});
@@ -315,7 +347,17 @@ public:
         search->setAccessibleName("Find rule");
         search->setClearButtonEnabled(true);
         search->setPlaceholderText("Find rule, prop or #…");
-        search->setToolTip("Search triggers, props, signals, variables and actions (Ctrl+F)");
+        search->setToolTip("Ctrl+F finds rules and actions. F3 moves to the next result, Shift+F3 to the previous one.");
+        auto navigation=[this](QString title,studio_icons::Mark icon,int delta) {
+            auto *action=search->addAction(studio_icons::glyph(icon),QLineEdit::TrailingPosition);
+            action->setText(title);
+            action->setToolTip(title);
+            action->setVisible(false);
+            connect(action,&QAction::triggered,this,[this,delta]{cycle(delta);});
+            return action;
+        };
+        nextMatch=navigation("Next result (F3)",studio_icons::Mark::Down,1);
+        previousMatch=navigation("Previous result (Shift+F3)",studio_icons::Mark::Up,-1);
         tree->setObjectName("RuleExplorer");
         tree->setAccessibleName("Rule Explorer");
         tree->setHeaderHidden(true);
@@ -383,6 +425,15 @@ public:
             else item->setExpanded(!item->isExpanded());
         });
         itemShortcuts(tree,[this](auto add,auto *item){
+            if(canvas.chain) {
+                if(!item->parent() && !item->childCount())return;
+                int i=(item->parent()?item:item->child(0))->data(0,Qt::UserRole).toInt();
+                if(!item->parent())while(canvas.graph.at(i).input>=0)i=canvas.graph.at(i).input;
+                add("Show in graph",[this,i]{locate(i);});
+                add("Edit "+canvas.graph.at(i).op+"…",[this,i]{locate(i);canvas.editNode(i);});
+                add("Remove "+canvas.graph.at(i).op+"…",[this,i]{canvas.chain->remove(i);});
+                return;
+            }
             QSet<int> headers;
             auto addHeader=[&](QTreeWidgetItem *row){
                 const int root=logic::subgraphs::root(canvas.graph,row->data(0,Qt::UserRole).toInt());
@@ -459,6 +510,8 @@ public:
             key->setContext(Qt::WidgetWithChildrenShortcut);
             connect(key,&QShortcut::activated,this,fn);
         };
+        shortcut(QKeySequence("F3"),[this]{cycle(1);});
+        shortcut(QKeySequence("Shift+F3"),[this]{cycle(-1);});
         shortcut(QKeySequence::Find,[this]{showOutline(true);search->setFocus();search->selectAll();});
         shortcut(QKeySequence("Alt+Left"),[this]{back->click();});
         shortcut(QKeySequence("Alt+Right"),[this]{forward->click();});
@@ -474,6 +527,7 @@ public:
         expanded.clear();
         {QSignalBlocker guard(search);search->clear();}
         current={};
+        search->setPlaceholderText(canvas.chain?"Find action, item or #…":"Find rule, prop or #…");
         showOutline(false);
         sync(encode(canvas.graph),true);
     }
@@ -501,7 +555,7 @@ public:
         }
         if (changed) {
             lastLayout=layout;
-            index=RuleIndex(graph,scene);
+            index=RuleIndex(graph,scene,canvas.chain.has_value());
             rebuildTabs();
         }
         const int chosen=canvas.selected.isEmpty() ? -1 : *std::min_element(canvas.selected.begin(),canvas.selected.end());

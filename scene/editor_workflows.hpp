@@ -86,7 +86,6 @@ void Editor::projectAction(QString action,QJsonObject item) {
         if(room!=relativeProjectScene(project,file))explorer->closeTab(room);
         return;
     }
-    if(action=="opening" && kingWorkspace) {warn("The opening spell uses the Throne Room.");return;}
     if(action=="opening") {
         if(projectScenes(project).contains(room) && QMessageBox::question(this,"Opening scene",
            "Set "+room+" as the opening scene? Saved Game Flow still controls playback.",

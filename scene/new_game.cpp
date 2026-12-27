@@ -24,6 +24,8 @@ constexpr Preset presets[] = {
      "Collect the brass key and unlock a second room. Travel back to see how the inventory remembers your pickup."},
     {Starter::Tiles, "2D Collection Game", "Gem Trail", "tiles",
      "Collect four gems on a small tile map. Paint new paths and edit the two frames of each sprite."},
+    {Starter::Adventure, "2D Point and Click Adventure", "My Adventure", "adventure",
+     "Start with an empty room and Pip. Import a backdrop, place characters, add conversations and connect rooms with exits. Uses the 320 × 320 PicoCalc."},
     {Starter::Exploration, "3D Exploration Game", "Beacon Run", "beacon",
      "Open the locked door and reach the animated exit beacon. Edit the key, door and finish rules in two rooms."},
     {Starter::Maze, "2D Maze Runner", "Maze Runner", "maze",
@@ -139,7 +141,7 @@ std::optional<NewGame> chooseNewGame(QWidget *parent) {
     auto *destination = new Destination;
     wizard.addPage(destination);
     for (const auto &preset : presets) {
-        const auto path = QString(":/scene/previews/%1.png").arg(preset.preview);
+        const auto path = preset.starter==Starter::Adventure ? QString(":/examples/King/assets/graphics/room0.png") : QString(":/scene/previews/%1.png").arg(preset.preview);
         auto *item = new QListWidgetItem(QIcon(path), preset.label, list);
         item->setData(Qt::UserRole, path);
     }
@@ -151,6 +153,9 @@ std::optional<NewGame> chooseNewGame(QWidget *parent) {
         description->setText(preset.description);
         if (!destination->name->isModified()) destination->name->setText(preset.name);
         destination->setSubTitle(preset.label);
+        const bool adventure=preset.starter==Starter::Adventure;
+        destination->board->setEnabled(!adventure);
+        if(adventure) destination->board->setCurrentIndex(destination->board->findData(3));
     });
     QObject::connect(list, &QListWidget::itemActivated, &wizard, &QWizard::next);
     list->setCurrentRow(0);

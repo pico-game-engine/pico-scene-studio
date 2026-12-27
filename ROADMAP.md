@@ -79,6 +79,16 @@ These proposals depend on hardware, platform support or measured performance. Th
 | 32 | More board profiles | Evaluate Cardputer and ADV audio individually. Revisit Flipper One and e-paper when their display and runtime details are available. |
 | 39 | Sprite font designer in Studio | Draw and edit glyphs on a pixel grid, set widths, spacing and outlines, then preview real dialogue over a scene at 320 × 320. Save fonts as reusable project assets and use the same lettering in Play and PicoCalc exports. Include MCP support. |
 
+### Node Editor navigation and layout
+
+Studio already has a minimap, branch history, a focused view and Arrange. In the shared [Node Editor](help/23-node-editor.html#explorer), Ctrl+F searches the current graph. F3 and Shift+F3 center successive results. The [project search and layout controls](help/23-node-editor.html#project-search) extend that workflow.
+
+| Implemented control | Design reference | How to test it |
+| --- | --- | --- |
+| Find Project Nodes… | [Unreal Blueprints](https://dev.epicgames.com/documentation/en-us/unreal-engine/blueprint-editor-cheat-sheet-in-unreal-engine) separates local and project search. Show the room, interaction and operation for each match. | Search for Wax in King. Distinguish giving, requiring and consuming the item. Opening a result must respect unsaved work. |
+| Select Upstream and Select Downstream | [Blender](https://docs.blender.org/manual/en/latest/interface/controls/nodes/selecting.html) expands selection in either direction. A designer could trace what unlocks a reward or what a condition controls. | Select a condition in a branching rule. Highlight only the requested direction, handle shared inputs once and keep wires intact. |
+| Snap Nodes and Grid Spacing… | [Godot GraphEdit](https://docs.godotengine.org/en/stable/classes/class_graphedit.html) offers adjustable snap spacing. Keep free dragging available. | Move a group, preserve spacing and undo the move. Toggling snapping alone must leave saved layouts untouched. |
+
 ---
 
 **Reference and test procedures** · [Editor](#editor-evidence) · [MCP](#coverage) · [Audio and MIDI](#audio) · [Runtime](#runtime-stress-test)

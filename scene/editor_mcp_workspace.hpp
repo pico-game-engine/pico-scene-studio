@@ -96,6 +96,8 @@ QJsonObject Editor::workspaceTool(const QString &name,const QJsonObject &args,co
         return {{"articles",results}};
     }
     if(name=="studio.panels") {
+        if(args.contains("nodeGrid") && !studio_nodes::validGrid(args["nodeGrid"].toInt()))
+            return error("Choose a grid spacing of 4 to 128.");
         const QMap<QString,CanvasPanel*> available{{"tools",toolShelf->panel},{"audio",audioPanel},
             {"designer",designerPanel},{"cutscene",cutscenePanel},{"help",helpPanel},{"nodes",nodePanel},{"inspector",playInspector},
             {"properties",inspectorPanel},{"assets",libraryPanel},{"objects",panels.first()}};
@@ -116,6 +118,8 @@ QJsonObject Editor::workspaceTool(const QString &name,const QJsonObject &args,co
             if(panel && show) panel->open();
             else if(action->isChecked()!=show) action->trigger();
         }
+        if(args.contains("nodeGrid"))nodeEditor->setNodeGrid(args["nodeGrid"].toInt());
+        if(args.contains("snapNodes"))nodeEditor->snapNodes->setChecked(args["snapNodes"].toBool());
         for(auto key:{"expanded","minimap"}) if(args.contains(key)) {
             auto *action=QString(key)=="expanded"?nodeEditor->expandGraph:nodeEditor->minimap;
             if(action->isChecked()!=args[key].toBool())action->trigger();
@@ -126,7 +130,7 @@ QJsonObject Editor::workspaceTool(const QString &name,const QJsonObject &args,co
         Arr tabs;
         for(int i=0;i<toolShelf->count();++i) tabs.append(toolShelf->tabText(i));
         return {{"panels",state},{"cutscene",nodeEditor->cuts->state()},{"tools",tabs},{"expanded",nodeEditor->expandGraph->isChecked()},
-                {"minimap",nodeEditor->minimap->isChecked()}};
+                {"minimap",nodeEditor->minimap->isChecked()},{"snapNodes",nodeEditor->snapNodes->isChecked()},{"nodeGrid",nodeEditor->nodeGrid}};
     }
     if(name=="studio.pie") {
         const auto key=args["context"].toString();

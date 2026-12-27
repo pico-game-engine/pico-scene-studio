@@ -4,23 +4,24 @@
 #include <QRadialGradient>
 
 namespace king::animation {
-struct Graphics {
-    QHash<QString,QImage> images;
+struct Track {
+    int id;
+    QPoint origin;
     QList<QImage> frames;
 };
+struct Graphics {
+    QHash<QString,QImage> images;
+    QHash<int,QHash<QString,QList<QImage>>> clips;
+    QHash<int,QList<Track>> loops;
+    QList<QImage> frames;
+};
+QString loadClips(const QString &manifest,const QJsonObject &room,Graphics &target);
 // A modal preview or export owns the loaded sprites for its lifetime.
 inline thread_local Graphics *graphics=nullptr;
 inline QImage art(const QString &name,int i) {
     const auto file=name+QString::number(i)+".png";
     return graphics ? graphics->images.value(file) : QImage(":/examples/King/assets/graphics/"+file);
 }
-
-// Tracks are drawn back to front. The same small, keyed frames go to SD and Qt.
-struct Track {
-    int id;
-    QPoint origin;
-    QList<QImage> frames;
-};
 
 inline QImage canvas(int w,int h) {
     QImage frame(w,h,QImage::Format_ARGB32);
@@ -348,7 +349,7 @@ inline QList<Track> transformation() {
 }
 
 
-inline int roomFor(int stage) {return stage==10 ? 7 : stage>=8 ? 0 : stage;}
+inline int roomFor(int stage) {return stage>=13 ? stage-5 : stage==10 ? 7 : stage>=8 ? 0 : stage;}
 
 inline QList<Track> tracks(const QJsonObject &story,int stage) {
     QList<Track> layers;
@@ -385,7 +386,7 @@ inline QList<Track> tracks(const QJsonObject &story,int stage) {
             }
         });
     };
-    switch(room) {
+    if(!story["rooms"].toArray().at(room).toObject()["plain"].toBool()) switch(room) {
     case 0: candles({19,111}); candles({247,111}); break;
     case 1:
         effect({134,20,63,38},[](QPainter &p,int i){
@@ -430,14 +431,21 @@ inline QList<Track> tracks(const QJsonObject &story,int stage) {
         }); break;
     case 7: candles({79,79}); candles({222,79}); break;
     }
+    bool normal=stage<8 || stage>=13;
+    if(normal && graphics) layers+=graphics->loops.value(room);
     auto cast=story["rooms"].toArray()[room].toObject()["cast"].toArray();
     if(stage==8 || stage==9) cast=QJsonArray{QJsonArray{stage==8 ? 6 : 7,160,169},QJsonArray{8,246,184}};
     if(stage==12) cast=QJsonArray{QJsonArray{8,246,184}};
     if(stage==10) cast=QJsonArray{QJsonArray{6,161,182},QJsonArray{12,252,179}};
     if(stage==11) cast.append(QJsonArray{13,101,190});
+    int placement=0;
     for(auto entry:cast) {
         const auto row=entry.toArray();
-        layers.append(actor(row[0].toInt(),row[1].toInt(),row[2].toInt(),stage==11));
+        auto track=actor(row[0].toInt(),row[1].toInt(),row[2].toInt(),stage==11);
+        auto key="cast:"+QString::number(placement++);
+        if(normal && graphics && graphics->clips.value(room).contains(key))
+            track.frames=graphics->clips.value(room).value(key);
+        layers.append(track);
     }
     if(stage==12) layers.append(transformation());
     return layers;

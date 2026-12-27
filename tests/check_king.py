@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import shutil
+import time
 import zipfile
 
 root = Path(__file__).resolve().parents[1]
@@ -183,14 +184,147 @@ def play(final):
     return [names[k] for k in path]
 
 
-def tool(name="adventure.king", reject=False, **args):
-    params = dict(name=name, arguments=args)
+def tool(toolname="adventure.king", reject=False, **args):
+    params = dict(name=toolname, arguments=args)
     print(json.dumps(dict(id=1, jsonrpc="2.0", method="tools/call", params=params)), file=server.stdin, flush=True)
     reply = json.loads(server.stdout.readline())['result']
     assert reply["isError"] == reject, str(reply)[:500]
     if reject:
         return
     return reply['structuredContent']
+
+
+def check_authoring(work):
+    def edit(command, **args):
+        return tool(command, revision=tool("studio.status")["revision"], **args)
+
+    def save():
+        edit("scene.save", overwrite=True)
+
+    def spot(title, target):
+        return {"name": title, "x": 42, "rules": [["Go", "", target, ""]]}
+
+    # A ninth room must skip the special animation stages.
+    edit("project.create_level", name="Tower", duplicate=True)
+    assert tool(operation="inspect")["room"]["id"] == 8
+    assert tool(operation="play", fromRoom=True, keys=[])["view"][0] == 13
+    project = Path(tool("project.create", path="Harbour", starter="adventure")["project"])
+    assert not tool(operation="inspect")["room"]["spots"]
+    for file, op in (("room1.png", "background"), ("item1.png", "importSprite")):
+        shutil.copy(Path(__file__).resolve().parents[1]/"examples/King/assets/graphics"/file, Path(work)/file)
+        preview = edit("adventure.king", operation=op, path=file, preview=True)
+        path = preview.get("source") or preview["room"]["background"]
+        assert not (project.parent/path).exists()
+        applied = edit("adventure.king", operation=op, path=file, confirm=True)
+        assert (project.parent/path).exists()
+    save()
+    edit("project.create_level", name="Quay", kind="adventure", preview=True)
+    assert len(tool("project.inspect")["rooms"]) == 1
+    edit("project.create_level", name="Quay", kind="adventure")
+    quay = tool(operation="inspect")["room"]
+    quay["spots"] = [spot("Return", "@0")]
+    edit("adventure.king", operation="editRoom", room=quay, confirm=True)
+    save()
+    start = "scenes/Start.picoscene"
+    edit("project.set_opening", room="scenes/Quay.picoscene", overwrite=True)
+    assert tool(operation="play", keys=["enter"])["view"][0] == 1
+    edit("project.set_opening", room=start, overwrite=True)
+    room = tool(operation="inspect")["room"]
+    room.update(cast=[[9,119,194]], props=[[applied["source"],190,180]], spots=[spot("Gate", "@1")])
+    edit("adventure.king", operation="editRoom", room=room, confirm=True)
+    assert tool("project.inspect")["unreachable"] == []
+    player = tool(operation="sprite", kind="player")
+    assert len(player["frames"]) == 46
+    assert "Talk" in tool(operation="sprite", kind="cast", index=0)["frames"]
+    prop = dict(kind="props", index=0)
+    original = tool(operation="sprite", **prop)
+    change = dict(operation="editSprite", action="duplicate", ticks=2, pixels=[[0,0,"#ff00ccee"]], **prop)
+    preview = tool(preview=True, **change)
+    assert len(preview["frames"]) == 2 and preview["png"] != original["png"]
+    assert tool(operation="sprite", **prop)["png"] == original["png"]
+    tool(operation="editSprite", kind="cast", index=0, action="remove", preview=True, reject=True)
+    tool(operation="editSprite", pixels=[[999,0,"red"]], preview=True, reject=True, **prop)
+    edit("adventure.king", confirm=True, **change)
+    assert tool(operation="sprite", frame=1, **prop)["png"] == preview["png"]
+    edit("studio.undo")
+    assert len(tool(operation="sprite", **prop)["frames"]) == 1
+    edit("adventure.king", confirm=True, **change)
+    room=tool(operation="inspect")["room"]
+    room["walk"]=[160,220,42,170]
+    edit("adventure.king", operation="editRoom", room=room, confirm=True)
+    state=tool(operation="play", fromRoom=True, keys=["tick","tick","up","up","up"])
+    assert state["view"][2]==160 and state["motion"]["poses"][16]==1, state
+    assert tool(operation="play", fromRoom=True, keys=["enter"])["view"][0] == 1
+    assert tool(operation="play", fromRoom=True, keys=["enter"]*2)["view"][0] == 0
+    save()
+    edit("project.remove_level", room="scenes/Quay.picoscene", preview=True, reject=True)
+    assert tool("graph.list")["nodes"][2]["display"] == "Quay"
+    found = tool("graph.list", project=True, search="Return")
+    assert not found["errors"] and {row["room"] for row in found["results"]} == {"scenes/Quay.picoscene"}
+    assert tool("graph.list", project=True, search="Gate Quay")["results"][0]["index"] == 2
+    tool("graph.list", project=True, search="  ", reject=True)
+    assert tool("graph.open_editor", index=1, direction="downstream")["indices"] == [1,2]
+    assert tool("graph.open_editor", index=1, direction="upstream", preview=True)["indices"] == [0,1]
+    snap = edit("graph.update_node",index=0,x=29,y=-24,indices=[1],grid=20,preview=True)["nodes"]
+    assert (snap[0]["x"],snap[0]["y"],snap[1]["x"]) == (20,-20,235)
+    assert tool("graph.list")["nodes"][0]["x"] == 0
+    assert tool("graph.list", search="gate Quay")["matches"] == [0,1,2]
+    assert tool("graph.list", search="#3")["matches"] == [2]
+    assert tool("graph.list", search="never-matches")["matches"] == []
+    edit("graph.open_editor", index=3, reject=True)
+    edit("graph.open_editor", index=1, editCode=True, reject=True)
+    edit("graph.add_step", index=0, op="end", value="", preview=True, reject=True)
+    edit("graph.update_node", index=2, op="go", value="23", reject=True)
+    edit("graph.update_node", index=2, op="end", value="")
+    edit("graph.add_step", index=0, op="has", value="flag_access", preview=True)
+    assert len(tool("graph.list")["nodes"]) == 3
+    edit("graph.add_step", index=0, op="give", value="flag_access")
+    edit("graph.remove", indices=[2])
+    edit("studio.undo")
+    assert tool("graph.list")["nodes"][2]["value"] == "flag_access"
+    edit("graph.update_node", index=1, value="Pip: The gates are open.")
+    edit("graph.update_node", index=2, x=490, y=120)
+    edit("graph.update_node", index=2, input=0, reject=True)
+    edit("graph.add_step", index=0, op="give", value="Coin")
+    edit("graph.update_node", index=3, input=1)
+    assert tool("graph.list")["nodes"][2]["value"]=="Coin"
+    edit("studio.undo")
+    edit("studio.undo")
+    save()
+    tool("project.open", path=str(project))
+    assert tool(operation="inspect")["room"]["props"] == room["props"]
+    assert tool("graph.list")["nodes"][2]["y"]==120
+    assert tool(operation="sprite", frame=1, **prop)["png"] == preview["png"]
+    assert tool(operation="play", keys=["enter"]*4)["view"][-1]
+    edit("project.create_level", kind="adventure", name="Loft")
+    assert tool(operation="inspect")["room"]["id"] == 2
+    edit("project.open_level", room=start)
+    edit("project.remove_level", room="scenes/Quay.picoscene", confirm=True)
+    assert "scenes/Quay.picoscene" not in tool("project.inspect")["rooms"]
+    edit("project.open_level", room="scenes/Loft.picoscene")
+    assert tool(operation="play", fromRoom=True, keys=[])["view"][0] == 2
+    edit("project.open_level", room=start)
+    for kind in ("tiles", "room"):
+        edit("project.create_level", name=kind, kind=kind)
+        graph = {
+            "start": dict(kind="start", x=0, y=0, to=["n1"]),
+            "n1": dict(kind="level", x=240, y=0, scene=start, to=["n2", ""]),
+            "n2": dict(kind="level", x=490, y=0, scene=f"scenes/{kind}.picoscene", to=["n1", ""]),
+        }
+        edit("flow.save", graph=graph, overwrite=True)
+        edit("project.open_level", room=start)
+        tool("build.package", path=kind+".zip")
+        edit("play.project")
+        assert tool("play.inspect")["game"]["adventure"]
+        for _ in range(3):
+            tool("play.input", key="Return")
+        for _ in range(30):
+            if tool("play.inspect")["game"]["screen"] == "n2":
+                break
+            time.sleep(.02)
+        else:
+            raise AssertionError("Adventure completion did not advance Game Flow")
+        tool("play.stop")
 
 
 check_looking()
@@ -299,8 +433,11 @@ with tempfile.TemporaryDirectory() as work:
                 images = data[offsets[13]:offsets[14]]
                 assert images[:320*240] == images[320*240:2*320*240]
         image.write_bytes(original)
+        check_authoring(work)
         tool("project.create", path="next", starter="room")
         assert tool(operation="inspect")["dialogue"] == entries
+        tool("project.create_level", name="Talk", kind="adventure", revision=tool("studio.status")["revision"])
+        assert tool(operation="inspect")["room"]["name"] == "Talk"
         server.stdin.close()
     press(king.OK)
     press(king.CANCEL)

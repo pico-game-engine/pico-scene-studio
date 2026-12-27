@@ -191,6 +191,7 @@ class Editor : public QMainWindow {
     std::function<void(const QString &)> breakCommand;
     TileWorkspace *tileWorkspace = nullptr;
     king::Workspace *kingWorkspace = nullptr;
+    QAction *newLevelAction=nullptr,*backgroundAction=nullptr;
     QString editAdventure(const QJsonObject &draft,bool preview=false);
     QByteArray meshLayout;
     QSize meshSize;
@@ -261,7 +262,7 @@ class Editor : public QMainWindow {
     void createLevel(bool duplicate,QString source={},QString group={});
     QString removeLevel(const QString &relative,bool preview,QJsonObject &result);
     QString removeProps(bool preview);
-    QString writeLevel(QString name,bool duplicate,QString &relative,bool preview,QString source={},QString group={});
+    QString writeLevel(QString name,bool duplicate,QString &relative,bool preview,QString source={},QString group={},QString kind={});
     QString currentWorld(PlayWorld &source,Library &assets) const;
     QString applyHud(const ItemIndicator &hud);
     void applyWorldMap(Scene draft);
@@ -621,7 +622,12 @@ Editor::Editor() {
     actions.world=projects->addAction("World Map…");
     actions.browser=projects->addAction("Project Browser…");
     projectActions << actions.world;
-    projects->addAction("New level…",this,[this]{projectAction("new",{});});
+    newLevelAction=projects->addAction("New level…",this,[this]{projectAction("new",{});});
+    backgroundAction=projects->addAction("Background…",this,[this]{
+        if(kingWorkspace) kingWorkspace->editBackground();
+    });
+    backgroundAction->setToolTip("Choose, import or detach this adventure room’s background");
+    backgroundAction->setVisible(false);
     projectActions << projects->addAction("Duplicate level…",this,[this]{createLevel(true);});
     projectAssetsAction=projects->addAction("Project Assets…",this,[this]{showProjectAssets(project);});
     upgradeAction=projects->addAction("Upgrade Project…",this,&Editor::upgradeProject);
@@ -1320,6 +1326,14 @@ Editor::Editor() {
     propertiesPanel=new ObjectInspector(*this,side);
     inspectorPanel = new CanvasPanel(this, "Object Properties", "TransformInspector", propertiesPanel, CanvasPanel::Position::Inspector);
     nodeEditor = NodeEditor::create(scene,library);
+    editMenu->addAction(nodeEditor->findProjectNodes);
+    nodeEditor->currentRoom=[this]{return relativeProjectScene(project,file);};
+    nodeEditor->revealRoom=[this](const QString &room){
+        if(room!=relativeProjectScene(project,file))openRoom(room);
+        if(room!=relativeProjectScene(project,file))return false;
+        nodePanel->open();
+        return true;
+    };
     auto *liveNodes=options->addAction("Live node updates");
     liveNodes->setCheckable(true);
     liveNodes->setProperty("preferencePath","gameplay/liveNodes");
@@ -3560,7 +3574,19 @@ void Editor::edit(bool objectsChanged) {
 }
 QString Editor::editAdventure(const QJsonObject &draft,bool preview) {
     if(!kingWorkspace || draft["id"]!=scene.adventure["id"]) return "Choose the current adventure room.";
+    if(draft.contains("intro")!=scene.adventure.contains("intro"))
+        return "Keep the opening story in its original room.";
     auto issue=king::validateRoom(draft);
+    if(issue.isEmpty()) issue=king::checkClips(project,draft);
+    if(issue.isEmpty()) {
+        auto rooms=king::roomList(project,issue);
+        if(issue.isEmpty()) issue=king::checkExits(draft,rooms);
+        if(issue.isEmpty()) king::background(project,draft,issue);
+        for(auto raw:draft["props"].toArray()) {
+            if(!issue.isEmpty()) break;
+            king::propImage(project,raw.toArray().at(0).toString(),issue);
+        }
+    }
     if(!issue.isEmpty() || preview || draft==scene.adventure) return issue;
     beforeEdit("Edit adventure room");
     scene.adventure=draft;
@@ -3573,11 +3599,14 @@ void Editor::setUpWorkspace() {
     // Switching documents also discards any play session and its snapshot.
     const bool wasTiles = tileWorkspace || kingWorkspace;
     const bool adventure = !scene.adventure.isEmpty();
+    backgroundAction->setVisible(adventure);
+    newLevelAction->setIconText(adventure?"New Room":"New level");
     QList<QPair<CanvasPanel *, QSize>> dockSizes;
     if (scene.tiles) {
         for (auto *panel : sharedPanels)
             if (panel->toggleAction()->isChecked()) dockSizes.append({panel, panel->size()});
     }
+    if(kingWorkspace)nodeEditor->setAdventure(nullptr);
     if (wasTiles) {
         if(tileWorkspace) tileWorkspace->stop();
         delete takeCentralWidget();
@@ -3589,7 +3618,8 @@ void Editor::setUpWorkspace() {
         ribbon->setTiles(tiles);
         ribbon->tabs->setTabVisible(SceneRibbon::Gameplay,!adventure);
         if(adventure) ribbon->tabs->setTabText(SceneRibbon::Design,"Adventure");
-        for(auto *panel:sharedPanels) panel->setWorkspaceActive(!adventure);
+        for(auto *panel:sharedPanels) panel->setWorkspaceActive(!adventure || panel==nodePanel);
+        if(adventure) nodePanel->toggleAction()->setChecked(false);
     }
     if (!tiles) {
         // Both 3D views live in right-area docks. Qt needs a center that
@@ -3630,7 +3660,23 @@ void Editor::setUpWorkspace() {
         kingWorkspace=new king::Workspace(scene.adventure,project,[this](const auto &draft){
             return editAdventure(draft);
         },this);
+        nodeEditor->setAdventure(kingWorkspace);
+        kingWorkspace->openNodes=[this]{openNodes();};
         setCentralWidget(kingWorkspace);
+        auto fitGraph=[this]{
+            bool open=nodePanel->toggleAction()->isChecked();
+            kingWorkspace->graphVisible(open,nodeEditor->expandGraph->isChecked());
+            if(open)QTimer::singleShot(0,kingWorkspace,[this]{
+                auto dock=findChild<QDockWidget*>("Dock_NodeEditor");
+                if(!dock || dock->isFloating() || dock->isHidden())return;
+                auto edge=dockWidgetArea(dock);
+                if(edge!=Qt::TopDockWidgetArea && edge!=Qt::BottomDockWidgetArea)return;
+                int extent=nodeEditor->expandGraph->isChecked()?height():qBound(268,height()*2/5,344);
+                if(dock->height()<extent)nodePanel->restoreDockExtent({dock->width(),extent});
+            });
+        };
+        connect(nodePanel->toggleAction(),&QAction::toggled,kingWorkspace,fitGraph);
+        connect(nodeEditor->expandGraph,&QAction::toggled,kingWorkspace,fitGraph);
         auto *bar=new QToolBar("Adventure",ribbon->tiles);
         bar->setObjectName("AdventureTools");
         bar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -3648,6 +3694,11 @@ void Editor::setUpWorkspace() {
             rooms->setCurrentIndex(rooms->findData(relativeProjectScene(project,file)));
             QTimer::singleShot(0,kingWorkspace,[this,path]{openRoom(path);});
         });
+        bar->addAction(newLevelAction);
+        bar->addAction(backgroundAction);
+        bar->addAction(toolsForRibbon.nodes);
+        bar->addAction(toolsForRibbon.library);
+        bar->addAction(toolsForRibbon.flow);
         bar->addAction(toolsForRibbon.save);
         bar->addAction("Play Room",this,[this]{togglePlayAction->trigger();})->setToolTip("Play this room with empty pockets (F5)");
         bar->addAction(toolsForRibbon.game);
@@ -3895,7 +3946,7 @@ bool Editor::canReplace() {
     return answer == QMessageBox::Discard || (answer == QMessageBox::Save && save(false));
 }
 void Editor::playGame() {
-    if (kingWorkspace) { king::playProject(this,project,scene.adventure,false); return; }
+    if (kingWorkspace && !king::usesFlow(project) && !nodeEditor->flowEditor->draft()) { king::playProject(this,project,scene.adventure,false); return; }
     if (project.isEmpty() || !applyNodes(false,"Play Game")) return;
     if (stop->isEnabled()) stop->click();
     PlayWorld world;
@@ -3913,6 +3964,13 @@ void Editor::playGame() {
 }
 
 void Editor::openNodes() {
+    if(kingWorkspace) {
+        nodeEditor->showSceneRules();
+        nodeEditor->sync();
+        nodePanel->open();
+        nodeEditor->setFocus();
+        return;
+    }
     nodeEditor->target(objectNodes->isEnabled() ? selected : -1,
                        selected>=0 ? list->item(selected+1)->text() : QString(),project,true);
     nodePanel->open();
@@ -4061,6 +4119,12 @@ void Editor::newProject(bool useCurrent, Starter starter, QString folder, const 
         useCurrent ? "Create project from current level — name a new folder" : "Name the new project folder");
     if (folder.isEmpty() || !(useCurrent ? applyNodes() : canReplace())) return;
     QString manifest, error;
+    if(!useCurrent && starter==Starter::Adventure) {
+        error=createAdventure(folder,manifest,metadata);
+        if(error.isEmpty()) openDocument(manifest);
+        else QMessageBox::warning(this,"Create adventure",error);
+        return;
+    }
     PlayWorld source;
     if (!useCurrent) source = starterWorld(starter);
     else error=currentWorld(source,library);
@@ -4446,7 +4510,8 @@ QString Editor::removeProps(bool preview) {
 }
 
 QString Editor::removeLevel(const QString &relative,bool preview,QJsonObject &result) {
-    if(kingWorkspace) return "The King player uses eight fixed rooms. Edit their contents in Adventure.";
+    auto protectedRoom=king::removeIssue(project,relative);
+    if(!protectedRoom.isEmpty() && !project_assets::projectId(project).isEmpty()) return protectedRoom;
     if(project.isEmpty() || stop->isEnabled() || projectPlayer || isWindowModified() || nodeEditor->pending() ||
        nodeEditor->cuts->pending() || nodeEditor->designerPending() || nodeEditor->flowEditor->pending())return "Stop Play and save the project first.";
     if(relative==relativeProjectScene(project,file))return "Open a different level before removing this one.";
@@ -4537,7 +4602,7 @@ static QStringList buildRooms(const PlayWorld &world,const Library &assets) {
 }
 
 void Editor::buildApp(BuildTarget targetKind) {
-    if(kingWorkspace) {
+    if(kingWorkspace && !king::usesFlow(project) && !nodeEditor->flowEditor->draft()) {
         bool check=targetKind==BuildTarget::Check;
         if(!check && targetKind!=BuildTarget::Package) {
             QMessageBox::information(this,"Adventure","Use Package Game to build this PicoCalc adventure.");
@@ -4545,7 +4610,7 @@ void Editor::buildApp(BuildTarget targetKind) {
         }
         QString path;
         if(!check) {
-            path=QFileDialog::getSaveFileName(this,"New PicoCalc package","SlightlyDeadKing.zip","ZIP (*.zip)");
+            path=QFileDialog::getSaveFileName(this,"New PicoCalc package",QFileInfo(project).completeBaseName()+".zip","ZIP (*.zip)");
             if(path.isEmpty()) return;
         }
         auto result=king::projectCommand(project,scene.adventure,{{"operation",check?"check":"build"},{"confirm",true}},path);
@@ -4555,7 +4620,7 @@ void Editor::buildApp(BuildTarget targetKind) {
             QMessageBox::warning(this,"Adventure",buildLog);
         } else {
             if(check) checkRevision=revision;
-            else lastOutput=path;
+            else {lastOutput=packagePath=path;packageRevision=revision;}
             buildLog=check?"Adventure room data and artwork checked.":"PicoCalc game saved to "+path;
             statusBar()->showMessage(buildLog,6000);
         }
@@ -4722,6 +4787,10 @@ void Editor::buildApp(BuildTarget targetKind) {
 }
 
 void Editor::openScene(const QString &path, const QString &manifest, bool changeOpening) {
+    if(changeOpening) {
+        auto issue=king::openingIssue(manifest,relativeProjectScene(manifest,path));
+        if(!issue.isEmpty()) {QMessageBox::information(this,"Opening scene",issue);return;}
+    }
     if (changeOpening && QFileInfo(file) == QFileInfo(path)) {
         if (applyNodes() && updateManifest(manifest, "openingScene", relativeProjectScene(manifest, path)))
             nodeEditor->flowEditor->reset(project);

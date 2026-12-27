@@ -6,6 +6,7 @@
 #include "asset_document.hpp"
 #include "play_collision.hpp"
 #include "project.hpp"
+#include "king.hpp"
 #include "input_map.hpp"
 #include "game_package.hpp"
 #include "tile_storage.hpp"
@@ -44,7 +45,7 @@ QString readSceneFile(const QString &path, Library &library, Scene &scene,QStrin
     return error;
 }
 
-static QString copyExample(const QString &folder, QString &manifest, const QString &prefix) {
+static QString copyExample(const QString &folder, QString &manifest, const QString &prefix,const QJsonObject *blank=nullptr) {
     const QFileInfo target(folder);
     if(target.exists() || target.isSymLink()) return "Choose a new folder name for the project.";
     QTemporaryDir stage(target.dir().filePath(".studio-project-XXXXXX"));
@@ -60,9 +61,28 @@ static QString copyExample(const QString &folder, QString &manifest, const QStri
         if(!input.open(QIODevice::ReadOnly)) return input.errorString();
         QString relative=input.fileName().mid(prefix.size());
         auto bytes=input.readAll();
+        if(blank && relative.startsWith("assets/graphics/room")) continue;
+        if(blank && relative.endsWith(".picoscene") && !relative.startsWith("scenes/01 ")) continue;
         if(relative.endsWith(".picoproject") || relative.endsWith(".picoscene")) {
             auto doc=QJsonDocument::fromJson(bytes).object();
             doc["assetProject"]=id;
+            if(blank) {
+                if(relative.endsWith(".picoproject")) {
+                    auto game=*blank;
+                    game["board"]=3;
+                    game["adventure"]=true;
+                    if(!game.contains("title")) game["title"]=target.fileName();
+                    doc["game"]=game;
+                    doc["openingScene"]="scenes/Start.picoscene";
+                    QJsonArray art;
+                    for(auto path:doc["adventure"].toObject()["graphics"].toArray())
+                        if(!path.toString().startsWith("assets/graphics/room")) art.append(path);
+                    doc["adventure"]=QJsonObject{{"graphics",art}};
+                } else {
+                    relative="scenes/Start.picoscene";
+                    doc["adventure"]=king::emptyRoom(0,"Start");
+                }
+            }
             bytes=QJsonDocument(doc).toJson();
             if(relative.endsWith(".picoproject")) relative=name;
         }
@@ -81,6 +101,10 @@ static QString copyExample(const QString &folder, QString &manifest, const QStri
 
 QString createTennisExample(const QString &folder, QString &manifest) {
     return copyExample(folder,manifest,":/examples/PicoTennis/");
+}
+
+QString createAdventure(const QString &folder,QString &manifest,const QJsonObject &metadata) {
+    return copyExample(folder,manifest,":/examples/King/",&metadata);
 }
 
 QString createKingExample(const QString &folder, QString &manifest) {
@@ -231,7 +255,7 @@ QString loadPlayWorld(const QString &manifest, const QString &entryPath, const S
                 const auto err = readSceneFile(path, library, next);
                 if (!err.isEmpty()) return dest + ": " + err;
             }
-            if (next.tiles) return dest + ": a 3D door needs a 3D destination.";
+            if (next.tiles || !next.adventure.isEmpty()) return dest + ": a 3D door needs a 3D destination.";
             world.rooms.insert(dest,next);
             pending.append(dest);
         }
@@ -253,7 +277,7 @@ QString checkPlayerStarts(const PlayWorld &world, const Library &library, bool i
             if (!obj.event.destination.isEmpty() && (room->arena || world.rooms.value(obj.event.destination).arena))
                 return room.key()+": use a Game Flow level outcome to enter or leave an arena.";
         }
-        if (room->tiles || (!includeEntry && room.key() == world.entry)) continue;
+        if (!room->adventure.isEmpty() || room->tiles || (!includeEntry && room.key() == world.entry)) continue;
         const auto error = playerStartError(room.value(), library);
         if (!error.isEmpty()) return room.key() + ": " + error;
     }
@@ -648,8 +672,8 @@ static QByteArray playerSource(const PlayWorld &world, const Library &library, Q
     if (entry == world.rooms.cend()) { error = "Missing opening scene."; return {}; }
     error=game_input::validate(world.target.inputs);
     if(!error.isEmpty()) return {};
-    // Only games with named input need the PicoCalc press/release adapter.
-    bool namedInputs=!world.target.inputs.isEmpty();
+    // Named inputs and adventure walking both need matching key releases.
+    bool namedInputs=!world.target.inputs.isEmpty() || !world.adventureManifest.isEmpty();
     for(const auto &room:world.rooms) {
         const auto &rules=room.tiles ? room.tiles->rules : room.rules;
         for(const auto &rule:rules)
@@ -768,6 +792,7 @@ static QByteArray playerSource(const PlayWorld &world, const Library &library, Q
     QJsonObject offsets;
     bool sound = hasArena;
     for (auto room = world.rooms.cbegin(); room != world.rooms.cend(); ++room) {
+        if(!room->adventure.isEmpty()) continue;
         out.flush();
         offsets[room.key()] = records.size();
         for (const auto &row : room->rules) if (usesAction(row.toArray(),"cutscene") || usesAction(row.toArray(),"chime") || usesAction(row.toArray(),"sound") || usesAction(row.toArray(),"music") || usesAction(row.toArray(),"musicOnce") || usesAction(row.toArray(),"queueMusic") || usesAction(row.toArray(),"soundIdle")) sound=true;
@@ -802,7 +827,17 @@ GamePackage::Build buildGame(const PlayWorld &world,const Library &library,QStri
                              QStringList *bakedAssets,bool singleFile) {
     GamePackage::Build game;
     const auto compiler=singleFile ? QString() : GamePackage::findTool("mpy-cross");
-    game.module=playerSource(world,library,error,bakedAssets,singleFile ? nullptr : &game.data,!compiler.isEmpty());
+    // The host runs regular 3D or tile levels. Adventure levels own their
+    // renderer and a separate offset directory in the same SD data file.
+    if(!world.adventureManifest.isEmpty()) {
+        if(singleFile || world.flow.isEmpty()) {error="Use Package Game from an adventure room or connect it in Game Flow.";return {};}
+        if(!world.target.automatic && world.target.display.id!=3) {error="Adventure levels require a 320 × 320 PicoCalc target.";return {};}
+        auto host=world;
+        for(auto it=host.rooms.cbegin();it!=host.rooms.cend();++it)
+            if(it->adventure.isEmpty()) {host.entry=it.key();break;}
+        game.module=playerSource(host,library,error,bakedAssets,&game.data,!compiler.isEmpty());
+        if(error.isEmpty()) error=king::appendRuntime(game.module,game.data,world.adventureManifest,world.liveAdventure);
+    } else game.module=playerSource(world,library,error,bakedAssets,singleFile ? nullptr : &game.data,!compiler.isEmpty());
     if(error.isEmpty() && (game.module.isEmpty() || (!singleFile && game.data.isEmpty())))
         error="Missing game player or SD data.";
     if(!error.isEmpty()) return {};

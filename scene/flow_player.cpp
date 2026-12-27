@@ -1,4 +1,5 @@
 #include "score.hpp"
+#include "king.hpp"
 #include "game_flow.hpp"
 #include "viewport.hpp"
 #include "play_media.hpp"
@@ -78,6 +79,7 @@ class GameWindow final : public QDialog {
     QElapsedTimer elapsed;
     QString previousLevel;
     QJsonObject screen,backdrop,outcome,lastBranch;
+    QJsonArray adventureFlags;
     QImage backdropArt;
     int backdropChoice=0;
     QString kind;
@@ -101,7 +103,9 @@ class GameWindow final : public QDialog {
         clock.stop();
         if(level) {
             auto *view=dynamic_cast<Preview*>(level);
-            const auto data=view ? view->flowState() : tileFlowState(level);
+            auto state=level->property("adventureState");
+            const auto data=state.isValid()?state.toJsonObject():view ? view->flowState() : tileFlowState(level);
+            if(state.isValid()) adventureFlags=data["flags"].toArray();
             outcome={{"bag",data["bag"]},{"flags",data["flags"]},{"counters",data["counters"]},
                      {"objectives",data["objectives"]},{"tracked",data["tracked"]}};
         }
@@ -131,7 +135,7 @@ class GameWindow final : public QDialog {
             screen=world.flow[screenId].toObject();
             kind=screen["kind"].toString();
         }
-        if(kind=="over" || kind=="start" || kind=="menu") previousLevel.clear();
+        if(kind=="over" || kind=="start" || kind=="menu") {previousLevel.clear();adventureFlags={};}
         if(kind=="level" || kind=="exit") {player.stop();audio=PlayState{};}
         if(kind=="sound") {
             audio.effect=screen["clip"].toString();
@@ -150,7 +154,11 @@ class GameWindow final : public QDialog {
                 seed["carry"]=screen["carry"];
             }
             auto &room=world.rooms[path];
-            if (room.tiles) {
+            if(!room.adventure.isEmpty()) {
+                level=king::flowLevel(this,world.adventureManifest,world.liveAdventure,
+                                      room.adventure["id"].toInt(),adventureFlags,[this,path]{completed(path,false);});
+                if(!level){reject();return;}
+            } else if (room.tiles) {
                 level=playTileLevel(*room.tiles,this,world.target,[this,path](bool failed){completed(path,failed);},seed);
             } else {
                 auto *view=new Preview(room,library);
@@ -212,7 +220,10 @@ class GameWindow final : public QDialog {
                 data["report"]=view->inspectPlay();
                 data["room"]=view->currentRoom;
             }
-            else {
+            else if(level->property("adventureState").isValid()) {
+                data["state"]=level->property("adventureState").toJsonObject();
+                data["adventure"]=true;
+            } else {
                 data["state"]=tileFlowState(level);
                 data["report"]=tileLevelReport(level);
             }

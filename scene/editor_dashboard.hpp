@@ -15,6 +15,7 @@ void Editor::openDashboard() {
 dashboard::Model Editor::dashboardModel(bool capture) {
     using namespace dashboard;
     const bool game=!project.isEmpty(), tiles=scene.tiles.has_value();
+    const bool adventure=kingWorkspace!=nullptr;
     const auto &cmd=toolsForRibbon;
     const auto info=projectInfo(project);
     const auto target=GameTarget::read(info);
@@ -24,16 +25,17 @@ dashboard::Model Editor::dashboardModel(bool capture) {
     const auto filename=QFileInfo(project).completeBaseName();
     Model m;
     m.title=game ? (title.isEmpty() ? filename : title) : "Start a game";
-    m.subtitle=game ? QStringList{tiles ? "2D tile game" : scene.arena ? "3D arena" : "3D game",
+    m.subtitle=game ? QStringList{adventure ? "2D adventure" : tiles ? "2D tile game" : scene.arena ? "3D arena" : "3D game",
         QFileInfo(project).fileName(),info["version"].toString(),info["author"].toString()}.filter(QRegularExpression(".+")).join("   ·   ")
         : "Choose a starter, open a project or build on your current scene.";
     m.scene=current.isEmpty() ? "Untitled scene" : current;
     m.target=target.automatic ? "Automatic" : "Fixed screen";
     m.screen=target.display.label();
-    QWidget *view=tileWorkspace ? static_cast<QWidget*>(tileWorkspace) :
+    QWidget *view=kingWorkspace ? static_cast<QWidget*>(kingWorkspace) : tileWorkspace ? static_cast<QWidget*>(tileWorkspace) :
         preview->isVisible() ? static_cast<QWidget*>(preview) : static_cast<QWidget*>(layoutView);
     if(capture && view->isVisible()) m.preview=view->grab();
-    if(tiles) m.mapSize=QString("%1 × %2 tiles  ·  %3 gems").arg(scene.tiles->rows.value(0).size())
+    if(adventure) m.mapSize="320 × 240 room";
+    else if(tiles) m.mapSize=QString("%1 × %2 tiles  ·  %3 gems").arg(scene.tiles->rows.value(0).size())
                         .arg(scene.tiles->rows.size()).arg(scene.tiles->gemCount());
     else resourceBudget(scene,library,&m.peak);
 
@@ -60,7 +62,8 @@ dashboard::Model Editor::dashboardModel(bool capture) {
     if(game) {m.settings=setup; m.play=playProject;}
     const Task create{"New Game…","Start with an editable 2D or 3D preset.",route(startGame)};
     const Task open{"Open…","Continue a .picoproject or open a single scene.",route(openFile)};
-    const Task edit{tiles ? "Tile Map" : "Scene Editor", "Return to "+m.scene+".", [this]{
+    const Task edit{adventure ? "Room canvas" : tiles ? "Tile Map" : "Scene Editor", "Return to "+m.scene+".", [this]{
+        if(kingWorkspace){kingWorkspace->tool("Select");return;}
         ribbon->tabs->setCurrentIndex(SceneRibbon::Design);
         if(tileWorkspace) tileWorkspace->setFocus(); else preview->setFocus();
     }};
@@ -128,11 +131,25 @@ dashboard::Model Editor::dashboardModel(bool capture) {
         credits|=node.toObject()["kind"]=="credits";
     }
     auto count=[&](QString name,int n){m.counts.append({name,QString::number(n)});};
-    count(linked?"Connected levels":"Current scene",loaded.rooms.size());
-    if(!tiles) {count("Objects",objects); count("Unique models",models.size());}
-    count("Rules and events",ruleCount);
-    count("Music loops",tracks.size());
-    count("Sound effects",effects.size()+int(chime));
+    QJsonObject goal;
+    int connected=loaded.rooms.size();
+    if(game && (adventure || !loaded.adventureManifest.isEmpty())) {
+        auto stats=king::overview(project,scene.adventure,loaded.rooms.keys()+loaded.sets.keys());
+        goal=stats["goal"].toObject();
+        connected=stats["connected"].toInt();
+        ruleCount+=stats["actions"].toInt();
+        objects+=stats["sprites"].toInt();
+        end|=stats["completions"].toInt()>0;
+        count("Scenery comments",stats["comments"].toInt());
+    }
+    count(linked?"Connected levels":"Current scene",connected);
+    if(!tiles) count(adventure?"Sprites and objects":"Objects",objects);
+    if(!adventure && !tiles) count("Unique models",models.size());
+    count(adventure?"Actions and rules":"Rules and events",ruleCount);
+    if(!adventure) {
+        count("Music loops",tracks.size());
+        count("Sound effects",effects.size()+int(chime));
+    }
 
     const bool checked=checkRevision==revision && error.isEmpty();
     const bool packaged=packageRevision==revision && QFileInfo(packagePath).isFile() && error.isEmpty();
@@ -140,7 +157,7 @@ dashboard::Model Editor::dashboardModel(bool capture) {
         QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath()));
     };
     if(game) {
-        const int omitted=all.size()-loaded.rooms.size();
+        const int omitted=all.size()-connected;
         Page home{"Overview",Mark::Home,"Project progress",
             !error.isEmpty() ? error : nodeEditor->pending() ?
             "Scene counts reflect applied rules. Save your changes before release." :
@@ -149,7 +166,7 @@ dashboard::Model Editor::dashboardModel(bool capture) {
             {"Project created",filename+".picoproject",browser,Done},
             {"Target screen",target.display.label()+(target.automatic ? " preview" : ""),setup,Done},
             {"Levels and player start",!error.isEmpty() ? "Review the issue above." :
-                QString("%1 of %2 saved levels connected").arg(loaded.rooms.size()).arg(all.size()),
+                QString("%1 of %2 saved levels connected").arg(connected).arg(all.size()),
                 error.isEmpty() ? browser : route(cmd.check),error.isEmpty() ? Done : Attention},
             {"Victory condition",!goalIssue.isEmpty() ? goalIssue : end ? "Finish action or built-in goal found." : "Choose how the player wins.",
                 rules,!goalIssue.isEmpty() ? Attention : end ? Done : Pending},
@@ -159,6 +176,16 @@ dashboard::Model Editor::dashboardModel(bool capture) {
             {"Compatibility check",checked ? "Passed for this revision." : "Check the current game before sharing.",m.check,checked ? Done : Pending},
             {"Player package",packaged ? QFileInfo(packagePath).fileName() : "Create the playable ZIP.",packaged ? revealPackage : m.package,packaged ? Done : Pending}
         }};
+        if(adventure) {
+            home.tasks.removeAt(5); // No scene audio controls in the adventure player.
+            home.tasks[2].run=[this]{kingWorkspace->tool("Walk Area");};
+            if(!goal.isEmpty())home.tasks[3].run=[this,goal]{
+                auto path=goal["path"].toString();
+                if(relativeProjectScene(project,file)!=path)openRoom(path);
+                if(kingWorkspace && relativeProjectScene(project,file)==path)kingWorkspace->openEntry(goal);
+            };
+            home.tasks[3].detail=end?"Complete level action found.":"Add Complete level in the Node Editor.";
+        }
         m.pages.append(home);
     } else {
         m.pages.append({"Overview",Mark::Home,"Choose a starting point",
@@ -170,6 +197,25 @@ dashboard::Model Editor::dashboardModel(bool capture) {
     projectPage.tasks<<create<<open;
     if(game) projectPage.tasks<<archive;
     m.pages.append(projectPage);
+    if(adventure) {
+        auto tool=[this](QString name)->Run{return [this,name]{kingWorkspace->tool(name);};};
+        m.pages.append({"Assets",Mark::Group,"Room artwork","Choose a thumbnail, then place it on the canvas.",{
+            {"Background…","Choose or import a room image.",route(backgroundAction)},
+            {"Character","Place a character and edit its sprite and animation.",tool("Character")},
+            {"Object","Place a prop or import a PNG.",tool("Object")},
+            {"Player sprite and animation…","Paint the player poses in this room.",[this]{kingWorkspace->editSprite(true);}}}});
+        m.pages.append({"World",Mark::Map,"Rooms","Use exits within an adventure and Game Flow between game types.",{
+            edit,{"New Room…","Create an adventure room, tile map or 3D scene.",route(newLevelAction)},
+            {"Exit","Click in the room to choose a destination.",tool("Exit")},
+            {"Walk Area","Drag the walk boundaries and starting position.",tool("Walk Area")},viewFlow}});
+        m.pages.append({"Gameplay",Mark::Link,"Interactions","Give the player something to do.",{
+            {"Hotspot","Place a walk-up action.",tool("Hotspot")},{"Look","Place a scenery comment.",tool("Look")},
+            {"Node Editor","Edit dialogue, requirements, items and exits.",rules},viewFlow}});
+        m.pages.append({"Test",Mark::Debug,"Test","Try the room or the complete game.",{
+            {"Play Room","Start here with empty pockets.   F5",playScene},playTask,checkTask}});
+        m.pages.append({"Publish",Mark::Build,"Publish","Save before exporting.",{saveTask,checkTask,packageTask,archive,outputTask}});
+        return m;
+    }
     Page assetPage{"Assets",Mark::Group,"Assets","Create and reuse artwork, models and sound.",{}};
     if(game) assetPage.tasks.append({projectAssetsAction->isEnabled() ? "Project Assets…" : "Upgrade Project…",
         projectAssetsAction->isEnabled() ? "Review saved files, dependencies and unused assets." : "Create a copy with shared asset folders.",assets});
@@ -183,7 +229,7 @@ dashboard::Model Editor::dashboardModel(bool capture) {
     Page levels{"World",Mark::Map,"World","Build a room, set the player start and connect levels.",{edit}};
     if(game) {
         levels.tasks.append({"Project Browser…","Open a level or change the opening scene.",browser});
-        levels.tasks.append({"New level…",tiles ? "Start a new tile map." : "Start a new 3D room.",[this]{createLevel(false);}});
+        levels.tasks.append({"New level…","Add an adventure room, tile map or 3D scene.",[this]{createLevel(false);}});
         levels.tasks.append({"Duplicate level…","Copy the current level into scenes/ and open it for editing.",[this]{createLevel(true);}});
         if(!tiles && !scene.arena) levels.tasks.append({"World Map…","Connect rooms with doors and edit player starts.",world});
         levels.tasks<<viewFlow;
@@ -226,22 +272,47 @@ void Editor::createLevel(bool duplicate,QString source,QString group) {
         if(QMessageBox::question(this,"Save current level","Save the current scene and Game Flow before creating a level?",
             QMessageBox::Save|QMessageBox::Cancel)!=QMessageBox::Save || !save(false) || project.isEmpty()) return;
     }
-    const auto title=duplicate ? "Duplicate level" : "New level";
-    const auto name=QInputDialog::getText(this,title,"New level name",QLineEdit::Normal,
-        duplicate ? QFileInfo(source.isEmpty()?file:source).completeBaseName()+" copy" : QString()).trimmed();
+    QDialog dialog(this);
+    dialog.setWindowTitle(duplicate ? "Duplicate level" : "New level");
+    auto form=new QFormLayout(&dialog);
+    auto field=new QLineEdit;
+    field->setObjectName("LevelName");
+    if(duplicate)field->setText(QFileInfo(source.isEmpty()?file:source).completeBaseName()+" copy");
+    form->addRow("New level name",field);
+    auto type=new QComboBox(&dialog);
+    type->setObjectName("LevelType");
+    if(!duplicate && !project_assets::projectId(project).isEmpty()) {
+        type->addItem("2D Adventure room","adventure");
+        type->addItem("2D Tile map","tiles");
+        type->addItem("3D Scene","room");
+        type->setCurrentIndex(kingWorkspace?0:scene.tiles?1:2);
+        form->addRow("Scene type",type);
+    } else type->hide();
+    auto buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
+    buttons->button(QDialogButtonBox::Ok)->setText(duplicate?"Duplicate":"Create");
+    auto validate=[=]{buttons->button(QDialogButtonBox::Ok)->setEnabled(!field->text().trimmed().isEmpty());};
+    connect(field,&QLineEdit::textChanged,&dialog,validate);
+    validate();
+    connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+    connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    form->addRow(buttons);
+    dialog.setMinimumWidth(360);
+    field->selectAll();
+    if(dialog.exec()!=QDialog::Accepted)return;
+    const auto kind=type->currentData().toString();
+    const auto name=field->text().trimmed();
     if(name.isEmpty()) return;
     QString relative;
-    auto issue=writeLevel(name,duplicate,relative,false,source,group);
-    if(!issue.isEmpty()) {QMessageBox::warning(this,title,issue);return;}
+    auto issue=writeLevel(name,duplicate,relative,false,source,group,kind);
+    if(!issue.isEmpty()) {QMessageBox::warning(this,dialog.windowTitle(),issue);return;}
     const auto path=QFileInfo(project).absoluteDir().filePath(relative);
     openRoom(relative);
     if(QFileInfo(file)==QFileInfo(path))
-        statusBar()->showMessage(scene.tiles ? "Level created. Connect it in Game Flow." :
+        statusBar()->showMessage(kingWorkspace ? "Add an exit to another room or connect this level in Game Flow." : scene.tiles ? "Level created. Connect it in Game Flow." :
             "Level created. Connect it in Game Flow or World Map.",8000);
 }
 
-QString Editor::writeLevel(QString name,bool duplicate,QString &relative,bool preview,QString source,QString group) {
-    if(kingWorkspace) return "The King player uses eight fixed rooms. Edit their contents in Adventure.";
+QString Editor::writeLevel(QString name,bool duplicate,QString &relative,bool preview,QString source,QString group,QString kind) {
     auto folder=QFileInfo(project).absoluteDir();
     relative="scenes/"+name+(name.endsWith(".picoscene",Qt::CaseInsensitive)?"":".picoscene");
     const auto path=folder.filePath(relative);
@@ -255,12 +326,28 @@ QString Editor::writeLevel(QString name,bool duplicate,QString &relative,bool pr
     auto data=QJsonDocument::fromJson(manifest.readAll()).object()["explorer"].toObject();
     manifest.close();
     if(!group.isEmpty() && !data["groups"].toArray().contains(group))return "Choose an existing level group.";
-    if(preview) return {};
+    if(!kind.isEmpty() && (duplicate || !QStringList{"adventure","tiles","room"}.contains(kind)))
+        return "Choose adventure, tiles or room for a new level.";
+    if(kind.isEmpty()) kind=kingWorkspace?"adventure":scene.tiles?"tiles":"room";
+    QString origin;
     if(duplicate) {
-        if(!QFile::copy(source.isEmpty()?file:folder.filePath(source),path)) return "Could not copy the current level.";
+        origin=source.isEmpty()?relativeProjectScene(project,file):source;
+        Scene saved;
+        auto assets=library;
+        auto issue=readSceneFile(folder.filePath(origin),assets,saved);
+        if(!issue.isEmpty()) return issue;
+        kind=saved.adventure.isEmpty()?"copy":"adventure";
+    }
+    Scene blank;
+    if(kind=="adventure") {
+        auto issue=king::createRoom(project,QFileInfo(path).completeBaseName(),origin,blank.adventure);
+        if(!issue.isEmpty()) return issue;
+    }
+    if(preview) return {};
+    if(kind=="copy") {
+        if(!QFile::copy(folder.filePath(origin),path)) return "Could not copy the current level.";
     } else {
-        Scene blank;
-        if(scene.tiles)blank.tiles=TileGame::starter();
+        if(kind=="tiles") blank.tiles=TileGame::starter();
         auto bytes=serialize(blank,library);
         const auto id=project_assets::projectId(project);
         if(!id.isEmpty()) {

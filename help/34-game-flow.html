@@ -39,7 +39,7 @@
 <li>Drag the first level’s <b>Completed</b> pin to <b>cave</b>. To show a title between levels, add <b>Transition</b>, connect <b>Completed</b> to it and connect <b>Next</b> to <b>cave</b>. Set its text to “The cave”.</li>
 <li>Click <b>Save Flow</b> and <b>Play Game</b>. Collect the gems and press Enter. The title fades in and out, then the second map opens with a fresh score.</li>
 </ol>
-<p>Use tile maps together or 3D levels together in a project. A level starts at its saved player start. <b>Completed</b> follows collecting all gems, winning an arena, an <b>End game</b> rule or a finishing object event. An unconnected outcome restarts that level when you confirm.</p>
+<p>You can mix <a href="56-adventure.html">adventure rooms</a> with tile maps or with 3D levels. Use <b>Complete level / End game</b> on an interaction to follow its level’s <b>Completed</b> wire. The adventure remembers items and flags between visits during the same run. Tile and 3D levels cannot share a Game Flow. A level starts at its saved player start. <b>Completed</b> follows collecting all gems, winning an arena, an <b>End game</b> rule or a finishing object event. An unconnected outcome restarts that level when you confirm.</p>
 <p>Blue dashed links show existing <a href="10-events.html">Go to scene</a> doors. Edit those destinations on the object. Doors keep inventory and collected objects across rooms. Game Flow level changes start a fresh session. Use level outcomes for arena transitions.</p>
 <h2>Offer Retry after a failure</h2>
 <ol>

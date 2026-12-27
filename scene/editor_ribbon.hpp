@@ -61,7 +61,8 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
 
     auto *nodeToggle=nodePanel->toggleAction();
     using Page=NodeEditor::Page;
-    bindPanel("nodeEditor",cmd.nodes,nodeToggle,[this]{openNodes();});
+    auto syncNodes=bindPanel("nodeEditor",cmd.nodes,nodeToggle,[this]{openNodes();},
+        [this]{return nodeEditor->page()==Page::Rules || nodeEditor->page()==Page::Object;});
     auto syncFlow=bindPanel("flow",cmd.flow,nodeToggle,
         [this]{nodePanel->open();nodeEditor->showFlow();nodeEditor->setFocus();},
         [this]{return nodeEditor->page()==Page::Flow;});
@@ -404,7 +405,7 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
     test->action(cmd.debug);
     test->action(cmd.inspector);
     auto *graphView=ribbon->group(R::Gameplay,"Graph view");
-    for(auto *action:{nodeEditor->expandGraph,nodeEditor->minimap}) {
+    for(auto *action:{nodeEditor->expandGraph,nodeEditor->minimap,nodeEditor->snapNodes,nodeEditor->gridSpacing}) {
         indexCommand(action,"Gameplay › "+action->text());
         graphView->action(action);
     }
@@ -468,7 +469,7 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
         }
     };
     syncRibbonHealth=[=] {
-        syncFlow();syncLibrary();syncSettings();syncLogic();syncRules();
+        syncNodes();syncFlow();syncLibrary();syncSettings();syncLogic();syncRules();
         graph->showWhen(nodeEditor->sceneRulesVisible());
         rules->showWhen(nodeEditor->sceneRulesVisible());
         graphView->showWhen(nodeEditor->sceneRulesVisible());

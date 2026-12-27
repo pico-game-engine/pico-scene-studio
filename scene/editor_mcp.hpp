@@ -7,6 +7,7 @@
 #include "editor_mcp_design.hpp"
 #include "editor_mcp_terrain.hpp"
 #include "editor_mcp_assets.hpp"
+#include "node_navigation.hpp"
 #include "editor_mcp_workspace.hpp"
 #include "editor_mcp_layers.hpp"
 #include "editor_mcp_city.hpp"
@@ -364,7 +365,93 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
     if(args.contains("revision") && args["revision"].toInt()!=revision)
         return error("Stale revision. Inspect the scene again.");
     if(args.contains("path") && target.isEmpty()) return error("Choose a path inside the workspace.");
+    if(name=="graph.list" && args["project"].toBool()) {
+        if(project.isEmpty() || args["search"].toString().trimmed().isEmpty())
+            return error("Choose a project and supply a search term.");
+        auto result=nodeEditor->projectNodes(args["search"].toString());
+        result["revision"]=revision;
+        return result;
+    }
+    if(name=="graph.open_editor" && (args.contains("direction") || args.contains("preview"))) {
+        if(args.contains("nodeId") || args.contains("editCode") || !args.contains("direction"))
+            return error("For graph selection supply index and direction only.");
+        const bool preview=args["preview"].toBool();
+        if(nodeEditor->codePending() || nodeEditor->cuts->pending())
+            return error("Finish the code or cutscene edit first.");
+        auto result=nodeEditor->selectLinked(args["index"].toInt(-1),args["direction"].toString(),preview);
+        if(!preview && !result.contains("error"))nodePanel->open();
+        result["revision"]=revision;
+        return result;
+    }
     if(kingWorkspace) {
+        if(name=="graph.open_editor") {
+            if(args.contains("nodeId") || args["editCode"].toBool())
+                return error("Adventure steps use an index from graph.list and have no code editor.");
+            const int index=args["index"].toInt(-1);
+            const auto rows=king::graph(scene.adventure,kingWorkspace->rooms())["nodes"].toArray();
+            if(index<0 || index>=rows.size())return error("No such adventure step.");
+            QTimer::singleShot(0,kingWorkspace,[this,index,expected=revision]{
+                if(revision!=expected)return;
+                openNodes();
+                nodeEditor->openNodeEditor(index);
+            });
+            return {{"queued",true}};
+        }
+        if(name=="graph.list" || name=="graph.add_step" || name=="graph.update_node" || name=="graph.remove") {
+            QString issue;
+            auto rooms=king::roomList(project,issue);
+            auto draft=scene.adventure;
+            if(name!="graph.list") {
+                if(args["revision"].toInt(-1)!=revision) return error("Inspect graph.list for the current revision.");
+                auto input=args;
+                if(name=="graph.remove") {
+                    auto indices=args["indices"].toArray();
+                    if(indices.size()!=1) return error("Select a single adventure step by index.");
+                    input["index"]=indices.at(0);
+                }
+                if(issue.isEmpty() && name=="graph.update_node" &&
+                   (args.contains("grid") || args.contains("indices") || args.contains("x") || args.contains("y"))) {
+                    QVector<QPointF> positions;
+                    for(QJsonValue row:king::graph(draft,rooms)["nodes"].toArray())
+                        positions.append({row["x"].toDouble(),row["y"].toDouble()});
+                    QMap<int,QPointF> moves;
+                    issue=studio_nodes::planMove(args,args["index"].toInt(-1),positions,moves);
+                    for(auto it=moves.begin();issue.isEmpty() && it!=moves.end();++it)
+                        issue=king::changeNode(draft,rooms,name,{{"index",it.key()},{"x",it->x()},{"y",it->y()}});
+                } else if(issue.isEmpty())issue=king::changeNode(draft,rooms,name,input);
+                if(issue.isEmpty()) issue=editAdventure(draft,args["preview"].toBool());
+            }
+            if(!issue.isEmpty())return error(issue);
+            auto result=king::graph(draft,rooms);
+            if(args.contains("search")) result["matches"]=studio_nodes::searchAdventure(scene,result["nodes"].toArray(),args["search"].toString());
+            result["revision"]=revision;
+            return result;
+        }
+        if(name=="adventure.king" && (args["operation"]=="sprite" || args["operation"]=="editSprite")) {
+            bool change=args["operation"]=="editSprite",preview=args["preview"].toBool();
+            if(change && !preview && (!args["confirm"].toBool() || args["revision"].toInt(-1)!=revision))
+                return error("Provide current revision and confirm=true to edit a sprite.");
+            auto draft=scene.adventure;
+            QJsonObject result;
+            auto issue=king::spriteCommand(project,draft,args,result);
+            if(issue.isEmpty() && change) issue=editAdventure(draft,preview);
+            if(!issue.isEmpty())return error(issue);
+            result["revision"]=revision;
+            result["applied"]=change && !preview;
+            return result;
+        }
+        if(name=="adventure.king" && (args["operation"]=="background" || args["operation"]=="importSprite")) {
+            bool preview=args["preview"].toBool();
+            if(!preview && (!args["confirm"].toBool() || !args.contains("revision")))
+                return error("Provide revision and confirm=true to import a background.");
+            auto draft=scene.adventure;
+            bool sprite=args["operation"]=="importSprite";
+            auto issue=king::importBackground(project,target,draft,preview,sprite);
+            if(sprite && issue.isEmpty())return {{"source",draft["source"]},{"preview",preview},{"revision",revision}};
+            if(issue.isEmpty() && !preview) issue=editAdventure(draft);
+            if(!issue.isEmpty()) return error(issue);
+            return {{"room",draft},{"revision",revision},{"applied",!preview}};
+        }
         if(name=="adventure.king" && args["operation"]=="editRoom") {
             bool preview=args["preview"].toBool();
             if(!preview && (!args["confirm"].toBool() || !args.contains("revision")))
@@ -374,7 +461,7 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
             if(!issue.isEmpty()) return error(issue);
             return {{"room",draft},{"revision",revision},{"applied",!preview}};
         }
-        if(name=="adventure.king" || name=="build.package" || name=="build.check") {
+        if(name=="adventure.king" || ((name=="build.package" || name=="build.check") && !king::usesFlow(project) && !nodeEditor->flowEditor->draft())) {
             auto request=args;
             if(name=="build.package") {
                 if(!target.endsWith(".zip",Qt::CaseInsensitive)) return error("Choose a new ZIP path.");
@@ -385,19 +472,20 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
             auto result=king::projectCommand(project,scene.adventure,request,target);
             result["revision"]=revision;
             if(request["operation"]=="inspect") result["canUndo"]=history.canUndo();
+            if(!result.contains("error") && request["operation"]=="check")checkRevision=revision;
             if(!result.contains("error") && request["operation"]=="build") {
-                lastOutput=target;
+                packageRevision=revision;
+                lastOutput=packagePath=target;
                 result["compiled"]=true;
             }
             return result;
         }
-        if(name.startsWith("play.")) return error("Use adventure.king play with keys and optional fromRoom=true.");
-        if(name=="project.set_opening") return error("The opening spell uses the Throne Room.");
+        if(name=="play.start") return error("Use play.project for Game Flow or adventure.king play for a single room.");
         if(name.startsWith("graph.") || name.startsWith("tiles.") || name.startsWith("world.") ||
-           name.startsWith("terrain.") || name.startsWith("city.") || name.startsWith("flow.") ||
+           name.startsWith("terrain.") || name.startsWith("city.") ||
            name=="prefab.insert" || name.startsWith("hud.") ||
            (name.startsWith("scene.") && !QStringList{"scene.open","scene.new","scene.save","scene.copy","scene.inspect","scene.objects"}.contains(name)) ||
-           (name.startsWith("build.") && name!="build.output"))
+           (name.startsWith("build.") && !QStringList{"build.output","build.check","build.package"}.contains(name)))
             return error("Use adventure.king to inspect, edit, play or package this project.");
     }
     if(name=="midi.live") {
@@ -868,7 +956,7 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
                 if(path(root,file).isEmpty() || !rooms.contains(relativeProjectScene(project,file)))
                     return error("Open a saved project level first.");
                 const bool preview=args["preview"].toBool();
-                auto issue=writeLevel(args["name"].toString().trimmed(),args["duplicate"].toBool(),room,preview,args["sourceRoom"].toString(),args["parent"].toString());
+                auto issue=writeLevel(args["name"].toString().trimmed(),args["duplicate"].toBool(),room,preview,args["sourceRoom"].toString(),args["parent"].toString(),args["kind"].toString());
                 if(!issue.isEmpty()) return error(issue);
                 if(preview) return {{"room",room},{"revision",revision}};
             } else if(!rooms.contains(room)) return error("Choose a room from project.inspect.");
@@ -886,8 +974,8 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
         } else if(name=="project.create") {
             const QStringList starters{"room","keydoor","tiles","exploration","maze","escape","dungeon","quest","mystery","arena"};
             int id=starters.indexOf(args["starter"].toString());
-            if(id<0 && args["starter"]!="picoTennis" && args["starter"]!="king") return error("Unknown starter.");
-            auto issue=args["starter"]=="king"?createKingExample(target,manifest):id<0?createTennisExample(target,manifest):createProject(target,starterWorld(Starter(id)),library,manifest);
+            if(id<0 && args["starter"]!="picoTennis" && args["starter"]!="king" && args["starter"]!="adventure") return error("Unknown starter.");
+            auto issue=args["starter"]=="adventure"?createAdventure(target,manifest):args["starter"]=="king"?createKingExample(target,manifest):id<0?createTennisExample(target,manifest):createProject(target,starterWorld(Starter(id)),library,manifest);
             if(!issue.isEmpty()) return error(issue);
         } else if(name=="project.open") manifest=target;
         if(!level && !manifest.isEmpty()) {
@@ -906,6 +994,8 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
         if(manifest.isEmpty()) manifest=owner;
         if(name=="project.set_opening") {
             const auto room=relativeProjectScene(project,source);
+            issue=king::openingIssue(project,room);
+            if(!issue.isEmpty()) return error(issue);
             if(args["preview"].toBool()) return {{"openingRoom",room},{"revision",revision}};
             if(!args["overwrite"].toBool()) return error("Changing the opening scene requires overwrite=true.");
             issue=writeManifest(project,"openingScene",room);
@@ -1199,8 +1289,10 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
             }
             catalog.append(block);
         }
-        return {{"objectTriggers",kind==GameKind::Room?studio_nodes::triggerChoices():Arr{}},{"catalog",catalog},{"revision",revision},{"nodes",nodes},{"rules",rows},{"triggers",Arr::fromStringList(v.triggers)},
+        Obj result{{"objectTriggers",kind==GameKind::Room?studio_nodes::triggerChoices():Arr{}},{"catalog",catalog},{"revision",revision},{"nodes",nodes},{"rules",rows},{"triggers",Arr::fromStringList(v.triggers)},
                 {"conditions",Arr::fromStringList(v.tests)},{"actions",Arr::fromStringList(v.actions)}};
+        if(args.contains("search"))result["matches"]=studio_nodes::searchRules(scene,graph,args["search"].toString());
+        return result;
     }
     if(name=="graph.presets" && !args.contains("nodeId") && !args.contains("index")) {
         Arr presets;
@@ -1500,6 +1592,15 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
         if(args["saveScene"].toBool() && (recovered || path(root,file).isEmpty()))
             return error("Save to a workspace scene first.");
         if(args.contains("source") && args["source"].toObject().isEmpty()) return error("Supply the MIDI source and conversion settings.");
+    } else if(name=="graph.update_node" &&
+              (args.contains("grid") || args.contains("indices") || args.contains("x") || args.contains("y"))) {
+        QVector<QPointF> positions;
+        for(const auto &node:graph)positions.append(node.pos);
+        QMap<int,QPointF> moves;
+        auto issue=studio_nodes::planMove(args,targetIndex,positions,moves);
+        if(!issue.isEmpty())return error(issue);
+        for(auto it=moves.begin();it!=moves.end();++it)graph[it.key()].pos=it.value();
+        details["index"]=targetIndex;
     } else if(name=="graph.update_node" && args.contains("trigger")) {
         if(targetIndex<0 || targetIndex>=graph.size())return error("Choose an object trigger.");
         for(auto it=args.begin();it!=args.end();++it)if(!QStringList{"index","nodeId","revision","trigger","preview"}.contains(it.key()))

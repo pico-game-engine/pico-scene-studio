@@ -404,6 +404,21 @@ void SceneRibbon::layoutRibbon() {
     tiles->setGeometry(5,0,w-10,h);
     for(auto *g:groups)if(brush || tab!=g->tab || !g->available)g->panel->hide();
     if(brush){
+        if(auto *bar=tiles->findChild<QToolBar*>("AdventureTools")) {
+            if(auto *rooms=bar->findChild<QComboBox*>())
+                rooms->setMaximumWidth(qBound(96,w/6,240));
+            for(auto *action:bar->actions()) {
+                auto *button=qobject_cast<QToolButton*>(bar->widgetForAction(action));
+                if(!button || action->icon().isNull())continue;
+                button->setAccessibleName(action->text().remove('&'));
+                button->setToolButtonStyle(w<920?Qt::ToolButtonIconOnly:Qt::ToolButtonTextBesideIcon);
+            }
+            if(auto *overflow=bar->findChild<QToolButton*>("qt_toolbar_ext_button")) {
+                overflow->setToolTip("More adventure commands");
+                overflow->setAccessibleName(overflow->toolTip());
+                overflow->setArrowType(Qt::RightArrow);
+            }
+        }
         if(auto *bar=tiles->findChild<QToolBar*>("TileBrushes")) {
             bar->setToolButtonStyle(w<940?Qt::ToolButtonIconOnly:Qt::ToolButtonTextBesideIcon);
             // Keep the two menu names beside their icons when brushes shrink.

@@ -117,10 +117,12 @@ QJsonObject Editor::projectTool(const QString &name,const QJsonObject &args,cons
             {"revision",revision},{"currentRoom",current},{"openingRoom",header["openingScene"]},
             {"flowConfigured",header.contains("flow")},{"sharedAssets",!project_assets::projectId(project).isEmpty()}};
         result["explorer"]=explorer->inspect(scene,library,explorerFlow());
-        if(kingWorkspace) {
-            result["adventure"]="king";
+        if(kingWorkspace && !king::usesFlow(project)) {
+            result["adventure"]=header["game"].toObject()["king"].toBool()?"king":"adventure";
             result["entry"]=header["openingScene"];
-            result["unreachable"]=Arr{};
+            auto stats=king::overview(project,scene.adventure,{header["openingScene"].toString()});
+            result["adventureStats"]=stats;
+            result["unreachable"]=stats["unreachable"];
             return result;
         }
         PlayWorld world;
@@ -132,6 +134,11 @@ QJsonObject Editor::projectTool(const QString &name,const QJsonObject &args,cons
             result["cutsceneSets"]=Arr::fromStringList(world.sets.keys());
             for(const auto &room:world.sets.keys())rooms.removeAll(room);
             result["unreachable"]=Arr::fromStringList(rooms);
+            if(!world.adventureManifest.isEmpty()) {
+                auto stats=king::overview(project,scene.adventure,world.rooms.keys()+world.sets.keys());
+                result["adventureStats"]=stats;
+                result["unreachable"]=stats["unreachable"];
+            }
             issue=checkPlayerStarts(world,assets,true);
         }
         if(!issue.isEmpty()) result["playError"]=issue;

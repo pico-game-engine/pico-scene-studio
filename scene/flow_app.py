@@ -3,6 +3,7 @@ from gc import collect
 
 _level_start, _level_run, _level_stop = start, run, stop
 _screen = None
+_adventure_flags = []
 
 
 def _record(offset):
@@ -131,7 +132,14 @@ def _visit(vm, target, key=None):
     global _screen, _choice, _since, _frame_time, _previous, _failed, _mode, _center_held, _held, ENTRY, GAME
     if _screen and _screen["kind"]=="sound":
         _audio_action(vm,"stopSound","")
-    if _screen and _screen["kind"]=="level":
+    global _adventure_flags
+    if _screen and "adventure" in _screen:
+        _adventure_flags = list(adv_game.flags)
+        _previous_level = _screen["scene"]
+        _journal = ({},"")
+        _outcome = ({},set(_adventure_flags),{key:1 for key in adv_game.items()})
+        adv_stop(vm)
+    elif _screen and _screen["kind"]=="level":
         items = _items if TILES else _inventory
         _previous_level = "" if _failed else (_screen["scene"] if TILES else _room)
         _journal = (dict(_objectives),_tracked)
@@ -166,6 +174,7 @@ def _visit(vm, target, key=None):
         return
     if kind in ("start","menu","over","exit"):
         _previous_level = ""
+        _adventure_flags = []
     if kind=="level":
         _carry_next = None
         if _previous_level and _previous_level!=_screen["scene"] and _screen.get("carry"):
@@ -173,7 +182,10 @@ def _visit(vm, target, key=None):
         _journal = ({},"")
         _outcome = ({},set(),{})
         _failed = False
-        if TILES:
+        if "adventure" in _screen:
+            if not adv_start(vm, ADVENTURE_OFFSET, _screen["adventure"], _adventure_flags):
+                vm.back()
+        elif TILES:
             GAME = _record(_screen["map"])
             _level_start(vm)
             _mode = "walking"
@@ -193,6 +205,8 @@ def _visit(vm, target, key=None):
 
 
 def start(vm):
+    global _adventure_flags
+    _adventure_flags = []
     global _screen, _outcome, _previous_level, _carry_next
     _previous_level, _carry_next = "", None
     _outcome = ({},set(),{})
@@ -215,7 +229,11 @@ def run(vm, key=None):
     if kind!="level":
         _tick_audio(vm)
     confirm = press and key==BUTTON_CENTER
-    if kind=="level":
+    if "adventure" in _screen:
+        adv_run(vm,key)
+        if adv_game.completed:
+            _visit(vm,_screen["to"][0] or LEVELS[_screen["scene"]],key)
+    elif kind=="level":
         done = _mode=="won" if TILES else bool(_ending)
         if done:
             _quiet(vm)
@@ -246,7 +264,9 @@ def stop(vm):
     _quiet(vm)
     global _screen, GAME, _outcome
     _outcome = None
-    if _screen and _screen["kind"]=="level":
+    if _screen and "adventure" in _screen:
+        adv_stop(vm)
+    elif _screen and _screen["kind"]=="level":
         _level_stop(vm)
         if TILES:
             GAME = None

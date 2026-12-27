@@ -170,7 +170,10 @@ def label(token):
 
 
 class Game:
-    def __init__(self, read, slot):
+    def __init__(self, read, slot, info=None):
+        self.info = info or {}
+        self.royal = self.info.get('king', True)
+        self.completed = False
         self.last_words, self.lines = None, []
         self.examined = set()
         self.read = read
@@ -187,8 +190,8 @@ class Game:
         self.pickup = self.reward = self.traveler = -1
         self.elapsed = 0
         self.loot = []
-        self.move(0, 100)
-        self.choose('A Slightly Dead King', ['New game', 'Continue', 'Controls'], 'title')
+        self.move(self.info.get('start', 0), 100)
+        self.choose(self.info.get('title', 'A Slightly Dead King'), ['New game', 'Continue', 'Controls'], 'title')
 
     def move(self, room, x=42):
         self.room = room
@@ -196,7 +199,9 @@ class Game:
         self.pose = self.step = 0
         self.place = None
         gc.collect()
-        self.place = self.read(room)
+        self.place = self.read(room if room < 8 else room+5)
+        self.walk = self.place.get('walk', (191, 234, x, 215))
+        self.x, self.y = self.walk[2], self.walk[3]
         self.look_cursor = 0
 
     def has(self, conditions):
@@ -241,7 +246,7 @@ class Game:
                     self.loot.append(_ITEMS.index(v))
                 if v in _REWARDS:
                     self.reward = _REWARDS.index(v)
-                if v == 'feast':
+                if self.royal and v == 'feast':
                     self.traveler = 7
         self.pending = []
 
@@ -297,7 +302,7 @@ class Game:
 
     def apply(self, rule):
         self.actions = []
-        self.talk(rule[3], rule[2])
+        self.talk(rule[3] or ('The End' if 'end' in rule[2].split() else ''), rule[2])
 
     def use(self, item):
         spot = self.target()
@@ -323,6 +328,9 @@ class Game:
         self.talk('Pip: ' + line)
 
     def clue(self):
+        if not self.royal:
+            self.talk('Pip: M lets me look around. I opens my pockets.')
+            return
         for cond, first, second in self.read(9):
             if self.has(cond):
                 self.talk("Hint: " + (second if self.hint == first else first))
@@ -336,11 +344,13 @@ class Game:
             if load:
                 with open(self.slot) as f:
                     version, room, x, y, flags = json.load(f)
-                if (version != 'king1' or type(room) != int or not 0 <= room < 8
-                    or type(x) != int or not 22 <= x <= 298 or type(y) != int or not 191 <= y <= 234
+                if (version != 'king1' or type(room) != int or room not in self.info.get('ids', range(8))
+                    or type(x) != int or not 22 <= x <= 298 or type(y) != int or not 56 <= y <= 234
                     or type(flags) != list or not all(type(v) == str and v for v in flags)):
                     raise ValueError()
                 self.move(room, x)
+                self.x = x
+                y = min(self.walk[1], max(self.walk[0], y))
                 # Earlier saves allowed showing the ticket before calling the mirror.
                 if 'exposed' in flags and 'called' not in flags:
                     flags.append('called')
@@ -361,8 +371,11 @@ class Game:
         if mode == 'title':
             if n == 0:
                 self.title = False
-                self.intro = 1
-                self.talk(self.read(8))
+                if self.royal:
+                    self.intro = 1
+                    self.talk(self.read(8))
+                else:
+                    self.move(self.info.get('start', 0))
             elif n == 1:
                 self.checkpoint(True)
             else:
@@ -419,10 +432,16 @@ class Game:
                 return
             self.finish()
             if self.title:
-                self.__init__(self.read, self.slot)
+                self.__init__(self.read, self.slot, self.info)
             elif 'end' in self.flags:
                 self.flags.remove('end')
+                if self.info.get('flow'):
+                    self.completed = True
+                    return
                 self.title = True
+                if not self.royal:
+                    self.__init__(self.read, self.slot, self.info)
+                    return
                 self.talk(self.read(10 if 'human' in self.flags else 11 if 'bones' in self.flags else 12)
                           + ('|Pip: The wizard now answers complaints. The echo down there is wonderful.' if 'trial' in self.flags else '')
                           + '|The End: A Slightly Dead King. No monarchs were permanently inconvenienced.')
@@ -444,7 +463,7 @@ class Game:
         if k < 4:
             self.step = (self.step + 1) % 8
             self.x = min(298, max(22, self.x + (0, 0, 5, -5)[k]))
-            self.y = min(234, max(191, self.y + (-4, 4, 0, 0)[k]))
+            self.y = min(self.walk[1], max(self.walk[0], self.y + (-4, 4, 0, 0)[k]))
             self.pose = (5, 4, 1, 7)[k] + ((0, 1, 2, 1)[self.step//2] if k >= 2 else 0)
         elif k == OK:
             self.options()
@@ -559,6 +578,8 @@ class Game:
                 walks = 8 if actor==12 else 4 if actor in (7,8) else 0
                 frame = 5+walks+2*(mood-1)+int(frame in (3,4))
             poses.append(frame)
+        for count, ticks in self.place.get('loops', ()):
+            poses.append((t // ticks) % count)
         elapsed = self.elapsed
         offsets = {}
         if self.traveler == 8 and elapsed < 10:
@@ -571,7 +592,7 @@ class Game:
             poses[7] = 5 + elapsed % 4
             offsets[7] = elapsed*14
         # Keith patrols only around his own hotspot. He stops for conversation.
-        if self.room in (1, 7) and not self.pages and not self.menu and t%44 < 12:
+        if self.royal and self.room in (1, 7) and not self.pages and not self.menu and t%44 < 12:
             step = t%44
             poses[12] = (5 if step<6 else 9) + step%4
             offsets[12] = min(step, 12-step)*3
@@ -607,12 +628,12 @@ class Game:
 
     def view(self):
         # The opening and two final tableaus have their own painted stages.
-        stage = self.room
+        stage = self.room if self.room < 8 else self.room+5
         if self.intro==8 and self.age<SPELL_FRAMES:
             return (12, self.x, self.y, self.pose, 'Royal sorcery', '', [], 0, True, [], False)
         if self.intro:
             stage = 8 if self.intro <= 7 else 9 if self.intro <= 14 else 0
-        if self.restored():
+        if self.royal and self.restored():
             stage = 10
         if self.traveler == 8 and self.elapsed < 10:
             stage = 9
