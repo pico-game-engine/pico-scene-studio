@@ -10,6 +10,7 @@ struct Track {
     QList<QImage> frames;
 };
 struct Graphics {
+    bool blank=false;
     QHash<QString,QImage> images;
     QHash<int,QHash<QString,QList<QImage>>> clips;
     QHash<int,QList<Track>> loops;
@@ -236,6 +237,10 @@ inline void expression(QPainter &p,int id,int f) {
 }
 
 inline Track actor(int id,int x,int y,bool movingDog=false) {
+    if(graphics && graphics->blank) {
+        const int steps=id==12 ? 8 : id==7 || id==8 ? 4 : 0;
+        return {id,{x-22,y-56},QList<QImage>(13+steps,canvas(44,56))};
+    }
     const auto sprite=art("cast",id);
     const int w=qMax(sprite.width()+4,id==13 ? 56 : id==8 ? 66 : 36);
     int h=sprite.height()+5;
@@ -445,6 +450,7 @@ inline QList<Track> tracks(const QJsonObject &story,int stage) {
         auto key="cast:"+QString::number(placement++);
         if(normal && graphics && graphics->clips.value(room).contains(key))
             track.frames=graphics->clips.value(room).value(key);
+        else if(graphics && graphics->blank)continue;
         layers.append(track);
     }
     if(stage==12) layers.append(transformation());

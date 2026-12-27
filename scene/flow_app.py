@@ -187,10 +187,10 @@ def _visit(vm, target, key=None):
                 vm.back()
         elif TILES:
             GAME = _record(_screen["map"])
-            _level_start(vm)
+            _level_start(vm, True)
             _mode = "walking"
             _center_held = True
-            if GAME.get("goal")=="rules":
+            if GAME.get("goal")=="rules" and _goal_text():
                 _notice(_goal_text())
             _trigger(vm,"start")
             _draw(vm)

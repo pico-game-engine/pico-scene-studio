@@ -34,7 +34,7 @@
 <p>Double-click a screen or level to open the corresponding editor directly. <b>Edit Credits</b> and <b>Edit Transition</b> include a <b>Preview</b> slider. Right-click empty space for the canvas pie. You can <a href="17-pie-menus.html#flow">customize both pies</a>.</p>
 <h2 id="levels">Connect two levels</h2>
 <ol>
-<li>Start a <a href="11-tile-games.html">2D Collection Game</a>. Choose <b>File → Save as…</b> and save a second map as <b>scenes/cave.picoscene</b> inside the project. Change the map and save it.</li>
+<li>Start a <a href="11-tile-games.html">Gem Trail example</a>. Choose <b>File → Save as…</b> and save a second map as <b>scenes/cave.picoscene</b> inside the project. Change the map and save it.</li>
 <li>In <b>Game Flow → Scenes</b>, drag <b>scenes/cave.picoscene</b> onto the graph. Double-clicking its list entry also adds it. A scene has one Level node. Double-click the node to open the scene.</li>
 <li>Drag the first level’s <b>Completed</b> pin. The possible destinations have dashed mint borders. Release over <b>cave</b> when its border turns solid and the label reads <b>Connect</b>. To show a title between levels, add <b>Transition</b>, connect <b>Completed</b> to it and connect <b>Next</b> to <b>cave</b>. Set its text to “The cave”.</li>
 <li>Click <b>Save Flow</b> and <b>Play Game</b>. Collect the gems and press Enter. The title fades in and out, then the second map opens with a fresh score.</li>

@@ -245,6 +245,7 @@ class TileBoard : public QWidget {
                     keys<<(it.key()=="Center" ? "Space" : it.key())+" · "+it.value();
                 return keys.join("     ")+"     F5 to pause";
             }
+            if(session.goalText().isEmpty())return "Arrow keys or WASD to move · F5 to pause";
             return "Arrow keys or WASD to move · "+session.goalText()+" · F5 to pause";
         case Won: return ending.isEmpty() ? QString("All gems collected · Enter to restart") : ending+" · Enter to restart";
         }
@@ -252,6 +253,7 @@ class TileBoard : public QWidget {
     }
     void begin() {
         session=source; mode=Title; frame=0; paused=false;
+        if(session.plain && !levelEnded)startLevel();
         timer.start(); update(); setFocus();
     }
     void finish() { tracks.stop(); mode=Editing; paused=false; logicTimer.stop(); timer.stop(); update(); }
@@ -310,7 +312,7 @@ class TileBoard : public QWidget {
         p.fillRect(rect(),ink);
         if (mode==Editing) { drawBoard(p); return; }
         QImage frame(display.size(),QImage::Format_RGB32);
-        frame.fill(display.monochrome() ? Qt::black : ink);
+        frame.fill(session.plain || display.monochrome() ? Qt::black : ink);
         QPainter game(&frame);
         auto font=this->font();
         font.setPixelSize(display.height<100 ? 8 : 12);
@@ -347,21 +349,36 @@ class TileBoard : public QWidget {
                 }
                 continue;
             }
-            p.fillRect(r,gray ? QColor(Qt::black) : (x+y)%2 ? floorA : floorB);
+            p.fillRect(r,gray || (game.plain && mode!=Editing) ? QColor(Qt::black) : (x+y)%2 ? floorA : floorB);
+            auto marker=[&](const QString &pixels,const QString &label) {
+                if(mode!=Editing || !game.plain || pixels!=QString(64,'0'))return;
+                p.save();
+                p.setPen(QPen(QColor("#78cfb4"),1,Qt::DashLine));
+                p.drawRect(r.adjusted(2,2,-3,-3));
+                p.drawText(r,Qt::AlignCenter,label);
+                p.restore();
+            };
             auto art=[&](int layerIndex){
                 int tile=game.cell(layerIndex,x,y).digitValue();
-                if(tile>0) sprite(p,r,game.art[5+tile]);
+                if(tile>0) {
+                    sprite(p,r,game.art[5+tile]);
+                    if(layerIndex+1==layer)marker(game.art[5+tile],QString::number(tile));
+                }
             };
             art(0);
             if (tile=='#') {
                 p.fillRect(r.adjusted(1,1,-1,-1),gray ? QColor("#aaaaaa") : wall);
                 p.fillRect(r.x()+1,r.y()+1,cell-2,std::max(1,cell/8),gray ? Qt::white : cap);
             }
-            if (tile=='*') sprite(p,r,game.frames[2+frame]);
+            if (tile=='*') {
+                sprite(p,r,game.frames[2+frame]);
+                marker(game.frames[2+frame],"*");
+            }
             if ((mode==Editing || mode==Title) ? tile=='P' : player==QPoint(x,y))
             {
                 auto pixels=mode==Walking && clipFrame>=0 ? game.playerFrame(clipFrame) : game.frames[frame];
                 sprite(p,r,pixels.size()==64 ? pixels : game.frames[0]);
+                marker(pixels,"P");
             }
             art(1);
             if(mode==Editing && game.cell(2,x,y)=='#') {
@@ -391,7 +408,7 @@ class TileBoard : public QWidget {
             const auto bar=mode==Editing ? QRect(map.x(),map.y()-30,map.width(),24) :
                        QRect(area.x(),area.y(),area.width(),scoreHeight());
             const auto text=mode==Editing ? QString("%1  ·  %2 × %3 tiles  ·  %4").arg(game.title).arg(rows.first().size()).arg(rows.size())
-                       .arg(game.rulesGoal ? game.goalText() : QString("%1 gems").arg(game.gemCount())) :
+                       .arg(game.rulesGoal ? (game.goalText().isEmpty()?QString("Rules"):game.goalText()) : QString("%1 gems").arg(game.gemCount())) :
                        !notice.isEmpty() && noticeTime.elapsed()<2500 ? notice : scoreText(true);
             p.drawText(bar,mode==Editing ? Qt::AlignVCenter : Qt::AlignCenter,
                        p.fontMetrics().elidedText(text,Qt::ElideRight,bar.width()));
@@ -980,11 +997,14 @@ void TileWorkspace::settings() {
     auto openAnimator=[&]{
         int i=0,slot=frames.currentIndex();
         auto seq=sprites::tiles(draft,slot,i);
-        sprites::edit(&dialog,seq,[&](const sprites::Sequence &result){
+        sprites::edit(&dialog,seq,[&draft,&pixels,slot,original=seq.frames](const sprites::Sequence &result){
+            int selected=0;
+            if(sprites::tiles(draft,slot,selected).frames!=original)
+                return QString("Tile pixels changed. Reopen this sprite before applying.");
             sprites::storeTiles(draft,slot,result);
             pixels.update();
             return QString();
-        },i);
+        },i,"tile:"+QString::number(slot));
     };
     connect(&animate,&QPushButton::clicked,&dialog,openAnimator);
     pixels.setFocusPolicy(Qt::StrongFocus);

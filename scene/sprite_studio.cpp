@@ -1,7 +1,7 @@
 #include "sprite_studio.hpp"
 #include "sprite_drafts.hpp"
 #include "item_shortcuts.hpp"
-#include <QInputDialog>
+#include "sprite_panel.hpp"
 #include <QJsonDocument>
 #include <QUuid>
 #include "asset_icons.hpp"
@@ -24,6 +24,7 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
+#include <QStatusBar>
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QPushButton>
@@ -276,8 +277,34 @@ private:
 
 
 namespace {
+// Use Qt's file controls inside a workspace tab. Closing the page cancels
+// the request and a closed owner cannot receive a late selection.
+static void pickFile(QWidget *owner,QString title,QString filter,QString saveAs,
+                     std::function<void(QString)> use) {
+    if(SpritePage::resume(owner,title))return;
+    auto *page=new SpritePage(owner);
+    page->setWindowTitle(title);
+    auto *layout=new QVBoxLayout(page);
+    auto *picker=new QFileDialog(page,title,{},filter);
+    picker->setOption(QFileDialog::DontUseNativeDialog);
+    picker->setWindowFlags(Qt::Widget);
+    picker->setFileMode(saveAs.isEmpty()?QFileDialog::ExistingFile:QFileDialog::AnyFile);
+    if(!saveAs.isEmpty()) {
+        picker->setAcceptMode(QFileDialog::AcceptSave);
+        picker->selectFile(saveAs);
+        picker->setDefaultSuffix(QFileInfo(saveAs).suffix());
+    }
+    layout->addWidget(picker);
+    QObject::connect(picker,&QFileDialog::fileSelected,page,[page,use](const QString &path){
+        page->accept();use(path);
+    });
+    QObject::connect(picker,&QDialog::rejected,page,&QDialog::reject);
+    page->openTab(title);
+    picker->show();
+}
+
 struct State {Sequence seq;int index;};
-class Animator final : public QDialog {
+class Animator final : public SpritePage {
     Apply apply;
     Sequence seq;
     int index=0,pose=0;
@@ -300,42 +327,62 @@ class Animator final : public QDialog {
     QTimer timer,backup;
     QString draftId=QUuid::createUuid().toString(QUuid::WithoutBraces);
     bool saved=false;
+    int serial=0;
     int first=-1,last=-1;
     QComboBox *layers=new QComboBox;
     QAction *upLayer=nullptr,*downLayer=nullptr,*removeLayer=nullptr,*showLayer=nullptr,*clearRange=nullptr;
     bool ranged() const {return first>=0 && last>=first && last<seq.frames.size();}
     void resetRange(){first=last=-1;}
-    void rangeDialog() {
-        QDialog d(this);d.setWindowTitle("Edit frame range");
-        QFormLayout form(&d);
-        QSpinBox a,b;
-        a.setAccessibleName("First frame");b.setAccessibleName("Last frame");
-        for(auto *box:{&a,&b})box->setRange(1,seq.frames.size());
-        a.setValue(ranged()?first+1:index+1);b.setValue(ranged()?last+1:seq.frames.size());
-        form.addRow("First frame",&a);form.addRow("Last frame",&b);
-        QLabel hint("Drawing, transforms and Hold affect every highlighted frame.");
-        hint.setWordWrap(true);form.addRow(&hint);
-        QDialogButtonBox buttons(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
-        form.addRow(&buttons);
-        connect(&buttons,&QDialogButtonBox::accepted,&d,&QDialog::accept);
-        connect(&buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);
-        auto accepted=d.exec()==QDialog::Accepted;
-        activateWindow();grid->setFocus();
-        if(!accepted)return;
-        first=qMin(a.value(),b.value())-1;last=qMax(a.value(),b.value())-1;
-        index=first;refresh();
+    QPointer<QWidget> options;
+    void closeOptions() {
+        if(options){options->hide();options->deleteLater();options=nullptr;}
+        grid->setFocus();
     }
-    const bool compact=screen()->availableGeometry().height()<680;
+    QHBoxLayout *inlineBar() {
+        closeOptions();
+        options=new QWidget(this);
+        auto *row=new QHBoxLayout(options);
+        row->setContentsMargins(0,0,0,0);
+        static_cast<QVBoxLayout*>(layout())->insertWidget(1,options);
+        auto *cancel=new QPushButton("Cancel");
+        row->addWidget(cancel);
+        connect(cancel,&QPushButton::clicked,this,[this]{closeOptions();});
+        auto *escape=new QShortcut(QKeySequence(Qt::Key_Escape),options);
+        escape->setContext(Qt::WidgetWithChildrenShortcut);
+        connect(escape,&QShortcut::activated,cancel,&QPushButton::click);
+        return row;
+    }
+    void rangeDialog() {
+        auto *row=inlineBar();
+        auto *a=new QSpinBox,*b=new QSpinBox;
+        a->setAccessibleName("First frame");b->setAccessibleName("Last frame");
+        for(auto *box:{a,b})box->setRange(1,seq.frames.size());
+        a->setValue(ranged()?first+1:index+1);b->setValue(ranged()?last+1:seq.frames.size());
+        row->insertWidget(0,new QLabel("Frames"));row->insertWidget(1,a);
+        row->insertWidget(2,new QLabel("to"));row->insertWidget(3,b);
+        auto *use=new QPushButton("Set range");
+        row->insertWidget(4,use);
+        use->setToolTip("Drawing, transforms and Hold affect every highlighted frame");
+        connect(use,&QPushButton::clicked,this,[this,a,b]{
+            first=qMin(a->value(),b->value())-1;last=qMax(a->value(),b->value())-1;
+            closeOptions();index=first;refresh();
+        });
+        for(auto *box:{a,b}) {
+            auto *enter=new QShortcut(QKeySequence(Qt::Key_Return),box);
+            enter->setContext(Qt::WidgetWithChildrenShortcut);
+            connect(enter,&QShortcut::activated,use,&QPushButton::click);
+        }
+        a->setFocus();a->selectAll();
+    }
+    const bool compact=screen()->availableGeometry().height()<680 || spriteShelf(parentWidget());
     const int previewSize=compact?76:132;
     using Run=std::function<void()>;
     QAction *action(QMenu *menu,QString text,QString key,Run run,QIcon icon={}) {
         auto *a=new QAction(icon,text,this);
         a->setProperty("commandName",text);
         actions.append(a);
-        if(!key.isEmpty()) {
-            a->setShortcut(QKeySequence(key));
-            a->setShortcutContext(Qt::WidgetShortcut);
-        }
+        a->setShortcutContext(Qt::WidgetShortcut);
+        if(!key.isEmpty())a->setShortcut(QKeySequence(key));
         grid->addAction(a);strip->addAction(a);
         a->setToolTip(text+(key.isEmpty()?QString():" · "+key));
         connect(a,&QAction::triggered,this,[this,run]{
@@ -347,6 +394,7 @@ class Animator final : public QDialog {
         return a;
     }
     void checkpoint() {
+        ++serial;
         if(past.size()>=64)past.removeFirst();
         past.append({seq,index});future.clear();saved=false;backup.start();
     }
@@ -354,6 +402,7 @@ class Animator final : public QDialog {
         auto &source=forwards?future:past;
         if(source.isEmpty())return;
         (forwards?past:future).append({seq,index});
+        ++serial;
         auto state=source.takeLast();
         seq=state.seq;index=state.index;resetRange();saved=false;backup.start();refresh();
     }
@@ -366,7 +415,7 @@ class Animator final : public QDialog {
         if(batch && !grid->selection.isEmpty() && !operation.contains("hold"))operation["region"]=grid->region();
         auto next=seq;
         auto error=next.modify(i,operation);
-        if(!error.isEmpty()){QMessageBox::information(this,"Frame",error);return;}
+        if(!error.isEmpty()){status->setText(error);return;}
         if(next.frames==seq.frames && next.holds==seq.holds && next.layers==seq.layers && i==index)return;
         checkpoint();seq=next;
         if(structure){resetRange();index=i;}
@@ -382,7 +431,7 @@ class Animator final : public QDialog {
     void showPose() {
         preview->setPixmap(thumbnail(seq.frames[pose],previewSize));
         counter->setText(QString("%1 / %2   ·   %3 ms").arg(pose+1).arg(seq.frames.size()).arg(seq.holds[pose]*120));
-        timer.start(seq.holds[pose]*120);
+        if(isVisible() && play->isChecked())timer.start(seq.holds[pose]*120);else timer.stop();
     }
     void select(int i) {
         if(i<0 || i>=seq.frames.size())return;
@@ -401,6 +450,8 @@ class Animator final : public QDialog {
         earlier->setEnabled(i>0);later->setEnabled(i+1<seq.frames.size());
     }
     void refresh() {
+        if(options)closeOptions();
+        if(auto *notice=findChild<QLabel*>("SpriteNotice"))notice->hide();
         QSignalBlocker block(strip);
         strip->clear();
         clearRange->setEnabled(ranged());
@@ -442,30 +493,29 @@ class Animator final : public QDialog {
         if(grid->tool=="erase" || grid->tool=="pick")pencil->trigger();
         grid->setFocus();
     }
-    bool save(bool single) {
-        auto name=seq.title;
-        name.replace(QRegularExpression(R"([^\w -])"),"_");
-        auto path=QFileDialog::getSaveFileName(this,single?"Export frame":"Export sprite sheet",name+".png","PNG (*.png)");
-        if(path.isEmpty())return false;
-        if(!path.endsWith(".png",Qt::CaseInsensitive)) {
-            path+=".png";
-            if(QFileInfo::exists(path) && QMessageBox::question(this,"Replace file","Replace "+path+"?",
-                QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes)return false;
-        }
-        QSaveFile file(path);
-        if(!file.open(QIODevice::WriteOnly) || !(single?seq.frames[index]:seq.strip()).save(&file,"PNG") || !file.commit()) {
-            QMessageBox::warning(this,"Export","Cannot save this PNG.");return false;
-        }
-        status->setText("Saved "+QFileInfo(path).fileName());
-        return true;
+    void save(bool single) {
+        const auto image=single?seq.frames[index]:seq.strip();
+        pickFile(this,single?"Export frame":"Export sprite sheet","PNG (*.png)",seq.title+".png",
+                 [this,image](const QString &path){
+            QSaveFile file(path);
+            if(!file.open(QIODevice::WriteOnly) || !image.save(&file,"PNG") || !file.commit()) {
+                status->setText("Cannot save this PNG.");return;
+            }
+            status->setText("Saved "+QFileInfo(path).fileName());
+        });
     }
     void importFrame() {
-        QFile file(QFileDialog::getOpenFileName(this,"Import frame",{},"PNG (*.png)"));
-        if(file.fileName().isEmpty())return;
-        if(!file.open(QIODevice::ReadOnly) || file.size()>384*1024) {
-            QMessageBox::warning(this,"Frame","Choose a PNG up to 384 KB.");return;
-        }
-        change({{"png",QString::fromLatin1(file.readAll().toBase64())}});
+        pickFile(this,"Import frame","PNG (*.png)",{},[this,at=index,layer=seq.layer,version=serial,
+                 area=grid->selection,start=first,end=last](const QString &path){
+            if(serial!=version || index!=at || seq.layer!=layer || grid->selection!=area || first!=start || last!=end) {
+                status->setText("Frame target changed. Import again.");return;
+            }
+            QFile file(path);
+            if(!file.open(QIODevice::ReadOnly) || file.size()>384*1024) {
+                status->setText("Choose a PNG up to 384 KB.");return;
+            }
+            change({{"png",QString::fromLatin1(file.readAll().toBase64())}});
+        });
     }
     void setupLayers(QHBoxLayout *details) {
         if(seq.tile){layers->setParent(this);layers->hide();return;}
@@ -487,10 +537,17 @@ class Animator final : public QDialog {
         showLayer=action(menu,"Show layer",{},[this]{change({{"action","showLayer"},{"visible",showLayer->isChecked()}});});
         showLayer->setCheckable(true);
         auto *rename=action(menu,"Rename layer…","F2",[this]{
-            bool ok;
-            QString name=QInputDialog::getText(this,"Rename layer","Name",QLineEdit::Normal,
-                seq.layers.isEmpty()?QString("Base"):seq.layers[seq.layer].name,&ok);
-            if(ok)change({{"action","renameLayer"},{"name",name}});
+            auto *row=inlineBar();
+            auto *name=new QLineEdit(seq.layers.isEmpty()?QString("Base"):seq.layers[seq.layer].name);
+            name->setAccessibleName("Layer name");name->setMaxLength(64);
+            auto *use=new QPushButton("Rename");
+            row->insertWidget(0,name,1);row->insertWidget(1,use);
+            connect(name,&QLineEdit::returnPressed,use,&QPushButton::click);
+            connect(use,&QPushButton::clicked,this,[this,name]{
+                if(name->text().trimmed().isEmpty()){name->setFocus();return;}
+                change({{"action","renameLayer"},{"name",name->text()}});closeOptions();
+            });
+            name->selectAll();name->setFocus();
         });
         upLayer=action(menu,"Raise layer",{},[this]{change({{"action","moveLayer"},{"to",seq.layer+1}});});
         downLayer=action(menu,"Lower layer",{},[this]{change({{"action","moveLayer"},{"to",seq.layer-1}});});
@@ -579,7 +636,16 @@ class Animator final : public QDialog {
         color->setEnabled(!seq.tile);
         side->addWidget(color);
         connect(color,&QToolButton::clicked,this,[this]{
-            setInk(QColorDialog::getColor(grid->ink,this,"Paint color",QColorDialog::ShowAlphaChannel));
+            if(SpritePage::resume(this,"color"))return;
+            auto *tab=new SpritePage(this);
+            tab->setWindowTitle("Paint color");
+            auto *picker=new QColorDialog(grid->ink,tab);
+            picker->setOptions(QColorDialog::DontUseNativeDialog|QColorDialog::ShowAlphaChannel);
+            picker->setWindowFlags(Qt::Widget);
+            (new QVBoxLayout(tab))->addWidget(picker);
+            connect(picker,&QColorDialog::colorSelected,tab,[this,tab](QColor c){tab->accept();setInk(c);});
+            connect(picker,&QDialog::rejected,tab,&QDialog::reject);
+            tab->openTab("color");picker->show();
         });
         auto *swatches=new QGridLayout;swatches->setSpacing(3);
         auto colors=seq.tile?tileColors():QList<QColor>{Qt::white,Qt::black,QColor("#56667c"),QColor("#b1c2cc"),
@@ -696,84 +762,112 @@ class Animator final : public QDialog {
         group(2,"Transform",{mirror,vertical,rotate});
     }
     void search() {
-        QDialog dialog(this);
-        dialog.setWindowTitle("Search sprite commands");
-        QVBoxLayout layout(&dialog);
-        QLineEdit query;
-        query.setAccessibleName("Find sprite command");
-        query.setPlaceholderText("Type a tool, frame command or shortcut");
-        QListWidget choices;
-        layout.addWidget(&query);layout.addWidget(&choices);
+        auto *row=inlineBar();
+        auto *query=new QLineEdit;
+        query->setAccessibleName("Find sprite command");
+        query->setPlaceholderText("Tool or shortcut");
+        auto *choices=new QListWidget;
+        choices->setMaximumHeight(110);
+        row->insertWidget(0,query,1);row->insertWidget(1,choices,2);
         for(auto a:actions)if(a && a->isVisible()) {
-            auto *item=new QListWidgetItem(a->icon(),a->text()+"    "+a->shortcut().toString(QKeySequence::NativeText),&choices);
+            auto *item=new QListWidgetItem(a->icon(),a->text()+"    "+a->shortcut().toString(QKeySequence::NativeText),choices);
             item->setData(Qt::UserRole,actions.indexOf(a));
             if(!a->isEnabled())item->setFlags(Qt::NoItemFlags);
         }
-        auto filter=[&](QString text){
-            choices.setCurrentRow(-1);
-            for(int i=0;i<choices.count();++i) {
-                auto *item=choices.item(i);
+        auto filter=[choices](QString text){
+            choices->setCurrentRow(-1);
+            for(int i=0;i<choices->count();++i) {
+                auto *item=choices->item(i);
                 item->setHidden(!item->text().contains(text.trimmed(),Qt::CaseInsensitive));
-                if(!item->isHidden() && item->flags().testFlag(Qt::ItemIsEnabled) && choices.currentRow()<0)
-                    choices.setCurrentRow(i);
+                if(!item->isHidden() && item->flags().testFlag(Qt::ItemIsEnabled) && choices->currentRow()<0)
+                    choices->setCurrentRow(i);
             }
         };
-        connect(&query,&QLineEdit::textChanged,&dialog,filter);
-        connect(&query,&QLineEdit::returnPressed,&dialog,&QDialog::accept);
-        connect(&choices,&QListWidget::itemActivated,&dialog,&QDialog::accept);
+        auto run=[this,choices]{
+            if(!choices->currentItem())return;
+            auto a=actions[choices->currentItem()->data(Qt::UserRole).toInt()];
+            closeOptions();
+            if(a && a->isEnabled())a->trigger();
+        };
+        connect(query,&QLineEdit::textChanged,options,filter);
+        connect(query,&QLineEdit::returnPressed,options,run);
+        connect(choices,&QListWidget::itemActivated,options,run);
         for(auto key:{Qt::Key_Down,Qt::Key_Up}) {
-            auto *step=new QShortcut(QKeySequence(key),&query);
+            auto *step=new QShortcut(QKeySequence(key),query);
             step->setContext(Qt::WidgetShortcut);
-            connect(step,&QShortcut::activated,&dialog,[&choices,key]{
+            connect(step,&QShortcut::activated,options,[choices,key]{
                 QKeyEvent e(QEvent::KeyPress,key,Qt::NoModifier);
-                QApplication::sendEvent(&choices,&e);
+                QApplication::sendEvent(choices,&e);
             });
         }
-        filter({});dialog.resize(400,370);query.setFocus();
-        const bool accepted=dialog.exec()==QDialog::Accepted;
-        activateWindow();
-        grid->setFocus();
-        if(accepted && choices.currentItem())
-            actions[choices.currentItem()->data(Qt::UserRole).toInt()]->trigger();
-        else grid->setFocus();
+        filter({});query->setFocus();
     }
-    void shortcuts() {customizeKeys(this,actions);activateWindow();grid->setFocus();}
-    bool saveDocument() {
-        auto path=QFileDialog::getSaveFileName(this,"Save editable sprite",QFileInfo(seq.title).completeBaseName()+".picosprite","Sprite document (*.picosprite)");
-        if(path.isEmpty())return false;
-        if(!path.endsWith(".picosprite",Qt::CaseInsensitive)) {
-            path+=".picosprite";
-            if(QFileInfo::exists(path) && QMessageBox::question(this,"Replace file","Replace "+path+"?",
-               QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes)return false;
-        }
-        QSaveFile file(path);
-        auto bytes=QJsonDocument(seq.document()).toJson(QJsonDocument::Compact);
-        if(!file.open(QIODevice::WriteOnly) || file.write(bytes)!=bytes.size() || !file.commit()){
-            QMessageBox::warning(this,"Save sprite","Could not save this sprite document.");return false;
-        }
-        saved=true;status->setText("Saved "+QFileInfo(path).fileName());return true;
+    void shortcuts() {customizeKeys(this,actions);}
+    void saveDocument(bool finish=false) {
+        pickFile(this,"Save editable sprite","Sprite document (*.picosprite)",seq.title+".picosprite",
+                 [this,finish](const QString &path){
+            QSaveFile file(path);
+            auto bytes=QJsonDocument(seq.document()).toJson(QJsonDocument::Compact);
+            if(!file.open(QIODevice::WriteOnly) || file.write(bytes)!=bytes.size() || !file.commit()){
+                status->setText("Could not save this sprite document.");return;
+            }
+            saved=true;status->setText("Saved "+QFileInfo(path).fileName());
+            if(finish)accept();
+        });
     }
     void recover() {
-        auto entry=chooseDraft(this);
-        if(entry.isEmpty())return;
-        auto next=seq;
-        if(entry["kind"]!=(seq.tile?"tile":seq.prop?"prop":"character")) {
-            QMessageBox::information(this,"Recover","Open the matching sprite type first.");return;
+        chooseDraft(this,[this](const Obj &entry){
+            auto next=seq;
+            if(entry["kind"]!=(seq.tile?"tile":seq.prop?"prop":"character")) {
+                status->setText("Open the matching sprite type first.");return;
+            }
+            if(seq.prop && !apply)next={};
+            auto issue=next.restore(entry["document"].toObject());
+            if(!issue.isEmpty()){status->setText(issue);return;}
+            checkpoint();seq=next;index=qBound(0,entry["frame"].toInt(),int(next.frames.size())-1);
+            resetRange();grid->selection={};grid->fit();refresh();
+        });
+    }
+    void report(const QString &message) {
+        auto *notice=findChild<QLabel*>("SpriteNotice");
+        if(!notice) {
+            notice=new QLabel(this);
+            notice->setObjectName("SpriteNotice");
+            notice->setWordWrap(true);
+            static_cast<QVBoxLayout*>(layout())->insertWidget(1,notice);
         }
-        if(seq.prop && !apply)next={};
-        auto issue=next.restore(entry["document"].toObject());
-        if(!issue.isEmpty()){QMessageBox::warning(this,"Recover",issue);return;}
-        checkpoint();seq=next;index=qBound(0,entry["frame"].toInt(),int(next.frames.size())-1);
-        resetRange();grid->selection={};grid->fit();refresh();
+        notice->setTextFormat(Qt::PlainText);
+        notice->setText(message);
+        notice->show();
     }
     void acceptDraft() {
         if(!apply) {
-            if(saved || saveDocument())accept();
+            if(saved)accept();else saveDocument(true);
             return;
         }
         auto issue=apply(seq);
         if(issue.isEmpty())accept();
-        else QMessageBox::warning(this,"Sprite Animator",issue);
+        else report(issue);
+    }
+    bool eventFilter(QObject *watched,QEvent *event) override {
+        // Claim the focused sprite tool's bindings before window-wide scene
+        // actions, especially Save, Undo, Delete and command search.
+        if((watched==grid || watched==strip) &&
+           (event->type()==QEvent::ShortcutOverride || event->type()==QEvent::KeyPress)) {
+            auto *key=static_cast<QKeyEvent*>(event);
+            const QKeySequence code(key->keyCombination());
+            const bool find=code==QKeySequence("Ctrl+Shift+P");
+            QAction *match=nullptr;
+            for(auto a:actions)if(a && a->isVisible() && a->shortcuts().contains(code)){match=a;break;}
+            if(match || find) {
+                event->accept();
+                if(event->type()==QEvent::KeyPress) {
+                    if(find)search();else if(match->isEnabled())match->trigger();
+                }
+                return true;
+            }
+        }
+        return SpritePage::eventFilter(watched,event);
     }
     void reject() override {
         if(!apply && !saved && !past.isEmpty() &&
@@ -785,8 +879,8 @@ public:
     const auto &spriteActions() const {return actions;}
     SceneRibbon *commandRibbon() const {return ribbon;}
     Animator(QWidget *parent,Sequence draft,Apply fn,int initial)
-        :QDialog(parent),apply(std::move(fn)),seq(std::move(draft)),index(initial),pose(initial) {
-        setWindowTitle("Sprite Animator · "+seq.title);setObjectName("SpriteAnimatorDialog");
+        :SpritePage(parent),apply(std::move(fn)),seq(std::move(draft)),index(initial),pose(initial) {
+        setWindowTitle(seq.title);setObjectName("SpriteAnimatorPage");
         auto *layout=new QVBoxLayout(this);layout->setSpacing(compact?2:5);
         if(compact) {
             layout->setContentsMargins(5,5,5,5);
@@ -797,8 +891,13 @@ public:
         ribbon->problems->hide();
         ribbon->search->setToolTip("Search sprite commands · Ctrl+Shift+P");
         connect(ribbon->search,&QToolButton::clicked,this,[this]{search();});
-        auto *find=new QShortcut(QKeySequence("Ctrl+Shift+P"),this);
-        connect(find,&QShortcut::activated,ribbon->search,&QToolButton::click);
+        grid->installEventFilter(this);strip->installEventFilter(this);
+        visibility=[this](bool visible){
+            if(!visible){timer.stop();grid->cancel();return;}
+            loadKeys(actions);
+            showPose();
+            grid->setFocus();
+        };
         auto *all=new QToolButton;
         all->setText("Commands");all->setAccessibleName("Sprite commands");
         all->setPopupMode(QToolButton::InstantPopup);all->setMenu(commands);
@@ -851,7 +950,7 @@ public:
         connect(this,&QDialog::finished,this,[this]{backup.stop();discardDraft(draftId);});
         loadKeys(actions);
         ribbon->finish(actions);
-        if(compact && !QSettings("PicoGameEngine","SceneStudio").contains("sprite/ribbon/state"))
+        if(screen()->availableGeometry().height()<680 && !QSettings("PicoGameEngine","SceneStudio").contains("sprite/ribbon/state"))
             ribbon->setMode(SceneRibbon::Collapsed);
         auto *help=footer->addButton("Shortcuts…",QDialogButtonBox::HelpRole);
         connect(help,&QPushButton::clicked,keys,&QAction::trigger);
@@ -931,16 +1030,48 @@ QString ribbonSettings(const Obj &args,Obj &result) {
     return {};
 }
 
-bool edit(QWidget *parent,Sequence seq,Apply apply,int index) {
-    Animator editor(parent,std::move(seq),std::move(apply),index);
-    return editor.exec()==QDialog::Accepted;
+void edit(QWidget *parent,Sequence seq,Apply apply,int index,QString target) {
+    if(SpritePage::resume(parent,target))return;
+    if(parent && apply) {
+        apply=[owner=QPointer<QWidget>(parent),apply](const Sequence &draft) {
+            if(!owner || owner->property("spriteClosed").toBool())
+                return QString("Original target closed. Reopen it before applying.");
+            return apply(draft);
+        };
+        if(auto *form=qobject_cast<QDialog*>(parent))
+            QObject::connect(form,&QDialog::finished,form,[form]{form->setProperty("spriteClosed",true);});
+    }
+    const bool tile=seq.tile;
+    auto *editor=new Animator(parent,std::move(seq),std::move(apply),index);
+    editor->openTab(target,true);
+    if(tile) {
+        // The tile form owns its working copy. Give the painter its space
+        // while it is active and reveal the same form on return.
+        auto *shelf=spriteShelf(editor);
+        auto *host=shelf?qobject_cast<QMainWindow*>(shelf->window()):nullptr;
+        auto *tools=host?host->findChild<QTabWidget*>("StudioTools"):nullptr;
+        if(!tools || !tools->isAncestorOf(parent))return;
+        auto *other=static_cast<ToolShelf*>(tools)->panel;
+        auto *a=qobject_cast<QDockWidget*>(shelf->panel->parentWidget());
+        auto *b=qobject_cast<QDockWidget*>(other->parentWidget());
+        if(!a || !b || host->dockWidgetArea(a)!=host->dockWidgetArea(b) || !other->isVisible())return;
+        auto *toggle=shelf->panel->toggleAction();
+        other->toggleAction()->setChecked(false);
+        QObject::connect(toggle,&QAction::toggled,editor,[other,owner=QPointer<QWidget>(parent)](bool open){
+            if(!owner || !other->toggleAction()->isEnabled())return;
+            if(!open)other->open();
+            else other->toggleAction()->setChecked(false);
+        });
+        QObject::connect(editor,&QDialog::finished,parent,[other]{if(other->toggleAction()->isEnabled())other->open();});
+    }
 }
 
-
 static void chooseSource(QWidget *parent,const Library &library,Apply apply,QString asset,
-                         const author::Document *model,int pose,const QString &sheetPath) {
-    QDialog d(parent);
-    d.setObjectName("NewSpriteDialog");d.setWindowTitle("Sprite Animator · New sprite");
+                         const author::Document *original,int pose,const QString &sheetPath) {
+    auto &d=*new SpritePage(parent);
+    d.setObjectName("SpriteSource");d.setWindowTitle("New sprite");
+    // Draft models and temporary asset libraries may disappear before the next preview.
+    const auto *model=original?&d.keep<author::Document>(*original):nullptr;
     auto *layout=new QVBoxLayout(&d);
     const bool small=d.screen()->availableGeometry().height()<680;
     if(small)layout->setContentsMargins(6,6,6,6);
@@ -1004,20 +1135,22 @@ static void chooseSource(QWidget *parent,const Library &library,Apply apply,QStr
     layout->addWidget(buttons);
     auto *ok=buttons->button(QDialogButtonBox::Ok);
     ok->setText("Edit frames");ok->setDefault(true);
-    QString png,animated;Obj document,recovered;
-    Sequence draft;
-    QTimer animation,debounce;
+    auto &png=d.keep<QString>(),&animated=d.keep<QString>();
+    auto &document=d.keep<Obj>(),&recovered=d.keep<Obj>();
+    auto &draft=d.keep<Sequence>();
+    auto &animation=d.keep<QTimer>(),&debounce=d.keep<QTimer>();
     debounce.setSingleShot(true);
-    int current=0;
-    auto show=[&]{
+    auto &current=d.keep<int>();
+    auto show=[=,&current,&draft,&animation,&d]{
         if(draft.frames.isEmpty())return;
         preview->setPixmap(thumbnail(draft.frames[current],168));
-        animation.start(120*draft.holds[current]);
+        if(d.isVisible())animation.start(120*draft.holds[current]);
     };
-    QObject::connect(&animation,&QTimer::timeout,&d,[&]{
+    d.visibility=[show,&animation](bool visible){if(visible)show();else animation.stop();};
+    QObject::connect(&animation,&QTimer::timeout,&d,[show,&draft,&current]{
         if(draft.frames.size()>1){current=(current+1)%draft.frames.size();show();}
     });
-    auto build=[&]{
+    auto build=[=,&animation,&current,&draft,&png,&animated,&document,&recovered]{
         animation.stop();current=0;
         Obj spec{{"name",name->text()}};
         int kind=source->currentIndex();
@@ -1059,7 +1192,7 @@ static void chooseSource(QWidget *parent,const Library &library,Apply apply,QStr
                               "Start with transparent frames. Add or duplicate frames as you draw.");
         show();
     };
-    auto changed=[&]{
+    auto changed=[=,&debounce]{
         const int kind=source->currentIndex();
         const bool three=kind==2,turn=mode->currentData()=="turntable";
         form->setRowVisible(load,kind==1 || kind>=3);
@@ -1074,7 +1207,7 @@ static void chooseSource(QWidget *parent,const Library &library,Apply apply,QStr
         ok->setEnabled(false);debounce.start(100);
     };
     QObject::connect(&debounce,&QTimer::timeout,&d,build);
-    auto chooseModel=[&]{
+    auto chooseModel=[=]{
         if(source->currentIndex()!=2)return;
         try {
             auto doc=model?*model:author::Document::fromAsset(library.value(mesh->currentData().toString()));
@@ -1092,18 +1225,18 @@ static void chooseSource(QWidget *parent,const Library &library,Apply apply,QStr
         } catch(const QString &) { /* The preview reports the model error. */ }
         changed();
     };
-    auto readSheet=[&](const QString &path){
+    auto readSheet=[=,&animated,&document,&png](const QString &path){
         QFile f(path);
         if(f.fileName().isEmpty())return;
         if(source->currentIndex()==4) {
             if(!f.open(QIODevice::ReadOnly) || f.size()>16*1024*1024) {
-                QMessageBox::information(&d,"Sprite","Choose a sprite up to 16 MB.");return;
+                hint->setText("Choose a sprite up to 16 MB.");return;
             }
             document=QJsonDocument::fromJson(f.readAll()).object();
             name->setText(document["name"].toString());changed();return;
         }
         if(!f.open(QIODevice::ReadOnly) || f.size()>3*1024*1024) {
-            QMessageBox::information(&d,"Sprite sheet","Choose a PNG up to 3 MB.");return;
+            hint->setText("Choose an image up to 3 MB.");return;
         }
         if(source->currentIndex()==3) {
             const auto bytes=f.readAll();
@@ -1126,18 +1259,22 @@ static void chooseSource(QWidget *parent,const Library &library,Apply apply,QStr
         if(!name->isModified())name->setText(QFileInfo(f).completeBaseName().left(36));
         load->setToolTip(f.fileName());changed();
     };
-    QObject::connect(load,&QPushButton::clicked,&d,[&]{
+    QObject::connect(load,&QPushButton::clicked,&d,[=,&d,&recovered]{
         int kind=source->currentIndex();
         if(kind==5) {
-            auto row=chooseDraft(&d);
-            if(row.isEmpty())return;
-            if(row["kind"]!="prop") {
-                QMessageBox::information(&d,"Recovery","Open this gameplay sprite and choose Sheet → Recover draft…");return;
-            }
-            recovered=row["document"].toObject();name->setText(recovered["name"].toString());changed();return;
+            chooseDraft(&d,[=,&recovered](const Obj &row){
+                if(row["kind"]!="prop") {
+                    hint->setText("Open the matching gameplay sprite and choose Sheet → Recover draft…");return;
+                }
+                recovered=row["document"].toObject();name->setText(recovered["name"].toString());changed();
+            });
+            return;
         }
-        readSheet(QFileDialog::getOpenFileName(&d,"Open sprite",{},kind==4?"Sprite document (*.picosprite)":
-                  kind==3?"Animation (*.gif *.apng *.png)":"PNG (*.png)"));
+        pickFile(&d,"Open sprite",kind==4?"Sprite document (*.picosprite)":
+                 kind==3?"Animation (*.gif *.apng *.png)":"PNG (*.png)",{},[=](QString path){
+            if(source->currentIndex()==kind)readSheet(path);
+            else hint->setText("Source type changed. Choose the file again.");
+        });
     });
     QObject::connect(mesh,&QComboBox::currentIndexChanged,&d,chooseModel);
     QObject::connect(mode,&QComboBox::currentIndexChanged,&d,changed);
@@ -1145,7 +1282,7 @@ static void chooseSource(QWidget *parent,const Library &library,Apply apply,QStr
     QObject::connect(name,&QLineEdit::textChanged,&d,changed);
     for(auto *box:{w,h,size,count,sample,elevation,first,last})QObject::connect(box,&QSpinBox::valueChanged,&d,changed);
     for(auto *box:{outline,limited})QObject::connect(box,&QCheckBox::toggled,&d,changed);
-    QObject::connect(source,&QComboBox::currentIndexChanged,&d,[&]{
+    QObject::connect(source,&QComboBox::currentIndexChanged,&d,[=,&animated]{
         count->setValue(source->currentIndex()==2?8:1);
         if(source->currentIndex()==3) {
             first->setMaximum(512);last->setMaximum(512);first->setValue(1);last->setValue(1);
@@ -1161,11 +1298,12 @@ static void chooseSource(QWidget *parent,const Library &library,Apply apply,QStr
         readSheet(sheetPath);
     } else if(!asset.isEmpty() || model)source->setCurrentIndex(2);
     changed();debounce.stop();build();d.resize(QSize(560,370).boundedTo(d.screen()->availableGeometry().size()-QSize(30,60)));
-    name->selectAll();name->setFocus();
-    if(d.exec()==QDialog::Accepted) {
+    QObject::connect(&d,&QDialog::accepted,&d,[=,&draft,&animation,&debounce]{
         animation.stop();debounce.stop();
         edit(parent,draft,apply);
-    }
+    });
+    d.openTab();
+    name->selectAll();name->setFocus();
 }
 void start(QWidget *parent,const Library &library,Apply apply,QString asset,const author::Document *model,int pose) {
     chooseSource(parent,library,apply,asset,model,pose,{});
@@ -1175,7 +1313,12 @@ void openProjectModel(QWidget *parent,const QDir &root,const QString &id) {
     Asset mesh;
     auto issue=project_assets::Store(root).read(id,data);
     if(!issue.isEmpty() || !unpackAsset(data.toObject(),mesh,issue) || mesh.terrain || !mesh.billboard.isEmpty()) {
-        QMessageBox::information(parent,"Sprite Animator",issue.isEmpty()?"Choose a mesh model.":issue);
+        for(auto *w=parent;w;w=w->parentWidget()) {
+            if(auto *host=qobject_cast<QMainWindow*>(w)) {
+                host->statusBar()->showMessage(issue.isEmpty()?"Choose a mesh model.":issue,8000);
+                break;
+            }
+        }
         return;
     }
     start(parent,{{mesh.key(),mesh}},{},mesh.key());

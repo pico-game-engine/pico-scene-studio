@@ -59,7 +59,7 @@ def reopened_archive(path):
 
 def midi_originals(folder, edit):
     import zipfile
-    call("project.create", path="originals", starter="tiles")
+    call("project.create", path="originals", example="tiles")
     saved = {}
     for family, channel in (("music", 2), ("fx", 7)):
         # Two tempi, same-tick CCs and two uses of running status.
@@ -194,7 +194,7 @@ def node_code(folder):
 
 def song_timeline(folder, edit):
     import zipfile
-    call("project.create", path="timeline", starter="tiles")
+    call("project.create", path="timeline", example="tiles")
     before=call("graph.list")["rules"]
     controls=[dict(type="trigger",op="start",x=0,y=0)]
     for op,value in [("music","First|1000|440"),("queueMusic","Next|1000|330"),("musicMarker","4"),
@@ -305,7 +305,7 @@ def song_timeline(folder, edit):
 
 def shared_audio(folder, edit):
     import zipfile
-    call("project.create", path="linked", starter="exploration")
+    call("project.create", path="linked", example="exploration")
     rooms = call("project.inspect")["rooms"]
     latch = "Latch|80|784,1047"
     changed = "Gate|80|440,523"
@@ -407,7 +407,7 @@ def shared_audio(folder, edit):
 
     # A rules-only scene and a saved layout must resolve to the same song
     # without using editor preferences. Preserve MIDI through a linked rename.
-    call("project.create", path="tiles-linked", starter="tiles")
+    call("project.create", path="tiles-linked", example="tiles")
     song = call("midi.from_clip", clip=latch)["song"]
     music = call("midi.convert", song=song, name="Loop", track=0, includeSource=True)
     edit("audio.music.add", clip=music["clip"], source=music["source"], saveScene=True)
@@ -479,7 +479,7 @@ def check_catalog(kind):
 
 
 def node_regressions(edit):
-    call("project.create",path="node-checks",starter="exploration")
+    call("project.create",path="node-checks",example="exploration")
     props=call("scene.objects")["objects"]
     source,target,door=[next(p["id"] for p in props if p["asset"]==asset)
                         for asset in ("crate","wooden-table","wooden-door")]
@@ -631,7 +631,7 @@ def node_regressions(edit):
 
 
 def integer_routes(folder,edit):
-    call("project.create", path="routing", starter="tiles")
+    call("project.create", path="routing", example="tiles")
     check_catalog("tiles")
     edit("tiles.edit",sound=False)
     preset=next(p for p in call("graph.presets")["presets"] if p["name"]=="Item reward")
@@ -675,7 +675,10 @@ def integer_routes(folder,edit):
     assert "nodeLayout" not in app and "Routed reward" not in app
     assert (root/"scene/gameplay.py").read_text() in app
     edit("project.create_level",name="Reuse")
-    edit("tiles.edit",sound=False)
+    blank=call("tiles.inspect")
+    assert blank["gems"]==0 and blank["map"]["plain"] and not blank["goalText"]
+    x,y=blank["start"]
+    edit("tiles.edit",strokes=[dict(layer="Gameplay",mark="*",x=x+3,y=y)])
     edit("graph.apply",nodes=[dict(type="trigger",op="start",x=0,y=0),
                               dict(type="action",op="after",value="expiry=30000",input=0,x=222,y=0),
                               dict(type="trigger",op="timer",value="expiry",x=0,y=150),
@@ -777,7 +780,7 @@ def integer_routes(folder,edit):
 
 
 def routed_callbacks(folder,edit):
-    call("project.create",path="callbacks",starter="tiles")
+    call("project.create",path="callbacks",example="tiles")
     nodes=[]
     def rule(event,op,value):
         i=len(nodes)
@@ -1857,7 +1860,42 @@ with tempfile.TemporaryDirectory() as work:
             assert live("cancel")["song"]==reference
         live("close",confirm=True)
         print("Virtual MIDI monitoring, takes, Undo, playback and port release passed", flush=True)
-        call("project.create", path="audio-roundtrip", starter="tiles")
+        for invalid in ({"preset":"king"}, {"example":"adventure"}, {"preset":"tiles","example":"tiles"}):
+            call("project.create", True, path="bad-catalog", **invalid)
+            assert not (folder/"bad-catalog").exists()
+        for kind in ("room", "tiles", "adventure"):
+            path="empty-"+kind
+            project=Path(call("project.create", path=path, preset=kind)["project"])
+            scenes=list(project.parent.rglob("*.picoscene"))
+            assert len(scenes)==1
+            assert not list(project.parent.rglob("*.picoasset"))
+            assert not list(project.parent.rglob("*.png"))
+            data=json.loads(scenes[0].read_text())
+            assert not data.get("objects") and not data.get("rules")
+            if kind=="tiles":
+                game=data["tiles"]
+                assert game["plain"] and not game.get("actors") and not game.get("rules")
+                assert "".join(game["rows"]).replace(".","")=="P"
+                assert all(frame=="0"*64 for frame in game["frames"]+game["art"])
+                call("play.start")
+                call("play.stop")
+                call("build.app",path="empty-tiles.py")
+                art=[dict(frame=0,pixels="1"*64)]
+                edit("tiles.edit",sprites=art,preview=True)
+                assert call("tiles.inspect")["sprites"][0]["pixels"]=="0"*64
+                edit("tiles.edit",sprites=art)
+                edit("studio.undo")
+                assert call("tiles.inspect")["sprites"][0]["pixels"]=="0"*64
+                edit("studio.redo")
+                edit("scene.save",overwrite=True)
+                assert len(list(project.parent.rglob("*.picoasset")))==1
+                call("project.open",path=str(project.relative_to(folder)))
+                assert call("tiles.inspect")["sprites"][0]["pixels"]=="1"*64
+            elif kind=="adventure":
+                assert not data["adventure"]["background"] and not data["adventure"]["cast"]
+            else:
+                assert "tiles" not in data and "adventure" not in data
+        call("project.create", path="audio-roundtrip", example="tiles")
         converted=call("midi.convert",song=reference,name="Firefly",track=0,includeSource=True)
         assert converted["steps"]==16 and converted["clip"].startswith("Firefly|125|")
         call("midi.render",clip=converted["clip"],path="game-preview.wav")
@@ -2094,7 +2132,7 @@ with tempfile.TemporaryDirectory() as work:
         assert edit("build.header",preview=True,path="unchanged",name="City")["streamRadius"]==0
         print("Workspace, packaging and city workflows passed", flush=True)
 
-        design = call("project.create", path="design", starter="room")
+        design = call("project.create", path="design", example="room")
         call("tiles.inspect",True)
         buttons=[dict(label="Resume",signal="-"),dict(label="Buy",signal="buy")]
         panel=edit("hud.edit", layers=[dict(kind="panel",type="shop",title="Trade",trigger="interact",buttons=buttons)])["layers"][-1]
@@ -2410,7 +2448,7 @@ with tempfile.TemporaryDirectory() as work:
         assert prop["name"] == "Token pine" and prop["event"]["give"] == "Token" and prop["asset"] == painted
         print("Terrain preview, painting, seeded scatter, Undo, library save and project round trip passed", flush=True)
 
-        call("project.create", path="prefab-test", starter="room")
+        call("project.create", path="prefab-test", example="room")
         assert "Project" not in coverage["gaps"]
         assert call("project.dashboard")["counts"]["Connected levels"] == 1
         props = call("scene.objects")["objects"]
@@ -2470,7 +2508,7 @@ with tempfile.TemporaryDirectory() as work:
                 dict(type="action",op=op,value=arg,input=i+1,x=520,y=i*90)])
         mapping={"Run":{"desktop":["J","Space"],"device":["Delete"],"3":["J"]}}
         for starter in ("tiles","keydoor"):
-            call("project.create",path="Controls"+starter,starter=starter)
+            call("project.create",path="Controls"+starter,example=starter)
             edit("project.settings",settings={"inputs":mapping},overwrite=True)
             if starter=="keydoor":
                 input_rule("start","","give","Brass Key")
@@ -2594,7 +2632,7 @@ with tempfile.TemporaryDirectory() as work:
 
         # A shared sequence can play in two different places. The set supplies
         # scenery without running its own start rule or becoming a door.
-        call("project.create",path="shots",starter="room")
+        call("project.create",path="shots",example="room")
         home=call("project.inspect")["currentRoom"]
         edit("project.create_level",name="Lookout")
         stage=call("project.inspect")["currentRoom"]
@@ -2637,7 +2675,7 @@ with tempfile.TemporaryDirectory() as work:
         print("Shared cutscenes, set isolation, keyframe insertion and skip passed",flush=True)
 
         # Project Explorer groups are editor metadata. No gameplay paths change.
-        call("project.create", path="chapters", starter="exploration")
+        call("project.create", path="chapters", example="exploration")
         project_state=call("project.inspect")
         first=project_state["currentRoom"]
         second=next(p for p in project_state["rooms"] if p!=first)
@@ -2680,7 +2718,7 @@ with tempfile.TemporaryDirectory() as work:
         assert links[copied["currentRoom"]]==links[second]
         print("Explorer groups, tabs, preview, Undo, invalid targets, saved links and reopening passed",flush=True)
 
-        created = call("project.create", path="rooms", starter="room")
+        created = call("project.create", path="rooms", example="room")
         manifest = Path(created["project"])
         initial = manifest.read_bytes()
         room = call("project.inspect")["currentRoom"]
@@ -2825,7 +2863,7 @@ with tempfile.TemporaryDirectory() as work:
         edit("play.project")
         call("play.input", key="Down")
         assert not call("play.input", key="Enter")["playing"]
-        call("project.create", path="PicoTennis", starter="picoTennis")
+        call("project.create", path="PicoTennis", example="picoTennis")
         assert call("build.check")["rooms"]==3
         assert edit("build.play",keys="center right:350")["steps"]==[["CENTER",0],["RIGHT",350]]
         assert edit("build.play",keys="enter j:150 ctrl+7 colon")["steps"]==[["ENTER",0],["J",150],["CTRL+7",0],["COLON",0]]
@@ -2859,7 +2897,7 @@ with tempfile.TemporaryDirectory() as work:
         call("project.asset",True,revision=trash["revision"],operation="cleanup",confirm=True,digest="stale")
         edit("project.asset",operation="cleanup",confirm=True,digest=trash["digest"])
         assert edit("build.install")["digest"]==before
-        call("project.create", path="arena", starter="arena")
+        call("project.create", path="arena", example="arena")
         check_catalog("arena")
         before_arena = edit("game.settings")["arena"]
         arena = dict(enemyHP=8, shield=5, interval=2000,cooldown=125,magazine=3,reload=500,damage=2)
@@ -2874,7 +2912,7 @@ with tempfile.TemporaryDirectory() as work:
         print("Project upgrade, settings, levels, world links, budgets and project playback passed", flush=True)
 
         for starter in ("tiles", "exploration"):
-            call("project.create", path=starter, starter=starter)
+            call("project.create", path=starter, example=starter)
             assert call("project.inspect")["rooms"]
             if starter=="exploration":
                 before = call("scene.objects")["objects"]
@@ -2951,7 +2989,7 @@ with tempfile.TemporaryDirectory() as work:
         shared_audio(folder,edit)
         # Create snapshots in the same envelope as the recovery timer. Recovery
         # embeds the document, independent of any newer room on disk.
-        call("project.create", path="recovery", starter="tiles")
+        call("project.create", path="recovery", example="tiles")
         project = folder/"recovery/recovery.picoproject"
         room = folder/"recovery/scenes/main.picoscene"
         saved = room.read_bytes()
@@ -3014,7 +3052,7 @@ with tempfile.TemporaryDirectory() as work:
         assert room.read_bytes()==saved
         print("Workspace recovery, draft validation, conflict, discard and Undo passed",flush=True)
         # A recovered 3D draft must never produce an all-resident header by accident.
-        call("project.create",path="draft3d",starter="room")
+        call("project.create",path="draft3d",example="room")
         project=folder/"draft3d/draft3d.picoproject"
         room=folder/"draft3d/scenes/main.picoscene"
         record=folder/"draft3d/.studio/recovery/check.snapshot"
@@ -3122,6 +3160,41 @@ else:
     try:
         rpc("initialize", protocolVersion="2025-11-25", capabilities={}, clientInfo={"name": "test", "version": "1"})
         assert call("studio.commands")["commands"]
+        call("project.create", path="Ribbon Adventure", preset="adventure")
+        def control(**fields):
+            for i in range(10):
+                items=call("ui.list")["controls"]
+                for c in items:
+                    if all(c.get(k)==v for k,v in fields.items()):
+                        return c
+                time.sleep(.1)
+            raise AssertionError((fields, [c["name"] for c in items if c["name"]][-30:]))
+        def project_command(key):
+            commands=call("studio.commands")["commands"]
+            call("studio.command",id=next(c["id"] for c in commands if c["commandId"]==key))
+        project_command("project.new-game")
+        assert control(label="Game presets")["items"]==["3D Scene","2D Tile Map","2D Point and Click Adventure"]
+        call("ui.invoke",id=control(label="Game presets")["id"],row=2)
+        assert control(name="ProjectName")["text"]=="My Adventure"
+        project_command("project.examples")
+        examples=control(label="Game examples")["items"]
+        assert {"A Slightly Dead King","PicoTennis","Gem Trail","One Room"} <= set(examples)
+        call("ui.invoke",id=control(text="Cancel")["id"])
+        assert control(name="ProjectName")["text"]=="My Adventure"
+        call("ui.invoke",id=control(text="Cancel")["id"])
+        assert not call("studio.status")["modified"]
+        layout = call("studio.layout")
+        assert {"7/Room", "7/Place", "7/Interactions", "7/Sprites", "7/Logic", "7/Test"} <= set(layout["groups"])
+        assert "Adventure › Walk Area" in layout["commands"]
+        controls = call("ui.list")["controls"]
+        buttons = [c.get("text") for c in controls if c["class"] == "QToolButton"]
+        for title in ("Save", "New Room", "Play Room", "Select", "Character"):
+            assert buttons.count(title) == 1, (title, buttons)
+        assert not {"Move", "Play Scene", "New sprite"}.intersection(buttons)
+        assert not any(c["name"] in ("AdventureTools", "AdventurePlacement") for c in controls)
+        call("ui.invoke", id=next(c["id"] for c in controls if c.get("text") == "Character"))
+        assert any(c["label"] == "Room artwork" for c in call("ui.list")["controls"])
+        assert not call("studio.status")["modified"]
         assert isinstance(call("sprite.drafts")["drafts"], list)
         call("sprite.drafts", True, id="absent", remove=True, preview=True)
         def pencil():
@@ -3136,18 +3209,19 @@ else:
         assert pencil()["keys"]==change["keys"]
         call("sprite.shortcuts", command="Pencil", reset=True, confirm=True)
         assert pencil()["keys"]==["B"]
+        panel = call("studio.panels", panel="sprite", open=True)
+        assert panel["panels"]["sprite"] and panel["spriteTabs"] == ["New sprite"]
+        call("studio.panels", True, spriteTab=1)
+        assert not call("studio.panels", panel="sprite", toggle=True)["panels"]["sprite"]
+        assert call("studio.panels", spriteTab=0)["panels"]["sprite"]
+        source_cancel=next(c for c in call("ui.list")["controls"] if c.get("text")=="Cancel")
+        call("ui.invoke", id=source_cancel["id"])
+        time.sleep(.15)
+        assert not call("studio.panels")["spriteTabs"]
         call("scene.open", path="Gem Audio.picoscene")
         music = next(n for n in call("graph.list")["nodes"] if n["op"]=="music")
         call("graph.open_editor",index=music["index"])
         time.sleep(.2)
-        def control(**fields):
-            for i in range(10):
-                items=call("ui.list")["controls"]
-                for c in items:
-                    if all(c.get(k)==v for k,v in fields.items()):
-                        return c
-                time.sleep(.1)
-            raise AssertionError((fields, [c["name"] for c in items if c["name"]][-30:]))
         assert control(name="TrackName")["text"]=="Firefly"
         call("ui.invoke",id=control(name="SaveTrack")["id"])
         time.sleep(.1)

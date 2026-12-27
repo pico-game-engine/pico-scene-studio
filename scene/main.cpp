@@ -192,7 +192,8 @@ class Editor : public QMainWindow {
     std::function<void(const QString &)> breakCommand;
     TileWorkspace *tileWorkspace = nullptr;
     king::Workspace *kingWorkspace = nullptr;
-    QAction *newLevelAction=nullptr,*backgroundAction=nullptr;
+    QList<QAction*> adventureCommands;
+    QAction *newLevelAction=nullptr,*backgroundAction=nullptr,*playRoomAction=nullptr;
     QString editAdventure(const QJsonObject &draft,bool preview=false);
     QByteArray meshLayout;
     QSize meshSize;
@@ -306,7 +307,7 @@ class Editor : public QMainWindow {
     bool quickPackage=false;
     SceneRecovery recovery;
     bool recovered = false;
-    QAction *startGame, *openFile, *firstSteps, *walkthroughAction;
+    QAction *startGame, *exampleGames, *openFile, *firstSteps, *walkthroughAction;
     QVector<TourStep> walkthrough;
     QPointer<FirstGame> currentTour;
     QList<QAction *> projectActions;
@@ -360,7 +361,8 @@ class Editor : public QMainWindow {
     QString clipCommand(const QJsonObject &request,QJsonObject &reply);
     void showSharedClips(audio_studio::Clip clip,QJsonObject source={});
     void bindAudio();
-    ToolShelf *toolShelf;
+    ToolShelf *toolShelf,*spriteShelf;
+    void newSprite();
     CanvasPanel *playInspector;
     QList<CanvasPanel*> sharedPanels;
     NodeEditor *nodeEditor = nullptr;
@@ -576,14 +578,7 @@ Editor::Editor() {
     files->addAction("Save &as…", QKeySequence::SaveAs, this, [this] { save(true); });
     auto *generateAsset = files->addAction(author::icon(author::Icon::Mesh), "Generate Asset…", this,
                                           [this] { openAsset({}, -1, AssetTool::Generate); });
-    auto *spriteAction=files->addAction(author::icon(author::Icon::Pencil),"Sprite Animator…",this,[this]{
-        if(kingWorkspace)kingWorkspace->createSprite();
-        else if(selection.size()==1 && selected>=0 && selected<scene.objects.size() &&
-                !scene.objects[selected].placement && !scene.objects[selected].terrain &&
-                library.value(scene.objects[selected].asset).billboard.isEmpty())
-            sprites::start(this,library,{},scene.objects[selected].asset);
-        else sprites::start(this,library);
-    });
+    auto *spriteAction=files->addAction(author::icon(author::Icon::Pencil),"Sprite Animator…");
     spriteAction->setObjectName("SpriteAnimator");
     spriteAction->setShortcut(QKeySequence("Ctrl+Shift+A"));
     spriteAction->setToolTip("Draw an animation, import a PNG sheet or render a 3D model into editable frames");
@@ -599,37 +594,37 @@ Editor::Editor() {
     dashboardAction=projects->addAction("Project Dashboard",this,&Editor::openDashboard);
     dashboardAction->setObjectName("DashboardAction");
     dashboardAction->setShortcut(QKeySequence("Ctrl+Shift+Home"));
-    startGame = projects->addAction("New Game…", this, [this] {
-        if (const auto game = chooseNewGame(this)) {
-            const auto prior=project;
-            newProject(false,game->starter,game->folder,game->metadata);
-            if(game->play && !project.isEmpty() && project!=prior) togglePlayAction->trigger();
-        }
-    });
+    auto chooseProject=[this](ProjectCatalog catalog,QString initial={}) {
+        chooseNewGame(this,catalog,initial,[this](const NewGame &game)->QString {
+            if(!canReplace())return "The current project is still open.";
+            QString manifest;
+            auto issue=createGame(game,library,manifest);
+            if(!issue.isEmpty())return issue;
+            openDocument(manifest);
+            if(game.play && project==manifest) {
+                if(game.catalog==ProjectCatalog::Examples && (game.id=="king" || game.id=="picoTennis"))
+                    toolsForRibbon.game->trigger();
+                else togglePlayAction->trigger();
+            }
+            return {};
+        });
+    };
+    startGame=projects->addAction("New Game…",this,[chooseProject]{chooseProject(ProjectCatalog::Presets);});
+    exampleGames=projects->addAction("Examples…",this,[chooseProject]{chooseProject(ProjectCatalog::Examples);});
     projects->addSeparator();
     projects->addAction("Share Scene Rules…",this,[this]{shareGraphDialog();});
+    projects->addSection("Examples");
     projects->addAction("A Slightly Dead King…", this, [this] { king::open(this); });
-    projects->addAction("A Slightly Dead King Project…",this,[this] {
-        const auto folder=QFileDialog::getSaveFileName(this,"Name the new adventure project folder","King");
-        if(folder.isEmpty() || !canReplace()) return;
-        QString manifest;
-        const auto issue=createKingExample(folder,manifest);
-        if(!issue.isEmpty()) QMessageBox::warning(this,"A Slightly Dead King",issue);
-        else openDocument(manifest);
-    });
-    projects->addAction("PicoTennis Example…",this,[this] {
-        const auto folder=QFileDialog::getSaveFileName(this,"Name the new tennis project folder","PicoTennis");
-        if(folder.isEmpty() || !canReplace()) return;
-        QString manifest;
-        const auto issue=createTennisExample(folder,manifest);
-        if(!issue.isEmpty()) QMessageBox::warning(this,"PicoTennis",issue);
-        else openDocument(manifest);
-    });
-    projects->addAction("New One-Room Project…", this, [this] { newProject(false); });
-    projects->addAction("New Key and Door Project…", this, [this] { newProject(false, Starter::KeyDoor); });
-    projects->addAction("New 2D Collection Game…", this, [this] { newProject(false, Starter::Tiles); });
-    projects->addAction("New 3D Exploration Game…", this, [this] { newProject(false, Starter::Exploration); });
-    projects->addSeparator();
+    auto example=[this,projects,chooseProject](QString name,QString id) {
+        projects->addAction(name,this,[chooseProject,id]{chooseProject(ProjectCatalog::Examples,id);});
+    };
+    example("A Slightly Dead King Project…","king");
+    example("PicoTennis Example…","picoTennis");
+    example("One Room Example…","room");
+    example("Key and Door Example…","keydoor");
+    example("Gem Trail Example…","tiles");
+    example("Beacon Run Example…","exploration");
+    projects->addSection("Project");
     projects->addAction("Create Project from Current Scene…", this, [this] { newProject(true); });
     actions.world=projects->addAction("World Map…");
     actions.browser=projects->addAction("Project Browser…");
@@ -928,7 +923,7 @@ Editor::Editor() {
     connect(windowPlayAction, &QAction::triggered, this, &Editor::openPlayWindow);
     auto *playMenu = new QMenu(play);
     playMenu->addAction(playGameAction);
-    playMenu->addAction("Play Scene",this,[this]{if (!stop->isEnabled()) play->click();});
+    playRoomAction=playMenu->addAction("Play Scene",this,[this]{if (!stop->isEnabled()) play->click();});
     playMenu->addAction(windowPlayAction);
     play->setMenu(playMenu); play->setPopupMode(QToolButton::MenuButtonPopup);
     bar->addWidget(stop);
@@ -1041,6 +1036,13 @@ Editor::Editor() {
     auto *viewMenu = menuBar()->addMenu("&View");
     viewMenu->addAction(windowPlayAction);
     toolShelf=new ToolShelf(this);
+    spriteShelf=new ToolShelf(this,"Sprite Animator","SpritePanel");
+    auto *newSpriteTab=new QToolButton(spriteShelf);
+    newSpriteTab->setText("+ New");
+    newSpriteTab->setAccessibleName("New sprite");
+    newSpriteTab->setToolTip("Create a sprite in a new tab");
+    spriteShelf->setCornerWidget(newSpriteTab);
+    connect(newSpriteTab,&QToolButton::clicked,this,&Editor::newSprite);
     auto *inspector=new QWidget;
     auto *inspection=new QStackedWidget;
     inspection->addWidget(inspector);
@@ -1212,7 +1214,7 @@ Editor::Editor() {
         reader->setFocus();
     });
     walkthrough={
-            {"Start a project","Choose 3D Exploration Game. Click Next, choose a parent folder and create the project. Already in a 3D game? Skip ahead.","New Game…",[this]{startGame->trigger();}},
+            {"Open an example","Choose Beacon Run in Examples, choose a parent folder and create a copy. Already in a 3D game? Skip ahead.","Examples…",[this]{exampleGames->trigger();}},
             {"Place a prop","Search for crate. Drag one into a clear spot near the player. Select it to see its transform controls. Ctrl+Z undoes placement.","Add Asset",[this]{openLibrary();}},
             {"Check the placement","Find your crate from above and from the side. Use the same command again to return to a single view.","Toggle Quad View",[this]{quad->trigger();}},
             {"Make a pickup","Search for Collectible. Click Use on prop… and choose the new crate. Check its Touch and Give item nodes.","Node Library",[this]{nodePanel->open();nodeEditor->showLibrary();}},
@@ -1582,7 +1584,7 @@ Editor::Editor() {
         nodeEditor->cuts->modified();
         if (nodeEditor->graphChanged) nodeEditor->graphChanged();
     };
-    sharedPanels={nodePanel,audioPanel,cutscenePanel,designerPanel,playInspector,toolShelf->panel,helpPanel};
+    sharedPanels={nodePanel,audioPanel,cutscenePanel,designerPanel,playInspector,toolShelf->panel,spriteShelf->panel,helpPanel};
     panels = {browser, libraryPanel, inspectorPanel};
     panels.append(sharedPanels);
     libraryPanel->installEventFilter(this);
@@ -2077,6 +2079,7 @@ Editor::Editor() {
     }
     for(auto *panel:sharedPanels) panel->syncDock();
     toolShelf->panel->toggleAction()->setChecked(false);
+    spriteShelf->panel->toggleAction()->setChecked(false);
     syncViewChoice();
     arrangePanels();
 }
@@ -3611,12 +3614,30 @@ QString Editor::editAdventure(const QJsonObject &draft,bool preview) {
     return {};
 }
 
+void Editor::newSprite() {
+    if(kingWorkspace)kingWorkspace->createSprite();
+    else if(selection.size()==1 && selected>=0 && selected<scene.objects.size() &&
+            !scene.objects[selected].placement && !scene.objects[selected].terrain &&
+            library.value(scene.objects[selected].asset).billboard.isEmpty())
+        sprites::start(this,library,{},scene.objects[selected].asset);
+    else sprites::start(this,library);
+}
+
 void Editor::setUpWorkspace() {
     // Switching documents also discards any play session and its snapshot.
     const bool wasTiles = tileWorkspace || kingWorkspace;
     const bool adventure = !scene.adventure.isEmpty();
     backgroundAction->setVisible(adventure);
-    newLevelAction->setIconText(adventure?"New Room":"New level");
+    for(auto *action:adventureCommands)action->setVisible(adventure);
+    auto *plus=explorer->strip->findChild<QToolButton*>("NewLevel");
+    plus->setText(adventure?"New Room":"");
+    plus->setToolButtonStyle(adventure?Qt::ToolButtonTextBesideIcon:Qt::ToolButtonIconOnly);
+    plus->setAccessibleName(adventure?"New Room":"New level");
+    plus->setToolTip(adventure?"New Room…":"New level…");
+    play->setText(adventure?"Play Room":"Play Scene");
+    playRoomAction->setText(play->text());
+    play->setToolTip(adventure?"Play this room with empty pockets (F5). Play Game starts at the opening (F9).":
+                              "Play Scene · F5 starts or pauses this room. Use the arrow for other playback options.");
     QList<QPair<CanvasPanel *, QSize>> dockSizes;
     if (scene.tiles) {
         for (auto *panel : sharedPanels)
@@ -3631,10 +3652,10 @@ void Editor::setUpWorkspace() {
     }
     const bool tiles = adventure || scene.tiles.has_value();
     if (wasTiles || tiles) {
-        ribbon->setTiles(tiles);
+        ribbon->setTiles(tiles,adventure);
         ribbon->tabs->setTabVisible(SceneRibbon::Gameplay,!adventure);
-        if(adventure) ribbon->tabs->setTabText(SceneRibbon::Design,"Adventure");
-        for(auto *panel:sharedPanels) panel->setWorkspaceActive(!adventure || panel==nodePanel);
+        for(auto *panel:sharedPanels)
+            panel->setWorkspaceActive(!adventure || panel==nodePanel || panel==spriteShelf->panel || panel==toolShelf->panel);
         if(adventure) nodePanel->toggleAction()->setChecked(false);
     }
     if (!tiles) {
@@ -3694,33 +3715,11 @@ void Editor::setUpWorkspace() {
         };
         connect(nodePanel->toggleAction(),&QAction::toggled,kingWorkspace,fitGraph);
         connect(nodeEditor->expandGraph,&QAction::toggled,kingWorkspace,fitGraph);
-        auto *bar=new QToolBar("Adventure",ribbon->tiles);
-        bar->setObjectName("AdventureTools");
-        bar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-        bar->setIconSize({16,16});
-        ribbon->tiles->layout()->addWidget(bar);
-        connect(kingWorkspace,&QObject::destroyed,bar,[bar]{delete bar;});
-        auto *rooms=new QComboBox;
-        rooms->setAccessibleName("Adventure room");
-        rooms->setToolTip("Open a room to inspect its scene, actions and dialogue.");
-        for(auto path:projectScenes(project)) rooms->addItem(QFileInfo(path).completeBaseName(),path);
-        rooms->setCurrentIndex(rooms->findData(relativeProjectScene(project,file)));
-        bar->addWidget(rooms);
-        connect(rooms,&QComboBox::activated,kingWorkspace,[this,rooms](int index){
-            auto path=rooms->itemData(index).toString();
-            rooms->setCurrentIndex(rooms->findData(relativeProjectScene(project,file)));
-            QTimer::singleShot(0,kingWorkspace,[this,path]{openRoom(path);});
-        });
-        bar->addAction(newLevelAction);
-        bar->addAction(backgroundAction);
-        bar->addAction(findChild<QAction*>("SpriteAnimator"));
-        bar->addAction(toolsForRibbon.nodes);
-        bar->addAction(toolsForRibbon.library);
-        bar->addAction(toolsForRibbon.flow);
-        bar->addAction(toolsForRibbon.save);
-        bar->addAction("Play Room",this,[this]{togglePlayAction->trigger();})->setToolTip("Play this room with empty pockets (F5)");
-        bar->addAction(toolsForRibbon.game);
-        bar->addAction(toolsForRibbon.package);
+        kingWorkspace->toolChanged=[this](const QString &name){
+            for(auto *action:adventureCommands)
+                if(action->isCheckable())action->setChecked(action->text()==name);
+        };
+        kingWorkspace->toolChanged("Select");
         ribbon->updateLayout();
         statusBar()->showMessage("Adventure  ·  F5 plays this room  ·  F9 plays from the opening");
         return;
@@ -4285,6 +4284,7 @@ void Editor::welcome(bool startup) {
     const auto choice = welcomeScreen(this,copies);
     switch (choice.action) {
     case StartAction::NewGame: startGame->trigger(); break;
+    case StartAction::Examples: exampleGames->trigger(); break;
     case StartAction::Open: openFile->trigger(); break;
     case StartAction::Recent: openDocument(choice.path); break;
     case StartAction::Guide: firstSteps->trigger(); break;

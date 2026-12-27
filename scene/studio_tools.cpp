@@ -192,10 +192,11 @@ StartChoice welcomeScreen(QWidget *parent, const QStringList &recoveries) {
         return b;
     };
     button("New Game…",StartAction::NewGame)->setDefault(true);
+    button("Examples…",StartAction::Examples);
     button("Open…",StartAction::Open);
     button("First steps",StartAction::Guide);
     layout->addLayout(actions);
-    layout->addWidget(new QLabel("Try 2D Collection Game or 3D Exploration Game under New Game."));
+    layout->addWidget(new QLabel("New Game starts empty. Examples opens an editable copy of a sample game."));
     auto addList = [&](QString label,const QStringList &files,bool recover) {
         if (files.isEmpty()) return;
         layout->addWidget(new QLabel("<b>"+label+"</b>"));

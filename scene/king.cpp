@@ -337,6 +337,7 @@ QString Project::load(const QString &manifest,const Obj &active) {
     auto header=QJsonDocument::fromJson(bytes(manifest)).object();
     const auto game=header["game"].toObject();
     const bool royal=game["king"].toBool();
+    art.blank=!royal && game["blankAdventure"].toBool();
     if(list.isEmpty()) return "Add an adventure room first.";
     auto root=QFileInfo(manifest).absoluteDir();
     slot="adventure-"+QUuid(header["assetProject"].toString()).toString(QUuid::WithoutBraces)+".sav";
@@ -359,6 +360,7 @@ QString Project::load(const QString &manifest,const Obj &active) {
         if(issue.isEmpty()) issue=checkExits(r,list);
         if(!issue.isEmpty()) return file+" — "+issue;
         auto image=background(manifest,r,issue);
+        bool hasBackdrop=!art.blank || !r["background"].toString().isEmpty();
         if(!issue.isEmpty()) return issue;
         issue=sprites::resolveLinks(manifest,r,active);
         if(!issue.isEmpty())return file+" — "+issue;
@@ -393,11 +395,12 @@ QString Project::load(const QString &manifest,const Obj &active) {
                 }
                 auto sprite=frames.isEmpty()?propImage(manifest,p[0].toString(),issue):frames.first();
                 if(!issue.isEmpty())return issue;
+                hasBackdrop=true;
                 canvas.drawImage(p[1].toInt()-sprite.width()/2,p[2].toInt()-sprite.height(),sprite);
             }
             if(!loops.isEmpty()) r["loops"]=loops;
         }
-        art.images.insert(QString("room%1.png").arg(id),image);
+        if(hasBackdrop)art.images.insert(QString("room%1.png").arg(id),image);
         if(r.contains("background")) r["plain"]=true;
         r.remove("background");
         while(rooms.size()<=id) rooms.append(Obj{});
@@ -414,7 +417,9 @@ QString Project::load(const QString &manifest,const Obj &active) {
     }
     QString title=game["title"].toString("Adventure");
     title.replace(QRegularExpression("[^ -~]"),"?");
-    script.original["info"]=Obj{{"ids",ids},{"start",opening>=0?opening:ids.first().toInt()},{"title",title.left(36)},{"king",royal}};
+    script.original["info"]=Obj{{"ids",ids},{"start",opening>=0?opening:ids.first().toInt()},
+                                {"title",title.left(36)},{"king",royal},{"blank",art.blank}};
+    if(art.blank)return {};
     for(auto value:sources()["graphics"].toArray()) {
         auto file=QFileInfo(value.toString()).fileName();
         if(file.startsWith("room")) continue;
@@ -458,6 +463,8 @@ void playProject(QWidget *parent,const QString &manifest,const Obj &room,bool fr
     QScopedValueRollback<Graphics*> artScope(graphics,&data.art);
     if(fromRoom) data.start=room["id"].toInt();
     open(parent);
+    // Return keyboard shortcuts to the editor after closing the play window.
+    if(parent)parent->window()->activateWindow();
 }
 
 namespace {
@@ -495,23 +502,27 @@ QByteArray pack(const Obj &story) {
     };
     index.append(data.size());
     QMap<int,int> backgrounds;
+    int images=0;
     for(int i=0;i<rooms.size();++i) {
         if(rooms[i].toObject()["name"].toString().isEmpty()) continue;
-        int offset=backgrounds.size();
-        backgrounds.insert(i,offset);
-        writeImage(art("room",i),false);
+        // A missing backdrop needs no SD image. Keep indices dense for
+        // rooms with imported backgrounds or baked props.
+        const auto image=art("room",i);
+        backgrounds.insert(i,image.isNull() ? -1 : images++);
+        if(!image.isNull())writeImage(image,false);
     }
     index.append(data.size());
-    for(const auto &sprite:playerFrames()) writeImage(sprite);
+    const bool blank=info["blank"].toBool();
+    if(!blank)for(const auto &sprite:playerFrames()) writeImage(sprite);
     index.append(data.size());
-    for(int i=0;i<24;++i) {
+    if(!blank)for(int i=0;i<24;++i) {
         auto slot=canvas(32,32);
         slot.fill(QColor("#ffd68c"));
         QPainter(&slot).drawImage(0,0,art("item",i));
         writeImage(slot,false);
     }
     index.append(data.size());
-    for(int i=0;i<12;++i) writeImage(art("reward",i),false);
+    if(!blank)for(int i=0;i<12;++i) writeImage(art("reward",i),false);
     for(int stage=0;stage<qMax(13,int(rooms.size())+5);++stage) {
         int id=roomFor(stage);
         if(!backgrounds.contains(id) || (!royal && stage>=8 && stage<13)) {
@@ -534,14 +545,14 @@ QByteArray pack(const Obj &story) {
     }
     for(bool bag:{false,true}) {
         index.append(data.size());
-        writeImage(panel(bag),false);
+        if(!blank)writeImage(panel(bag),false);
     }
     index.append(data.size());
-    for(int i=0;i<55;++i) writeImage(cameo(i),false);
+    if(!blank)for(int i=0;i<55;++i) writeImage(cameo(i),false);
     index.append(data.size());
-    for(bool pip:{false,true}) writeImage(waymark(pip));
+    if(!blank)for(bool pip:{false,true}) writeImage(waymark(pip));
     index.append(data.size());
-    writeImage(lens());
+    if(!blank)writeImage(lens());
     record(Array{info,extraRooms,extraStages});
     const auto header=compact(index)+'\n';
     Q_ASSERT(header.size()<512);
@@ -799,12 +810,13 @@ public:
     }
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);
-        p.fillRect(rect(),QColor("#100d1c"));
+        const bool blank=graphics && graphics->blank;
+        p.fillRect(rect(),blank?QColor(Qt::black):QColor("#100d1c"));
         if(state.isEmpty()) return;
         const auto side=qMin(width(),height());
         p.translate((width()-side)/2,(height()-side)/2);
         p.scale(side/640.,side/640.);
-        p.drawImage(QRect(0,0,640,480),background);
+        if(!background.isNull())p.drawImage(QRect(0,0,640,480),background);
         auto poses=motion["poses"].toArray();
         auto offsets=motion["offsets"].toObject();
         for(const auto &layer:layers) {
@@ -813,12 +825,16 @@ public:
             p.drawImage(QRect(pos*2,image.size()*2),image);
         }
         auto custom=graphics && (current<8 || current>=13) ? graphics->clips.value(roomFor(current)).value("player") : QList<QImage>{};
-        const auto &sprite=(custom.isEmpty()?playerFrames():custom).at(poses[0].toInt());
         int x=state[1].toInt()*2,y=state[2].toInt()*2;
-        p.setPen(Qt::NoPen);
-        p.setBrush(QColor(21,8,39,120));
-        p.drawEllipse(QPoint(x,y-3),34,7);
-        p.drawImage(QRect(x-sprite.width(),y-112,sprite.width()*2,112),sprite);
+        if(!custom.isEmpty() || !blank) {
+            const auto &sprite=(custom.isEmpty()?playerFrames():custom).at(poses[0].toInt());
+            if(!blank) {
+                p.setPen(Qt::NoPen);
+                p.setBrush(QColor(21,8,39,120));
+                p.drawEllipse(QPoint(x,y-3),34,7);
+            }
+            p.drawImage(QRect(x-sprite.width(),y-112,sprite.width()*2,112),sprite);
+        }
         const auto rows=state[6].toArray();
         const int cursor=state[7].toInt();
         const bool talking=state[8].toBool(),title=state[10].toBool() && !talking;
@@ -834,7 +850,11 @@ public:
         };
         const auto focus=motion["focus"].toArray();
         if(!focus.isEmpty()) {
-            p.drawImage(QRect(focus[0].toInt()*2-28,focus[1].toInt()*2-28,72,72),lens());
+            const int fx=focus[0].toInt()*2,fy=focus[1].toInt()*2;
+            if(blank) {
+                p.fillRect(fx-10,fy,22,2,Qt::white);
+                p.fillRect(fx,fy-10,2,22,Qt::white);
+            } else p.drawImage(QRect(fx-28,fy-28,72,72),lens());
         }
         const auto card=motion["card"].toArray();
         const auto loot=motion["loot"].toArray();
@@ -884,7 +904,7 @@ public:
                 left+=72;
             }
         }
-        if(title) {
+        if(title && !blank) {
             p.fillRect(0,0,640,480,QColor(22,9,38,65));
             p.fillRect(0,48,640,128,QColor(24,12,39,225));
             p.fillRect(0,48,640,3,gold);
@@ -896,7 +916,17 @@ public:
             if(heading.size()>20) font(26,true,true);
             text(0,85,640,74,heading,gold,Qt::AlignCenter);
         }
-        const QColor ink("#41172c"),wine("#842337");
+        // An empty project has no permanent HUD. Only show text while a
+        // prompt, dialogue or menu is active.
+        if(blank && rows.isEmpty() && (!speech.isEmpty() || !talking)) {
+            if(!talking && !state[5].toString().isEmpty()) {
+                font(22,true);
+                text(36,540,568,42,state[5].toString(),Qt::white);
+            }
+            return;
+        }
+        const QColor ink=blank?QColor(Qt::white):QColor("#41172c");
+        const QColor wine=blank?QColor(Qt::white):QColor("#842337");
         if(!bag.isEmpty()) {
             p.drawImage(QRect(0,384,640,256),panel(true));
             font(21,true);
@@ -914,7 +944,7 @@ public:
             text(512,590,90,34,QString("%1 / %2").arg(cursor+1).arg(bag.size()),wine,Qt::AlignCenter);
             return;
         }
-        p.drawImage(QRect(0,480,640,160),panel(false));
+        if(!blank)p.drawImage(QRect(0,480,640,160),panel(false));
         int portrait=motion["portrait"].toInt(-1);
         if(portrait>=0) {
             if(portrait!=lastPortrait) {
@@ -932,9 +962,9 @@ public:
             text(524,505,78,30,QString("%1 / %2").arg(cursor+1).arg(rows.size()),wine,Qt::AlignRight|Qt::AlignVCenter);
             for(int i=first;i<qMin(first+3,int(rows.size()));++i) {
                 int top=535+(i-first)*30;
-                if(i==cursor) p.fillRect(32,top,570,30,wine);
+                if(!blank && i==cursor)p.fillRect(32,top,570,30,wine);
                 font(19,true);
-                text(40,top,560,30,(i==cursor ? "›   " : "    ")+rows[i].toString(),i==cursor ? cream : ink);
+                text(40,top,560,30,(i==cursor ? "›   " : "    ")+rows[i].toString(),i==cursor && !blank ? cream : ink);
             }
         } else if(!speech.isEmpty() || current==12) {
             p.fillRect(164,548,408,2,QColor("#b77542"));
@@ -986,11 +1016,12 @@ public:
     explicit Window(QWidget *parent):QDialog(parent) {
         setWindowTitle(session().original["info"].toObject()["title"].toString("A Slightly Dead King")+" · Pico Scene Studio");
         auto layout=new QVBoxLayout(this);
-        layout->setContentsMargins(0,0,0,5);
+        const bool embedded=current && current->script.original.contains("carry");
+        layout->setContentsMargins(0,0,0,embedded ? 0 : 5);
         screen=new Screen(this);
         layout->addWidget(screen,1);
         auto buttons=new QDialogButtonBox(this);
-        if(current && current->script.original.contains("carry")) buttons->hide();
+        if(embedded) buttons->hide();
         layout->addWidget(buttons);
         auto add=[&](QString label,auto fn) {
             auto b=buttons->addButton(label,QDialogButtonBox::ActionRole);
@@ -1002,7 +1033,9 @@ public:
             player.refresh(session().materialize());
         });
         add("Build PicoCalc…",[this]{
-            auto path=QFileDialog::getSaveFileName(this,"New PicoCalc package","SlightlyDeadKing.zip","ZIP (*.zip)");
+            const auto info=session().original["info"].toObject();
+            const auto file=info["king"].toBool(true) ? QString("SlightlyDeadKing") : GamePackage::appName(info["title"].toString());
+            auto path=QFileDialog::getSaveFileName(this,"New PicoCalc package",file+".zip","ZIP (*.zip)");
             if(!path.isEmpty() && success(this,command({{"operation","build"},{"confirm",true}},path)))
                 QMessageBox::information(this,"PicoCalc package","Saved "+path);
         });
@@ -1011,7 +1044,8 @@ public:
                                " padding:5px 13px; border-radius:4px} QPushButton:hover, QPushButton:focus {"
                                "color:#ffe798; border-color:#ffd16a;} QPushButton:pressed {background:#663f65}");
         setObjectName("KingGame");
-        setStyleSheet("QDialog#KingGame { background:#100d1c }");
+        setStyleSheet(session().original["info"].toObject()["blank"].toBool()
+            ? "QDialog#KingGame { background:black }" : "QDialog#KingGame { background:#100d1c }");
         resize(660,708);
         connect(&repeat,&QTimer::timeout,this,[this]{
             if(!isActiveWindow()) held=-1;
@@ -1023,8 +1057,7 @@ public:
             if(isActiveWindow() && player.proc.state()==QProcess::Running) send({12});
         });
         animationClock->start(120);
-        if(!current || !current->script.original.contains("carry"))
-            QTimer::singleShot(0,this,&Window::begin);
+        if(!embedded) QTimer::singleShot(0,this,&Window::begin);
     }
     void begin() {
         auto dir=QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);

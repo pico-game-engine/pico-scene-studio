@@ -252,7 +252,45 @@ def check_authoring(work):
     assert tool(operation="inspect")["room"]["id"] == 8
     assert tool(operation="play", fromRoom=True, keys=[])["view"][0] == 13
     project = Path(tool("project.create", path="Harbour", starter="adventure")["project"])
-    assert not tool(operation="inspect")["room"]["spots"]
+    empty = tool(operation="inspect")["room"]
+    assert empty["name"] == "Start" and not empty["background"]
+    assert not any(empty.get(k) for k in ("cast", "props", "look", "spots", "clips", "intro"))
+    assert not list(project.parent.rglob("*.png"))
+    assert not json.loads(project.read_text()).get("adventure", {}).get("graphics")
+    state = tool(operation="play", fromRoom=True, keys=["right", "tick"])
+    assert state["motion"]["portrait"] == -1
+    assert state["view"][4:] == ["", "", [], 0, False, [], False]
+    for keys in ([], ["enter", "right", "tick"], ["esc", "esc"]):
+        assert tool(operation="play", keys=keys)["view"][4:] == state["view"][4:]
+    assert "Pip" not in str(tool(operation="play", keys=["enter", "i"])["view"])
+    blank = tool(operation="sprite", kind="player")
+    assert len(blank["frames"]) == 46
+    assert blank["png"] == tool(operation="sprite", kind="player", frame=36)["png"]
+
+    def packed_player(name):
+        tool("build.package", path=name)
+        with zipfile.ZipFile(Path(work)/name) as archive:
+            data = archive.read(next(n for n in archive.namelist() if n.endswith(".dat")))
+        offsets = json.loads(data.split(b"\n", 1)[0])
+        assert len(set(offsets[13:17])) == 1  # no backdrop, default player, items or rewards
+        assert len(set(offsets[30:36])) == 1  # no panels, portraits, marks or lens
+        assert json.loads(data[offsets[17]:].split(b"\n", 1)[0])[0] == -1
+        assert json.loads(data[offsets[35]:])[0]["blank"]
+        return data, json.loads(data[offsets[17]:].split(b"\n", 1)[0])[1]
+
+    assert not packed_player("blank.zip")[1]
+    paint = dict(operation="editSprite", kind="player", pixels=[[22, 18, "#ff00ccff"]])
+    proposed = tool(preview=True, **paint)
+    assert proposed["png"] != blank["png"] == tool(operation="sprite", kind="player")["png"]
+    edit("adventure.king", confirm=True, **paint)
+    assert tool(operation="sprite", kind="player")["png"] == proposed["png"]
+    data, tracks = packed_player("painted.zip")
+    assert len(tracks) == 1 and tracks[0][:5] == [0, 0, 0, 44, 56]
+    base, count = tracks[0][5:]
+    assert count == 46 and data[base + 18*44 + 22] != 227
+    assert data[base:base+44*56] == data[base+45*44*56:base+46*44*56]
+    edit("studio.undo")
+    assert tool(operation="sprite", kind="player")["png"] == blank["png"]
     for file, op in (("room1.png", "background"), ("item1.png", "importSprite")):
         shutil.copy(Path(__file__).resolve().parents[1]/"examples/King/assets/graphics"/file, Path(work)/file)
         preview = edit("adventure.king", operation=op, path=file, preview=True)
@@ -270,7 +308,7 @@ def check_authoring(work):
     save()
     start = "scenes/Start.picoscene"
     edit("project.set_opening", room="scenes/Quay.picoscene", overwrite=True)
-    assert tool(operation="play", keys=["enter"])["view"][0] == 1
+    assert tool(operation="play", keys=[])["view"][0] == 1
     edit("project.set_opening", room=start, overwrite=True)
     room = tool(operation="inspect")["room"]
     room.update(cast=[[9,119,194]], props=[[applied["source"],190,180]], spots=[spot("Gate", "@1")])
@@ -408,7 +446,8 @@ def check_authoring(work):
     assert tool(operation="inspect")["room"]["props"] == room["props"]
     assert tool("graph.list")["nodes"][2]["y"]==120
     assert tool(operation="sprite", frame=1, **prop)["png"] == preview["png"]
-    assert tool(operation="play", keys=["enter"]*4)["view"][-1]
+    restarted = tool(operation="play", keys=["enter"]*3)["view"]
+    assert restarted[0] == 0 and not restarted[-1] and not restarted[6]
     edit("project.create_level", kind="adventure", name="Loft")
     assert tool(operation="inspect")["room"]["id"] == 2
     edit("project.open_level", room=start)

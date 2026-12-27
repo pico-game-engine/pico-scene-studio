@@ -45,7 +45,7 @@ QString readSceneFile(const QString &path, Library &library, Scene &scene,QStrin
     return error;
 }
 
-static QString copyExample(const QString &folder, QString &manifest, const QString &prefix,const QJsonObject *blank=nullptr) {
+static QString copyExample(const QString &folder, QString &manifest, const QString &prefix) {
     const QFileInfo target(folder);
     if(target.exists() || target.isSymLink()) return "Choose a new folder name for the project.";
     QTemporaryDir stage(target.dir().filePath(".studio-project-XXXXXX"));
@@ -61,28 +61,9 @@ static QString copyExample(const QString &folder, QString &manifest, const QStri
         if(!input.open(QIODevice::ReadOnly)) return input.errorString();
         QString relative=input.fileName().mid(prefix.size());
         auto bytes=input.readAll();
-        if(blank && relative.startsWith("assets/graphics/room")) continue;
-        if(blank && relative.endsWith(".picoscene") && !relative.startsWith("scenes/01 ")) continue;
         if(relative.endsWith(".picoproject") || relative.endsWith(".picoscene")) {
             auto doc=QJsonDocument::fromJson(bytes).object();
             doc["assetProject"]=id;
-            if(blank) {
-                if(relative.endsWith(".picoproject")) {
-                    auto game=*blank;
-                    game["board"]=3;
-                    game["adventure"]=true;
-                    if(!game.contains("title")) game["title"]=target.fileName();
-                    doc["game"]=game;
-                    doc["openingScene"]="scenes/Start.picoscene";
-                    QJsonArray art;
-                    for(auto path:doc["adventure"].toObject()["graphics"].toArray())
-                        if(!path.toString().startsWith("assets/graphics/room")) art.append(path);
-                    doc["adventure"]=QJsonObject{{"graphics",art}};
-                } else {
-                    relative="scenes/Start.picoscene";
-                    doc["adventure"]=king::emptyRoom(0,"Start");
-                }
-            }
             bytes=QJsonDocument(doc).toJson();
             if(relative.endsWith(".picoproject")) relative=name;
         }
@@ -104,7 +85,17 @@ QString createTennisExample(const QString &folder, QString &manifest) {
 }
 
 QString createAdventure(const QString &folder,QString &manifest,const QJsonObject &metadata) {
-    return copyExample(folder,manifest,":/examples/King/",&metadata);
+    PlayWorld world;
+    world.entry="scenes/Start.picoscene";
+    world.rooms[world.entry].adventure=king::emptyRoom(0,"Start");
+    auto game=metadata;
+    game.remove("king");
+    game["board"]=3;
+    game["adventure"]=true;
+    // Keep existing projects that use the bundled cast and poses compatible.
+    game["blankAdventure"]=true;
+    if(!game.contains("title"))game["title"]=QFileInfo(folder).fileName();
+    return createProject(folder,world,{},manifest,game);
 }
 
 QString createKingExample(const QString &folder, QString &manifest) {

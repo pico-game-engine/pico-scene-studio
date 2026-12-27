@@ -1,4 +1,5 @@
 #include "sprite_drafts.hpp"
+#include "sprite_panel.hpp"
 #include "item_shortcuts.hpp"
 #include <QAction>
 #include <QDialog>
@@ -79,12 +80,13 @@ QString draftCommand(const Obj &args,Obj &result) {
     result["drafts"]=entries;
     return {};
 }
-Obj chooseDraft(QWidget *parent) {
-    QDialog d(parent);d.setWindowTitle("Recover sprite draft");
-    QVBoxLayout layout(&d);
-    QLabel intro("Open a copy. Delete removes only the recovery file.");
-    QListWidget list;
-    QDialogButtonBox buttons(QDialogButtonBox::Open|QDialogButtonBox::Cancel);
+void chooseDraft(QWidget *parent,std::function<void(const Obj &)> use) {
+    if(SpritePage::resume(parent,"recover"))return;
+    auto &d=*new SpritePage(parent);d.setWindowTitle("Recover sprite draft");
+    auto &layout=*new QVBoxLayout(&d);
+    auto &intro=d.control<QLabel>("Open a copy. Delete removes only the recovery file.");
+    auto &list=d.control<QListWidget>();
+    auto &buttons=d.control<QDialogButtonBox>(QDialogButtonBox::Open|QDialogButtonBox::Cancel);
     auto *remove=buttons.addButton("Delete draft…",QDialogButtonBox::ActionRole);
     auto *open=buttons.button(QDialogButtonBox::Open);
     layout.addWidget(&intro);layout.addWidget(&list);layout.addWidget(&buttons);
@@ -95,40 +97,41 @@ Obj chooseDraft(QWidget *parent) {
                 .arg(row["count"].toInt()).arg(row["kind"].toString(),row["date"].toString()),&list);
         item->setData(Qt::UserRole,row["id"].toString());
     }
-    auto update=[&]{
+    auto update=[&intro,&list,open,remove]{
         open->setEnabled(list.currentItem());remove->setEnabled(list.currentItem());
         if(list.count()==0)intro.setText("No interrupted sprite drafts.");
     };
-    QObject::connect(&list,&QListWidget::currentRowChanged,&d,[&]{update();});
+    QObject::connect(&list,&QListWidget::currentRowChanged,&d,update);
     QObject::connect(&list,&QListWidget::itemActivated,&d,&QDialog::accept);
     QObject::connect(&buttons,&QDialogButtonBox::accepted,&d,&QDialog::accept);
     QObject::connect(&buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);
-    QObject::connect(remove,&QPushButton::clicked,&d,[&]{
+    QObject::connect(remove,&QPushButton::clicked,&d,[&d,&list,&intro,update]{
         if(!list.currentItem() || QMessageBox::question(&d,"Delete draft",list.currentItem()->text()+"\nDelete this recovery file?",
            QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes)return;
         Obj ignored;
         auto issue=draftCommand({{"id",list.currentItem()->data(Qt::UserRole).toString()},{"remove",true},{"confirm",true}},ignored);
-        if(!issue.isEmpty()){QMessageBox::warning(&d,"Recovery",issue);return;}
+        if(!issue.isEmpty()){intro.setText(issue);return;}
         delete list.takeItem(list.currentRow());update();
     });
-    itemShortcuts(&list,[&](auto menu,auto *){
-        menu("Recover draft",[&]{d.accept();});
+    itemShortcuts(&list,[&d,remove](auto menu,auto *){
+        menu("Recover draft",[&d]{d.accept();});
         menu("Delete draft…",[remove]{remove->click();});
     });
     list.setCurrentRow(0);update();d.resize(430,330);
-    if(d.exec()!=QDialog::Accepted || !list.currentItem())return {};
-    Obj result;
-    auto error=draftCommand({{"id",list.currentItem()->data(Qt::UserRole).toString()}},result);
-    if(!error.isEmpty())QMessageBox::warning(parent,"Recovery",error);
-    return result;
+    QObject::connect(&d,&QDialog::accepted,parent,[&list,use]{
+        if(!list.currentItem())return;
+        Obj result;
+        auto error=draftCommand({{"id",list.currentItem()->data(Qt::UserRole).toString()}},result);
+        if(error.isEmpty())use(result);
+    });
+    d.openTab("recover");
 }
 void loadKeys(const QList<QPointer<QAction>> &actions) {
     QSettings prefs("PicoGameEngine","SceneStudio");
     for(auto a:actions)if(a) {
-        a->setProperty("spriteDefaults",codes(a->shortcuts()));
-        if(!prefs.contains(keyPath(a)))continue;
+        if(!a->property("spriteDefaults").isValid())a->setProperty("spriteDefaults",codes(a->shortcuts()));
         QList<QKeySequence> keys;
-        for(auto raw:prefs.value(keyPath(a)).toStringList())keys.append(QKeySequence::fromString(raw));
+        for(auto raw:prefs.value(keyPath(a),a->property("spriteDefaults")).toStringList())keys.append(QKeySequence::fromString(raw));
         assign(a,keys);
     }
 }
@@ -170,30 +173,31 @@ QString configureKeys(const QList<QPointer<QAction>> &actions,const Obj &args,Ob
     return {};
 }
 void customizeKeys(QWidget *parent,const QList<QPointer<QAction>> &actions) {
-    QDialog d(parent);d.setWindowTitle("Sprite Animator shortcuts");
-    QVBoxLayout layout(&d);
-    QLabel intro("Canvas and frame shortcuts · Ctrl+Shift+P searches commands. F10 shows ribbon hints. Right-drag erases, Shift-click samples and middle-drag pans.");
+    if(SpritePage::resume(parent,"keys"))return;
+    auto &d=*new SpritePage(parent);d.setWindowTitle("Shortcuts");
+    auto &layout=*new QVBoxLayout(&d);
+    auto &intro=d.control<QLabel>("Canvas and frame shortcuts · Ctrl+Shift+P searches commands. F10 shows ribbon hints. Right-drag erases, Shift-click samples and middle-drag pans.");
     intro.setWordWrap(true);
-    QListWidget list;list.setAccessibleName("Sprite commands");
-    QKeySequenceEdit primary,alternate;
+    auto &list=d.control<QListWidget>();list.setAccessibleName("Sprite commands");
+    auto &primary=d.control<QKeySequenceEdit>(),&alternate=d.control<QKeySequenceEdit>();
     primary.setAccessibleName("Primary shortcut");alternate.setAccessibleName("Alternate shortcut");
     for(auto *field:{&primary,&alternate}){field->setMaximumSequenceLength(1);field->setClearButtonEnabled(true);}
-    QHBoxLayout keys;keys.addWidget(&primary);keys.addWidget(&alternate);
-    QDialogButtonBox buttons(QDialogButtonBox::Apply|QDialogButtonBox::Close);
+    auto &keys=*new QHBoxLayout;keys.addWidget(&primary);keys.addWidget(&alternate);
+    auto &buttons=d.control<QDialogButtonBox>(QDialogButtonBox::Apply|QDialogButtonBox::Close);
     auto *reset=buttons.addButton("Reset selected",QDialogButtonBox::ResetRole);
-    QLabel hint("Select a command, press a key combination, then Apply.");hint.setWordWrap(true);
+    auto &hint=d.control<QLabel>("Select a command, press a key combination, then Apply.");hint.setWordWrap(true);
     layout.addWidget(&intro);layout.addWidget(&list);layout.addLayout(&keys);layout.addWidget(&hint);layout.addWidget(&buttons);
     for(auto a:actions)if(a && a->isVisible()) {
         auto item=new QListWidgetItem(a->text()+"     "+codes(a->shortcuts()).join(" or "),&list);
         item->setData(Qt::UserRole,actions.indexOf(a));
     }
-    auto selected=[&]{return actions[list.currentItem()->data(Qt::UserRole).toInt()];};
-    QObject::connect(&list,&QListWidget::currentRowChanged,&d,[&]{
+    auto selected=[actions,&list]{return actions[list.currentItem()->data(Qt::UserRole).toInt()];};
+    QObject::connect(&list,&QListWidget::currentRowChanged,&d,[selected,&list,&primary,&alternate]{
         if(!list.currentItem())return;
         auto keys=selected()->shortcuts();
         primary.setKeySequence(keys.value(0));alternate.setKeySequence(keys.value(1));
     });
-    auto change=[&](bool restore){
+    auto change=[actions,selected,&list,&primary,&alternate,&hint](bool restore){
         if(!list.currentItem())return;
         auto a=selected();
         Obj spec{{"command",a->text()},{"confirm",true}},result;
@@ -206,9 +210,9 @@ void customizeKeys(QWidget *parent,const QList<QPointer<QAction>> &actions) {
         primary.setKeySequence(a->shortcuts().value(0));alternate.setKeySequence(a->shortcuts().value(1));
         hint.setText("Saved "+a->text()+".");
     };
-    QObject::connect(buttons.button(QDialogButtonBox::Apply),&QPushButton::clicked,&d,[&]{change(false);});
-    QObject::connect(reset,&QPushButton::clicked,&d,[&]{change(true);});
+    QObject::connect(buttons.button(QDialogButtonBox::Apply),&QPushButton::clicked,&d,[change]{change(false);});
+    QObject::connect(reset,&QPushButton::clicked,&d,[change]{change(true);});
     QObject::connect(&buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);
-    list.setCurrentRow(0);d.resize(480,430);d.exec();
+    list.setCurrentRow(0);d.resize(480,430);d.openTab("keys");
 }
 }

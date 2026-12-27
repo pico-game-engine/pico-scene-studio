@@ -15,6 +15,7 @@
 #include <QApplication>
 #include <QDialog>
 #include <QListWidget>
+#include <QLayout>
 #include <QMenu>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -28,6 +29,14 @@ static void click(QWidget *parent,QString label) {
     for(auto button:parent->findChildren<QPushButton *>())
         if(button->text().remove('&')==label) {button->click(); return;}
     qFatal("Button missing: %s",qPrintable(label));
+}
+
+static QWidget *spritePage(QString title={}) {
+    if(QApplication::activeModalWidget())qFatal("A sprite tool blocked the editor");
+    for(auto *w:QApplication::allWidgets())
+        if(w->isVisible() && (title.isEmpty()?w->objectName()=="SpriteAnimatorPage":w->windowTitle()==title))
+            return w;
+    qFatal("Missing sprite tab %s",qPrintable(title));
 }
 
 static void checkSpriteAnimator() {
@@ -44,8 +53,13 @@ static void checkSpriteAnimator() {
        || trimmed.frames.size()!=1 || trimmed.frames.first()!=seq.frames.last())qFatal("Pose trim failed");
     const auto original=seq.frames;
     for(int pass=0;pass<2;++pass) {
-        QTimer::singleShot(40,[pass]{
-            auto *d=QApplication::activeModalWidget();
+        bool accepted=false;
+        sprites::edit(nullptr,seq,[&](const auto &draft){
+            seq=draft;accepted=true;return QString();
+        });
+        QTest::qWait(35);
+        {
+            auto *d=spritePage();
             auto *grid=d->findChild<QWidget*>("AdventurePixels");
             auto *list=d->findChild<QListWidget*>("SpriteFrames");
             if(!grid || !list || list->count()!=2)qFatal("Missing sprite controls");
@@ -85,13 +99,11 @@ static void checkSpriteAnimator() {
                 if(tabs->currentIndex()!=2)qFatal("F10 did not reach Frames");
                 key(Qt::Key_Escape);
             }
-            QTimer::singleShot(20,[]{
-                auto *find=QApplication::activeModalWidget()->findChild<QLineEdit*>();
-                if(!find || find->accessibleName()!="Find sprite command")qFatal("Missing sprite command search");
-                QTest::keyClicks(find,"Next frame");
-                QTest::keyClick(find,Qt::Key_Return);
-            });
             key(Qt::Key_P,Qt::ControlModifier|Qt::ShiftModifier);
+            auto *find=qobject_cast<QLineEdit*>(QApplication::focusWidget());
+            if(!find || find->accessibleName()!="Find sprite command")qFatal("Missing sprite command search");
+            QTest::keyClicks(find,"Next frame");
+            QTest::keyClick(find,Qt::Key_Return);
             QApplication::processEvents();
             grid->setFocus();
             if(list->currentRow()!=0)qFatal("Command search did not step");
@@ -116,12 +128,9 @@ static void checkSpriteAnimator() {
             grid->setFocus();
             key(Qt::Key_N);
             key(Qt::Key_N,Qt::ControlModifier|Qt::ShiftModifier);
-            QTimer::singleShot(20,[]{
-                auto *range=qobject_cast<QDialog*>(QApplication::activeModalWidget());
-                if(!range || range->windowTitle()!="Edit frame range")qFatal("No range dialog");
-                range->accept();
-            });
             key(Qt::Key_R,Qt::ControlModifier);
+            if(QApplication::activeModalWidget())qFatal("Range editor is modal");
+            click(d,"Set range");
             QTest::qWait(25);
             if(!grid->hasFocus())qFatal("Editor lost focus after range selection");
             QTest::mouseClick(grid,Qt::LeftButton,{},grid->rect().center());
@@ -135,10 +144,8 @@ static void checkSpriteAnimator() {
             key(Qt::Key_Z,Qt::ControlModifier);
             if(pass)key(Qt::Key_Y,Qt::ControlModifier);
             click(d,pass?"Apply":"Cancel");
-        });
-        bool accepted=sprites::edit(nullptr,seq,[&](const auto &draft){
-            seq=draft;return QString();
-        });
+        }
+        QTest::qWait(10);
         if(accepted!=bool(pass) || seq.layers.size()!=(pass?2:0) || seq.frames.size()!=2 || seq.frames[1]!=original[1] ||
            (seq.frames[0]!=original[0])!=bool(pass) || seq.holds[1]!=(pass?3:1))
             qFatal("Sprite pass=%d accepted=%d layers=%d frame changes=%d,%d hold=%d",pass,accepted,
@@ -159,8 +166,10 @@ static void checkSharedSprites(const QString &manifest,QJsonObject room) {
     king::Workspace work(room,manifest,[&](auto draft){room=draft;return QString();});
     work.show();
     for(int pass=0;pass<2;++pass) {
-        QTimer::singleShot(30,[pass]{
-            auto *panel=QApplication::activeModalWidget();
+        work.sharedSprites();
+        QTest::qWait(35);
+        {
+            auto *panel=spritePage("Shared sprites");
             auto *list=panel->findChild<QListWidget*>();
             if(!list || list->count()!=2)qFatal("Expected two shared sprites");
             list->setCurrentRow(pass?1:0);
@@ -174,21 +183,55 @@ static void checkSharedSprites(const QString &manifest,QJsonObject room) {
             auto *menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());
             if(!menu || list->currentRow()!=1 || menu->actions().first()->text()!="Edit shared sprite…")
                 qFatal("Wrong shared sprite shortcut");
-            QTimer::singleShot(30,[pass]{
-                auto *editor=QApplication::activeModalWidget();
-                auto *grid=editor->findChild<QWidget*>("AdventurePixels");
-                if(!grid)qFatal("No shared sprite editor");
-                QTest::mouseClick(grid,Qt::LeftButton,{},grid->rect().center());
-                click(editor,pass?"Apply":"Cancel");
-            });
             menu->setActiveAction(menu->actions().first());
             QTest::keyClick(menu,Qt::Key_Return);
-            QTimer::singleShot(30,panel,[panel]{click(panel,"Close");});
-        });
-        work.sharedSprites();
+            QTest::qWait(35);
+            auto *editor=spritePage();
+            auto *grid=editor->findChild<QWidget*>("AdventurePixels");
+            if(!grid)qFatal("No shared sprite editor");
+            QTest::mouseClick(grid,Qt::LeftButton,{},grid->rect().center());
+            click(editor,pass?"Apply":"Cancel");
+            click(panel,"Close");
+        }
+        QTest::qWait(10);
         const auto before=initial["spriteLibrary"].toObject(),after=room["spriteLibrary"].toObject();
         if(after[ids[0]]!=before[ids[0]] || (after[ids[1]]!=before[ids[1]])!=bool(pass))
             qFatal("Shared sprite edit changed the wrong source");
+    }
+}
+
+static void checkBlankAdventure() {
+    QTemporaryDir tmp;
+    QString manifest;
+    auto issue=createAdventure(tmp.filePath("Empty"),manifest);
+    if(!issue.isEmpty())qFatal("%s",qPrintable(issue));
+    for(bool fromRoom:{false,true}) {
+        bool checked=false;
+        QTimer::singleShot(100,[&]{
+            auto *window=QApplication::activeModalWidget();
+            if(!window || window->objectName()!="KingGame")qFatal("Missing adventure player");
+            auto *screen=window->layout()->itemAt(0)->widget();
+            auto empty=[screen]{
+                const auto image=screen->grab().toImage().convertToFormat(QImage::Format_RGB32);
+                if(image.isNull())qFatal("Missing adventure frame");
+                for(int y=0;y<image.height();++y)
+                    for(int x=0;x<image.width();++x)
+                        if(image.pixel(x,y)!=qRgb(0,0,0))return false;
+                return true;
+            };
+            if(!empty())qFatal("Blank adventure starts with artwork or controls");
+            QTest::keyClick(window,Qt::Key_Right);
+            QTest::keyClick(window,Qt::Key_Return);
+            if(!empty())qFatal("Moving or interacting painted an empty room");
+            QTest::keyClick(window,Qt::Key_Escape);
+            if(empty())qFatal("Requested journal did not appear");
+            QTest::keyClick(window,Qt::Key_Escape);
+            if(!empty())qFatal("Closing the journal left a panel behind");
+            checked=true;
+            window->close();
+        });
+        king::playProject(nullptr,manifest,king::emptyRoom(0,"Start"),fromRoom);
+        if(!checked)qFatal("Blank adventure did not open");
     }
 }
 
@@ -447,7 +490,7 @@ static void checkProject() {
             QTest::keyClick(menu,Qt::Key_Return);
         });
         QTimer::singleShot(70,[pass]{
-            auto d=QApplication::activeModalWidget();
+            auto d=spritePage();
             auto pixels=d?d->findChild<QWidget*>("AdventurePixels"):nullptr;
             if(!pixels)qFatal("Missing sprite painter in %s",d?qPrintable(d->windowTitle()):"no window");
             for(auto action:d->findChildren<QAction*>())if(action->text()=="Duplicate frame")action->trigger();
@@ -460,9 +503,23 @@ static void checkProject() {
             tree->setCurrentItem(tree->topLevelItem(0));
             QTest::keyClick(tree,Qt::Key_F10,Qt::ShiftModifier);
         }
+        QTest::qWait(100);
         auto frames=room.value("clips").toObject()["props:0"].toObject()["frames"].toArray();
         if(frames.size()!=2*pass || (pass && frames.last().toString().isEmpty()))qFatal("Animation draft not isolated");
     }
+    // A docked draft must not overwrite edits made while the canvas stayed active.
+    tree->setCurrentItem(tree->topLevelItem(0));
+    work.editSprite();
+    QTest::qWait(25);
+    auto *stale=spritePage();
+    const auto savedRoom=room;
+    room["props"]=QJsonArray{};
+    const int priorEdits=edits;
+    click(stale,"Apply");
+    if(!stale->isVisible() || edits!=priorEdits || QApplication::activeModalWidget())
+        qFatal("Stale target overwrote a placement or blocked the room");
+    room=savedRoom;
+    click(stale,"Cancel");
     auto verifyFeedback=[&] {
         work.tool(section->currentIndex()==2?"Character":"Object");
         QApplication::processEvents();
@@ -541,6 +598,7 @@ int main(int argc,char **argv) {
     QApplication app(argc,argv);
     QStandardPaths::setTestModeEnabled(true);
     checkSpriteAnimator();
+    checkBlankAdventure();
     checkProject();
     int completed=0;
     QTimer::singleShot(150,[&]{

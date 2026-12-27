@@ -285,7 +285,7 @@ else:
 </ul>
 <h3>Show a message and play a chime on the second gem</h3>
 <ol>
-<li>Open a fresh <a href="11-tile-games.html">2D Collection Game</a>. Choose <b>Gameplay → Node Editor</b>. In <b>Node Library</b>, expand <b>Objectives &amp; Scoring</b>, select <b>Objective complete</b> and click <b>Configure…</b>.</li>
+<li>Open a fresh <a href="11-tile-games.html">Gem Trail example</a>. Choose <b>Gameplay → Node Editor</b>. In <b>Node Library</b>, expand <b>Objectives &amp; Scoring</b>, select <b>Objective complete</b> and click <b>Configure…</b>.</li>
 <li>Set <b>Score equals</b> to <b>2</b> and <b>Show message</b> to <b>Two gems collected!</b>. Click <b>Insert Group</b>. Both actions share one score condition.</li>
 <li>Click <b>Apply</b>, press <b>F5</b>, then <b>Enter</b>. Collect two gems. You should see your message and hear a chime. The round continues.</li>
 </ol>
@@ -345,7 +345,7 @@ else:
 <p><b>Close panel</b> hides the graph and keeps pending changes. Reopen it with <b>View → Node Editor</b>. <b>Revert</b> discards pending edits and reloads the scene rules. Saving, starting or resuming Play, and building apply valid edits first. If a rule is incomplete, fix the indicated connection or value, or click <b>Revert</b>. The editor remembers the panel position when you quit.</p>
 <h2>Show a welcome message and finish on the second gem</h2>
 <ol>
-<li>Open a fresh <a href="11-tile-games.html">2D Collection Game</a>. Open the <b>Node Editor</b> and double-click <b>Welcome</b> in <b>Node Library → Timers &amp; Triggers</b>. You should see <b>Game starts → Always → Show message</b>.</li>
+<li>Open a fresh <a href="11-tile-games.html">Gem Trail example</a>. Open the <b>Node Editor</b> and double-click <b>Welcome</b> in <b>Node Library → Timers &amp; Triggers</b>. You should see <b>Game starts → Always → Show message</b>.</li>
 <li>Under <b>Show message</b>, click <b>Ready!</b>, type <b>Welcome back!</b> and press <b>Enter</b>. With that node selected, click <b>Save Group</b>, enter <b>Arrival</b> and click <b>OK</b>. The library now contains the complete rule, including its trigger and condition.</li>
 <li>Return to <b>Node Library</b>, expand <b>Objectives &amp; Scoring</b> and double-click <b>Two gems</b>. Click the <b>Condition</b> header above <b>Score equals</b> and check that <b>Value</b> is 2. Click <b>Check rules</b>. You should see <b>Rules checked · 2</b>.</li>
 <li>Click <b>Apply</b>, save the scene and press <b>F5</b>, then <b>Enter</b>. You should see the welcome message. Collect two gems to end the round with “Two gems found”.</li>

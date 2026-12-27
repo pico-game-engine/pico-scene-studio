@@ -14,6 +14,10 @@ The [offline walkthrough](help/57-sprite-animator.html) covers drawing, importin
 | Edit with limited space | A timing label was clipped and the initial editor exceeded the short display at 150% scaling. | Numbered thumbnails have descriptive tooltips. Short screens use smaller controls and start with the ribbon collapsed. |
 | Reuse an animation | Plain PNG cells have no playback duration. | Studio sheets include a StudioHolds text field. External tools can remove it. Cells still slice by width and height. |
 
+## Dock integration
+
+The first version blocked the scene with modal editing dialogs. Sprite Animator now uses Studio’s CanvasPanel and ToolShelf alongside the scene. The launcher toggles the workspace, while direct links target a specific draft. Source setup, shared artwork, shortcuts and recovery use tabs. Range, rename and search use inline controls. File and color pickers are embedded. Destructive changes and edits affecting linked copies still require confirmation.
+
 ## Follow-up checks
 
 - **Shared artwork.** Two rooms can use the same named animation. A source lives in its owner room. Saving that room publishes edits to linked placements. Detaching preserves the drawing and layers. Tests cover two identically named entries, preview, Cancel, Undo, save, reopen and removal while in use.

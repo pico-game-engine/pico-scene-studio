@@ -17,7 +17,6 @@
 #include <QStandardPaths>
 #include <QTest>
 #include <QToolTip>
-#include <QWizard>
 #include <QContextMenuEvent>
 #include <QWheelEvent>
 #include <QTabBar>
@@ -5302,7 +5301,7 @@ fi
         };
         open();
         capture("dashboard-start");
-        CHECK(button("New Game…"));
+        CHECK(button("New Game…") && button("Examples…"));
         click("Back to editor");
         w.newProject(false,Starter::Exploration,root.filePath("Beacon Run"));
         w.select(-1);
@@ -5784,30 +5783,47 @@ fi
             d->close();
         });
         action("Command palette…")->trigger();
-        QTimer::singleShot(60,&host,[&]{
-            auto *wizard=qobject_cast<QWizard*>(QApplication::activeModalWidget());
-            CHECK(wizard && wizard->currentId()==0);
-            auto *starters=wizard->findChild<QListWidget*>();
-            const auto exploration=starters->findItems("3D Exploration Game",Qt::MatchExactly);
+        host.startGame->trigger();
+        QTest::qWait(60);
+        {
+            auto *form=host.toolShelf->form(host.toolShelf->currentIndex());
+            auto *presets=form->findChild<QListWidget*>();
+            CHECK(!QApplication::activeModalWidget() && presets && presets->count()==3);
+            CHECK(presets->item(0)->text()=="3D Scene" && presets->item(1)->text()=="2D Tile Map");
+            CHECK(presets->item(2)->text()=="2D Point and Click Adventure");
+            form->findChild<QLineEdit*>("ProjectLocation")->setText(sandbox.path());
+            auto *field=form->findChild<QLineEdit*>("ProjectName");
+            field->setText("../bad");
+            for(auto *button:form->findChildren<QPushButton*>())
+                if(button->text()=="Create Project")CHECK(!button->isEnabled());
+            field->setText("Cancelled");
+            form->reject();
+            CHECK(!QFileInfo::exists(sandbox.filePath("Cancelled")));
+        }
+        host.exampleGames->trigger();
+        QTest::qWait(60);
+        {
+            auto *form=host.toolShelf->form(host.toolShelf->currentIndex());
+            auto *games=form->findChild<QListWidget*>();
+            CHECK(!QApplication::activeModalWidget() && games && games->count()==12);
+            const auto exploration=games->findItems("Beacon Run",Qt::MatchExactly);
             CHECK(exploration.size()==1);
-            starters->setCurrentItem(exploration.first());
-            wizard->next();
-            const auto fields=wizard->currentPage()->findChildren<QLineEdit*>();
-            CHECK(fields.size()==4);
-            fields.at(1)->setText(sandbox.path());fields.first()->setText("Quick Start");
-            fields.at(2)->setText("Harbor Studio");fields.at(3)->setText("1.0");
-            auto *target=wizard->findChild<QComboBox*>("TargetBoard");
+            games->setCurrentItem(exploration.first());
+            form->findChild<QLineEdit*>("ProjectLocation")->setText(sandbox.path());
+            form->findChild<QLineEdit*>("ProjectName")->setText("Quick Start");
+            form->findChild<QLineEdit*>("ProjectAuthor")->setText("Harbor Studio");
+            form->findChild<QLineEdit*>("ProjectVersion")->setText("1.0");
+            auto *target=form->findChild<QComboBox*>("TargetBoard");
             CHECK(target && target->currentData().toInt()==-1 && target->findData(22)<0);
             target->setCurrentIndex(target->findData(3));
-            auto *quick=wizard->button(QWizard::CustomButton1);
-            CHECK(quick && quick->isVisible() && quick->isEnabled());
-            for(auto which:{QWizard::CustomButton1,QWizard::BackButton,QWizard::FinishButton,QWizard::CancelButton})
-                CHECK(!wizard->button(which)->icon().isNull());
+            QPushButton *quick=nullptr;
+            for(auto *button:form->findChildren<QPushButton*>())
+                if(button->text()=="Create and Play")quick=button;
+            CHECK(quick && quick->isVisible() && quick->isEnabled() && !quick->icon().isNull());
             const auto dir=qEnvironmentVariable("STUDIO_TEST_SCREENSHOTS");
-            if(!dir.isEmpty()) CHECK(wizard->grab().save(QDir(dir).filePath("create-play.png")));
+            if(!dir.isEmpty()) CHECK(host.grab().save(QDir(dir).filePath("create-play.png")));
             quick->click();
-        });
-        host.startGame->trigger();
+        }
         CHECK(host.preview->isPlaying() && projectScenes(host.project).size()>=2);
         auto info=projectInfo(host.project);
         CHECK(info["title"]=="Quick Start" && info["author"]=="Harbor Studio" && info["version"]=="1.0");
@@ -6263,21 +6279,28 @@ fi
             CHECK(action("Create 2D animation…")->isEnabled());
             auto path=qEnvironmentVariable("STUDIO_TEST_SCREENSHOTS");
             if(!path.isEmpty())CHECK(QApplication::activePopupWidget()->grab().save(QDir(path).filePath("library-menu.png")));
-            QTimer::singleShot(60,[]{
-                auto *dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
-                CHECK(dialog && dialog->objectName()=="NewSpriteDialog");
-                bool exact=false;
-                for(auto *box:dialog->findChildren<QComboBox*>())
-                    if(box->accessibleName()=="3D asset")exact=box->currentData()=="crate";
-                CHECK(exact);
-                dialog->reject();
-            });
             activate("Create 2D animation…");
         });
         auto target=list->visualItemRect(crate).center();
         QContextMenuEvent right(QContextMenuEvent::Mouse,target,viewport->mapToGlobal(target));
         QApplication::sendEvent(viewport,&right);
         CHECK(host.scene.objects.size()==before);
+        CHECK(!QApplication::activeModalWidget());
+        auto *shelf=host.spriteShelf;
+        CHECK(shelf->count()==1);
+        auto *source=shelf->form(0);
+        bool exact=false;
+        for(auto *box:source->findChildren<QComboBox*>())
+            if(box->accessibleName()=="3D asset")exact=box->currentData()=="crate";
+        CHECK(exact);
+        auto *launcher=host.findChild<QAction*>("SpriteAnimator");
+        CHECK(launcher->isChecked());
+        launcher->trigger();
+        CHECK(!shelf->panel->toggleAction()->isChecked());
+        launcher->trigger();
+        CHECK(shelf->count()==1 && shelf->form(0)==source);
+        source->reject();
+        CHECK(!launcher->isChecked());
         QTimer::singleShot(40, [&] {
             CHECK(list->currentKey() == "crate");
             CHECK(!action("Delete from Library…")->isEnabled() && !action("Rename in Library…")->isEnabled());

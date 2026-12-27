@@ -173,12 +173,16 @@ class Game:
     def __init__(self, read, slot, info=None):
         self.info = info or {}
         self.royal = self.info.get('king', True)
+        self.blank = self.info.get('blank', False)
+        self.player = 'Player' if self.blank else 'Pip'
+        self.cast = tuple('Character '+str(i+1) for i in range(10)) if self.blank else _CAST
         self.completed = False
         self.last_words, self.lines = None, []
         self.examined = set()
         self.read = read
         self.slot = slot
-        self.title = True
+        self.title = not self.blank
+        self.mode = ""
         self.flags = []
         self.pending = []
         self.pages = []
@@ -190,8 +194,9 @@ class Game:
         self.pickup = self.reward = self.traveler = -1
         self.elapsed = 0
         self.loot = []
-        self.move(self.info.get('start', 0), 100)
-        self.choose(self.info.get('title', 'A Slightly Dead King'), ['New game', 'Continue', 'Controls'], 'title')
+        self.move(self.info.get('start', 0), 100 if self.title else 42)
+        if self.title:
+            self.choose(self.info.get('title', 'A Slightly Dead King'), ['New game', 'Continue', 'Controls'], 'title')
 
     def move(self, room, x=42):
         self.room = room
@@ -243,8 +248,9 @@ class Game:
                 self.flags.append(v)
                 if v in _ITEMS:
                     self.pickup = 0
-                    self.loot.append(_ITEMS.index(v))
-                if v in _REWARDS:
+                    if not self.blank:
+                        self.loot.append(_ITEMS.index(v))
+                if not self.blank and v in _REWARDS:
                     self.reward = _REWARDS.index(v)
                 if self.royal and v == 'feast':
                     self.traveler = 7
@@ -270,6 +276,8 @@ class Game:
     def map(self):
         # Scenery has no use-distance or rule effects. Existing walk targets
         # keep their directions, even where art and walkable floor differ.
+        if self.blank and not self.place['look']:
+            return
         self.choose('Look around', [row[2] for row in self.place['look']] + ['Leave'], 'map')
         self.cursor = self.look_cursor
 
@@ -295,7 +303,7 @@ class Game:
     def bag(self):
         spot = self.target()
         if not self.items():
-            self.talk("Pip: Two pockets. One hole. No possessions.")
+            self.talk("Inventory is empty." if self.blank else "Pip: Two pockets. One hole. No possessions.")
             return
         self.choose('Use on ' + spot['name'] if spot else 'Inventory',
                     [label(i) for i in self.items()] + ['Leave'], 'bag')
@@ -311,6 +319,9 @@ class Game:
                 if rule[0] == '*' + item and self.has(rule[1]):
                     self.apply(rule)
                     return
+        if self.blank:
+            self.talk('Cannot use '+label(item)+' here.')
+            return
         if item == 'Cloak':
             line = "I'm wearing it. Can you tell? Neither can I."
         elif item == 'Sword_and_stone':
@@ -329,7 +340,7 @@ class Game:
 
     def clue(self):
         if not self.royal:
-            self.talk('Pip: M lets me look around. I opens my pockets.')
+            self.talk('M to look around. I for inventory.' if self.blank else 'Pip: M lets me look around. I opens my pockets.')
             return
         for cond, first, second in self.read(9):
             if self.has(cond):
@@ -359,9 +370,9 @@ class Game:
             else:
                 with open(self.slot, 'w') as f:
                     json.dump(['king1', self.room, self.x, self.y, self.flags], f)
-                self.talk("Pip: Progress saved. Even the embarrassing bits.")
+                self.talk("Progress saved." if self.blank else "Pip: Progress saved. Even the embarrassing bits.")
         except (OSError, ValueError, TypeError):
-            self.talk("Pip: No usable save." if load else "Pip: I couldn't write the save.")
+            self.talk(self.player + (": No usable save." if load else ": I couldn't write the save."))
 
     def select(self):
         n = self.cursor
@@ -475,7 +486,7 @@ class Game:
             self.map()
         elif k in (LOAD, SAVE):
             self.loading = k == LOAD
-            self.choose('Royal archives', ['Load saved game?' if self.loading else 'Save over slot 1?', 'Cancel'], 'confirm')
+            self.choose('Save and load' if self.blank else 'Royal archives', ['Load saved game?' if self.loading else 'Save over slot 1?', 'Cancel'], 'confirm')
             self.cursor = 1
         elif k == CANCEL:
             self.choose('Journal', ['Inventory', 'Hint', 'Look around', 'Save', 'Load', 'Leave'], 'journal')
@@ -488,11 +499,11 @@ class Game:
         actors = self.place['cast']
         if stage in (8, 9):
             actors = ((6 if stage == 8 else 7,160,169), (8,246,184))
-        if name == 'Pip':
+        if name == self.player:
             x, bottom, color = self.x, self.y-61, 0xffffff
         else:
             for actor, x, feet in actors:
-                if _CAST[actor-6] == name:
+                if self.cast[actor-6] == name:
                     x += offsets.get(actor, 0)
                     bottom = head_top(actor, feet)
                     color = _COLORS[actor-6]
@@ -513,6 +524,8 @@ class Game:
     def reactions(self, name):
         # Cues and rule outcomes survive dialogue rewrites. The listeners
         # can react to what the speaker just did, even in a silent pause.
+        if self.blank:
+            return {}
         if self.intro:
             pip, king, wizard = _OPENING[self.intro-1]
             return {0:pip, 6:king, 7:king, 8:wizard}
@@ -546,7 +559,7 @@ class Game:
         spell = self.intro == 8 and age < SPELL_FRAMES
         if self.pages and not spell:
             parts = self.pages[0].split(': ', 1)
-            name = parts[0] if len(parts) == 2 else 'Pip'
+            name = parts[0] if len(parts) == 2 else self.player
             if age < min(32, 4+len(parts[-1])//3) and parts[-1].strip('. '):
                 speaker = name
         moods = self.reactions(name)
@@ -557,8 +570,8 @@ class Game:
         if self.pickup >= 0:
             pip = 10 + mirror + (0, 1, 1, 2, 2, 3, 3)[self.pickup]
         elif moods.get(0) and (self.pages or self.pose in (0,6)):
-            pip = 30 + mirror + 2*(moods[0]-1) + int(speaker=='Pip' and age%3!=1)
-        elif speaker == 'Pip':
+            pip = 30 + mirror + 2*(moods[0]-1) + int(speaker==self.player and age%3!=1)
+        elif speaker == self.player:
             pip = 10 + mirror + (4, 5, 6, 5, 6, 5, 4, 7, 4, 5)[age % 10]
         elif pip in (0, 4, 5, 6):
             if t % 37 == 23 and pip in (0, 6):
@@ -569,7 +582,7 @@ class Game:
         for i in range(len(_CAST)):
             beat = (t + 7*i) % (14 + i % 5 * 2)
             frame = 2 if beat == 0 else int(3 <= beat <= 9)
-            if speaker == _CAST[i]:
+            if speaker == self.cast[i]:
                 frame = (3, 0, 4, 1, 3, 4, 0, 3, 1)[age % 9]
             actor = 6+i
             mood = moods.get(actor)
@@ -605,7 +618,7 @@ class Game:
             poses[12] = (5 if step<6 else 9) + step%4
             offsets[12] = min(step, 12-step)*3
         icons = []
-        if self.menu and self.mode == 'bag':
+        if not self.blank and self.menu and self.mode == 'bag':
             icons = [_ITEMS.index(i) for i in self.items()] + [22]
         card = []
         age = elapsed - (6 if self.loot else 0)
@@ -615,7 +628,7 @@ class Game:
         portrait = -1
         if spell:
             portrait = (8-5)*5 + moods[8]
-        elif speech or (not self.menu and not self.pages):
+        elif not self.blank and (speech or (not self.menu and not self.pages)):
             actor = 0
             if name in _CAST:
                 actor = 6 + _CAST.index(name)
@@ -652,14 +665,16 @@ class Game:
         spot = self.target()
         if self.pages:
             line = self.pages[0].split(': ', 1)
-            head, body = line if len(line) == 2 else ('Pip', line[0])
+            head, body = line if len(line) == 2 else (self.player, line[0])
             rows = []
         elif self.menu:
             head, body = self.look_heading() if self.mode=='map' else self.head, ''
             rows = self.menu
         else:
-            head = self.place['name']
+            head = '' if self.blank else self.place['name']
             body = ('Enter  /  ' + spot['name']) if spot else 'Enter  /  Look around'
+            if self.blank and not spot:
+                body = ''
             rows = []
         if self.traveler == 7 and self.elapsed < 15:
             head, body = 'Throne Room', 'Off to the banquet...'

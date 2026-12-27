@@ -38,6 +38,28 @@ using Array=QJsonArray;
 enum Section { Interactions, Scenery, Cast, Props, Story };
 const QStringList actors={"King Reginald","King Reginald","Fumbleworth","Sir Render","Nigel",
     "Bernard","Keith","Royal dog","Dr Mortis","Lady of the Lake"};
+QString actorLabel(bool blank,int id,bool variant=false) {
+    if(blank)return QString("Character %1").arg(id-5);
+    auto label=actors.value(id-6);
+    if(variant && (id==6 || id==7))label+=id==6?" · living":" · skeleton";
+    return label;
+}
+QImage actorPreview(const QString &manifest,bool blank,int id) {
+    if(blank) {
+        // An editor-only handle keeps undrawn characters draggable.
+        QImage image(44,56,QImage::Format_ARGB32);
+        image.fill(QColor(21,34,48,150));
+        QPainter p(&image);
+        p.setPen(QPen(QColor("#99daca"),1,Qt::DashLine));
+        p.drawRect(0,0,43,55);
+        p.drawText(image.rect(),Qt::AlignCenter,QString::number(id-5));
+        return image;
+    }
+    QString issue;
+    const auto file=QString("cast%1.png").arg(id);
+    auto sprite=readGraphic(manifest,file,issue);
+    return sprite.isNull()?QImage(":/examples/King/assets/graphics/"+file):sprite;
+}
 const QStringList keys={"spots","look","cast","props","hints"};
 QString identity(int mode,int i) {return keys[mode]+":"+QString::number(i);}
 void updatePlacement(QJsonObject &draft,int mode,int index,bool removing=false) {
@@ -179,7 +201,7 @@ public:
     }
     bool inside(QPoint p) const {return frame().contains(p);}
     void clearDrop(){placing=over=false;ghost={};update();}
-    bool walking=false;
+    bool walking=false,blank=false;
     Array walk;
     QList<QPoint> points;
     int selected=-1;
@@ -191,6 +213,7 @@ public:
         setToolTip("Drag a sprite or marker. Click empty space to place an entry. Right-click for actions. Escape cancels a drag.");
     }
     void load(const QString &manifest,const QJsonObject &room) {
+        blank=projectInfo(manifest)["blankAdventure"].toBool();
         characters.clear();
         walk=room["walk"].toArray();
         if(walk.isEmpty()) walk={191,234,42,215};
@@ -207,9 +230,7 @@ public:
             characters.append({image,{row[1].toInt()-image.width()/2,row[2].toInt()-image.height()}});
         }
         for(auto raw:room["cast"].toArray()) {
-            auto file=QString("cast%1.png").arg(raw.toArray()[0].toInt());
-            auto sprite=readGraphic(manifest,file,issue);
-            if(sprite.isNull()) sprite=QImage(":/examples/King/assets/graphics/"+file);
+            auto sprite=actorPreview(manifest,blank,raw.toArray()[0].toInt());
             sprite=firstFrame(room,identity(Cast,characters.size()-propCount),sprite);
             characters.append({sprite,{}});
         }
@@ -254,10 +275,6 @@ Workspace::Workspace(const QJsonObject &source,const QString &manifest,Apply com
     auto split=new QSplitter(this);
     auto layout=new QVBoxLayout(this);
     layout->setContentsMargins(6,6,6,6);
-    tools=new QToolBar("Room tools");
-    tools->setObjectName("AdventurePlacement");
-    tools->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
-    layout->addWidget(tools);
     layout->addWidget(split);
     auto left=new QWidget(split);
     auto column=new QVBoxLayout(left);
@@ -334,19 +351,6 @@ Workspace::Workspace(const QJsonObject &source,const QString &manifest,Apply com
     column->addWidget(interactionButton);
     connect(spriteButton,&QPushButton::clicked,this,[this]{editSprite();});
     connect(interactionButton,&QPushButton::clicked,this,&Workspace::interaction);
-    for(QString name:{"Select","Move","Character","Object","Hotspot","Look","Exit","Walk Area"}) {
-        auto a=tools->addAction(name,this,[this,name]{tool(name);});
-        a->setCheckable(true);
-        a->setToolTip(name=="Select"?"Select or drag a sprite or marker. Right-click for editing.":
-                      name=="Move"?"Drag an existing sprite or marker. Escape cancels.":
-                      name=="Walk Area"?"Drag the top or bottom edge, or drag Start.":
-                      name=="Exit"?"Click to add a door to another room or complete this level.":
-                      "Choose "+name+", then click in the room to place it.");
-    }
-    tools->addSeparator();
-    tools->addAction("New sprite…",this,[this]{createSprite();})->setToolTip("Draw an animated prop or render one from a 3D model");
-    tools->addAction("Shared sprites…",this,&Workspace::sharedSprites)->setToolTip("Create, place and edit reusable animations across rooms");
-    tools->addAction("Player animation…",this,[this]{editSprite(true);});
     auto options=[this](QPoint p){
         auto item=palette->itemAt(p);
         if(!item || !(item->flags()&Qt::ItemIsEnabled))return;
@@ -373,9 +377,9 @@ Workspace::Workspace(const QJsonObject &source,const QString &manifest,Apply com
         connect(action,&QAction::triggered,b,&QPushButton::click);
         compactBar->addAction(action);
     }
-    for(auto *bar:{tools,compactBar}) {
-        if(auto *more=bar->findChild<QToolButton*>("qt_toolbar_ext_button")) {
-            more->setToolTip("More "+bar->windowTitle().toLower());
+    {
+        if(auto *more=compactBar->findChild<QToolButton*>("qt_toolbar_ext_button")) {
+            more->setToolTip("More "+compactBar->windowTitle().toLower());
             more->setAccessibleName(more->toolTip());
             more->setArrowType(Qt::RightArrow);
             more->setFocusPolicy(Qt::StrongFocus);
@@ -389,7 +393,7 @@ Workspace::Workspace(const QJsonObject &source,const QString &manifest,Apply com
         currentTool.clear();
         palette->hide();
         map->walking=false;
-        for(auto a:tools->actions())a->setChecked(false);
+        if(toolChanged)toolChanged({});
         tree->clear();
         refresh();
     });
@@ -443,7 +447,7 @@ void Workspace::refresh() {
             name=row[2].toString();
             map->points.append({row[0].toInt(),row[1].toInt()});
         } else if(mode==Cast || mode==Props) {
-            name=mode==Cast?actors.value(row[0].toInt()-6):QFileInfo(row[0].toString()).completeBaseName();
+            name=mode==Cast?actorLabel(map->blank,row[0].toInt()):QFileInfo(row[0].toString()).completeBaseName();
             map->points.append({row[1].toInt(),row[2].toInt()});
         } else name="Hint · "+row[1].toString();
         item->setText(0,QString::number(i+1)+"   "+name);
@@ -486,7 +490,14 @@ void Workspace::describe() {
     if(selectionChanged && (item || !tree->topLevelItemCount()))selectionChanged();
     map->update();
     auto text="<b>"+html(room["name"].toString())+" &nbsp; / &nbsp; ";
-    if(!item) { detail->setHtml(text+section->currentText()+"</b><p>Click in the room to place an entry. Drag it to adjust its position.</p>"); return; }
+    if(!item) {
+        const bool start=map->blank && mode==Interactions && room["background"].toString().isEmpty()
+            && room["cast"].toArray().isEmpty() && room["props"].toArray().isEmpty() && room["clips"].toObject().isEmpty();
+        detail->setHtml(text+section->currentText()+"</b><p>"+(start ?
+            "Choose <b>Background</b> to import a room image or <b>Player animation</b> to draw your first character. Press F5 to play this room." :
+            "Click in the room to place an entry. Drag it to adjust its position.")+"</p>");
+        return;
+    }
     text+=html(item->text(0))+"</b>";
     auto value=mode==Story && index<4 ? QJsonValue() : room[keys[mode]].toArray().at(mode==Story?index-4:index);
     auto row=value.toArray();
@@ -503,8 +514,9 @@ void Workspace::describe() {
         text+="<b>Look</b> &nbsp; "+html(row[3].toString());
         if(row.size()>4) text+="<p><b>Look again</b> &nbsp; "+html(row[4].toString())+"</p>";
     } else if(mode==Cast) {
-        text+=QString("<br>cast%1.png &nbsp; · &nbsp; Feet at %2, %3<p>Drag to move. Choose Sprite and animation to paint poses, or Interaction and nodes to add speech.</p>")
-            .arg(row[0].toInt()).arg(row[1].toInt()).arg(row[2].toInt());
+        if(!map->blank)text+=QString("<br>cast%1.png").arg(row[0].toInt());
+        text+=QString("<br>Feet at %1, %2<p>Drag to move. Choose Sprite and animation to paint poses, or Interaction and nodes to add speech.</p>")
+            .arg(row[1].toInt()).arg(row[2].toInt());
     } else if(mode==Props) text+="<br>"+html(row[0].toString())+"<p>Drag the image to move it. Use Interaction and nodes to add a walk-up action.</p>";
     else if(index<4) text+="<br>"+html(index?room["endings"].toArray()[index-1].toString():room["intro"].toString());
     else text+="<br>"+html(describeTokens(row[0].toString(),false,destinations))+"<p>"+html(row[1].toString())+"<br>"+html(row[2].toString())+"</p>";
@@ -627,7 +639,7 @@ bool Workspace::eventFilter(QObject *obj,QEvent *event) {
             auto hits=map->hits(pos);
             auto at=map->logical(pos);
             if(!QRect(0,0,320,240).contains(at)) return true;
-            if(!right && !currentTool.isEmpty() && currentTool!="Select" && currentTool!="Move") {
+            if(!right && !currentTool.isEmpty() && currentTool!="Select") {
                 place(at);
                 return true;
             }
@@ -637,7 +649,7 @@ bool Workspace::eventFilter(QObject *obj,QEvent *event) {
                 if(actor>=0 && !right) {
                     auto prior=currentTool;
                     section->setCurrentIndex(map->spriteMode(actor));
-                    if(prior=="Move" || prior=="Select")tool(prior);
+                    if(prior=="Select")tool(prior);
                     hits<<map->spriteIndex(actor);
                 } else if(right) {
                     QMenu choices(this);
@@ -645,7 +657,7 @@ bool Workspace::eventFilter(QObject *obj,QEvent *event) {
                         auto mode=map->spriteMode(sprite);
                         int i=map->spriteIndex(sprite);
                         auto row=room[keys[mode]].toArray().at(i).toArray();
-                        auto name=mode==Cast?actors.value(row[0].toInt()-6):QFileInfo(row[0].toString()).fileName();
+                        auto name=mode==Cast?actorLabel(map->blank,row[0].toInt()):QFileInfo(row[0].toString()).fileName();
                         choices.addAction(QString("Edit %1 · %2…").arg(i+1).arg(name.replace("&","&&")),
                             this,[this,mode,i]{section->setCurrentIndex(mode);choose(i);edit();});
                         choices.addAction("Edit sprite and animation · "+name+"…",this,[this,mode,i]{section->setCurrentIndex(mode);choose(i);editSprite();});
@@ -691,14 +703,15 @@ bool Workspace::eventFilter(QObject *obj,QEvent *event) {
     }
     return QWidget::eventFilter(obj,event);
 }
-QJsonArray entries(const QJsonObject &room) {
+QJsonArray entries(const QJsonObject &room,const QString &manifest) {
+    const bool blank=projectInfo(manifest)["blankAdventure"].toBool();
     Array result;
     for(int mode=Interactions;mode<=Props;++mode) {
         auto list=room[keys[mode]].toArray();
         for(int i=0;i<list.size();++i) {
             auto value=list.at(i);
             auto name=mode==Interactions ? value.toObject()["name"].toString() :
-                      mode==Scenery ? value.toArray()[2].toString() : mode==Props ? QFileInfo(value.toArray()[0].toString()).completeBaseName() : actors.value(value.toArray()[0].toInt()-6);
+                      mode==Scenery ? value.toArray()[2].toString() : mode==Props ? QFileInfo(value.toArray()[0].toString()).completeBaseName() : actorLabel(blank,value.toArray()[0].toInt());
             result.append(QJsonObject{{"mode",mode},{"index",i},{"name",name}});
         }
     }
@@ -706,7 +719,7 @@ QJsonArray entries(const QJsonObject &room) {
 }
 
 void Workspace::openEntry(const QJsonObject &entry) {
-    for(auto raw:entries(room)) {
+    for(auto raw:entries(room,manifest)) {
         auto value=raw.toObject();
         if(value["mode"]==entry["mode"] && value["index"]==entry["index"] && value["name"]==entry["name"]) {
             section->setCurrentIndex(value["mode"].toInt());
@@ -786,7 +799,7 @@ void Workspace::addEntry(QPoint point,bool action) {
         list.append(Array{id,point.x(),point.y()});
         title="Place character";
     } else {
-        list.append(Array{point.x(),point.y(),"","Pip: "});
+        list.append(Array{point.x(),point.y(),"",map->blank?"Player: ":"Pip: "});
         title="Place scenery comment";
     }
     draft[keys[mode]]=list;
@@ -1015,7 +1028,7 @@ void Workspace::form(QJsonObject draft,int mode,int index,int child,QString titl
             int i=0;
             for(auto raw:draft.value(keys[mode]).toArray()) {
                 auto src=raw.toArray().at(0);
-                QString name=mode==Cast?actors.value(src.toInt()-6):QFileInfo(src.toString()).fileName();
+                QString name=mode==Cast?actorLabel(map->blank,src.toInt()):QFileInfo(src.toString()).fileName();
                 link->addItem(name+" · "+QString::number(i+1),identity(mode,i));
                 ++i;
             }
@@ -1077,12 +1090,8 @@ void Workspace::form(QJsonObject draft,int mode,int index,int child,QString titl
         number("Bottom Y",row[2],0,239);
     } else if(mode==Cast) {
         auto actor=new QComboBox;
-        for(int i=0;i<actors.size();++i) {
-            QString issue;
-            auto image=readGraphic(manifest,QString("cast%1.png").arg(i+6),issue);
-            if(image.isNull()) image=QImage(QString(":/examples/King/assets/graphics/cast%1.png").arg(i+6));
-            actor->addItem(QPixmap::fromImage(image),actors[i]+(i==0?" · living":i==1?" · skeleton":""),i+6);
-        }
+        for(int id=6;id<=15;++id)
+            actor->addItem(QPixmap::fromImage(actorPreview(manifest,map->blank,id)),actorLabel(map->blank,id,true),id);
         actor->setIconSize({42,48});
         actor->setCurrentIndex(row[0].toInt()-6);
         form->addRow("Character",actor);
@@ -1147,15 +1156,17 @@ void Workspace::tool(QString name) {
     if(name=="Hotspot" || name=="Exit")section->setCurrentIndex(Interactions);
     if(name=="Look")section->setCurrentIndex(Scenery);
     currentTool=name;
-    for(auto a:tools->actions())if(a->isCheckable())a->setChecked(name==a->text());
+    if(toolChanged)toolChanged(name);
     map->walking=name=="Walk Area";
     palette->setVisible(name=="Character" || name=="Object");
     if(!palette->isHidden())fillPalette();
-    map->setCursor(map->walking?Qt::SizeVerCursor:name=="Move"?Qt::SizeAllCursor:name=="Select"?Qt::ArrowCursor:Qt::CrossCursor);
+    map->setCursor(map->walking?Qt::SizeVerCursor:name=="Select"?Qt::ArrowCursor:Qt::CrossCursor);
     map->setFocus();
     map->update();
     if(map->walking) detail->setText("Drag the top or bottom line to change where the player can walk. Drag Start to set the entry point. Escape returns to Select.");
-    else if(name!="Select" && name!="Move")detail->setText(palette->isHidden()?"Click in the room to place "+name+". Escape returns to Select.":"Drag artwork onto the room or select a thumbnail and click to place it. Double-click to place at the center.");
+    else if(name=="Character" && map->blank)
+        detail->setText("Drag a numbered character into the room. Choose Sprite and animation to draw its poses. Undrawn characters only appear in the editor.");
+    else if(name!="Select")detail->setText(palette->isHidden()?"Click in the room to place "+name+". Escape returns to Select.":"Drag artwork onto the room or select a thumbnail and click to place it. Double-click to place at the center.");
     else describe();
 }
 
@@ -1169,12 +1180,8 @@ void Workspace::fillPalette() {
     };
     if(currentTool=="Character") {
         for(int i=6;i<=15;++i) {
-            QString issue;
-            auto file=QString("cast%1.png").arg(i);
-            auto image=readGraphic(manifest,file,issue);
-            if(image.isNull())image=QImage(":/examples/King/assets/graphics/"+file);
-            auto label=actors[i-6]+(i==6?" · living":i==7?" · skeleton":"");
-            addIcon(image,label,i);
+            auto label=actorLabel(map->blank,i,true);
+            addIcon(actorPreview(manifest,map->blank,i),label,i);
             for(auto raw:room["cast"].toArray())if(raw.toArray().at(0)==i) {
                 auto placed=palette->item(palette->count()-1);
                 placed->setToolTip(label+" · Already in this room");
@@ -1270,7 +1277,7 @@ void Workspace::interaction() {
     // Legacy rooms have named hotspots, sometimes deliberately off-centre.
     // Offer their existing actions without changing the saved placement.
     if(s==spots.size() && mode==Cast) {
-        auto character=actors.value(room["cast"].toArray().at(index).toArray().at(0).toInt()-6);
+        auto character=actorLabel(map->blank,room["cast"].toArray().at(index).toArray().at(0).toInt());
         QList<int> matches;
         for(int i=0;i<spots.size();++i) {
             auto spot=spots.at(i).toObject();
@@ -1285,9 +1292,11 @@ void Workspace::interaction() {
     }
     if(s==spots.size()) {
         auto row=room[keys[mode]].toArray().at(index).toArray();
-        auto name=mode==Cast?actors[row[0].toInt()-6]:QFileInfo(row[0].toString()).completeBaseName().left(36);
+        auto name=mode==Cast?actorLabel(map->blank,row[0].toInt()):QFileInfo(row[0].toString()).completeBaseName().left(36);
         const QStringList speakers={"King","King","Fumbleworth","Render","Nigel","Bernard","Keith","Dog","Mortis","Lady"};
-        Array rule{mode==Cast?"Talk":"Examine","","",mode==Cast?speakers.value(row[0].toInt()-6)+": ":"Pip: "};
+        const bool blank=map->blank;
+        const auto speaker=mode==Cast ? (blank?name:speakers.value(row[0].toInt()-6)) : QString(blank?"Player":"Pip");
+        Array rule{mode==Cast?"Talk":"Examine","","",speaker+": "};
         spots.append(QJsonObject{{"name",name},{"x",qBound(12,row[1].toInt(),308)},{"owner",owner},{"rules",Array{rule}}});
         draft["spots"]=spots;
         form(draft,Interactions,s,-1,"Add interaction");

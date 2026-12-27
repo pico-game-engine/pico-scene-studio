@@ -35,7 +35,7 @@ def wait_for(studio, predicate):
 
 
 def debug(s):
-    s.call("project.create", path="debug", starter="tiles")
+    s.call("project.create", path="debug", example="tiles")
     steps = [("trigger", "start", ""), ("condition", "always", ""),
              ("action", "add", "count=1"), ("action", "add", "count=2")]
     s.edit("graph.apply", nodes=[dict(type=t, op=o, value=v, input=min(i-1, 1), x=222*i, y=100)
@@ -158,7 +158,7 @@ def deliver(s, folder, name, play):
 
 
 def tiles(s, folder):
-    s.call("project.create", path="tiles", starter="tiles")
+    s.call("project.create", path="tiles", example="tiles")
     s.edit("tiles.edit", sound=False)
     music, fx = clips(s)
     finish = [("trigger", "pickup", ""), ("condition", "score", "4"), ("action", "stopMusic", "")]
@@ -193,7 +193,7 @@ def tiles(s, folder):
 
 
 def door(s, folder, fx):
-    s.call("project.create", path="keydoor", starter="keydoor")
+    s.call("project.create", path="keydoor", example="keydoor")
     props = {o["event"]["id"]: o["objectId"] for o in s.call("scene.inspect")["document"]["objects"] if "event" in o}
     s.edit("object.update", id=props["key"], properties=dict(x=.15, z=0))
     for outcome in ("denied", "success"):

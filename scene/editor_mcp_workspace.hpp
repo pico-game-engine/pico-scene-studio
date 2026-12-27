@@ -64,11 +64,11 @@ QJsonObject Editor::workspaceTool(const QString &name,const QJsonObject &args,co
         return info;
     }
     if(name=="studio.quit") {
-        if(!confirm || isWindowModified() || nodeEditor->designerPending() || toolShelf->count())
+        if(!confirm || isWindowModified() || nodeEditor->designerPending() || toolShelf->count() || spriteShelf->count())
             return error("Finish any open forms and save edits before confirming Quit.");
         QTimer::singleShot(0,this,[this,expected=revision] {
             if(expected==revision && !isWindowModified() && !stop->isEnabled() && !projectPlayer &&
-               !nodeEditor->pending() && !nodeEditor->designerPending() && !toolShelf->count() &&
+               !nodeEditor->pending() && !nodeEditor->designerPending() && !toolShelf->count() && !spriteShelf->count() &&
                !QApplication::activeModalWidget()) close();
         });
         return {{"queued",true}};
@@ -101,6 +101,12 @@ QJsonObject Editor::workspaceTool(const QString &name,const QJsonObject &args,co
         const QMap<QString,CanvasPanel*> available{{"tools",toolShelf->panel},{"audio",audioPanel},
             {"designer",designerPanel},{"cutscene",cutscenePanel},{"help",helpPanel},{"nodes",nodePanel},{"inspector",playInspector},
             {"properties",inspectorPanel},{"assets",libraryPanel},{"objects",panels.first()}};
+        if(args.contains("spriteTab")) {
+            int tab=args["spriteTab"].toInt(-1);
+            if(tab<0 || tab>=spriteShelf->count() || args.contains("panel") || args.contains("toggle") || args.contains("open"))
+                return error("Choose an existing spriteTab without a panel toggle.");
+            spriteShelf->showForm(spriteShelf->form(tab));
+        }
         if(args.contains("panel") || args.contains("open") || args.contains("toggle")) {
             const auto key=args["panel"].toString();
             auto *panel=available.value(key);
@@ -129,7 +135,9 @@ QJsonObject Editor::workspaceTool(const QString &name,const QJsonObject &args,co
         for(auto it=panelShortcuts.begin();it!=panelShortcuts.end();++it) state[it.key()]=it.value()->isChecked();
         Arr tabs;
         for(int i=0;i<toolShelf->count();++i) tabs.append(toolShelf->tabText(i));
-        return {{"panels",state},{"cutscene",nodeEditor->cuts->state()},{"tools",tabs},{"expanded",nodeEditor->expandGraph->isChecked()},
+        Arr spriteTabs;
+        for(int i=0;i<spriteShelf->count();++i)spriteTabs.append(spriteShelf->tabText(i));
+        return {{"panels",state},{"spriteTabs",spriteTabs},{"spriteTab",spriteShelf->currentIndex()},{"cutscene",nodeEditor->cuts->state()},{"tools",tabs},{"expanded",nodeEditor->expandGraph->isChecked()},
                 {"minimap",nodeEditor->minimap->isChecked()},{"snapNodes",nodeEditor->snapNodes->isChecked()},{"nodeGrid",nodeEditor->nodeGrid}};
     }
     if(name=="studio.pie") {

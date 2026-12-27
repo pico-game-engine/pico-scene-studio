@@ -13,7 +13,7 @@
 <p><img src="images/clock-nodes.png" width="620" alt="Timer expires feeds Score equals and Counter below. End game and Else Fail level share the final condition."></p>
 <h2>Combine conditions with AND, OR and NOT</h2>
 <ol>
-<li>In a fresh <b>2D Collection Game</b>, click <b>Add Rule</b>. Change <b>Game starts</b> to <b>Item picked up</b>, then change <b>Always</b> to <b>Score equals</b> and set its value to <b>1</b>.</li>
+<li>In a fresh <b>Gem Trail example</b>, click <b>Add Rule</b>. Change <b>Game starts</b> to <b>Item picked up</b>, then change <b>Always</b> to <b>Score equals</b> and set its value to <b>1</b>.</li>
 <li>Click the left socket on <b>Show message</b>. Under <b>Add Condition</b>, choose <b>Has item</b>. Enter <b>Pass</b>. The new condition sits between the score and the message.</li>
 <li>Select <b>Has item</b>. In <b>Properties → Combine</b>, choose <b>AND NOT</b>. Set <b>Show message</b> to <b>First gem</b>. Click <b>Apply</b> and play. The message appears on the first gem if the player has no Pass.</li>
 </ol>
@@ -30,7 +30,7 @@
 <p>Try <a href="36-live-props.html#collision">player health and collision events</a>. Add <a href="36-live-props.html#hud">a health bar or item count</a> and <a href="36-live-props.html#audio">a sound effect or music loop</a> with action nodes.</p>
 <h2 id="counters">Count player steps</h2>
 <ol>
-<li>Open a <b>2D Collection Game</b>. In <b>Gameplay → Node Editor</b>, use <b>Add Rule</b>. Connect <b>Player steps → Always → Add to counter</b> and enter <code>steps=1</code>.</li>
+<li>Open a <b>Gem Trail example</b>. In <b>Gameplay → Node Editor</b>, use <b>Add Rule</b>. Connect <b>Player steps → Always → Add to counter</b> and enter <code>steps=1</code>.</li>
 <li>Add <b>Player steps → Counter equals → Show message</b>. Enter <code>steps=3</code> and <b>Three steps</b>. Click <b>Check rules</b> and <b>Apply</b>.</li>
 <li>Open <b>View → Play Inspector</b>, click the map and press <b>F5</b>, then <b>Enter</b>. Move right three times. You should see <b>Three steps</b> in the game and <code>steps = 3</code> in the inspector.</li>
 </ol>

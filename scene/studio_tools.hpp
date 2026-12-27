@@ -18,7 +18,7 @@ public:
 };
 
 void rememberDocument(const QString &path);
-enum class StartAction { Close, NewGame, Open, Recent, Guide, Recover };
+enum class StartAction { Close, NewGame, Examples, Open, Recent, Guide, Recover };
 struct StartChoice { StartAction action = StartAction::Close; QString path; };
 StartChoice welcomeScreen(QWidget *parent, const QStringList &recoveries);
 

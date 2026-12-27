@@ -1,9 +1,10 @@
 #include "king.hpp"
+#include "studio_tools.hpp"
 #include "king_animation.hpp"
 #include "king_workspace.hpp"
 #include "sprite_studio.hpp"
+#include <QTextBrowser>
 #include <QComboBox>
-#include <QMessageBox>
 #include <QScopedValueRollback>
 #include <QTreeWidget>
 
@@ -26,8 +27,10 @@ struct Clip : Sequence {
         key=id;
         QString issue;
         Graphics local;
+        local.blank=projectInfo(manifest)["blankAdventure"].toBool();
         QScopedValueRollback<Graphics*> scope(graphics,&local);
         auto loadArt=[&](QString type,int from,int count) {
+            if(local.blank)return;
             for(int i=from;i<from+count;++i) {
                 auto file=type+QString::number(i)+".png";
                 QString problem;
@@ -40,7 +43,7 @@ struct Clip : Sequence {
             prop=false;
             loadArt("cast",0,6);
             loadArt("action",0,8);
-            base=playerFrames();
+            base=local.blank ? QList<QImage>(46,canvas(44,56)) : playerFrames();
             for(int i=0;i<base.size();++i)
                 names<<(i<4?"Walk right":i<6?"Idle":i<10?"Walk left":i<14?"Pick up":i<18?"Talk":
                        i<22?"Pick up left":i<26?"Talk left":i<30?"Breathe":i<38?"Reaction":"Reaction left");
@@ -158,6 +161,14 @@ QString animation::loadClips(const QString &manifest,const Obj &room,Graphics &t
            std::none_of(clip.frames.cbegin(),clip.frames.cend(),visiblePixels))
             return "Keep at least one visible frame or remove the drawn sprite.";
         if(clip.prop && clip.frames.size()>1 && ++animated>8)return "Use up to eight animated props per room.";
+        // A single painted pose is enough to start playing. Keep untouched
+        // slots transparent in the source so they can be edited independently.
+        if(target.blank && !clip.prop) {
+            auto first=std::find_if(clip.frames.cbegin(),clip.frames.cend(),visiblePixels);
+            if(first==clip.frames.cend())continue;
+            const auto still=*first;
+            for(auto &frame:clip.frames)if(!visiblePixels(frame))frame=still;
+        }
         target.clips[room["id"].toInt()].insert(key,clip.frames);
     }
     return {};
@@ -250,19 +261,27 @@ void Workspace::editSprite(bool player) {
     }
     Clip clip;
     auto issue=clip.load(manifest,room,key);
-    if(!issue.isEmpty()){QMessageBox::warning(this,"Sprite",issue);return;}
+    if(!issue.isEmpty()){detail->setPlainText(issue);return;}
     if(!clip.prop) clip.title=player?QString("Player"):QString("Character");
-    sprites::edit(this,clip,[&](const sprites::Sequence &result) {
+    sprites::edit(this,clip,[this,clip,original=room](const sprites::Sequence &result) mutable -> QString {
+        // Placement IDs are positional. Never follow a shifted list index,
+        // but permit unrelated dialogue and background edits.
+        const auto kind=clip.key.section(':',0,0);
+        const auto placement=clip.key.section(':',1).toInt();
+        if(room["id"]!=original.value("id") ||
+           (kind!="player" && room[kind].toArray().at(placement)!=original.value(kind).toArray().at(placement)) ||
+           room.value("clips").toObject().value(clip.key)!=original.value("clips").toObject().value(clip.key))
+            return "Sprite changed. Reopen it before applying.";
         auto draft=room;
         static_cast<sprites::Sequence&>(clip)=result;
         clip.store(draft);
         return apply(draft);
-    });
+    },0,key);
 }
 void Workspace::createSprite(QPoint at) {
     const Library empty;
-    const int index=room["props"].toArray().size();
-    sprites::start(this,spriteModels?*spriteModels:empty,[&](const sprites::Sequence &seq){
+    sprites::start(this,spriteModels?*spriteModels:empty,[this,at](const sprites::Sequence &seq){
+        const int index=room["props"].toArray().size();
         auto draft=room;
         auto issue=sprites::place(draft,seq,at);
         if(issue.isEmpty())issue=apply(draft);

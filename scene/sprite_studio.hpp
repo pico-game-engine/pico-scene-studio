@@ -50,7 +50,7 @@ void storeTiles(TileGame &game,int slot,const Sequence &seq);
 QString tileEdit(QString &pixels,const Array &steps);
 QList<QColor> tileColors();
 using Apply=std::function<QString(const Sequence &)>;
-bool edit(QWidget *parent,Sequence draft,Apply apply={},int initial=0);
+void edit(QWidget *parent,Sequence draft,Apply apply={},int initial=0,QString target={});
 void openProjectModel(QWidget *parent,const QDir &root,const QString &id);
 void openSheet(QWidget *parent,const QString &path);
 void start(QWidget *parent,const Library &library,Apply apply={},QString asset={},const author::Document *model=nullptr,int pose=0);

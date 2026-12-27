@@ -18,7 +18,7 @@ class Map;
 bool compatible(const QJsonObject &from,const QJsonObject &to);
 QJsonObject graph(const QJsonObject &room,const QJsonArray &rooms);
 QString changeNode(QJsonObject &room,const QJsonArray &rooms,const QString &operation,const QJsonObject &args);
-QJsonArray entries(const QJsonObject &room);
+QJsonArray entries(const QJsonObject &room,const QString &manifest);
 class Workspace final : public QWidget {
 public:
     using Apply=std::function<QString(const QJsonObject &)>;
@@ -37,6 +37,7 @@ public:
     const QJsonArray &rooms() const {return destinations;}
     void editBackground();
     void tool(QString name);
+    std::function<void(QString)> toolChanged;
     void editSprite(bool player=false);
     const Library *spriteModels=nullptr;
     void sharedSprites();
@@ -53,7 +54,7 @@ private:
     QJsonArray destinations;
     QPushButton *add,*addActionButton;
     Map *map;
-    QToolBar *tools,*compactBar;
+    QToolBar *compactBar;
     QWidget *entryButtons;
     QListWidget *palette;
     QPushButton *spriteButton,*interactionButton;

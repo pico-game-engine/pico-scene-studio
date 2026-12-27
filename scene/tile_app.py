@@ -202,7 +202,7 @@ def _center(draw, text, y, color):
 
 def _goal_text():
     if GAME.get("goal") == "rules":
-        return GAME.get("objective") or "Reach the goal"
+        return GAME.get("objective") or ("" if GAME.get("plain") else "Reach the goal")
     return "Collect every gem"
 
 
@@ -234,7 +234,8 @@ def _paint_tiles(vm, files):
     mid = top+height//2-(4 if height<100 else 7)
     gap = min(28,height//4)
     score_height = 12 if height<100 else 20
-    draw.fill_screen(0x1146)
+    plain = GAME.get("plain")
+    draw.fill_screen(0 if plain else 0x1146)
     if _mode != "walking":
         if _mode == "title":
             _center(draw, GAME["title"], mid-gap, 0xffff)
@@ -259,7 +260,7 @@ def _paint_tiles(vm, files):
             for x in range(sx,sx+w):
                 tile = rows[y][x]
                 px, py = ox+(x-sx)*cell, oy+(y-sy)*cell
-                color = 0 if _levels else (0x2348 if (x+y)%2 else 0x29e8)
+                color = 0 if plain or _levels else (0x2348 if (x+y)%2 else 0x29e8)
                 draw.fill_rectangle(Vector(px,py), Vector(cell,cell), color)
                 if bg and bg[y][x]!=".":
                     _draw_sprite(draw,files,px,py,cell,9+int(bg[y][x]))
@@ -282,7 +283,7 @@ def _paint_tiles(vm, files):
     draw.swap()
 
 
-def start(vm):
+def start(vm, in_flow=False):
     global _mode, _frame, _last_frame, _center_held, _sprites
     _configure_display(vm.draw)
     _mode, _frame, _last_frame = "title", 0, ticks_ms()
@@ -299,6 +300,12 @@ def start(vm):
             for i,offset in enumerate(_sprites):
                 _sprites[i] = _read_frame(source,offset)
     _restart()
+    if in_flow:
+        # Game Flow applies its carry state and draws the first frame.
+        return True
+    if GAME.get("plain"):
+        _mode = "walking"
+        _trigger(vm, "start")
     _draw(vm)
     return True
 

@@ -14,7 +14,7 @@ class QHBoxLayout;
 // share the editor's enabled state, checkmarks, shortcuts and handlers.
 class SceneRibbon final : public QWidget {
   public:
-    enum Tab { Design, Insert, Terrain, City, Gameplay, View, Build };
+    enum Tab { Design, Insert, Terrain, City, Gameplay, View, Build, Adventure };
     enum Mode { Expanded, Compact, Collapsed };
     struct Group {
         SceneRibbon *ribbon;
@@ -37,7 +37,7 @@ class SceneRibbon final : public QWidget {
     QHBoxLayout *quick;
     QToolButton *problems,*search,*modeButton;
     void finish(const QList<QPointer<QAction>> &commands);
-    void setTiles(bool enabled);
+    void setTiles(bool enabled,bool adventure=false);
     void setPlayingTiles(bool playing);
     void setMode(Mode mode);
     void updatePins();
@@ -64,6 +64,8 @@ class SceneRibbon final : public QWidget {
     QStringList order,hidden;
     Mode mode=Expanded;
     bool unfolded=false,tileMode=false,playingTiles=false,ready=false,scheduled=false;
+    bool adventureMode=false;
+    int activeTab() const { return adventureMode && tabs->currentIndex()==Design ? Adventure : tabs->currentIndex(); }
     void layoutRibbon();
     void fillMore();
     QList<Group *> ordered(int tab) const;

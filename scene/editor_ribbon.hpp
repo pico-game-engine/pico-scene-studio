@@ -29,6 +29,10 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
         sync();
         return sync;
     };
+    bindPanel("sprite",findChild<QAction*>("SpriteAnimator"),spriteShelf->panel->toggleAction(),[this] {
+        if(spriteShelf->currentIndex()<0)newSprite();
+        else spriteShelf->panel->open();
+    });
     bindPanel("addAsset",cmd.add,libraryPanel->toggleAction(),[this]{openLibrary();});
     auto syncFavorites=bindPanel("favorites",cmd.favorites,libraryPanel->toggleAction(),
         [this]{openLibrary();assetBrowser->favoriteAssets();},
@@ -501,5 +505,46 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
     connect(nodePanel->toggleAction(),&QAction::toggled,this,[this]{QTimer::singleShot(0,this,syncRibbonHealth);});
     connect(live,&QAction::toggled,this,syncRibbonHealth);
     syncRibbon();syncRibbonHealth();
+    // Adventure shares the header, level strip, Build tab and command index.
+    using M=studio_icons::Mark;
+    auto roomTool=[this](R::Group *group,QString name,QString hint,QIcon icon,bool primary=false,
+                         std::function<void(king::Workspace*)> run={}) {
+        auto *a=new QAction(icon,name,this);
+        a->setToolTip(hint);
+        a->setCheckable(!run);
+        a->setVisible(false);
+        addAction(a);
+        adventureCommands<<a;
+        indexCommand(a,"Adventure › "+name);
+        connect(a,&QAction::triggered,this,[this,name,run]{
+            if(!kingWorkspace)return;
+            if(run)run(kingWorkspace);
+            else kingWorkspace->tool(name);
+        });
+        group->action(a,{},icon,primary);
+    };
+    auto *room=ribbon->group(R::Adventure,"Room");
+    roomTool(room,"Select","Select or drag a sprite or marker. Right-click for editing. Escape cancels a drag.",viewportIcon(ViewportIcon::Box),true);
+    room->action(backgroundAction,"Background",icon(I::Texture));
+    roomTool(room,"Walk Area","Drag the top or bottom edge, or drag Start.",studio_icons::glyph(M::Floor));
+    auto *place=ribbon->group(R::Adventure,"Place");
+    roomTool(place,"Character","Choose a character and drag it into the room.",icon(I::Motion));
+    roomTool(place,"Object","Choose an object or import a PNG and place it in the room.",studio_icons::glyph(M::Gem));
+    auto *interact=ribbon->group(R::Adventure,"Interactions");
+    roomTool(interact,"Hotspot","Click in the room to add an interaction.",studio_icons::glyph(M::Flag),true);
+    roomTool(interact,"Look","Click to add scenery the player can examine.",studio_icons::glyph(M::Eye));
+    roomTool(interact,"Exit","Click to add a door to another room or complete this level.",studio_icons::glyph(M::Return));
+    auto *spritesGroup=ribbon->group(R::Adventure,"Sprites");
+    spritesGroup->action(findChild<QAction*>("SpriteAnimator"),"Sprite Animator",icon(I::Frames),true);
+    roomTool(spritesGroup,"Player animation","Draw or edit this room’s player poses.",icon(I::Billboard),false,
+             [](auto *work){work->editSprite(true);});
+    roomTool(spritesGroup,"Shared sprites","Create, place and edit reusable animations across rooms.",studio_icons::glyph(M::Group),false,
+             [](auto *work){work->sharedSprites();});
+    auto *roomLogic=ribbon->group(R::Adventure,"Logic");
+    roomLogic->action(cmd.nodes,"Node Editor",{},true);
+    roomLogic->action(cmd.library,"Node Library");
+    roomLogic->action(cmd.flow,"Game Flow");
+    auto *testGame=ribbon->group(R::Adventure,"Test");
+    testGame->action(cmd.game,"Play Game",icon(I::Play),true);
     ribbon->finish(commandsIndex);
 }

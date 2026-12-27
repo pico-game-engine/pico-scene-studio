@@ -4,6 +4,7 @@
 #include <optional>
 #include "studio_hints.hpp"
 #include "ribbon.hpp"
+#include "sprite_panel.hpp"
 #include "command_strip.hpp"
 #include <QApplication>
 #include <QComboBox>
@@ -265,11 +266,12 @@ void SceneRibbon::finish(const QList<QPointer<QAction>> &commands) {
     restore(QSettings("PicoGameEngine","SceneStudio").value(prefix+"ribbon/state").toMap());
     layoutRibbon();
 }
-void SceneRibbon::setTiles(bool enabled) {
+void SceneRibbon::setTiles(bool enabled,bool adventure) {
+    adventureMode=adventure;
     tileMode=enabled;
     setPlayingTiles(false);
     tabs->setCurrentIndex(Design);
-    tabs->setTabText(Design,enabled?"Tile Map":"Design");
+    tabs->setTabText(Design,adventure?"Adventure":enabled?"Tile Map":"Design");
     for(int t:{Insert,Terrain,City,View})tabs->setTabVisible(t,!enabled);
     updateLayout();
 }
@@ -341,38 +343,48 @@ QList<SceneRibbon::Group *> SceneRibbon::ordered(int tab) const {
     return result;
 }
 void SceneRibbon::customize() {
-    QDialog d(this);
+    auto *owner=parentWidget();
+    if(prefix=="sprite/" && sprites::SpritePage::resume(owner,"ribbon"))return;
+    auto &d=*new sprites::SpritePage(owner);
     d.setWindowTitle("Customize ribbon");
-    QVBoxLayout layout(&d);
-    QTabWidget pages;
+    auto &layout=*new QVBoxLayout(&d);
+    auto &pages=d.control<QTabWidget>();
     layout.addWidget(new QLabel("Drag groups to reorder them. Unchecked groups stay in More…"));
     layout.addWidget(&pages);
     QList<QListWidget*> lists;
-    for(int i=0;i<tabs->count();++i) {
+    const int count=tabs->count()+int(!ordered(Adventure).isEmpty());
+    for(int i=0;i<count;++i) {
         auto *list=new GroupOrder;
         list->setDragDropMode(QAbstractItemView::InternalMove);
         lists<<list;
-        pages.addTab(list,prefix.isEmpty() && i==Design?"Design":tabs->tabText(i));
+        pages.addTab(list,i==Adventure?"Adventure":prefix.isEmpty() && i==Design?"Design":tabs->tabText(i));
         for(auto *g:ordered(i)) {
             auto *item=new QListWidgetItem(g->name,list);
             item->setCheckState(hidden.contains(groupKey(g))?Qt::Unchecked:Qt::Checked);
             item->setData(Qt::UserRole,groupKey(g));
         }
     }
-    pages.setCurrentIndex(tabs->currentIndex());
-    QDialogButtonBox buttons(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
+    pages.setCurrentIndex(activeTab());
+    auto &buttons=d.control<QDialogButtonBox>(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
     layout.addWidget(&buttons);
     connect(&buttons,&QDialogButtonBox::accepted,&d,&QDialog::accept);
     connect(&buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);
-    if(d.exec()!=QDialog::Accepted)return;
-    QStringList nextOrder,nextHidden;
-    for(auto *list:lists)for(int i=0;i<list->count();++i) {
-        auto *item=list->item(i);
-        auto id=item->data(Qt::UserRole).toString();
-        nextOrder<<id;
-        if(item->checkState()!=Qt::Checked)nextHidden<<id;
+    connect(&d,&QDialog::accepted,this,[this,lists]{
+        QStringList nextOrder,nextHidden;
+        for(auto *list:lists)for(int i=0;i<list->count();++i) {
+            auto *item=list->item(i);
+            auto id=item->data(Qt::UserRole).toString();
+            nextOrder<<id;
+            if(item->checkState()!=Qt::Checked)nextHidden<<id;
+        }
+        configure({{"order",nextOrder},{"hidden",nextHidden}},false);
+    });
+    if(prefix=="sprite/")d.openTab("ribbon");
+    else {
+        // Preserve the existing scene and Editor Settings entry points.
+        d.setAttribute(Qt::WA_DeleteOnClose);
+        d.exec();
     }
-    configure({{"order",nextOrder},{"hidden",nextHidden}},false);
 }
 QSize SceneRibbon::sizeHint() const {
     const int row=qMax(30,fontMetrics().height()+14);
@@ -429,27 +441,12 @@ void SceneRibbon::layoutRibbon() {
         view->setGeometry(x,(h-size.height())/2,size.width(),size.height());
         x+=size.width()+5;
     }
-    const int tab=tabs->currentIndex();
+    const int tab=activeTab();
     const bool brush=tileMode && tab==Design;
     tiles->setVisible(brush);
     tiles->setGeometry(5,0,w-10,h);
     for(auto *g:groups)if(brush || tab!=g->tab || !g->available)g->panel->hide();
     if(brush){
-        if(auto *bar=tiles->findChild<QToolBar*>("AdventureTools")) {
-            if(auto *rooms=bar->findChild<QComboBox*>())
-                rooms->setMaximumWidth(qBound(96,w/6,240));
-            for(auto *action:bar->actions()) {
-                auto *button=qobject_cast<QToolButton*>(bar->widgetForAction(action));
-                if(!button || action->icon().isNull())continue;
-                button->setAccessibleName(action->text().remove('&'));
-                button->setToolButtonStyle(w<920?Qt::ToolButtonIconOnly:Qt::ToolButtonTextBesideIcon);
-            }
-            if(auto *overflow=bar->findChild<QToolButton*>("qt_toolbar_ext_button")) {
-                overflow->setToolTip("More adventure commands");
-                overflow->setAccessibleName(overflow->toolTip());
-                overflow->setArrowType(Qt::RightArrow);
-            }
-        }
         if(auto *bar=tiles->findChild<QToolBar*>("TileBrushes")) {
             bar->setToolButtonStyle(w<940?Qt::ToolButtonIconOnly:Qt::ToolButtonTextBesideIcon);
             // Keep the two menu names beside their icons when brushes shrink.
@@ -485,8 +482,8 @@ void SceneRibbon::layoutRibbon() {
             w<1150 || (showRules && w<1700 && (g->name=="Audio" || g->name=="Logic" || g->name=="Interface")));
         auto style=[&](QAbstractButton *button,bool large){
             styleButton(button,large);
-            const bool keepLabel=g->large.contains(button) && w>=(expanded?760:960);
-            if((compactGameplay || (!prefix.isEmpty() && w<(expanded?690:910))) && !button->icon().isNull() && !keepLabel)
+            const bool keepLabel=g->large.contains(button) && w>=(expanded && tab==Adventure?670:expanded?760:960);
+            if((compactGameplay || (tab==Adventure && w<(expanded?1090:1460)) || (!prefix.isEmpty() && w<(expanded?690:910))) && !button->icon().isNull() && !keepLabel)
                 if(auto *tool=qobject_cast<QToolButton*>(button))tool->setToolButtonStyle(Qt::ToolButtonIconOnly);
         };
         int col=6;
@@ -530,7 +527,7 @@ void SceneRibbon::layoutRibbon() {
 void SceneRibbon::fillMore() {
     auto *menu=more->menu();
     menu->clear();
-    for(auto *g:ordered(tabs->currentIndex())) {
+    for(auto *g:ordered(activeTab())) {
         if(!g->available || !g->panel->isHidden())continue;
         menu->addSection(g->name);
         for(auto *b:g->buttons) {
@@ -600,7 +597,7 @@ void SceneRibbon::keyTips(bool commands) {
                 for(auto *b:bar->findChildren<QToolButton*>(QString(),Qt::FindDirectChildrenOnly))
                     if(!b->defaultAction() && b->menu())add(b);
             }
-        } else for(auto *g:ordered(tabs->currentIndex()))for(auto *b:g->buttons)add(b);
+        } else for(auto *g:ordered(activeTab()))for(auto *b:g->buttons)add(b);
         add(more);
         if(keys.isEmpty())tabs->setFocus();
     }
@@ -608,6 +605,12 @@ void SceneRibbon::keyTips(bool commands) {
 bool SceneRibbon::eventFilter(QObject *obj,QEvent *event) {
     if(!ready)return false;
     auto type=event->type();
+    if(type==QEvent::KeyPress || type==QEvent::ShortcutOverride) {
+        // F10 belongs to the ribbon of the focused workspace only.
+        auto *focus=QApplication::focusWidget();
+        while(focus && focus->objectName()!="SpriteAnimatorPage")focus=focus->parentWidget();
+        if((focus && !focus->isAncestorOf(this)) || (!focus && prefix=="sprite/"))return false;
+    }
     if(type==QEvent::MouseButtonPress || type==QEvent::WindowDeactivate) {
         if(!keys.isEmpty())clearTips();
         auto *target=qobject_cast<QWidget*>(obj);

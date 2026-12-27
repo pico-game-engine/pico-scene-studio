@@ -999,10 +999,12 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
             }
             if(!issue.isEmpty()) return error(issue);
         } else if(name=="project.create") {
-            const QStringList starters{"room","keydoor","tiles","exploration","maze","escape","dungeon","quest","mystery","arena"};
-            int id=starters.indexOf(args["starter"].toString());
-            if(id<0 && args["starter"]!="picoTennis" && args["starter"]!="king" && args["starter"]!="adventure") return error("Unknown starter.");
-            auto issue=args["starter"]=="adventure"?createAdventure(target,manifest):args["starter"]=="king"?createKingExample(target,manifest):id<0?createTennisExample(target,manifest):createProject(target,starterWorld(Starter(id)),library,manifest);
+            if(int(args.contains("preset"))+int(args.contains("example"))+int(args.contains("starter"))!=1)
+                return error("Choose one project preset or example.");
+            const auto key=args.contains("preset")?"preset":args.contains("example")?"example":"starter";
+            const auto id=args[key].toString();
+            const bool preset=args.contains("preset") || (args.contains("starter") && isGamePreset(id));
+            auto issue=createGame({preset?ProjectCatalog::Presets:ProjectCatalog::Examples,id,target,{}},library,manifest);
             if(!issue.isEmpty()) return error(issue);
         } else if(name=="project.open") manifest=target;
         if(!level && !manifest.isEmpty()) {

@@ -5,6 +5,21 @@
 #include <QSet>
 #include <QRegularExpression>
 
+TileGame TileGame::blank(const QString &name) {
+    TileGame game;
+    game.plain=true;
+    game.title=name.trimmed().left(28);
+    if(game.title.isEmpty())game.title="Untitled";
+    game.rows=QStringList(10,QString(12,'.'));
+    game.rows[5][6]='P'; // Required start coordinate, even without artwork.
+    const QString clear(64,'0');
+    game.frames.fill(clear);
+    game.art=QStringList(14,clear);
+    game.rulesGoal=true;
+    game.sound=false;
+    return game;
+}
+
 TileGame TileGame::starter() {
     TileGame game;
     game.rows = {"############", "#P..*......#", "#.###..##..#", "#...#..*...#",
@@ -20,7 +35,7 @@ TileGame TileGame::starter() {
 
 QString TileGame::goalText() const {
     if (!rulesGoal) return "Collect every gem";
-    return objective.isEmpty() ? QString("Reach the goal") : objective;
+    return objective.isEmpty() && !plain ? QString("Reach the goal") : objective;
 }
 
 QString TileGame::setGoal(const QString &mode, const QString &text) {
@@ -36,6 +51,7 @@ QJsonObject TileGame::json() const {
     QJsonArray sprites;
     for (const auto &frame : frames) sprites.append(frame);
     QJsonObject data{{"title", title}, {"rows", QJsonArray::fromStringList(rows)}, {"frames", sprites}, {"sound", sound}};
+    if (plain) data["plain"]=true;
     if (rulesGoal) data["goal"]=goal();
     if (!objective.isEmpty()) data["objective"]=objective;
     if(!actors.isEmpty()) {
@@ -65,6 +81,8 @@ int TileGame::gemCount() const {
 
 bool TileGame::read(const QJsonObject &j, TileGame &game) {
     TileGame result;
+    if(j.contains("plain") && !j["plain"].isBool())return false;
+    result.plain=j["plain"].toBool();
     if ((j.contains("goal") && !j["goal"].isString()) ||
         (j.contains("objective") && !j["objective"].isString()) ||
         !result.setGoal(j["goal"].toString("collectAll"),j["objective"].toString()).isEmpty()) return false;

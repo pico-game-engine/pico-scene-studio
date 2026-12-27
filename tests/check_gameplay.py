@@ -359,7 +359,7 @@ for tiles in (False,True):
                        _objectives={"watch":"Look out"},_tracked="watch",_quantities={"Key":2},
                        FLOW={"next":{"kind":"level","scene":destination,"carry":carry,"map":{}}},
                        _level_stop=lambda vm:inventory.clear(),_draw=lambda vm:None,_trigger=lambda *args:None)
-        def load_level(vm):
+        def load_level(vm, in_flow=False):
             session["_reset_logic"]()
             session["_inherit"](inventory)
         session["_level_start"]=load_level

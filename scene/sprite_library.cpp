@@ -1,4 +1,5 @@
 #include "sprite_studio.hpp"
+#include "sprite_panel.hpp"
 #include "king_workspace.hpp"
 #include "king.hpp"
 #include "item_shortcuts.hpp"
@@ -203,24 +204,28 @@ QString sharedCommand(const QString &manifest,Obj &room,const Obj &args,Obj &res
 
 void king::Workspace::sharedSprites() {
     using namespace sprites;
-    QDialog d(this);
+    const int placement=section->currentIndex()==3?tree->indexOfTopLevelItem(tree->currentItem()):-1;
+    const auto link=room.value("clips").toObject()["props:"+QString::number(placement)].toObject()["shared"].toString();
+    const auto key="library:"+link+":"+QString::number(placement);
+    if(SpritePage::resume(this,key))return;
+    auto &d=*new SpritePage(this);
     d.setWindowTitle("Shared sprites");
-    QVBoxLayout layout(&d);
-    QLabel intro("Shared edits affect every linked placement. Save the owner room before switching rooms.");
+    auto &layout=*new QVBoxLayout(&d);
+    auto &intro=d.control<QLabel>("Shared edits affect every linked placement. Save the owner room before switching rooms.");
     intro.setWordWrap(true);layout.addWidget(&intro);
-    QListWidget list;list.setAccessibleName("Shared sprites");layout.addWidget(&list);
-    QLabel detail;detail.setWordWrap(true);layout.addWidget(&detail);
-    QPushButton add("New shared sprite…"),use("Place linked copy"),edit("Edit shared sprite…"),
-                remove("Remove shared sprite…"),detach("Detach selected placement"),close("Close");
-    QGridLayout controls;layout.addLayout(&controls);
+    auto &list=d.control<QListWidget>();list.setAccessibleName("Shared sprites");layout.addWidget(&list);
+    auto &detail=d.control<QLabel>();detail.setWordWrap(true);layout.addWidget(&detail);
+    auto &add=d.control<QPushButton>("New shared sprite…"),&use=d.control<QPushButton>("Place linked copy");
+    auto &edit=d.control<QPushButton>("Edit shared sprite…"),&remove=d.control<QPushButton>("Remove shared sprite…");
+    auto &detach=d.control<QPushButton>("Detach selected placement"),&close=d.control<QPushButton>("Close");
+    auto &controls=*new QGridLayout;layout.addLayout(&controls);
     int n=0;
     for(auto *b:{&add,&remove,&use,&edit,&detach,&close}) {
         controls.addWidget(b,n/2,n%2);++n;b->setAutoDefault(false);
     }
-    const Library empty;
-    const auto &models=spriteModels?*spriteModels:empty;
-    auto current=[&]{return list.currentItem()?list.currentItem()->data(Qt::UserRole).toJsonObject():Obj{};};
-    auto update=[&]{
+    const Library models=spriteModels?*spriteModels:Library{};
+    auto current=[&list]{return list.currentItem()?list.currentItem()->data(Qt::UserRole).toJsonObject():Obj{};};
+    auto update=[current,&use,&edit,&remove,&detail]{
         auto item=current();
         bool local=item.value("editable").toBool();
         use.setEnabled(!item.isEmpty());edit.setEnabled(local);
@@ -230,7 +235,7 @@ void king::Workspace::sharedSprites() {
         detail.setText(item.isEmpty()?"Create a sprite, then place a linked copy.":QString("Owner · %1    Placements · %2\n%3")
             .arg(item["room"].toString()).arg(names.size()).arg(!local?"Open the owner room to edit or remove.":names.isEmpty()?"":names.join(", ")+". Detach before removing."));
     };
-    auto reload=[&](QString selected={}){
+    auto reload=[this,models,&list,&detail,update](QString selected={}){
         list.clear();
         Obj result,draft=room;
         auto problem=sharedCommand(manifest,draft,{{"operation","sprite"}},result,models);
@@ -244,60 +249,68 @@ void king::Workspace::sharedSprites() {
         if(!list.currentItem())list.setCurrentRow(0);
         update();
     };
-    auto run=[&](Obj request){
+    auto run=[this,models,reload,page=QPointer<QWidget>(&d)](Obj request){
         Obj result,draft=room;
         auto issue=sharedCommand(manifest,draft,request,result,models);
         if(issue.isEmpty())issue=apply(draft);
-        if(issue.isEmpty())reload(result["clip"].toString());
+        if(issue.isEmpty() && page)reload(result["clip"].toString());
         return issue;
     };
-    auto report=[&](QString issue){if(!issue.isEmpty())QMessageBox::information(&d,"Shared sprites",issue);};
-    int placement=section->currentIndex()==3?tree->indexOfTopLevelItem(tree->currentItem()):-1;
-    auto link=room.value("clips").toObject()["props:"+QString::number(placement)].toObject()["shared"].toString();
+    auto report=[&detail](QString issue){if(!issue.isEmpty())detail.setText(issue);};
     detach.setEnabled(!link.isEmpty());
-    connect(&list,&QListWidget::currentRowChanged,&d,[&]{update();});
-    connect(&add,&QPushButton::clicked,&d,[&]{
-        sprites::start(&d,models,[&](const Sequence &seq){
+    connect(&list,&QListWidget::currentRowChanged,&d,update);
+    connect(&add,&QPushButton::clicked,&d,[this,models,run]{
+        sprites::start(this,models,[run](const Sequence &seq){
             return run({{"action","publish"},{"source",Obj{{"document",seq.document()}}}});
         });
     });
-    connect(&use,&QPushButton::clicked,&d,[&]{
+    connect(&use,&QPushButton::clicked,&d,[this,current,run,report,&d]{
         int index=room["props"].toArray().size();
         auto issue=run({{"action","placeShared"},{"clip",current()["clip"]}});
         if(!issue.isEmpty()){report(issue);return;}
         section->setCurrentIndex(3);tool("Select");tree->setCurrentItem(tree->topLevelItem(index));d.accept();
     });
-    connect(&edit,&QPushButton::clicked,&d,[&]{
+    connect(&edit,&QPushButton::clicked,&d,[this,current,report,models,run]{
         auto id=current().value("clip");
         Obj draft=room,result;
         auto issue=sharedCommand(manifest,draft,{{"operation","sprite"},{"clip",id}},result,models);
         Sequence seq;
         if(issue.isEmpty())issue=seq.restore(result["document"].toObject());
         if(!issue.isEmpty()){report(issue);return;}
-        sprites::edit(&d,seq,[&](const Sequence &next){
-            if(!result["uses"].toArray().isEmpty() && QMessageBox::question(&d,"Update all placements",
-                detail.text()+"\nApply these changes to every linked placement?",QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes)
+        sprites::edit(this,seq,[this,id,result,run,models](const Sequence &next){
+            Obj check=room,live;
+            auto error=sharedCommand(manifest,check,{{"operation","sprite"},{"clip",id}},live,models);
+            if(!error.isEmpty())return error;
+            if(live["document"]!=result["document"])return QString("Source changed. Reopen this sprite before applying.");
+            QStringList uses;
+            for(auto raw:live["uses"].toArray())uses<<raw.toString();
+            if(!uses.isEmpty() && QMessageBox::question(this,"Update all placements",
+                uses.join(", ")+"\nApply these changes to every linked placement?",QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes)
                 return QString("Shared edits have not been applied.");
             return run({{"action","editShared"},{"clip",id},{"source",Obj{{"document",next.document()}}}});
-        });
+        },0,id.toString());
     });
-    connect(&remove,&QPushButton::clicked,&d,[&]{
+    connect(&remove,&QPushButton::clicked,&d,[current,report,run,&d]{
         auto item=current();
         if(QMessageBox::question(&d,"Remove shared sprite","Remove "+item["name"].toString()+" from this project?",
             QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)==QMessageBox::Yes)
             report(run({{"action","removeShared"},{"clip",item["clip"]}}));
     });
-    connect(&detach,&QPushButton::clicked,&d,[&]{
+    connect(&detach,&QPushButton::clicked,&d,[this,placement,original=room,run,report,&d]{
+        if(room!=original){report("Room changed. Reselect the placement and reopen Shared sprites.");return;}
         if(QMessageBox::question(&d,"Detach sprite","Keep a local copy of this placement and stop following shared changes?",
             QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)==QMessageBox::Yes) {
             auto issue=run({{"action","detach"},{"index",placement}});
             if(issue.isEmpty())d.accept();else report(issue);
         }
     });
-    itemShortcuts(&list,[&](auto menu,auto *){
+    itemShortcuts(&list,[&edit,&use,&remove](auto menu,auto *){
         for(auto *b:{&edit,&use,&remove})menu(b->text(),[b]{b->click();})->setEnabled(b->isEnabled());
     });
     connect(&list,&QListWidget::itemActivated,&edit,&QPushButton::click);
     connect(&close,&QPushButton::clicked,&d,&QDialog::reject);
-    reload(link);d.resize(510,410);d.exec();
+    d.visibility=[current,link,reload](bool visible){
+        if(visible)reload(current().value("clip").toString(link));
+    };
+    d.resize(510,410);d.openTab(key);
 }

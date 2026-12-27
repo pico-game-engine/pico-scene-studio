@@ -2,10 +2,17 @@
 <html lang="en"><head><meta charset="utf-8"><title>Sprite Animator — draw frames, slice a PNG or render a 3D model</title></head>
 <body>
 <h1>Make a 2D animation</h1>
-<p>Choose <b>File → Sprite Animator…</b> or press <b>Ctrl+Shift+A</b>. In an adventure this adds a new object to the current room. Elsewhere you can save an editable .picosprite file or export a transparent PNG sheet. To change an existing sprite, open it directly as described below.</p>
+<p>Choose <b>File → Sprite Animator…</b> or press <b>Ctrl+Shift+A</b>. In an adventure, use <b>+ New</b> in the dock to start another object. Applying a new sprite adds it to the room. Elsewhere you can save an editable .picosprite file or export a transparent PNG sheet. To change an existing sprite, open it directly as described below.</p>
+<h2 id="dock">Keep the scene in view</h2>
+<ol>
+<li>Choose <b>Sprite Animator…</b>. The highlighted button opens a resizable dock beside the scene. Choose <b>Edit frames</b> and draw a mark.</li>
+<li>Click the highlighted button again to hide the dock. Playback pauses. Select an object in the scene, then press <b>Ctrl+Shift+A</b> to resume the same drawing. Drag the divider to resize or use <b>Dock</b> to change its placement.</li>
+<li>Choose <b>+ New</b> to start a second sprite. Switch between tabs to compare drafts. Color, file selection, recovery and shortcuts also open in the dock. Close a tool tab to return to the drawing. Use the panel header × to hide the whole workspace.</li>
+<li>Use <b>Apply</b> for the original target or <b>Cancel</b> to discard a draft. If the original target changed or closed, Studio keeps the draft open and reports the problem. For small prop animations, use <b>Save editable copy…</b> to keep the drawing before reopening the target.</li>
+</ol>
 <h2>Draw a blinking light in an adventure</h2>
 <ol>
-<li>Right-click empty space in the room and choose <b>New sprite here…</b>. Or click <b>New sprite…</b> and drag the result into position later.</li>
+<li>Right-click empty space in the room and choose <b>New sprite here…</b>. Or open <b>Sprite Animator</b> and drag the result into position later.</li>
 <li>Choose <b>Blank canvas</b>, name it Beacon, set both dimensions to 16 and click <b>Edit frames</b>.</li>
 <li>Choose a gold swatch. Select <b>Ellipse</b>, check <b>Filled</b> and drag out a lamp. Press <b>Ctrl+D</b> to duplicate the frame. Choose white, press <b>B</b> and draw a highlight.</li>
 <li>Set <b>Hold</b> on frame 2 to 3 and press Enter. The preview should show the lamp for 120 ms and the bright lamp for 360 ms. <b>Set all</b> copies the current hold to every frame. Press Space to pause or resume.</li>
@@ -15,8 +22,8 @@
 <p><img src="images/sprite-animator.png" width="720" alt="Sprite Animator showing a rendered model, onion skin, live playback and frame strip"></p>
 <h2 id="layers">Paint the same detail on several frames</h2>
 <ol>
-<li>Choose <b>Layers → Add layer</b> (Ctrl+Shift+N). Choose <b>Rename layer…</b> and name it Shine. The active layer appears beside the frame size. Use up to eight layers on props and characters. Tile slots use one.</li>
-<li>Press <b>Ctrl+R</b> for <b>Edit range…</b>. Choose the first and last frames. Draw a white line. Check that the highlighted frames all gain the same mark. One Undo reverses the entire stroke.</li>
+<li>Choose <b>Layers → Add layer</b> (Ctrl+Shift+N). Choose <b>Rename layer…</b> and type Shine in the inline field. Press Enter or click <b>Rename</b>. The active layer appears beside the frame size. Use up to eight layers on props and characters. Tile slots use one.</li>
+<li>Press <b>Ctrl+R</b> for <b>Edit range…</b>. Choose the first and last frames in the row under the ribbon and click <b>Set range</b>. Draw a white line. Check that the highlighted frames all gain the same mark. One Undo reverses the entire stroke.</li>
 <li>Press <b>M</b> for <b>Select</b> and drag around part of the mark. Press <b>V</b> for <b>Move</b> and drag it. Pixels outside the canvas are cropped. Flip, erase and paint also respect the rectangle. Press <b>Ctrl+Shift+D</b> to deselect and <b>Ctrl+Shift+R</b> to end the range.</li>
 <li>Right-click the active layer selector or press Menu or Shift+F10 on it. Toggle <b>Show layer</b> to compare the preview. Hidden layers cannot be painted. <b>Remove layer…</b> removes its artwork across all frames after confirmation. Keep at least one layer.</li>
 </ol>
@@ -26,7 +33,7 @@
 <li>Choose <b>Turntable</b> for evenly spaced views of a pose, <b>Animation poses</b> for the model’s poses from one angle, or <b>Still</b> for a single pose. For poses, choose <b>First frame</b> and <b>Last frame</b> to trim the motion. Pick the front, elevation and render size (8–128 px). Watch the preview as you adjust them.</li>
 <li>Click <b>Edit frames</b>. On a 3D canvas, right-click keeps the pie menu. Use the Scene Objects list or select a mesh and press Ctrl+Shift+A. The camera framing stays consistent, and pose timing rounds to the nearest supported tick. Paint on any frame. The source mesh and animation remain unchanged.</li>
 </ol>
-<p><img src="images/sprite-render.png" width="490" alt="3D model source with a turntable preview and camera settings"></p>
+<p><img src="images/sprite-render.png" width="720" alt="3D model source with a turntable preview and camera settings"></p>
 <h2>Import a GIF or animated PNG</h2>
 <ol>
 <li>Under <b>Start with</b> choose <b>GIF or APNG</b>, then <b>Choose animation…</b>. Use files up to 3 MB, 128 × 128 pixels and 512 source frames.</li>
@@ -46,13 +53,13 @@
 <p>For a single animation used in multiple rooms, see <a href="56-adventure.html#shared">Shared sprites</a>.</p>
 <h2>Edit an existing sprite</h2>
 <ul>
-<li>In an <a href="56-adventure.html">adventure</a>, right-click a placed object or character and choose <b>Edit sprite and animation…</b>. Use <b>Player animation…</b> for the player. Character pose slots have fixed gameplay roles. Select a pose to preview its group.</li>
+<li>In an <a href="56-adventure.html">adventure</a>, right-click a placed object or character and choose <b>Edit sprite and animation…</b>. Use <b>Player animation</b> for the player. Character pose slots have fixed gameplay roles. Select a pose to preview its group.</li>
 <li>In <a href="11-tile-games.html">Game and sprites…</a>, choose a frame and click <b>Sprite Animator…</b> or right-click the Sprite selector. Apply to the form, then click <b>OK</b>. Tile games use fixed 8 × 8 slots and a four-color palette.</li>
 <li>Drag a prop thumbnail onto another to reorder it. Right-click a thumbnail or use <b>Menu</b> or <b>Shift+F10</b> for its commands. <b>Remove frame</b> keeps at least one frame. Removing a placed object removes its local frames and leaves imported PNGs alone.</li>
 <li><b>Cancel</b> drops the draft. Studio Undo reverses an applied room edit. Local Undo works stroke by stroke inside Sprite Animator.</li>
 </ul>
 <h2 id="keys">Stay on the canvas</h2>
-<p>Press <b>F1</b> for the current shortcuts. Select a command, record up to two shortcuts and choose <b>Apply</b>. <b>Reset selected</b> restores its defaults. Conflicts appear below the key fields. <b>F10</b> shows ribbon key tips. Use <b>Ctrl+Shift+P</b> to search by command or shortcut. Use <b>Commands</b> to browse every group. Drawing shortcuts work on the canvas and frame strip. Enter returns from a number field to drawing.</p>
+<p>Press <b>F1</b> for the current shortcuts. Select a command, record up to two shortcuts and choose <b>Apply</b>. <b>Reset selected</b> restores its defaults. Conflicts appear below the key fields. Click the pixel grid or frame strip to give the sprite ribbon keyboard focus. <b>F10</b> shows its key tips. Use <b>Ctrl+Shift+P</b> to search by command or shortcut. Use <b>Commands</b> to browse every group. Drawing shortcuts work on the canvas and frame strip. Enter returns from a number field to drawing.</p>
 <ul>
 <li><b>B E G I</b> select Pencil, Eraser, Fill and Sample. <b>C</b> opens the paint color for full-color sprites. <b>Shift+G</b> toggles filled shapes. <b>D</b> selects a prop frame’s duration. <b>L R O V</b> select Line, Rectangle, Ellipse and Move. Moving crops pixels at the frame edge. Use <b>[</b> and <b>]</b> to change brush size.</li>
 <li>Right-drag erases, Shift-click samples, middle-drag pans and the wheel zooms. <b>F</b> fits the frame. <b>H</b> toggles the grid. <b>N</b> toggles onion skin, with the previous pose in blue and the next in pink.</li>

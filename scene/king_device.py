@@ -49,14 +49,14 @@ def adv_scene(number):
     adv_cache, adv_layers, adv_base, adv_previous = {}, [], [], None
     gc.collect()
     room, tracks = adv_record(17+number) if number < 13 else adv_at(adv_stages[number-13])
-    adv_backing = adv_index[13] + room*76800
+    adv_backing = adv_index[13] + room*76800 if room >= 0 else None
     for actor, x, y, w, h, addr, count in tracks:
         adv_layers.append([actor, x, y, w, h, addr, None, None, None])
-    if not tracks or tracks[-1][0] != 0:
+    if not adv_game.blank and (not tracks or tracks[-1][0] != 0):
         adv_layers.append([0, 0, 0, 44, 56, adv_index[14], None, None, None])
     # Load from the floor up. Even with a large script or fragmented heap
     # keep the strips under the walking sprites. Leave headroom for the cast.
-    while len(adv_base)<15 and gc.mem_free()>65000:
+    while adv_backing is not None and len(adv_base)<15 and gc.mem_free()>65000:
         try:
             adv_base.append(adv_asset(adv_backing+(14-len(adv_base))*5120,5120))
         except MemoryError:
@@ -103,7 +103,9 @@ def adv_world(draw, view, motion, dirty):
         if not dirty & (1 << i):
             continue
         top = i*16
-        if 14-i < len(adv_base):
+        if adv_backing is None:
+            adv_canvas.fill(0)
+        elif 14-i < len(adv_base):
             adv_buffer[:] = adv_base[14-i]
         else:
             adv_file.seek(adv_origin + adv_backing+5120*i)
@@ -113,7 +115,11 @@ def adv_world(draw, view, motion, dirty):
             if y < top+16 and y+layer[4] > top:
                 adv_canvas.blit(layer[8], x, y-top, 227)
         if focus and focus[1]-14 < top+16 and focus[1]+22 > top:
-            adv_canvas.blit(adv_texture(adv_index[34],36,36),focus[0]-14,focus[1]-14-top,227)
+            if adv_game.blank:
+                adv_canvas.hline(focus[0]-5,focus[1]-top,11,255)
+                adv_canvas.vline(focus[0],focus[1]-5-top,11,255)
+            else:
+                adv_canvas.blit(adv_texture(adv_index[34],36,36),focus[0]-14,focus[1]-14-top,227)
         if speech and speech[1] < top+16 and speech[1]+len(speech[3])*LINE_HEIGHT > top:
             adv_speech(speech, top)
         draw.image_bytearray(Vector(0, top), Vector(320, 16), adv_buffer)
@@ -239,14 +245,14 @@ def adv_paint(draw):
         dirty = adv_world(draw, view, motion, dirty)
         hud = (not previous or view[4:] != previous[0][4:] or previous[1]['card']
                or motion['portrait'] != previous[1]['portrait'])
-        moving = not hud and view[1] != previous[0][1]
+        moving = not adv_game.blank and not hud and view[1] != previous[0][1]
         if not dirty and not hud and not moving:
             return
         if motion['loot']:
             for j, item in enumerate(motion['loot']):
                 adv_icon(draw, item, 160-len(motion['loot'])*18+j*36, 10)
         # Crossing a hotspot changes one prompt, not the whole parchment.
-        if (hud and previous and not previous[1]['card'] and not view[6] and not view[8]
+        if (not adv_game.blank and hud and previous and not previous[1]['card'] and not view[6] and not view[8]
                 and view[4] == previous[0][4] and view[6:] == previous[0][6:]
                 and motion['portrait'] == previous[1]['portrait']):
             draw.image_bytearray(Vector(80,272),Vector(240,16),adv_prompt_art)
@@ -267,8 +273,16 @@ def adv_prompt(draw,body):
 def adv_hud(draw, view, motion):
     scene, x, y, pose, head, body, rows, cursor, speaking, markers, title = view
     portrait = motion['portrait']
-    adv_panel(draw)
-    ink, wine = 0x2804, 0x8006
+    if adv_game.blank:
+        draw.fill_rectangle(Vector(0,240),Vector(320,80),0)
+        if not rows and (not speaking or motion['speech']):
+            if body and not speaking:
+                adv_caption(draw,Vector(18,272),body,0xffff,1 if len(body)<=27 else 0)
+            return
+        ink = wine = 0xffff
+    else:
+        adv_panel(draw)
+        ink, wine = 0x2804, 0x8006
     left = 82 if portrait >= 0 else 18
     if portrait >= 0:
         draw.image_bytearray(Vector(13,252),Vector(60,60),adv_asset(adv_index[32]+3600*portrait,3600))
@@ -278,10 +292,10 @@ def adv_hud(draw, view, motion):
         draw.text(Vector(268,254),'%d/%d' % (cursor+1,len(rows)),wine)
         for j in range(first,min(first+3,len(rows))):
             top = 268+(j-first)*15
-            if j==cursor:
+            if j==cursor and not adv_game.blank:
                 draw.fill_rectangle(Vector(16,top),Vector(286,15),wine)
             adv_caption(draw,Vector(20,top+1),('> ' if j==cursor else '  ')+rows[j],
-                      0xffd5 if j==cursor else ink,1)
+                      0xffd5 if j==cursor and not adv_game.blank else ink,1)
     elif motion['speech'] or scene==12:
         draw.fill_rectangle(Vector(82,274),Vector(204,1),0xb387)
         adv_caption(draw,Vector(82,282),'Enter   Skip spell' if scene==12 else 'Enter   Continue',ink,1)
@@ -320,19 +334,21 @@ def adv_start(vm, offset=0, room=None, flags=None):
     global adv_letters, adv_palette, adv_marks, _down
     _down = False
     global adv_rail_art, adv_prompt_art
-    adv_rail_art = adv_asset(adv_index[30],3200)
-    # Only the right side is blank. Keep the portrait on the left intact.
-    adv_prompt_art = bytearray(240*16)
-    adv_file.seek(adv_origin + adv_index[30]+320*32)
-    adv_file.readinto(adv_buffer)
-    for row in range(16):
-        adv_prompt_art[row*240:(row+1)*240] = adv_buffer[row*320+80:(row+1)*320]
-    adv_marks = [framebuf.FrameBuffer(bytearray(adv_asset(adv_index[33]+110*i,110)),11,10,framebuf.GS8)
-              for i in range(2)]
-    adv_letters = {}
-    adv_palette = framebuf.FrameBuffer(bytearray((227, 0, 255)), 3, 1, framebuf.GS8)
     global adv_rooms, adv_stages
     info, adv_rooms, adv_stages = adv_record(35)
+    adv_rail_art = adv_prompt_art = adv_marks = None
+    if not info.get('blank'):
+        adv_rail_art = adv_asset(adv_index[30],3200)
+        # Only the right side is blank. Keep the portrait on the left intact.
+        adv_prompt_art = bytearray(240*16)
+        adv_file.seek(adv_origin + adv_index[30]+320*32)
+        adv_file.readinto(adv_buffer)
+        for row in range(16):
+            adv_prompt_art[row*240:(row+1)*240] = adv_buffer[row*320+80:(row+1)*320]
+        adv_marks = [framebuf.FrameBuffer(bytearray(adv_asset(adv_index[33]+110*i,110)),11,10,framebuf.GS8)
+                  for i in range(2)]
+    adv_letters = {}
+    adv_palette = framebuf.FrameBuffer(bytearray((227, 0, 255)), 3, 1, framebuf.GS8)
     if room is not None:
         info['flow'] = True
     adv_game = Game(adv_story, stem+'.sav', info)

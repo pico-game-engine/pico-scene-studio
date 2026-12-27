@@ -20,8 +20,8 @@
 class ToolShelf final : public QTabWidget {
 public:
     CanvasPanel *panel;
-    explicit ToolShelf(QMainWindow *host,QString title="Tools") {
-        setObjectName("StudioTools");
+    explicit ToolShelf(QMainWindow *host,QString title="Tools",QString id="ToolPanel") {
+        setObjectName(id=="ToolPanel"?"StudioTools":id+"Tabs");
         setDocumentMode(true);
         tabBar()->setObjectName("CommandTabs");
         setMovable(true);
@@ -30,7 +30,7 @@ public:
         setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Ignored);
         // The scene and its bottom graph dock share the remaining column.
         host->setCorner(Qt::BottomLeftCorner,Qt::LeftDockWidgetArea);
-        panel=new CanvasPanel(host,title,"ToolPanel",this,CanvasPanel::Position::Tools);
+        panel=new CanvasPanel(host,title,id,this,CanvasPanel::Position::Tools);
         panel->toggleAction()->setEnabled(false);
         connect(this,&QTabWidget::currentChanged,this,[this](int i){
             panel->toggleAction()->setEnabled(i>=0);
@@ -59,6 +59,7 @@ public:
         close->setIcon(studio_icons::glyph(studio_icons::Mark::Close));
         close->setFixedSize(20,20);
         close->setToolTip("Close "+tool->windowTitle());
+        close->setAccessibleName(close->toolTip());
         connect(close,&QToolButton::clicked,tool,&QDialog::reject);
         const int index=addTab(page,tool->windowTitle());
         tabBar()->setTabButton(index,QTabBar::RightSide,close);

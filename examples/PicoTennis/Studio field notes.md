@@ -1,6 +1,6 @@
 # PicoTennis in Pico Scene Studio
 
-Create a fresh copy from **Project → PicoTennis Example…** or use `project.create` with starter `picoTennis`. Press F9 to start the tour. F5 runs the current court by itself. The project includes the logo, menu, instructions, three courts, retry screens, championship screen and Nightfall track.
+Create a fresh copy from **Project → PicoTennis Example…** or use `project.create` with example `picoTennis`. Press F9 to start the tour. F5 runs the current court by itself. The project includes the logo, menu, instructions, three courts, retry screens, championship screen and Nightfall track.
 
 Enter or Center starts a serve. Move left or right across five positions. Contact is automatic. Choose Up or Center to return down the line and Down to return crosscourt. The first side to three points wins each court.
 

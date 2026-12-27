@@ -309,7 +309,7 @@ QJsonArray ProjectExplorer::levelItems(const QString &room,const Scene &level,co
         items.append(data);
     };
     if(!level.adventure.isEmpty()) {
-        for(auto raw:king::entries(level.adventure)) {
+        for(auto raw:king::entries(level.adventure,manifest)) {
             auto item=raw.toObject();
             item["room"]=room;
             auto section=QStringList{"Interactions","Look around","Characters","Prop sprites"}.at(item["mode"].toInt());

@@ -338,6 +338,8 @@ void CanvasPanel::dockAt(Qt::DockWidgetArea area, bool restoreLayout) {
             extent = side ? bounds.width()*2/5 : qBound(330, bounds.height()/2, 480);
         if (position == Position::Help || position == Position::Tools)
             extent = side ? qBound(310, bounds.width()*3/8, 480) : qBound(220, bounds.height()/2, 350);
+        if (objectName()=="SpritePanel")
+            extent=side?qBound(440,bounds.width()/2,800):qBound(300,bounds.height()*2/3,620);
         // The views also live in docks. Give them the remaining space explicitly.
         QList<QDockWidget *> docks{dock};
         QList<int> sizes{qMax(1, extent)};

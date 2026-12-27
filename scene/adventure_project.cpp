@@ -164,6 +164,10 @@ QImage background(const QString &manifest,const Obj &room,QString &issue) {
     auto relative=room["background"].toString(QString("assets/graphics/room%1.png").arg(room["id"].toInt()));
     if(relative.isEmpty()) {
         QImage blank(320,240,QImage::Format_RGB32);
+        if(manifest.isEmpty() || projectInfo(manifest)["blankAdventure"].toBool()) {
+            blank.fill(Qt::black);
+            return blank;
+        }
         blank.fill(QColor("#303e58"));
         for(int y=188;y<240;++y) for(int x=0;x<320;++x)
             blank.setPixel(x,y,qRgb(34,42,62));

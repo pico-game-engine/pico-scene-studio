@@ -636,6 +636,9 @@ bool Workspace::eventFilter(QObject *o, QEvent *e) {
     }
     if (!isVisible() || QApplication::activeModalWidget() || QApplication::activePopupWidget()) return false;
     auto *widget = qobject_cast<QWidget *>(o);
+    // Sprite pages share this window. Let their controls own drawing and text input.
+    for(auto *w=widget;w && w!=this;w=w->parentWidget())
+        if(w->property("spriteTarget").isValid())return false;
     if (widget && widget != this && !isAncestorOf(widget) && parentWidget()->isAncestorOf(widget)) {
         if (e->type() == QEvent::MouseButtonPress || e->type() == QEvent::Wheel || e->type() == QEvent::KeyPress)
             return true;

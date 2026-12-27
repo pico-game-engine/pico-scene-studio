@@ -27,7 +27,7 @@ dashboard::Model Editor::dashboardModel(bool capture) {
     m.title=game ? (title.isEmpty() ? filename : title) : "Start a game";
     m.subtitle=game ? QStringList{adventure ? "2D adventure" : tiles ? "2D tile game" : scene.arena ? "3D arena" : "3D game",
         QFileInfo(project).fileName(),info["version"].toString(),info["author"].toString()}.filter(QRegularExpression(".+")).join("   ·   ")
-        : "Choose a starter, open a project or build on your current scene.";
+        : "Start empty, copy an example or open a project.";
     m.scene=current.isEmpty() ? "Untitled scene" : current;
     m.target=target.automatic ? "Automatic" : "Fixed screen";
     m.screen=target.display.label();
@@ -60,7 +60,8 @@ dashboard::Model Editor::dashboardModel(bool capture) {
     m.package=route(cmd.package);
     m.budget=[this]{showBudget();};
     if(game) {m.settings=setup; m.play=playProject;}
-    const Task create{"New Game…","Start with an editable 2D or 3D preset.",route(startGame)};
+    const Task create{"New Game…","Start an empty 3D, tile or point and click game.",route(startGame)};
+    const Task examples{"Examples…","Make an editable copy of a sample game.",route(exampleGames)};
     const Task open{"Open…","Continue a .picoproject or open a single scene.",route(openFile)};
     const Task edit{adventure ? "Room canvas" : tiles ? "Tile Map" : "Scene Editor", "Return to "+m.scene+".", [this]{
         if(kingWorkspace){kingWorkspace->tool("Select");return;}
@@ -189,12 +190,12 @@ dashboard::Model Editor::dashboardModel(bool capture) {
         m.pages.append(home);
     } else {
         m.pages.append({"Overview",Mark::Home,"Choose a starting point",
-            "A project keeps levels, Game Flow, audio and shared assets together.",{create,open,convert,edit}});
+            "A project keeps levels, Game Flow, audio and shared assets together.",{create,examples,open,convert,edit}});
     }
     Page projectPage{"Project",Mark::Settings,"Project","Set the game identity and target screen.",{}};
     if(game) projectPage.tasks<<settings<<saveTask;
     else projectPage.tasks<<convert;
-    projectPage.tasks<<create<<open;
+    projectPage.tasks<<create<<examples<<open;
     if(game) projectPage.tasks<<archive;
     m.pages.append(projectPage);
     if(adventure) {
@@ -348,7 +349,7 @@ QString Editor::writeLevel(QString name,bool duplicate,QString &relative,bool pr
     if(kind=="copy") {
         if(!QFile::copy(folder.filePath(origin),path)) return "Could not copy the current level.";
     } else {
-        if(kind=="tiles") blank.tiles=TileGame::starter();
+        if(kind=="tiles") blank.tiles=TileGame::blank(QFileInfo(path).completeBaseName());
         auto bytes=serialize(blank,library);
         const auto id=project_assets::projectId(project);
         if(!id.isEmpty()) {
