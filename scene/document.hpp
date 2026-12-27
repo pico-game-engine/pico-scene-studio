@@ -82,6 +82,7 @@ struct Scene {
     std::optional<ArenaRules> arena;
     QJsonArray rules;
     QJsonObject audioSources; // Editor-only MIDI arrangements embedded in standalone scenes.
+    QJsonObject adventure; // King room, compiled with the other seven at play/export.
     QJsonArray nodeLayout; // Editor only. The ordered rules remain authoritative.
 };
 struct Asset {

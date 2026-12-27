@@ -256,7 +256,7 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
     auto *modal=QApplication::activeModalWidget();
     if((projectPlayer && !playerCommand) || (modal && modal!=projectPlayer) || QApplication::activePopupWidget())
         return error("Finish the current dialog first.");
-    if(name=="adventure.king") return king::command(args,target);
+    if(name=="adventure.king" && !kingWorkspace) return king::command(args,target);
     if(name=="studio.coverage" || name=="studio.commands") {
         QFile file(":/scene/command_coverage.json");
         if(!file.open(QIODevice::ReadOnly)) return error("Cannot read the command inventory.");
@@ -364,6 +364,42 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
     if(args.contains("revision") && args["revision"].toInt()!=revision)
         return error("Stale revision. Inspect the scene again.");
     if(args.contains("path") && target.isEmpty()) return error("Choose a path inside the workspace.");
+    if(kingWorkspace) {
+        if(name=="adventure.king" && args["operation"]=="editRoom") {
+            bool preview=args["preview"].toBool();
+            if(!preview && (!args["confirm"].toBool() || !args.contains("revision")))
+                return error("Provide the revision and confirm=true to edit this room.");
+            auto draft=args["room"].toObject();
+            auto issue=editAdventure(draft,preview);
+            if(!issue.isEmpty()) return error(issue);
+            return {{"room",draft},{"revision",revision},{"applied",!preview}};
+        }
+        if(name=="adventure.king" || name=="build.package" || name=="build.check") {
+            auto request=args;
+            if(name=="build.package") {
+                if(!target.endsWith(".zip",Qt::CaseInsensitive)) return error("Choose a new ZIP path.");
+                request["operation"]="build";
+                request["confirm"]=true;
+            }
+            if(name=="build.check") request["operation"]="check";
+            auto result=king::projectCommand(project,scene.adventure,request,target);
+            result["revision"]=revision;
+            if(request["operation"]=="inspect") result["canUndo"]=history.canUndo();
+            if(!result.contains("error") && request["operation"]=="build") {
+                lastOutput=target;
+                result["compiled"]=true;
+            }
+            return result;
+        }
+        if(name.startsWith("play.")) return error("Use adventure.king play with keys and optional fromRoom=true.");
+        if(name=="project.set_opening") return error("The opening spell uses the Throne Room.");
+        if(name.startsWith("graph.") || name.startsWith("tiles.") || name.startsWith("world.") ||
+           name.startsWith("terrain.") || name.startsWith("city.") || name.startsWith("flow.") ||
+           name=="prefab.insert" || name.startsWith("hud.") ||
+           (name.startsWith("scene.") && !QStringList{"scene.open","scene.new","scene.save","scene.copy","scene.inspect","scene.objects"}.contains(name)) ||
+           (name.startsWith("build.") && name!="build.output"))
+            return error("Use adventure.king to inspect, edit, play or package this project.");
+    }
     if(name=="midi.live") {
         if(!liveMidi) liveMidi=studio_midi::liveSession();
         return liveMidi->command(args,mcpDevice);
@@ -850,8 +886,8 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
         } else if(name=="project.create") {
             const QStringList starters{"room","keydoor","tiles","exploration","maze","escape","dungeon","quest","mystery","arena"};
             int id=starters.indexOf(args["starter"].toString());
-            if(id<0 && args["starter"]!="picoTennis") return error("Unknown starter.");
-            auto issue=id<0?createTennisExample(target,manifest):createProject(target,starterWorld(Starter(id)),library,manifest);
+            if(id<0 && args["starter"]!="picoTennis" && args["starter"]!="king") return error("Unknown starter.");
+            auto issue=args["starter"]=="king"?createKingExample(target,manifest):id<0?createTennisExample(target,manifest):createProject(target,starterWorld(Starter(id)),library,manifest);
             if(!issue.isEmpty()) return error(issue);
         } else if(name=="project.open") manifest=target;
         if(!level && !manifest.isEmpty()) {

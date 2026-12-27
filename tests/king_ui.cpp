@@ -1,4 +1,11 @@
 #include "king.hpp"
+#include "king_workspace.hpp"
+#include "project.hpp"
+#include <QComboBox>
+#include <QFile>
+#include <QJsonDocument>
+#include <QTemporaryDir>
+#include <QTreeWidget>
 #include <QApplication>
 #include <QDialog>
 #include <QListWidget>
@@ -15,9 +22,71 @@ static void click(QWidget *parent,QString label) {
     qFatal("Button missing: %s",qPrintable(label));
 }
 
+static void checkProject() {
+    QTemporaryDir tmp;
+    QString manifest;
+    auto issue=createKingExample(tmp.filePath("King"),manifest);
+    if(!issue.isEmpty()) qFatal("%s",qPrintable(issue));
+    QString path;
+    projectOpeningScene(manifest,path);
+    QFile file(path);
+    if(!file.open(QIODevice::ReadOnly)) qFatal("Missing scene");
+    auto room=QJsonDocument::fromJson(file.readAll()).object()["adventure"].toObject();
+    int edits=0;
+    king::Workspace work(room,manifest,[&](auto draft){
+        auto error=king::validateRoom(draft);
+        if(error.isEmpty()) {room=draft;++edits;}
+        return error;
+    });
+    work.resize(980,540);
+    work.show();
+    QApplication::processEvents();
+    auto tree=work.findChild<QTreeWidget*>();
+    auto section=work.findChild<QComboBox*>();
+    section->setCurrentIndex(1);
+    auto target=tree->topLevelItem(1);
+    auto first=room["look"].toArray().at(0);
+    auto original=room["look"].toArray().at(1).toArray().at(3).toString().replace('|','\n');
+    for(int i=0;i<2;++i) {
+        QTimer::singleShot(10,[&]{
+            auto menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());
+            if(!menu) qFatal("Missing entry shortcut");
+            QTest::keyClick(menu,Qt::Key_Down);
+            QTest::keyClick(menu,Qt::Key_Return);
+        });
+        QTimer::singleShot(50,[&]{
+            auto dialog=QApplication::activeModalWidget();
+            auto text=dialog?dialog->findChild<QPlainTextEdit*>():nullptr;
+            if(!text || text->toPlainText()!=original) qFatal("Wrong adventure entry");
+            text->setPlainText("Pip: Where did my hat go?");
+            click(dialog,i?"Apply":"Cancel");
+        });
+        if(!i) QTest::mouseClick(tree->viewport(),Qt::RightButton,{},tree->visualItemRect(target).center());
+        else QTest::keyClick(tree,Qt::Key_F10,Qt::ShiftModifier);
+        if(edits!=i || room["look"].toArray().at(0)!=first) qFatal("Unexpected adventure change");
+    }
+    if(room["look"].toArray().at(1).toArray().at(3)!="Pip: Where did my hat go?") qFatal("Missing change");
+    work.resize(540,370);
+    section->setCurrentIndex(0);
+    QApplication::processEvents();
+    if(tree->width()<160 || work.width()>540) qFatal("Adventure controls overflow");
+    QTimer::singleShot(50,[&]{
+        auto dialog=QApplication::activeModalWidget();
+        auto text=dialog?dialog->findChild<QPlainTextEdit*>():nullptr;
+        if(!text || !text->toPlainText().contains("Drips.")) qFatal("Missing candle action");
+        text->setPlainText("Pip: Delicious wax.");
+        click(dialog,"Apply");
+    });
+    tree->setCurrentItem(tree->topLevelItem(0)->child(1));
+    click(&work,"Edit selected…");
+    if(room["spots"].toArray().at(0).toObject()["rules"].toArray().at(1).toArray().at(3)!="Pip: Delicious wax.")
+        qFatal("Wrong action edit");
+}
+
 int main(int argc,char **argv) {
     QApplication app(argc,argv);
     QStandardPaths::setTestModeEnabled(true);
+    checkProject();
     int completed=0;
     QTimer::singleShot(150,[&]{
         auto window=QApplication::activeModalWidget();

@@ -544,7 +544,7 @@ void SceneRibbon::keyTips(bool commands) {
             });
         };
         if(tiles->isVisible()) {
-            if(auto *bar=tiles->findChild<QToolBar*>("TileBrushes")) {
+            if(auto *bar=tiles->findChild<QToolBar*>()) {
                 for(auto *a:bar->actions()) {
                     auto *widget=bar->widgetForAction(a);
                     if(auto *button=qobject_cast<QToolButton*>(widget))add(button);

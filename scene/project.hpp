@@ -24,6 +24,7 @@ QString loadCutsceneSets(const QString &manifest,const QString &room,const QJson
                          Library &library,QMap<QString,Scene> &sets);
 QString checkPlayerStarts(const PlayWorld &world, const Library &library, bool includeEntry);
 PlayWorld starterWorld(Starter starter);
+QString createKingExample(const QString &folder, QString &manifest);
 QString createTennisExample(const QString &folder, QString &manifest);
 QString createProject(const QString &folder, const PlayWorld &world, const Library &library, QString &manifest,
                       const QJsonObject &metadata = {{"board","auto"}});

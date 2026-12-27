@@ -6,6 +6,10 @@ def unpack(story):
 
 records = unpack(json.loads(input()))
 game = Game(records.__getitem__, sys.argv[1])
+if '--room' in sys.argv:
+    game.title = False
+    game.menu = []
+    game.move(int(sys.argv[sys.argv.index('--room') + 1]))
 # Transfer the indexed alphabet just once, independently of animation ticks.
 send_font = '--sprites' in sys.argv
 for line in sys.stdin:

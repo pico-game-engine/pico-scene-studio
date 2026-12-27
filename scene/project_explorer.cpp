@@ -1,4 +1,5 @@
 #include "project_explorer.hpp"
+#include "king_workspace.hpp"
 #include "project_assets.hpp"
 #include "studio_icons.hpp"
 #include "studio_tools.hpp"
@@ -38,7 +39,7 @@ Obj header(const QString &manifest) {
 Obj dataOf(QTreeWidgetItem *item) {return item?item->data(0,Qt::UserRole).toJsonObject():Obj{};}
 QString openLabel(QString kind) {
     static const QMap<QString,QString> labels{
-        {"level","Open level"},{"screen","Edit screen"},{"flow","Open Game Flow"},
+        {"adventure","Edit adventure entry…"},{"level","Open level"},{"screen","Edit screen"},{"flow","Open Game Flow"},
         {"cutscene","Edit cutscene"},{"actor","Edit actor"},{"prop","Open Object Properties"},
         {"music","Open Audio Studio"},{"sound","Open Audio Studio"},{"model","Edit Asset…"},
         {"prefab","Insert prefab…"},{"assets","Show in Project Assets"}};
@@ -262,6 +263,15 @@ QJsonArray ProjectExplorer::levelItems(const QString &room,const Scene &level,co
         if(manifest.isEmpty())data["standalone"]=true;
         items.append(data);
     };
+    if(!level.adventure.isEmpty()) {
+        for(auto raw:king::entries(level.adventure)) {
+            auto item=raw.toObject();
+            item["room"]=room;
+            auto section=QStringList{"Interactions","Look around","Characters"}.at(item["mode"].toInt());
+            addItem(section,"adventure",item["name"].toString(),item);
+        }
+        return items;
+    }
     const auto graph=logic::sceneGraph(level.nodeLayout,level.tiles?level.tiles->rules:level.rules,level.tiles?GameKind::Tiles:level.arena?GameKind::Arena:GameKind::Room);
     for(int i=0;i<graph.size();++i) {
         const auto &n=graph[i];
@@ -350,7 +360,7 @@ QJsonObject ProjectExplorer::inspect(const Scene &scene,const Library &library,c
                             {{"assetId",r.id},{"path",r.path},{"type",r.kind}});
             }
         }
-        addItem({},"flow","Game Flow");
+        if(scene.adventure.isEmpty()) addItem({},"flow","Game Flow");
     }
     Obj levels;
     for(const auto &room:rooms)levels[room]=layoutData["levels"][room].toObject();
@@ -379,7 +389,10 @@ void ProjectExplorer::load(const QString &project,const QString &file,const Scen
     if(!current.isEmpty() && !opened.contains(current))opened<<current;
     dirty=modified;syncTabs();
     startRow->setVisible(manifest.isEmpty());
-    addAsset->setVisible(!scene.tiles && !scene.arena);
+    adventure=!scene.adventure.isEmpty();
+    addAsset->setVisible(!adventure && !scene.tiles && !scene.arena);
+    strip->findChild<QToolButton*>("NewLevel")->setVisible(!adventure);
+    add->menu()->actions().at(1)->setVisible(!adventure);
     add->setToolTip(manifest.isEmpty()?"Add an asset. New levels and groups ask for a project folder first.":"Add to the selected group");
     if(isVisible())populate(inspect(scene,library,flowGraph)["items"].toArray());
 }
@@ -412,7 +425,7 @@ void ProjectExplorer::populate(const Arr &items) {
         return item;
     };
     auto *root=tree->invisibleRootItem();
-    for(QString title:{"Levels","Screens","Characters","Objects","Cutscenes","Music & Sounds","Prefabs","Assets"}) {
+    for(QString title:{"Levels","Screens","Interactions","Look around","Characters","Objects","Cutscenes","Music & Sounds","Prefabs","Assets"}) {
         const auto kind=title=="Levels"?"levels":"section";
         auto *item=row(root,title,{{"kind",kind},{"name",title}},title=="Levels"?Mark::Map:title=="Music & Sounds"?Mark::Audio:Mark::Group);
         sections[title]=item;
@@ -492,12 +505,13 @@ void ProjectExplorer::updateRemove() {
     const auto item=dataOf(tree->currentItem());
     const auto kind=item["kind"].toString(),room=item["room"].toString();
     const bool prop=kind=="prop" && room==current && item["selectable"].toBool();
-    const bool level=kind=="level" && !manifest.isEmpty() && room!=current && room!=opening;
+    const bool level=!adventure && kind=="level" && !manifest.isEmpty() && room!=current && room!=opening;
     remove->setEnabled(prop || level || kind=="group");
     QString tip="Choose an object in the current level, a group or an unused level.";
     if(prop)tip="Remove this object from the current level. Keep its library asset.";
     else if(kind=="group")tip="Remove the group and keep its contents.";
     else if(level)tip="Move an unused level to recovery.";
+    else if(adventure)tip="The King player uses eight fixed rooms and their story entries.";
     else if(kind=="level")tip=room==current?"Open another level before removing this one.":"Set another opening scene first.";
     else if(kind=="prop")tip=item["blocked"].toString("Open this object's level first.");
     remove->setToolTip(tip);
@@ -539,16 +553,16 @@ void ProjectExplorer::showMenu(Obj item,QPoint position,bool tab) {
             option("Create project from current level…","create");
             option("Open scene or project…","openFile");
         } else if(level || group) {
-            if(level)option("Duplicate level…","duplicate");
-            if(level && room!=opening)option("Set as opening scene","opening");
+            if(level && !adventure)option("Duplicate level…","duplicate");
+            if(level && !adventure && room!=opening)option("Set as opening scene","opening");
             option("Rename…","rename");
             if(!destinations(item).isEmpty())option("Move to group…","choose");
             if(group)option("Remove group…","remove");
-            else if(!active && room!=opening)option("Remove Level…","remove");
+            else if(!adventure && !active && room!=opening)option("Remove Level…","remove");
         }
         if(!tab) {
             menu.addSeparator();
-            option("New level…","new");
+            if(!adventure)option("New level…","new");
             option("New group…","addGroup");
         }
     } else {

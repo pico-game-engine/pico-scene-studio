@@ -3,7 +3,10 @@
 #include "board.hpp"
 #include "game_package.hpp"
 #include "mcp.hpp"
+#include <QUuid>
 #include <QDialog>
+#include <QImageReader>
+#include <QScopedValueRollback>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFileDialog>
@@ -40,7 +43,7 @@ using namespace animation;
 // Dialogue edits are data only. Reconstruct the script from the built-in rules
 // and numbered overrides, never from executable content in a project.
 struct Script {
-    Obj original=QJsonDocument::fromJson(bytes(":/examples/King/King.json")).object();
+    Obj original;
     Obj patch;
     QList<Obj> history;
 
@@ -105,7 +108,49 @@ struct Script {
         patch=next;
     }
 };
-Script &session() { static Script script; return script; }
+const QDir example(":/examples/King");
+const Obj &sources() {
+    // All eight slots and sprite dimensions belong to the King player format.
+    // Read paths only from Studio's embedded manifest, never from a loose project.
+    static const auto files=QJsonDocument::fromJson(bytes(example.filePath("King.picoproject")))
+                                .object()["adventure"].toObject();
+    return files;
+}
+QStringList sceneFiles() {
+    return sources()["rooms"].toVariant().toStringList();
+}
+const Array &templates() {
+    static const auto rooms=[]{
+        Array rows;
+        for(const auto &file:sceneFiles())
+            rows.append(QJsonDocument::fromJson(bytes(example.filePath(file))).object()["adventure"]);
+        return rows;
+    }();
+    return rooms;
+}
+Obj assemble(Array rooms) {
+    Obj story;
+    for(int i=0;i<rooms.size();++i) {
+        auto room=rooms[i].toObject();
+        room.remove("id");
+        if(!i) for(auto key:{"intro","endings","hints"}) story[key]=room.take(key);
+        rooms[i]=room;
+    }
+    story["rooms"]=rooms;
+    return story;
+}
+struct Project {
+    Script script;
+    Graphics art;
+    int start=-1;
+    QString slot;
+    QString load(const QString &manifest,const Obj &active);
+};
+thread_local Project *current=nullptr;
+Script &session() {
+    static Script bundled{assemble(templates()),{},{}};
+    return current ? current->script : bundled;
+}
 
 QString validate(const QString &text,int id,int count) {
     if(id<1 || id>count) return "Choose a dialogue entry.";
@@ -118,6 +163,202 @@ QString validate(const QString &text,int id,int count) {
     return {};
 }
 
+// Static room slots are also the offsets used by the SD reader and cutscenes.
+// Collect the engine's flag and inventory vocabulary from the bundled example.
+QStringList tokens(const QString &s) { return s.split(' ',Qt::SkipEmptyParts); }
+QString bare(QString s) {
+    if(s.startsWith('!') || s.startsWith('-')) s.remove(0,1);
+    return s;
+}
+const QSet<QString> &vocabulary() {
+    static const auto words=[]{
+        QSet<QString> result;
+        for(auto r:templates()) {
+            auto add=[&](QJsonValue v) {
+                for(auto t:tokens(v.toString())) result.insert(bare(t));
+            };
+            for(auto h:r.toObject()["hints"].toArray()) add(h.toArray()[0]);
+            for(auto p:r.toObject()["spots"].toArray())
+                for(auto a:p.toObject()["rules"].toArray()) {
+                    add(a.toArray()[1]);
+                    add(a.toArray()[2]);
+                }
+        }
+        return result;
+    }();
+    return words;
+}
+bool validTokens(QJsonValue v,bool effects=false) {
+    if(!v.isString() || v.toString().size()>128) return false;
+    for(auto word:tokens(v.toString())) {
+        if(word.startsWith(effects ? '-' : '!')) word.remove(0,1);
+        else if(word.startsWith('@') && effects && vocabulary().contains(word)) continue;
+        if(word.startsWith('@') || !vocabulary().contains(word)) return false;
+    }
+    return true;
+}
+bool label(QJsonValue v,int limit=36) {
+    auto s=v.toString();
+    return !s.trimmed().isEmpty() && s.size()<=limit && !s.contains(QRegularExpression("[^ -~]|\\|"));
+}
+bool inside(QJsonValue v,int low,int high) {
+    return v.toInt(-1)>=low && v.toInt(-1)<=high;
+}
+} // namespace
+
+QImage readGraphic(const QString &manifest,const QString &file,QString &issue) {
+    auto root=QFileInfo(manifest).absoluteDir();
+    auto relative="assets/graphics/"+file;
+    QFileInfo f(root.filePath(relative));
+    if(manifest.isEmpty() || !f.isFile() || f.isSymLink() || f.size()>1024*1024 ||
+       f.canonicalFilePath()!=QDir(root.canonicalPath()).filePath(relative)) {
+        issue="Missing or invalid artwork "+file;
+        return {};
+    }
+    QImageReader reader(f.filePath(),"png");
+    auto size=QImageReader(example.filePath(relative)).size();
+    if(!size.isValid() || reader.size()!=size) {
+        issue=QString("%1 needs to be %2 by %3 pixels.").arg(file).arg(size.width()).arg(size.height());
+        return {};
+    }
+    auto sprite=reader.read();
+    if(sprite.isNull()) issue="Cannot read "+file;
+    return sprite;
+}
+
+QString validateRoom(const Obj &room) {
+    int id=room["id"].toInt(-1);
+    if(id<0 || id>=templates().size()) return "Unknown adventure room.";
+    auto original=templates()[id].toObject();
+    if(room.keys()!=original.keys() || !label(room["name"])) return "Check the room fields and name.";
+    for(auto key:{"cast","spots","look","endings","hints"})
+        if(original.contains(key) && (!room[key].isArray() || room[key].toArray().size()!=original[key].toArray().size()))
+            return QString("Keep the original number of %1 entries.").arg(key);
+    auto cast=room["cast"].toArray();
+    for(int i=0;i<cast.size();++i) {
+        auto row=cast[i].toArray();
+        if(row.size()!=3 || row[0]!=original["cast"].toArray()[i].toArray()[0] ||
+           !inside(row[1],16,304) || !inside(row[2],96,234)) return "Check the character and its foot position.";
+    }
+    const auto spots=room["spots"].toArray();
+    QSet<int> positions;
+    for(int i=0;i<spots.size();++i) {
+        auto spot=spots[i].toObject();
+        auto rules=spot["rules"].toArray();
+        if(spot.size()!=3 || !label(spot["name"]) || !inside(spot["x"],12,308) || positions.contains(spot["x"].toInt()) ||
+           rules.size()!=original["spots"].toArray()[i].toObject()["rules"].toArray().size())
+            return "Each interaction needs a name, a unique X position and its original number of actions.";
+        positions.insert(spot["x"].toInt());
+        for(auto a:rules) {
+            auto row=a.toArray();
+            if(row.size()!=4 || !label(row[0],48) || !row[3].isString()) return "Check the action name and dialogue.";
+            auto verb=row[0].toString();
+            if(verb.startsWith('*') && (verb.size()<2 || !verb[1].isUpper() || !vocabulary().contains(verb.mid(1))))
+                return "Unknown inventory item.";
+            if(!validTokens(row[1]) || !validTokens(row[2],true))
+                return "Unknown requirement or result. Use the existing flags, items and room numbers.";
+            if(!row[3].toString().isEmpty()) {
+                auto issue=validate(row[3].toString(),2,2);
+                if(!issue.isEmpty()) return issue;
+            }
+        }
+    }
+    for(auto l:room["look"].toArray()) {
+        auto row=l.toArray();
+        if((row.size()!=4 && row.size()!=5) || !inside(row[0],14,298) || !inside(row[1],14,218) || !label(row[2]))
+            return "Check the scenery label and lens position.";
+        for(int i=3;i<row.size();++i) {
+            auto issue=validate(row[i].toString(),2,2);
+            if(!issue.isEmpty()) return issue;
+        }
+    }
+    if(!id) {
+        auto issue=validate(room["intro"].toString(),1,1);
+        if(!issue.isEmpty()) return issue;
+        for(auto e:room["endings"].toArray()) {
+            issue=validate(e.toString(),2,2);
+            if(!issue.isEmpty()) return issue;
+        }
+        for(auto h:room["hints"].toArray()) {
+            auto row=h.toArray();
+            if(row.size()!=3 || !validTokens(row[0]) || !label(row[1],102) || !label(row[2],102))
+                return "Check the hint condition and its two lines.";
+        }
+    }
+    return {};
+}
+
+namespace {
+QString Project::load(const QString &manifest,const Obj &active) {
+    if(manifest.isEmpty()) return "Open the King .picoproject to load the other rooms.";
+    auto header=QJsonDocument::fromJson(bytes(manifest)).object();
+    const auto uid=header["assetProject"].toString();
+    if(QUuid(uid).isNull() || !header["game"].toObject()["king"].toBool()) return "Open a King project.";
+    if(header["adventure"]!=sources() || header["openingScene"]!=sceneFiles().first())
+        return "Restore the King project's original room and graphics paths.";
+    slot="king-"+QUuid(uid).toString(QUuid::WithoutBraces)+".sav";
+    auto root=QFileInfo(manifest).absoluteDir();
+    for(auto folder:{"assets","assets/graphics","scenes"})
+        if(QFileInfo(root.filePath(folder)).isSymLink()) return "Keep artwork and scenes inside the project.";
+    Array rooms;
+    for(auto file:sceneFiles()) {
+        const QFileInfo f(root.filePath(file));
+        if(!f.isFile() || f.isSymLink() || f.size()>512*1024) return "Missing or invalid room "+file;
+        auto doc=QJsonDocument::fromJson(bytes(f.filePath())).object();
+        auto r=doc["adventure"].toObject();
+        if(doc["version"]!=11 || doc["sceneVersion"]!=12 || doc["assetProject"]!=uid || r["id"]!=int(rooms.size()))
+            return "Check the project and room number in "+file;
+        if(active["id"]==r["id"]) r=active;
+        auto issue=validateRoom(r);
+        if(!issue.isEmpty()) return file+" — "+issue;
+        rooms.append(r);
+    }
+    script.original=assemble(rooms);
+    for(auto value:sources()["graphics"].toArray()) {
+        auto file=QFileInfo(value.toString()).fileName();
+        QString issue;
+        auto sprite=readGraphic(manifest,file,issue);
+        if(!issue.isEmpty()) return issue;
+        art.images.insert(file,sprite);
+    }
+    return {};
+}
+} // namespace
+
+Obj projectCommand(const QString &manifest,const Obj &room,const Obj &args,const QString &path) {
+    Project data;
+    auto issue=data.load(manifest,room);
+    if(!issue.isEmpty()) return error(issue);
+    QScopedValueRollback<Project*> projectScope(current,&data);
+    QScopedValueRollback<Graphics*> artScope(graphics,&data.art);
+    auto op=args["operation"].toString();
+    if(op=="check") {
+        return {{"rooms",8},{"images",data.art.images.size()},{"includedRooms",sources()["rooms"]}};
+    }
+    if(op!="inspect" && op!="play" && op!="build")
+        return error("Edit the project's room with editRoom, studio.undo and scene.save.");
+    if(args["fromRoom"].toBool()) data.start=room["id"].toInt();
+    auto result=command(args,path);
+    if(op=="inspect") {
+        result["room"]=room;
+        auto words=vocabulary().values();
+        words.sort();
+        result["vocabulary"]=Array::fromStringList(words);
+    }
+    return result;
+}
+
+void playProject(QWidget *parent,const QString &manifest,const Obj &room,bool fromRoom) {
+    Project data;
+    auto issue=data.load(manifest,room);
+    if(!issue.isEmpty()) { QMessageBox::warning(parent,"Play adventure",issue); return; }
+    QScopedValueRollback<Project*> projectScope(current,&data);
+    QScopedValueRollback<Graphics*> artScope(graphics,&data.art);
+    if(fromRoom) data.start=room["id"].toInt();
+    open(parent);
+}
+
+namespace {
 QByteArray pack(const Obj &story) {
     // Byte offsets keep each stage independently loadable.
     QByteArray data(512,' ');
@@ -207,7 +448,12 @@ Obj build(const QString &path) {
     auto issue=GamePackage::write(tmp.filePath("game.zip"),name,game,false,false,
                                   {{"king",true},{"board",3},{"title","A Slightly Dead King"}});
     if(!issue.isEmpty()) return error(issue);
-    return studio_mcp::writeNew(path,bytes(tmp.filePath("game.zip")));
+    auto result=studio_mcp::writeNew(path,bytes(tmp.filePath("game.zip")));
+    if(!result.contains("error")) {
+        const auto details=game.details(name);
+        for(auto it=details.begin();it!=details.end();++it) result[it.key()]=it.value();
+    }
+    return result;
 }
 
 struct Player {
@@ -224,6 +470,7 @@ struct Player {
         if(python.isEmpty()) python=GamePackage::findTool("python");
         QStringList args{"-I","-c",QString::fromUtf8(source(false)),slot};
         if(sprites) args<<"--sprites";
+        if(current && current->start>=0) args<<"--room"<<QString::number(current->start);
         proc.start(python,args);
         if(proc.waitForStarted()) refresh(story);
     }
@@ -608,7 +855,7 @@ public:
             b->setAutoDefault(false);
             connect(b,&QPushButton::clicked,this,[this,fn]{held=-1;fn();setFocus();});
         };
-        add("Dialogue…",[this]{
+        if(!current) add("Dialogue…",[this]{
             dialogue(this);
             player.refresh(session().materialize());
         });
@@ -637,7 +884,7 @@ public:
         QTimer::singleShot(0,this,[this]{
             auto dir=QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
             QDir().mkpath(dir);
-            player.start(session().materialize(),QDir(dir).filePath("king.sav"),true);
+            player.start(session().materialize(),QDir(dir).filePath(current ? current->slot : "king.sav"),true);
             send({});
             setFocus();
         });

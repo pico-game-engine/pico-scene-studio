@@ -44,7 +44,7 @@ QString readSceneFile(const QString &path, Library &library, Scene &scene,QStrin
     return error;
 }
 
-QString createTennisExample(const QString &folder, QString &manifest) {
+static QString copyExample(const QString &folder, QString &manifest, const QString &prefix) {
     const QFileInfo target(folder);
     if(target.exists() || target.isSymLink()) return "Choose a new folder name for the project.";
     QTemporaryDir stage(target.dir().filePath(".studio-project-XXXXXX"));
@@ -52,7 +52,7 @@ QString createTennisExample(const QString &folder, QString &manifest) {
     const auto issue=project_assets::prepare(QDir(stage.path()));
     if(!issue.isEmpty()) return issue;
     const auto id=QUuid::createUuid().toString(QUuid::WithoutBraces);
-    const QString prefix=":/examples/PicoTennis/";
+
     const QString name=target.fileName()+".picoproject";
     QDirIterator files(prefix,QDir::Files,QDirIterator::Subdirectories);
     while(files.hasNext()) {
@@ -60,7 +60,7 @@ QString createTennisExample(const QString &folder, QString &manifest) {
         if(!input.open(QIODevice::ReadOnly)) return input.errorString();
         QString relative=input.fileName().mid(prefix.size());
         auto bytes=input.readAll();
-        if(!relative.endsWith(".picoasset")) {
+        if(relative.endsWith(".picoproject") || relative.endsWith(".picoscene")) {
             auto doc=QJsonDocument::fromJson(bytes).object();
             doc["assetProject"]=id;
             bytes=QJsonDocument(doc).toJson();
@@ -77,6 +77,14 @@ QString createTennisExample(const QString &folder, QString &manifest) {
     stage.setAutoRemove(false);
     manifest=QDir(folder).absoluteFilePath(name);
     return {};
+}
+
+QString createTennisExample(const QString &folder, QString &manifest) {
+    return copyExample(folder,manifest,":/examples/PicoTennis/");
+}
+
+QString createKingExample(const QString &folder, QString &manifest) {
+    return copyExample(folder,manifest,":/examples/King/");
 }
 
 QString createProject(const QString &folder, const PlayWorld &world, const Library &library, QString &manifest,

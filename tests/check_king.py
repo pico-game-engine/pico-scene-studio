@@ -5,12 +5,18 @@ import os
 import subprocess
 import sys
 import tempfile
+import shutil
+import zipfile
 
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / "scene"))
 import king
 
-story = json.loads((root / "examples/King/King.json").read_text())
+rooms = [json.loads(p.read_text())["adventure"]
+         for p in sorted((root / "examples/King/scenes").glob("*.picoscene"))]
+assert [r.pop("id") for r in rooms] == list(range(8))
+story = {k: rooms[0].pop(k) for k in ("intro", "hints", "endings")}
+story["rooms"] = rooms
 records = story["rooms"] + [story["intro"], story["hints"]] + story["endings"]
 names = 'up down right left enter esc i h s l idle m'.split()
 
@@ -177,11 +183,13 @@ def play(final):
     return [names[k] for k in path]
 
 
-def tool(**args):
-    params = dict(name="adventure.king", arguments=args)
+def tool(name="adventure.king", reject=False, **args):
+    params = dict(name=name, arguments=args)
     print(json.dumps(dict(id=1, jsonrpc="2.0", method="tools/call", params=params)), file=server.stdin, flush=True)
     reply = json.loads(server.stdout.readline())['result']
-    assert not reply["isError"], reply
+    assert reply["isError"] == reject, str(reply)[:500]
+    if reject:
+        return
     return reply['structuredContent']
 
 
@@ -238,6 +246,61 @@ with tempfile.TemporaryDirectory() as work:
                 (Path(sys.argv[2]) / (ending+".json")).write_text(json.dumps(path))
             advance()
             assert game.mode == 'title'
+        created = tool("project.create", path="My King", starter="king")
+        project = Path(created["project"])
+        info = tool("project.inspect")
+        assert info["adventure"] == "king" and len(info["rooms"]) == 8
+        assert any(i["kind"] == "adventure" and i["name"] == "Glass castle" for i in info["explorer"]["items"])
+        assert tool("build.check")["images"] == 84
+        tool("project.asset", reject=True, revision=info["revision"], operation="removeSource",
+             source="assets/graphics/room0.png", preview=True)
+        active = tool(operation="inspect")
+        room = active["room"]
+        assert room["id"] == 0 and active["dialogue"] == entries
+        rule = room["spots"][0]["rules"][0]
+        rule[3] = "Pip: One wick short of a chandelier."
+        rule[2] = "@8"
+        edit = dict(operation="editRoom", room=room, revision=active["revision"])
+        tool(reject=True, confirm=True, **edit)
+        rule[2] = "Wax"
+        assert not tool(preview=True, **edit)["applied"]
+        assert tool(operation="inspect")["dialogue"] == entries
+        tool(reject=True, **edit)
+        changed = tool(confirm=True, **edit)
+        tool(reject=True, confirm=True, **edit)
+        tool("project.open_level", reject=True, room=info["rooms"][1], revision=changed["revision"])
+        assert tool(operation="play", fromRoom=True, keys=["enter"]*2)["view"][5] == rule[3][5:]
+        assert "Wax" in tool(operation="play", fromRoom=True, keys=["enter"]*3)["flags"]
+        undone = tool("studio.undo", revision=changed["revision"])
+        assert tool(operation="inspect")["dialogue"] == entries
+        redone = tool("studio.redo", revision=undone["revision"])
+        saved = tool("scene.save", revision=redone["revision"], overwrite=True)
+        tool("project.open_level", room=info["rooms"][1], revision=saved["revision"])
+        assert tool(operation="play", fromRoom=True, keys=[])["view"][0] == 1
+        tool("project.open", path=str(project))
+        assert tool(operation="inspect")["room"] == room
+        tool("project.archive", path="sources.zip")
+        with zipfile.ZipFile(Path(work)/"sources.zip") as archive:
+            assert len([n for n in archive.namelist() if n.endswith(".png")]) == 84
+            assert len([n for n in archive.namelist() if n.endswith(".picoscene")]) == 8
+        graphics = project.parent/"assets/graphics"
+        image = graphics/"room0.png"
+        original = image.read_bytes()
+        image.write_bytes((graphics/"item0.png").read_bytes())
+        tool("build.check", reject=True)
+        image.write_bytes((graphics/"room1.png").read_bytes())
+        if shutil.which("mpy-cross") or (Path.home()/"pico/micropython/mpy-cross/build/mpy-cross").exists():
+            assert tool("build.package", path="game.zip")["compiled"]
+            with zipfile.ZipFile(Path(work)/"game.zip") as archive:
+                data = archive.read(next(n for n in archive.namelist() if n.endswith(".dat")))
+                offsets = json.loads(data.split(b"\n",1)[0])
+                first = json.loads(data[offsets[0]:offsets[1]])
+                assert first["spots"][0]["rules"][0] == rule
+                images = data[offsets[13]:offsets[14]]
+                assert images[:320*240] == images[320*240:2*320*240]
+        image.write_bytes(original)
+        tool("project.create", path="next", starter="room")
+        assert tool(operation="inspect")["dialogue"] == entries
         server.stdin.close()
     press(king.OK)
     press(king.CANCEL)

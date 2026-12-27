@@ -4,8 +4,15 @@
 #include <QRadialGradient>
 
 namespace king::animation {
+struct Graphics {
+    QHash<QString,QImage> images;
+    QList<QImage> frames;
+};
+// A modal preview or export owns the loaded sprites for its lifetime.
+inline thread_local Graphics *graphics=nullptr;
 inline QImage art(const QString &name,int i) {
-    return QImage(QString(":/examples/King/%1%2.png").arg(name).arg(i));
+    const auto file=name+QString::number(i)+".png";
+    return graphics ? graphics->images.value(file) : QImage(":/examples/King/assets/graphics/"+file);
 }
 
 // Tracks are drawn back to front. The same small, keyed frames go to SD and Qt.
@@ -101,7 +108,9 @@ inline void react(QPainter &p,int id,int mood,bool talking) {
 
 
 inline const QList<QImage> &playerFrames() {
-    static const auto frames=[]{
+    static QList<QImage> bundled;
+    auto &frames=graphics ? graphics->frames : bundled;
+    if(frames.isEmpty()) frames=[]{
         QList<QImage> result;
         for(int i=0;i<30;++i) {
             const bool breathing=i>=26;

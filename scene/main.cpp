@@ -1,4 +1,6 @@
 #include "king.hpp"
+#include "king_workspace.hpp"
+#include <QToolBar>
 #include "editor_settings.hpp"
 #include "play_collision.hpp"
 #include "input_map.hpp"
@@ -167,8 +169,8 @@ class Editor : public QMainWindow {
             QSettings settings("PicoGameEngine", "SceneStudio");
             for (auto *panel : panels)
                 settings.setValue("panels/" + panel->objectName(), panel->state());
-            settings.setValue("canvas/docks", tileWorkspace ? meshLayout : saveState(1));
-            settings.setValue("canvas/size", tileWorkspace ? meshSize : size());
+            settings.setValue("canvas/docks", (tileWorkspace || kingWorkspace) ? meshLayout : saveState(1));
+            settings.setValue("canvas/size", (tileWorkspace || kingWorkspace) ? meshSize : size());
             settings.setValue("canvas/quad", quad->isChecked());
             settings.setValue("canvas/restoreMap", restoreMapAfterQuad);
             event->accept();
@@ -188,6 +190,8 @@ class Editor : public QMainWindow {
     QString breakDescription;
     std::function<void(const QString &)> breakCommand;
     TileWorkspace *tileWorkspace = nullptr;
+    king::Workspace *kingWorkspace = nullptr;
+    QString editAdventure(const QJsonObject &draft,bool preview=false);
     QByteArray meshLayout;
     QSize meshSize;
     QByteArray startupLayout;
@@ -592,6 +596,14 @@ Editor::Editor() {
     projects->addSeparator();
     projects->addAction("Share Scene Rules…",this,[this]{shareGraphDialog();});
     projects->addAction("A Slightly Dead King…", this, [this] { king::open(this); });
+    projects->addAction("A Slightly Dead King Project…",this,[this] {
+        const auto folder=QFileDialog::getSaveFileName(this,"Name the new adventure project folder","King");
+        if(folder.isEmpty() || !canReplace()) return;
+        QString manifest;
+        const auto issue=createKingExample(folder,manifest);
+        if(!issue.isEmpty()) QMessageBox::warning(this,"A Slightly Dead King",issue);
+        else openDocument(manifest);
+    });
     projects->addAction("PicoTennis Example…",this,[this] {
         const auto folder=QFileDialog::getSaveFileName(this,"Name the new tennis project folder","PicoTennis");
         if(folder.isEmpty() || !canReplace()) return;
@@ -1935,6 +1947,7 @@ Editor::Editor() {
             edit(terrain);
         });
     auto toggle = [this] {
+        if (kingWorkspace) { king::playProject(this,project,scene.adventure,true); return; }
         audio->stop();
         if (tileWorkspace) {tileWorkspace->togglePlay();return;}
         if (!playView()->isPlaying() && !applyNodes(false,"Play Scene")) return;
@@ -2299,6 +2312,7 @@ void Editor::setupPreview(Preview *view) {
 }
 
 void Editor::openPlayWindow() {
+    if (kingWorkspace) { king::playProject(this,project,scene.adventure,true); return; }
     if (!stop->isEnabled() && !applyNodes(false,"Play in Separate Window")) return;
     if (tileWorkspace) { tileWorkspace->separatePlay(); return; }
     if (playWindow) {
@@ -2981,6 +2995,11 @@ void Editor::beforeEdit(const QString &label, bool gesture) {
     gestureRecorded = gesture && gestureView;
     history.push(new SceneEdit(label, [this, saved = scene, active = selected, items = selection]() mutable {
         std::swap(scene, saved);
+        if (kingWorkspace) {
+            kingWorkspace->refresh();
+            if(explorer->isVisible()) explorer->refreshLevel(scene,library);
+            return;
+        }
         if (scene.tiles) scene.tiles->saveFile=file;
         terrainPanel->sync();
         nodeEditor->sync();
@@ -3539,22 +3558,40 @@ void Editor::edit(bool objectsChanged) {
         else view->update();
     }
 }
+QString Editor::editAdventure(const QJsonObject &draft,bool preview) {
+    if(!kingWorkspace || draft["id"]!=scene.adventure["id"]) return "Choose the current adventure room.";
+    auto issue=king::validateRoom(draft);
+    if(!issue.isEmpty() || preview || draft==scene.adventure) return issue;
+    beforeEdit("Edit adventure room");
+    scene.adventure=draft;
+    kingWorkspace->refresh();
+    if(explorer->isVisible()) explorer->refreshLevel(scene,library);
+    return {};
+}
+
 void Editor::setUpWorkspace() {
     // Switching documents also discards any play session and its snapshot.
-    const bool wasTiles = tileWorkspace != nullptr;
+    const bool wasTiles = tileWorkspace || kingWorkspace;
+    const bool adventure = !scene.adventure.isEmpty();
     QList<QPair<CanvasPanel *, QSize>> dockSizes;
     if (scene.tiles) {
         for (auto *panel : sharedPanels)
             if (panel->toggleAction()->isChecked()) dockSizes.append({panel, panel->size()});
     }
     if (wasTiles) {
-        tileWorkspace->stop();
+        if(tileWorkspace) tileWorkspace->stop();
         delete takeCentralWidget();
+        kingWorkspace = nullptr;
         tileWorkspace = nullptr;
     }
-    const bool tiles = scene.tiles.has_value();
-    if (wasTiles != tiles) ribbon->setTiles(tiles);
-    if (!scene.tiles) {
+    const bool tiles = adventure || scene.tiles.has_value();
+    if (wasTiles || tiles) {
+        ribbon->setTiles(tiles);
+        ribbon->tabs->setTabVisible(SceneRibbon::Gameplay,!adventure);
+        if(adventure) ribbon->tabs->setTabText(SceneRibbon::Design,"Adventure");
+        for(auto *panel:sharedPanels) panel->setWorkspaceActive(!adventure);
+    }
+    if (!tiles) {
         // Both 3D views live in right-area docks. Qt needs a center that
         // can grow vertically to give space back when a top or bottom dock
         // shrinks. Keep its width zero so the views still fill the canvas.
@@ -3589,6 +3626,36 @@ void Editor::setUpWorkspace() {
         }
     }
     ribbon->updatePins();
+    if(adventure) {
+        kingWorkspace=new king::Workspace(scene.adventure,project,[this](const auto &draft){
+            return editAdventure(draft);
+        },this);
+        setCentralWidget(kingWorkspace);
+        auto *bar=new QToolBar("Adventure",ribbon->tiles);
+        bar->setObjectName("AdventureTools");
+        bar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        bar->setIconSize({16,16});
+        ribbon->tiles->layout()->addWidget(bar);
+        connect(kingWorkspace,&QObject::destroyed,bar,[bar]{delete bar;});
+        auto *rooms=new QComboBox;
+        rooms->setAccessibleName("Adventure room");
+        rooms->setToolTip("Open a room to inspect its scene, actions and dialogue.");
+        for(auto path:projectScenes(project)) rooms->addItem(QFileInfo(path).completeBaseName(),path);
+        rooms->setCurrentIndex(rooms->findData(relativeProjectScene(project,file)));
+        bar->addWidget(rooms);
+        connect(rooms,&QComboBox::activated,kingWorkspace,[this,rooms](int index){
+            auto path=rooms->itemData(index).toString();
+            rooms->setCurrentIndex(rooms->findData(relativeProjectScene(project,file)));
+            QTimer::singleShot(0,kingWorkspace,[this,path]{openRoom(path);});
+        });
+        bar->addAction(toolsForRibbon.save);
+        bar->addAction("Play Room",this,[this]{togglePlayAction->trigger();})->setToolTip("Play this room with empty pockets (F5)");
+        bar->addAction(toolsForRibbon.game);
+        bar->addAction(toolsForRibbon.package);
+        ribbon->updateLayout();
+        statusBar()->showMessage("Adventure  ·  F5 plays this room  ·  F9 plays from the opening");
+        return;
+    }
     tileWorkspace = new TileWorkspace(*scene.tiles, [this]{ beforeEdit("edit tile game"); }, this, ribbon->tiles);
     tileWorkspace->debugWith(&debugger);
     tileWorkspace->screen=[this]{return GameTarget::read(projectInfo(project));};
@@ -3828,6 +3895,7 @@ bool Editor::canReplace() {
     return answer == QMessageBox::Discard || (answer == QMessageBox::Save && save(false));
 }
 void Editor::playGame() {
+    if (kingWorkspace) { king::playProject(this,project,scene.adventure,false); return; }
     if (project.isEmpty() || !applyNodes(false,"Play Game")) return;
     if (stop->isEnabled()) stop->click();
     PlayWorld world;
@@ -4378,6 +4446,7 @@ QString Editor::removeProps(bool preview) {
 }
 
 QString Editor::removeLevel(const QString &relative,bool preview,QJsonObject &result) {
+    if(kingWorkspace) return "The King player uses eight fixed rooms. Edit their contents in Adventure.";
     if(project.isEmpty() || stop->isEnabled() || projectPlayer || isWindowModified() || nodeEditor->pending() ||
        nodeEditor->cuts->pending() || nodeEditor->designerPending() || nodeEditor->flowEditor->pending())return "Stop Play and save the project first.";
     if(relative==relativeProjectScene(project,file))return "Open a different level before removing this one.";
@@ -4468,6 +4537,30 @@ static QStringList buildRooms(const PlayWorld &world,const Library &assets) {
 }
 
 void Editor::buildApp(BuildTarget targetKind) {
+    if(kingWorkspace) {
+        bool check=targetKind==BuildTarget::Check;
+        if(!check && targetKind!=BuildTarget::Package) {
+            QMessageBox::information(this,"Adventure","Use Package Game to build this PicoCalc adventure.");
+            return;
+        }
+        QString path;
+        if(!check) {
+            path=QFileDialog::getSaveFileName(this,"New PicoCalc package","SlightlyDeadKing.zip","ZIP (*.zip)");
+            if(path.isEmpty()) return;
+        }
+        auto result=king::projectCommand(project,scene.adventure,{{"operation",check?"check":"build"},{"confirm",true}},path);
+        lastOutput.clear();
+        if(result.contains("error")) {
+            buildLog=result["error"].toString();
+            QMessageBox::warning(this,"Adventure",buildLog);
+        } else {
+            if(check) checkRevision=revision;
+            else lastOutput=path;
+            buildLog=check?"Adventure room data and artwork checked.":"PicoCalc game saved to "+path;
+            statusBar()->showMessage(buildLog,6000);
+        }
+        return;
+    }
     if(targetKind==BuildTarget::Check) checkRevision=-1;
     recordBuild(targetKind==BuildTarget::Test ? "Device Play" : targetKind==BuildTarget::Check ? "Check" : targetKind==BuildTarget::Device ? "Install" :
         targetKind==BuildTarget::Package ? "Package" : "App");

@@ -18,6 +18,7 @@ class ProjectExplorer final : public QWidget {
     QString manifest,current,opening,standaloneName;
     QWidget *startRow;
     QAction *addAsset;
+    bool adventure=false;
     QJsonArray displayed;
     QJsonArray levelItems(const QString &room,const Scene &scene,const Library &library) const;
     QStringList rooms;

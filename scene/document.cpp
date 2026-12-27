@@ -1,6 +1,7 @@
 #include "cutscene.hpp"
 #include "gameplay.hpp"
 #include "document.hpp"
+#include "king.hpp"
 #include "prop_references.hpp"
 #include "scenery_plan.hpp"
 #include <QFile>
@@ -95,6 +96,8 @@ static QJsonObject pose(QPointF p, double angle) {
     return {{"x", p.x()}, {"z", p.y()}, {"angle", angle}};
 }
 QByteArray serialize(const Scene &s, const Library &library) {
+    if (!s.adventure.isEmpty())
+        return QJsonDocument(QJsonObject{{"version",12},{"adventure",s.adventure}}).toJson();
     if (s.tiles) {
         QJsonObject root{{"version", 8}, {"tiles", s.tiles->json()}};
         if (!s.audioSources.isEmpty()) root.insert("audioSources",s.audioSources);
@@ -174,6 +177,13 @@ static bool readPose(QJsonObject j, QPointF &position, double &angle) {
 bool deserialize(const QByteArray &bytes, Library &library, Scene &scene, QString &error) {
     const auto root = QJsonDocument::fromJson(bytes).object();
     Scene result;
+    if (root["version"] == QJsonValue(12)) {
+        result.adventure=root["adventure"].toObject();
+        error=king::validateRoom(result.adventure);
+        if (!error.isEmpty()) return false;
+        scene=std::move(result);
+        return true;
+    }
     result.audioSources=root["audioSources"].toObject();
     result.nodeLayout = root["nodeLayout"].toArray();
     Terrain legacyLand;

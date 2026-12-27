@@ -86,6 +86,7 @@ void Editor::projectAction(QString action,QJsonObject item) {
         if(room!=relativeProjectScene(project,file))explorer->closeTab(room);
         return;
     }
+    if(action=="opening" && kingWorkspace) {warn("The opening spell uses the Throne Room.");return;}
     if(action=="opening") {
         if(projectScenes(project).contains(room) && QMessageBox::question(this,"Opening scene",
            "Set "+room+" as the opening scene? Saved Game Flow still controls playback.",
@@ -156,6 +157,7 @@ void Editor::projectAction(QString action,QJsonObject item) {
         if(relativeProjectScene(project,file)!=room)return;
     } else if(!item["standalone"].toBool())return;
     if(kind=="level")return;
+    if(kind=="adventure" && kingWorkspace){kingWorkspace->openEntry(item);return;}
     int index=item["index"].toInt(-1);
     if(kind=="actor") {
         if(tileWorkspace && index>=0 && index<scene.tiles->actors.size() && scene.tiles->actors[index].name==item["name"].toString())

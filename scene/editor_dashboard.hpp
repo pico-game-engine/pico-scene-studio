@@ -241,6 +241,7 @@ void Editor::createLevel(bool duplicate,QString source,QString group) {
 }
 
 QString Editor::writeLevel(QString name,bool duplicate,QString &relative,bool preview,QString source,QString group) {
+    if(kingWorkspace) return "The King player uses eight fixed rooms. Edit their contents in Adventure.";
     auto folder=QFileInfo(project).absoluteDir();
     relative="scenes/"+name+(name.endsWith(".picoscene",Qt::CaseInsensitive)?"":".picoscene");
     const auto path=folder.filePath(relative);

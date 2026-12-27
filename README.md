@@ -6,7 +6,9 @@
 
 ## Try the example games
 
-Choose **Project → A Slightly Dead King…** or run `./start-editor.sh --king` for the [eight-room adventure](help/55-king.html). Walk with the arrows and press Enter to interact. Press **M** to look around, move the magnifying glass with the arrows and press Enter for a comment. Desktop Play uses Python 3. **Dialogue…** edits conversations and **Build PicoCalc…** packages the game with `mpy-cross`. The [story and artwork](examples/King) are bundled separately from ordinary scene projects.
+Choose **Project → A Slightly Dead King…** or run `./start-editor.sh --king` for the [eight-room adventure](help/55-king.html). Walk with the arrows and press Enter to interact. Press **M** to look around, move the magnifying glass with the arrows and press Enter for a comment. Desktop Play uses Python 3. **Dialogue…** edits conversations and **Build PicoCalc…** packages the game with `mpy-cross`.
+
+Choose **Project → A Slightly Dead King Project…** to make an editable copy, or open [King.picoproject](examples/King/King.picoproject) with **File → Open…**. In the Adventure tab, select **Candles → Take some wax** to see how a dialogue choice gives Pip an item. Follow it to **Royal Kitchen → Chopping block → Use Wax**. **F5** tests the current room and **F9** starts the complete game. See the [project walkthrough](help/55-king.html#project).
 
 Choose **Project → PicoTennis Example…** to make an editable copy of [PicoTennis](examples/PicoTennis/PicoTennis.picoproject). Press **F9** for the three-court tour. Use **Enter** to serve and **Left / Right** to line up your return. See the [controls and editor walkthrough](help/52-example-games.html#tennis).
 

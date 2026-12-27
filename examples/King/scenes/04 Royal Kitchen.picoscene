@@ -1,0 +1,243 @@
+{
+  "version": 11,
+  "assetProject": "c11674e2-9d98-439f-b9e9-457bbb0cded7",
+  "sceneVersion": 12,
+  "adventure": {
+    "id": 3,
+    "name": "Royal Kitchen",
+    "cast": [
+      [
+        11,
+        87,
+        187
+      ]
+    ],
+    "spots": [
+      {
+        "x": 23,
+        "name": "Courtyard",
+        "rules": [
+          [
+            "Go to Courtyard",
+            "",
+            "@1",
+            ""
+          ]
+        ]
+      },
+      {
+        "x": 86,
+        "name": "Bernard",
+        "rules": [
+          [
+            "Request dragon's breath",
+            "!breath",
+            "sick",
+            "Bernard: I'd love to oblige. But I'm on sick leave. Sore throat.|Pip: Have you tried gargling?|Bernard: Last time I gargled, we lost the east wing.|Bernard: A lozenge might help. Your master has a medical book."
+          ],
+          [
+            "Discuss career options",
+            "",
+            "",
+            "Bernard: I want to be an accountant. Everything in neat little columns.|Pip: But what about all that gold you sleep on?|Bernard: That's the other thing I like about accounting."
+          ],
+          [
+            "*Lozenge",
+            "!Bottle",
+            "",
+            "Bernard: Got anything to catch it in? I'm not sneezing into another colander.|Pip: My master keeps spare ink bottles on his desk. I'll empty one."
+          ],
+          [
+            "*Lozenge",
+            "Bottle",
+            "breath -Bottle -Lozenge Dragon_breath",
+            "Pip: One soothing lozenge. Flavour of... orchard.|Bernard: Ooh. Tingly. What sort of orchard?|Pip: A very hot one. Hold still...|Bernard: AAAAATCHOOOO!|Pip: Got it! One bottle of dragon's breath.|Bernard: My throat's clear! My sinuses are clear! The table is clear!|Bernard: I'll be claiming for the table."
+          ]
+        ]
+      },
+      {
+        "x": 148,
+        "name": "Sausages",
+        "rules": [
+          [
+            "Take a link",
+            "!links",
+            "links Sausage Chilli_link",
+            "Pip: I'll take two. One pork, one marked 'Volcanic. Do not bend.'|Bernard: The pork's for the dog. He gets the employee discount."
+          ],
+          [
+            "Read ingredients",
+            "",
+            "",
+            "Pip: Pork, salt, pepper, more pepper, last rites.|Pip: The last part's in very small print."
+          ]
+        ]
+      },
+      {
+        "x": 207,
+        "name": "Copper pot",
+        "rules": [
+          [
+            "Study the royal soup",
+            "",
+            "",
+            "Pip: If you look closely, you can see your future.|Pip: Mine involves a sudden need to sit down."
+          ],
+          [
+            "*Chilli_link",
+            "",
+            "",
+            "Pip: It would be quicker to set fire to the guests."
+          ],
+          [
+            "*Virgin_Tear",
+            "",
+            "",
+            "Pip: That's the last one. I'm not wasting it on soup."
+          ]
+        ]
+      },
+      {
+        "x": 273,
+        "name": "Chopping block",
+        "rules": [
+          [
+            "Read the recipes",
+            "",
+            "",
+            "Pip: 'To coat a sausage, use soft candle wax on this block.'|Pip: 'To restore a monarch, place a licensed kit here with one bottled breath and one Virgin's Tear.'|Pip: 'Wash hands between monarchs.'"
+          ],
+          [
+            "*Wax",
+            "Chilli_link",
+            "-Wax -Chilli_link Lozenge sweet",
+            "Pip: The chilli link fits inside the wax. It looks just like a throat sweet.|Pip: One with the words 'Do not bend' showing through."
+          ],
+          [
+            "*Chilli_link",
+            "Wax",
+            "-Wax -Chilli_link Lozenge sweet",
+            "Pip: I'll roll this in candle wax. One perfectly respectable lozenge.|Pip: My first contribution to medical science."
+          ],
+          [
+            "*Chilli_link",
+            "!Wax",
+            "",
+            "Pip: Needs a coating. Something that drips off a candle."
+          ],
+          [
+            "*Empty_kit",
+            "!licensed",
+            "",
+            "Pip: Some assembly required. A licence from Nigel, dragon's breath, and a Virgin's Tear.|Pip: Have I got all three? Check the bag."
+          ],
+          [
+            "*Empty_kit",
+            "licensed !breath",
+            "",
+            "Pip: The licence is here. I still need a bottled dragon sneeze."
+          ],
+          [
+            "*Empty_kit",
+            "licensed breath !tear",
+            "",
+            "Pip: I've got the licence and the breath. Where's that onion?"
+          ],
+          [
+            "*Empty_kit",
+            "licensed breath tear",
+            "ready Restoration_kit -Empty_kit -Licence -Dragon_breath -Virgin_Tear",
+            "Pip: Lay out the licence. Peel the onion. Pour in the sneeze.|Kit: Thank you. Your monarch is important to us.|Pip: It talks.|Kit: Please return to the throne room. Keep your receipt for seven years following the end of time."
+          ]
+        ]
+      }
+    ],
+    "look": [
+      [
+        17,
+        132,
+        "Courtyard",
+        "Pip: The kitchen door swings both ways. You can tell which by the soup on the opposite wall."
+      ],
+      [
+        20,
+        93,
+        "Bread paddle",
+        "Pip: The cook calls it a peel. I call it 'Yes, ma'am' and keep my distance."
+      ],
+      [
+        67,
+        100,
+        "Oven",
+        "Pip: That's where the royal birthday cake went in. We had to take a wall out to get it back."
+      ],
+      [
+        87,
+        147,
+        "Bernard",
+        "Pip: He sleeps curled round a little pile of copper coins.|Bernard: That's my pension. Stop counting it."
+      ],
+      [
+        143,
+        31,
+        "Chandelier",
+        "Pip: Six candles and a chain directly over the soup. Some days the soup sets."
+      ],
+      [
+        136,
+        82,
+        "Blue window",
+        "Pip: Cook leaves the pies there to cool. I used to be exactly the right height for that job."
+      ],
+      [
+        133,
+        145,
+        "Vegetable basket",
+        "Pip: The carrots have all been peeled to the same length. The short ones are standing on peas."
+      ],
+      [
+        184,
+        66,
+        "Sausages",
+        "Pip: I recognise that knot. Our executioner's taken a second job."
+      ],
+      [
+        190,
+        134,
+        "Tea towel",
+        "Pip: 'Keep separate. One for dishes, one for hands.'|Pip: There's only one towel. I use the middle."
+      ],
+      [
+        227,
+        116,
+        "Copper pot",
+        "Pip: When I lean in, my face gets wider and my ears meet round the back.",
+        "Pip: I've drawn hair on it with a bit of soot. Quite a handsome pot, actually."
+      ],
+      [
+        232,
+        57,
+        "Garlic",
+        "Pip: The cook hangs it up to keep the vampires out. Works on the pastry chef as well."
+      ],
+      [
+        273,
+        52,
+        "Frying pans",
+        "Pip: The big one makes a lovely low note. The little one makes the cook come running."
+      ],
+      [
+        285,
+        140,
+        "Chopping block",
+        "Pip: The rings say the tree was a hundred and ten. The grooves say the cook's left-handed."
+      ],
+      [
+        287,
+        110,
+        "Cleaver",
+        "Pip: 'To Mother, with all our love.' Everybody signed it. Very carefully."
+      ]
+    ]
+  }
+}

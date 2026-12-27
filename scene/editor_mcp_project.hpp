@@ -117,6 +117,12 @@ QJsonObject Editor::projectTool(const QString &name,const QJsonObject &args,cons
             {"revision",revision},{"currentRoom",current},{"openingRoom",header["openingScene"]},
             {"flowConfigured",header.contains("flow")},{"sharedAssets",!project_assets::projectId(project).isEmpty()}};
         result["explorer"]=explorer->inspect(scene,library,explorerFlow());
+        if(kingWorkspace) {
+            result["adventure"]="king";
+            result["entry"]=header["openingScene"];
+            result["unreachable"]=Arr{};
+            return result;
+        }
         PlayWorld world;
         auto assets=library;
         issue=flow::load(project,file,scene,assets,world);

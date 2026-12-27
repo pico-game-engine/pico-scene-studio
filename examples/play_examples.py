@@ -313,7 +313,11 @@ def tour(studio, folder):
             room = scene.relative_to(project.parent).as_posix()
             if studio.call("project.inspect")["currentRoom"] != room:
                 studio.edit("project.open_level", room=room)
-            play(studio, scene)
+            if project.stem == "King":
+                view = studio.call("adventure.king", operation="play", fromRoom=True, keys=[])["view"]
+                assert view[0] == int(scene.stem[:2])-1
+            else:
+                play(studio, scene)
     for prefab in sorted(folder.glob("*.picoprefab")):
         studio.edit("scene.new")
         preview = studio.edit("prefab.insert", path=prefab.name, preview=True)
