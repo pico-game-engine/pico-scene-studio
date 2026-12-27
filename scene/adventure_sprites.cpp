@@ -1,9 +1,12 @@
 #include "king.hpp"
+#include "project_assets.hpp"
 #include "studio_tools.hpp"
 #include "king_animation.hpp"
 #include "king_workspace.hpp"
 #include "sprite_studio.hpp"
 #include <QTextBrowser>
+#include <QMainWindow>
+#include <QFileInfo>
 #include <QComboBox>
 #include <QScopedValueRollback>
 #include <QTreeWidget>
@@ -52,7 +55,7 @@ struct Clip : Sequence {
             int i=key.section(':',1).toInt();
             prop=kind=="props";
             auto row=room[kind].toArray().at(i).toArray();
-            if((!prop && kind!="cast") || i<0 || key!=kind+":"+QString::number(i) || row.size()!=3)
+            if((!prop && kind!="cast") || i<0 || key!=kind+":"+QString::number(i) || (row.size()!=3 && row.size()!=4))
                 return "Select an existing cast or props placement.";
             if(prop) {
                 title=row[0].toString().section('/',-1).section('.',0,0);
@@ -152,7 +155,9 @@ QString animation::loadClips(const QString &manifest,const Obj &room,Graphics &t
         if(props[i].toArray().at(0).toString().startsWith("sprite:") &&
            !room.value("clips").toObject().contains("props:"+QString::number(i)))
             return "Keep at least one visible frame or remove the drawn sprite.";
-    int animated=0;
+    QSet<int> animated;
+    for(int i=0;i<props.size();++i)
+        if(props.at(i).toArray().at(3).toObject()["hide"].toBool())animated.insert(i);
     for(auto key:room.value("clips").toObject().keys()) {
         Clip clip;
         auto issue=clip.load(manifest,room,key);
@@ -160,7 +165,7 @@ QString animation::loadClips(const QString &manifest,const Obj &room,Graphics &t
         if(clip.prop && props.at(key.section(':',1).toInt()).toArray().at(0).toString().startsWith("sprite:") &&
            std::none_of(clip.frames.cbegin(),clip.frames.cend(),visiblePixels))
             return "Keep at least one visible frame or remove the drawn sprite.";
-        if(clip.prop && clip.frames.size()>1 && ++animated>8)return "Use up to eight animated props per room.";
+        if(clip.prop && clip.frames.size()>1)animated.insert(key.section(':',1).toInt());
         // A single painted pose is enough to start playing. Keep untouched
         // slots transparent in the source so they can be edited independently.
         if(target.blank && !clip.prop) {
@@ -171,6 +176,7 @@ QString animation::loadClips(const QString &manifest,const Obj &room,Graphics &t
         }
         target.clips[room["id"].toInt()].insert(key,clip.frames);
     }
+    if(animated.size()>8)return "Use up to eight animated or hideable props per room.";
     return {};
 }
 QString checkClips(const QString &manifest,const Obj &room) {
@@ -252,6 +258,11 @@ QString adventure(const QString &manifest,Obj &room,const Obj &args,Obj &result,
 }
 
 namespace king {
+namespace {
+QString projectKey(const QString &manifest) {
+    return QFileInfo(manifest).canonicalFilePath()+"#"+project_assets::projectId(manifest);
+}
+}
 void Workspace::editSprite(bool player) {
     auto mode=section->currentIndex();
     if(!player && (mode<2 || mode>3 || !tree->currentItem()))return;
@@ -263,32 +274,49 @@ void Workspace::editSprite(bool player) {
     auto issue=clip.load(manifest,room,key);
     if(!issue.isEmpty()){detail->setPlainText(issue);return;}
     if(!clip.prop) clip.title=player?QString("Player"):QString("Character");
-    sprites::edit(this,clip,[this,clip,original=room](const sprites::Sequence &result) mutable -> QString {
+    // The main editor survives a level switch. Resolve the active workspace
+    // again on Apply, then compare the source placement and animation below.
+    auto *host=qobject_cast<QMainWindow*>(window());
+    QWidget *owner=host?static_cast<QWidget*>(host):this;
+    const auto project=projectKey(manifest);
+    const auto target=project+"#"+QString::number(room["id"].toInt())+":"+key;
+    clip.title+=" · "+room["name"].toString();
+    sprites::edit(owner,clip,[host,owner,project,clip,original=room](const sprites::Sequence &result) mutable -> QString {
+        auto *work=dynamic_cast<Workspace*>(host?host->centralWidget():owner);
+        if(!work || projectKey(work->manifest)!=project || work->room["id"]!=original.value("id"))
+            return "Return to "+original.value("name").toString()+" in the original project to apply.";
+        const auto &room=work->room;
         // Placement IDs are positional. Never follow a shifted list index,
         // but permit unrelated dialogue and background edits.
         const auto kind=clip.key.section(':',0,0);
         const auto placement=clip.key.section(':',1).toInt();
-        if(room["id"]!=original.value("id") ||
-           (kind!="player" && room[kind].toArray().at(placement)!=original.value(kind).toArray().at(placement)) ||
+        if((kind!="player" && room[kind].toArray().at(placement)!=original.value(kind).toArray().at(placement)) ||
            room.value("clips").toObject().value(clip.key)!=original.value("clips").toObject().value(clip.key))
             return "Sprite changed. Reopen it before applying.";
         auto draft=room;
         static_cast<sprites::Sequence&>(clip)=result;
         clip.store(draft);
-        return apply(draft);
-    },0,key);
+        return work->apply(draft);
+    },0,target);
 }
 void Workspace::createSprite(QPoint at) {
     const Library empty;
-    sprites::start(this,spriteModels?*spriteModels:empty,[this,at](const sprites::Sequence &seq){
+    auto *host=qobject_cast<QMainWindow*>(window());
+    QWidget *owner=host?static_cast<QWidget*>(host):this;
+    sprites::start(owner,spriteModels?*spriteModels:empty,
+            [host,owner,at,project=projectKey(manifest),id=room["id"],name=room["name"].toString()](const sprites::Sequence &seq)->QString{
+        auto *work=dynamic_cast<Workspace*>(host?host->centralWidget():owner);
+        if(!work || projectKey(work->manifest)!=project || work->room["id"]!=id)
+            return "Return to "+name+" in the original project to place this sprite.";
+        const auto &room=work->room;
         const int index=room["props"].toArray().size();
         auto draft=room;
         auto issue=sprites::place(draft,seq,at);
-        if(issue.isEmpty())issue=apply(draft);
+        if(issue.isEmpty())issue=work->apply(draft);
         if(issue.isEmpty()) {
-            section->setCurrentIndex(3);
-            tool("Select");
-            tree->setCurrentItem(tree->topLevelItem(index));
+            work->section->setCurrentIndex(3);
+            work->tool("Select");
+            work->tree->setCurrentItem(work->tree->topLevelItem(index));
         }
         return issue;
     });

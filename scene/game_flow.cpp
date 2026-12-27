@@ -406,7 +406,7 @@ QString load(const QString &manifest, const QString &editedPath, const Scene &ed
             }
         } else {
             int type=first.tiles ? 1 : 0;
-            if(engine>=0 && type!=engine) return "Use either tile levels or 3D levels in one game.";
+            if(engine>=0 && type!=engine) return "Use either tile levels or 3D levels in one game. Adventure rooms work with either. Disconnect the other type in Game Flow.";
             engine=type;
         }
         world.sets.insert(rooms.sets);

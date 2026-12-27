@@ -1073,16 +1073,19 @@ struct StudioTest {
         choose(root.filePath("FirstProject"));
         create->click();QTest::qWait(85);
         CHECK(!w.project.isEmpty() && !create->isVisible() && w.scene.objectIndex(placed)==0 && !w.isWindowModified());
-        QTimer::singleShot(50,&w,[]{
-            auto *d=qobject_cast<QDialog*>(QApplication::activeModalWidget());
-            CHECK(d);
+        plus->click();
+        {
+            auto *d=tool(w,"New level");
             auto *type=d->findChild<QComboBox*>("LevelType");
             auto *name=d->findChild<QLineEdit*>("LevelName");
             CHECK(type && type->count()==3 && type->currentData()=="room" && name);
+            auto *ok=d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+            name->setText(QFileInfo(w.file).completeBaseName());
+            CHECK(!ok->isEnabled());
             name->setText("Next");
-            d->accept();
-        });
-        plus->click();QTest::qWait(100);
+            ok->click();
+        }
+        QTest::qWait(100);
         CHECK(tabs->count()==2 && w.scene.objects.isEmpty() && w.file.endsWith("Next.picoscene"));
         invoke(propRow(placed),"Open Object Properties");
         CHECK(tabs->currentIndex()==0 && w.selected==0 && w.propertiesPanel->isVisible());
@@ -5360,23 +5363,21 @@ fi
         CHECK(!w.isWindowModified());
         open();
         click("World");
-        QTimer::singleShot(60,[]{
-            auto *dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
-            CHECK(dialog && dialog->findChild<QLineEdit*>("LevelName"));
-            dialog->findChild<QLineEdit*>("LevelName")->setText("Cave");
-            dialog->accept();
-        });
         click("Duplicate level…");
+        {
+            auto *dialog=tool(w,"Duplicate level");
+            dialog->findChild<QLineEdit*>("LevelName")->setText("Cave");
+            dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        }
         CHECK(w.file.endsWith("/scenes/Cave.picoscene"));
         open();
         click("World");
-        QTimer::singleShot(60,[]{
-            auto *dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
-            CHECK(dialog && dialog->findChild<QLineEdit*>("LevelName"));
-            dialog->findChild<QLineEdit*>("LevelName")->setText("Pier");
-            dialog->accept();
-        });
         click("New level…");
+        {
+            auto *dialog=tool(w,"New level");
+            dialog->findChild<QLineEdit*>("LevelName")->setText("Pier");
+            dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        }
         CHECK(w.file.endsWith("/scenes/Pier.picoscene"));
         w.newProject(false,Starter::Tiles,root.filePath("Gem Trail"));
         QTest::qWait(150);

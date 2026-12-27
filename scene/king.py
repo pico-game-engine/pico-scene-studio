@@ -174,6 +174,7 @@ class Game:
         self.info = info or {}
         self.royal = self.info.get('king', True)
         self.blank = self.info.get('blank', False)
+        self.inventory = self.info.get('items', ()) if self.blank else _ITEMS
         self.player = 'Player' if self.blank else 'Pip'
         self.cast = tuple('Character '+str(i+1) for i in range(10)) if self.blank else _CAST
         self.completed = False
@@ -205,6 +206,19 @@ class Game:
         self.place = None
         gc.collect()
         self.place = self.read(room if room < 8 else room+5)
+        if self.blank:
+            self.cast = ['Character '+str(i+1) for i in range(10)]
+            for actor in self.place['cast']:
+                if len(actor) > 3:
+                    self.cast[actor[0]-6] = actor[3]
+            # A speaker can always be addressed explicitly by slot.
+            for actor in self.place['cast']:
+                i = actor[0]-6
+                if self.cast.count(self.cast[i]) > 1:
+                    name = self.cast[i]
+                    for j in range(len(self.cast)):
+                        if self.cast[j] == name:
+                            self.cast[j] = name+' #'+str(j+1)
         self.walk = self.place.get('walk', (191, 234, x, 215))
         self.x, self.y = self.walk[2], self.walk[3]
         self.look_cursor = 0
@@ -224,6 +238,8 @@ class Game:
     def target(self):
         best, distance = None, 25
         for spot in self.place['spots']:
+            if spot.get('hide') in self.flags:
+                continue
             d = abs(self.x - spot['x'])
             if d < distance:
                 best, distance = spot, d
@@ -246,7 +262,7 @@ class Game:
                     self.flags.remove(v[1:])
             elif v not in self.flags:
                 self.flags.append(v)
-                if v in _ITEMS:
+                if v in self.inventory:
                     self.pickup = 0
                     if not self.blank:
                         self.loot.append(_ITEMS.index(v))
@@ -502,7 +518,8 @@ class Game:
         if name == self.player:
             x, bottom, color = self.x, self.y-61, 0xffffff
         else:
-            for actor, x, feet in actors:
+            for placement in actors:
+                actor, x, feet = placement[:3]
                 if self.cast[actor-6] == name:
                     x += offsets.get(actor, 0)
                     bottom = head_top(actor, feet)
@@ -515,7 +532,8 @@ class Game:
             self.last_words = words
             self.line_width = max([text_width(line) for line in self.lines] or [0])
         left = max(4, min(316-self.line_width, x-self.line_width//2))
-        for actor, center, feet in actors:
+        for placement in actors:
+            actor, center, feet = placement[:3]
             center += offsets.get(actor, 0)
             if left-22 <= center <= left+self.line_width+22:
                 bottom = min(bottom, head_top(actor, feet))
@@ -591,7 +609,11 @@ class Game:
                 walks = 8 if actor==12 else 4 if actor in (7,8) else 0
                 frame = 5+walks+2*(mood-1)+int(frame in (3,4))
             poses.append(frame)
-        for count, ticks in self.place.get('loops', ()):
+        for loop in self.place.get('loops', ()):
+            if len(loop)>2 and loop[2] in self.flags:
+                poses.append(-1)
+                continue
+            count, ticks = loop[0], loop[1]
             if isinstance(ticks, int):
                 poses.append((t // ticks) % count)
             else:
@@ -618,8 +640,10 @@ class Game:
             poses[12] = (5 if step<6 else 9) + step%4
             offsets[12] = min(step, 12-step)*3
         icons = []
-        if not self.blank and self.menu and self.mode == 'bag':
-            icons = [_ITEMS.index(i) for i in self.items()] + [22]
+        if self.menu and self.mode == 'bag':
+            carried = self.items()
+            if all(i in self.inventory for i in carried):
+                icons = [self.inventory.index(i) for i in carried] + [-1 if self.blank else 22]
         card = []
         age = elapsed - (6 if self.loot else 0)
         if self.reward >= 0 and 0 <= age < 16:
@@ -680,4 +704,4 @@ class Game:
             head, body = 'Throne Room', 'Off to the banquet...'
             return (stage, 160, 215, 0, head, body, [], 0, True, [], False)
         return (stage, self.x, self.y, self.pose, head, body, rows, self.cursor,
-                bool(self.pages), [s['x'] for s in self.place['spots']], self.title)
+                bool(self.pages), [s['x'] for s in self.place['spots'] if s.get('hide') not in self.flags], self.title)

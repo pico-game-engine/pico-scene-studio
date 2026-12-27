@@ -4619,6 +4619,24 @@ static QStringList buildRooms(const PlayWorld &world,const Library &assets) {
     return report;
 }
 
+// Include the controls of the reachable levels, even when the opening
+// scene belongs to a different engine.
+static QJsonObject packageInfo(const QString &project,const PlayWorld &world) {
+    auto info=projectInfo(project);
+    if(!world.flow.isEmpty()) {
+        bool adventure=false,tiles=false,rooms=false;
+        for(const auto &level:world.rooms) {
+            if(!level.adventure.isEmpty())adventure=true;
+            else if(level.tiles)tiles=true;
+            else rooms=true;
+        }
+        info["adventure"]=adventure;
+        info["hasTileLevels"]=tiles;
+        info["has3DLevels"]=rooms;
+    }
+    return info;
+}
+
 void Editor::buildApp(BuildTarget targetKind) {
     if(kingWorkspace && !king::usesFlow(project) && !nodeEditor->flowEditor->draft()) {
         bool check=targetKind==BuildTarget::Check;
@@ -4789,7 +4807,7 @@ void Editor::buildApp(BuildTarget targetKind) {
     if (output.isEmpty()) {attempt.clear();return;}
     const QFileInfo target(output);
     const QString app = package ? GamePackage::appName(name) : target.completeBaseName();
-    error = package ? GamePackage::write(output,app,game,opening.tiles.has_value(),opening.arena.has_value(),projectInfo(project),!world.flow.isEmpty()) : writeBytesToFile(output,game.module);
+    error = package ? GamePackage::write(output,app,game,opening.tiles.has_value(),opening.arena.has_value(),packageInfo(project,world),!world.flow.isEmpty()) : writeBytesToFile(output,game.module);
     if (!error.isEmpty()) { fail("Cannot write "+output + ": " + error); return; }
     report << "" << (package ? "Package ready" : "App built")
            << QString("SD game   %1%2%3 (%4 bytes)").arg(GamePackage::gamesDir,app,game.extension).arg(game.module.size());

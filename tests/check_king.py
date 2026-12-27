@@ -279,6 +279,9 @@ def check_authoring(work):
         return data, json.loads(data[offsets[17]:].split(b"\n", 1)[0])[1]
 
     assert not packed_player("blank.zip")[1]
+    with zipfile.ZipFile(Path(work)/"blank.zip") as archive:
+        controls = archive.read("README.txt")
+        assert b"Left and Right walk" in controls and b"to turn" not in controls
     paint = dict(operation="editSprite", kind="player", pixels=[[22, 18, "#ff00ccff"]])
     proposed = tool(preview=True, **paint)
     assert proposed["png"] != blank["png"] == tool(operation="sprite", kind="player")["png"]
@@ -314,6 +317,49 @@ def check_authoring(work):
     room.update(cast=[[9,119,194]], props=[[applied["source"],190,180]], spots=[spot("Gate", "@1")])
     edit("adventure.king", operation="editRoom", room=room, confirm=True)
     assert tool("project.inspect")["unreachable"] == []
+    pickup = dict(room, cast=[[6, 90, 194, "Jo"], [8, 119, 194, "Jo"]],
+                  props=[[applied["source"], 42, 180, {"item":"Fuse", "hide":True}]],
+                  spots=[dict(name="Fuse", owner="props:0", x=42, rules=[["Pick up", "", "", "Jo #3: Hello!"]])])
+    tool(operation="editRoom", room=pickup, preview=True)
+    assert tool(operation="inspect")["room"] == room
+    edit("adventure.king", operation="editRoom", room=pickup, confirm=True)
+    assert tool(operation="inspect")["vocabulary"] == ["Fuse"]
+    edit("graph.add_step", index=0, op="give", value="Unknown", preview=True, reject=True)
+    edit("graph.add_step", index=0, op="give", value="Fuse")
+    state = tool(operation="play", fromRoom=True, keys=["enter"]*2)
+    assert state["motion"]["poses"][8] == 3 and state["motion"]["poses"][6] != 3
+    state = tool(operation="play", fromRoom=True, keys=["enter"]*3+["i"])
+    assert state["motion"]["poses"][16] == -1 and state["motion"]["bag"] == [0,-1]
+    assert state["view"][6] == ["Fuse","Leave"] and not state["view"][9]
+    tool("build.package", path="fuse.zip")
+    with zipfile.ZipFile(Path(work)/"fuse.zip") as archive:
+        data = archive.read(next(n for n in archive.namelist() if n.endswith(".dat")))
+        offsets = json.loads(data.split(b"\n", 1)[0])
+        assert offsets[16]-offsets[15] == 1024
+        assert len(set(data[offsets[15]:offsets[16]])) > 1
+    edit("studio.undo")
+    edit("studio.undo")
+    assert tool(operation="inspect")["room"] == room
+    # Carry a project item through a door. The second room has no local prop.
+    def set_room(value):
+        edit("adventure.king", operation="editRoom", room=value, confirm=True)
+        save()
+    pickup["spots"][0]["rules"] = [["Carry", "", "Fuse @1", ""]]
+    set_room(pickup)
+    edit("project.open_level", room="scenes/Quay.picoscene")
+    assert tool(operation="inspect")["vocabulary"] == ["Fuse"]
+    edit("graph.update_node", index=0, op="use", value="Fuse")
+    edit("graph.add_step", index=0, op="take", value="Fuse")
+    save()
+    edit("project.open_level", room=start)
+    assert tool(operation="play", keys=["enter"]*2+["i"])["motion"]["bag"] == [0,-1]
+    used = tool(operation="play", keys=["enter"]*2+["i","enter"])
+    assert used["view"][0] == 0 and not used["flags"]
+    tool(operation="editRoom", room=room, preview=True, reject=True)
+    edit("project.open_level", room="scenes/Quay.picoscene")
+    set_room(quay)
+    edit("project.open_level", room=start)
+    set_room(room)
     document = check_sprite_sources(work)
     def shared(action, **args):
         return edit("adventure.king", operation="editSprite", kind="shared",
@@ -466,6 +512,10 @@ def check_authoring(work):
         edit("flow.save", graph=graph, overwrite=True)
         edit("project.open_level", room=start)
         tool("build.package", path=kind+".zip")
+        with zipfile.ZipFile(Path(work)/(kind+".zip")) as archive:
+            readme = archive.read("README.txt")
+            assert b"Left and Right walk" in readme
+            assert (b"Left and Right to turn" in readme) == (kind == "room")
         edit("play.project")
         assert tool("play.inspect")["game"]["adventure"]
         for _ in range(3):
@@ -590,6 +640,8 @@ with tempfile.TemporaryDirectory() as work:
         assert tool(operation="inspect")["dialogue"] == entries
         tool("project.create_level", name="Talk", kind="adventure", revision=tool("studio.status")["revision"])
         assert tool(operation="inspect")["room"]["name"] == "Talk"
+        assert tool(operation="play", fromRoom=True, keys=[])["view"][4:6] == ["", ""]
+        assert tool(operation="play", fromRoom=True, keys=["i"])["view"][5] == "Inventory is empty."
         server.stdin.close()
     press(king.OK)
     press(king.CANCEL)

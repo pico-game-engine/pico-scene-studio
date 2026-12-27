@@ -1,4 +1,5 @@
 #include "king.hpp"
+#include "adventure_items.hpp"
 #include "sprite_studio.hpp"
 #include "studio_tools.hpp"
 #include "king_panel.hpp"
@@ -203,6 +204,7 @@ bool validTokens(QJsonValue v,bool effects=false) {
         if(word.startsWith(effects ? '-' : '!')) word.remove(0,1);
         else if(effects && word.startsWith('@') && word.mid(1)==QString::number(word.mid(1).toInt()) && word.mid(1).toInt()>=0 && word.mid(1).toInt()<32) continue;
         if(word.startsWith("flag_") && word.contains(QRegularExpression("^flag_[A-Za-z0-9_]{1,28}$"))) continue;
+        if(itemToken(word))continue;
         if(word=="end" || word.startsWith('@') || !vocabulary().contains(word)) return false;
     }
     return true;
@@ -254,7 +256,12 @@ QString validateRoom(const Obj &room) {
         return "Use up to 64 prop sprites in a room.";
     for(auto raw:room["props"].toArray()) {
         auto row=raw.toArray();
-        if(row.size()!=3 || !row[0].isString() || !inside(row[1],0,319) || !inside(row[2],0,239))
+        if(row.size()==4) {
+            auto pickup=row.at(3).toObject();
+            if(pickup.size()!=2 || !itemToken(pickup.value("item").toString()) || !pickup.value("hide").isBool())
+                return "Use an inventory name starting with a capital letter, up to 28 letters, digits or underscores, and a hide setting.";
+        }
+        if((row.size()!=3 && row.size()!=4) || !row[0].isString() || !inside(row[1],0,319) || !inside(row[2],0,239))
             return "Check the prop sprite and position.";
     }
     if(room.contains("walk")) {
@@ -268,7 +275,9 @@ QString validateRoom(const Obj &room) {
     auto cast=room["cast"].toArray();
     for(int i=0;i<cast.size();++i) {
         auto row=cast[i].toArray();
-        if(row.size()!=3 || !inside(row[0],6,15) || characters.contains(row[0].toInt()) ||
+        if(row.size()==4 && (!label(row.at(3),24) || row.at(3).toString().contains(':') || row.at(3)=="Player"))
+            return "Use a speaker name of 1 to 24 printable letters without a colon. Player is reserved.";
+        if((row.size()!=3 && row.size()!=4) || !inside(row[0],6,15) || characters.contains(row[0].toInt()) ||
            !inside(row[1],16,304) || !inside(row[2],96,234)) return "Use each character once and keep its feet in the room.";
         characters.insert(row[0].toInt());
     }
@@ -294,7 +303,7 @@ QString validateRoom(const Obj &room) {
             auto row=a.toArray();
             if(row.size()!=4 || !label(row[0],48) || !row[3].isString()) return "Check the action name and dialogue.";
             auto verb=row[0].toString();
-            if(verb.startsWith('*') && (verb.size()<2 || !verb[1].isUpper() || !vocabulary().contains(verb.mid(1))))
+            if(verb.startsWith('*') && (verb.size()<2 || !verb[1].isUpper() || (!itemToken(verb.mid(1)) && !vocabulary().contains(verb.mid(1)))))
                 return "Unknown inventory item.";
             if(!validTokens(row[1]) || !validTokens(row[2],true))
                 return "Choose valid items or flags and at most one room exit or level completion.";
@@ -337,7 +346,7 @@ QString Project::load(const QString &manifest,const Obj &active) {
     auto header=QJsonDocument::fromJson(bytes(manifest)).object();
     const auto game=header["game"].toObject();
     const bool royal=game["king"].toBool();
-    art.blank=!royal && game["blankAdventure"].toBool();
+    art.blank=!royal && game["blankAdventure"].toBool(!game["adventure"].toBool());
     if(list.isEmpty()) return "Add an adventure room first.";
     auto root=QFileInfo(manifest).absoluteDir();
     slot="adventure-"+QUuid(header["assetProject"].toString()).toString(QUuid::WithoutBraces)+".sav";
@@ -345,6 +354,7 @@ QString Project::load(const QString &manifest,const Obj &active) {
     for(auto folder:{"assets","assets/graphics","scenes"})
         if(QFileInfo(root.filePath(folder)).isSymLink()) return "Keep artwork and scenes inside the project.";
     Array rooms,ids;
+    Array items;
     int opening=-1;
     for(auto raw:list) {
         auto entry=raw.toObject();
@@ -372,7 +382,11 @@ QString Project::load(const QString &manifest,const Obj &active) {
         Array spots;
         for(auto raw:r["spots"].toArray()) {
             auto spot=raw.toObject();
-            spot.remove("owner");
+            auto owner=spot.take("owner").toString();
+            if(owner.startsWith("props:")) {
+                auto pickup=r.value("props").toArray().at(owner.mid(6).toInt()).toArray().at(3).toObject();
+                if(pickup["hide"].toBool())spot["hide"]=pickup.value("item");
+            }
             spots.append(spot);
         }
         r["spots"]=spots;
@@ -386,11 +400,27 @@ QString Project::load(const QString &manifest,const Obj &active) {
                 auto p=raw.toArray();
                 auto key="props:"+QString::number(index++);
                 auto frames=art.clips.value(id).value(key);
-                if(frames.size()>1) {
+                auto pickup=p.at(3).toObject();
+                auto token=pickup.value("item").toString();
+                if(!token.isEmpty()) {
+                    if(!art.blank)return "Custom inventory requires a blank-origin adventure.";
+                    if(frames.isEmpty())frames.append(propImage(manifest,p[0].toString(),issue));
+                    if(!issue.isEmpty())return issue;
+                    if(!items.contains(token)) {
+                        auto icon=animation::canvas(32,32);
+                        auto scaled=frames.first().scaled(32,32,Qt::KeepAspectRatio,Qt::FastTransformation);
+                        QPainter(&icon).drawImage((32-scaled.width())/2,(32-scaled.height())/2,scaled);
+                        art.images.insert(QString("item%1.png").arg(items.size()),icon);
+                        items.append(token);
+                    }
+                }
+                if(frames.size()>1 || pickup["hide"].toBool()) {
                     QPoint at(p[1].toInt()-frames.first().width()/2,p[2].toInt()-frames.first().height());
                     art.loops[id].append(Track{16+int(loops.size()),at,frames});
                     auto clip=originalClips[key].toObject();
-                    loops.append(Array{frames.size(),clip.contains("holds")?clip.value("holds"):QJsonValue(clip["ticks"].toInt(1))});
+                    Array loop{frames.size(),clip.contains("holds")?clip.value("holds"):QJsonValue(clip["ticks"].toInt(1))};
+                    if(pickup["hide"].toBool())loop.append(token);
+                    loops.append(loop);
                     continue;
                 }
                 auto sprite=frames.isEmpty()?propImage(manifest,p[0].toString(),issue):frames.first();
@@ -418,7 +448,7 @@ QString Project::load(const QString &manifest,const Obj &active) {
     QString title=game["title"].toString("Adventure");
     title.replace(QRegularExpression("[^ -~]"),"?");
     script.original["info"]=Obj{{"ids",ids},{"start",opening>=0?opening:ids.first().toInt()},
-                                {"title",title.left(36)},{"king",royal},{"blank",art.blank}};
+                                {"title",title.left(36)},{"king",royal},{"blank",art.blank},{"items",items}};
     if(art.blank)return {};
     for(auto value:sources()["graphics"].toArray()) {
         auto file=QFileInfo(value.toString()).fileName();
@@ -448,7 +478,8 @@ Obj projectCommand(const QString &manifest,const Obj &room,const Obj &args,const
     auto result=command(args,path);
     if(op=="inspect") {
         result["room"]=room;
-        auto words=vocabulary().values();
+        auto words=data.art.blank
+            ? projectItems(room,roomList(manifest,issue)) : vocabulary().values();
         words.sort();
         result["vocabulary"]=Array::fromStringList(words);
     }
@@ -515,9 +546,10 @@ QByteArray pack(const Obj &story) {
     const bool blank=info["blank"].toBool();
     if(!blank)for(const auto &sprite:playerFrames()) writeImage(sprite);
     index.append(data.size());
-    if(!blank)for(int i=0;i<24;++i) {
+    const int icons=blank?info["items"].toArray().size():24;
+    for(int i=0;i<icons;++i) {
         auto slot=canvas(32,32);
-        slot.fill(QColor("#ffd68c"));
+        slot.fill(blank?QColor("#253349"):QColor("#ffd68c"));
         QPainter(&slot).drawImage(0,0,art("item",i));
         writeImage(slot,false);
     }
@@ -587,7 +619,7 @@ Obj build(const QString &path) {
     const auto title=info["title"].toString("A Slightly Dead King");
     const QString name=info["king"].toBool(true) ? "Game_SlightlyDeadKing" : GamePackage::appName(title);
     auto issue=GamePackage::write(tmp.filePath("game.zip"),name,game,false,false,
-                                  {{"king",info["king"].toBool(true)},{"board",3},{"title",title}});
+                                  {{"adventure",true},{"king",info["king"].toBool(true)},{"board",3},{"title",title}});
     if(!issue.isEmpty()) return error(issue);
     auto result=studio_mcp::writeNew(path,bytes(tmp.filePath("game.zip")));
     if(!result.contains("error")) {
@@ -821,6 +853,7 @@ public:
         auto offsets=motion["offsets"].toObject();
         for(const auto &layer:layers) {
             QPoint pos=layer.origin+QPoint(offsets[QString::number(layer.id)].toInt(),0);
+            if(poses[layer.id].toInt()<0)continue;
             const auto &image=layer.frames.at(poses[layer.id].toInt());
             p.drawImage(QRect(pos*2,image.size()*2),image);
         }
@@ -928,12 +961,20 @@ public:
         const QColor ink=blank?QColor(Qt::white):QColor("#41172c");
         const QColor wine=blank?QColor(Qt::white):QColor("#842337");
         if(!bag.isEmpty()) {
-            p.drawImage(QRect(0,384,640,256),panel(true));
+            if(blank)p.fillRect(QRect(0,384,640,256),Qt::black);
+            else p.drawImage(QRect(0,384,640,256),panel(true));
             font(21,true);
             text(32,406,576,31,state[4].toString(),wine,Qt::AlignCenter);
             int first=cursor/12*12;
             for(int i=first;i<first+12 && i<bag.size();++i) {
                 QRect slot(54+(i%6)*90,442+((i-first)/6)*74,72,72);
+                if(blank) {
+                    p.fillRect(slot,i==cursor?Qt::white:Qt::black);
+                    p.fillRect(slot.adjusted(3,3,-3,-3),QColor("#253349"));
+                    if(bag[i].toInt()<0)text(slot.x(),slot.y(),72,72,"×",ink,Qt::AlignCenter);
+                    else p.drawImage(slot.adjusted(4,4,-4,-4),art("item",bag[i].toInt()));
+                    continue;
+                }
                 p.fillRect(slot,i==cursor ? wine : QColor("#ad623e"));
                 p.fillRect(slot.adjusted(3,3,-3,-3),i==cursor ? gold : QColor("#ffd68c"));
                 p.drawImage(slot.adjusted(4,4,-4,-4),art("item",bag[i].toInt()));

@@ -1,5 +1,8 @@
 #include "king_workspace.hpp"
+#include "tool_form.hpp"
+#include "studio_tools.hpp"
 #include "king.hpp"
+#include "adventure_items.hpp"
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -195,7 +198,15 @@ void Workspace::removeNode(Obj node) {
 void Workspace::nodeDialog(Obj node,bool add,QString operation) {
     QString issue;
     auto rooms=roomList(manifest,issue);
-    QDialog dialog(this);
+    auto &dialog=*new ToolForm(this);
+    auto error=new QLabel;
+    error->setWordWrap(true);
+    error->setTextFormat(Qt::PlainText);
+    auto valid=[this,base=room,error]{
+        if(base==room)return true;
+        error->setText("Room changed. Reopen the step before applying.");
+        return false;
+    };
     dialog.setWindowTitle(add?"Add step":"Edit "+node["title"].toString());
     auto form=new QFormLayout(&dialog);
     auto kind=new QComboBox;
@@ -204,14 +215,20 @@ void Workspace::nodeDialog(Obj node,bool add,QString operation) {
     if(add && !operation.isEmpty())kind->setCurrentIndex(kind->findData(operation));
     if(!add) kind->setCurrentIndex(kind->findData(node["op"].toString()));
     form->addRow("Operation",kind);
+    auto tip=new QLabel("To create a bag item, edit a prop and set Inventory item. Other typed names create flags.");
+    tip->setWordWrap(true);
+    form->addRow(tip);
     auto value=new QComboBox;
     value->setEditable(true);
     auto text=new QPlainTextEdit;
     form->addRow("Value",value);
     form->addRow("Pages",text);
-    auto update=[&]{
+    const auto items=projectItems(room,rooms);
+    const bool blank=projectInfo(manifest)["blankAdventure"].toBool();
+    auto update=[=]{
         auto op=kind->currentData().toString();
         auto original=!add && node["op"]==op ? node["value"].toString() : QString();
+        tip->setVisible(blank && op!="say" && op!="interact" && op!="go" && op!="end");
         form->setRowVisible(value,op!="say" && op!="end");
         form->setRowVisible(text,op=="say");
         text->setPlainText(QString(original).replace('|','\n'));
@@ -225,7 +242,7 @@ void Workspace::nodeDialog(Obj node,bool add,QString operation) {
             value->setCurrentIndex(value->findData(original));
         } else {
             if(op!="interact") {
-                auto words=flagNames();
+                auto words=blank?items:flagNames();
                 for(auto raw:king::graph(room,rooms)["nodes"].toArray()) {
                     auto name=raw.toObject()["value"].toString();
                     if(name.startsWith("flag_") && !words.contains(name))words.append(name);
@@ -250,33 +267,40 @@ void Workspace::nodeDialog(Obj node,bool add,QString operation) {
     auto buttons=new QDialogButtonBox(QDialogButtonBox::Apply|QDialogButtonBox::Cancel);
     if(!add && node["field"]!=0) {
         auto remove=buttons->addButton("Remove step…",QDialogButtonBox::DestructiveRole);
-        connect(remove,&QPushButton::clicked,&dialog,[&]{
+        connect(remove,&QPushButton::clicked,&dialog,[=,&dialog]{
+        if(!valid())return;
             if(QMessageBox::question(&dialog,"Remove step","Remove this step from the action?",
                 QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes)return;
             auto draft=room;
             auto err=changeNode(draft,rooms,"graph.remove",node);
             if(err.isEmpty())err=apply(draft);
             if(err.isEmpty())dialog.accept();
-            else QMessageBox::warning(&dialog,"Node Editor",err);
+            else error->setText(err);
         });
     }
+    form->addRow(error);
     form->addRow(buttons);
     connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
-    connect(buttons->button(QDialogButtonBox::Apply),&QPushButton::clicked,&dialog,[&]{
+    connect(buttons->button(QDialogButtonBox::Apply),&QPushButton::clicked,&dialog,[=,&dialog]{
+        if(!valid())return;
         auto op=kind->currentData().toString();
         auto v=op=="say"?text->toPlainText().replace('\n','|'):op=="go"?value->currentData().toString():value->currentText();
         if(op!="say" && op!="go" && op!="interact" && op!="end") {
             if(value->currentIndex()>=0 && value->currentText()==value->itemText(value->currentIndex()))v=value->currentData().toString();
-            else if(!v.isEmpty() && !v.startsWith("flag_"))v="flag_"+v.trimmed().replace(' ','_');
+            else if(!v.isEmpty() && !v.startsWith("flag_")) {
+                v=v.simplified().replace(' ','_');
+                const auto match=items.indexOf(v);
+                if(match<0)v="flag_"+v;
+            }
         }
         auto draft=room;
         auto err=changeNode(draft,rooms,add?"graph.add_step":"graph.update_node",
             {{"index",node["index"]},{"op",op},{"value",v}});
         if(err.isEmpty()) err=apply(draft);
         if(err.isEmpty()) dialog.accept();
-        else QMessageBox::warning(&dialog,"Node Editor",err);
+        else error->setText(err);
     });
     dialog.resize(460,dialog.sizeHint().height());
-    dialog.exec();
+    dialog.present();
 }
 } // namespace king

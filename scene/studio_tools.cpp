@@ -260,7 +260,11 @@ QStringList projectScenes(const QString &manifest) {
 
 QJsonObject projectInfo(const QString &manifest) {
     if (manifest.isEmpty()) return {};
-    return game_input::readSettings(readJson(manifest,flow::manifestLimit).value("game").toObject());
+    auto info=game_input::readSettings(readJson(manifest,flow::manifestLimit).value("game").toObject());
+    // Converted scenes and older non-adventure examples predate this setting.
+    if(!info.contains("blankAdventure") && !info.value("king").toBool() && !info.value("adventure").toBool())
+        info["blankAdventure"]=true;
+    return info;
 }
 QString mergeProjectSettings(QJsonObject &info,const QJsonObject &patch) {
     if(patch.isEmpty()) return "Provide at least one project setting.";

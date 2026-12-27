@@ -22,8 +22,8 @@ public:
     QPointer<QWidget> target;
     std::function<void(bool)> visibility;
     explicit SpritePage(QWidget *owner):ToolForm(owner),target(owner) {}
-    static bool resume(QWidget *owner,const QString &key) {
-        auto *shelf=spriteShelf(owner);
+    static bool resume(QWidget *owner,const QString &key,ToolShelf *shelf=nullptr) {
+        if(!shelf)shelf=spriteShelf(owner);
         if(!shelf || key.isEmpty())return false;
         for(int i=0;i<shelf->count();++i) {
             auto *page=dynamic_cast<SpritePage*>(shelf->form(i));
@@ -34,14 +34,15 @@ public:
         }
         return false;
     }
-    void openTab(QString key={},bool keepDraft=false) {
+    void openTab(QString key={},bool keepDraft=false,ToolShelf *shelf=nullptr) {
         setProperty("spriteTarget",key);
         if(!keepDraft && target) {
             connect(target,&QObject::destroyed,this,&QDialog::reject);
             if(auto *form=qobject_cast<QDialog*>(target.data()))
                 connect(form,&QDialog::finished,this,&QDialog::reject);
         }
-        if(auto *shelf=spriteShelf(target)) {
+        if(!shelf)shelf=spriteShelf(target);
+        if(shelf) {
             shelf->showForm(this);
         } else {
             // Standalone component tests have no Studio host.

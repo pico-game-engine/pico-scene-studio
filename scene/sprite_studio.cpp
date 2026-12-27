@@ -1,3 +1,4 @@
+#include "sprite_file.hpp"
 #include "sprite_studio.hpp"
 #include "sprite_drafts.hpp"
 #include "item_shortcuts.hpp"
@@ -67,7 +68,7 @@ QPixmap thumbnail(const QImage &frame,int side) {
 class Grid final : public QWidget {
 public:
     Grid() {
-        setMinimumSize(160,148);
+        setMinimumSize(90,110);
         setObjectName("AdventurePixels");setAccessibleName("Sprite pixels");
         setFocusPolicy(Qt::StrongFocus);setMouseTracking(true);setCursor(Qt::CrossCursor);
         setToolTip("Left draws · Right erases · Shift-click samples · Menu or Shift+F10 for frame commands · Wheel zooms · Middle-drag pans · Esc cancels a stroke");
@@ -277,31 +278,7 @@ private:
 
 
 namespace {
-// Use Qt's file controls inside a workspace tab. Closing the page cancels
-// the request and a closed owner cannot receive a late selection.
-static void pickFile(QWidget *owner,QString title,QString filter,QString saveAs,
-                     std::function<void(QString)> use) {
-    if(SpritePage::resume(owner,title))return;
-    auto *page=new SpritePage(owner);
-    page->setWindowTitle(title);
-    auto *layout=new QVBoxLayout(page);
-    auto *picker=new QFileDialog(page,title,{},filter);
-    picker->setOption(QFileDialog::DontUseNativeDialog);
-    picker->setWindowFlags(Qt::Widget);
-    picker->setFileMode(saveAs.isEmpty()?QFileDialog::ExistingFile:QFileDialog::AnyFile);
-    if(!saveAs.isEmpty()) {
-        picker->setAcceptMode(QFileDialog::AcceptSave);
-        picker->selectFile(saveAs);
-        picker->setDefaultSuffix(QFileInfo(saveAs).suffix());
-    }
-    layout->addWidget(picker);
-    QObject::connect(picker,&QFileDialog::fileSelected,page,[page,use](const QString &path){
-        page->accept();use(path);
-    });
-    QObject::connect(picker,&QDialog::rejected,page,&QDialog::reject);
-    page->openTab(title);
-    picker->show();
-}
+
 
 struct State {Sequence seq;int index;};
 class Animator final : public SpritePage {
@@ -375,7 +352,7 @@ class Animator final : public SpritePage {
         a->setFocus();a->selectAll();
     }
     const bool compact=screen()->availableGeometry().height()<680 || spriteShelf(parentWidget());
-    const int previewSize=compact?76:132;
+    int previewSize=compact?76:132;
     using Run=std::function<void()>;
     QAction *action(QMenu *menu,QString text,QString key,Run run,QIcon icon={}) {
         auto *a=new QAction(icon,text,this);
@@ -655,7 +632,7 @@ class Animator final : public SpritePage {
         for(int i=0;i<colors.size();++i) {
             auto c=colors[i];
             auto *b=new QToolButton;
-            b->setFixedSize(29,compact?16:20);
+            b->setFixedSize(compact?20:29,compact?14:20);
             QString label=c.alpha()?c.name():"Transparent";
             b->setAccessibleName(label);b->setToolTip(label);
             b->setStyleSheet("background:"+label+";border:1px solid #718189;border-radius:3px;");
@@ -828,6 +805,22 @@ class Animator final : public SpritePage {
             resetRange();grid->selection={};grid->fit();refresh();
         });
     }
+    void resizeEvent(QResizeEvent *event) override {
+        SpritePage::resizeEvent(event);
+        if(auto *bar=findChild<QWidget*>("DrawingShortcuts"))
+            bar->setVisible(width()>=460 && height()>=420);
+        if(auto *all=findChild<QToolButton*>("SpriteCommands"))
+            all->setToolButtonStyle(width()<365?Qt::ToolButtonIconOnly:Qt::ToolButtonTextBesideIcon);
+        if(compact) {
+            const bool small=height()<395;
+            previewSize=small?46:76;
+            preview->setFixedSize(previewSize+2,previewSize+2);
+            strip->setGridSize(small?QSize(70,43):QSize(76,55));
+            strip->setIconSize(small?QSize(24,24):QSize(34,34));
+            strip->setFixedHeight(small?65:79);
+            if(!seq.frames.isEmpty() && pose<seq.frames.size())showPose();
+        }
+    }
     void report(const QString &message) {
         auto *notice=findChild<QLabel*>("SpriteNotice");
         if(!notice) {
@@ -881,12 +874,23 @@ public:
     Animator(QWidget *parent,Sequence draft,Apply fn,int initial)
         :SpritePage(parent),apply(std::move(fn)),seq(std::move(draft)),index(initial),pose(initial) {
         setWindowTitle(seq.title);setObjectName("SpriteAnimatorPage");
-        auto *layout=new QVBoxLayout(this);layout->setSpacing(compact?2:5);
+        auto *outer=new QVBoxLayout(this);
+        outer->setContentsMargins(2,2,2,2);
+        outer->setSpacing(2);
+        auto *scroll=new QScrollArea;
+        scroll->setFrameShape(QFrame::NoFrame);
+        scroll->setWidgetResizable(true);
+        scroll->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Ignored);
+        auto *content=new QWidget;
+        auto *layout=new QVBoxLayout(content);layout->setSpacing(compact?2:5);
+        scroll->setWidget(content);
+        outer->addWidget(scroll,1);
         if(compact) {
             layout->setContentsMargins(5,5,5,5);
             setStyleSheet("QToolButton,QPushButton { padding:0px 3px; }");
             strip->setIconSize({34,34});strip->setGridSize({76,55});strip->setFixedHeight(79);
         }
+        ribbon->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
         layout->addWidget(ribbon);
         ribbon->problems->hide();
         ribbon->search->setToolTip("Search sprite commands · Ctrl+Shift+P");
@@ -899,6 +903,9 @@ public:
             grid->setFocus();
         };
         auto *all=new QToolButton;
+        all->setObjectName("SpriteCommands");
+        all->setIcon(studio_icons::glyph(studio_icons::Mark::More));
+        all->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
         all->setText("Commands");all->setAccessibleName("Sprite commands");
         all->setPopupMode(QToolButton::InstantPopup);all->setMenu(commands);
         all->setToolTip("All sprite commands · F10 shows ribbon key tips");
@@ -908,8 +915,13 @@ public:
         redo->setShortcuts({QKeySequence("Ctrl+Shift+Z"),QKeySequence("Ctrl+Y")});
         group(0,"History",{undo,redo});
         auto *body=new QHBoxLayout;
-        auto *tools=new QVBoxLayout;tools->setSpacing(compact?1:3);
-        setupDrawing(tools);body->addLayout(tools);
+        auto *bar=new QWidget;
+        auto *tools=new QVBoxLayout(bar);
+        tools->setContentsMargins(0,0,0,0);
+        tools->setSpacing(compact?1:3);
+        setupDrawing(tools);
+        body->addWidget(bar);
+        bar->setObjectName("DrawingShortcuts");
         body->addWidget(grid,1);
         auto *side=new QVBoxLayout;side->setSpacing(compact?2:5);setupPreview(side);body->addLayout(side);
         layout->addLayout(body,1);
@@ -929,9 +941,21 @@ public:
             connect(allTimes,&QPushButton::clicked,this,[this]{change({{"ticks",duration->value()}});grid->setFocus();});
         } else {
             duration->setParent(this);duration->hide();
-            details->addWidget(new QLabel(seq.tile?"Fixed tile slots":"Fixed gameplay poses"));
+            auto *hint=new QLabel(seq.tile?"Fixed tile slots":"Fixed gameplay poses");
+            hint->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
+            hint->setToolTip(hint->text());
+            details->addWidget(hint,1);
+            if(compact)hint->hide();
         }
-        layout->addLayout(details);layout->addWidget(strip);
+        if(compact && seq.prop) {
+            // Keep the layer picker and timing fields reachable independently.
+            auto *timing=new QHBoxLayout;
+            timing->addStretch();
+            while(details->count()>3)timing->addItem(details->takeAt(3));
+            layout->addLayout(details);
+            layout->addLayout(timing);
+        } else layout->addLayout(details);
+        layout->addWidget(strip);
         setupFrames();
         auto *exportSheet=action(commands,"Export sheet…","Ctrl+E",[this]{save(false);},author::icon(Icon::Export));
         auto *saveDraft=action(commands,apply?"Apply":"Save sprite…","Ctrl+S",[this]{acceptDraft();});
@@ -963,7 +987,9 @@ public:
         status->setText("Right erases · Shift picks · Wheel zooms");
         status->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
         bottom->addWidget(status,1);bottom->addWidget(footer);
-        layout->addLayout(bottom);
+        outer->addLayout(bottom);
+        // F1 and Commands retain the shortcut list when the dock is narrow.
+        if(compact)help->hide();
         grid->info=[this](QString s){status->setText(s);};
         grid->preview=[this](const QImage &frame){preview->setPixmap(thumbnail(frame,previewSize));};
         grid->composite=[this](const QImage &image){return seq.composite(index,image);};

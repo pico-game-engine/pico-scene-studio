@@ -158,8 +158,13 @@ QString write(const QString &path, const QString &name, const Build &game, bool 
         : arena ? "Move with Up/Down, turn with Left/Right and press Center to fire. Clear all rivals before your shield runs out. Press Center to restart."
         : "Use Up and Down to walk, Left and Right to turn, and Center to interact.";
     if (flow) {
-        if (tiles) controls="Move with the arrows and follow the goal shown at the start of each level.";
+        if (info["hasTileLevels"].toBool(tiles)) controls="Move with the arrows and follow the goal shown at the start of each level.";
+        else if (!info["has3DLevels"].toBool(true)) controls.clear();
         controls="Use Up and Down to choose a menu item and Center to select or continue. "+controls;
+    }
+    if (info["adventure"].toBool() && !info["king"].toBool()) {
+        const QString adventure="In adventure rooms, Left and Right walk, Enter interacts or advances dialogue, and arrows select. I opens inventory, M looks around, H gives a hint and Esc cancels. S saves and L loads.";
+        controls=flow ? controls+" "+adventure : adventure;
     }
     if (info["king"].toBool())
         controls="Arrows walk and select. Enter interacts. I opens the bag, H gives a hint, M opens Look around. Use arrows to move the lens and Enter to examine. Esc opens the journal or cancels. S saves and L loads.";

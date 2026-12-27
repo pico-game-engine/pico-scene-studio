@@ -127,6 +127,8 @@ SceneRibbon::SceneRibbon(QWidget *parent,QStringList labels,QString settingsPref
     problems->setIcon(studio_icons::glyph(studio_icons::Mark::Issues));
     quick->addWidget(problems);
     modeButton=popup(header,"Ribbon");
+    modeButton->setAccessibleName("Ribbon");
+    modeButton->setIcon(studio_icons::glyph(studio_icons::Mark::Ribbon));
     modeButton->setToolTip("Ribbon display and groups · F10 shows keyboard hints");
     auto *choice=new QActionGroup(this);
     for(auto name:{"Expanded","Compact","Collapsed"}) {
@@ -401,6 +403,8 @@ void SceneRibbon::updateLayout() {
 void SceneRibbon::layoutRibbon() {
     if(!ready)return;
     int w=width();
+    for(auto *button:{modeButton,tabMenu})
+        button->setToolButtonStyle(w<300?Qt::ToolButtonIconOnly:Qt::ToolButtonTextBesideIcon);
     // Prefer a complete tab strip. The star keeps all pins reachable when
     // individual shortcuts would force tabs off the edge.
     search->setText(w<1100?"Search":"Search commands…");

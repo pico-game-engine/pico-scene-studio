@@ -2125,7 +2125,7 @@ class NodeWorkspace final : public NodeEditor {
         switcher->setVisible(!scene.tiles || !standalone);
         scope->setTabVisible(1,!scene.tiles && scene.adventure.isEmpty());
         scope->setTabEnabled(2,!standalone);
-        scope->setTabToolTip(2,standalone?"Open a project to edit its Game Flow.":"Connect screens and levels.");
+        scope->setTabToolTip(2,standalone?"Open a project to edit its Game Flow.":"Connect adventure rooms with tile maps or 3D scenes. Keep the other type disconnected.");
         const bool switched=object->setTarget(available ? index : -1,manifest);
         scope->setTabEnabled(1,available);
         scope->setTabText(1,available ? "Object · "+name : "Select one prop");

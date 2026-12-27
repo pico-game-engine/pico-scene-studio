@@ -86,7 +86,7 @@ def adv_world(draw, view, motion, dirty):
             layer[6] = (x, y)
             if prev != frame:
                 layer[7] = frame
-                layer[8] = adv_texture(base+frame*w*h, w, h)
+                layer[8] = None if frame < 0 else adv_texture(base+frame*w*h, w, h)
     focus = motion['focus']
     old_focus = adv_previous[1]['focus'] if adv_previous else []
     if focus != old_focus:
@@ -112,7 +112,7 @@ def adv_world(draw, view, motion, dirty):
             adv_file.readinto(adv_buffer)
         for layer in adv_layers:
             x, y = layer[6]
-            if y < top+16 and y+layer[4] > top:
+            if layer[8] is not None and y < top+16 and y+layer[4] > top:
                 adv_canvas.blit(layer[8], x, y-top, 227)
         if focus and focus[1]-14 < top+16 and focus[1]+22 > top:
             if adv_game.blank:
@@ -159,6 +159,22 @@ def adv_caption(draw, pos, line, ink, size=1):
 
 def adv_grid(draw, view, bag):
     cursor = view[7]
+    if adv_game.blank:
+        draw.fill_rectangle(Vector(0,192),Vector(320,128),0)
+        first = cursor//12*12
+        for i in range(first, min(first+12, len(bag))):
+            x, y = 29+i%6*45, 223+((i-first)//6)*37
+            if i==cursor:
+                draw.fill_rectangle(Vector(x-2,y-2),Vector(36,36),0xffff)
+            if bag[i] < 0:
+                draw.fill_rectangle(Vector(x,y),Vector(32,32),0)
+                adv_caption(draw,Vector(x+12,y+8),'X',0xffff)
+            else:
+                adv_icon(draw,bag[i],x,y)
+        adv_caption(draw,Vector(16,202),view[4][:35],0xffff)
+        adv_caption(draw,Vector(24,296),view[6][cursor],0xffff)
+        adv_caption(draw,Vector(254,296),'%d/%d' % (cursor+1,len(bag)),0xffff)
+        return
     adv_panel(draw,True)
     adv_caption(draw,Vector(160-len(view[4])*4,203),view[4],0x8025,1)
     first = cursor//12*12

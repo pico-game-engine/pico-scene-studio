@@ -117,6 +117,8 @@ QString createProject(const QString &folder, const PlayWorld &world, const Libra
     project_assets::Store assets(QDir(stage.path()));
     header["hud"] = world.hud.json();
     auto settings=metadata;
+    if(!settings.contains("blankAdventure") && !settings.value("king").toBool() && !settings.value("adventure").toBool())
+        settings["blankAdventure"]=true;
     if(!settings.contains("inputs") && !world.target.inputs.isEmpty())
         settings["inputs"]=world.target.inputs;
     header["game"] = settings;

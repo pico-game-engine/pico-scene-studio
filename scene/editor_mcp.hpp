@@ -1282,7 +1282,7 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
             const auto app=GamePackage::appName(QFileInfo(target).completeBaseName());
             output=game.details(app);
             issue=GamePackage::write(target,app,game,
-                opening.tiles.has_value(),opening.arena.has_value(),projectInfo(project),!world.flow.isEmpty());
+                opening.tiles.has_value(),opening.arena.has_value(),packageInfo(project,world),!world.flow.isEmpty());
             if(!issue.isEmpty()) return failed(issue);
             packageRevision=revision;
             packagePath=target;

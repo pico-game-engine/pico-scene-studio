@@ -1,4 +1,6 @@
 #include "king_workspace.hpp"
+#include "sprite_file.hpp"
+#include <QCheckBox>
 #include "sprite_studio.hpp"
 #include "king.hpp"
 #include "canvas_feedback.hpp"
@@ -43,6 +45,12 @@ QString actorLabel(bool blank,int id,bool variant=false) {
     auto label=actors.value(id-6);
     if(variant && (id==6 || id==7))label+=id==6?" · living":" · skeleton";
     return label;
+}
+QString castLabel(bool blank,const Array &row,bool distinguish=false) {
+    auto fallback=actorLabel(blank,row.at(0).toInt());
+    auto name=row.at(3).toString();
+    if(name.isEmpty() || !blank)return fallback;
+    return distinguish?name+" · "+fallback:name;
 }
 QImage actorPreview(const QString &manifest,bool blank,int id) {
     if(blank) {
@@ -186,9 +194,19 @@ class Map final : public QWidget {
             p.setPen(on ? QColor("#23152e") : Qt::white);
             p.drawText(QRect(pos-QPoint(11,11),QSize(22,22)),Qt::AlignCenter,QString::number(i+1));
         }
+        if(selected>=0 && selected<points.size() && !selectionName.isEmpty()) {
+            auto label=fontMetrics().elidedText(selectionName,Qt::ElideRight,frame().width()/2);
+            auto at=pixel(points[selected]);
+            int w=fontMetrics().horizontalAdvance(label)+12;
+            QRect tag(qBound(frame().left(),at.x()-w/2,qMax(frame().left(),frame().right()-w)),
+                      qMax(frame().top(),at.y()-38),w,21);
+            p.fillRect(tag,QColor("#162338"));p.setPen(Qt::white);
+            p.drawText(tag,Qt::AlignCenter,label);
+        }
         paintDrop(p);
     }
 public:
+    QString selectionName;
     int selectedSprite=-1;
     bool placing=false,castDrop=false,over=false;
     QImage ghost;
@@ -447,7 +465,7 @@ void Workspace::refresh() {
             name=row[2].toString();
             map->points.append({row[0].toInt(),row[1].toInt()});
         } else if(mode==Cast || mode==Props) {
-            name=mode==Cast?actorLabel(map->blank,row[0].toInt()):QFileInfo(row[0].toString()).completeBaseName();
+            name=mode==Cast?castLabel(map->blank,row,true):QFileInfo(row[0].toString()).completeBaseName();
             map->points.append({row[1].toInt(),row[2].toInt()});
         } else name="Hint · "+row[1].toString();
         item->setText(0,QString::number(i+1)+"   "+name);
@@ -463,6 +481,7 @@ void Workspace::describe() {
     int mode=section->currentIndex();
     int index=tree->indexOfTopLevelItem(item && item->parent()?item->parent():item);
     map->selected=index;
+    map->selectionName=mode==Cast && map->blank && tree->currentItem()?tree->currentItem()->toolTip(0):QString();
     map->selectedSprite=-1;
     if(index>=0 && (mode==Cast || mode==Props))
         map->selectedSprite=index+(mode==Cast?room["props"].toArray().size():0);
@@ -657,7 +676,7 @@ bool Workspace::eventFilter(QObject *obj,QEvent *event) {
                         auto mode=map->spriteMode(sprite);
                         int i=map->spriteIndex(sprite);
                         auto row=room[keys[mode]].toArray().at(i).toArray();
-                        auto name=mode==Cast?actorLabel(map->blank,row[0].toInt()):QFileInfo(row[0].toString()).fileName();
+                        auto name=mode==Cast?castLabel(map->blank,row,true):QFileInfo(row[0].toString()).fileName();
                         choices.addAction(QString("Edit %1 · %2…").arg(i+1).arg(name.replace("&","&&")),
                             this,[this,mode,i]{section->setCurrentIndex(mode);choose(i);edit();});
                         choices.addAction("Edit sprite and animation · "+name+"…",this,[this,mode,i]{section->setCurrentIndex(mode);choose(i);editSprite();});
@@ -711,7 +730,7 @@ QJsonArray entries(const QJsonObject &room,const QString &manifest) {
         for(int i=0;i<list.size();++i) {
             auto value=list.at(i);
             auto name=mode==Interactions ? value.toObject()["name"].toString() :
-                      mode==Scenery ? value.toArray()[2].toString() : mode==Props ? QFileInfo(value.toArray()[0].toString()).completeBaseName() : actorLabel(blank,value.toArray()[0].toInt());
+                      mode==Scenery ? value.toArray()[2].toString() : mode==Props ? QFileInfo(value.toArray()[0].toString()).completeBaseName() : castLabel(blank,value.toArray(),true);
             result.append(QJsonObject{{"mode",mode},{"index",i},{"name",name}});
         }
     }
@@ -738,14 +757,14 @@ void Workspace::openEntry(const QJsonObject &entry) {
             return;
         }
     }
-    QMessageBox::information(this,"Adventure","The entry changed. Refresh Project Explorer.");
+    detail->setPlainText("The entry changed. Refresh Project Explorer.");
 }
 
 void Workspace::commit(QJsonObject draft) {
     auto issue=apply(draft);
     if(!issue.isEmpty()) {
         refresh();
-        QMessageBox::warning(this,"Adventure",issue);
+        detail->setPlainText(issue);
     }
 }
 
@@ -790,10 +809,10 @@ void Workspace::addEntry(QPoint point,bool action) {
         for(auto raw:list) used.insert(raw.toArray().at(0).toInt());
         int id=6;
         while(used.contains(id)) ++id;
-        if(id>15) {QMessageBox::information(this,"Characters","All characters are in this room.");return;}
+        if(id>15) {detail->setPlainText("All characters are in this room.");return;}
         if(picked.isValid())id=picked.toInt();
         if(used.contains(id)) {
-            QMessageBox::information(this,"Character already placed","Each character can appear once in a room. Select the existing character to move it or edit its poses.");
+            detail->setPlainText("Each character can appear once in a room. Select the existing character to move it or edit its poses.");
             return;
         }
         list.append(Array{id,point.x(),point.y()});
@@ -804,11 +823,7 @@ void Workspace::addEntry(QPoint point,bool action) {
     }
     draft[keys[mode]]=list;
     form(draft,mode,index,child,title);
-    if(!action && index<tree->topLevelItemCount() && !currentTool.isEmpty())tool("Select");
-    if(index<tree->topLevelItemCount()) {
-        auto parent=tree->topLevelItem(index);
-        if(child<0 || child<parent->childCount()) tree->setCurrentItem(child<0?parent:parent->child(child));
-    }
+
 }
 
 void Workspace::removeEntry() {
@@ -852,7 +867,10 @@ void Workspace::removeEntry() {
 }
 
 void Workspace::editBackground() {
-    QDialog dialog(this);
+    auto &dialog=*new ToolForm(this);
+    auto error=new QLabel;
+    error->setWordWrap(true);
+    error->setTextFormat(Qt::PlainText);
     dialog.setWindowTitle("Room background");
     auto layout=new QVBoxLayout(&dialog);
     auto combo=new QComboBox;
@@ -874,8 +892,9 @@ void Workspace::editBackground() {
     note->setWordWrap(true);
     layout->addWidget(note);
     auto buttons=new QDialogButtonBox(QDialogButtonBox::Apply|QDialogButtonBox::Cancel);
+    layout->addWidget(error);
     layout->addWidget(buttons);
-    auto update=[&]{
+    auto update=[=]{
         auto value=combo->currentData().toString();
         QString issue;
         QImage image;
@@ -885,17 +904,21 @@ void Workspace::editBackground() {
         buttons->button(QDialogButtonBox::Apply)->setEnabled(!image.isNull() && combo->currentIndex()>=0);
     };
     connect(combo,&QComboBox::currentIndexChanged,&dialog,update);
-    connect(load,&QPushButton::clicked,&dialog,[&]{
-        auto path=QFileDialog::getOpenFileName(&dialog,"Import room artwork",{},"PNG images (*.png)");
-        if(path.isEmpty())return;
-        auto draft=room;
-        auto issue=importBackground(manifest,path,draft,true);
-        if(!issue.isEmpty()) {QMessageBox::warning(&dialog,"Import",issue);return;}
-        combo->addItem("Import · "+QFileInfo(path).fileName(),path);
-        combo->setCurrentIndex(combo->count()-1);
+    connect(load,&QPushButton::clicked,&dialog,[=,&dialog]{
+        sprites::pickFile(&dialog,"Import room artwork","PNG images (*.png)",{},[=](QString path){
+            if(path.isEmpty())return;
+            auto draft=room;
+            auto issue=importBackground(manifest,path,draft,true);
+            if(!issue.isEmpty()) {error->setText(issue);return;}
+            combo->addItem("Import · "+QFileInfo(path).fileName(),path);
+            combo->setCurrentIndex(combo->count()-1);
+        });
     });
     connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
-    connect(buttons->button(QDialogButtonBox::Apply),&QPushButton::clicked,&dialog,[&]{
+    connect(buttons->button(QDialogButtonBox::Apply),&QPushButton::clicked,&dialog,[=,&dialog,base=room]{
+        if(base.value("background")!=room["background"] || base.value("id")!=room["id"]) {
+            error->setText("Background changed. Reopen this tool.");return;
+        }
         auto draft=room;
         auto value=combo->currentData().toString();
         QString issue;
@@ -903,10 +926,10 @@ void Workspace::editBackground() {
         else if(value!=original) draft["background"]=value;
         if(issue.isEmpty()) issue=apply(draft);
         if(issue.isEmpty()) dialog.accept();
-        else QMessageBox::warning(&dialog,"Background",issue);
+        else error->setText(issue);
     });
     update();
-    dialog.exec();
+    dialog.present();
 }
 
 void Workspace::edit() {
@@ -917,20 +940,25 @@ void Workspace::edit() {
     int index=tree->indexOfTopLevelItem(item->parent()?item->parent():item);
     form(room,mode,index,item->parent()?item->parent()->indexOfChild(item):-1,"Edit "+item->text(0));
 }
-void Workspace::form(QJsonObject draft,int mode,int index,int child,QString title) {
+void Workspace::form(QJsonObject initial,int mode,int index,int child,QString title) {
+    auto &dialog=*new ToolForm(this);
+    auto error=new QLabel;
+    error->setWordWrap(true);
+    error->setTextFormat(Qt::PlainText);
+    auto &draft=dialog.keep<QJsonObject>(initial);
     auto key=keys[mode];
     if(mode==Story) {
         key=index==0?"intro":index<4?"endings":"hints";
         index-=index<4?1:4;
     }
-    auto list=draft[key].toArray();
-    auto row=index<0?Array{}:list.at(index).toArray();
-    auto spot=mode==Interactions?list.at(index).toObject():QJsonObject{};
-    auto rules=spot["rules"].toArray();
+    auto &list=dialog.keep<Array>(draft.value(key).toArray());
+    auto &row=dialog.keep<Array>(index<0?Array{}:list.at(index).toArray());
+    auto &spot=dialog.keep<QJsonObject>(mode==Interactions?list.at(index).toObject():QJsonObject{});
+    auto &rules=dialog.keep<Array>(spot.value("rules").toArray());
     if(child>=0) row=rules.at(child).toArray();
-    QDialog dialog(this);
     dialog.setWindowTitle(title);
     auto form=new QFormLayout(&dialog);
+    form->setRowWrapPolicy(QFormLayout::WrapLongRows);
     auto note=[&](QString text) {
         auto hint=new QLabel(text);
         hint->setWordWrap(true);
@@ -968,7 +996,7 @@ void Workspace::form(QJsonObject draft,int mode,int index,int child,QString titl
     };
     auto speech=[&](QString title,QJsonValueRef dest) {
         auto field=new QPlainTextEdit(dest.toString().replace('|','\n'));
-        field->setMinimumWidth(310);
+        field->setMinimumWidth(155);
         field->setMaximumHeight(key=="intro"?350:138);
         form->addRow(title,field);
         read.append([field,dest]() mutable {dest=field->toPlainText().replace('\n','|');});
@@ -1028,7 +1056,7 @@ void Workspace::form(QJsonObject draft,int mode,int index,int child,QString titl
             int i=0;
             for(auto raw:draft.value(keys[mode]).toArray()) {
                 auto src=raw.toArray().at(0);
-                QString name=mode==Cast?actorLabel(map->blank,src.toInt()):QFileInfo(src.toString()).fileName();
+                QString name=mode==Cast?castLabel(map->blank,raw.toArray(),true):QFileInfo(src.toString()).fileName();
                 link->addItem(name+" · "+QString::number(i+1),identity(mode,i));
                 ++i;
             }
@@ -1075,20 +1103,58 @@ void Workspace::form(QJsonObject draft,int mode,int index,int child,QString titl
         }
         source->setCurrentIndex(source->findData(row[0].toString()));
         form->addRow("Sprite",source);
+        if(map->blank) {
+            const auto pickup=row.at(3).toObject();
+            auto item=new QLineEdit(pickup["item"].toString().replace('_',' '));
+            item->setObjectName("AdventureItem");
+            item->setPlaceholderText("Optional, e.g. Fuse");
+            auto hide=new QCheckBox("Hide while carried");
+            hide->setChecked(pickup["hide"].toBool(true));
+            auto clear=new QPushButton("Remove item");
+            form->addRow("Inventory item",item);
+            form->addRow(hide,clear);
+            auto toggle=[=]{
+                bool on=!item->text().trimmed().isEmpty();
+                clear->setEnabled(on);hide->setEnabled(on);
+            };
+            connect(item,&QLineEdit::textChanged,&dialog,toggle);
+            connect(item,&QLineEdit::textChanged,error,&QLabel::clear);
+            connect(clear,&QPushButton::clicked,item,&QLineEdit::clear);
+            toggle();
+            note("The first frame becomes the bag icon. Choose this item in a Give item step. Removing the item keeps the prop.");
+            read.append([&row,item,hide]{
+                auto name=item->text().simplified().replace(' ','_');
+                if(row.size()>3)row.removeAt(3);
+                if(name.isEmpty())return;
+                name[0]=name.at(0).toUpper();
+                row.append(QJsonObject{{"item",name},{"hide",hide->isChecked()}});
+            });
+        }
         auto load=new QPushButton("Import PNG…");
         form->addRow(load);
-        connect(load,&QPushButton::clicked,&dialog,[&,source]{
-            auto path=QFileDialog::getOpenFileName(&dialog,"Import prop sprite",{},"PNG images (*.png)");
-            if(path.isEmpty())return;
-            QJsonObject result;
-            auto issue=importBackground(manifest,path,result,true,true);
-            if(!issue.isEmpty()) {QMessageBox::warning(&dialog,"Import",issue);return;}
-            source->addItem(QPixmap(path),QFileInfo(path).fileName(),path);
-            source->setCurrentIndex(source->count()-1);
+        connect(load,&QPushButton::clicked,&dialog,[=,&dialog]{
+            sprites::pickFile(&dialog,"Import prop sprite","PNG images (*.png)",{},[=](QString path){
+                if(path.isEmpty())return;
+                QJsonObject result;
+                auto issue=importBackground(manifest,path,result,true,true);
+                if(!issue.isEmpty()) {error->setText(issue);return;}
+                source->addItem(QPixmap(path),QFileInfo(path).fileName(),path);
+                source->setCurrentIndex(source->count()-1);
+            });
         });
         number("Centre X",row[1],0,319);
         number("Bottom Y",row[2],0,239);
     } else if(mode==Cast) {
+        if(map->blank) {
+            auto name=new QLineEdit(row.at(3).toString());
+            name->setObjectName("AdventureActorName");
+            name->setPlaceholderText("Optional speaker name");
+            form->addRow("Name",name);
+            read.append([&row,name]{
+                if(row.size()>3)row.removeAt(3);
+                if(!name->text().trimmed().isEmpty())row.append(name->text().trimmed());
+            });
+        }
         auto actor=new QComboBox;
         for(int id=6;id<=15;++id)
             actor->addItem(QPixmap::fromImage(actorPreview(manifest,map->blank,id)),actorLabel(map->blank,id,true),id);
@@ -1109,17 +1175,20 @@ void Workspace::form(QJsonObject draft,int mode,int index,int child,QString titl
     }
     if(dialog.findChild<QPlainTextEdit*>()) note("One page per line, up to 108 printable ASCII characters. Keep speaker names for the talking animation.");
     auto buttons=new QDialogButtonBox(QDialogButtonBox::Apply|QDialogButtonBox::Cancel);
+    form->addRow(error);
     form->addRow(buttons);
     connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
-    connect(buttons->button(QDialogButtonBox::Apply),&QPushButton::clicked,&dialog,[&]{
+    connect(buttons->button(QDialogButtonBox::Apply),&QPushButton::clicked,&dialog,
+            [=,&dialog,&draft,&row,&list,&spot,&rules,base=room]() mutable {
+        if(room!=base) {error->setText("Room changed. Reopen this entry before applying.");return;}
         for(auto &get:read) get();
         if(source) {
             auto path=source->currentData().toString();
-            if(path.isEmpty()) {QMessageBox::information(&dialog,"Sprite","Choose a sprite.");return;}
+            if(path.isEmpty()) {error->setText("Choose a sprite.");return;}
             if(QDir::isAbsolutePath(path)) {
                 QJsonObject result;
                 auto issue=importBackground(manifest,path,result,false,true);
-                if(!issue.isEmpty()) {QMessageBox::warning(&dialog,"Import",issue);return;}
+                if(!issue.isEmpty()) {error->setText(issue);return;}
                 path=result["source"].toString();
             }
             row[0]=path;
@@ -1140,11 +1209,18 @@ void Workspace::form(QJsonObject draft,int mode,int index,int child,QString titl
             updatePlacement(draft,mode,index);
         }
         auto issue=apply(draft);
-        if(issue.isEmpty()) dialog.accept();
-        else QMessageBox::warning(&dialog,"Edit adventure",issue);
+        if(!issue.isEmpty()) {error->setText(issue);return;}
+        dialog.accept();
+        if(mode!=Story) {
+            section->setCurrentIndex(mode);
+            if(!currentTool.isEmpty())tool("Select");
+            if(auto *parent=tree->topLevelItem(index))
+                tree->setCurrentItem(child<0?parent:parent->child(child));
+            if(mode==Interactions && title=="Add interaction")showNodes();
+        }
     });
     dialog.resize(510,dialog.sizeHint().height());
-    dialog.exec();
+    dialog.present();
 }
 } // namespace king
 
@@ -1184,6 +1260,8 @@ void Workspace::fillPalette() {
             addIcon(actorPreview(manifest,map->blank,i),label,i);
             for(auto raw:room["cast"].toArray())if(raw.toArray().at(0)==i) {
                 auto placed=palette->item(palette->count()-1);
+                label=castLabel(map->blank,raw.toArray(),true);
+                placed->setText(label);
                 placed->setToolTip(label+" · Already in this room");
                 placed->setFlags(placed->flags() & ~(Qt::ItemIsEnabled|Qt::ItemIsDragEnabled));
             }
@@ -1277,7 +1355,7 @@ void Workspace::interaction() {
     // Legacy rooms have named hotspots, sometimes deliberately off-centre.
     // Offer their existing actions without changing the saved placement.
     if(s==spots.size() && mode==Cast) {
-        auto character=actorLabel(map->blank,room["cast"].toArray().at(index).toArray().at(0).toInt());
+        auto character=castLabel(map->blank,room["cast"].toArray().at(index).toArray());
         QList<int> matches;
         for(int i=0;i<spots.size();++i) {
             auto spot=spots.at(i).toObject();
@@ -1292,7 +1370,16 @@ void Workspace::interaction() {
     }
     if(s==spots.size()) {
         auto row=room[keys[mode]].toArray().at(index).toArray();
-        auto name=mode==Cast?actorLabel(map->blank,row[0].toInt()):QFileInfo(row[0].toString()).completeBaseName().left(36);
+        auto name=mode==Cast?castLabel(map->blank,row):QFileInfo(row[0].toString()).completeBaseName().left(36);
+        if(mode==Cast && map->blank) {
+            for(auto raw:room["cast"].toArray()) {
+                auto other=raw.toArray();
+                if(row.at(0)!=other.at(0) && castLabel(true,other)==name) {
+                    name+=" #"+QString::number(row.at(0).toInt()-5);
+                    break;
+                }
+            }
+        }
         const QStringList speakers={"King","King","Fumbleworth","Render","Nigel","Bernard","Keith","Dog","Mortis","Lady"};
         const bool blank=map->blank;
         const auto speaker=mode==Cast ? (blank?name:speakers.value(row[0].toInt()-6)) : QString(blank?"Player":"Pip");
@@ -1300,7 +1387,7 @@ void Workspace::interaction() {
         spots.append(QJsonObject{{"name",name},{"x",qBound(12,row[1].toInt(),308)},{"owner",owner},{"rules",Array{rule}}});
         draft["spots"]=spots;
         form(draft,Interactions,s,-1,"Add interaction");
-        if(room["spots"].toArray().size()<=s)return;
+        return;
     }
     section->setCurrentIndex(Interactions);
     choose(s);

@@ -1,4 +1,5 @@
 #include "king.hpp"
+#include "adventure_items.hpp"
 #include "project.hpp"
 #include "studio_tools.hpp"
 #include <QBuffer>
@@ -62,7 +63,11 @@ Array roomList(const QString &manifest,QString &issue) {
             return {};
         }
         used.insert(id);
-        result.append(Obj{{"id",id},{"path",path},{"name",room["name"]}});
+        Obj info{{"id",id},{"path",path},{"name",room["name"]}};
+        const auto items=inventoryOf(room),uses=inventoryUses(room);
+        if(!items.isEmpty()) info["items"]=Array::fromStringList(items);
+        if(!uses.isEmpty()) info["uses"]=Array::fromStringList(uses);
+        result.append(info);
     }
     return result;
 }
@@ -134,6 +139,16 @@ Obj overview(const QString &manifest,const Obj &active,QStringList path) {
 }
 
 QString checkExits(const Obj &room,const Array &rooms) {
+    auto items=projectItems(room,rooms);
+    auto uses=inventoryUses(room);
+    for(auto raw:rooms) {
+        auto info=raw.toObject();
+        if(info["id"]!=room["id"])
+            for(auto item:info["uses"].toArray())uses.append(item.toString());
+    }
+    for(auto item:uses)
+        if(!items.contains(item) && !flagNames().contains(item))
+            return "Inventory item "+item+" needs a prop. Remove its rule references before renaming or deleting it.";
     auto links=exits(room);
     for(auto raw:rooms) links.remove(raw.toObject()["id"].toInt());
     if(!links.isEmpty()) return room["name"].toString()+" has an exit to a missing room. Choose a destination.";
@@ -149,6 +164,11 @@ QString removeIssue(const QString &manifest,const QString &relative) {
     for(auto raw:rooms)
         if(raw.toObject()["path"]==relative) id=raw.toObject()["id"].toInt();
     if(id<0) return {};
+    auto remaining=rooms;
+    for(int i=0;i<remaining.size();++i)
+        if(remaining.at(i).toObject()["id"]==id){remaining.removeAt(i);break;}
+    auto itemIssue=checkExits({},remaining);
+    if(!itemIssue.isEmpty())return itemIssue;
     if(!document(manifest,relative)["adventure"].toObject()["spriteLibrary"].toObject().isEmpty())
         return "Remove shared sprite sources from this room before removing the room.";
     if(id<8 && projectInfo(manifest)["king"].toBool()) return "The King's cutscenes require the eight original rooms.";

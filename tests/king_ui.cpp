@@ -31,6 +31,17 @@ static void click(QWidget *parent,QString label) {
     qFatal("Button missing: %s",qPrintable(label));
 }
 
+static QWidget *adventureForm(int at) {
+    if(QApplication::activeModalWidget())qFatal("Adventure form blocked the editor");
+    QWidget *target=nullptr;
+    if(!QTest::qWaitFor([&]{
+        for(auto *w:QApplication::topLevelWidgets())
+            if(w->isVisible() && qobject_cast<QDialog*>(w) && w->objectName()!="SpriteAnimatorPage"){target=w;return true;}
+        return false;
+    },500))qFatal("Missing adventure tool at %d",at);
+    return target;
+}
+
 static QWidget *spritePage(QString title={}) {
     if(QApplication::activeModalWidget())qFatal("A sprite tool blocked the editor");
     for(auto *w:QApplication::allWidgets())
@@ -265,21 +276,24 @@ static void checkProject() {
     auto first=room["look"].toArray().at(0);
     auto original=room["look"].toArray().at(1).toArray().at(3).toString().replace('|','\n');
     for(int i=0;i<2;++i) {
-        QTimer::singleShot(10,[&]{
+        work.activateWindow();
+        tree->setFocus();
+        QTest::qWait(30);
+        QTimer::singleShot(30,[&]{
             auto menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());
-            if(!menu) qFatal("Missing entry shortcut");
+            if(!menu) qFatal("Missing entry shortcut %d",i);
             QTest::keyClick(menu,Qt::Key_Down);
             QTest::keyClick(menu,Qt::Key_Return);
         });
-        QTimer::singleShot(50,[&]{
-            auto dialog=QApplication::activeModalWidget();
+        if(!i) QTest::mouseClick(tree->viewport(),Qt::RightButton,{},tree->visualItemRect(target).center());
+        else QTest::keyClick(tree,Qt::Key_F10,Qt::ShiftModifier);
+        {
+            auto dialog=adventureForm(__LINE__);
             auto text=dialog?dialog->findChild<QPlainTextEdit*>():nullptr;
             if(!text || text->toPlainText()!=original) qFatal("Wrong adventure entry");
             text->setPlainText("Pip: Where did my hat go?");
             click(dialog,i?"Apply":"Cancel");
-        });
-        if(!i) QTest::mouseClick(tree->viewport(),Qt::RightButton,{},tree->visualItemRect(target).center());
-        else QTest::keyClick(tree,Qt::Key_F10,Qt::ShiftModifier);
+        }
         if(edits!=i || room["look"].toArray().at(0)!=first) qFatal("Unexpected adventure change");
     }
     if(room["look"].toArray().at(1).toArray().at(3)!="Pip: Where did my hat go?") qFatal("Missing change");
@@ -287,15 +301,15 @@ static void checkProject() {
     section->setCurrentIndex(0);
     QApplication::processEvents();
     if(tree->width()<160 || work.width()>540) qFatal("Adventure controls overflow");
-    QTimer::singleShot(50,[&]{
-        auto dialog=QApplication::activeModalWidget();
+    tree->setCurrentItem(tree->topLevelItem(0)->child(1));
+    click(&work,"Edit selected…");
+    {
+        auto dialog=adventureForm(__LINE__);
         auto text=dialog?dialog->findChild<QPlainTextEdit*>():nullptr;
         if(!text || !text->toPlainText().contains("Drips.")) qFatal("Missing candle action");
         text->setPlainText("Pip: Delicious wax.");
         click(dialog,"Apply");
-    });
-    tree->setCurrentItem(tree->topLevelItem(0)->child(1));
-    click(&work,"Edit selected…");
+    }
     if(room["spots"].toArray().at(0).toObject()["rules"].toArray().at(1).toArray().at(3)!="Pip: Delicious wax.")
         qFatal("Wrong action edit");
     work.resize(980,600);
@@ -318,13 +332,13 @@ static void checkProject() {
     if(room["spots"].toArray().at(0).toObject()["x"].toInt()<=x) qFatal("Drag lost");
     int n=tree->topLevelItemCount();
     for(int i=0;i<2;++i) {
-        QTimer::singleShot(40,[i]{
-            auto d=QApplication::activeModalWidget();
+        QTest::mouseClick(map,Qt::LeftButton,{},pixel(71,12));
+        {
+            auto d=adventureForm(__LINE__);
             if(!d || d->windowTitle()!="Add interaction") qFatal("No placement dialog");
             d->findChild<QLineEdit*>()->setText("Trapdoor");
             click(d,i?"Apply":"Cancel");
-        });
-        QTest::mouseClick(map,Qt::LeftButton,{},pixel(71,12));
+        }
         if(tree->topLevelItemCount()!=n+i) qFatal("Placement failed");
     }
     std::unique_ptr<NodeEditor> editor(NodeEditor::create(scene,library));
@@ -335,13 +349,6 @@ static void checkProject() {
     work.openNodes=[&]{editor->showSceneRules();editor->show();};
     work.showNodes();
     QApplication::processEvents();
-    QTimer::singleShot(40,[]{
-        auto d=QApplication::activeModalWidget();
-        auto field=d?d->findChild<QPlainTextEdit*>():nullptr;
-        if(!field) qFatal("Missing dialogue node");
-        field->setPlainText("Pip: Mind the gap.");
-        click(d,"Apply");
-    });
     auto outline=editor->findChild<QTreeWidget*>("RuleExplorer");
     studio_nodes::Canvas *canvas=nullptr;
     for(auto *child:editor->findChildren<QWidget*>()) {
@@ -351,6 +358,13 @@ static void checkProject() {
     if(!canvas || !outline || canvas->visibleNodes.size()!=2 || !work.findChildren<QWidget*>("AdventureNodes").isEmpty())
         qFatal("Expected one shared rule editor");
     QTest::mouseClick(canvas,Qt::LeftButton,{},canvas->fieldCenter(canvas->graph.size()-1));
+    {
+        auto d=adventureForm(__LINE__);
+        auto field=d?d->findChild<QPlainTextEdit*>():nullptr;
+        if(!field) qFatal("Missing dialogue node");
+        field->setPlainText("Pip: Mind the gap.");
+        click(d,"Apply");
+    }
     if(room["spots"].toArray().last().toObject()["rules"].toArray().first().toArray().at(3)!="Pip: Mind the gap.")
         qFatal("Node edit did not reach the interaction");
     int beforeSearch=edits;
@@ -372,21 +386,25 @@ static void checkProject() {
     canvas->selected={dialogue-1};
     canvas->refresh();
     for(int attempt=0;attempt<2;++attempt) {
-        QTimer::singleShot(15,[]{
+        editor->activateWindow();
+        canvas->setFocus();
+        QTest::qWait(35);
+        QTimer::singleShot(35,[attempt]{
             auto *menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());
-            if(!menu || menu->actions().first()->text()!="Edit Dialogue…")qFatal("Wrong step menu");
+            if(!menu || menu->actions().first()->text()!="Edit Dialogue…")
+                qFatal("Wrong step menu %d %s",attempt,menu?qPrintable(menu->actions().first()->text()):"closed");
             QTest::keyClick(menu,Qt::Key_Down);
             QTest::keyClick(menu,Qt::Key_Return);
         });
-        QTimer::singleShot(65,[attempt]{
-            auto *dialog=QApplication::activeModalWidget();
+        if(!attempt)QTest::mouseClick(canvas,Qt::RightButton,{},canvas->fieldCenter(dialogue));
+        else QTest::keyClick(canvas,Qt::Key_F10,Qt::ShiftModifier);
+        {
+            auto *dialog=adventureForm(__LINE__);
             auto *text=dialog?dialog->findChild<QPlainTextEdit*>():nullptr;
             if(!text || text->toPlainText()!="Pip: Mind the gap.")qFatal("Wrong step selected");
             text->setPlainText("Pip: Still a gap.");
             click(dialog,attempt?"Apply":"Cancel");
-        });
-        if(!attempt)QTest::mouseClick(canvas,Qt::RightButton,{},canvas->fieldCenter(dialogue));
-        else QTest::keyClick(canvas,Qt::Key_F10,Qt::ShiftModifier);
+        }
         if(edits!=beforeSearch+attempt)qFatal("Wrong edit after using the step menu");
     }
     if(room["spots"].toArray().last().toObject()["rules"].toArray().first().toArray().at(3)!="Pip: Still a gap.")
@@ -419,7 +437,7 @@ static void checkProject() {
             if(!menu || menu->actions().last()->text()!="Edit Dialogue…")qFatal("Wrong result menu %d %s",attempt,menu?qPrintable(menu->actions().last()->text()):"missing");
             menu->setActiveAction(menu->actions().last());
             QTimer::singleShot(50,[attempt]{
-                auto *dialog=QApplication::activeModalWidget();
+                auto *dialog=adventureForm(__LINE__);
                 auto *text=dialog?dialog->findChild<QPlainTextEdit*>():nullptr;
                 if(!text || text->toPlainText()!="Pip: Still a gap.")qFatal("Wrong project search result %d, %s, %s",attempt,dialog?qPrintable(dialog->windowTitle()):"no dialog",text?qPrintable(text->toPlainText()):"no field");
                 text->setPlainText("Pip: A long way down.");
@@ -460,26 +478,26 @@ static void checkProject() {
         if(tree->topLevelItemCount()!=n+1-i) qFatal("Wrong removal");
     }
     for(int i=0;i<2;++i) {
-        QTimer::singleShot(40,[i]{
-            auto d=QApplication::activeModalWidget();
+        work.editBackground();
+        {
+            auto d=adventureForm(__LINE__);
             auto combo=d?d->findChild<QComboBox*>():nullptr;
             if(!combo)qFatal("Missing background choices");
             combo->setCurrentIndex(combo->findData("assets/graphics/room1.png"));
             click(d,i?"Apply":"Cancel");
-        });
-        work.editBackground();
+        }
         if(room.contains("background")!=bool(i))qFatal("Background changed before Apply");
     }
     if(room["background"]!="assets/graphics/room1.png")qFatal("Wrong background");
     section->setCurrentIndex(3);
-    QTimer::singleShot(40,[]{
-        auto d=QApplication::activeModalWidget();
+    QTest::mouseClick(map,Qt::LeftButton,{},pixel(80,65));
+    {
+        auto d=adventureForm(__LINE__);
         auto combo=d?d->findChild<QComboBox*>():nullptr;
         if(!combo)qFatal("Missing sprite choices");
         combo->setCurrentIndex(combo->findData("assets/graphics/item1.png"));
         click(d,"Apply");
-    });
-    QTest::mouseClick(map,Qt::LeftButton,{},pixel(80,65));
+    }
     if(room["props"].toArray().size()!=1) qFatal("Missing sprite");
     for(int pass=0;pass<2;++pass) {
         QTimer::singleShot(20,[]{
@@ -570,14 +588,14 @@ static void checkProject() {
         qFatal("Opening a legacy interaction changed the room");
     editor->hide();
     section->setCurrentIndex(3);
-    QTimer::singleShot(40,[]{
-        auto d=QApplication::activeModalWidget();
+    click(&work,"Interaction and nodes…");
+    {
+        auto d=adventureForm(__LINE__);
         auto field=d?d->findChild<QPlainTextEdit*>():nullptr;
         if(!field)qFatal("Missing sprite interaction");
         field->setPlainText("Pip: A tiny clue.");
         click(d,"Apply");
-    });
-    click(&work,"Interaction and nodes…");
+    }
     if(room["spots"].toArray().last().toObject()["owner"]!="props:0")qFatal("Missing owner");
     editor->hide();
     section->setCurrentIndex(3);

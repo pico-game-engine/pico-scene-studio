@@ -274,7 +274,7 @@ void Editor::createLevel(bool duplicate,QString source,QString group) {
         if(QMessageBox::question(this,"Save current level","Save the current scene and Game Flow before creating a level?",
             QMessageBox::Save|QMessageBox::Cancel)!=QMessageBox::Save || !save(false) || project.isEmpty()) return;
     }
-    QDialog dialog(this);
+    auto &dialog=*new ToolForm(this);
     dialog.setWindowTitle(duplicate ? "Duplicate level" : "New level");
     auto form=new QFormLayout(&dialog);
     auto field=new QLineEdit;
@@ -289,29 +289,46 @@ void Editor::createLevel(bool duplicate,QString source,QString group) {
         type->addItem("3D Scene","room");
         type->setCurrentIndex(kingWorkspace?0:scene.tiles?1:2);
         form->addRow("Scene type",type);
+        auto limit=new QLabel("Game Flow can connect adventure rooms with either tile maps or 3D scenes. Keep the other type disconnected.");
+        limit->setWordWrap(true);
+        form->addRow(limit);
     } else type->hide();
     auto buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
     buttons->button(QDialogButtonBox::Ok)->setText(duplicate?"Duplicate":"Create");
-    auto validate=[=]{buttons->button(QDialogButtonBox::Ok)->setEnabled(!field->text().trimmed().isEmpty());};
-    connect(field,&QLineEdit::textChanged,&dialog,validate);
-    validate();
-    connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
-    connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    auto error=new QLabel;
+    error->setWordWrap(true);
+    error->setTextFormat(Qt::PlainText);
+    form->addRow(error);
     form->addRow(buttons);
-    dialog.setMinimumWidth(360);
+    auto check=[=,original=project,level=file](bool preview,QString &relative)->QString{
+        if(project!=original || file!=level || isWindowModified() || nodeEditor->pending())
+            return "Return to the original level and save changes first.";
+        return writeLevel(field->text().trimmed(),duplicate,relative,preview,source,group,type->currentData().toString());
+    };
+    auto validate=[=]{
+        QString relative;
+        auto issue=check(true,relative);
+        error->setText(field->text().trimmed().isEmpty()?QString():issue);
+        buttons->button(QDialogButtonBox::Ok)->setEnabled(issue.isEmpty());
+    };
+    connect(field,&QLineEdit::textChanged,&dialog,validate);
+    connect(type,&QComboBox::currentIndexChanged,&dialog,validate);
+    validate();
+    connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    dialog.present();
     field->selectAll();
-    if(dialog.exec()!=QDialog::Accepted)return;
-    const auto kind=type->currentData().toString();
-    const auto name=field->text().trimmed();
-    if(name.isEmpty()) return;
-    QString relative;
-    auto issue=writeLevel(name,duplicate,relative,false,source,group,kind);
-    if(!issue.isEmpty()) {QMessageBox::warning(this,dialog.windowTitle(),issue);return;}
-    const auto path=QFileInfo(project).absoluteDir().filePath(relative);
-    openRoom(relative);
-    if(QFileInfo(file)==QFileInfo(path))
-        statusBar()->showMessage(kingWorkspace ? "Add an exit to another room or connect this level in Game Flow." : scene.tiles ? "Level created. Connect it in Game Flow." :
-            "Level created. Connect it in Game Flow or World Map.",8000);
+    field->setFocus();
+    connect(buttons,&QDialogButtonBox::accepted,&dialog,[=,&dialog]{
+        QString relative;
+        auto issue=check(false,relative);
+        if(!issue.isEmpty()) {error->setText(issue);return;}
+        dialog.accept();
+        const auto path=QFileInfo(project).absoluteDir().filePath(relative);
+        openRoom(relative);
+        if(QFileInfo(file)==QFileInfo(path))
+            statusBar()->showMessage(kingWorkspace ? "Add an exit to another room or connect this level in Game Flow." : scene.tiles ? "Level created. Connect it in Game Flow." :
+                "Level created. Connect it in Game Flow or World Map.",8000);
+    });
 }
 
 QString Editor::writeLevel(QString name,bool duplicate,QString &relative,bool preview,QString source,QString group,QString kind) {
