@@ -17,6 +17,7 @@ struct Build {
     QJsonObject details(const QString &name) const;
 };
 QString findTool(const QString &name);
+QString compilePlayer(Build &game, const QString &compiler, bool adventure = false);
 QString appName(const QString &projectName);
 QString write(const QString &path, const QString &name, const Build &game, bool tiles, bool arena = false,
               const QJsonObject &info = {}, bool flow = false);

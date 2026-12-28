@@ -603,12 +603,8 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
             auto result=king::projectCommand(project,scene.adventure,request,target);
             result["revision"]=revision;
             if(request["operation"]=="inspect") result["canUndo"]=history.canUndo();
-            if(!result.contains("error") && request["operation"]=="check")checkRevision=revision;
-            if(!result.contains("error") && request["operation"]=="build") {
-                packageRevision=revision;
-                lastOutput=packagePath=target;
-                result["compiled"]=true;
-            }
+            if(request["operation"]=="check" || request["operation"]=="build")
+                adventureBuildResult(result,request["operation"]=="check",target);
             return result;
         }
         if(name=="play.start") return error("Use mode debug for this adventure room, play.project for Game Flow or adventure.king play for a single room.");

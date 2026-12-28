@@ -3277,6 +3277,10 @@ struct StudioTest {
 
     static void audioStudio(const QDir &root) {
         const QString saved="36:0 · Digital Keyboard",moved="38:0 · Digital Keyboard";
+        CHECK(studio_midi::rtMidiReady({{"backend","RtMidi"},{"inputs",QJsonArray{}},{"outputs",QJsonArray{}}}));
+        CHECK(!studio_midi::rtMidiReady({{"backend","RtMidi unavailable"}}));
+        CHECK(!studio_midi::rtMidiReady({{"backend","No live backend in this build"}}));
+        CHECK(!studio_midi::rtMidiReady({}));
         CHECK(studio_midi::resolveInput({saved,moved},saved)==saved);
         CHECK(studio_midi::resolveInput({moved},saved)==moved);
         CHECK(studio_midi::resolveInput({"36:0 · Another keyboard"},saved)=="virtual");

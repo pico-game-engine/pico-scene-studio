@@ -21,7 +21,6 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonArray>
-#include <QProcess>
 #include <QTemporaryDir>
 #include <QTextStream>
 #include <QtEndian>
@@ -876,34 +875,8 @@ GamePackage::Build buildGame(const PlayWorld &world,const Library &library,QStri
         error="Missing game player or SD data.";
     if(!error.isEmpty()) return {};
     if(!compiler.isEmpty()) {
-        QTemporaryDir dir;
-        QFile source(dir.filePath("player.py"));
-        if(!dir.isValid() || !source.open(QIODevice::WriteOnly) ||
-           source.write(game.module)!=game.module.size() || !source.flush()) {
-            error="Cannot prepare the player for mpy-cross.";
-            return {};
-        }
-        source.close();
-        QProcess process;
-        process.setWorkingDirectory(dir.path());
-        process.setProcessChannelMode(QProcess::MergedChannels);
-        // Keep the source name stable for reproducible preview and install hashes.
-        process.start(compiler,{"-O2","-o","player.mpy","player.py"});
-        if(!process.waitForFinished(30000) || process.exitStatus()!=QProcess::NormalExit || process.exitCode()!=0) {
-            const auto output=QString::fromUtf8(process.readAll().right(1024)).trimmed();
-            error="mpy-cross failed. "+(output.isEmpty() ? process.errorString() : output);
-            if(process.state()!=QProcess::NotRunning) { process.kill(); process.waitForFinished(); }
-            return {};
-        }
-        QFile bytecode(dir.filePath("player.mpy"));
-        if(!bytecode.open(QIODevice::ReadOnly)) { error="mpy-cross produced no player."; return {}; }
-        game.module=bytecode.readAll();
-        if(game.module.size()<=4 || !game.module.startsWith("M\x06") ||
-           (game.module[2]&0xfc) || quint8(game.module[3])>31) {
-            error="Expected portable MicroPython v6 bytecode from mpy-cross.";
-            return {};
-        }
-        game.extension=".mpy";
+        error=GamePackage::compilePlayer(game,compiler);
+        if(!error.isEmpty())return {};
     }
     game.budget=singleFile ? runtimeBudget(game.module) :
         measureBudget(game.extension==".mpy" ? game.data : game.data+"\n"+game.module,&game);

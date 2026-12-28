@@ -7,7 +7,7 @@
 #include <QUuid>
 #include "sprite_panel.hpp"
 #include "item_shortcuts.hpp"
-#include "game_package.hpp"
+#include "desktop_python.hpp"
 #include "project_assets.hpp"
 #include "studio_tools.hpp"
 #include <QComboBox>
@@ -19,7 +19,6 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
-#include <QProcess>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSpinBox>
@@ -91,14 +90,14 @@ print(json.dumps([seed, speech, [glyph(i).hex() for i in range(95)], motion]))
     Obj place{{"cast",room["cast"]},{"spots",Array{}}};
     for(auto k:{"motion","poseMarks"})if(room.contains(k))place[k]=room[k];
     if(room.contains("walk"))place["walk"]=room["walk"];
-    QProcess process;
-    auto python=GamePackage::findTool("python3");
-    if(python.isEmpty())python=GamePackage::findTool("python");
-    process.start(python,{"-I","-S","-c",code});
+    DesktopPython script;
+    const auto issue=script.launch("Font preview",code.toUtf8(),{},true);
+    if(!issue.isEmpty())return issue;
+    auto &process=script.proc;
     process.write(QJsonDocument(Array{place,font,blank,text,page}).toJson(QJsonDocument::Compact));
     process.closeWriteChannel();
-    if(!process.waitForFinished(4000))return "Font preview requires the desktop Python 3 player.";
-    if(process.exitCode()!=0)return "Cannot preview this dialogue. "+QString::fromUtf8(process.readAllStandardError()).trimmed().section('\n',-1);
+    if(!process.waitForFinished(4000) || process.exitStatus()!=QProcess::NormalExit || process.exitCode()!=0)
+        return script.failure("Font preview");
     auto answer=QJsonDocument::fromJson(process.readAllStandardOutput()).array();
     auto letters=answer.at(2).toArray(),speech=answer.at(1).toArray();
     if(letters.size()!=95 || speech.size()!=4)return "Cannot preview this dialogue.";

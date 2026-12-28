@@ -13,8 +13,16 @@
 <h2>Prepare a precompiled player</h2>
 <ol>
 <li>Install MicroPython’s <code>mpy-cross</code> for your firmware version on the computer running Studio. For example, run <code>uv tool install mpy-cross</code> for the current release. Put the executable on PATH and restart Studio. Studio also checks <code>~/.local/bin</code>, the Picoware development location <code>~/pico/micropython/mpy-cross/build</code> and the usual Homebrew folders on macOS.</li>
-<li>Choose <b>Build → Check Game Compatibility</b>. Look for <b>Player .mpy</b> and <b>SD data</b> in Build Output. The device can load bytecode without compiling the Python source. If the compiler is missing, Studio reports <b>Player .py</b> and still stores the assets separately. A compiler error stops the build.</li>
+<li>Choose <b>Build → Check Game Compatibility</b>. Look for <b>Player .mpy</b> and <b>SD data</b> in Build Output. The device can load bytecode without compiling the Python source. If the compiler is missing, tile, 3D and mixed Game Flow packages support <b>Player .py</b> with separate assets. Standalone adventures require the compiler. A compiler error stops the build.</li>
 </ol>
+<h2 id="adventure">Check a standalone adventure</h2>
+<ol>
+<li>Install the <code>mpy-cross</code> version for your firmware and restart Studio. The beta checks use <code>mpy-cross==1.29.0.post2</code> for bytecode v6.3. Desktop Play and the dialogue previews also need Python 3 on PATH.</li>
+<li>Choose <b>Project → Examples… → A Slightly Dead King → Create Copy</b>. Choose <b>Build → Check Game Compatibility</b>. Studio checks the artwork and compiles the player in a temporary folder. No ZIP or device connection is needed.</li>
+<li>Look for <b>Build check passed</b>, eight rooms, 84 images and a <b>Player .mpy</b> size in <b>Build Output</b>. If a tool fails, correct the reported problem and use <b>Retry Build</b>. After changing PATH, restart Studio and repeat the check.</li>
+<li>Choose <b>Package Game…</b> and pick a new ZIP filename. <b>Package ready</b> shows the location. Use <b>Open output folder</b> to see the file.</li>
+</ol>
+<p><img src="images/adventure-build-check.png" width="880" alt="Build Output beside the Throne Room with the verified room and image counts and compiled player size"></p>
 <h2>Package Beacon Run</h2>
 <ol>
 <li>Open <b>BeaconRun.picoproject</b>, or choose <b>Project → Examples… → Beacon Run</b> and name the folder <b>BeaconRun</b>. Click <b>Create Copy</b>.</li>

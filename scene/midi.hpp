@@ -40,6 +40,10 @@ private:
 };
 QJsonObject tool(const QString &name,const QJsonObject &args,const QString &target);
 QJsonObject ports();
+inline bool rtMidiReady(const QJsonObject &report) {
+    // Port enumeration can succeed without a keyboard attached.
+    return report.value("backend").toString() == "RtMidi";
+}
 class LiveSession {
 public:
     virtual ~LiveSession()=default;

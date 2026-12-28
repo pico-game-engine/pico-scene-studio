@@ -1,4 +1,5 @@
 #include "king.hpp"
+#include "desktop_python.hpp"
 #include "adventure_debug.hpp"
 #include "king_workspace.hpp"
 #include <QApplication>
@@ -684,6 +685,7 @@ QString Project::load(const QString &manifest,const Obj &active) {
     }
     return {};
 }
+QString compileAdventure(GamePackage::Build &game);
 } // namespace
 
 Obj projectCommand(const QString &manifest,const Obj &room,const Obj &args,const QString &path) {
@@ -694,7 +696,11 @@ Obj projectCommand(const QString &manifest,const Obj &room,const Obj &args,const
     QScopedValueRollback<Graphics*> artScope(graphics,&data.art);
     auto op=args["operation"].toString();
     if(op=="check") {
-        return {{"rooms",data.files.size()},{"images",data.art.images.size()},{"includedRooms",data.files}};
+        GamePackage::Build game;
+        issue=compileAdventure(game);
+        if(!issue.isEmpty())return error(issue);
+        return {{"rooms",data.files.size()},{"images",data.art.images.size()},{"includedRooms",data.files},
+                {"compiled",true},{"moduleBytes",game.module.size()}};
     }
     if(op!="inspect" && op!="play" && op!="build")
         return error("Edit the project's room with editRoom, studio.undo and scene.save.");
@@ -821,23 +827,15 @@ QByteArray source(bool device) {
     if(device) code+="\nstart,run,stop=adv_start,adv_run,adv_stop\n"+bytes(":/scene/picocalc_keys.py");
     return code;
 }
+QString compileAdventure(GamePackage::Build &game) {
+    game.module=source(true);
+    return GamePackage::compilePlayer(game,GamePackage::findTool("mpy-cross"),true);
+}
 Obj build(const QString &path) {
     QTemporaryDir tmp;
     if(path.isEmpty() || QFileInfo::exists(path) || !tmp.isValid()) return error("Choose a new ZIP file.");
-    const auto compiler=GamePackage::findTool("mpy-cross");
-    if(compiler.isEmpty()) return error("Install mpy-cross to compile the PicoCalc player.");
-    QFile input(tmp.filePath("king.py"));
-    auto code=source(true);
-    if(!input.open(QIODevice::WriteOnly) || input.write(code)!=code.size()) return error("Cannot prepare the player.");
-    input.close();
-    QProcess process;
-    process.setWorkingDirectory(tmp.path());
-    process.start(compiler,{"-o","king.mpy","king.py"});
-    if(!process.waitForFinished() || process.exitCode()!=0) return error("mpy-cross failed. "+process.readAllStandardError());
     GamePackage::Build game;
-    game.module=bytes(tmp.filePath("king.mpy"));
-    if(!game.module.startsWith("M\x06")) return error("Expected MicroPython v6 bytecode.");
-    game.extension=".mpy";
+    if(auto issue=compileAdventure(game);!issue.isEmpty())return error(issue);
     game.data=pack(session().materialize());
     const auto info=session().original["info"].toObject();
     const auto title=info["title"].toString("A Slightly Dead King");
@@ -853,35 +851,28 @@ Obj build(const QString &path) {
     return result;
 }
 
-struct Player {
-    QProcess proc;
-    ~Player() {
-        proc.closeWriteChannel();
-        if(proc.state()!=QProcess::NotRunning && !proc.waitForFinished(500)) {
-            proc.kill();
-            proc.waitForFinished();
-        }
-    }
+struct Player : DesktopPython {
+    QString issue, task;
     void start(const Obj &story,const QString &slot,bool sprites=false,bool debug=false) {
-        auto python=GamePackage::findTool("python3");
-        if(python.isEmpty()) python=GamePackage::findTool("python");
+        task=debug ? "Debug Scene" : "Desktop Play";
         auto program=debug ? bytes(":/scene/king.py")+'\n'+bytes(":/scene/king_debug.py") : source(false);
-        QStringList args{"-I","-c",QString::fromUtf8(program),slot};
+        QStringList args{slot};
         if(sprites) args<<"--sprites";
         if(current && current->start>=0) args<<"--room"<<QString::number(current->start);
-        proc.start(python,args);
-        if(proc.waitForStarted()) refresh(story);
+        issue=launch(task,program,args);
+        if(issue.isEmpty()) refresh(story);
     }
     void refresh(const Obj &story) {
         proc.write(QJsonDocument(story).toJson(QJsonDocument::Compact)+'\n');
     }
     Obj play(Array keys) {return request(compact(keys));}
     Obj request(QByteArray data) {
-        if(proc.state()!=QProcess::Running) return error("Desktop Play requires Python 3.");
+        if(!issue.isEmpty()) return error(issue);
+        if(proc.state()!=QProcess::Running) return error(failure(task));
         proc.write(data+'\n');
         while(!proc.canReadLine()) {
             if(!proc.waitForReadyRead(3000))
-                return error("Player failed. "+proc.readAllStandardError());
+                return error(failure(task));
         }
         const auto result=QJsonDocument::fromJson(proc.readLine()).object();
         return result.contains("view") ? result : error("Invalid game state.");

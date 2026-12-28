@@ -331,6 +331,7 @@ class Editor : public QMainWindow {
     QAction *projectAssetsAction,*upgradeAction;
     void buildApp(BuildTarget target = BuildTarget::AppFile);
     void showBuildOutput();
+    void adventureBuildResult(const QJsonObject &result,bool check,const QString &path);
     QString buildLog, lastOutput;
     QDialog *buildWindow = nullptr;
     QPlainTextEdit *buildText = nullptr;
@@ -5079,11 +5080,29 @@ static QJsonObject packageInfo(const QString &project,const PlayWorld &world) {
     return info;
 }
 
+void Editor::adventureBuildResult(const QJsonObject &result,bool check,const QString &path) {
+    lastOutput.clear();
+    if(result.contains("error")) {
+        checkRevision=-1;
+        buildLog="Build failed\n"+result.value("error").toString();
+    } else if(check) {
+        checkRevision=revision;
+        buildLog=QString("Build check passed\nAdventure rooms   %1\nImages   %2\nPlayer .mpy   %3 bytes")
+            .arg(result["rooms"].toInt()).arg(result["images"].toInt()).arg(result["moduleBytes"].toInt());
+    } else {
+        lastOutput=packagePath=path;
+        packageRevision=revision;
+        buildLog="Package ready\n"+path;
+    }
+}
+
 void Editor::buildApp(BuildTarget targetKind) {
     if(kingWorkspace && !king::usesFlow(project) && !nodeEditor->flowEditor->draft()) {
         bool check=targetKind==BuildTarget::Check;
         if(!check && targetKind!=BuildTarget::Package) {
-            QMessageBox::information(this,"Adventure","Use Package Game to build this PicoCalc adventure.");
+            lastOutput.clear();
+            buildLog="Use Package Game to build this PicoCalc adventure.";
+            showBuildOutput();
             return;
         }
         QString path;
@@ -5091,17 +5110,14 @@ void Editor::buildApp(BuildTarget targetKind) {
             path=QFileDialog::getSaveFileName(this,"New PicoCalc package",QFileInfo(project).completeBaseName()+".zip","ZIP (*.zip)");
             if(path.isEmpty()) return;
         }
+        recordBuild(check ? "Check" : "Package");
         auto result=king::projectCommand(project,scene.adventure,{{"operation",check?"check":"build"},{"confirm",true}},path);
-        lastOutput.clear();
+        adventureBuildResult(result,check,path);
         if(result.contains("error")) {
-            buildLog=result["error"].toString();
-            QMessageBox::warning(this,"Adventure",buildLog);
-        } else {
-            if(check) checkRevision=revision;
-            else {lastOutput=packagePath=path;packageRevision=revision;}
-            buildLog=check?"Adventure room data and artwork checked.":"PicoCalc game saved to "+path;
-            statusBar()->showMessage(buildLog,6000);
+            blocked("Build",result["error"].toString(),[this,targetKind]{buildApp(targetKind);});
         }
+        statusBar()->showMessage(buildLog.section('\n',0,0)+" · See Build Output",6000);
+        showBuildOutput();
         return;
     }
     if(targetKind==BuildTarget::Check) checkRevision=-1;
@@ -5468,7 +5484,7 @@ int main(int argc, char **argv) {
         return app.exec();
     }
     if (paths == QStringList{"--check-rtmidi"})
-        return studio_midi::ports()["backend"].toString().startsWith("RtMidi")?0:1;
+        return studio_midi::rtMidiReady(studio_midi::ports()) ? 0 : 1;
     if (paths == QStringList{"--check-install"}) {
         QString error;
         const auto game = buildPicoCalcApp(starterWorld(Starter::Exploration),readLibrary(),error);

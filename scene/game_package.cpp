@@ -6,6 +6,8 @@
 #include <QJsonDocument>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QProcess>
+#include <QTemporaryDir>
 #include <QStandardPaths>
 #include <QDir>
 #include "project.hpp"
@@ -24,6 +26,40 @@ QString findTool(const QString &name) {
 #endif
     if(name=="mpy-cross") paths<<QDir::home().filePath("pico/micropython/mpy-cross/build");
     return QStandardPaths::findExecutable(name,paths);
+}
+
+QString compilePlayer(Build &game, const QString &compiler, bool adventure) {
+    if (compiler.isEmpty())
+        return "Standalone adventure export requires mpy-cross. Install the version for your firmware on PATH and restart Studio.";
+    QTemporaryDir dir;
+    // Keep source names and optimization flags stable for existing package hashes.
+    const QString base = adventure ? "king" : "player";
+    QFile source(dir.filePath(base+".py"));
+    if (!dir.isValid() || !source.open(QIODevice::WriteOnly) ||
+        source.write(game.module)!=game.module.size() || !source.flush())
+        return "Cannot prepare the player for mpy-cross. Check temporary storage.";
+    source.close();
+    QProcess process;
+    process.setWorkingDirectory(dir.path());
+    process.setProcessChannelMode(QProcess::MergedChannels);
+    QStringList args;
+    if (!adventure) args << "-O2";
+    args << "-o" << base+".mpy" << base+".py";
+    process.start(compiler, args);
+    if (!process.waitForFinished(30000) || process.exitStatus()!=QProcess::NormalExit || process.exitCode()!=0) {
+        const auto output=QString::fromUtf8(process.readAll().right(1024)).trimmed();
+        const auto detail=output.isEmpty() ? process.errorString() : output;
+        if (process.state()!=QProcess::NotRunning) { process.kill(); process.waitForFinished(); }
+        return "mpy-cross failed. Check the compiler on PATH and retry. "+detail;
+    }
+    QFile bytecode(dir.filePath(base+".mpy"));
+    if (!bytecode.open(QIODevice::ReadOnly)) return "mpy-cross produced no player. Check the compiler on PATH.";
+    const auto module=bytecode.readAll();
+    if (module.size()<=4 || !module.startsWith("M\x06") || (module[2]&0xfc) || quint8(module[3])>31)
+        return "Expected portable MicroPython v6 bytecode from mpy-cross. Install the version for your firmware.";
+    game.module=module;
+    game.extension=".mpy";
+    return {};
 }
 
 static QString sha256(const QByteArray &bytes) {

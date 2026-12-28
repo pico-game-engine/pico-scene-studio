@@ -20,20 +20,21 @@ Phase numbers give the delivery order. Each milestone has one permanent ID. When
 
 ## Remaining development
 
+**Next priority** · Follow the [2.0.0-beta.1 release plan](RELEASE_PLAN.md) for the editor fixes, native package checks and merge criteria. The physical MIDI board test is deferred. Automated MIDI checks stay in the beta workflow.
+
 [Beat Foundry validation](FOUNDRY_VALIDATION.md) combines milestones 28, 35 and 19. The earlier PicoCalc runs covered all 364 scripted hits. The [authoring follow-up](help/66-beat-foundry.html) connects notes and music, corrects the dashboard and Problems, and adds Continue to fresh example copies. The follow-up has editor and simulator evidence only.
 
 The [Relay mixed route](FOUNDRY_VALIDATION.md#relay-mixed-route) passed scripted authoring checks in two layouts, export, simulator playback and a silent PicoCalc replay including failure, direct retry and Continue.
 
 1. Run the [first-time walkthrough](tests/creator_walkthrough.md) with a new participant. Record the first wrong turn in each layout.
 2. Check physical controls and audible sync. Keep the [earlier USB stall](#runtime-budgets) open until its cause is understood.
-3. Test the physical MIDI board last, including reconnect and clock changes.
 
 **Supporting work and existing commitments** · Keep the silent baseline for [physical audio checks](#physical-audio). The [archive portability check](#arrangements) can proceed independently on a second computer without MIDI devices.
 
 | ID | Work | What would close it |
 | --- | --- | --- |
 | 35 | [PicoCalc performance and memory budgets](#runtime-budgets) | Set numerical limits and measure frame time, input polling and heap as scene and rule counts grow. |
-| 28 | [Live MIDI](#live-midi) | Check physical MIDI input, clock changes and reconnect on Linux, Windows and macOS. Verify the packaged RtMidi backends on Windows and macOS. |
+| 28 | [Live MIDI](#live-midi) | Verify the packaged RtMidi backends on Windows and macOS. Physical input, clock changes and reconnect on all three platforms are deferred. |
 
 ## Completed
 
@@ -782,7 +783,7 @@ Open Gem Audio, right-click Play sound and choose Open Audio Studio → MIDI….
 - [Beat Foundry](help/66-beat-foundry.html) exercises the chart editor, lane input, chip music, sprite timing, scoring signals, retries and Game Flow. The separate Rhythm Game preset and new levels start empty. [Editor and MCP checks](tests/check_foundry.py) cover blank projects, MIDI conversion, preview, Undo, persistence and packaging.
 - The [Picoware simulator replay](tests/foundry_sim.py) failed and retried the first machine, then scored 364 Perfect hits across five stages including the boss tempo change. The seven-lane replay checks the pitch, start and tail of each cue. The 13 pairs use one pitch each, giving 351 attacks in a full successful run. The [seven-lane PicoCalc run](FOUNDRY_VALIDATION.md#seven-lane-timing-check) matched all 351 pitches with a maximum start delay of 36 ms. Physical input latency and sound remain open.
 - The dock and MCP share clock, Start, Stop, Continue, [Song Position Pointer](https://midi.org/summary-of-midi-1-0-messages), Learn targets and Thru echo filtering. Virtual input covered a chord, sustain, CC, a pad, resuming at tick 960 and five rejected return messages. Live SysEx requires explicit selection and one transfer. File playback skips it.
-- The desktop workflow requests RtMidi on Windows and macOS and checks the installed backend. Verify those packages on their respective runners. Physical keyboard, synth, clock-source switching and unplug checks remain open on all three platforms.
+- The desktop workflow requests RtMidi on Windows and macOS and checks the installed backend. Verify those packages on their respective runners. Physical keyboard, synth, clock-source switching and unplug checks are deferred on all three platforms.
 
 **Live recording acceptance criteria**
 

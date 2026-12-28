@@ -108,6 +108,12 @@ The desktop workflow builds Linux x86-64 AppImage, macOS app ZIP and Windows x64
 
 Only USB installation needs [mpremote](https://pypi.org/project/mpremote/). USB installation targets PicoCalc with Pico 2 W. In [Project Settings](help/29-project-browser.html#board), choose **Automatic · use device screen** for a single Picoware MicroPython build that adapts at launch or select a fixed board. **Preview board** sets the desktop Play screen for Automatic. **Output colors** supports black and white and 4 or 16 gray levels. A 3D game requires the native engine. The compatibility check builds locally without contacting the device. Confirm actual memory use and playability on your device.
 
+### Tools for adventures
+
+- **Play and preview** · Install Python 3 on PATH for Play Room, Play Game, the debugger, cutscene scrubbing and font previews. The release checks use Python 3.11. Studio runs its bundled scripts with an isolated interpreter and needs a writable temporary folder.
+- **PicoCalc export** · A standalone adventure needs a firmware-compatible `mpy-cross`. The beta checks use `mpy-cross==1.29.0.post2` for MicroPython bytecode v6.3. You can install that version with `uv tool install mpy-cross==1.29.0.post2` on a compatible system.
+- **Verify** · Restart Studio after changing PATH. Open a copy of A Slightly Dead King and choose **Build → Check Game Compatibility**. [Build Output](help/13-packaging.html#adventure) lists rooms, images and the compiled player size. No USB connection is needed.
+
 ## Editor shortcuts, MIDI and trackers
 
 Click a track name on a music or sound node for a searchable list, or use the matching selector in **Properties**. **Advanced** reveals the stored clip. The [named choices guide](help/23-node-editor.html#choose) covers existing items, signals and timers too.
@@ -152,7 +158,7 @@ git clone https://github.com/pico-game-engine/pico-scene-studio.git
 cd pico-scene-studio
 ```
 
-Use Git, CMake 3.20+, a C++17 compiler, Qt 6.5+ Widgets, Multimedia and Test, libarchive and zlib. The first configure downloads Pico Game Engine at `c2461ca4ce7937045d09f427815d40c08f79904d`. For an offline build, pass `-DFETCHCONTENT_SOURCE_DIR_PICO_ENGINE=/absolute/path/to/pico-game-engine` to CMake. No Python environment is required for the editor.
+Use Git, CMake 3.20+, a C++17 compiler, Qt 6.5+ Widgets, Multimedia and Test, libarchive and zlib. The first configure downloads Pico Game Engine at `c2461ca4ce7937045d09f427815d40c08f79904d`. For an offline build, pass `-DFETCHCONTENT_SOURCE_DIR_PICO_ENGINE=/absolute/path/to/pico-game-engine` to CMake. The basic editor starts without Python. Adventure playback and the full release checks require the [adventure tools](#tools-for-adventures).
 
 Windows and macOS can use an installed RtMidi library for live MIDI. CMake looks for its package or header and library. Use `-DSTUDIO_USE_RTMIDI=ON` to require it explicitly, including on Linux. Without a live backend, file editing and the on-screen keyboard remain available.
 
@@ -189,7 +195,7 @@ New games use [Project Assets](help/44-project-assets.html). Studio stores share
 
 To open a saved project directly, pass its path, for example `./start-editor.sh "My Game/My Game.picoproject"`. Scene files (`.picoscene`) work the same way.
 
-**Project → New Game…** starts an empty **3D Scene**, **2D Tile Map** or **2D Point and Click Adventure**. Choose a name and parent folder and click **Create Project**. **Project → Examples…** offers fourteen editable games, including **A Slightly Dead King** and **PicoTennis**. Choose **Create Copy** to work on your own version. [New Game walkthrough](help/21-new-game.html)
+**Project → New Game…** starts an empty **3D Scene**, **2D Tile Map**, **2D Point and Click Adventure** or **Rhythm Game**. Choose a name and parent folder and click **Create Project**. **Project → Examples…** offers seventeen editable games, including **A Slightly Dead King** and **PicoTennis**. Choose **Create Copy** to work on your own version. [New Game walkthrough](help/21-new-game.html)
 
 **3D Arena Shooter** starts Pulse Circuit, a 22 × 16 arena with two side lanes, six cover blocks and up to five armed humanoid rivals. Move with WASD, turn with Left/Right or right-drag and fire with Space or a left click. On PicoCalc use the arrows and Center. A gold X shows a hit along with the rival’s remaining HP. A red X marks a rival out. The same pulse-pistol model appears in the asset library.
 
@@ -213,7 +219,7 @@ Choose **Project → Examples… → One Room** to start a playable room. **Buil
 
 **Project → Examples… → Gem Trail** opens Gem Trail, a playable top-down tile map. Paint walls and gems, move the player start, and edit the two animation frames for the player and each gem. Press **F5**, then **Enter**, to play. **Build → Build Picoware App…** packages the edited map, sprites, score and pickup sound into one SD app. [2D tile game walkthrough](help/11-tile-games.html)
 
-For lower startup memory, put MicroPython’s [mpy-cross](https://pypi.org/project/mpy-cross/) for your firmware on PATH and restart Studio. **Check Game Compatibility**, **Package Game…** and **Install on PicoCalc…** use it automatically. Check **Build Output** for **Player .mpy**. Studio exports game assets separately in a matching `.dat` file. Without the compiler it reports a `.py` player and still separates the assets. **Build Picoware App…** keeps the single-file source export.
+For lower startup memory, put MicroPython’s [mpy-cross](https://pypi.org/project/mpy-cross/) for your firmware on PATH and restart Studio. **Check Game Compatibility**, **Package Game…** and **Install on PicoCalc…** use it automatically. Check **Build Output** for **Player .mpy**. Studio exports game assets separately in a matching `.dat` file. Without the compiler, tile, 3D and mixed Game Flow packages can use a `.py` player with separate assets. Standalone adventure export requires the compiler. **Build Picoware App…** keeps the single-file source export.
 
 The SD player automatically [streams assets from storage](help/13-packaging.html#streaming) on devices without PSRAM or with less than 512 KiB of free MicroPython heap. Keep the matching player and data file together. **Test Installed Game…** reports the active mode and frame times.
 
