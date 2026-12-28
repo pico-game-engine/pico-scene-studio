@@ -28,6 +28,11 @@ inline constexpr MeshOperation meshOperations[] = {
     {"Solids", "Difference", "Cut the remaining solid from the selection"},
     {"Solids", "Intersection", "Keep the overlap of two solids"},
 };
+inline bool interactiveShape(const QString &op) {
+    return op=="Extrude" || op=="Inset" || op=="Bevel";
+}
+inline const QStringList primitives{"Box", "Plane", "Triangle", "Pyramid", "Cone", "Torus", "Sphere", "Cylinder",
+                                    "Capsule", "Wedge", "Octahedron"};
 inline QStringList meshOperationNames() {
     QStringList names;
     for (const auto &op : meshOperations) names << op.name;

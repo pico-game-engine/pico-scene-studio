@@ -92,11 +92,17 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
             spec["name"]=f.label;
             controls.append(spec);
         }
-        return {{"meshOperations",Arr::fromStringList(author::meshOperationNames())},{"profiles",Arr::fromStringList(author::detailProfiles())},{"styles",styles},{"sources",Arr::fromStringList(author::componentSources())},{"componentFields",controls},
+        return {{"primitives",Arr::fromStringList(author::primitives)},
+                {"meshOperations",Arr::fromStringList(author::meshOperationNames())},{"profiles",Arr::fromStringList(author::detailProfiles())},{"styles",styles},{"sources",Arr::fromStringList(author::componentSources())},{"componentFields",controls},
                 {"graphOperations",Arr{"create","add","edit","remove"}},{"generators",entries},{"modes",Arr::fromStringList(author::variationModes())},{"maxCount",author::variationCount.maximum},{"commonFields",common},{"revision",revision}};
     }
     const bool generate=name=="asset.generate";
-    if(!generate && !library.contains(key)) return error("Unknown asset.");
+    const bool create=name=="asset.edit" && args.contains("primitive");
+    if (create && (args.contains("asset") || args.contains("id") || args.contains("all")))
+        return error("Choose a primitive or an existing asset, not both.");
+    if (args.contains("size") && name=="asset.edit" && !create)
+        return error("Size requires a new primitive.");
+    if(!generate && !create && !library.contains(key)) return error("Unknown asset.");
     if(name=="asset.organize") {
         if(assets->removed.contains(key) || (!args.contains("category") && !args.contains("favorite")))
             return error("Choose a library asset and specify category or favorite.");
@@ -177,9 +183,17 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
         }
         if(generate) doc=author::generate(draft);
         else {
-            const auto &base=library.constFind(key).value();
-            if(!base.picoCalcMesh()) return error("Choose a model with editable triangles.");
-            doc=author::Document::fromAsset(base);
+            if (create) {
+                const auto type=args["primitive"].toString();
+                const auto size=args["size"].toDouble(1);
+                if (!author::primitives.contains(type) || !(size>=.001 && size<=10000))
+                    return error("Choose a primitive from asset.generators and a size from 0.001 to 10000.");
+                author::primitive(doc.mesh,type,size,{},0xffff);
+            } else {
+                const auto &base=library.constFind(key).value();
+                if(!base.picoCalcMesh()) return error("Choose a model with editable triangles.");
+                doc=author::Document::fromAsset(base);
+            }
             author::Pick pick;
             pick.mode=author::Triangles;
             if(args.contains("faces")) {
@@ -215,7 +229,7 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
                 }
             } else if (args.contains("edges") || args.contains("vertices") || args.contains("axis") || args.contains("amount"))
                 return error("Supply a mesh operation.");
-            if(!args.contains("operation") && !args.contains("scale") && !args.contains("offset") && !args.contains("color") &&
+            if(!create && !args.contains("operation") && !args.contains("scale") && !args.contains("offset") && !args.contains("color") &&
                !args.contains("removePart") && !args.contains("animation") && !args.contains("texture") && !args.contains("projectUV") && !args["bakeBillboard"].toBool())
                 return error("Supply a model edit or request a billboard bake.");
             if(args.contains("scale") || args.contains("offset")) {
@@ -318,6 +332,15 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
             for (const auto &f:author::exposedFields(draft))
                 exposed[f.key]=Obj{{"label",f.label},{"value",author::fieldValue(draft,f.key)}};
             result["exposed"]=exposed;
+        }
+        if (name=="asset.edit" && args["geometry"].toBool() && !bake) {
+            Arr faces;
+            for (const auto &face : doc.mesh) {
+                Arr vertices;
+                for (const auto &v : face.v) vertices.append(Arr{v.p.x(),v.p.y(),v.p.z()});
+                faces.append(Obj{{"vertices",vertices},{"mate",face.mate}});
+            }
+            result["faces"]=faces;
         }
         if(args.contains("removePart"))result["animation"]=doc.animation();
         result["affected"]=affected;

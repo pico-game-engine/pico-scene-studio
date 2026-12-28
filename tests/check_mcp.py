@@ -2096,6 +2096,10 @@ with tempfile.TemporaryDirectory() as work:
         call("studio.panels", panel="audio",open=False)
         assert call("studio.panels", panel="audio", open=True)["panels"]["audio"]
         assert not call("studio.panels", panel="audio", open=False)["panels"]["audio"]
+        wheels = {p["context"]: p["commands"] for p in call("studio.pie")["contexts"]}
+        assert "extrude" in wheels["asset-faces"] and "subdivide" in wheels["asset-faces"]
+        assert "bevel" in wheels["asset-edges"] and "bridge" in wheels["asset-edges"]
+        assert "merge-vertices" in wheels["asset-vertices"]
         pie = call("studio.pie")["contexts"][0]
         changed_pie = dict(context=pie["context"], commands=pie["commands"][::-1])
         call("studio.pie", True, **changed_pie)
@@ -2237,6 +2241,20 @@ with tempfile.TemporaryDirectory() as work:
         catalog = call("asset.generators")
         assert {"Extrude","Inset","Bevel","Mirror"} <= set(catalog["meshOperations"])
         assert edit("asset.generate", name="Blank", recipe={}, preview=True)["triangles"] == 0
+        assert "Box" in catalog["primitives"]
+        create = dict(primitive="Box",size=1.0,name="Shape",preview=True,geometry=True)
+        box = edit("asset.edit", **create)
+        assert box["triangles"] == 12 and len(box["faces"]) == 12
+        face = [0,box["faces"][0]["mate"]]
+        raised_box = dict(create,operation="Extrude",faces=face,amount=.2)
+        preview_box = edit("asset.edit", **raised_box)
+        assert preview_box["triangles"] == 20
+        assert preview_box["faces"][0]["vertices"] != box["faces"][0]["vertices"]
+        assert edit("asset.edit", **create)==box
+        for bad in (dict(primitive="Unknown"),dict(size=0),dict(asset="crate"),dict(operation="Bevel")):
+            call("asset.edit",True,revision=call("studio.status")["revision"],**dict(create,**bad))
+        actual_box = edit("asset.edit", **dict(raised_box,preview=False))
+        assert actual_box["asset"] == preview_box["asset"] and actual_box["faces"] == preview_box["faces"]
         base = call("asset.inspect", asset="crate")
         mesh = dict(asset="crate",name="Raised",operation="Extrude",faces=[0],preview=True)
         assert edit("asset.edit", **mesh)["triangles"] == base["triangles"] + 6

@@ -10,6 +10,7 @@
 #include "generator_nodes.hpp"
 #include <QScopedValueRollback>
 #include <QSplitter>
+#include <QGridLayout>
 #include "ribbon.hpp"
 #include <QCompleter>
 #include <QClipboard>
@@ -212,7 +213,7 @@ Workspace::Workspace(QWidget *host, const Library &source, QString key, int obje
             inspector->open();
         }
     });
-    file->addAction(icon(Icon::Mesh), "Generate Asset…", this, &Workspace::startGenerator);
+    auto *generate = file->addAction(icon(Icon::Mesh), "Generate Asset…", this, &Workspace::startGenerator);
     auto *libraryTools=new ToolShelf(this,"Library");
     auto *open = file->addAction(icon(Icon::Open), "Open Library Asset…", this, [this] {
         auto &dialog=*new ToolForm(this);
@@ -409,6 +410,7 @@ Workspace::Workspace(QWidget *host, const Library &source, QString key, int obje
     nav->setIconSize(QSize(22, 22));
     nav->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
     canvasOverlays(canvas, context, nav);
+    shapeControls(generate);
     orbit = nav->addAction(icon(Icon::Orbit), "Orbit");
     panView = nav->addAction(icon(Icon::Pan), "Pan");
     auto *navigation = new QActionGroup(this);
@@ -681,7 +683,7 @@ bool Workspace::eventFilter(QObject *o, QEvent *e) {
     }
     if (e->type() == QEvent::KeyPress && widget && (widget == this || isAncestorOf(widget))) {
         auto *k = static_cast<QKeyEvent *>(e);
-        if (mode() == ModelMode &&
+        if (mode() == ModelMode && canvas->gesture==Canvas::Idle &&
             QKeySequence(k->keyCombination()) == QKeySequence("Ctrl+Shift+P")) {
             (state.generating() ? searchGenerator : searchMesh)();
             return true;
@@ -689,6 +691,21 @@ bool Workspace::eventFilter(QObject *o, QEvent *e) {
         if (cancelBlender) {
             if (k->key() != Qt::Key_Escape) return false;
             if (!k->isAutoRepeat()) cancelBlender->click();
+            return true;
+        }
+        if (mode()==ModelMode && state.generating() && k->matches(QKeySequence::Find)) {
+            focusGenerators();
+            return true;
+        }
+        if (showingShape() && (widget==shapeAmount || shapeAmount->isAncestorOf(widget)) &&
+            (k->key()==Qt::Key_Return || k->key()==Qt::Key_Enter)) {
+            shapeAmount->interpretText();
+            if (!k->isAutoRepeat()) finishShape(true);
+            return true;
+        }
+        if (shape && mode()==ModelMode && k->key()==Qt::Key_Escape && !orbit->isChecked() &&
+            !panView->isChecked() && widget->objectName()!="MeshCommandSearch" && !k->isAutoRepeat()) {
+            finishShape(false);
             return true;
         }
         if (canvas->before) {
@@ -812,6 +829,7 @@ void Workspace::regenerate(QJsonObject recipe) {
 void Workspace::load(const Asset *asset, QString key) {
     resetNavigation();
     playback.stop();
+    shape.reset();
     state = State{};
     displayedPart = -1;
     canvas->zoom = 1;
@@ -844,7 +862,7 @@ void Workspace::load(const Asset *asset, QString key) {
     updateUi();
 }
 bool Workspace::discard() {
-    return (revision == clean && name->text() == savedName) || confirm(this, "Discard unsaved asset changes?");
+    return (!shape && revision == clean && name->text() == savedName) || confirm(this, "Discard unsaved asset changes?");
 }
 void Workspace::leave() {
     if ((useRecipe && state.generating()) || discard()) loop.quit();
@@ -895,6 +913,7 @@ void Workspace::change(const std::function<void()> &fn) {
     }
 }
 void Workspace::history(bool forward) {
+    if (shape) { finishShape(false); return; }
     playback.stop();
     auto &src = forward ? future : past;
     if (src.isEmpty()) return;
@@ -953,7 +972,13 @@ void Workspace::clearGenerated() {
     toolsPanel->open();
     inspector->open();
 }
+#include "asset_shape.inc"
+
 void Workspace::useTool(const QString &type) {
+    if (shape && shape->tool == type) {
+        finishShape(true);
+        return;
+    }
     if (state.generating() && type=="Delete") {
         if (state.pick.faces(state.doc.mesh).size()==state.doc.mesh.size()) clearGenerated();
         else message("Use Clear Model to start again or Bake to Mesh to delete individual faces.");
@@ -969,15 +994,12 @@ void Workspace::useTool(const QString &type) {
 
 void Workspace::modelUi(QHBoxLayout *page, QVBoxLayout *l, QVBoxLayout *r) {
     auto *create = commandGroup(page, "Create");
-    primitiveType = combo(create,
-                          {"Box", "Plane", "Triangle", "Pyramid", "Cone", "Torus", "Sphere", "Cylinder", "Capsule",
-                           "Wedge", "Octahedron"},
-                          "Primitive");
+    primitiveType = combo(create, primitives, "Primitive");
     primitiveType->setFixedWidth(fontMetrics().horizontalAdvance("Octahedron") + 34);
     primitiveSize = number(create, "Size", 1, .001, 10000);
     primitiveSize->setFixedWidth(78);
-    for (bool replace : {false, true})
-        command(create, replace ? icon(Icon::Replace) : viewportIcon(ViewportIcon::AddAsset),
+    for (bool replace : {false, true}) {
+        auto *action = command(create, replace ? icon(Icon::Replace) : viewportIcon(ViewportIcon::AddAsset),
                 replace ? "Replace" : "Add", replace ? 1280 : 1180,
                 [this, replace] {
                     change([&] {
@@ -997,8 +1019,10 @@ void Workspace::modelUi(QHBoxLayout *page, QVBoxLayout *l, QVBoxLayout *r) {
                             state.pick.items.insert(i);
                         canvas->fit();
                     });
-                })
-            ->setToolTip(replace ? "Replace the entire model" : "Add at the X, Y, Z values in Inspector");
+                });
+        action->setToolTip(replace ? "Replace the entire model" : "Add at the X, Y, Z values in Inspector");
+        if (!replace) addPrimitive = action;
+    }
     auto *modify = commandGroup(page, "Modify");
     auto *select = commandGroup(page, "Select");
     tools = new QButtonGroup(this);
@@ -1014,6 +1038,7 @@ void Workspace::modelUi(QHBoxLayout *page, QVBoxLayout *l, QVBoxLayout *r) {
     addTool(modify, 3, "Scale", ViewportIcon::Scale);
     addTool(select, 0, "Select", ViewportIcon::Box);
     selection = combo(select, {"Model", "Islands", "Quads", "Triangles", "Edges", "Vertices"}, "Selection mode");
+    selection->setToolTip("0 Model · 1 Vertices · 2 Edges · 3 Quads · 4 Triangles · Shift-click to extend");
     selection->setFixedWidth(fontMetrics().horizontalAdvance("Triangles") + 33);
     connect(selection, &QComboBox::currentIndexChanged, this, [this](int i) {
         if (syncing) return;
@@ -1102,10 +1127,18 @@ void Workspace::modelUi(QHBoxLayout *page, QVBoxLayout *l, QVBoxLayout *r) {
         auto *run = new QAction(image, tool, meshRibbon);
         run->setProperty("commandName", tool);
         run->setToolTip(tool + (*spec.key ? QString(" (%1)").arg(spec.key) : QString()) + " · " + spec.hint);
+        if (tool=="Duplicate") run->setToolTip(run->toolTip() + ". Ctrl+D also duplicates.");
+        if (interactiveShape(tool)) {
+            run->setCheckable(true);
+            run->setToolTip(run->toolTip() + ". Drag to adjust, Enter to apply or Esc to cancel.");
+        }
         connect(run, &QAction::triggered, this, [this, tool] {
             if (mode()!=ModelMode || canvas->gesture!=Canvas::Idle) return;
             operation->setCurrentText(tool);
-            useTool(tool);
+            if (interactiveShape(tool)) {
+                beginShape(tool);
+                syncShape();
+            } else useTool(tool);
             canvas->setFocus();
         });
         meshActions.insert(tool, run);
@@ -1141,12 +1174,15 @@ void Workspace::modelUi(QHBoxLayout *page, QVBoxLayout *l, QVBoxLayout *r) {
         if (op == "Bridge" || op == "Fill Hole") text = "Select complete boundary loops using Edges.";
         if (op == "Union" || op == "Intersection" || op == "Difference")
             text = "Select solid A. The remaining faces form B. Difference cuts B from A.";
-        if (op == "Decimate") {
+        if (shape && shape->tool == op)
+            amount->setValue(shapeAmount->value());
+        else if (op == "Decimate") {
             text = "Amount is the percentage to keep.";
             amount->setValue(50);
         } else if (amount->value() == 50)
             amount->setValue(.1);
         hint->setText(text);
+        if (shape) syncShape();
     });
     button(l, "Apply tool", [this] { useTool(operation->currentText()); });
     l->addStretch();
@@ -1741,6 +1777,12 @@ void Workspace::updateUi() {
     orbit->setVisible(!bb && (mode() != TextureMode || !d.mesh.isEmpty()));
     frameSelection->setVisible(!bb);
     limitSelection();
+    const bool lostTarget = shape && !shapeTargetValid();
+    if (lostTarget) {
+        shape.reset();
+        if (canvas->gesture==Canvas::Shape) canvas->stopGesture();
+    }
+    emptyBar->setVisible(mode()==ModelMode && !generating && d.mesh.isEmpty());
     frameSelection->setEnabled(!currentPick().items.isEmpty());
     bool frames = b.count() > 0;
     bool playable = (a ? c.poses.size() : b.count()) > 1;
@@ -1756,12 +1798,12 @@ void Workspace::updateUi() {
     mirrorFrame->setEnabled(frames);
     saveFrame->setEnabled(frames);
     saveTexture->setEnabled(!d.texture.isNull());
-    libraryAction->setEnabled(bb ? frames : !d.mesh.isEmpty());
+    libraryAction->setEnabled(!shape && (bb ? frames : !d.mesh.isEmpty()));
     save->setVisible(!(useRecipe && generating));
     save->setEnabled(libraryAction->isEnabled());
     exportAction->setEnabled(libraryAction->isEnabled());
-    projectAction->setEnabled(!bb && !d.mesh.isEmpty());
-    blenderAction->setEnabled(!bb && !d.mesh.isEmpty() && !c.active());
+    projectAction->setEnabled(!shape && !bb && !d.mesh.isEmpty());
+    blenderAction->setEnabled(!shape && !bb && !d.mesh.isEmpty() && !c.active());
     blenderAction->setToolTip(bb || d.mesh.isEmpty() ? "Edit in Blender… · Select a model."
                               : c.active() ? Blender::staticMeshHint : "Edit in Blender…");
     projectAction->setToolTip(bb ? "Use Export… for PWBB or Save Billboard for the library"
@@ -1777,8 +1819,8 @@ void Workspace::updateUi() {
     syncGenerator(generating);
     strip->setVisible(a || bb);
 
-    undo->setEnabled(!past.isEmpty());
-    redo->setEnabled(!future.isEmpty());
+    undo->setEnabled(shape || !past.isEmpty());
+    redo->setEnabled(!shape && !future.isEmpty());
 
     isolate->setIcon(studio_icons::glyph(state.isolation.isEmpty()?studio_icons::Mark::Isolate:studio_icons::Mark::Eye));
     isolate->setText(state.isolation.isEmpty() ? "Isolate selection" : "Show all faces");
@@ -1861,6 +1903,9 @@ void Workspace::updateUi() {
     save->setText(label);
     save->setAccessibleName(label);
     save->setToolTip(libraryAction->toolTip());
+    syncShape();
+    if (lostTarget) message("Selection or model changed. The previous preview was cancelled.");
+    else if (shape && mode()!=ModelMode) message("A shape preview is paused. Return to Model to apply or cancel.");
     canvas->update();
     syncing = false;
 }

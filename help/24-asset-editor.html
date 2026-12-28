@@ -2,8 +2,9 @@
 <html lang="en"><head><meta charset="utf-8"><title>Asset Editor • Create a model and edit placed objects</title></head>
 <body>
 <h1>Model a prop in the scene editor</h1>
-<p>Choose <b>Design → Asset Editor</b> beside <b>Add Asset</b>. A single selected free prop opens as a copy. With no prop selected you start with an empty canvas. Choose a primitive such as <b>Box</b> and click <b>Add</b>. You can also use <b>New Asset…</b> or <b>Edit Asset…</b> in the <a href="01-assets.html">Asset Library</a>.</p>
+<p>Choose <b>Design → Asset Editor</b> beside <b>Add Asset</b>. A single selected free prop opens as a copy. With no prop selected you start with an empty canvas. Click <b>Add Box</b> on the grid, or choose another primitive in <b>Create</b> to change the button. The ribbon’s <b>Add</b> command does the same thing. You can also use <b>New Asset…</b> or <b>Edit Asset…</b> in the <a href="01-assets.html">Asset Library</a>.</p>
 <p>Choose <a href="32-generator.html">File → Generate Asset…</a> to browse the model catalog. Choose <a href="32-generator.html#graph">Build with Nodes</a> to combine components and expose settings. Select a thumbnail, set locks and click <b>Generate Batch</b>. Drag a variation into the scene or choose <b>Save to Library</b>. Choose <b>Bake to Mesh</b> to switch to the modeling tools below.</p>
+<p><img src="images/mesh-empty.png" width="780" alt="Empty Model canvas with Add Box and Generate Asset shortcuts"></p>
 <h2>Use Blender for a model edit</h2>
 <ol>
 <li>Open a crate and click the orange <b>Edit in Blender…</b> icon beside <b>Export…</b>, or choose <a href="31-blender.html">File → Edit in Blender…</a>. A copy opens in Blender. Studio shows a <a href="31-blender.html#cancel">docked Blender tab</a> below the canvas while you edit.</li>
@@ -52,18 +53,24 @@
 </ol>
 <h2>Use the model pie menu</h2>
 <ol>
-<li>Open a crate in <b>Model</b>. Right-click without dragging, or focus the canvas and press <b>Shift+F10</b> or the <b>Menu</b> key.</li>
-<li>The default slices are <b>Move</b>, <b>Rotate</b>, <b>Scale</b>, <b>Duplicate</b>, <b>Extrude</b>, <b>Inset</b>, <b>Bevel</b> and <b>Delete</b>. Press Esc to dismiss. Under <b>Options → Pie Menu Editor… → Asset model</b> you can also choose Frame, Quad View, Select all, Mirror or Subdivide. Saved custom wheels keep their slots.</li>
-<li>Select <b>Quads</b>, click one side, then right-click and choose <b>Extrude</b>. The face moves out by <b>Amount</b>. Press Ctrl+Z to restore the crate.</li>
+<li>Open a box in <b>Model</b>. Press <b>3</b> for <b>Quads</b> and click a side. Look for an amber outline.</li>
+<li>Right-click without dragging, or focus the canvas and press <b>Shift+F10</b> or <b>Menu</b>. Choose <b>Extrude</b> to preview the raised face. Press Esc to cancel. Right-drag still orbits.</li>
+<li>Press <b>2</b> for <b>Edges</b> and pick an edge. The wheel now offers <b>Bevel</b>, <b>Bridge</b> and <b>Fill hole</b>. Press <b>1</b> for <b>Vertices</b> to find <b>Merge</b> and <b>Make face</b>. In these modes <b>Delete faces</b> removes the faces using the selected components.</li>
 </ol>
-<p><img src="images/mesh-pie.png" width="780" alt="The Asset model wheel above a selected quad. Extrude and Inset are available. Bevel requires Edges mode."></p>
-<h2>Run a mesh tool directly</h2>
+<p><img src="images/mesh-pie.png" width="780" alt="Asset faces wheel with Extrude, Inset and Subdivide above the selected side of a box"></p>
+<p>Customize the layouts separately in <b>Options → Pie Menu Editor…</b>. <b>Asset model</b> keeps your saved layout for Model (0) and Islands. <b>Asset faces</b> covers Quads (3) and Triangles (4). <b>Asset edges</b> and <b>Asset vertices</b> each have their own slots. Hover over a disabled slice to see why it cannot run.</p>
+<h2 id="shape">Run a mesh tool directly</h2>
 <ol>
-<li>Choose <b>Box → Add</b> in an empty model. In <b>Quads</b> mode select the top. Set <b>Amount</b> in Tools to 0.1.</li>
-<li>Click <b>Inset</b> on the <b>Mesh</b> ribbon, then <b>Extrude</b>. A raised panel appears. Each icon runs immediately. Use <b>Modify → Mesh tools</b> to choose an operation and review its settings before clicking <b>Apply tool</b>.</li>
-<li>In the canvas use <b>E</b> for Extrude, <b>I</b> for Inset, <b>Shift+D</b> for Duplicate and <b>Delete</b> to remove selected faces. For <b>Ctrl+B</b> (Bevel), switch to <b>Edges</b> and select one shared edge. Use Ctrl+A to select all and F to frame.</li>
-<li>Find hidden commands under <b>More…</b> or press <b>Ctrl+Shift+P</b> to search. Press F10 for key tips. Right-click a ribbon command to pin it. Switch between Compact and Expanded in <b>Ribbon</b> to see icons or more labels.</li>
+<li>Click <b>Add Box</b> on an empty grid. With the canvas focused, press <b>3</b> and click one side.</li>
+<li>Press <b>I</b> for <b>Inset</b>. Enter 0.1 in the preview and click <b>Apply</b>. A narrow rim surrounds the smaller selected face.</li>
+<li>Press <b>E</b> for <b>Extrude</b>. Left-drag up or down on the canvas to adjust the raised panel. Hold Shift for fine movement without snapping. Release to keep a valid drag as one edit. Ctrl+Z undoes just the extrusion.</li>
+<li>For an exact distance, edit the preview amount and press Enter or click <b>Apply</b>. Press Esc or click <b>Cancel</b> to leave the mesh unchanged. A red handle means the value or selection needs attention. Adjust the amount or cancel and reselect.</li>
 </ol>
-<p><b>Duplicate</b> and <b>Delete</b> require a geometry selection. They are disabled while faces are isolated or the model has an active animation clip. Hover over the slice for the reason.</p>
+<p><img src="images/mesh-extrude.png" width="780" alt="Extrude preview after Inset, with the amount, Apply, Cancel and the new triangle count"></p>
+<p>To trim a corner, press <b>2</b>, select one shared edge and press <b>Ctrl+B</b> for <b>Bevel</b>. The highlighted strip shows the new surface. Adjust the width and click <b>Apply</b>.</p>
+<p><img src="images/mesh-bevel.png" width="780" alt="Bevel preview highlights the new strip on the corner of a box"></p>
+<p>Switching to Texture pauses the preview. Return to Model to continue. If you choose Move or browse another operation, click <b>Resume</b>. Changing the selection or editing the source mesh cancels the old preview. Apply or cancel before saving.</p>
+<p>The Mesh ribbon, wheel and keyboard start the same previews. For a single step with a known amount, choose <b>Modify → Mesh tools</b>, set <b>Amount</b> in Tools and click <b>Apply tool</b>. Use <b>Ctrl+D</b> or <b>Shift+D</b> for Duplicate, Delete to remove selected faces, Ctrl+A to select all and F to frame.</p>
+<p>Find hidden commands under <b>More…</b> or press <b>Ctrl+Shift+P</b> to search. Press F10 for key tips. Right-click a ribbon command to pin it. Switch between Compact and Expanded in <b>Ribbon</b> to see icons or more labels.</p>
 <p><a href="51-mcp.html#models">Generate a model and edit its triangles with MCP tools</a>.</p>
 </body></html>

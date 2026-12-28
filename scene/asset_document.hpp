@@ -89,6 +89,7 @@ QString checkUVs(const Mesh &mesh);
 void colorsFromTexture(Mesh &mesh, const QImage &texture);
 void transform(Mesh &mesh, const Pick &pick, bool linked, V center, V offset, QQuaternion rotation, V scale);
 void primitive(Mesh &mesh, const QString &kind, double size, V position, quint16 color);
+bool flatRegion(const Mesh &mesh, const QSet<int> &faces);
 void modelTool(Document &doc, Pick &pick, const QString &op, double amount, int axis, quint16 color);
 void inferPairs(Mesh &mesh);
 void repairPairs(Mesh &mesh);

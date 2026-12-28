@@ -96,7 +96,9 @@ void Workspace::generatorUi() {
     star->setToolTip("Add or remove the current generator from Favorites");
     categories->addWidget(star);
     auto *filter = new QLineEdit;
+    filter->setObjectName("GeneratorSearch");
     filter->setPlaceholderText("Find a generator…");
+    filter->setToolTip("Search by name, category or material · Ctrl+F · Enter opens the first match");
     filter->setAccessibleName("Search generators");
     filter->setClearButtonEnabled(true);
     browser->addWidget(filter);

@@ -132,6 +132,12 @@ These proposals depend on hardware, platform support or measured performance. Th
 
 ### Asset creation
 
+#### Interactive mesh editing
+
+**Design and review** · Compared the running Asset Editor’s transform gizmo, mesh commands and canvas panels with the [workspace](help/15-workspace.html) and [ribbon](help/42-ribbon.html) guides. The [shape preview](help/24-asset-editor.html#shape) shares the existing mesh operations, Amount and Undo history across the ribbon, wheel and keyboard. The blank grid offers the selected primitive and Generate Asset. The [creator audit](CREATOR_AUDIT.md#asset-creation-and-model-wheel) covers the four wheel layouts and keyboard scope.
+
+**Verification** · Ran the Qt editor offscreen, including a narrow layout and 150% scaling. Checked Inset, Extrude and Bevel, exact values, invalid input, switching tools and tabs, reopening Tools, changed selections, cancellation, Undo and Redo. Checked generator search and the built-in guide. The [MCP checks](tests/check_mcp.py) compare primitive previews with the created mesh and inspect all three new wheel contexts through [asset.edit and studio.pie](help/51-mcp.html#models).
+
 #### Generator sliders and exact values
 
 **Design and review** · Compared the running generator’s Inspector, batch controls and node properties with the Cutscene Editor slider and the [workspace](help/15-workspace.html) and [ribbon](help/42-ribbon.html) guides. The [generator sliders](help/32-generator.html#sliders) reuse the recipe validation and history used by exact entries. Each panel has an inline Advanced checkbox. Changing it leaves the draft untouched.
