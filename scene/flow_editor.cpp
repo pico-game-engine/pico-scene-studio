@@ -190,7 +190,7 @@ class FlowCanvas final : public QWidget, public audio_studio::ClipTarget {
             n["x"]=v.x();n["y"]=v.y();
             shown[current]=n;
         }
-        for (auto it=shown.cbegin();it!=shown.cend();++it) {
+        for (auto it=shown.begin();it!=shown.end();++it) {
             auto n=it.value().toObject();
             for (int i=0;i<outputs(n).size();++i) {
                 auto to=destination(n,i);
@@ -203,7 +203,7 @@ class FlowCanvas final : public QWidget, public audio_studio::ClipTarget {
                 if (!to.isEmpty()) drawWire(position(n)+QPointF(widthNode,36),input(shown[to].toObject()),blue,true);
             }
         }
-        for (auto it=shown.cbegin();it!=shown.cend();++it) {
+        for (auto it=shown.begin();it!=shown.end();++it) {
             const auto n=it.value().toObject();
             auto kind=n["kind"].toString();
             const auto accent=kind=="level" ? blue : kind=="start" ? mint :
@@ -884,7 +884,7 @@ class FlowPanel final : public FlowEditor {
             auto *dest=combo();dest->setAccessibleName(labels[i]+" destination");
             dest->addItem(kind=="level" ? "Restart level" : "Connect…","");
             const auto &graph=canvas->graph;
-            for (auto it=graph.cbegin();it!=graph.cend();++it)
+            for (auto it=graph.begin();it!=graph.end();++it)
                 if (it.key()!="start") dest->addItem(caption(it.value().toObject()),it.key());
             dest->setCurrentIndex(dest->findData(destination(node,i)));
             connect(dest,&QComboBox::activated,dest,[this,dest,i]{link(i,dest->currentData().toString());});

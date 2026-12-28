@@ -59,7 +59,7 @@ jobs:
           "CMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" >> $env:GITHUB_ENV
       - uses: jurplel/install-qt-action@v4
         with:
-          version: '6.8.3'
+          version: '6.12.1'
           modules: 'qtmultimedia'
           cache: true
       - name: Configure
@@ -151,7 +151,7 @@ jobs:
           test -x Picoware/builds/MicroPython/desktop/micropython
       - uses: jurplel/install-qt-action@v4
         with:
-          version: '6.8.3'
+          version: '6.12.1'
           modules: 'qtmultimedia'
           cache: true
       - name: Build replay drivers
