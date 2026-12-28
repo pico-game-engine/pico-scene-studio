@@ -2,6 +2,7 @@
 #include "viewport.hpp"
 #include "prefabs.hpp"
 #include "world_editor.hpp"
+#include "play_budget.hpp"
 #include "graph_checks.hpp"
 #include "interface_designer.hpp"
 #include "function_design.hpp"
@@ -102,6 +103,25 @@ int main(int argc,char **argv) {
         return 0;
     }
     QApplication app(argc,argv);loadEditorAppearance();
+    // A ground shadow used to request 989 contiguous bytes during inflate.
+    // Check actual exported payloads, including a partial final batch.
+    QVector<PlayFace> faces;
+    for(int i=0;i<26;++i)
+        faces.append({{QVector3D(i,1,0),QVector3D(i,1,1),QVector3D(i+1,1,0)},0xffff,0});
+    QByteArray records;
+    QTextStream packed(&records,QIODevice::WriteOnly);
+    writePlayGeometry(packed,faces,true);
+    packed.flush();
+    int shadows=0,visible=0,batches=0;
+    for(const auto &line:records.split('\n')) if(line.startsWith("#@batch ")) {
+        const auto batch=QJsonDocument::fromJson(line.mid(8)).array();
+        const auto data=qUncompress(QByteArray::fromBase64(batch[2].toString().toLatin1()));
+        CHECK(!data.isEmpty() && data.size()<=456 && data.size()%38==0);
+        (batch[1].toInt()==0?shadows:visible)+=data.size()/38;
+        ++batches;
+    }
+    CHECK(shadows==26 && visible==26 && batches==6);
+    CHECK(playGeometryCost(faces,true).batches==batches);
     QString output=argc==2?QString::fromLocal8Bit(argv[1]):QString();
     auto assets=readLibrary();
     QString project=QFINDTESTDATA("../examples/Beacon Run - Harbor/Beacon Run - Harbor.picoproject");

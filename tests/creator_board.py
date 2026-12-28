@@ -1,8 +1,9 @@
 """Opt-in PicoCalc Pico 2 W test using a dedicated USB connection and temporary SD games.
 
-Run creator_release.py first, or rebuild_village.py for --only Village. Set --uid to the USB serial and --port to the
-corresponding device. Each test interrupts and restarts Picoware. Use only
-trusted packages produced locally. No installation or existing save is used.
+Use Python with mpremote installed. Run creator_release.py first, or
+rebuild_village.py for --only Village. Set --uid to the USB serial and --port
+to the corresponding device. Each test interrupts and restarts Picoware. Use
+only trusted packages produced locally. No installation or existing save is used.
 """
 import argparse
 import hashlib
@@ -47,6 +48,20 @@ def test(args, name):
         t.enter_raw_repl()
         entered = True
         require(t.eval("__import__('machine').unique_id().hex()") == args.uid, "Wrong board")
+        if args.log_backup:
+            dest = args.log_backup / app
+            dest.mkdir(mode=0o700, parents=True)
+            run("from picoware.system.storage import Storage\nsd=Storage()\nassert sd.mount_vfs()")
+            for filename in ("log.txt", "log_old.txt"):
+                path = "/sd/picoware/"+filename
+                if t.fs_exists(path):
+                    data = t.fs_readfile(path, chunk_size=1024)
+                    (dest/filename).write_bytes(data)
+                    require(hashlib.sha256((dest/filename).read_bytes()).digest() ==
+                            t.fs_hashfile(path, "sha256", 1024), "Log backup failed")
+                    print("Verified log backup", filename, len(data), flush=True)
+            t.enter_raw_repl()
+            require(t.eval("__import__('machine').unique_id().hex()") == args.uid, "Wrong board")
         run("""import sys, machine, os, gc
 from time import ticks_us, ticks_diff, sleep_ms
 from picoware.system.boards import BOARD_ID, BOARD_PICOCALC_PICO_2W
@@ -80,6 +95,11 @@ print('Loaded us', elapsed, machine.freq(), vm.draw.get_mode(), gc.mem_free())
 """ % (app, app))
         if name == "KingRebuilt":
             run(Path(__file__).with_name("creator_inputs.py").read_text())
+            if args.king_timing:
+                run(Path(__file__).with_name("king_io.py").read_text())
+                run("controls(measure_io)")
+                require(t.fs_exists(base+save), "Missing test save")
+                return
             run("controls()")
             for ending in ("human", "bones", "bird"):
                 keys = bytes(json.loads((args.packages/(ending+".json")).read_text()))
@@ -123,7 +143,11 @@ if __name__ == "__main__":
     parser.add_argument("--uid", required=True)
     parser.add_argument("--temporary-sd", action="store_true", required=True)
     parser.add_argument("--full", action="store_true", help="Draw every key and release in the extended replay")
+    parser.add_argument("--log-backup", type=Path, help="Copy available Picoware logs before starting")
+    parser.add_argument("--king-timing", action="store_true", help="Only run King controls, frame timing and Continue")
     parser.add_argument("--only", choices=["KingRebuilt", "MoonVault", "Village"])
     args = parser.parse_args()
+    if args.king_timing and (args.only != "KingRebuilt" or args.full):
+        parser.error("--king-timing requires --only KingRebuilt and excludes --full")
     for name in ([args.only] if args.only else ("KingRebuilt", "MoonVault")):
         test(args, name)

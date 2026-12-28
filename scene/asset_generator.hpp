@@ -10,7 +10,15 @@ struct Parameter {
     QStringList choices;
     bool material = false;
     int since = 1;
+    int ticksPerUnit() const {
+        int ticks=1;
+        for(int i=0;i<decimals;++i) ticks*=10;
+        return ticks;
+    }
 };
+inline const Parameter recipeSeed{"seed","Seed",42,0,999999};
+inline const Parameter variationCount{"count","Variations",6,1,24};
+inline const Parameter variationSeed{"batchSeed","Batch seed",42,0,999999};
 struct Generator {
     QString name;
     QVector<Parameter> fields;

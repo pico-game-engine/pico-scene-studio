@@ -1,5 +1,6 @@
 // Included in asset_workspace.cpp to share its panel controls and edit history.
 namespace {
+#include "generator_controls.inc"
 #include "generator_graph_panel.inc"
 class RecipeList final : public QListWidget {
   public:
@@ -78,6 +79,7 @@ void Workspace::placeRecipe(const QJsonObject &recipe, bool drag) {
 void Workspace::generatorUi() {
     using studio_icons::glyph;
     using studio_icons::Mark;
+    const GeneratorControls numbers{revision,continuingGeneratorDrag};
     auto *browser = panel(left);
     title(browser, QString("Generators · %1").arg(generators().size()));
     auto *categories = row(browser);
@@ -192,11 +194,15 @@ void Workspace::generatorUi() {
         if(first>=0){catalog->edit(first);catalog->setFocus();}
     });
     auto *batchMode = combo(browser, {"All settings", "Shape only", "Materials only", "Similar"}, "Variation mode");
-    auto *count = number(browser, "Variations", 6, 1, 24, 0);
-    count->setObjectName("VariationCount");
-    auto *batchSeed = number(browser, "Batch seed", 42, 0, 999999, 0);
+    auto *batchAdvanced=advancedNumbers(browser,"Batch");
+    auto batchNumber=[&](const Parameter &p,const QString &id) {
+        auto *line=row(browser);
+        label(line,p.label)->setFixedWidth(66);
+        return numbers.add(line,batchAdvanced,p,id);
+    };
+    auto *count=batchNumber(variationCount,"VariationCount");
+    auto *batchSeed=batchNumber(variationSeed,"BatchSeed");
     batchSeed->setToolTip("The next batch uses this seed, then advances it by one.");
-    batchSeed->setObjectName("BatchSeed");
     auto *presets = new QMenu(this);
     presets->setObjectName("GeneratorPresets");
     auto *presetButton = new QPushButton("Presets");
@@ -310,7 +316,9 @@ void Workspace::generatorUi() {
     };
     connect(palette,&QLineEdit::returnPressed,this,useColor);
     connect(applyColor,&QToolButton::clicked,this,useColor);
-    auto *ranges = check(properties, "Set variation ranges");
+    auto *options=row(properties);
+    auto *advanced=advancedNumbers(options,"Generator");
+    auto *ranges = check(options, "Set variation ranges");
     ranges->setToolTip("Show optional limits for random values. Manual edits still use the full range.");
     auto *forms = new QStackedWidget;
     using Readers=QVector<std::function<void(const QJsonObject &)>>;
@@ -326,18 +334,17 @@ void Workspace::generatorUi() {
     auto fieldControl = [=](QVBoxLayout *fields, const Parameter &p, QWidget *page,Readers &refresh) {
         auto *line = row(fields);
         auto *caption = label(line, p.label);
-        caption->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-        line->setStretch(0, 1);
+        caption->setToolTip(p.label);
+        caption->setFixedWidth(74);
+        caption->setWordWrap(caption->fontMetrics().horizontalAdvance(p.label)>74);
         if (p.choices.isEmpty()) {
-            auto *box = number(line, {}, p.initial, p.minimum, p.maximum, p.decimals);
-            box->setObjectName(p.key == "seed" ? "GeneratorSeed" : p.key);
-            box->setAccessibleName(p.label);
-            box->setMinimumWidth(84);
+            auto *box = numbers.add(line,advanced,p,p.key=="seed" ? "GeneratorSeed" : p.key);
             connect(box, &QDoubleSpinBox::valueChanged, this, [update, p](double v) { update(p.key, v); });
             refresh << [=](const QJsonObject &r) {
                 if (!page || forms->currentWidget() == page) box->setValue(fieldValue(r,p.key));
             };
         } else {
+            line->addStretch();
             auto *box = combo(line, p.choices, p.label);
             box->setObjectName(p.key);
             box->setMinimumWidth(111);
@@ -366,14 +373,25 @@ void Workspace::generatorUi() {
         refresh << [=](const QJsonObject &r) { lock->setChecked(r["locks"].toArray().contains(p.key)); };
         if (!page || !p.choices.isEmpty()) return;
         auto *limits = new QWidget;
-        auto *pair = new QHBoxLayout(limits);
-        pair->setContentsMargins(0, 0, 0, 3);
-        auto *enabled = check(pair, "Limit");
-        enabled->setAccessibleName("Limit " + p.label);
-        auto *lo = number(pair, {}, p.minimum, p.minimum, p.maximum, p.decimals);
-        auto *hi = number(pair, {}, p.maximum, p.minimum, p.maximum, p.decimals);
-        lo->setAccessibleName(p.label + " minimum");
-        hi->setAccessibleName(p.label + " maximum");
+        auto *boundsLayout = new QVBoxLayout(limits);
+        boundsLayout->setContentsMargins(8,0,0,3);
+        boundsLayout->setSpacing(2);
+        auto *enabled = check(boundsLayout, "Limit "+p.label);
+        enabled->setObjectName("Limit_"+p.key);
+        auto *values=new QWidget;
+        auto *boundsRows=new QVBoxLayout(values);
+        boundsRows->setContentsMargins(0,0,0,0);
+        boundsLayout->addWidget(values);
+        auto limit=[&](QString name,double initial) {
+            auto *line=row(boundsRows);
+            label(line,name)->setFixedWidth(66);
+            Parameter field=p;
+            field.label=p.label+" "+name.toLower();
+            field.initial=initial;
+            return numbers.add(line,advanced,field,p.key+name);
+        };
+        auto *lo=limit("Minimum",p.minimum);
+        auto *hi=limit("Maximum",p.maximum);
         fields->addWidget(limits);
         limits->setVisible(ranges->isChecked());
         connect(ranges, &QCheckBox::toggled, limits, &QWidget::setVisible);
@@ -390,8 +408,7 @@ void Workspace::generatorUi() {
             if (forms->currentWidget() != page) return;
             auto bounds = r["ranges"].toObject()[p.key].toArray();
             enabled->setChecked(!bounds.isEmpty());
-            lo->setEnabled(!bounds.isEmpty());
-            hi->setEnabled(!bounds.isEmpty());
+            values->setEnabled(!bounds.isEmpty());
             lo->setMaximum(p.maximum);
             hi->setMinimum(p.minimum);
             lo->setValue(bounds.at(0).toDouble(p.minimum));
@@ -401,7 +418,7 @@ void Workspace::generatorUi() {
         };
     };
     for (int i=0;i<generators().size();++i)forms->addWidget(new QWidget);
-    fieldControl(properties, {"seed", "Seed", 42, 0, 999999}, nullptr,common);
+    fieldControl(properties,recipeSeed,nullptr,common);
     auto *uv = check(properties, "Generate UVs", true);
     connect(uv, &QCheckBox::clicked, this, [update](bool on) { update("uv", on); });
     auto *estimate = label(properties, {});
@@ -443,7 +460,7 @@ void Workspace::generatorUi() {
         record(std::move(before), true);
     };
 
-    auto *nodes=new AssemblyPanel(this,[this](QJsonObject recipe){
+    auto *nodes=new AssemblyPanel(this,numbers,[this](QJsonObject recipe){
         if(state.doc.generator["kind"]=="Custom")regenerate(recipe);
     },[this](QString text){message(text);});
     addDockWidget(Qt::BottomDockWidgetArea,nodes);

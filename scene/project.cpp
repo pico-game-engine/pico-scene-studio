@@ -13,7 +13,7 @@
 #include "tile_storage.hpp"
 #include "score.hpp"
 #include "navigation.hpp"
-#include "play_geometry.hpp"
+#include "play_budget.hpp"
 #include <QDataStream>
 #include <QCryptographicHash>
 #include <QDir>
@@ -473,8 +473,7 @@ static bool writeRoom(QTextStream &out, const Scene &scene, const Library &libra
             const quint16 color = colors ? colors->at(f) : face.color;
             PlayFace worldFace{{}, color, (object.event.remove || targets.contains(object.id)) ? index : -1};
             for (int i = 0; i < 9; i += 3) {
-                const auto point = rotation.rotatedVector({float(face.v[i] * object.scale[0]),
-                    float(face.v[i+1] * object.scale[1]), float(face.v[i+2] * object.scale[2])});
+                const auto point = playVertex(rotation,object.scale,face.v+i);
                 if(!f && !i) low=high=point;
                 else for(int axis=0;axis<3;++axis) {
                     low[axis]=qMin(low[axis],point[axis]);
@@ -526,7 +525,9 @@ static QByteArray stagedLibrary(const QByteArray &source) {
 // Measure packed records after export. Avoid attributing the entire SD file
 // (including comments and other rooms) to a single MicroPython parse tree.
 static QStringList measureBudget(const QByteArray &app, const GamePackage::Build *game) {
-    qint64 source=0,staged=0,largest=0,window=0,record=0,nodes=0,parts=0,peak=0;
+    qint64 source=0,staged=0,largest=0,window=0,record=0,parts=0,peak=0;
+    PlayGeometryCost render,largestRender;
+    bool renderPayload=false;
     auto packed=[&](QByteArray text) {
         const auto header=QByteArray::fromBase64(text.left(8));
         if(header.size()<4) return qint64(0);
@@ -581,11 +582,18 @@ static QStringList measureBudget(const QByteArray &app, const GamePackage::Build
             for(int key:loaded)bytes+=sizes.value(key);
             roomBytes=qMax(roomBytes,bytes);
         }
-        if(tag=="#@start") {parts=0;nodes=0;}
-        if(tag=="#@node") ++nodes;
+        if(tag=="#@start") {parts=0;render={};renderPayload=false;}
+        if(tag=="#@nodes") {
+            render.nodes=QJsonDocument::fromJson(line.mid(8)).array().at(0).toInteger();
+            renderPayload=true;
+        }
+        if(line=="#@end" && render.directory()+render.cache>largestRender.directory()+largestRender.cache)
+            largestRender=render;
         if(tag=="#@batch") {
-            parts+=packed(QJsonDocument::fromJson(line.mid(8)).array().last().toString().toLatin1())+48;
-            peak=qMax(peak,parts+nodes*112);
+            const auto bytes=packed(QJsonDocument::fromJson(line.mid(8)).array().last().toString().toLatin1());
+            if(renderPayload) render.addBatch(bytes);
+            parts+=bytes+48;
+            peak=qMax(peak,parts+render.nodes*112);
         } else if(tag=="#@chunk" || tag=="#@shape" || tag=="#@land" || tag=="#@frame" || tag=="#@heights") {
             packed(QJsonDocument::fromJson(line.mid(tag.size()+1)).array().last().toString().toLatin1());
         }
@@ -601,7 +609,10 @@ static QStringList measureBudget(const QByteArray &app, const GamePackage::Build
     if(tileMap) report<<"Tile map stays in memory · streaming caches up to 16 sprite frames";
     else {
         report<<QString("Largest room record %1 bytes · largest inflate buffer %2 · window up to %3").arg(record).arg(largest).arg(window);
-        if(peak) report<<QString("Static geometry and collision · up to %1 bytes per room before native overhead · streaming reads at most 26 triangles per batch").arg(peak);
+        if(largestRender.nodes || largestRender.batches)
+            report<<QString("Largest streamed static geometry · %1 partitions · %2 render batches · estimated directory %3 bytes · cache up to %4 bytes")
+                .arg(largestRender.nodes).arg(largestRender.batches).arg(largestRender.directory()).arg(largestRender.cache);
+        if(peak) report<<QString("Static geometry and collision without streaming · up to %1 bytes per room before native overhead · streaming reads at most %2 triangles per batch").arg(peak).arg(playBatchFaces);
     }
     const auto temporary=qMax(record,qMax(window,largest));
     if(compiled && temporary) report<<QString("Precompiled · largest estimated temporary data block %1 bytes").arg(temporary);

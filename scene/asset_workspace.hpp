@@ -107,6 +107,7 @@ class Workspace : public QMainWindow {
     QImage clipboard;
     QWidget *colors;
     bool syncing = false, hasTarget = false;
+    bool continuingGeneratorDrag = false;
     int lastScope = 1, conversionScope = 0;
     Pick &currentPick();
     void limitSelection();

@@ -73,7 +73,7 @@ def _batch(source):
 
 def _geometry(source, size, collision=False):
     # The partition tree and broad-phase bounds stay live. Each payload
-    # consists of independently compressed groups of at most 26 triangles.
+    # consists of independent batches with at most a 512-byte inflate window.
     begin = source.tell()
     end = begin + size
     if _sd_stream:
@@ -105,19 +105,35 @@ def _stream_batches(source, span, pin=True):
             yield batch
             continue
         start = at
-        if pin or start==span[0]:
+        batch = None
+        try:
+            if pin or start==span[0]:
+                source.seek(start)
+            owner, caster, encoded = _batch(source)
+            at = source.tell()
+            if owner in _hidden or caster in _hidden or owner in _invisible or caster in _invisible:
+                continue
+            data = _unpack(encoded)
+            encoded = None
+            batch = (owner, caster, _mesh_from_data(data))
+            # Budget for native triangles, wrapper and dictionary overhead.
+            cost = 256 + 64*(len(data)//38)
+            data = None
+            if pin and cost <= _cache_left:
+                _mesh_cache[start] = (at, batch)
+                _cache_left -= cost
+        except MemoryError:
+            # Drop optional meshes before retrying this exact SD span. Leave
+            # caching off until the next room, so a second failure propagates.
+            if not _mesh_cache:
+                raise
+            _mesh_cache.clear()
+            _cache_left = 0
+            data = encoded = batch = None
+            collect()
             source.seek(start)
-        owner, caster, encoded = _batch(source)
-        at = source.tell()
-        if owner in _hidden or caster in _hidden or owner in _invisible or caster in _invisible:
+            at = start
             continue
-        data = _unpack(encoded)
-        batch = (owner, caster, _mesh_from_data(data))
-        # Budget for native triangles, wrapper and dictionary overhead.
-        cost = 256 + 64*(len(data)//38)
-        if pin and cost <= _cache_left:
-            _mesh_cache[start] = (at, batch)
-            _cache_left -= cost
         yield batch
 
 
@@ -428,14 +444,23 @@ def _read_room(name, scenery=False):
             elif tag == b"event":
                 _events[row[0]] = row[1]
             elif tag == b"nodes":
-                # Reserve the exact index before mesh allocations fragment the heap.
-                # Growing a 256-entry list would require a contiguous 2 KiB block.
-                _batches = [None] * row[0]
+                _batches = [None] * ((row[0]+15)//16 if _sd_stream else row[0])
                 node_index = 0
-            elif tag == b"node":
-                row[6] = _geometry(source, row[6])
-                _batches[node_index] = row
-                node_index += 1
+            elif tag == b"tree":
+                # Keep the exported 32-byte records packed on low-memory
+                # boards. A block has at most 16 nodes, including empty spans.
+                block = a2b_base64(row[0])
+                base = source.tell()
+                if _sd_stream:
+                    _batches[node_index] = (base, block)
+                    node_index += 1
+                    source.seek(base + unpack_from("<I", block, len(block)-4)[0])
+                else:
+                    for at in range(0, len(block), 32):
+                        node = unpack_from("<ffffiiII", block, at)
+                        data = _geometry(source, node[7]-node[6])
+                        _batches[node_index] = node[:6] + (data,)
+                        node_index += 1
             elif tag == b"ground":
                 _ground = _geometry(source, row[0]) if row[0] else None
 
@@ -1041,10 +1066,20 @@ def _draw_scene(draw, source=None):
                     _profile.render(info if poly is None else info[10],start)
             continue
         if index < -1:
-            render_batches(_batches[-index-2][6])
+            slot = -index-2
+            if _sd_stream:
+                base, block = _batches[slot >> 4]
+                begin, end = unpack_from("<II", block, (slot & 15)*32+24)
+                render_batches((base+begin, base+end))
+            else:
+                render_batches(_batches[slot][6])
             continue
-        node = _batches[index]
-        nx, ny, nz, offset, near, far, _ = node
+        if _sd_stream:
+            node = unpack_from("<ffffii", _batches[index >> 4][1], (index & 15)*32)
+            nx, ny, nz, offset, near, far = node
+        else:
+            node = _batches[index]
+            nx, ny, nz, offset, near, far, _ = node
         front, back = _split_views(parts, node, direction.x, direction.y) if parts else ((),())
         if nx*_x + ny*_eye_height + nz*_z < offset:
             near, far, front, back = far, near, back, front

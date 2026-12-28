@@ -62,11 +62,21 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
         return {{"assets",keys},{"items",items},{"revision",revision}};
     }
     if(name=="asset.generators") {
+        auto parameter=[](const author::Parameter &p) {
+            return Obj{{"label",p.label},{"default",p.initial},{"min",p.minimum},{"max",p.maximum},
+                       {"decimals",p.decimals},{"step",1.0/p.ticksPerUnit()},{"choices",Arr::fromStringList(p.choices)}};
+        };
+        Obj common;
+        for(const auto &p:{author::recipeSeed,author::variationCount,author::variationSeed})
+            common[p.key]=parameter(p);
         Arr entries;
         for(const auto &g:author::generators()) {
             Obj fields;
-            for(const auto &p:g.fields) fields[p.key]=Obj{{"label",p.label},{"min",p.minimum},{"max",p.maximum},
-                {"material",p.material},{"decimals",p.decimals},{"choices",Arr::fromStringList(p.choices)}};
+            for(const auto &p:g.fields) {
+                auto spec=parameter(p);
+                spec["material"]=p.material;
+                fields[p.key]=spec;
+            }
             entries.append(Obj{{"kind",g.name},{"category",g.category},{"tags",g.tags},{"recipe",g.defaults()},{"fields",fields}});
         }
         Arr styles,controls;
@@ -75,11 +85,14 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
             styles.append(Obj{{"index",i},{"name",style},{"colors",style=="Custom"?Arr{}:author::styleColors(i)}});
             ++i;
         }
-        for (const auto &f:author::componentFields())
-            controls.append(Obj{{"key",f.key},{"name",f.label},{"default",f.initial},{"min",f.minimum},{"max",f.maximum},
-                                {"decimals",f.decimals},{"choices",Arr::fromStringList(f.choices)}});
+        for (const auto &f:author::componentFields()) {
+            auto spec=parameter(f);
+            spec["key"]=f.key;
+            spec["name"]=f.label;
+            controls.append(spec);
+        }
         return {{"profiles",Arr::fromStringList(author::detailProfiles())},{"styles",styles},{"sources",Arr::fromStringList(author::componentSources())},{"componentFields",controls},
-                {"graphOperations",Arr{"create","add","edit","remove"}},{"generators",entries},{"modes",Arr::fromStringList(author::variationModes())},{"maxCount",24},{"revision",revision}};
+                {"graphOperations",Arr{"create","add","edit","remove"}},{"generators",entries},{"modes",Arr::fromStringList(author::variationModes())},{"maxCount",author::variationCount.maximum},{"commonFields",common},{"revision",revision}};
     }
     const bool generate=name=="asset.generate";
     if(!generate && !library.contains(key)) return error("Unknown asset.");
@@ -149,8 +162,8 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
             if(args.contains("profile") || args.contains("bakeBillboard"))return error("Apply output options to one selected recipe.");
             Arr items;
             for(const auto &recipe:author::variations(draft,args["mode"].toString("all"),
-                    args.value("count").toInt(args.contains("count")?-1:6),
-                    args.value("batchSeed").toInt(args.contains("batchSeed")?-1:42))) {
+                    args.value("count").toInt(args.contains("count")?-1:int(author::variationCount.initial)),
+                    args.value("batchSeed").toInt(args.contains("batchSeed")?-1:int(author::variationSeed.initial)))) {
                 auto sample=author::generate(recipe);
                 items.append(Obj{{"recipe",recipe},{"triangles",int(sample.mesh.size())}});
             }

@@ -5,6 +5,13 @@
 <h1>Generate a model or build your own generator</h1>
 <p>Open <b>File → Generate Asset…</b> in the scene or Asset Editor. You can also right-click in the scene’s <a href="01-assets.html#menu">Asset Library</a> and choose <b>Generate Asset…</b>. The Procedural Generator opens in the Asset Editor. Each thumbnail in <b>Generators</b> starts a different model. Search by name or material, such as <b>granite</b>. Press Enter to open an exact name or the first match.</p>
 <p>Choose another type and return to pick up its settings and last batch. After placing or saving a model, open <b>Generate Asset…</b> again to resume it in this editor session. Save a preset or library model to keep a recipe across restarts.</p>
+<h2 id="sliders">Adjust the model with sliders</h2>
+<ol>
+<li>Choose <b>Tree</b>. In <b>Inspector</b>, drag <b>Height</b> or click its track. Watch the model and the value change together. For fine adjustments on a wide range, hold Shift before dragging. Each pixel moves one step from the current value. Release the slider and press Ctrl+Z to undo the whole drag.</li>
+<li>Click <b>Advanced</b> in the same panel. Enter <b>3.25</b> for <b>Height</b> and press Enter. The slider follows the number. Clear <b>Advanced</b> to hide the number boxes and keep the new height.</li>
+<li>Tab to a slider. Use the arrow keys for one step, Page Up or Page Down for a larger change, and Home or End for the limits. Scrolling over a slider moves through the panel.</li>
+</ol>
+<p>Each panel has its own <b>Advanced</b> checkbox. Use the one in <b>Generators</b> to enter an exact <b>Batch seed</b> or variation count. In the generator’s <b>Node Editor</b>, use the checkbox below <b>Parent</b> to enter exact component values. Exposed controls also appear as sliders in <b>Inspector</b>. Choosing <b>Advanced</b> leaves the recipe, history and locks unchanged.</p>
 <h2>Browse generators and share a visual style</h2>
 <ol>
 <li>Choose a category above the search box. The catalog covers Nature, Architecture, Furniture, Props, Dungeon, Characters, Weapons, Vehicles, Science fiction and Environment. Try <b>House</b>, <b>Throne</b>, <b>Barrel</b>, <b>Guard</b> or <b>Spaceship</b>.</li>
@@ -15,7 +22,7 @@
 <h2 id="graph">Build a reusable generator with nodes</h2>
 <ol>
 <li>Choose <b>House</b> and <b>Build with Nodes</b>. The <a href="23-node-editor.html">Node Editor</a> opens below the live model. The first component keeps your house settings. To start from a box, select <b>Custom</b> in the catalog and click <b>Node Editor</b>.</li>
-<li>Select <b>#1 House</b> in the graph. Choose <b>Tree</b> in the list beside <b>Add Node</b> and click <b>Add Node</b>. Set <b>Move X</b> to 3.3 to put the tree beside the house. The parent moves, scales and rotates its children. Choose <b>Model</b> as parent to make a component independent.</li>
+<li>Select <b>#1 House</b> in the graph. Choose <b>Tree</b> in the list beside <b>Add Node</b> and click <b>Add Node</b>. Enable <b>Advanced</b> in the node properties and set <b>Move X</b> to 3.3 to put the tree beside the house. The parent moves, scales and rotates its children. Choose <b>Model</b> as parent to make a component independent.</li>
 <li>Check <b>Move X</b> to expose it. The Inspector gains <b>#2 Move X</b> with a lock and optional variation limits. Try <b>Copies</b>, <b>Spacing</b>, <b>Scatter</b>, <b>Yaw °</b> and <b>Material</b> in the node properties. Add a <b>Group</b> to transform or repeat a whole branch.</li>
 <li>Drag a header to arrange the graph. Drag an output socket to an input to change its parent. Click a socket to add a child. Right-click a node or press Shift+F10 to edit, disconnect or remove it. <b>Frame All</b> or Home brings all nodes into view. <b>Remove Node</b> and Delete keep the root and last component safe. Move children to another parent before removing a branch.</li>
 <li>Choose <b>Presets → Save Preset…</b>, enter <b>Woodland house</b> and click <b>Apply</b>. Find it under <b>My generators</b>. Right-click it and choose <b>Edit Generator Nodes</b> to reopen the graph. <b>Generate Batch</b> varies the exposed settings. <b>Node Editor</b> restores the graph.</li>
@@ -35,7 +42,7 @@
 <ol>
 <li>Choose <b>Tree</b>. In <b>Inspector → Target</b> select <b>Minimal</b>. The status bar compares the 70 triangles in a default pine with the target of 64. Low, Standard and Detailed allow 128, 256 and 512 triangles per model.</li>
 <li>Choose <b>Output → Reduce Detail</b>. The pine loses one layer and keeps its seed. Undo restores the original. Locked fields and ranges are respected. Counts such as layers, sides, window bays or detail can change, including in embedded recipes. Primitive nodes and connections stay intact.</li>
-<li>If <b>Over target</b> remains, review the locks or use a billboard. Scroll down in Inspector for mesh, UV and texture bytes and the number of 26-triangle streaming chunks before splitting. These are planning estimates. Shadows, collisions, clipping and repeated placements change the final cost. Check the <a href="30-compatibility.html">whole game</a> before installation.</li>
+<li>If <b>Over target</b> remains, review the locks or use a billboard. Scroll down in Inspector for mesh, UV and texture bytes and the number of 12-triangle streaming chunks before splitting. These are planning estimates. Shadows, collisions, clipping and repeated placements change the final cost. Check the <a href="30-compatibility.html">whole game</a> before installation.</li>
 </ol>
 <h2>Move or recover a recipe</h2>
 <ol>
@@ -45,7 +52,7 @@
 </ol>
 <h2>Make a pine tree</h2>
 <ol>
-<li>Choose the <b>Tree</b> thumbnail. Adjust the settings in <b>Inspector</b>. Try <b>Seed</b> 42, <b>Crown</b> Pine, <b>Height</b> 4, <b>Spread</b> 2.4 and <b>Layers</b> 3. Right-drag to orbit the preview. Choose <b>Display → Textured</b> to see face colors without edges.</li>
+<li>Choose the <b>Tree</b> thumbnail. Adjust the sliders in <b>Inspector</b> or use <b>Advanced</b> for exact values. Try <b>Seed</b> 42, <b>Crown</b> Pine, <b>Height</b> 4, <b>Spread</b> 2.4 and <b>Layers</b> 3. Right-drag to orbit the preview. Choose <b>Display → Textured</b> to see face colors without edges.</li>
 <li>Click <b>Randomize</b>. The seed changes and the preview updates. <b>Edit → Undo</b> returns to the previous tree. Choose <b>Presets → Save Preset…</b>, enter <b>Trail pine</b> and click <b>Apply</b>. Choose that preset again to restore the seed and settings.</li>
 <li>Name the model <b>Trail pine</b> at the top and click <b>Save to Library</b>. The editor returns to the scene with your new tree selected in <b>Nature</b>. Click <b>Add to scene</b> to place it.</li>
 </ol>
@@ -54,7 +61,7 @@
 <h2>Find a matching set of buildings</h2>
 <ol>
 <li>Select <b>Building</b>. Set <b>Floors</b> to 2 and click its lock. A highlighted lock keeps that value during randomization. You can still edit it by hand.</li>
-<li>To constrain the width, enable <b>Set variation ranges</b>. Check <b>Limit</b> below <b>Width</b> and set the limits to 4 and 7. Hiding the range controls preserves active limits. Uncheck <b>Limit</b> to remove one.</li>
+<li>To constrain the width, enable <b>Set variation ranges</b>. Check <b>Limit Width</b> below <b>Width</b>. Drag the <b>Minimum</b> and <b>Maximum</b> sliders or enable <b>Advanced</b> to type 4 and 7. Hiding the range controls preserves active limits. Uncheck <b>Limit Width</b> to remove the width limit.</li>
 <li>Choose <b>All settings</b>, set <b>Variations</b> to 6 and click <b>Generate Batch</b>. Up to six new thumbnails appear beside <b>Current</b>. Each building keeps two floors. The same recipe, mode, count and <b>Batch seed</b> reproduce a batch. The next batch seed advances automatically.</li>
 <li>Click a thumbnail or use the arrow keys and press Enter to edit it. <b>Remove Variation</b> or Delete removes a preview from this batch. Undo restores it. The model you are editing stays available under <b>Current</b>.</li>
 <li>Drag a thumbnail onto a highlighted scene view. The workspace moves out of the way, and the drop point sets the prop’s position. Release outside a target or press Escape to return without placing it. <b>Place in Scene</b> places the current preview at the scene target. Undo in the scene removes the prop. Save the scene to keep it.</li>

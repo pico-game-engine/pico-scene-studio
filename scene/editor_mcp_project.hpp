@@ -165,9 +165,7 @@ QJsonObject Editor::projectTool(const QString &name,const QJsonObject &args,cons
             if(!issue.isEmpty()) row["error"]=issue;
             else if(level.tiles) row["note"]="Use Check Game Compatibility for tile maps.";
             else {
-                qint64 peak=0;
-                row["details"]=Arr::fromStringList(resourceBudget(level,assets,&peak));
-                row["peakBytes"]=peak;
+                row["details"]=Arr::fromStringList(resourceBudget(level,assets,nullptr,&row));
             }
             report.append(row);
         }

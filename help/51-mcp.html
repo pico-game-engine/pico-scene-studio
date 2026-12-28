@@ -174,7 +174,7 @@
 <p>Outside a break, set row 0 with the current revision to disarm. For tile games read <code>tile.mode</code>, <code>tile.score</code>, <code>tile.x</code> and <code>tile.y</code> during play and on the result screen. The final trace and audio counters remain available until restart or Stop.</p>
 <h2 id="models">Generate and edit a model</h2>
 <ol>
-<li>Open a one-room project and call <code>asset.generators</code>. Copy the Tree recipe, set its seed to 72 and call <code>asset.generate</code> with <code>name</code> set to Pine, the recipe, the current revision and <code>preview</code> set to true. The result gives you a model key and triangle count. Get a fresh revision from <code>studio.status</code> before each edit.</li>
+<li>Open a one-room project and call <code>asset.generators</code>. Read <code>min</code>, <code>max</code>, <code>step</code> and <code>default</code> in <code>fields</code> and <code>componentFields</code> for the <a href="32-generator.html#sliders">generator sliders</a>. <code>commonFields</code> describes the recipe’s <code>seed</code> and the batch options <code>count</code> and <code>batchSeed</code>. Both slider changes and <b>Advanced</b> entries use the same recipe values. Copy the Tree recipe, set its seed to 72 and call <code>asset.generate</code> with <code>name</code> set to Pine, the recipe, the current revision and <code>preview</code> set to true. The result gives you a model key and triangle count. Get a fresh revision from <code>studio.status</code> before each edit.</li>
 <li>Repeat without preview. Pass the returned <code>asset</code> to <code>scene.place</code> with <code>x</code> set to 3 and <code>z</code> set to 2. Find the new prop ID in <code>scene.objects</code>. Use <code>asset.inspect</code> with <code>geometry</code> set to true to see its triangles.</li>
 <li>Call <code>asset.edit</code> with the model key, prop <code>id</code>, name <b>Painted Pine</b>, <code>faces</code> set to <code>[0]</code> and <code>color</code> set to <code>#268058</code>. The prop should now use a new model with its first triangle painted. Undo restores the previous model on the prop. The original model remains available.</li>
 </ol>
@@ -246,6 +246,12 @@ The result includes the complete graph recipe and an <code>exposed</code> entry 
 </ul>
 <p>To reset one value, send its entry from <code>defaults</code> in <code>settings</code>. If a write fails, Studio returns an error. Resolve the storage problem and retry. Use <code>midi.ports</code> for <b>Refresh ports</b> to read the backend, inputs and outputs without connecting.</p>
 <p>Read <code>capabilities.tracker</code> for module support and <code>capabilities.mcpMode</code> for session access. Graphics card and Blender executable selection stay local. Preferences cannot open MIDI ports or change MCP permissions.</p>
+<h2>Check 3D startup memory</h2>
+<ol>
+<li>Call <code>build.budget</code> for the <b>Resource budget</b> report. Compare <code>peakBytes</code> with free heap after import. <code>beforeImportBytes</code> adds <code>playerAllowanceBytes</code> for the precompiled 3D player.</li>
+<li>Read <code>staticGeometry</code> for <code>sourceTriangles</code>, <code>partitions</code>, <code>directoryBytes</code> and <code>cacheLimitBytes</code>. If <code>approximate</code> is true, the live estimate uses a simplified partition count.</li>
+<li>Call <code>build.check</code> and read <code>runtime</code> for the exported count in the largest streamed geometry report. Both checks leave the device untouched.</li>
+</ol>
 <h2 id="levels">Create a level and test the project</h2>
 <ol>
 <li>Choose one input for <code>project.create</code>. <b>New Game…</b> uses <code>preset</code> (room, tiles, adventure). <b>Examples…</b> uses <code>example</code> (room, keydoor, tiles, exploration, maze, escape, dungeon, quest, mystery, arena, candlelight, moonvault, king, kingRebuilt, picoTennis). For example, <code>{"path":"Garden","preset":"tiles"}</code> creates an empty tile map. <code>{"path":"Sample","example":"tiles"}</code> copies Gem Trail. Legacy <code>starter</code> selects an empty preset for room, tiles and adventure and an example for the remaining IDs.</li>

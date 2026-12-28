@@ -19,6 +19,9 @@
 
 #include <QRandomGenerator>
 #include <QScrollBar>
+#include <QSlider>
+#include <QStyleOptionSlider>
+#include <QWheelEvent>
 #include "command_strip.hpp"
 #include "asset_icons.hpp"
 #include "asset_catalog.hpp"
@@ -140,12 +143,7 @@ QCheckBox *check(QBoxLayout *layout, QString name, bool active = false) {
     c->setFocusPolicy(Qt::StrongFocus);
     return c;
 }
-QDoubleSpinBox *number(QBoxLayout *layout, QString text, double initial = 0, double min = -1000000,
-                       double max = 1000000, int decimals = 3) {
-    auto *h = row(layout);
-    auto *l = label(h, text);
-    l->setWordWrap(false);
-    h->addStretch();
+QDoubleSpinBox *numberBox(QString text, double initial, double min, double max, int decimals) {
     auto *s = new QDoubleSpinBox;
     s->setDecimals(decimals);
     s->setRange(min, max);
@@ -156,6 +154,15 @@ QDoubleSpinBox *number(QBoxLayout *layout, QString text, double initial = 0, dou
     s->setKeyboardTracking(false);
     s->setAccessibleName(text);
     s->setFocusPolicy(Qt::StrongFocus);
+    return s;
+}
+QDoubleSpinBox *number(QBoxLayout *layout, QString text, double initial = 0, double min = -1000000,
+                       double max = 1000000, int decimals = 3) {
+    auto *h = row(layout);
+    auto *l = label(h, text);
+    l->setWordWrap(false);
+    h->addStretch();
+    auto *s = numberBox(text,initial,min,max,decimals);
     h->addWidget(s);
     return s;
 }
@@ -850,10 +857,13 @@ void Workspace::record(State before, bool generated) {
         if (state.baked) state.staleBake = true;
     }
     if (clean > revision) clean = -1;
-    past << std::move(before);
-    if (past.size() > 50) past.removeFirst();
+    // A drag previews each change, retaining just its original state for Undo.
+    if (!generated || !continuingGeneratorDrag || past.isEmpty() || clean == revision) {
+        past << std::move(before);
+        if (past.size() > 50) past.removeFirst();
+        revision++;
+    }
     future.clear();
-    revision++;
     updateUi();
     message(QString(useRecipe && generated ? "Edited · %1 faces · %2 undo steps · Generate → Use Model to continue" :
                     "Edited · %1 faces · %2 undo steps · Save to Library to keep changes").arg(state.doc.mesh.size()).arg(past.size()));

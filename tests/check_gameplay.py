@@ -750,6 +750,7 @@ for question in ("step", "pickup", "enter:2,1,1,1"):
 
 # Storage mode follows the running board and actual free heap. Exercise the
 # player's seek, eviction and collision paths without requiring native drawing.
+from binascii import a2b_base64, b2a_base64
 from io import BytesIO
 from struct import pack, unpack_from
 import gc
@@ -803,9 +804,63 @@ with TemporaryDirectory() as work:
     assert len(list(storage["_stream_batches"](source,span)))==2 and not storage["_mesh_cache"]
     storage.update(_cache_left=256,_unpack=lambda s:s*38)
     assert len(list(storage["_stream_batches"](source,span)))==2 and not storage["_mesh_cache"]
+    # A fragmented heap can reject one decode even with space left in the
+    # room budget. Replay that batch once without losing or doubling faces.
+    recovered=[]
+    def tight_heap(encoded):
+        recovered.append(encoded)
+        if encoded=="second" and storage["_mesh_cache"]:
+            raise MemoryError("no contiguous block")
+        return encoded
+    storage.update(_cache_left=1024, _unpack=tight_heap, collect=gc.collect)
+    assert list(storage["_stream_batches"](source,span))==[(0,-1,"first"),(1,-1,"second")]
+    assert recovered==["first","second","second"]
+    assert not storage["_mesh_cache"] and storage["_cache_left"]==0
+    def exhausted(encoded):
+        recovered.append(encoded)
+        raise MemoryError("still full")
+    storage.update(_unpack=exhausted, _mesh_cache={999:None})
+    recovered.clear()
+    source.seek(0)
+    try:
+        list(storage["_stream_batches"](source,span,False))
+        raise AssertionError("an exhausted heap must fail")
+    except MemoryError:
+        assert recovered==["first","first"]
     storage["_sd_stream"]=False
     source.seek(0)
     assert storage["_geometry"](source,len(batches))==[(0,-1,"first"),(1,-1,"second")]
+    # Two packed BSP blocks, a partial last block, one empty span and a
+    # nonzero room offset. Walk the actual player in both storage modes.
+    room = bytearray(b"other room\n#@nodes [17]\n")
+    for first in (0, 16):
+        block, payload = bytearray(), bytearray()
+        for i in range(first, min(first+16, 17)):
+            start = len(payload)
+            if i != 7:
+                payload.extend(('#@batch [%d,-1,"mesh%d"]\n' % (i, i)).encode())
+            block.extend(pack("<ffffiiII", 1, 0, 0, 0, i+1 if i<16 else -1, -1, start, len(payload)))
+        room.extend(b'#@tree ["'+b2a_base64(block).strip()+b'"]\n'+payload)
+    data.write_bytes(room+b"#@end\n")
+    drawn = []
+    noop = lambda *a: None
+    draw = SimpleNamespace(size=SimpleNamespace(x=320,y=320), fill_screen=noop,fill_rectangle=noop,swap=noop)
+    storage.update(ROOMS={"room":11}, a2b_base64=a2b_base64, unpack_from=unpack_from,
+                   _cache_left=0, _mesh_cache={}, _hidden={8}, _invisible=set(),
+                   _unpack=lambda s:s, _mesh_from_data=lambda s:s, _level=SimpleNamespace(
+                       render_3d_sprite=lambda mesh,*a:drawn.append(mesh)),
+                   _x=1, _z=0, _heading=0, _eye_height=1, _levels=False, _arena=None,
+                   _ground=None, _terrain=[], _models={}, _billboards={}, _inventory=set(),
+                   _budget=False, _profile=None, _rt=None, _draw_hud=noop, _draw_dialogue=noop,
+                   _overlay=noop, ticks_ms=lambda:0,ticks_diff=lambda a,b:a-b,cos=cos,sin=sin,
+                   Vector=lambda x,y:SimpleNamespace(x=x,y=y))
+    for streaming in (True,False):
+        storage["_sd_stream"]=streaming
+        storage["_read_room"]("room")
+        assert len(storage["_batches"])==(2 if streaming else 17)
+        drawn.clear()
+        storage["_render_room"](draw)
+        assert drawn==["mesh%d"%i for i in range(17) if i not in (7,8)]
     # The first chunk misses. Only the second intersects the player's radius.
     data.write_bytes(batches)
     faces={"first":pack("<9fH",4,0,4,5,1,4,4,1,5,0),"second":pack("<9fH",0,0,0,1,1,0,0,1,1,0)}

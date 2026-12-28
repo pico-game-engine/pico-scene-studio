@@ -13,5 +13,5 @@ inline void setDoorDestination(ObjectEvent &event,const QString &destination) {
         event.trigger="interact";event.prompt="Travel";event.id=QUuid::createUuid().toString(QUuid::WithoutBraces);
     }
 }
-QStringList resourceBudget(const Scene &room,const Library &assets,qint64 *peak=nullptr);
+QStringList resourceBudget(const Scene &room,const Library &assets,qint64 *peak=nullptr,QJsonObject *metrics=nullptr);
 void editWorld(QWidget *parent,const QString &manifest,const QString &file,const Scene &source,Library assets,int selected,std::function<void(Scene)> apply);

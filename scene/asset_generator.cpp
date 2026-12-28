@@ -1,4 +1,5 @@
 #include "asset_generator.hpp"
+#include "play_budget.hpp"
 #include <QtMath>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -64,7 +65,7 @@ const Generator *generatorFor(const QJsonObject &r) {
     // Recipes also arrive from imported projects. Unknown settings leave a usable static mesh.
     int version = r["version"].toInt();
     if ((version < 1 || version > 3) || r["seed"].toInt(-1) < 0 ||
-        r["seed"].toInt() > 999999 || !r["uv"].isBool()) return nullptr;
+        r["seed"].toInt() > recipeSeed.maximum || !r["uv"].isBool()) return nullptr;
     if (version >= 2 && (!r["locks"].isArray() || !r["ranges"].isObject())) return nullptr;
     for (const auto &g : generators()) {
         if (r["kind"].toString() != g.name) continue;
@@ -132,8 +133,8 @@ const QStringList &variationModes() {
 
 QVector<QJsonObject> variations(const QJsonObject &recipe, QString mode, int count, int batchSeed) {
     auto base = editableRecipe(recipe);
-    require(variationModes().contains(mode) && count >= 1 && count <= 24 &&
-            batchSeed >= 0 && batchSeed <= 999999, "Invalid variation mode, count (1–24) or batch seed (0–999999).");
+    require(variationModes().contains(mode) && count >= variationCount.minimum && count <= variationCount.maximum &&
+            batchSeed >= variationSeed.minimum && batchSeed <= variationSeed.maximum, "Invalid variation mode, count (1–24) or batch seed (0–999999).");
     const auto fields = generatorFor(base)->fields + exposedFields(base);
     const auto locks = base["locks"].toArray();
     const auto ranges = base["ranges"].toObject();
@@ -163,7 +164,7 @@ QVector<QJsonObject> variations(const QJsonObject &recipe, QString mode, int cou
                 lo = qBound(lo, value - step, hi);
                 hi = qBound(lo, value + step, hi);
             }
-            int scale = f.decimals ? 100 : 1;
+            int scale = f.ticksPerUnit();
             int first = qCeil(lo * scale - 1e-8), last = qFloor(hi * scale + 1e-8);
             setField(r, f.key, first > last ? lo : (first + int(rng() % (last - first + 1))) / double(scale));
         }

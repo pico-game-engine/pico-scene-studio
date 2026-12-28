@@ -11,7 +11,7 @@ QJsonObject budget(const Document &doc,const QString &profile) {
     const int texture=int(doc.texture.width()*doc.texture.height()*2);
     return {{"profile",profile},{"target",target},{"triangles",faces},{"overTarget",faces>target},
             // As in writeGroup, before clipping, shadows and partitioning.
-            {"packedFaceBytes",faces*38},{"streamChunks",(faces+25)/26},
+            {"packedFaceBytes",faces*playFaceBytes},{"streamChunks",(faces+playBatchFaces-1)/playBatchFaces},
             {"geometryBytes",faces*40},{"uvBytes",doc.mapped?faces*24:0},{"textureBytes",texture},
             {"sheetBytes",doc.sheet.count()?doc.sheet.bytes():0},{"directions",doc.sheet.count()?doc.sheet.views:0},
             {"poses",doc.sheet.count()},{"editorLimit",2048}};

@@ -20,7 +20,7 @@ Phase numbers give the delivery order. Each milestone has one permanent ID. When
 
 ## Remaining development
 
-Start with [the measured delay in the Throne Room](#creator-validation). Follow up under milestone 35. Keep physical checks and first-time observations open until recorded.
+Follow up on [the slowest Throne Room frames and input gaps](#runtime-budgets) under milestone 35. Keep physical checks and first-time observations open until recorded.
 
 **Supporting work and existing commitments** · Keep the silent baseline for [physical audio checks](#physical-audio). The [archive portability check](#arrangements) can proceed independently on a second computer without MIDI devices.
 
@@ -125,6 +125,22 @@ These proposals depend on hardware, platform support or measured performance. Th
 **Limits** · The scale matrix covers the listed workflows. Automated Qt checks do not establish first-time creator usability, a native window manager’s behavior or physical PicoCalc timing. No physical device or MIDI port was available for this review. Project-wide mixed-engine runtime support remains tracked [separately](#mixed-runtime).
 
 ### Asset creation
+
+#### Generator sliders and exact values
+
+**Design and review** · Compared the running generator’s Inspector, batch controls and node properties with the Cutscene Editor slider and the [workspace](help/15-workspace.html) and [ribbon](help/42-ribbon.html) guides. The [generator sliders](help/32-generator.html#sliders) reuse the recipe validation and history used by exact entries. Each panel has an inline Advanced checkbox. Changing it leaves the draft untouched.
+
+**Verification** · Checked dragging and Undo, keyboard steps, switching generator types, reopening node properties and editing a variation limit in the running editor. Checked the narrow layout and 150% scaling. The [MCP workflow](tests/check_mcp.py) checks numeric limits, precision, valid previews and invalid values through asset.generators and asset.generate.
+
+#### Static mesh startup memory
+
+**Design and review** · Compared [workspace](help/15-workspace.html) and [ribbon](help/42-ribbon.html) guidance with the running editor’s F8 report and Resource budget dock. The existing controls and MCP tools `build.budget` and `build.check` share the [memory report](help/30-compatibility.html). A room estimate uses the exporter’s partitions for small meshes. Large or heavily split meshes show an approximate count until export.
+
+**Reproduction** · A 112-triangle tree with shadows produced 295 partitions. The PicoCalc debug log captured a failed 989-byte allocation while decompressing ground shadows on the first draw. The loader reported 130,832 bytes free just after import. That earlier figure cannot establish how much contiguous memory remained at the failed read.
+
+**Fix and verification** · Packing the partition directory in 19 blocks initially reduced SD data from 84,469 to 70,711 bytes. Limiting batches to 12 triangles reduced the largest decoded mesh batch from 988 to 456 bytes and brought final SD data to 74,934 bytes. On allocation failure the player can release cached meshes and retry the same batch once. All 1,672 triangle records retained their order. Five simulator views matched pixel for pixel in streamed and resident modes. Under memory pressure the original export failed on the first draw. The new export passed with 116,672 bytes free after import. Collision and interaction checks passed.
+
+**PicoCalc Pico 2 W** · At 240 MHz the first directory-only build launched through Games in 3.55 seconds. With 9 KiB of extra payload held in memory, the final temporary build launched in 3.69 seconds with 123,248 bytes free after import and 81,568 after the first draw and collection. The game stayed active for three more frames. Both temporary files were removed and the original package hashes verified. After installation, both files matched the tested package. The installed game launched through Games in 3.67 seconds and had 84,512 bytes free after the first draw and collection. Picoware restarted. Automated menu checks used an offline view manager and did not exercise physical keys.
 
 #### Procedural Generator · Phase 3
 
@@ -869,6 +885,26 @@ Test MIDI Polyphonic Expression (MPE) with independent bends and pressure on sim
 
 <details>
 <summary>Milestone 35 · PicoCalc performance and memory budgets</summary>
+
+#### Throne Room playback
+
+**28 December 2026** · Studio dev based on `8d2df3a`, King Rebuilt, PicoCalc Pico 2 W at 240 MHz, 320 × 320 heap display, MicroPython `68993f3eeb-dirty`. The [Phase 9 sample](#creator-validation) exceeded the 120 ms animation interval. Repeating the test with extra release samples on the same player (`471c3bdd58c9`) failed during a 4,800-byte sprite allocation after the movement checks. The original timing figures below come from Phase 9.
+
+The [SD player](scene/king_device.py) now reuses up to eight frames per layer, including mirrored variants. It keeps up to ten lower background strips and can drop them for a newly visible sprite. [Regression tests](tests/check_king.py) cover eviction, independent layers, mirroring and allocation failure. The SD data digest stayed at `25ebbcafcb6f`. All 117 simulator frame comparisons matched across the opening, walking, Look around, wax pickup and inventory. All three eight-room routes passed with sampled drawing and Continue restored the wax after restart.
+
+Run [creator_board.py](tests/creator_board.py) on a fresh [release](tests/creator_release.py) with `--only KingRebuilt --king-timing --temporary-sd --port PORT --uid SERIAL --log-backup DIRECTORY`. The [workload](tests/creator_inputs.py) measures 60 forced ticks, alternating presses and releases. A separate 30-tap sequence measures intervals between decoded events. The [SD probe](tests/king_io.py) runs after both samples. Physical scanning, panel latency, audible sound and sustained playback remain unmeasured.
+
+| King Rebuilt · milliseconds | Phase 9 mean / p95 / max | Revised mean / median / p95 / max |
+| --- | --- | --- |
+| Tick and draw | 143.1 / 207.7 / 222.7 | 46.3 / 26.0 / 90.2 / 166.7 |
+| Direction press | 181.8 / 211.6 / 261.7 | 73.6 / 54.6 / 127.8 / 147.5 |
+| Release | Unmeasured | 54.9 / 51.2 / 89.6 / 91.8 |
+
+**Hardware result** · Player `2327509cbff4` launched in 1.77 s with 72,336 bytes free after collection. The lowest sample after release was 1,472 bytes before explicit collection. The warm heap had 38,288 bytes free after collection. All 30 taps stepped once and released, with a longest decoded input interval of 127.1 ms. The audio object initialized and the spell requested its chime. Continue restored the wax at (25, 215). Verified removal of temporary games and saves, then restarted Picoware. No installed game or firmware changes.
+
+**Remaining delay** · A trial with seven cached frames per eight-frame candle loop needed 139 reads in 16 warm cycles. Reserving short loops during play reduced that to 50. Reads into buffers took 1.229 s of 2.795 s, with another 1.5 ms in seeks. Reserving larger clips on the title screen had prevented audio initialization, so only visible loops of up to eight frames and 8 KiB qualify for reservation after the title. The slowest frames and some presses still exceed 120 ms. These are game calls with scripted input. The wider budget and restart checks remain open.
+
+#### Remaining workload matrix
 
 1. Establish a quiet baseline on the same board, firmware, display mode and packaged build. For Gem Trail, Beacon Run and LoadProbe, publish a target frame rate, maximum frame and input polling gaps in milliseconds, and minimum free heap in bytes before judging a candidate build.
 2. Repeat a fixed route with silence, music and music plus rapid effects. In the 3D test vary active props, trigger subscriptions and concurrent rules separately. Record the counts, simultaneous contacts and any missing or duplicate events. The [SD player](scene/prop_triggers.py) decodes subscriptions on room entry and [caches instances](scene/actors.py). Include spawning, removal and room changes.

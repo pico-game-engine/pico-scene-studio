@@ -187,6 +187,68 @@ def check_strips(data, index, motion):
     assert env["adv_letters"][ord("A")-32].pixels == env["glyph"](ord("A")-32)
     assert 255 in screen[:159*320]
 
+    # Two equal-sized animations must never overwrite one another's current
+    # frame. Count cache hits, eviction and the low-memory fallback separately.
+    texture = env["adv_texture"]
+    env["adv_file"] = io.BytesIO(bytes(range(48)))
+    pool, other = [], []
+    pinned = texture(other, 0, 2, 2)
+    for offset in range(0, 32, 4):
+        texture(pool, offset, 2, 2)
+    first = texture(pool, 0, 2, 2)
+    assert env["adv_file"].tell() == 32 and first.pixels == bytes(range(4))
+    texture(pool, 32, 2, 2)
+    assert len(pool) == 8 and [entry[0] for entry in pool] == [32, 28, 24, 20, 16, 12, 8, 4]
+    env["gc"].mem_free = lambda: 1024
+    assert texture(pool, 36, 2, 2, True).pixels == bytes([37, 36, 39, 38])
+    assert texture(pool, 36, 2, 2).pixels == bytes(range(36, 40))
+    assert pinned.pixels == bytes(range(4))
+    loop = [None]*11
+    loop[3], loop[4], loop[9], loop[10] = 2, 2, other, 8
+    long_clip = loop.copy()
+    long_clip[9], long_clip[10] = other.copy(), 9
+    wide = loop.copy()
+    wide[3], wide[4], wide[9] = 64, 75, other.copy()
+    hidden = loop.copy()
+    hidden[9] = []
+    env["adv_layers"] = [long_clip, wide, hidden, loop]
+    env["gc"].mem_free = lambda: 80000
+    env["adv_reserve"]()
+    assert len(other) == 8 and other[-1][0] is None
+    assert len(long_clip[9]) == len(wide[9]) == 1 and not hidden[9]
+    env["gc"].mem_free = lambda: 1024
+    for offset in range(0, 32, 4):
+        assert texture(other, offset, 2, 2).pixels == bytes(range(offset, offset+4))
+    env["adv_file"].seek(0)
+    for offset in range(0, 32, 4):
+        texture(other, offset, 2, 2)
+    assert env["adv_file"].tell() == 0
+    other = [other[-1]]
+    pinned = other[0][2]
+
+    # Simulate a fragmented heap even when the reported free total is high.
+    env["gc"].mem_free = lambda: 80000
+    env["adv_base"] = [b"cached scenery"]
+    def fragmented(size):
+        if env["adv_base"]:
+            raise MemoryError
+        return bytearray(size)
+    env["bytearray"] = fragmented
+    assert texture(other, 40, 2, 2) is pinned
+    assert pinned.pixels == bytes(range(40, 44))
+    assert env["adv_base"] and len(other) == 1
+    assert texture([], 44, 2, 2).pixels == bytes(range(44, 48))
+    assert not env["adv_base"]
+    def exhausted(size):
+        raise MemoryError
+    env["bytearray"] = exhausted
+    try:
+        texture([], 0, 2, 2)
+    except MemoryError:
+        pass
+    else:
+        raise AssertionError("A required texture must fail once no cached strips remain")
+
 
 def replay_package(work, filename, checkpoints):
     """Compare the exported room records with desktop Play at the same ticks."""

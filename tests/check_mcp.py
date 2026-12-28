@@ -2222,7 +2222,14 @@ with tempfile.TemporaryDirectory() as work:
         assert call("studio.settings")["settings"] == flags
         for view in ["Quad View","2D Layout","Split","3D View"]:
             assert call("studio.view", view=view)["view"] == view
-        generators = call("asset.generators")["generators"]
+        catalog = call("asset.generators")
+        generators = catalog["generators"]
+        fields = next(g["fields"] for g in generators if g["kind"]=="Tree")
+        assert fields["height"]["step"]==.01 and fields["tiers"]["step"]==1
+        assert catalog["commonFields"]["seed"]["max"]==999999
+        assert catalog["commonFields"]["count"]["max"]==catalog["maxCount"]==24
+        assert catalog["commonFields"]["batchSeed"]["default"]==42
+        assert next(f["step"] for f in catalog["componentFields"] if f["key"]=="x")==.01
         assert {"Tree","Rock","Building","Tower","Chair","Candle","Arch","Peasant","Sword",
                 "Aircraft","Console","Fence","Custom"} <= {g["kind"] for g in generators}
         assert len(generators) >= 55
@@ -2240,6 +2247,9 @@ with tempfile.TemporaryDirectory() as work:
         recipe = next(g["recipe"] for g in generators if g["kind"] == "Tree")
         def fit(r, reject=False, **options):
             return call("asset.generate",reject,revision=call("studio.status")["revision"],name="Budget test", recipe=r, preview=True, **options)
+        precise = fit(dict(recipe, height=2.76, ranges={"height":[2,4.5]}))
+        assert precise["recipe"]["height"] == 2.76 and precise["recipe"]["ranges"]["height"] == [2,4.5]
+        fit(dict(recipe, height=fields["height"]["max"]+.01), reject=True)
         trimmed = fit(recipe, profile="Minimal")
         assert trimmed["recipe"]["tiers"] == 2 and not trimmed["budget"]["overTarget"]
         for limit in [dict(locks=["tiers"]), dict(ranges={"tiers":[3,5]})]:
@@ -2327,6 +2337,13 @@ with tempfile.TemporaryDirectory() as work:
         edit("studio.undo")
         edit("scene.place",asset=tree,x=3,z=2)
         pine = call("scene.objects")["objects"][-1]["id"]
+        report = call("build.budget")["rooms"][0]
+        static = report["staticGeometry"]
+        assert static["sourceTriangles"] > 0 and not static["approximate"]
+        assert static["directoryBytes"] >= 32*static["partitions"] > 0
+        assert report["peakBytes"] >= static["directoryBytes"] + static["cacheLimitBytes"]
+        assert report["beforeImportBytes"] == report["peakBytes"] + report["playerAllowanceBytes"]
+        assert any(str(static["partitions"])+" partitions" in line for line in call("build.check")["runtime"])
         edit("scene.duplicate")
         pine2 = call("scene.objects")["objects"][-1]["id"]
         assert pine2 != pine

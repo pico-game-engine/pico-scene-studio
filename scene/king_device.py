@@ -6,7 +6,7 @@ from picoware.system.vector import Vector
 from picoware.system.buttons import (BUTTON_I, BUTTON_S, BUTTON_H, BUTTON_M,
                                      BUTTON_L, BUTTON_ESCAPE, BUTTON_BACK)
 
-adv_game = adv_file = adv_canvas = adv_buffer = adv_layers = adv_base = adv_cache = None
+adv_game = adv_file = adv_canvas = adv_buffer = adv_layers = adv_base = adv_lens = None
 adv_keys = {BUTTON_I: BAG, BUTTON_S: SAVE, BUTTON_H: HINT, BUTTON_M: 11,
          BUTTON_L: LOAD, BUTTON_ESCAPE: CANCEL}
 
@@ -29,15 +29,39 @@ def adv_asset(at, length):
     return adv_file.read(length)
 
 
-def adv_texture(at, w, h, flip=False):
+def adv_texture(pool, at, w, h, flip=False):
+    # A layer only displays one frame at a time. Never reuse a buffer
+    # still displayed by another layer.
     key = -1-at if flip else at
-    # Limit the cache to this stage. Active textures remain alive in _layers.
-    if key in adv_cache:
-        return adv_cache[key]
-    if len(adv_cache) >= 16 or gc.mem_free() < 35000:
-        adv_cache.clear()
-        gc.collect()
-    data = bytearray(w*h)
+    for i, entry in enumerate(pool):
+        if entry[0] == key:
+            if i:
+                pool.insert(0, pool.pop(i))
+            return entry[2]
+    size = w*h
+    entry = None
+    spare = pool and pool[-1][0] is None
+    if not pool or (not spare and len(pool) < 8 and gc.mem_free() > 35000+size):
+        while True:
+            try:
+                data = bytearray(size)
+                entry = [key, data, framebuf.FrameBuffer(data, w, h, framebuf.GS8)]
+                break
+            except MemoryError:
+                data = None
+                if pool:
+                    break
+                # A newly visible actor takes priority over cached scenery.
+                if not adv_base:
+                    raise
+                adv_base.pop()
+                gc.collect()
+    if entry is None:
+        # Keep frequent poses when a sequential loop exceeds its capacity.
+        # Cycling through every slot would miss on every subsequent frame.
+        entry = pool.pop(-1 if spare else 0)
+        entry[0] = key
+        data = entry[1]
     adv_file.seek(adv_origin + at)
     adv_file.readinto(data)
     if flip:
@@ -45,28 +69,48 @@ def adv_texture(at, w, h, flip=False):
             for j in range(w//2):
                 k = i+w-j-1
                 data[i+j], data[k] = data[k], data[i+j]
-    image = framebuf.FrameBuffer(data, w, h, framebuf.GS8)
-    adv_cache[key] = image
-    return image
+    pool.insert(0, entry)
+    return entry[2]
+
+
+def adv_reserve():
+    # Reserve small visible loops once gameplay begins. The title still
+    # needs enough contiguous heap for Picoware to initialize audio.
+    gc.collect()
+    for layer in sorted(adv_layers, key=lambda a: a[3]*a[4]):
+        pool = layer[9]
+        if not pool:
+            continue
+        w, h = layer[3:5]
+        size = w*h
+        count = layer[10]
+        if count > 8 or size*count > 8192:
+            continue
+        while len(pool) < count and gc.mem_free() > 35000+size:
+            try:
+                data = bytearray(size)
+                pool.append([None, data, framebuf.FrameBuffer(data, w, h, framebuf.GS8)])
+            except MemoryError:
+                break
 
 
 def adv_scene(number):
-    global adv_stage, adv_layers, adv_base, adv_backing, adv_cache, adv_previous
-    adv_cache, adv_layers, adv_base, adv_previous = {}, [], [], None
+    global adv_stage, adv_layers, adv_base, adv_backing, adv_lens, adv_previous
+    adv_lens, adv_layers, adv_base, adv_previous = [], [], [], None
     gc.collect()
     room, tracks = adv_record(17+number) if number < 13 else adv_at(adv_stages[number-13])
     adv_backing = adv_index[13] + room*76800 if room >= 0 else None
     for actor, x, y, w, h, addr, count in tracks:
-        adv_layers.append([actor, x, y, w, h, addr, None, None, None])
+        adv_layers.append([actor, x, y, w, h, addr, None, None, None, [], count])
     if not adv_game.blank and (not tracks or tracks[-1][0] != 0):
-        adv_layers.append([0, 0, 0, 44, 56, adv_index[14], None, None, None])
+        adv_layers.append([0, 0, 0, 44, 56, adv_index[14], None, None, None, [], 46])
     front = [16+i for i, loop in enumerate(adv_game.place.get('loops', ()))
              if len(loop)>3 and loop[3].get('front')]
     if front:
         adv_layers.sort(key=lambda layer: layer[0] in front)
-    # Load from the floor up. Even with a large script or fragmented heap
-    # keep the strips under the walking sprites. Leave headroom for the cast.
-    while adv_backing is not None and len(adv_base)<15 and gc.mem_free()>65000:
+    # Cache the walking area first. Leave space for the repeating poses
+    # instead of filling the heap with the static top of the room.
+    while adv_backing is not None and len(adv_base)<10 and gc.mem_free()>70000:
         try:
             adv_base.append(adv_asset(adv_backing+(14-len(adv_base))*5120,5120))
         except MemoryError:
@@ -87,7 +131,7 @@ def adv_world(draw, view, motion, dirty):
         dirty = 32767
     poses, offsets = motion['poses'], motion['offsets']
     for layer in adv_layers:
-        actor, x, y, w, h, base, old, prev, image = layer
+        actor, x, y, w, h, base, old, prev, image, pool, count = layer
         x += offsets.get(actor, 0)
         y += motion["rise"].get(actor, 0)
         if actor == 0:
@@ -102,7 +146,7 @@ def adv_world(draw, view, motion, dirty):
             layer[6] = (x, y)
             if changed:
                 layer[7] = frame
-                layer[8] = None if frame < 0 else adv_texture(base+frame*w*h, w, h, flip)
+                layer[8] = None if frame < 0 else adv_texture(pool, base+frame*w*h, w, h, flip)
     focus = motion['focus']
     old_focus = adv_previous[1]['focus'] if adv_previous else []
     if focus != old_focus:
@@ -158,7 +202,7 @@ def adv_world(draw, view, motion, dirty):
                 adv_canvas.hline(focus[0]-5,focus[1]-top,11,255)
                 adv_canvas.vline(focus[0],focus[1]-5-top,11,255)
             else:
-                adv_canvas.blit(adv_texture(adv_index[34],36,36),focus[0]-14,focus[1]-14-top,227)
+                adv_canvas.blit(adv_texture(adv_lens,adv_index[34],36,36),focus[0]-14,focus[1]-14-top,227)
         if frame and frame[8] and face_y < top+16 and face_y+64 > top:
             adv_canvas.fill_rect(4, face_y-top, 64, 64, 255)
             adv_canvas.fill_rect(5, face_y+1-top, 62, 62, 0)
@@ -321,6 +365,8 @@ def adv_paint(draw):
             adv_hud(draw, view, motion)
         elif moving:
             adv_rail(draw,view)
+    if not view[10] and (not previous or previous[0][10]):
+        adv_reserve()
     adv_previous = view, motion
     draw.swap()
 
@@ -465,11 +511,11 @@ def adv_stop(vm):
     global _down, adv_index, adv_rooms, adv_stages
     adv_index = adv_rooms = adv_stages = None
     _down = None
-    global adv_file, adv_game, adv_canvas, adv_buffer, adv_layers, adv_cache, adv_base, adv_previous
+    global adv_file, adv_game, adv_canvas, adv_buffer, adv_layers, adv_lens, adv_base, adv_previous
     global adv_letters, adv_palette, adv_marks
     global adv_rail_art, adv_prompt_art
     adv_rail_art = adv_prompt_art = adv_letters = adv_palette = adv_marks = None
     if adv_file:
         adv_file.close()
-    adv_file = adv_game = adv_canvas = adv_buffer = adv_layers = adv_cache = adv_base = adv_previous = None
+    adv_file = adv_game = adv_canvas = adv_buffer = adv_layers = adv_lens = adv_base = adv_previous = None
     gc.collect()

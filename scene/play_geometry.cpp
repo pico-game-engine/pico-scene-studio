@@ -1,6 +1,6 @@
 // Compile static faces into back-to-front draw batches. The PicoCalc only needs
 // to classify the eye against each partition and render native Sprite3D batches.
-#include "play_geometry.hpp"
+#include "play_budget.hpp"
 #include <QDataStream>
 #include <QIODevice>
 #include <limits>
@@ -97,17 +97,20 @@ void appendFace(QVector<Batch> &batches, const Surface &face) {
     writePolygon(out, face);
 }
 
-void writeGroup(QTextStream &out,const char *tag,QJsonArray header,const QVector<Batch> &batches) {
-    // Keep each inflate window within 1 KiB on a fragmented PicoCalc heap.
-    // A packed face is nine floats and one RGB565 color.
-    constexpr int faceBytes = 9 * 4 + 2;
-    constexpr int chunkBytes = (1024 / faceBytes) * faceBytes;
+constexpr int chunkBytes = playBatchFaces * playFaceBytes;
+
+QByteArray batchRows(const QVector<Batch> &batches,bool paged=false) {
     QByteArray rows;
     for (const auto &batch : batches)
         for (qsizetype offset = 0; offset < batch.mesh.size(); offset += chunkBytes) {
             const QJsonArray row{batch.owner,batch.caster,encodePlayMesh(batch.mesh.mid(offset,chunkBytes))};
-            rows+=(QByteArrayView(tag)=="paged" ? "#@chunk " : "#@batch ")+QJsonDocument(row).toJson(QJsonDocument::Compact)+"\n";
+            rows+=(paged ? "#@chunk " : "#@batch ")+QJsonDocument(row).toJson(QJsonDocument::Compact)+"\n";
         }
+    return rows;
+}
+
+void writeGroup(QTextStream &out,const char *tag,QJsonArray header,const QVector<Batch> &batches) {
+    const auto rows=batchRows(batches,QByteArrayView(tag)=="paged");
     // Length in bytes lets the SD player skip the whole group with one seek.
     header.append(qint64(rows.size()));
     out<<"#@"<<tag<<' '<<QJsonDocument(header).toJson(QJsonDocument::Compact)<<'\n'<<rows;
@@ -218,9 +221,9 @@ void writeCollider(QTextStream &out,float x,float z,float height,const QVector3D
         QJsonArray{high.x(),high.y(),high.z()},height},{{-1,-1,faces}});
 }
 
-void writePlayGeometry(QTextStream &out, const QVector<PlayFace> &faces, bool shadows) {
+static bool compileGeometry(const QVector<PlayFace> &faces,bool shadows,QVector<Batch> &ground,
+                            QVector<Node> &nodes,bool preview) {
     QVector<Surface> surfaces;
-    QVector<Batch> ground;
     for (const auto &face : faces) {
         auto s = surface(face);
         if (!s.plane.n.isNull()) surfaces.append(s);
@@ -241,11 +244,14 @@ void writePlayGeometry(QTextStream &out, const QVector<PlayFace> &faces, bool sh
         }
     }
 
-    QVector<Node> nodes;
+    // Bound live estimates on complex or heavily intersecting meshes. The
+    // real export always runs to completion and reports the final counts.
+    qsizetype remaining=12000;
     QVector<QVector<Surface>> pending;
     if (!surfaces.isEmpty()) pending.append(std::move(surfaces));
     for (qsizetype i = 0; i < pending.size(); ++i) {
         auto batch = std::move(pending[i]);
+        if (preview && (remaining-=batch.size())<0) return false;
         Node node{partition(batch), {}};
         QVector<Surface> front, back;
         for (const auto &face : batch) {
@@ -264,9 +270,47 @@ void writePlayGeometry(QTextStream &out, const QVector<PlayFace> &faces, bool sh
         if (!back.isEmpty()) { node.back = pending.size(); pending.append(std::move(back)); }
         nodes.append(std::move(node));
     }
+    return true;
+}
+
+PlayGeometryCost playGeometryCost(const QVector<PlayFace> &faces,bool shadows) {
+    QVector<Node> nodes;
+    QVector<Batch> ground;
+    PlayGeometryCost cost;
+    if (!compileGeometry(faces,shadows,ground,nodes,true)) {
+        cost.approximate=true;
+        return cost;
+    }
+    cost.nodes=nodes.size();
+    auto count=[&](const QVector<Batch> &groups) {
+        for(const auto &group:groups)
+            for(qsizetype i=0;i<group.mesh.size();i+=chunkBytes)
+                cost.addBatch(qMin<qsizetype>(chunkBytes,group.mesh.size()-i));
+    };
+    count(ground);
+    for(const auto &node:nodes) count(node.batches);
+    return cost;
+}
+
+void writePlayGeometry(QTextStream &out, const QVector<PlayFace> &faces, bool shadows) {
+    QVector<Node> nodes;
+    QVector<Batch> ground;
+    compileGeometry(faces,shadows,ground,nodes,false);
     out<<"#@nodes ["<<nodes.size()<<"]\n";
     writeGroup(out,"ground",{},ground);
-    for (const auto &n : nodes)
-        writeGroup(out,"node",{n.plane.n.x(), n.plane.n.y(), n.plane.n.z(), n.plane.offset,
-                               n.front, n.back},n.batches);
+    // 16 fixed-width records per block. Relative offsets let the SD player
+    // skip all the payloads with one seek, even in a multi-room package.
+    for (qsizetype first=0; first<nodes.size(); first+=16) {
+        QByteArray index, payload;
+        QDataStream stream(&index,QIODevice::WriteOnly);
+        setupStream(stream);
+        for (auto i=first; i<qMin(first+16,nodes.size()); ++i) {
+            const auto &n=nodes[i];
+            const auto begin=payload.size();
+            payload+=batchRows(n.batches);
+            stream<<n.plane.n.x()<<n.plane.n.y()<<n.plane.n.z()<<n.plane.offset
+                  <<qint32(n.front)<<qint32(n.back)<<quint32(begin)<<quint32(payload.size());
+        }
+        out<<"#@tree [\""<<index.toBase64()<<"\"]\n"<<payload;
+    }
 }

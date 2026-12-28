@@ -56,7 +56,7 @@ class AssemblyPanel final : public QDockWidget {
     }
 
   public:
-    AssemblyPanel(QWidget *host,std::function<void(QJsonObject)> edit,std::function<void(QString)> message)
+    AssemblyPanel(QWidget *host,GeneratorControls numbers,std::function<void(QJsonObject)> edit,std::function<void(QString)> message)
         :QDockWidget("Node Editor · Generator",host),commit(edit),report(message) {
         setObjectName("GeneratorGraph");
         setAllowedAreas(Qt::BottomDockWidgetArea|Qt::TopDockWidgetArea);
@@ -107,11 +107,13 @@ class AssemblyPanel final : public QDockWidget {
         connect(target,&QComboBox::activated,this,[this](int i){index=i;view.load(draft,index);});
         connect(source,&QComboBox::activated,this,[this]{change("source",source->currentText());});
         connect(parentNode,&QComboBox::activated,this,[this](int i){change("parent",parentNode->itemData(i).toInt());});
+        auto *advanced=advancedNumbers(fields,"Component");
         label(fields,"Check a value to expose it in Inspector.");
         for(auto f:componentFields()) {
             auto *pair=row(fields);
             auto *expose=check(pair,f.label);
             expose->setObjectName("Expose_"+f.key);
+            expose->setMinimumWidth(80);
             expose->setAccessibleName("Expose "+f.label);
             connect(expose,&QCheckBox::clicked,this,[=](bool enabled) {
                 auto list=draft["nodes"].toArray().at(index-1).toObject()["expose"].toArray();
@@ -121,9 +123,7 @@ class AssemblyPanel final : public QDockWidget {
             });
             readers << [=](QJsonObject n){expose->setChecked(n["expose"].toArray().contains(f.key));};
             if(f.choices.isEmpty()) {
-                auto *box=number(pair,{},f.initial,f.minimum,f.maximum,f.decimals);
-                box->setAccessibleName(f.label);
-                box->setObjectName("Component_"+f.key);
+                auto *box=numbers.add(pair,advanced,f,"Component_"+f.key);
                 connect(box,&QDoubleSpinBox::valueChanged,this,[=](double x){change(f.key,x);});
                 readers << [=](QJsonObject n){box->setValue(n[f.key].toDouble());};
             } else {
