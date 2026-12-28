@@ -91,7 +91,7 @@ struct Batch { int owner, caster; QByteArray mesh; };
 
 void appendFace(QVector<Batch> &batches, const Surface &face) {
     if (batches.isEmpty() || batches.last().owner != face.owner || batches.last().caster != face.caster)
-        batches.append({face.owner, face.caster, {}});
+        batches.append(Batch{face.owner, face.caster, {}});
     QDataStream out(&batches.last().mesh, QIODevice::Append);
     setupStream(out);
     writePolygon(out, face);

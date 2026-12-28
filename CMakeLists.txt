@@ -21,6 +21,13 @@ file(GLOB engine_files CONFIGURE_DEPENDS "${pico_engine_SOURCE_DIR}/engine/*.?pp
 foreach(src IN LISTS engine_files)
     get_filename_component(name "${src}" NAME)
     configure_file("${src}" "${port}/engine/${name}" COPYONLY)
+    if(name STREQUAL "vector.cpp")
+        # MSVC rejects a cast of a braced initializer list (C4576). Dropping
+        # the cast keeps the assignment expressions, and their results.
+        file(READ "${port}/engine/vector.cpp" vector_src)
+        string(REPLACE "(Vector){" "Vector{" vector_src "${vector_src}")
+        file(WRITE "${port}/engine/vector.cpp" "${vector_src}")
+    endif()
     if(name MATCHES "\\.cpp$")
         list(APPEND engine_sources "${port}/engine/${name}")
     endif()
@@ -139,7 +146,7 @@ if(STUDIO_DEPLOY_QT AND (WIN32 OR APPLE))
         get_filename_component(QT_PREFIX "${QT_PREFIX}" DIRECTORY)
         get_filename_component(QT_PREFIX "${QT_PREFIX}" DIRECTORY)
         find_file(OFFSCREEN_PLUGIN NAMES libqoffscreen.dylib
-            HINTS "${QT_PREFIX}/share/qt/plugins/platforms" "${QT_PREFIX}/lib/plugins/platforms")
+            HINTS "${QT_PREFIX}/plugins/platforms" "${QT_PREFIX}/share/qt/plugins/platforms" "${QT_PREFIX}/lib/plugins/platforms")
         if(OFFSCREEN_PLUGIN)
             # Copy contents, not the Homebrew symlink, into the bundle.
             execute_process(COMMAND ${CMAKE_COMMAND} -E copy_if_different

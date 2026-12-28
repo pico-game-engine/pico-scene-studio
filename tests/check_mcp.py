@@ -910,7 +910,8 @@ def modules():
 
 
 with tempfile.TemporaryDirectory() as work:
-    folder = Path(work)
+    # The editor reports canonical paths, so resolve the test base too.
+    folder = Path(work).resolve()
     shutil.copy(root / "examples/Gem Audio.picoscene", folder)
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen", XDG_CONFIG_HOME=work,
                XDG_DATA_HOME=work, HOME=work, APPDATA=work, LOCALAPPDATA=work)
@@ -1188,7 +1189,8 @@ with tempfile.TemporaryDirectory() as work:
         def edit(command, **fields):
             return call(command, revision=call("studio.status")["revision"], **fields)
 
-        assert str(folder/"edited.picoscene") in call("studio.welcome")["recent"]
+        # The editor returns canonical paths, so resolve the test path too.
+        assert str(Path(folder/"edited.picoscene").resolve()) in call("studio.welcome")["recent"]
         assert not call("studio.problems")["lastFailure"]
         call("studio.problems", True, dismissFailure="stale failure")
         assert edit("studio.repeat",confirm=True)["tool"]=="studio.problems"
@@ -2096,7 +2098,8 @@ with tempfile.TemporaryDirectory() as work:
         call("studio.panels", panel="audio",open=False)
         assert call("studio.panels", panel="audio", open=True)["panels"]["audio"]
         assert not call("studio.panels", panel="audio", open=False)["panels"]["audio"]
-        wheels = {p["context"]: p["commands"] for p in call("studio.pie")["contexts"]}
+        # Saved layouts may differ from the catalog defaults.
+        wheels = {p["context"]: p["defaults"] for p in call("studio.pie")["contexts"]}
         assert "extrude" in wheels["asset-faces"] and "subdivide" in wheels["asset-faces"]
         assert "bevel" in wheels["asset-edges"] and "bridge" in wheels["asset-edges"]
         assert "merge-vertices" in wheels["asset-vertices"]
@@ -2301,8 +2304,10 @@ with tempfile.TemporaryDirectory() as work:
         fit(recipe, profile="invalid", reject=True)
         fit(recipe, bakeBillboard=True, walk=True, reject=True)
         guard = next(g["recipe"] for g in generators if g["kind"]=="Guard")
+        before_assets = call("asset.list")["assets"]
         board = fit(guard, bakeBillboard=True, walk=True, directions=4)
-        assert board["budget"]["sheetBytes"] == 2328 and board["sourceAsset"] not in call("asset.list")["assets"]
+        # Preview must not change the library, even if a prior run saved it.
+        assert board["budget"]["sheetBytes"] == 2328 and call("asset.list")["assets"] == before_assets
         walking = dict(recipe=guard, mode="walk", count=8)
         poses = call("sprite.compose", source=walking)
         assert len(poses["frames"]) == 16 and poses["png"] != call("sprite.compose",source=walking,frame=8)["png"]
@@ -2318,8 +2323,9 @@ with tempfile.TemporaryDirectory() as work:
                     dict(recipe=dict(recipe,locks=["invalid"])),dict(recipe=dict(recipe,ranges={"height":[5,1]}))]:
             call("asset.generate",True,revision=call("studio.status")["revision"],**dict(batch,**bad))
         call("asset.generate",True, name="Bad",recipe=dict(recipe, tiers=22),revision=call("studio.status")["revision"])
+        before_assets = call("asset.list")["assets"]
         tree = edit("asset.generate", name="Pine", recipe=recipe, preview=True)["asset"]
-        assert tree not in call("asset.list")["assets"]
+        assert call("asset.list")["assets"] == before_assets
         assert edit("asset.generate", name="Pine", recipe=recipe, saveToLibrary=True)["asset"] == tree
         edit("asset.organize", asset=tree, category="Grove", favorite=True, confirm=True)
         model = call("asset.inspect", asset=tree, geometry=True)
@@ -2829,7 +2835,7 @@ with tempfile.TemporaryDirectory() as work:
         assert copied["explorer"]["levels"][copied["currentRoom"]]["group"]=="Forest"
         edit("project.open_level",room=second)
         assert edit("project.organize",operation="closeTab",room=first,confirm=True)["tabs"]==[copied["currentRoom"],second]
-        call("project.open",path=str(Path(call("studio.status")["project"]).relative_to(work)))
+        call("project.open",path=str(Path(call("studio.status")["project"]).relative_to(folder)))
         reopened=call("project.inspect")
         assert reopened["explorer"]["levels"][second]==dict(name="Bridge",group="Forest")
         assert reopened["entry"]==project_state["entry"] and reopened["rooms"]==copied["rooms"]

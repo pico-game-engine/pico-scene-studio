@@ -418,7 +418,8 @@ QStringList projectScenes(const QString &manifest) {
                     QDirIterator::Subdirectories);
     while (it.hasNext()) {
         const auto relative = relativeProjectScene(manifest,it.next());
-        if (!relative.isEmpty()) result << relative;
+        // Recovery backups are not project scenes.
+        if (!relative.isEmpty() && !relative.startsWith(".studio/")) result << relative;
     }
     result.sort(Qt::CaseInsensitive);
     return result;
