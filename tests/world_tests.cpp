@@ -21,6 +21,8 @@
 
 #define CHECK(condition) do { if(!(condition)) {fprintf(stderr,"Line %d: %s\n",__LINE__,#condition);std::exit(1);} } while(false)
 
+#include "gameplay_replay.hpp"
+
 static void exportTest(const PlayWorld &world,const Library &library,QString output,QString name) {
     QString error;
     auto bytes=buildPicoCalcApp(world,library,error);
@@ -104,6 +106,10 @@ int main(int argc,char **argv) {
         return 0;
     }
     QApplication app(argc,argv);loadEditorAppearance();
+    if(argc==3 && app.arguments()[1]=="--replay") {
+        GameplayReplay::run(QDir(app.arguments()[2]));
+        return 0;
+    }
     // A ground shadow used to request 989 contiguous bytes during inflate.
     // Check actual exported payloads, including a partial final batch.
     QVector<PlayFace> faces;

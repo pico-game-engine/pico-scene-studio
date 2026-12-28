@@ -918,6 +918,13 @@ with tempfile.TemporaryDirectory() as work:
                               env=env, encoding="utf-8")
     try:
         rpc("initialize", protocolVersion="2025-11-25", capabilities={}, clientInfo={"name": "test", "version": "1"})
+        if sys.argv[2:] == ["--replay-fixtures"]:
+            def replay_edit(tool, **fields):
+                return call(tool, revision=call("studio.status")["revision"], **fields)
+            integer_routes(folder, replay_edit)
+            routed_callbacks(folder, replay_edit)
+            shared_audio(folder, replay_edit)
+            sys.exit(0)
         # Standalone startup and conversion keep the exact live level.
         initial=call("project.inspect")
         assert initial["standalone"] and not initial["rooms"] and not call("scene.objects")["objects"]

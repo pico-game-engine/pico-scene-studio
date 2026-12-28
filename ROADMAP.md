@@ -8,7 +8,7 @@
 
 **Start here** · In the first room of a blank adventure, follow [Opening, endings and hints](help/64-adventure-story.html). See the [King rebuild](#king-rebuild) for the clean archive test. Try the [three editable examples](help/65-first-adventures.html) and see [Phase 9 results](#creator-validation).
 
-**28 December 2026** · 32 completed, 9 awaiting verification, 4 in development or planned and 3 future ideas.
+**28 December 2026** · 33 completed, 9 awaiting verification, 3 in development or planned and 3 future ideas.
 
 Phase numbers give the delivery order. Each milestone has one permanent ID. When its status changes, move the row and keep the number. The 2D and 3D starters share ID 4. Carry forward previous evidence with its original scope. A passing test for one tool does not verify the entire editor.
 
@@ -20,14 +20,13 @@ Phase numbers give the delivery order. Each milestone has one permanent ID. When
 
 ## Remaining development
 
-Follow up on [the slowest Throne Room frames and input gaps](#runtime-budgets) under milestone 35. Keep physical checks and first-time observations open until recorded.
+Investigate [the remaining input spikes and the earlier USB stall](#runtime-budgets) under milestone 35. [Project migration and recovery](#project-integrity) is the next editor milestone. Keep physical checks and first-time observations open until recorded.
 
 **Supporting work and existing commitments** · Keep the silent baseline for [physical audio checks](#physical-audio). The [archive portability check](#arrangements) can proceed independently on a second computer without MIDI devices.
 
 | ID | Work | What would close it |
 | --- | --- | --- |
 | 35 | [PicoCalc performance and memory budgets](#runtime-budgets) | Set numerical limits and measure frame time, input polling and heap as scene and rule counts grow. |
-| 37 | [Automated gameplay comparisons](#gameplay-parity) | Run identical inputs in desktop Play and exported games in the simulator. Fail on differences in behavior. |
 | 38 | [Project migration and recovery](#project-integrity) | Round-trip older projects and recover interrupted edits without changing the source or losing references. |
 | 28 | [Live MIDI](#live-midi) | Finish transport, Thru protection, MIDI Learn and opt-in SysEx. Check editor and MCP behavior, then exercise physical ports on Linux, Windows and macOS. |
 
@@ -62,7 +61,8 @@ These capabilities are available in the stated environments. Device checks for n
 | 33 | [Cutscene editor](#cutscene-editor) | The [docked timeline](help/54-cutscenes.html) supports reusable clips and editable 3D camera paths. Play [Sun Key](examples/Sun%20Key.picoscene), [Star Courier](examples/Star%20Courier.picoscene) and [Boot Tax](examples/Boot%20Tax.picoscene). The Tower check on PicoCalc covered completion and skipping. |
 | 34 | [Node Editor completeness and discoverability](#node-discovery) | Add Node and Node Library cover the runtime catalog across all three game types. The editor and MCP share all 26 object triggers, 90 first actions and branch compatibility checks. |
 | 36 | [Properties and workspace consistency](#workspace-checks) | Graph shortcuts open the referenced prop by ID. Desktop checks cover keyboard access, duplicate names, removal, Undo, dock state and scaled layouts. |
-| 40 | [Phase 1 · Editor consistency](#phase-1-review) | Verified the desktop workflows across blank and example projects, canvas and graph edits, draft handling and workspace customization. Physical playback comparisons remain under [37](#gameplay-parity). |
+| 37 | [Automated gameplay comparisons](#gameplay-parity) | CTest compares desktop Play with the packaged player at 11 checkpoints. Both audio configurations and the deliberate mismatch check passed. |
+| 40 | [Phase 1 · Editor consistency](#phase-1-review) | Verified the desktop workflows across blank and example projects, canvas and graph edits, draft handling and workspace customization. Device timing remains under [35](#runtime-budgets). |
 | 41 | [Phase 2 · Sprites and backgrounds](#asset-creation) | [Candlelight](examples/Candlelight/Candlelight.picoproject) demonstrates painted layers, player poses, named animation, parallax, foreground occlusion and shared candles. Checked the desktop editor, Play, export and host simulation. |
 | 42 | [Phase 3 · Characters and animation](#character-motion) | [Candlelight](help/59-character-motion.html) demonstrates path editing, timed dialogue, pickup, exit and return. Verified the King wax sequence in desktop Play and compiled Picoware simulator packages. Physical timing remains under [48](#creator-validation). |
 | 43 | [Phase 4 · Dialogue and interactions](#dialogue-and-interactions) | [Lumen’s birthday](help/60-dialogue.html) includes a branching conversation, optional jokes, a wick and wax recipe, item use and a gift. Desktop Play and the compiled Picoware simulator passed the puzzle. Physical validation stays under [48](#creator-validation). |
@@ -337,11 +337,19 @@ The sections below explain how to reproduce checks and interpret results. Update
 <details>
 <summary>Milestone 37 · Automated comparisons across players</summary>
 
-1. Use the same scene, initial state and timed inputs in desktop Play and the packaged SD player under Picoware MicroPython. Cover simultaneous prop contacts, a denied interaction, a room transition, save and restore, and a cutscene skip.
-2. Automate fixture export and the existing [routing](tests/routing_sim.py), [shared audio](tests/shared_audio_sim.py) and [delivery](tests/mcp_delivery_sim.py) simulator runs alongside the [desktop tests](CMakeLists.txt). Exercise sound on and off.
-3. Compare ordered actions, messages, counters, room IDs and final state. Report the first differing input and event. Keep actual frame and audio timings in the [physical checks](#runtime-budgets).
+**28 December 2026** · [Desktop Play](tests/gameplay_replay.hpp) exports a two-room game, sends real key events to Preview with a scripted frame interval and records the debugger's ordered actions. The [simulator](tests/replay_sim.py) receives the same buttons and delays, runs the packaged player and records its own actions after condition evaluation. The [comparison](tests/check_parity.py) checks action order and values, messages, room IDs, inventory quantities, counters and the active cutscene after each input. A recording speaker verifies the requested tone separately from the silent run.
 
-**Pass when** a clean checkout can run the comparison unattended with the documented simulator dependencies. A deliberate event mismatch must fail the check. Report a missing simulator as skipped and require a successful simulator run before closing this milestone.
+**Result** · All 11 snapshots matched in both modes. Two simultaneous contacts fired once each. The door denied entry, a timer fired at 100 ms, loading a save restored one pass after acquiring a second, and entering the tower and skipping the camera sequence fired completion once. A deliberate mismatch failed at input 2, Center at 20 ms, event 1. The same test also exports and runs [routing](tests/routing_sim.py), [shared audio](tests/shared_audio_sim.py) and [delivery](tests/mcp_delivery_sim.py) in disposable directories.
+
+**Repeat** · Use the normal Studio build dependencies and a Picoware checkout with its desktop MicroPython simulator built. Studio uses compatible `mpy-cross` when available. The tested run used compiled SD packages. The defaults look for a sibling Picoware checkout and its `builds/MicroPython/desktop/micropython` executable. Override the latter with `-DPICOWARE_SIMULATOR=/absolute/path/to/micropython` when needed.
+
+```sh
+cmake -S . -B build -DBUILD_TESTING=ON -DPICOWARE_ROOT=/absolute/path/to/Picoware
+cmake --build build --target pico-scene-studio world-tests
+ctest --test-dir build -R '^gameplay-parity$' --output-on-failure
+```
+
+A missing simulator exits with 77 and CTest reports a skip. A failed export, a broken simulator or a state difference fails the test. For the negative control run `python3 tests/check_parity.py build/pico-scene-studio build/world-tests ../Picoware --inject-mismatch` and expect a nonzero exit with the differing event. Physical rendering and audio latency are measured separately in [the hardware workload](#runtime-budgets).
 
 </details>
 
@@ -646,7 +654,7 @@ Use a disposable copy of Gem Audio. The [stdio integration test](tests/check_mcp
 
 **Delivery playthrough passed**
 
-The [MCP delivery test](tests/check_mcp_delivery.py) checks clip previews, stale revisions, Undo, breakpoint stepping, game captures, saved node IDs and execution traces. Run it with the editor path and an empty output directory. Extract each ZIP’s `picoware/apps/games/Game_*.py` into one directory. From there run [the simulator check](tests/mcp_delivery_sim.py) with Picoware’s desktop MicroPython and pass the Picoware root as the script argument. Include the games directory, simulator, simulator hardware and MicroPython source directories in MICROPYPATH.
+The [MCP delivery test](tests/check_mcp_delivery.py) checks clip previews, stale revisions, Undo, breakpoint stepping, game captures, saved node IDs and execution traces. Run it with the editor path and an empty output directory. Extract each ZIP’s player module and matching data file under `picoware/apps/games/` in one temporary directory. From there run [the simulator check](tests/mcp_delivery_sim.py) with Picoware’s desktop MicroPython and pass the Picoware root as the script argument. Include the games directory, simulator, simulator hardware and MicroPython source directories in MICROPYPATH.
 
 The silent simulator recorded a music start, four pickup effects, a stop and one restart in Gem Trail. Key and Door played the effect on denial and on success, then entered the second room. This checks action dispatch with audio unavailable. Physical sound, timing and MIDI input still need hardware verification.
 
@@ -902,7 +910,19 @@ Run [creator_board.py](tests/creator_board.py) on a fresh [release](tests/creato
 
 **Hardware result** · Player `2327509cbff4` launched in 1.77 s with 72,336 bytes free after collection. The lowest sample after release was 1,472 bytes before explicit collection. The warm heap had 38,288 bytes free after collection. All 30 taps stepped once and released, with a longest decoded input interval of 127.1 ms. The audio object initialized and the spell requested its chime. Continue restored the wax at (25, 215). Verified removal of temporary games and saves, then restarted Picoware. No installed game or firmware changes.
 
-**Remaining delay** · A trial with seven cached frames per eight-frame candle loop needed 139 reads in 16 warm cycles. Reserving short loops during play reduced that to 50. Reads into buffers took 1.229 s of 2.795 s, with another 1.5 ms in seeks. Reserving larger clips on the title screen had prevented audio initialization, so only visible loops of up to eight frames and 8 KiB qualify for reservation after the title. The slowest frames and some presses still exceed 120 ms. These are game calls with scripted input. The wider budget and restart checks remain open.
+**First timing pass** · A trial with seven cached frames per eight-frame candle loop needed 139 reads in 16 warm cycles. Reserving short loops during play reduced that to 50. Reads into buffers took 1.229 s of 2.795 s, with another 1.5 ms in seeks. Reserving larger clips on the title screen had prevented audio initialization. The first pass therefore reserved only visible loops of up to eight frames and 8 KiB after the title.
+
+**Follow-up** · Add `--silent` to the King timing command to isolate movement and animation. With the audio driver disabled, the previous player needed 33 reads in 16 warm cycles, 26 for the player and seven for another actor. The revised player reserves pose buffers in rounds, replaces the least recently used pose and fetches the alternate idle pose for visible cast members. It avoids reserving the bottom strip if the initial cast and player finish above it. Uncached strips still load on demand.
+
+An intermediate build reduced reads but failed during the wax route when a portrait needed 3,601 contiguous bytes. Portraits, icons and reward images now share the existing drawing strip. All 117 simulated frames matched the baseline. All three ending routes and Continue passed in the simulator.
+
+| Same PicoCalc, silent · milliseconds | Previous mean / median / p95 / max | Revised mean / median / p95 / max |
+| --- | --- | --- |
+| Tick and draw | 40.4 / 26.2 / 82.5 / 166.8 | 32.1 / 28.3 / 54.2 / 92.3 |
+| Direction press | 49.5 / 51.0 / 91.2 / 92.3 | 54.4 / 51.1 / 66.3 / 127.5 |
+| Release | 44.7 / 49.7 / 56.1 / 104.6 | 37.2 / 29.4 / 53.9 / 56.5 |
+
+**Hardware retest** · Player `f9244726185a` used 23 reads in 16 warm cycles, all for the player. Read time fell from 779 to 468 ms. Collected warm heap fell from 37,664 to 30,544 bytes, with a low sample of 688 bytes before collection. The 30-tap sequence passed and its maximum decoded input interval fell from 92.9 to 64.1 ms. The longest animation tick fit within 120 ms. The separate forced tick test still had a direction press above 120 ms and a higher mean press time. Continue restored the wax at (25, 215) after restart. Each temporary slot was removed and Picoware restarted. The installed games and firmware were unchanged.
 
 #### Scripted workload matrix
 
@@ -980,7 +1000,11 @@ LoadProbe exercised 136 rules, forcing ten increments per due timer every fourth
 
 Beacon reached Lookout in 529 ms and collected the key. RoadProbe jumped between slots 3, 993 and 3 of 1,003 placements in 131.0, 131.3 and 130.2 ms, with one active placement and 120,592 bytes free after collection each time. Collision and eviction checks passed.
 
-**Status** · The scripted matrix met the published limits with the speaker disabled. Beacon, LoadProbe and RoadProbe were measured before the resident-mesh change. Gem Trail and Sensors were retested on hardware after optimization. All five final packages passed the simulator. The USB stall with native audio, [physical key and speaker checks](#physical-audio) and the longest King frames remain open. Earlier [arrangement and playback runs](#arrangements) measured gameplay calls only.
+**Native audio follow-up** · Add `--speaker` to the Gem Trail simulator or board command. The simulator exercises its audio implementation with muted output. On PicoCalc this option initializes Picoware audio before loading the test app, since the fixture has no authored sound and injects its clips after launch. The silent workload remains the default. Use a dedicated connection and stay near the board for this opt-in run given the earlier USB stall.
+
+On the same board, player `7a4a907d6d2e` completed all 72 steps, 12 effect requests, ten restarts with 148,272 free bytes each, Back, relaunch and Back. Native tone state was active in 20 of 24 music samples and 24 of 24 music plus FX samples. Maximum input gaps were 104.6 ms during silence, 68.7 ms with music and 81.5 ms with music plus FX. The silent segment exceeded 100 ms by 4.6 ms. The hardware run verified native calls and continued gameplay. It did not measure audible output.
+
+**Status** · The original speaker-disabled matrix met the published limits. Beacon, LoadProbe and RoadProbe were measured before the resident-mesh change. Gem Trail and Sensors were retested on hardware after optimization. All five final packages passed the simulator. The native run with early initialization did not reproduce the earlier USB stall. Its cause and [physical key and speaker checks](#physical-audio) remain open.
 
 </details>
 

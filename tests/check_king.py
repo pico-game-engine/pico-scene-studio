@@ -190,6 +190,17 @@ def check_strips(data, index, motion):
     # Two equal-sized animations must never overwrite one another's current
     # frame. Count cache hits, eviction and the low-memory fallback separately.
     texture = env["adv_texture"]
+    # Portraits must use the existing strip, including after a fragmented
+    # heap can no longer provide a contiguous 3,600-byte allocation.
+    env["adv_file"] = io.BytesIO(b"p"*3600 + b"x")
+    pixels = env["adv_pixels"](3600)
+    assert pixels.obj is raw and bytes(pixels)==b"p"*3600
+    try:
+        env["adv_pixels"](1024)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Truncated icons must not show stale strip pixels")
     env["adv_file"] = io.BytesIO(bytes(range(48)))
     pool, other = [], []
     pinned = texture(other, 0, 2, 2)
@@ -203,7 +214,15 @@ def check_strips(data, index, motion):
     assert texture(pool, 36, 2, 2, True).pixels == bytes([37, 36, 39, 38])
     assert texture(pool, 36, 2, 2).pixels == bytes(range(36, 40))
     assert pinned.pixels == bytes(range(4))
+    # Walking keeps recently used poses. A long background loop retains
+    # its original pinned-frame policy instead.
+    poses = []
+    for offset in (0,4,0,8):
+        env["gc"].mem_free = lambda: 80000 if len(poses)<2 else 1024
+        texture(poses, offset, 2, 2, poses=True)
+    assert [entry[0] for entry in poses] == [8,0]
     loop = [None]*11
+    loop[0] = 16
     loop[3], loop[4], loop[9], loop[10] = 2, 2, other, 8
     long_clip = loop.copy()
     long_clip[9], long_clip[10] = other.copy(), 9

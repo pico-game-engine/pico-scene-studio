@@ -29,7 +29,16 @@ def adv_asset(at, length):
     return adv_file.read(length)
 
 
-def adv_texture(pool, at, w, h, flip=False):
+def adv_pixels(length):
+    # One-shot overlays are drawn after compositing the scene. The strip
+    # is free until the next draw, even on a fragmented heap.
+    data = memoryview(adv_buffer)[:length]
+    if adv_file.readinto(data) != length:
+        raise ValueError("Incomplete adventure image")
+    return data
+
+
+def adv_texture(pool, at, w, h, flip=False, poses=False):
     # A layer only displays one frame at a time. Never reuse a buffer
     # still displayed by another layer.
     key = -1-at if flip else at
@@ -57,9 +66,9 @@ def adv_texture(pool, at, w, h, flip=False):
                 adv_base.pop()
                 gc.collect()
     if entry is None:
-        # Keep frequent poses when a sequential loop exceeds its capacity.
-        # Cycling through every slot would miss on every subsequent frame.
-        entry = pool.pop(-1 if spare else 0)
+        # Keep part of an oversize sequential loop pinned, but retire the
+        # least recently used pose when switching between actor animations.
+        entry = pool.pop(-1 if spare or poses else 0)
         entry[0] = key
         data = entry[1]
     adv_file.seek(adv_origin + at)
@@ -77,7 +86,8 @@ def adv_reserve():
     # Reserve small visible loops once gameplay begins. The title still
     # needs enough contiguous heap for Picoware to initialize audio.
     gc.collect()
-    for layer in sorted(adv_layers, key=lambda a: a[3]*a[4]):
+    layers = sorted(adv_layers, key=lambda a: a[3]*a[4])
+    for layer in layers:
         pool = layer[9]
         if not pool:
             continue
@@ -92,10 +102,30 @@ def adv_reserve():
                 pool.append([None, data, framebuf.FrameBuffer(data, w, h, framebuf.GS8)])
             except MemoryError:
                 break
+    # Allocate in rounds so that an early actor cannot take all of the
+    # available RAM. Leave room for dialogue, saves and a new visible layer.
+    for n in range(2,9):
+        for layer in layers:
+            actor, w, h, pool = layer[0], layer[3], layer[4], layer[9]
+            if not pool or len(pool)>=n or n>layer[10]:
+                continue
+            if actor!=0 and not (6<=actor<16 and n<=3):
+                continue
+            if gc.mem_free()>28000+w*h:
+                try:
+                    data = bytearray(w*h)
+                    pool.append([None, data, framebuf.FrameBuffer(data, w, h, framebuf.GS8)])
+                    # The built-in cast alternates poses 0 and 1 while
+                    # idle. Fetch the other pose before the first tick.
+                    if actor and n==2 and layer[7] in (0,1):
+                        adv_texture(pool, layer[5]+(1-layer[7])*w*h, w, h)
+                except MemoryError:
+                    return
 
 
 def adv_scene(number):
     global adv_stage, adv_layers, adv_base, adv_backing, adv_lens, adv_previous
+    global adv_bottom
     adv_lens, adv_layers, adv_base, adv_previous = [], [], [], None
     gc.collect()
     room, tracks = adv_record(17+number) if number < 13 else adv_at(adv_stages[number-13])
@@ -110,9 +140,10 @@ def adv_scene(number):
         adv_layers.sort(key=lambda layer: layer[0] in front)
     # Cache the walking area first. Leave space for the repeating poses
     # instead of filling the heap with the static top of the room.
-    while adv_backing is not None and len(adv_base)<10 and gc.mem_free()>70000:
+    adv_bottom = 14 if adv_game.y>224 or any(a[0] and a[2]+a[4]>224 for a in adv_layers) else 13
+    while adv_backing is not None and len(adv_base)<adv_bottom-4 and gc.mem_free()>70000:
         try:
-            adv_base.append(adv_asset(adv_backing+(14-len(adv_base))*5120,5120))
+            adv_base.append(adv_asset(adv_backing+(adv_bottom-len(adv_base))*5120,5120))
         except MemoryError:
             gc.collect()
             break
@@ -146,7 +177,7 @@ def adv_world(draw, view, motion, dirty):
             layer[6] = (x, y)
             if changed:
                 layer[7] = frame
-                layer[8] = None if frame < 0 else adv_texture(pool, base+frame*w*h, w, h, flip)
+                layer[8] = None if frame < 0 else adv_texture(pool, base+frame*w*h, w, h, flip, actor==0 or 6<=actor<16)
     focus = motion['focus']
     old_focus = adv_previous[1]['focus'] if adv_previous else []
     if focus != old_focus:
@@ -176,8 +207,8 @@ def adv_world(draw, view, motion, dirty):
         top = i*16
         if adv_backing is None:
             adv_canvas.fill(0)
-        elif 14-i < len(adv_base):
-            adv_buffer[:] = adv_base[14-i]
+        elif 0 <= adv_bottom-i < len(adv_base):
+            adv_buffer[:] = adv_base[adv_bottom-i]
         else:
             adv_file.seek(adv_origin + adv_backing+5120*i)
             adv_file.readinto(adv_buffer)
@@ -214,7 +245,8 @@ def adv_world(draw, view, motion, dirty):
 
 
 def adv_icon(draw, n, x, y):
-    draw.image_bytearray(Vector(x, y), Vector(32, 32), adv_asset(adv_index[15]+n*1024, 1024))
+    adv_file.seek(adv_origin + adv_index[15]+n*1024)
+    draw.image_bytearray(Vector(x, y), Vector(32, 32), adv_pixels(1024))
 
 
 # Panels follow the 13 stage records in the asset table. Stream them through
@@ -304,7 +336,7 @@ def adv_reward(draw, card, previous):
         adv_file.seek(adv_origin + adv_index[16]+31616*n+208*((152-h)//2))
         for row in range(0,h,8):
             count = min(8,h-row)
-            draw.image_bytearray(Vector(56,top+row),Vector(208,count),adv_file.read(208*count))
+            draw.image_bytearray(Vector(56,top+row),Vector(208,count),adv_pixels(208*count))
         if age >= 3:
             draw.fill_rectangle(Vector(53,189),Vector(214,22),0x20a6)
             draw.text(Vector(160-len(caption)*4,194),caption,0xfe87,1)
@@ -390,7 +422,8 @@ def adv_hud(draw, view, motion):
         ink, wine = 0x2804, 0x8006
     left = 82 if portrait >= 0 else 18
     if portrait >= 0:
-        draw.image_bytearray(Vector(13,252),Vector(60,60),adv_asset(adv_index[32]+3600*portrait,3600))
+        adv_file.seek(adv_origin + adv_index[32]+3600*portrait)
+        draw.image_bytearray(Vector(13,252),Vector(60,60),adv_pixels(3600))
     adv_caption(draw,Vector(left,253),head,wine,1 if len(head)<29 else 0)
     if rows:
         first = max(0, min(len(rows)-3, cursor-1))

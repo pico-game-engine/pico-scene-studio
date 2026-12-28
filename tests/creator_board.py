@@ -30,6 +30,13 @@ def measure_budget(args, app, run):
                 break
             clip = json.loads(line[7:])[0]
             clips[clip.split("|")[0]] = clip
+    if args.speaker:
+        # The fixture has no authored audio. Prepare Picoware's buffers
+        # explicitly as a game with music rules does during startup.
+        run("""print("Initializing native audio")
+gc.collect()
+assert vm.audio is not None and vm.audio.initialized
+print("Native audio ready", vm.audio.volume, gc.mem_free())""")
     run("""assert vm.add(View('desktop_view', desktop.run, desktop.start, desktop.stop), True)
 assert vm.current_view.active
 app, fixture, music, effect = %r, %r, %r, %r
@@ -43,7 +50,7 @@ gc.collect()
 print('Loaded us', elapsed, machine.freq(), vm.draw.get_mode(), gc.mem_free())
 """ % (app, args.budget, clips["HomePort"], clips["Key"]))
     run(Path(__file__).with_name("runtime_budget.py").read_text())
-    run("budget()")
+    run("budget(%r)" % args.speaker)
     run("""from picoware.system.buttons import BUTTON_BACK
 def check_back():
     vm._button = BUTTON_BACK
@@ -79,8 +86,7 @@ def test(args, name):
     require(any(Path(p.device).resolve() == port and p.serial_number == args.uid for p in comports()),
             "USB device does not match the requested serial")
     t = SerialTransport(str(port), timeout=5)
-    if args.budget:
-        t.serial.write_timeout = 4
+    t.serial.write_timeout = 4
 
     def run(code, timeout=60):
         _, error = t.exec_raw(code, timeout=timeout, data_consumer=lambda b: print(
@@ -118,10 +124,6 @@ from picoware.system.view_manager import ViewManager
 from picoware.system.view import View
 alerts = []
 class Offline(ViewManager):
-    # Measure scheduling independently of the physical audio driver.
-    @property
-    def audio(self):
-        return None
     @property
     def has_wifi(self):
         return False
@@ -129,7 +131,18 @@ class Offline(ViewManager):
         print('ALERT', message)
         alerts.append(message)
         return False
-vm = Offline()
+class Quiet(Offline):
+    @property
+    def audio(self):
+        return None
+vm = Offline() if %r else Quiet()
+""" % args.speaker)
+        elif args.silent:
+            run("""class Silent(ViewManager):
+    @property
+    def audio(self):
+        return None
+vm = Silent()
 """)
         else:
             run("vm = ViewManager()")
@@ -212,9 +225,15 @@ if __name__ == "__main__":
     parser.add_argument("--full", action="store_true", help="Draw every key and release in the extended replay")
     parser.add_argument("--log-backup", type=Path, help="Copy available Picoware logs before starting")
     parser.add_argument("--king-timing", action="store_true", help="Only run King controls, frame timing and Continue")
+    parser.add_argument("--silent", action="store_true", help="Disable the speaker during King timing")
+    parser.add_argument("--speaker", action="store_true", help="Enable native audio for the Gem Trail budget run")
     parser.add_argument("--only", choices=["KingRebuilt", "MoonVault", "Village"])
     parser.add_argument("--budget", choices=["GemTrail","Beacon","LoadProbe","Sensors","RoadProbe"])
     args = parser.parse_args()
+    if args.speaker and args.budget != "GemTrail":
+        parser.error("--speaker requires --budget GemTrail")
+    if args.silent and not args.king_timing:
+        parser.error("--silent requires --king-timing")
     if args.budget and (args.only or args.full or args.king_timing or not args.log_backup):
         parser.error("--budget requires --log-backup and is a standalone workload")
     if args.king_timing and (args.only != "KingRebuilt" or args.full):

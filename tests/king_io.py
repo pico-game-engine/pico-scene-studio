@@ -7,6 +7,7 @@ class TimedFile:
         self.read = source.read
         self.readline = source.readline
         self.seeks = self.reads = self.seek_us = self.read_us = 0
+        self.sizes = {}
 
     def seek(self, offset):
         start = ticks_us()
@@ -20,6 +21,8 @@ class TimedFile:
         result = self.source.readinto(data)
         self.read_us += ticks_diff(ticks_us(), start)
         self.reads += 1
+        size = len(data)
+        self.sizes[size] = self.sizes.get(size, 0) + 1
         return result
 
 
@@ -40,6 +43,6 @@ def measure_io(g, events, releases):
         elapsed = ticks_diff(ticks_us(), start)
         assert g.x == x
         print("Warm 16 cycles us", elapsed, "seeks/us", trace.seeks, trace.seek_us,
-              "reads/us", trace.reads, trace.read_us)
+              "reads/us", trace.reads, trace.read_us, "by size", trace.sizes)
     finally:
         game.adv_file = source

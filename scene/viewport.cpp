@@ -813,9 +813,9 @@ void Preview::stepCut(int ms,bool skip) {
     if(changed) changed();
 }
 
-void Preview::step() {
+void Preview::step(qint64 frameMs) {
     if(debugger && debugger->paused) return;
-    const auto frameMs=elapsed.restart();
+    if(frameMs<0) frameMs=elapsed.restart();
     const double dt = std::min<qint64>(frameMs, 50) / 1000.;
     if (isPlaying() && (!ending.isEmpty() || !state.dialogue.isEmpty() || !state.room.panel.isEmpty())) {
         state.profiler.clock.invalidate();

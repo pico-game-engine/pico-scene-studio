@@ -234,7 +234,8 @@ class Preview : public SelectionView {
     QSet<int> objectsInRegion(const QPainterPath &path) const override;
     std::optional<int> blockerAt(QPointF p, const Scene *candidate=nullptr) const;
     bool walkable(QPointF p) const;
-    void step();
+    friend struct GameplayReplay;
+    void step(qint64 frameMs = -1);
     void stepCut(int ms,bool skip);
     std::unique_ptr<Preview> setView;
     QMap<QUuid,Object> cutOrigins;

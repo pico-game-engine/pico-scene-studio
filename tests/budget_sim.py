@@ -1,4 +1,8 @@
-"""Run from an isolated extraction of the world-tests --budgets ZIPs."""
+"""Run from an isolated extraction of the world-tests --budgets ZIPs.
+
+Pass --speaker to exercise the simulator's Audio implementation with
+muted output before a native Gem Trail speaker check.
+"""
 import sys
 import json
 import gc
@@ -23,6 +27,11 @@ class VM:
     audio = None
 
 vm = VM()
+speaker = "--speaker" in sys.argv[3:]
+if speaker:
+    assert fixture == "GemTrail"
+    from picoware.system.audio import Audio
+    vm.audio = Audio()
 with open("picoware/apps/games/Beacon.dat","rb") as f:
     for row in f:
         if not row.startswith(b"#@clip "):
@@ -56,7 +65,7 @@ def compare_tiles():
 
 assert game.start(vm)
 try:
-    budget()
+    budget(speaker)
     if fixture == "GemTrail":
         compare_tiles()
 finally:

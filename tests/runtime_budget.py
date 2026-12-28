@@ -59,7 +59,7 @@ def sample(mode, timers=0, n=24):
             game._counters["tick%d" % j] = 0
     frames = [0]*n
     low = collect_free()
-    gap = missed = fx = 0
+    gap = missed = fx = tones = 0
     start = last = ticks_us()
     for i in range(n):
         last_key = left if i%2 else right
@@ -90,6 +90,8 @@ def sample(mode, timers=0, n=24):
             delta = game._player[0]-before if tile else game._heading-before
             ok = abs(delta-(-1 if i%2 else 1)*(1 if tile else .12)) < .001
         missed += int(not ok)
+        if game._tone:
+            tones += 1
         low = min(low, gc.mem_free())
     end = ticks_us()
     gap = max(gap, ticks_diff(end, last))
@@ -99,8 +101,10 @@ def sample(mode, timers=0, n=24):
     print("sample", fixture, mode, "timers", timers, "n", n, "total_us", total,
           "median_us", (frames[n//2-1]+frames[n//2])//2, "p95_us", frames[(95*n-1)//100],
           "max_us", frames[-1], "gap_us", gap, "low", low, "post_gc", post,
-          "missed", missed, "effects", fx)
+          "missed", missed, "effects", fx, "tone_samples", tones)
     assert missed == 0 and fx == (n//2 if mode == "effects" else 0)
+    if vm.audio is not None and mode != "silent":
+        assert tones, "No native tone started"
     if probe:
         for j in range(12):
             assert game._counters["tick%d" % j] == (10*(n//4) if j < timers else 0)
@@ -186,16 +190,16 @@ def transitions():
         assert game._mode == "won" and game._score == 4
 
 
-def budget():
-    assert vm.audio is None
-    print("fixture", fixture, "speaker off, stream", game._sd_stream, "heap", collect_free())
+def budget(speaker=False):
+    assert (vm.audio is not None) == speaker
+    print("fixture", fixture, "speaker", speaker, "stream", game._sd_stream, "heap", collect_free())
     if fixture == "Sensors":
         sensors()
     elif fixture != "RoadProbe":
         for mode in ("silent", "music", "effects"):
             game.stop(vm)
             elapsed = launch()
-            print("start_us", elapsed, "post_gc", collect_free())
+            print("start_us", elapsed, "post_gc", collect_free(), "mode", mode)
             if fixture == "LoadProbe" and mode == "silent":
                 for count in (0, 4):
                     sample(mode, count)
