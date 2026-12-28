@@ -74,6 +74,8 @@ def _restart():
                    ground=_blocked_cell(_player[0],_player[1]+1),zoom=100,focus=None,pan=0,shake=0,stride=0,poseTime=0)
     _total = len(_gems)
     _score = 0
+    if GAME.get("beatmap"):
+        _beat_reset()
 
 
 def _game_id():
@@ -143,6 +145,10 @@ def _trigger(vm, event):
             _mode = "won"
         elif event=="start":
             _check_zones(vm)
+    if event=="start" and _beat:
+        # Tone lookup can take tens of milliseconds on SD.
+        clock = _audio_clock.get("music")
+        _beat["start"] = clock[0] if clock else ticks_ms()
 
 
 def _spans(frame):
@@ -192,9 +198,14 @@ def _sprite_spans(sprite, files):
 
 
 def _draw_sprite(draw, files, x, y, cell, sprite):
+    rect = getattr(draw, "_fill_rectangle", None)
     for left, top, end, color in _sprite_spans(sprite, files):
         px, py = left * cell // 8, top * cell // 8
-        draw.fill_rectangle(Vector(x + px, y + py), Vector(end * cell // 8 - px, (top+1)*cell//8-py), color)
+        w, h = end * cell // 8 - px, (top+1)*cell//8-py
+        if rect:
+            rect(x+px, y+py, w, h, color)
+        else:
+            draw.fill_rectangle(Vector(x+px,y+py), Vector(w,h), color)
 
 
 def _center(draw, text, y, color):
@@ -225,6 +236,8 @@ def _draw(vm):
     # tiles on the first frame, and opening each one on SD is expensive.
     files = []
     try:
+        if GAME.get("beatmap") and _mode!="title":
+            return _beat_draw(vm,files)
         _paint_tiles(vm, files)
         # Both two-frame loops are packed together. While the SD file is
         # open, warm only the alternate frames of visible default sprites.
@@ -344,7 +357,7 @@ def start(vm, in_flow=False):
     if in_flow:
         # Game Flow applies its carry state and draws the first frame.
         return True
-    if GAME.get("plain"):
+    if GAME.get("plain") or GAME.get("beatmap"):
         _mode = "walking"
         _trigger(vm, "start")
     _draw(vm)
@@ -374,6 +387,8 @@ def run(vm, key=None):
             _trigger(vm,"start")
             _draw(vm)
         return
+    if _beat and not _dialogue:
+        return _beat_run(vm,key,now)
     _tick_audio(vm)
     if _dialogue:
         _last_motion = now

@@ -23,6 +23,9 @@ QString storeAudioSource(const QString &manifest,const QString &clip,bool fx,con
 QString prepare(const QDir &root);
 QString directory(const QString &manifest,const QString &relative);
 QStringList sources(const QDir &root);
+QString validateCopy(const QString &manifest,Library library);
+QString restoreArchive(const QString &path,const QString &destination,Library library,
+                       const QString &digest,bool confirm,QJsonObject &report);
 QString upgrade(const QString &manifest,const QString &folder,Library library,QString &result);
 
 class Store {

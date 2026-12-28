@@ -366,6 +366,9 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
     auto *sprites=gameplay("Game and sprites…","Edit the win condition, objective and sprites.",
         [this]{if(tileWorkspace)tileWorkspace->settings();});
     game->action(sprites);
+    auto *beatmap=gameplay("Beatmap…","Draw four or seven lanes, import MIDI or practice a bar.",
+        [this]{if(tileWorkspace)tileWorkspace->beatmap();});
+    game->action(beatmap,{},studio_icons::commandIcon("Music"));
     auto *actorMenu=new QMenu("Actors",ribbon);
     connect(actorMenu,&QMenu::aboutToShow,this,[this,actorMenu]{
         if(tileWorkspace)tileWorkspace->populateActors(actorMenu);
@@ -449,7 +452,7 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
         bool tiles=scene.tiles.has_value();
         bool room=!tiles && !scene.arena;
         if(sprites->isVisible()!=tiles || panelsAction->isVisible()!=room) {
-            sprites->setVisible(tiles);
+            sprites->setVisible(tiles);beatmap->setVisible(tiles);
             actors->setVisible(tiles);
             panelsAction->setVisible(room);
             ribbon->updatePins();
@@ -485,7 +488,8 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
         graphView->showWhen(nodeEditor->sceneRulesVisible());
         cutscene->setEnabled(!scene.arena && !stop->isEnabled());
         cutscene->setStatusTip(scene.arena?"Cutscenes are available in rooms and tile games.":stop->isEnabled()?"Stop Play to edit cutscenes.":"");
-        actors->setEnabled(!stop->isEnabled());
+        beatmap->setEnabled(!stop->isEnabled());
+        actors->setEnabled(!stop->isEnabled() && (!scene.tiles || scene.tiles->beatmap.isEmpty()));
         sprites->setEnabled(!stop->isEnabled());
         const auto issue=nodeEditor->blockingIssue();
         const int count=issues.size();

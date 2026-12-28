@@ -1,13 +1,15 @@
-"""Run from an isolated extraction of the world-tests --budgets ZIPs.
+"""Run from an isolated extraction of a budget fixture or BeatFoundry package.
 
 Pass --speaker to exercise the simulator's Audio implementation with
-muted output before a native Gem Trail speaker check.
+muted output before a native Gem Trail or Beat Foundry speaker check.
 """
 import sys
 import json
 import gc
 root, fixture = sys.argv[1:3]
-with open(sys.argv[0].rsplit("/",1)[0]+"/runtime_budget.py") as f:
+rhythm = fixture == "BeatFoundry"
+suite = "foundry_budget.py" if rhythm else "runtime_budget.py"
+with open(sys.argv[0].rsplit("/",1)[0]+"/"+suite) as f:
     exec(f.read())
 gc.collect()
 sys.path.insert(0,root+"/src/MicroPython")
@@ -29,19 +31,20 @@ class VM:
 vm = VM()
 speaker = "--speaker" in sys.argv[3:]
 if speaker:
-    assert fixture == "GemTrail"
+    assert fixture == "GemTrail" or rhythm
     from picoware.system.audio import Audio
     vm.audio = Audio()
-with open("picoware/apps/games/Beacon.dat","rb") as f:
-    for row in f:
-        if not row.startswith(b"#@clip "):
-            break
-        clip = json.loads(row[7:])[0]
-        if clip.startswith("HomePort|"):
-            music = clip
-        if clip.startswith("Key|"):
-            effect = clip
-game = __import__(fixture)
+if not rhythm:
+    with open("picoware/apps/games/Beacon.dat","rb") as f:
+        for row in f:
+            if not row.startswith(b"#@clip "):
+                break
+            clip = json.loads(row[7:])[0]
+            if clip.startswith("HomePort|"):
+                music = clip
+            if clip.startswith("Key|"):
+                effect = clip
+game = __import__("Game_BeatFoundry" if rhythm else fixture)
 
 
 def compare_tiles():

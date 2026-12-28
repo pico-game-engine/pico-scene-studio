@@ -8,7 +8,7 @@
 
 **Start here** · In the first room of a blank adventure, follow [Opening, endings and hints](help/64-adventure-story.html). See the [King rebuild](#king-rebuild) for the clean archive test. Try the [three editable examples](help/65-first-adventures.html) and see [Phase 9 results](#creator-validation).
 
-**28 December 2026** · 33 completed, 9 awaiting verification, 3 in development or planned and 3 future ideas.
+**28 December 2026** · 34 completed, 9 awaiting verification, 2 in development or planned and 3 future ideas.
 
 Phase numbers give the delivery order. Each milestone has one permanent ID. When its status changes, move the row and keep the number. The 2D and 3D starters share ID 4. Carry forward previous evidence with its original scope. A passing test for one tool does not verify the entire editor.
 
@@ -20,15 +20,17 @@ Phase numbers give the delivery order. Each milestone has one permanent ID. When
 
 ## Remaining development
 
-Investigate [the remaining input spikes and the earlier USB stall](#runtime-budgets) under milestone 35. [Project migration and recovery](#project-integrity) is the next editor milestone. Keep physical checks and first-time observations open until recorded.
+[Beat Foundry validation](FOUNDRY_VALIDATION.md) combines milestones 28, 35 and 19. The earlier PicoCalc runs covered all 364 scripted hits. The [authoring follow-up](help/66-beat-foundry.html) connects notes and music, corrects the dashboard and Problems, and adds Continue to fresh example copies. The follow-up has editor and simulator evidence only.
+
+1. Repeat the [first-time walkthrough](tests/creator_walkthrough.md) with a rhythm stage between two other game types. Record the first wrong turn in each layout and verify export and checkpoint recovery.
+2. Check physical controls, audible sync and hardware MIDI. Keep the [earlier USB stall](#runtime-budgets) open until its cause is understood.
 
 **Supporting work and existing commitments** · Keep the silent baseline for [physical audio checks](#physical-audio). The [archive portability check](#arrangements) can proceed independently on a second computer without MIDI devices.
 
 | ID | Work | What would close it |
 | --- | --- | --- |
 | 35 | [PicoCalc performance and memory budgets](#runtime-budgets) | Set numerical limits and measure frame time, input polling and heap as scene and rule counts grow. |
-| 38 | [Project migration and recovery](#project-integrity) | Round-trip older projects and recover interrupted edits without changing the source or losing references. |
-| 28 | [Live MIDI](#live-midi) | Finish transport, Thru protection, MIDI Learn and opt-in SysEx. Check editor and MCP behavior, then exercise physical ports on Linux, Windows and macOS. |
+| 28 | [Live MIDI](#live-midi) | Check physical MIDI input, clock changes and reconnect on Linux, Windows and macOS. Verify the packaged RtMidi backends on Windows and macOS. |
 
 ## Completed
 
@@ -62,6 +64,7 @@ These capabilities are available in the stated environments. Device checks for n
 | 34 | [Node Editor completeness and discoverability](#node-discovery) | Add Node and Node Library cover the runtime catalog across all three game types. The editor and MCP share all 26 object triggers, 90 first actions and branch compatibility checks. |
 | 36 | [Properties and workspace consistency](#workspace-checks) | Graph shortcuts open the referenced prop by ID. Desktop checks cover keyboard access, duplicate names, removal, Undo, dock state and scaled layouts. |
 | 37 | [Automated gameplay comparisons](#gameplay-parity) | CTest compares desktop Play with the packaged player at 11 checkpoints. Both audio configurations and the deliberate mismatch check passed. |
+| 38 | [Project migration and recovery](#project-integrity) | Desktop and MCP checks covered legacy copies, a real interrupted session, [recovery preview and ZIP restore](help/28-project-tools.html), shared clips and gameplay parity. |
 | 40 | [Phase 1 · Editor consistency](#phase-1-review) | Verified the desktop workflows across blank and example projects, canvas and graph edits, draft handling and workspace customization. Device timing remains under [35](#runtime-budgets). |
 | 41 | [Phase 2 · Sprites and backgrounds](#asset-creation) | [Candlelight](examples/Candlelight/Candlelight.picoproject) demonstrates painted layers, player poses, named animation, parallax, foreground occlusion and shared candles. Checked the desktop editor, Play, export and host simulation. |
 | 42 | [Phase 3 · Characters and animation](#character-motion) | [Candlelight](help/59-character-motion.html) demonstrates path editing, timed dialogue, pickup, exit and return. Verified the King wax sequence in desktop Play and compiled Picoware simulator packages. Physical timing remains under [48](#creator-validation). |
@@ -362,7 +365,14 @@ A missing simulator exits with 77 and CTest reports a skip. A failed export, a b
 2. Check room paths, object and node identities, wire order, node overrides, level definitions, shared clip links and independent copies. Compare gameplay before and after migration. Check that the second save preserves the migrated identities.
 3. Exercise an interrupted save, a stale recovery snapshot and a damaged archive. Preview recovery, cancel, then recover a valid snapshot to a new path.
 
-**Pass when** the recovered copy opens and plays with the expected edits, invalid input leaves the active project intact, and checksums of the original fixtures remain unchanged. Keep [second-computer MIDI portability](#arrangements) under milestone 25.
+**Verified on 28 December 2026** · The [three-room fixture](tests/fixtures/legacy-project/Legacy.picoproject) kept its original checksums, room paths, object and node IDs, wiring, local overrides and level definitions. Each fixture room survived two saves and a clean ZIP restore. A prop without an ID acquired the same identity on each read. Linked audio stayed linked. In a separate two-room adventure, the shared sprite followed its source edit and the detached prop kept its own frames. Both King examples restored all eight rooms. [Gameplay replay](tests/gameplay_replay.hpp) compared the same 11 checkpoints before and after upgrading and in the exported player on the desktop simulator.
+
+The [Qt checks](tests/studio_tests.cpp) interrupted a staged save, hid and reopened the dock, cancelled a preview and rejected a changed source at 125% scaling. The [MCP checks](tests/check_integrity.py) rejected damaged, incomplete and stale copies without replacing the active document. The [process interruption test](tests/creator_recovery.py) stopped Studio after the one-minute snapshot, recovered an adventure, saved separately and played its changed hint from the restored archive. Older ZIPs lack a full inventory. Keep [second-computer MIDI portability](#arrangements) under milestone 25.
+
+```sh
+QT_QPA_PLATFORM=offscreen ctest --test-dir build -R '^(recovery-ui|project-integrity|project-assets|gameplay-parity)$' --output-on-failure
+python3 tests/creator_recovery.py build/pico-scene-studio
+```
 
 </details>
 
@@ -756,12 +766,14 @@ Open Gem Audio, right-click Play sound and choose Open Audio Studio → MIDI….
 
 **Recorder audit follow-up** · The [Recording tab](help/50-midi.html#takes) and MCP transport support first-note start, count-in, manual latency compensation, a system-bell metronome, loop passes, overdub and replacement. Local recovery copies protect recorded takes. Export MIDI or Save to project keeps a portable source. Test coverage includes missing clock pulses, held-key releases, quantization, filtered event editing, silent conversion and reopening a node draft. Physical checks below remain separate.
 
-**Milestone 28 · Remaining implementation**
+**Milestone 28 · Beat Foundry and Live MIDI**
 
-- The [editor](scene/midi_editor.cpp) follows Clock, Start and Stop. The [MCP input path](scene/midi_live.cpp) accepts clock pulses and channel events. Share transport handling, including Continue and Song Position Pointer, and test that resuming from a chosen position preserves the beat in both interfaces.
-- Thru currently forwards channel events. Add feedback protection and test a looped route. Expand the four MIDI Learn targets (Play, Stop, Record and Loop) and expose the same choices through MCP.
-- Keep [live SysEx](scene/midi_ports.cpp) disabled by default. Require explicit selection of the device and transfer. Reading a file containing SysEx must never send it automatically.
-- The [desktop workflow](.github/workflows/scene-studio.yml) can build without RtMidi. Add Windows and macOS jobs that install RtMidi, configure with `-DSTUDIO_USE_RTMIDI=ON` and assert that the packaged app reports the backend. Record physical port tests separately. Reuse [milestone 14](#keyboard) results for matching Linux builds.
+- The [Linux ALSA test](tests/check_alsa.py) passed a recorded take with incoming clock, Thru echo blocking, a held-key disconnect, reconnect, explicit SysEx and outgoing clock on isolated software ports. See the [measurements and remaining checks](FOUNDRY_VALIDATION.md).
+
+- [Beat Foundry](help/66-beat-foundry.html) exercises the chart editor, lane input, chip music, sprite timing, scoring signals, retries and Game Flow. The separate Rhythm Game preset and new levels start empty. [Editor and MCP checks](tests/check_foundry.py) cover blank projects, MIDI conversion, preview, Undo, persistence and packaging.
+- The [Picoware simulator replay](tests/foundry_sim.py) failed and retried the first machine, then scored 364 Perfect hits across five stages including the boss tempo change. The seven-lane replay checks the pitch, start and tail of each cue. The 13 pairs use one pitch each, giving 351 attacks in a full successful run. The [seven-lane PicoCalc run](FOUNDRY_VALIDATION.md#seven-lane-timing-check) matched all 351 pitches with a maximum start delay of 36 ms. Physical input latency and sound remain open.
+- The dock and MCP share clock, Start, Stop, Continue, [Song Position Pointer](https://midi.org/summary-of-midi-1-0-messages), Learn targets and Thru echo filtering. Virtual input covered a chord, sustain, CC, a pad, resuming at tick 960 and five rejected return messages. Live SysEx requires explicit selection and one transfer. File playback skips it.
+- The desktop workflow requests RtMidi on Windows and macOS and checks the installed backend. Verify those packages on their respective runners. Physical keyboard, synth, clock-source switching and unplug checks remain open on all three platforms.
 
 **Live recording acceptance criteria**
 
@@ -778,6 +790,8 @@ Open Gem Audio, right-click Play sound and choose Open Audio Studio → MIDI….
 
 <details>
 <summary>PicoCalc speaker, input and timing checks</summary>
+
+**Milestone 19 · Beat Foundry** · The original four-lane [native speaker run](FOUNDRY_VALIDATION.md) completed all five stages with 359 Perfect and five Good judgements. Picoware reported active notes, with a maximum poll gap of 55.1 ms. Physical key latency, acoustic timing, long-loop drift and listening quality remain open.
 
 **Milestone 19 · Current playback path** · The [SD player](scene/gameplay.py) starts PicoCalc PWM notes with zero duration on board ID 3 and releases them on a later audio tick. A slow frame can delay that release. Other boards receive the note duration. On the referenced [MicroPython binding](https://github.com/jblanked/Picoware/blob/ab992746f224100ae2ae2c92e99283a1a035952c/src/MicroPython/audio/audio_mp.c#L121-L141) and [PWM implementation](https://github.com/jblanked/Picoware/blob/ab992746f224100ae2ae2c92e99283a1a035952c/src/MicroPython/audio/audio.c#L2265-L2309), a positive duration can block the caller. Check the installed firmware and measure the current build against the [silent baseline](#runtime-budgets).
 
@@ -1003,6 +1017,8 @@ Beacon reached Lookout in 529 ms and collected the key. RoadProbe jumped between
 **Native audio follow-up** · Add `--speaker` to the Gem Trail simulator or board command. The simulator exercises its audio implementation with muted output. On PicoCalc this option initializes Picoware audio before loading the test app, since the fixture has no authored sound and injects its clips after launch. The silent workload remains the default. Use a dedicated connection and stay near the board for this opt-in run given the earlier USB stall.
 
 On the same board, player `7a4a907d6d2e` completed all 72 steps, 12 effect requests, ten restarts with 148,272 free bytes each, Back, relaunch and Back. Native tone state was active in 20 of 24 music samples and 24 of 24 music plus FX samples. Maximum input gaps were 104.6 ms during silence, 68.7 ms with music and 81.5 ms with music plus FX. The silent segment exceeded 100 ms by 4.6 ms. The hardware run verified native calls and continued gameplay. It did not measure audible output.
+
+**Beat Foundry** · Original four-lane [five-stage timings](FOUNDRY_VALIDATION.md) showed a 136.1 ms input gap in Ignition and a missed note in Glassworks before optimizing the draw calls. The revised player sustained 28.0–28.6 drawn frames/s across both PicoCalc runs, with no scripted misses and at least 121,696 bytes free after collection.
 
 **Status** · The original speaker-disabled matrix met the published limits. Beacon, LoadProbe and RoadProbe were measured before the resident-mesh change. Gem Trail and Sensors were retested on hardware after optimization. All five final packages passed the simulator. The native run with early initialization did not reproduce the earlier USB stall. Its cause and [physical key and speaker checks](#physical-audio) remain open.
 

@@ -23,16 +23,17 @@ def require(ok, message):
 
 
 def measure_budget(args, app, run):
-    with zipfile.ZipFile(args.packages/"Beacon-PicoCalc.zip") as archive:
-        clips = {}
-        for line in archive.read("picoware/apps/games/Beacon.dat").splitlines():
-            if not line.startswith(b"#@clip "):
-                break
-            clip = json.loads(line[7:])[0]
-            clips[clip.split("|")[0]] = clip
+    rhythm = args.budget == "BeatFoundry"
+    clips = {"HomePort": "", "Key": ""}
+    if not rhythm:
+        with zipfile.ZipFile(args.packages/"Beacon-PicoCalc.zip") as archive:
+            for line in archive.read("picoware/apps/games/Beacon.dat").splitlines():
+                if not line.startswith(b"#@clip "):
+                    break
+                clip = json.loads(line[7:])[0]
+                clips[clip.split("|")[0]] = clip
     if args.speaker:
-        # The fixture has no authored audio. Prepare Picoware's buffers
-        # explicitly as a game with music rules does during startup.
+        # Allocate native audio buffers before the player fragments the heap.
         run("""print("Initializing native audio")
 gc.collect()
 assert vm.audio is not None and vm.audio.initialized
@@ -49,7 +50,8 @@ elapsed = ticks_diff(ticks_us(), start_us)
 gc.collect()
 print('Loaded us', elapsed, machine.freq(), vm.draw.get_mode(), gc.mem_free())
 """ % (app, args.budget, clips["HomePort"], clips["Key"]))
-    run(Path(__file__).with_name("runtime_budget.py").read_text())
+    workload = "foundry_budget.py" if rhythm else "runtime_budget.py"
+    run(Path(__file__).with_name(workload).read_text())
     run("budget(%r)" % args.speaker)
     run("""from picoware.system.buttons import BUTTON_BACK
 def check_back():
@@ -226,12 +228,12 @@ if __name__ == "__main__":
     parser.add_argument("--log-backup", type=Path, help="Copy available Picoware logs before starting")
     parser.add_argument("--king-timing", action="store_true", help="Only run King controls, frame timing and Continue")
     parser.add_argument("--silent", action="store_true", help="Disable the speaker during King timing")
-    parser.add_argument("--speaker", action="store_true", help="Enable native audio for the Gem Trail budget run")
+    parser.add_argument("--speaker", action="store_true", help="Enable native audio for a Gem Trail or Beat Foundry budget run")
     parser.add_argument("--only", choices=["KingRebuilt", "MoonVault", "Village"])
-    parser.add_argument("--budget", choices=["GemTrail","Beacon","LoadProbe","Sensors","RoadProbe"])
+    parser.add_argument("--budget", choices=["BeatFoundry","GemTrail","Beacon","LoadProbe","Sensors","RoadProbe"])
     args = parser.parse_args()
-    if args.speaker and args.budget != "GemTrail":
-        parser.error("--speaker requires --budget GemTrail")
+    if args.speaker and args.budget not in ("GemTrail", "BeatFoundry"):
+        parser.error("--speaker requires --budget GemTrail or BeatFoundry")
     if args.silent and not args.king_timing:
         parser.error("--silent requires --king-timing")
     if args.budget and (args.only or args.full or args.king_timing or not args.log_backup):

@@ -115,6 +115,15 @@
 <p>The velocity meter responds to key presses. <b>Pedal</b> appears while sustain is down. The saved input is local to this computer. Studio first looks for the same port, then a unique matching name if Linux renumbers it. If the input disappears during a take, Studio ends the recording and saves any captured events. It looks for the keyboard again when idle, including when you have chosen an external output. An external output must be selected explicitly.</p>
 <p>To assign a pad, choose <b>MIDI Learn → Learn Record</b> and press a key, pad or CC button. When the assignment appears, press it again to begin a take. Press it once more to finish. Mappings follow a uniquely named input when Linux renumbers it. If two devices share a name, check their mappings after reconnecting. Choose <b>Clear mappings</b> to release the keys. <b>Record clock</b> follows incoming Start, Stop and timing pulses for a take. With no clock pulses, new notes wait for timing. <b>Clock lost</b> appears after 750 ms without a pulse. Leave it off for an ordinary keyboard without a clock source.</p>
 <p>Choose an output for an external instrument. <b>Thru</b> forwards live input to that output. Avoid routing it back to the input. <b>Send clock</b> sends transport and timing to the selected output. <b>Panic</b> stops playback and sends note releases. Use <b>Refresh ports</b> to rescan manually and reset the output to <b>Desktop synth</b>. Other builds can still edit MIDI files and record the on-screen keys.</p>
+<h2>Resume a synchronized take</h2>
+<ol>
+<li>In Devices select the input, enable <b>Record clock</b> and press <b>Record</b>. Start resets the position. Incoming clock pulses advance the take.</li>
+<li>Stop the external controller. The recorder closes held notes and waits. Send a Song Position Pointer in sixteenth notes, then Continue. The next notes land at the resumed position. Choose <b>End take</b> to commit.</li>
+<li>For output, select an instrument and enable <b>Send clock</b>. Start at zero for Start, or at a sixteenth-note boundary for position and Continue. Stop ends the clock.</li>
+</ol>
+<p><b>MIDI Learn</b> also offers Panic, Rewind and Metronome. <b>Thru</b> rejects a direct return to the same port and filters short echoes. Keep longer feedback paths disconnected.</p>
+<p><b>Receive SysEx</b> displays a single complete system-exclusive message in the monitor. To send, select the intended physical output, enter a complete hexadecimal message from F0 through F7, up to 256 bytes, and click <b>Send SysEx once</b>. Check the device manual first. File playback and Thru skip SysEx. Port changes clear the transfer controls.</p>
+<p><a href="66-beat-foundry.html">Turn a MIDI take into an editable rhythm game</a>.</p>
 <h2 id="takes">Record another pass and recover a take</h2>
 <ol>
 <li>Open <b>Recording</b>. Choose <b>New track</b> and enable <b>First note</b>. Press <b>Record</b>. The timer waits for your first key press. On-screen keys work in <b>Piano roll</b>.</li>

@@ -720,7 +720,7 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
                 {"state",states.value(task.state)}});
             pages.append(Obj{{"name",page.name},{"description",page.description},{"tasks",tasks}});
         }
-        return {{"title",model.title},{"scene",model.scene},{"screen",model.screen},{"target",model.target},
+        return {{"title",model.title},{"subtitle",model.subtitle},{"mapSize",model.mapSize},{"scene",model.scene},{"screen",model.screen},{"target",model.target},
             {"saveState",model.saveState},{"counts",counts},{"pages",pages},{"revision",revision}};
     }
     if(name=="scene.objects") return objects(scene.objects);
@@ -894,30 +894,12 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
         if(confirm && (isWindowModified() || !history.isClean() || nodeEditor->pending() ||
                        nodeEditor->designerPending() || stop->isEnabled() || toolShelf->count()))
             return error("Stop Play, close tools and save current edits before recovery.");
-        SceneRecovery copy;
-        auto assets=library;
-        Scene incoming;
-        QString original,manifest,issue,digest;
-        Obj draft;
-        if(!copy.claim(target,original,manifest,assets,incoming,issue,&draft,root,&digest)) return error(issue);
-        auto readable=[](const QJsonValue &layout) {
-            return layout.isArray() && logic::decode(layout.toArray(),true).size()==layout.toArray().size();
-        };
-        if(draft.contains("graph") && !readable(draft["graph"])) return error("Damaged graph draft.");
-        if(draft.contains("designer")) {
-            const auto designer=draft["designer"].toObject();
-            if(!readable(designer["nodes"]) || !readable(designer["base"])) return error("Damaged layer draft.");
-        }
-        if(draft.contains("flow") && (manifest.isEmpty() || !draft["flow"].toObject().contains("start")))
-            return error("Cannot recover this Game Flow without its project.");
-        if(draft.contains("settings") && (incoming.tiles || !draft["settings"].isObject()))
-            return error("Cannot recover Game Settings for this scene.");
-        if(!confirm) return {{"revision",revision},{"path",target},{"digest",digest},{"scene",original},
-            {"project",manifest},{"drafts",draft},{"document",QJsonDocument::fromJson(serialize(incoming,assets)).object()}};
-        if(!args.contains("revision") || args["digest"].toString()!=digest)
+        Obj report;
+        if(confirm && (!args.contains("revision") || args["digest"].toString().isEmpty()))
             return error("Preview this recovery copy again before restoring.");
-        library=std::move(assets);
-        recoverScene(std::move(copy),std::move(incoming),original,manifest,draft);
+        const auto issue=reviewRecovery(target,root,confirm ? args : Obj{},report);
+        if(!issue.isEmpty())return error(issue);
+        if(!confirm)return report;
         return status();
     }
     if(const auto issue=graphDraftIssue(); !issue.isEmpty()) return error(issue);
@@ -1307,6 +1289,17 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
         return status();
     }
     if(name=="project.archive") {
+        if(args.contains("destination")) {
+            const auto destination=path(root,args["destination"].toString());
+            const bool confirm=args["confirm"].toBool();
+            if(destination.isEmpty() || args.contains("recovered") || (confirm && args["preview"].toBool()) ||
+               confirm!=args.contains("digest"))return error("Preview a ZIP and new workspace folder, then confirm with the digest.");
+            Obj report;
+            const auto issue=project_assets::restoreArchive(target,destination,library,args["digest"].toString(),confirm,report);
+            if(!issue.isEmpty())return error(issue);
+            return report;
+        }
+        if(args.contains("confirm") || args.contains("digest"))return error("Choose a destination for archive recovery.");
         const bool include=args["recovered"].toBool(), preview=args["preview"].toBool();
         if(include && !args.contains("revision"))return error("Inspect studio.status for the current revision.");
         if(path(root,project).isEmpty() || !target.endsWith(".zip") || QFileInfo::exists(target))

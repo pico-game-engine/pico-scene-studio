@@ -1,4 +1,7 @@
 #include "tool_form.hpp"
+#include "rhythm.hpp"
+#include "midi_ports.hpp"
+#include <QApplication>
 #include "asset_generator.hpp"
 #include "cutscene.hpp"
 #include "studio_icons.hpp"
@@ -94,6 +97,23 @@ class TileBoard : public QWidget {
             if(debugger && debugger->paused) return;
             if (mode!=Walking || paused || !state.dialogue.isEmpty() || !needsTick()) { logicTimer.stop(); return; }
             const auto dt=logicTime.restart();
+            if(!session.beatmap.isEmpty()) {
+                state.advance(dt,[this](QString id){ runRules(id); });
+                beat.advance(dt,[this](QString id){beatEvent(id);});
+                if(port && mode==Walking) {
+                    const auto keys=rhythm::midiKeys(session.beatmap);
+                    for(int i=0;port && i<64;i++) {
+                        auto data=port->receive();
+                        if(data.isEmpty())break;
+                        int type=data[0]&240;
+                        if(data.size()!=3 || (type!=144 && type!=128))continue;
+                        for(int j=0;j<keys.size();j++) if(keys[j]==int(data[1]))
+                            beat.key(j,type==144 && data[2],[this](QString id){beatEvent(id);});
+                    }
+                    if(port && !port->subscribed(inputPort)) {port.reset();releaseInputs();}
+                }
+                update();return;
+            }
             if(!state.room.cut.isEmpty()) {stepCut(int(qMin<qint64>(60000,dt)),false);return;}
             for(auto name:state.controls.active()) runRules("held:"+name);
             if(mode!=Walking || !state.dialogue.isEmpty()) return;
@@ -112,6 +132,25 @@ class TileBoard : public QWidget {
         timer.setInterval(240);
         connect(&timer,&QTimer::timeout,this,[this]{ frame ^= 1; update(); });
     }
+    rhythm::Run beat;
+    std::unique_ptr<studio_midi::Ports> port;
+    QString inputPort;
+    std::function<void()> editBeat;
+    void beatEvent(QString id) {
+        state.counters["Combo"]=beat.combo;
+        state.counters["Hits"]=beat.hits;
+        state.counters["Accuracy"]=beat.accuracy();
+        runRules("signal:"+id);
+        score=beat.points+state.counters.value("Bolts")*10;
+        if(beat.complete && mode!=Won) {mode=Won;failed=id=="Broken";}
+        if(mode==Won) {port.reset();logicTimer.stop();tracks.stop();modeChanged();}
+    }
+    void beatKey(QKeyEvent *e,bool pressed) {
+        if(e->isAutoRepeat() || paused)return;
+        int i=rhythm::keyLane(e->key(),beat.lanes);
+        beat.key(i,pressed,[this](QString id){beatEvent(id);});
+        update();
+    }
     std::function<void(QPoint)> brushPie;
     std::function<void(int)> editActor;
     int actorUnder(QPoint pixel) const {
@@ -121,6 +160,7 @@ class TileBoard : public QWidget {
         return source.actorAt({(pixel.x()-map.x())/size,(pixel.y()-map.y())/size});
     }
     void contextAt(QPoint pixel) {
+        if(editBeat && !source.beatmap.isEmpty()){editBeat();return;}
         const int i=actorUnder(pixel);
         if(i>=0 && editActor) editActor(i);
         else brushPie(mapToGlobal(mapRect().contains(pixel)?pixel:mapRect().center()));
@@ -134,6 +174,7 @@ class TileBoard : public QWidget {
     int layer=0,tileId=1,clipFrame=0,elapsed=0;
     QString current;
     bool needsTick() const {
+        if(!beat.notes.isEmpty() && !beat.complete)return true;
         const auto &m=state.motion;
         return !state.room.cut.isEmpty() || state.audioActive() || !state.effectCooldowns.isEmpty() || !state.timers.isEmpty() || !state.controls.held.isEmpty() || m.physics ||
             m.pan || m.shake || m.poseTime || !m.clips.isEmpty();
@@ -200,7 +241,7 @@ class TileBoard : public QWidget {
     QJsonObject playStatus() const {
         if(mode==Editing || mode==Title) return {{"mode",mode==Editing ? "editing" : "title"}};
         return {{"mode",mode==Won ? "finished" : paused ? "paused" : "playing"},
-                {"score",score},{"x",player.x()},{"y",player.y()},{"failed",failed}};
+                {"score",score},{"beatmap",beat.status()},{"x",player.x()},{"y",player.y()},{"failed",failed}};
     }
     QJsonObject flowState() const { return state.snapshot(items); }
     PlayState *liveState(bool includeFinished=false) {return mode==Walking || (includeFinished && mode==Won) ? &state : nullptr;}
@@ -219,6 +260,14 @@ class TileBoard : public QWidget {
         if (levelEnded && session.rulesGoal) {notice=session.goalText();noticeTime.start();}
         pendingStep={"zones"};
         state.inherit(carry,items);
+        beat.start(session);
+        if(!beat.notes.isEmpty())syncTimers();
+        port.reset();
+        inputPort=qApp->property("rhythmInput").toString();
+        if(!beat.notes.isEmpty() && !inputPort.isEmpty()) {
+            port=std::make_unique<studio_midi::Ports>();
+            if(!port->connect(inputPort,{}).isEmpty())port.reset();
+        }
         runRules("start");
         animate(0);
         resumeStep();
@@ -236,6 +285,8 @@ class TileBoard : public QWidget {
     }
     QString controlHint() const {
         if (paused) return "F5 to resume";
+        if(!source.beatmap.isEmpty() && mode==Editing)return "Click or Shift + F10 to edit the beatmap · F5 to play";
+        if(!session.beatmap.isEmpty() && mode==Walking)return beat.lanes==7?"Arrows, 9, letter O and zero · Hold long notes":"Match the arrows on the gold line · Hold long notes";
         switch (mode) {
         case Editing: return "Drag to paint · Right-drag to erase · Esc cancels · Shift + right-click for brushes or Edit actor";
         case Title: return "Enter to start";
@@ -258,13 +309,14 @@ class TileBoard : public QWidget {
         cancelStroke();
         selectedCell.reset();
         session=source; mode=Title; frame=0; paused=false;
-        if(session.plain && !levelEnded)startLevel();
+        if((session.plain || !session.beatmap.isEmpty()) && !levelEnded)startLevel();
         timer.start(); update(); setFocus();
     }
-    void finish() { tracks.stop(); mode=Editing; paused=false; logicTimer.stop(); timer.stop(); update(); }
+    void finish() { port.reset();tracks.stop(); mode=Editing; paused=false; logicTimer.stop(); timer.stop(); update(); }
     void updateRules() { if (mode!=Editing) session.rules=source.rules; }
     void releaseInputs() {
         if(mode!=Walking || paused || (debugger && debugger->paused)) return;
+        for(int i=0;i<beat.lanes;i++)beat.key(i,false,[this](QString id){beatEvent(id);});
         for(const auto &name:state.controls.releaseAll()) runRules("released:"+name);
         if(mode==Won) modeChanged();
     }
@@ -273,7 +325,11 @@ class TileBoard : public QWidget {
         // Keep the live map, inventory and score. Only future events see new rules.
         if (paused) session.rules=source.rules;
         paused=!paused;
-        if (paused) { tracks.stop(); logicTimer.stop(); timer.stop(); }
+        if (paused) {
+            if(session.beatmap.isEmpty())tracks.stop();
+            else {auto frozen=state;frozen.musicPaused=true;tracks.sync(frozen);}
+            logicTimer.stop();timer.stop();
+        }
         else { tracks.sync(state); syncTimers(); timer.start(); }
         update(); setFocus();
     }
@@ -315,6 +371,19 @@ class TileBoard : public QWidget {
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);
         p.fillRect(rect(),ink);
+        if(mode==Editing && !source.beatmap.isEmpty()) {
+            rhythm::Run preview;preview.start(source);
+            if(preview.notes.isEmpty()) {
+                p.setPen(QColor("#49e3cf"));
+                p.drawText(rect(),Qt::AlignCenter,"Empty beatmap\nClick or press Shift+F10 to draw notes");
+                return;
+            }
+            preview.now=qMax(0,preview.notes.first().time-400);
+            int size=qMin(width(),height());
+            p.translate((width()-size)/2,(height()-size)/2);
+            preview.draw(p,source,size,size,false,false);
+            return;
+        }
         if (mode==Editing) { drawBoard(p); drawBrush(p); return; }
         QImage frame(display.size(),QImage::Format_RGB32);
         frame.fill(session.plain || display.monochrome() ? Qt::black : ink);
@@ -322,7 +391,9 @@ class TileBoard : public QWidget {
         auto font=this->font();
         font.setPixelSize(display.height<100 ? 8 : 12);
         game.setFont(font);
-        drawBoard(game);
+        if(!session.beatmap.isEmpty() && mode!=Title) {
+            beat.draw(game,session,frame.width(),frame.height(),paused,mode==Won,score);
+        } else drawBoard(game);
         game.end();
         display.present(p,rect(),frame);
     }
@@ -467,6 +538,7 @@ class TileBoard : public QWidget {
     void mousePressEvent(QMouseEvent *e) override {
         if(mode!=Editing)return;
         cancelStroke();
+        if(!source.beatmap.isEmpty() && editBeat) {editBeat();return;}
         if (brushPie && e->button()==Qt::RightButton && e->modifiers().testFlag(Qt::ShiftModifier)) {
             contextAt(e->pos()); return;
         }
@@ -512,7 +584,7 @@ class TileBoard : public QWidget {
         }
         if(mode==Walking && !paused && (e->type()==QEvent::ShortcutOverride || e->type()==QEvent::KeyPress)) {
             auto *key=static_cast<QKeyEvent*>(e);
-            if(state.controls.mapped(key->key())) {
+            if(state.controls.mapped(key->key()) || (!session.beatmap.isEmpty() && rhythm::keyLane(key->key(),beat.lanes)>=0)) {
                 if(e->type()==QEvent::KeyPress) keyPressEvent(key);
                 e->accept();
                 return true;
@@ -535,6 +607,7 @@ class TileBoard : public QWidget {
             return;
         }
         if (mode!=Walking) return;
+        if(!session.beatmap.isEmpty()){beatKey(e,true);return;}
         if(!state.room.cut.isEmpty()) {
             if(!e->isAutoRepeat() && (e->key()==Qt::Key_Return || e->key()==Qt::Key_Enter)) stepCut(0,true);
             e->accept();return;
@@ -570,6 +643,7 @@ class TileBoard : public QWidget {
         movePlayer(player+delta);
     }
     void keyReleaseEvent(QKeyEvent *e) override {
+        if(mode==Walking && !session.beatmap.isEmpty()){beatKey(e,false);return;}
         if(!e->isAutoRepeat()) {
             auto name=state.controls.release(e->key());
             if(!name.isEmpty() && mode==Walking && !paused) {
@@ -796,6 +870,15 @@ TileWorkspace::TileWorkspace(TileGame &game, std::function<void()> beforeEdit, Q
     connect(tiles,&QComboBox::currentIndexChanged,this,[this](int i){board->tileId=i+1;});
     pieActions[PieCommand::Sprites] = brushes->addAction(studio_icons::glyph(studio_icons::Mark::Settings),"Game and sprites…",this,&TileWorkspace::settings);
     pieActions[PieCommand::Sprites]->setIconText("Game and sprites…");
+    board->editBeat=[this]{
+        rhythm::edit(this,this->game,[this]{return board->mode==TileBoard::Editing && !window;},
+            changeBeat,openBeatAudio);
+    };
+    auto *chart=brushes->addAction(studio_icons::commandIcon("Music"),"Beatmap…",this,&TileWorkspace::beatmap);
+    chart->setToolTip("Edit notes, MIDI lanes and practice speed");
+    chart->setIconText("Beatmap…");
+    for(auto *action:brushes->actions())if(action!=chart && action!=pieActions[PieCommand::Sprites])
+        action->setProperty("tileOnly",true);
     // Native toolbar overflow can forward actions, but drops embedded menu widgets.
     auto menuButton=[brushes](QString title,QString tip) {
         auto *menu=new QMenu(title,brushes);
@@ -817,6 +900,8 @@ TileWorkspace::TileWorkspace(TileGame &game, std::function<void()> beforeEdit, Q
         board->shading = *mode;
         board->update();
     });
+    for(auto *action:brushes->actions())if(action->text()=="Actors" || action->text()=="Display")
+        action->setProperty("tileOnly",true);
     board->brushPie=[this,pieActions](QPoint global) {
         showPieMenu(board,global,PieContext::Brushes,pieActions);
     };
@@ -1032,6 +1117,13 @@ void TileWorkspace::settings() {
     connect(&goal,&QComboBox::currentIndexChanged,&dialog,showRules);
     showRules();
     form.addRow(&sound); form.addRow("Columns",&columns); form.addRow("Rows",&rows); form.addRow("Sprite",&frames);
+    if(!game.beatmap.isEmpty()) {
+        form.setRowVisible(&goal,false);form.setRowVisible(&objective,false);form.setRowVisible(&hint,false);
+        form.setRowVisible(&sound,false);form.setRowVisible(&columns,false);form.setRowVisible(&rows,false);
+        auto &target=dialog.control<QLabel>(game.goalText()+". Change Target (%) in Beatmap.");
+        target.setWordWrap(true);
+        form.insertRow(1,&target);
+    }
     form.addRow("Paint color",&colors); form.addRow(&pixels);
     auto &animate=dialog.control<QPushButton>("Sprite Animator…");
     form.addRow(&animate);
@@ -1103,7 +1195,7 @@ void TileWorkspace::settings() {
         draft.actors=game.actors;
         draft.rows=game.rows;
         draft.layers=game.layers;
-        draft.rules=game.rules;
+        draft.rules=game.rules;draft.beatmap=game.beatmap;
         draft.title=title.text().trimmed(); if (draft.title.isEmpty()) draft.title=game.title;
         draft.sound=sound.isChecked();
         const auto issue=draft.setGoal(goal.currentData().toString(),objective.text());
@@ -1117,7 +1209,9 @@ void TileWorkspace::settings() {
     });
     dialog.present();
 }
+void TileWorkspace::beatmap() { board->editBeat(); }
 void TileWorkspace::refresh() {
+    for(auto *a:tools->actions())if(a->property("tileOnly").toBool())a->setVisible(game.beatmap.isEmpty());
     board->update(); syncControls();
 }
 void TileWorkspace::syncControls() {

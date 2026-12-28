@@ -1,3 +1,4 @@
+#include "rhythm.hpp"
 #include "project_assets.hpp"
 #include "tool_form.hpp"
 #include "game_flow.hpp"
@@ -8,6 +9,8 @@
 #include <QDateTime>
 #include <QCryptographicHash>
 #include <QDialog>
+#include <QStackedWidget>
+#include <QFileDialog>
 #include <QDialogButtonBox>
 #include <QDirIterator>
 #include <QFormLayout>
@@ -152,6 +155,15 @@ bool SceneRecovery::claim(const QString &record, QString &file, QString &project
     if(digest) {
         QCryptographicHash hash(QCryptographicHash::Sha256);
         hash.addData(line);hash.addData(raw);hash.addData(bytes);
+        // Bind the comparison to the files shown at preview time as well.
+        for(auto key:{"file","project"}) {
+            const auto source=header[key].toString();
+            QFile disk(source);
+            QCryptographicHash saved(QCryptographicHash::Sha256);
+            if(!source.isEmpty() && QFileInfo(source).isFile() && disk.open(QIODevice::ReadOnly) &&
+               disk.size()<=32*1024*1024 && saved.addData(&disk))hash.addData(saved.result());
+            else hash.addData(QByteArray(32,'\0'));
+        }
         *digest=QString::fromLatin1(hash.result().toHex());
     }
     if (draft) *draft=edits;
@@ -173,12 +185,156 @@ void rememberDocument(const QString &path) {
     QSettings("PicoGameEngine","SceneStudio").setValue("files/recent",files.mid(0,10));
 }
 
-void welcomeScreen(QWidget *parent,const QStringList &recoveries,std::function<void(StartChoice)> choose) {
+void welcomeScreen(QWidget *parent,const QStringList &recoveries,CopyReview review,std::function<void(StartChoice)> choose) {
     if(ToolForm::resume(parent,"Welcome"))return;
     auto &d=*new ToolForm(parent);
     d.setObjectName("Welcome");
+    d.setProperty("workspaceTool",true);
     d.setWindowTitle("Welcome to Pico Scene Studio");
-    auto *layout = new QVBoxLayout(&d);
+    auto finish = [choose,&d](StartAction action,QString path={}) { d.accept();choose({action,path}); };
+    auto *stack=new QStackedWidget;
+    auto *shell=new QVBoxLayout(&d);
+    shell->setContentsMargins(0,0,0,0);
+    shell->addWidget(stack);
+    auto *home=new QWidget;
+    auto *page=new QWidget;
+    stack->addWidget(home);
+    stack->addWidget(page);
+    auto *form=new QVBoxLayout(page);
+    auto *heading=new QLabel;
+    form->addWidget(heading);
+    auto *zipLabel=new QLabel("Project ZIP");
+    form->addWidget(zipLabel);
+    auto *zip=new QLineEdit;
+    zipLabel->setBuddy(zip);
+    zip->setAccessibleName("Project ZIP");
+    zip->setPlaceholderText("Path to an editable project ZIP");
+    auto *browse=new QPushButton("Browse…");
+    auto *source=new QHBoxLayout;
+    source->addWidget(zip,1);
+    source->addWidget(browse);
+    form->addLayout(source);
+    auto *folderLabel=new QLabel("New project folder");
+    form->addWidget(folderLabel);
+    auto *folder=new QLineEdit;
+    folderLabel->setBuddy(folder);
+    folder->setAccessibleName("New project folder");
+    folder->setPlaceholderText("New project folder");
+    form->addWidget(folder);
+    auto *check=new QPushButton("Preview archive");
+    form->addWidget(check);
+    auto *summary=new QLabel;
+    summary->setTextFormat(Qt::PlainText);
+    summary->setTextInteractionFlags(Qt::TextSelectableByMouse|Qt::TextSelectableByKeyboard);
+    summary->setWordWrap(true);
+    summary->setAlignment(Qt::AlignTop|Qt::AlignLeft);
+    summary->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
+    form->addWidget(summary,1);
+    auto *apply=new QPushButton;
+    auto *cancel=new QPushButton("Cancel");
+    auto *buttons=new QHBoxLayout;
+    buttons->addWidget(cancel);
+    buttons->addWidget(apply);
+    form->addLayout(buttons);
+    struct Preview {QString record; QJsonObject ticket; QPointer<QWidget> origin;};
+    auto &preview=d.keep<Preview>();
+    auto reset=[=,&preview] {
+        preview.ticket={};
+        apply->setEnabled(false);
+        summary->clear();
+    };
+    QObject::connect(zip,&QLineEdit::textChanged,&d,[=](const QString &text){
+        reset();
+        const QFileInfo f(text);
+        auto parent=f.absoluteDir();
+        if(!parent.entryList({"*.picoproject"},QDir::Files).isEmpty())parent.cdUp();
+        folder->setText(text.isEmpty()?QString():parent.filePath(f.completeBaseName()+"-restored"));
+    });
+    QObject::connect(folder,&QLineEdit::textChanged,&d,reset);
+    QObject::connect(browse,&QPushButton::clicked,&d,[=,&d]{
+        auto *picker=new QFileDialog(&d,"Choose an editable project ZIP",{},"Editable project (*.zip)");
+        picker->setAttribute(Qt::WA_DeleteOnClose);
+        picker->setFileMode(QFileDialog::ExistingFile);
+        QObject::connect(picker,&QFileDialog::fileSelected,zip,&QLineEdit::setText);
+        picker->show();
+    });
+    auto run=[=,&preview,&d](bool confirm) {
+        const bool archive=preview.record.isEmpty();
+        if(archive && (zip->text().isEmpty() || folder->text().isEmpty())) {
+            summary->setText("Choose an editable ZIP and a new folder.");
+            return;
+        }
+        QJsonObject result;
+        const auto issue=review(archive ? zip->text() : preview.record,archive ? folder->text() : QString(),
+                                confirm ? preview.ticket : QJsonObject{},result);
+        reset();
+        if(!issue.isEmpty()) {summary->setText(issue);return;}
+        if(confirm) {
+            if(archive)finish(StartAction::Recent,result["project"].toString());
+            else d.accept();
+            return;
+        }
+        preview.ticket={{"revision",result["revision"]},{"digest",result["digest"]}};
+        QStringList lines;
+        if(archive) {
+            const auto rooms=result["rooms"].toArray().size();
+            lines<<QFileInfo(result["project"].toString()).fileName()
+                 <<QString("%1 files · %2").arg(result["files"].toInt()).arg(rooms==1?"1 room":QString::number(rooms)+" rooms")
+                 <<(result["indexed"].toBool()?"All checksums match.":"Older ZIP without a checksum list. Room and file checks passed.");
+        } else {
+            const auto doc=result["document"].toObject();
+            auto changes=result["changes"].toVariant().toStringList();
+            const QMap<QString,QString> labels{{"nodeLayout","node layout"},{"audioSources","audio sources"},
+                {"spawn","player start"},{"objects","objects"},{"cast","characters"},{"art","artwork"}};
+            const auto details=result["details"].toObject();
+            for(auto &key:changes) {
+                const auto value=details[key].toString();
+                key=labels.value(key,key);
+                if(!value.isEmpty())key+="  "+value;
+            }
+            const auto drafts=result["drafts"].toObject().keys();
+            lines<<(result["scene"].toString().isEmpty()?"Untitled":QFileInfo(result["scene"].toString()).fileName());
+            if(doc.contains("tiles"))lines<<"Tile game · "+doc["tiles"].toObject()["title"].toString();
+            else if(doc.contains("adventure"))lines<<"Adventure · "+doc["adventure"].toObject()["name"].toString();
+            else {
+                const auto count=doc["objects"].toArray().size();
+                lines<<(count==1?"3D scene · 1 object":QString("3D scene · %1 objects").arg(count));
+            }
+            if(!result["savedSceneAvailable"].toBool())lines<<"No readable saved scene to compare.";
+            else lines<<(changes.isEmpty()?"Matches the saved scene.":"Changes from the saved scene\n"+changes.join("\n"));
+            if(!drafts.isEmpty())lines<<"Pending drafts · "+drafts.join(", ");
+            lines<<"Recovery opens an unsaved copy. Save it under a new name.";
+        }
+        summary->setText(lines.join("\n\n"));
+        apply->setEnabled(true);
+        apply->setFocus();
+    };
+    auto begin=[=,&preview](const QString &record,QWidget *origin) {
+        reset();
+        preview.record=record;
+        preview.origin=origin;
+        const bool archive=record.isEmpty();
+        heading->setText(archive?"<b>Restore a project archive</b>":"<b>Preview recovery</b>");
+        zipLabel->setVisible(archive);
+        folderLabel->setVisible(archive);
+        zip->setVisible(archive);
+        browse->setVisible(archive);
+        folder->setVisible(archive);
+        check->setVisible(archive);
+        apply->setText(archive?"Restore and open":"Recover scene");
+        stack->setCurrentWidget(page);
+        if(archive)zip->setFocus();
+        else run(false);
+    };
+    QObject::connect(check,&QPushButton::clicked,&d,[run]{run(false);});
+    QObject::connect(apply,&QPushButton::clicked,&d,[run]{run(true);});
+    QObject::connect(cancel,&QPushButton::clicked,&d,[=,&preview]{
+        reset();
+        stack->setCurrentWidget(home);
+        if(preview.origin)preview.origin->setFocus();
+    });
+    auto *layout = new QVBoxLayout(home);
+
     layout->setContentsMargins(22,18,22,18);
     layout->setSpacing(12);
     auto *top = new QHBoxLayout;
@@ -187,7 +343,6 @@ void welcomeScreen(QWidget *parent,const QStringList &recoveries,std::function<v
     top->addWidget(logo);
     top->addWidget(new QLabel("<h2>Pico Scene Studio</h2>Design, play and package a Picoware game."),1);
     layout->addLayout(top);
-    auto finish = [choose,&d](StartAction action,QString path={}) { d.accept();choose({action,path}); };
     auto *actions = new QHBoxLayout;
     auto button = [&](QString label, StartAction action) {
         auto *b = new QPushButton(label);
@@ -201,6 +356,9 @@ void welcomeScreen(QWidget *parent,const QStringList &recoveries,std::function<v
     button("First steps",StartAction::Guide);
     layout->addLayout(actions);
     layout->addWidget(new QLabel("New Game starts empty. Examples opens an editable copy of a sample game."));
+    auto *restore=new QPushButton("Restore project ZIP…");
+    layout->addWidget(restore);
+    QObject::connect(restore,&QPushButton::clicked,&d,[begin,restore]{begin({},restore);});
     auto addList = [&](QString label,const QStringList &files,bool recover) {
         if (files.isEmpty()) return;
         layout->addWidget(new QLabel("<b>"+label+"</b>"));
@@ -223,12 +381,15 @@ void welcomeScreen(QWidget *parent,const QStringList &recoveries,std::function<v
             item->setData(Qt::UserRole,path);
         }
         layout->addWidget(list);
-        auto *go = new QPushButton(recover ? "Recover scene" : "Open selected");
+        auto *go = new QPushButton(recover ? "Preview recovery" : "Open selected");
         layout->addWidget(go);
         list->setCurrentRow(0);
-        auto run = [finish,list,recover] {
-            if (auto *item = list->currentItem())
-                finish(recover ? StartAction::Recover : StartAction::Recent,item->data(Qt::UserRole).toString());
+        auto run = [finish,list,recover,begin] {
+            if (auto *item = list->currentItem()) {
+                const auto path=item->data(Qt::UserRole).toString();
+                if(recover)begin(path,list);
+                else finish(StartAction::Recent,path);
+            }
         };
         QObject::connect(go,&QPushButton::clicked,&d,run);
         QObject::connect(list,&QListWidget::itemActivated,&d,run);
@@ -437,6 +598,7 @@ QString largeRoomWarning(const PlayWorld &world, const Library &library) {
 }
 
 QStringList sceneStats(const Scene &scene, const Library &library, double renderMs) {
+    if(scene.tiles && !scene.tiles->beatmap.isEmpty())return {rhythm::summary(*scene.tiles)};
     if (scene.tiles) return {QString("%1 × %2 tiles, %3 gems").arg(scene.tiles->rows.first().size())
         .arg(scene.tiles->rows.size()).arg(scene.tiles->gemCount())};
     qint64 faces=0, frames=0, chunks=0, heights=0;

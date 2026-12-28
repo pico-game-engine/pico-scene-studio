@@ -1,5 +1,5 @@
 #pragma once
-#include "tile_game.hpp"
+#include "rhythm.hpp"
 #include "board.hpp"
 #include <QDialog>
 #include <QWidget>
@@ -26,12 +26,15 @@ class TileWorkspace : public QWidget {
     QJsonObject flowState() const;
     QString inspectPlay() const;
     int traceRow() const;
+    rhythm::Change changeBeat;
+    rhythm::OpenAudio openBeatAudio;
     std::function<bool()> applyNodes;
     std::function<GameTarget()> screen;
     void separatePlay();
     void stop();
     std::function<void(const QString &, bool, bool, const QString &)> controlsChanged;
     void settings();
+    void beatmap();
     void actors(int index=-1);
     void populateActors(QMenu *menu);
     QJsonArray actorPositions() const;

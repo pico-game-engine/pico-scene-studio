@@ -16,9 +16,10 @@
     "Gameplay › HUD": {"id": "gameplay.hud", "tools": ["studio.panels", "hud.inspect", "hud.edit"]},
     "Gameplay › Panels": {"id": "gameplay.panels", "tools": ["studio.panels", "hud.inspect", "hud.edit"]},
     "Gameplay › Actors": {"id": "gameplay.actors", "tools": ["tiles.inspect", "tiles.actor"]},
+    "Gameplay › Beatmap…": {"id": "gameplay.beatmap", "tools": ["tiles.inspect", "tiles.edit", "midi.live"]},
     "Gameplay › Game and sprites…": {"id": "gameplay.game-and-sprites", "tools": ["tiles.inspect", "tiles.edit"]},
     "Gameplay › Scene rules": {"id": "gameplay.scene-rules", "tools": ["studio.panels", "graph.list", "graph.apply", "graph.update_node"]},
-    "File › Welcome…": {"id": "file.welcome", "tools": ["studio.welcome"]},
+    "File › Welcome…": {"id": "file.welcome", "tools": ["studio.welcome", "studio.recovery", "project.archive", "project.open"]},
     "File › New": {"id": "file.new", "tools": ["scene.new"]},
     "File › Open…": {"id": "file.open", "tools": ["scene.open", "project.open"]},
     "File › Save": {"id": "file.save", "tools": ["scene.save"]},
@@ -183,6 +184,7 @@
     "build.delivery": {"workspace": "Build", "context": "Save, reopen, check and package both game types", "tools": ["scene.save", "project.open", "build.check", "build.package"], "test": "mcp-delivery"},
     "build.usb": {"workspace": "Build", "context": "Inspect ports, preview and confirm installation", "tools": ["build.devices", "build.install"], "test": "mcp-workflows"},
     "workspace.personal": {"workspace": "Workspace", "context": "Remove personal clips, MIDI takes and generator presets", "tools": ["studio.saved_items"], "requires": "--mcp-ui", "test": "mcp-workflows"},
+    "workspace.restore": {"workspace": "Workspace", "context": "Preview an editable ZIP and restore it to a new folder", "tools": ["project.archive", "project.open"], "test": "project-integrity"},
     "workspace.recover": {"workspace": "Workspace", "context": "Recover an unsaved session", "tools": ["studio.recovery", "studio.status", "scene.save"], "test": "mcp-workflows"}
   }
 }

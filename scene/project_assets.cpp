@@ -920,7 +920,7 @@ QString upgrade(const QString &manifest,const QString &folder,Library library,QS
     const auto source=QFileInfo(manifest).absoluteDir();
     const QFileInfo target(folder);
     const auto parent=target.absoluteDir().canonicalPath();
-    if (target.exists() || parent.isEmpty() || parent==source.canonicalPath() ||
+    if (target.exists() || target.isSymLink() || parent.isEmpty() || parent==source.canonicalPath() ||
         parent.startsWith(source.canonicalPath()+"/")) return "Choose a new folder outside the current project.";
     QTemporaryDir stage(target.dir().filePath(".studio-upgrade-XXXXXX"));
     if (!stage.isValid()) return "Cannot stage the project copy.";
@@ -953,15 +953,35 @@ QString upgrade(const QString &manifest,const QString &folder,Library library,QS
         Scene room;
         error=readSceneFile(source.filePath(path),library,room);
         if (!error.isEmpty()) return path+" · "+error;
+        // Persist the same stable IDs that the node editor assigns to older rows.
+        if(room.adventure.isEmpty()) {
+            const auto &rules=room.tiles ? room.tiles->rules : room.rules;
+            const auto kind=room.tiles ? GameKind::Tiles : room.arena ? GameKind::Arena : GameKind::Room;
+            if(room.nodeLayout.isEmpty()) room.nodeLayout=logic::encode(logic::sceneGraph({},rules,kind));
+            else {
+                const auto graph=logic::decode(room.nodeLayout);
+                if(graph.size()!=room.nodeLayout.size())return path+" · Invalid saved node layout.";
+                room.nodeLayout=logic::encode(graph);
+            }
+        }
         auto raw=serialize(room,library);
         const auto original=raw;
         error=store.encodeScene(raw,id,QFileInfo(path).completeBaseName());
+        // The inline codec deliberately omits project-only bindings.
+        const auto prior=QJsonDocument::fromJson(readBytes(source.filePath(path))).object();
+        if(error.isEmpty() && prior.contains("clipLinks")) {
+            auto doc=QJsonDocument::fromJson(raw).object();
+            doc["clipLinks"]=prior["clipLinks"];
+            raw=QJsonDocument(doc).toJson();
+        }
         if (error.isEmpty()) error=writeFile(root.filePath(path),raw);
         Scene check;
         if (error.isEmpty()) error=readSceneFile(root.filePath(path),library,check);
         if (!error.isEmpty()) return path+" · "+error;
         if (serialize(check,library)!=original) return "Could not verify the upgraded scene "+path;
     }
+    error=validateCopy(root.filePath(name),library);
+    if(!error.isEmpty())return error;
     if (!target.dir().rename(stage.path(),target.absoluteFilePath())) return "Cannot finish the upgraded project.";
     stage.setAutoRemove(false);
     result=QDir(folder).absoluteFilePath(name);

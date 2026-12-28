@@ -16,6 +16,11 @@ inline QList<Finding> inspectGraph(const QJsonArray &rows,const Scene &scene,int
     // TileBoard dispatches contacts directly, without an Emit node.
     if(scene.tiles) for(const auto &actor:scene.tiles->actors)
         reachable.insert("signal:"+actor.name);
+    if(scene.tiles && !scene.tiles->beatmap.isEmpty()) {
+        for(QString event:{"Perfect","Good","Miss","Combo","Clear","Broken"})
+            reachable.insert("signal:"+event);
+        if(scene.tiles->beatmap["shift"].toInt()>0)reachable.insert("signal:Shift");
+    }
     QHash<QString,int> entryRows;
     QHash<QString,QHash<int,QStringList>> immediate;
     QMap<QString,QString> writes;

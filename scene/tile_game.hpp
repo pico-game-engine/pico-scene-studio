@@ -45,6 +45,7 @@ struct TileGame {
     void initArt();
     bool sound = true;
     QJsonArray rules;
+    QJsonObject beatmap;
     bool plain=false; // Empty maps have no built-in title, floor artwork or objective.
     static TileGame blank(const QString &name);
     static TileGame starter();

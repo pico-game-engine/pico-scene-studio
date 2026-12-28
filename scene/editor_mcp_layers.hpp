@@ -120,6 +120,20 @@ QJsonObject Editor::tilesTool(const QString &name,const QJsonObject &args) {
     if(!scene.tiles || !tileWorkspace) return error("Open a 2D collection game first.");
     TileGame draft=*scene.tiles;
     const bool preview=args["preview"].toBool();
+    const bool beatEdit=name=="tiles.edit" && (args.contains("beatmap") || args.contains("song") || args.contains("track")
+        || args["fromMusic"].toBool() || args.contains("startClip") || args.contains("shiftClip"));
+    if(beatEdit) {
+        if(args.contains("beatmap"))draft.beatmap=args["beatmap"].toObject();
+        if(args.contains("track") && !args.contains("song"))return error("Choose a MIDI song first.");
+        if(args.contains("song")) {
+            auto issue=rhythm::fromMidi(args["song"].toObject(),args["track"].toInt(-1),draft.beatmap);
+            if(!issue.isEmpty())return error(issue);
+        }
+        if(!draft.beatmap.isEmpty()) {
+            auto issue=rhythm::validate(draft.beatmap);
+            if(!issue.isEmpty())return error(issue);
+        }
+    }
     if(name=="tiles.actor") {
         const auto operation=args["operation"].toString();
         auto actor=args["actor"].toObject();
@@ -201,10 +215,15 @@ QJsonObject Editor::tilesTool(const QString &name,const QJsonObject &args) {
             draft.pixelFrame(frame)=pixels;
         }
     }
+    const auto original=scene.tiles->json();
+    if(beatEdit) {
+        const auto issue=changeBeat(draft,args,!preview);
+        if(!issue.isEmpty())return error(issue);
+    }
     TileGame checked;
-    if(edit && !TileGame::read(draft.json(),checked)) return error("Check title (1–28 characters) and 8×8 sprite frames (64 digits from 0 to 3).");
-    const auto changed=edit && draft.json()!=scene.tiles->json();
-    if(changed && !preview) {
+    if(edit && !beatEdit && !TileGame::read(draft.json(),checked)) return error("Check title (1–28 characters) and 8×8 sprite frames (64 digits from 0 to 3).");
+    const auto changed=edit && draft.json()!=original;
+    if(changed && !preview && !beatEdit) {
         beforeEdit("edit tile game");
         *scene.tiles=draft;
         tileWorkspace->refresh();
@@ -221,8 +240,16 @@ QJsonObject Editor::tilesTool(const QString &name,const QJsonObject &args) {
         sprites.append(Obj{{"frame",i},{"name",label},{"pixels",draft.pixelFrame(i)}});
     }
     const auto check=draft.check(draft.rules);
+    Obj bar;
+    if(args.contains("bar") || args.contains("speed")) {
+        if(draft.beatmap.isEmpty())return error("Choose a rhythm stage first.");
+        bar=rhythm::practice(rhythm::timing(draft),draft.rules,args["bar"].toInt(1),args["speed"].toInt(100));
+        if(bar.contains("error"))return error(bar["error"].toString());
+    }
     return {{"revision",revision},{"changed",changed},{"crop",crop},{"width",w},{"height",h},
             {"start",Arr{draft.start().x(),draft.start().y()}},{"gems",draft.gemCount()},{"playError",check.error},{"goalWarning",check.warning},
             {"goal",draft.goal()},{"objective",draft.objective},{"goalText",draft.goalText()},
-            {"brushes",brushes},{"sprites",sprites},{"actors",data.value("actors").toArray()},{"map",data}};
+            {"startClip",rhythm::clip(draft.rules,"start")},{"shiftClip",rhythm::clip(draft.rules,"signal:Shift")},
+            {"linked",!draft.beatmap.isEmpty() && rhythm::linked(draft)},
+            {"brushes",brushes},{"sprites",sprites},{"actors",data.value("actors").toArray()},{"map",data},{"timing",rhythm::timing(draft)},{"practice",bar}};
 }

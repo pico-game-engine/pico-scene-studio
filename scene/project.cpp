@@ -709,10 +709,16 @@ static QByteArray playerSource(const PlayWorld &world, const Library &library, Q
         if(namedInputs) break;
     }
     QByteArray keyboard;
+    if(std::any_of(world.rooms.cbegin(),world.rooms.cend(),[](const Scene &r){return r.tiles && !r.tiles->beatmap.isEmpty();})) {
+        namedInputs=true;
+        QFile player(":/scene/beat_player.py");
+        if(!player.open(QIODevice::ReadOnly)){error=player.errorString();return {};}
+        keyboard="\n"+player.readAll()+"\n";
+    }
     if(namedInputs) {
         QFile adapter(":/scene/picocalc_keys.py");
         if(!adapter.open(QIODevice::ReadOnly)) {error=adapter.errorString();return {};}
-        keyboard=adapter.readAll();
+        keyboard+=adapter.readAll();
     }
     // Append after the offset tables so a save cannot address a different
     // build's prop indices, even when two exported apps have the same size.

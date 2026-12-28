@@ -10,6 +10,7 @@ Use a fresh profile and disposable folders. Record the build, display scale, win
 4. Save an arrangement of your tools. Change it, return to the saved arrangement and find one of the commands you used with just the keyboard.
 5. Find the complete adventure made from the blank preset. Change the king’s reaction to a line, show the result and send an editable copy to a new folder. Open it again and show that the change survived.
 6. Make a player package. Identify the target game on the device and explain what would be replaced. Stop before writing anything unless the owner has authorized this installation.
+7. Start a blank rhythm stage. Draw a tap and a hold, listen, then change which key plays one of the sounds. Keep the music while changing the pattern. Put this stage between two different level types, export a player copy and continue from the stage after a restart.
 
 ## Observer notes
 

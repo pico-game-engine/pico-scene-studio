@@ -137,7 +137,7 @@ QString Ports::connect(const QString &input,const QString &output) {
             next->in=std::make_unique<RtMidiIn>(RtMidi::UNSPECIFIED,"Pico Scene Studio",4096);
             const int index=portIndex(*next->in,input);
             if(index<0) return "MIDI input changed. Refresh ports.";
-            next->in->ignoreTypes(true,false,true);
+            next->in->ignoreTypes(false,false,true);
             next->in->openPort(index,"Studio input");
             if(!next->in->isPortOpen()) return "Cannot connect MIDI input.";
         }
@@ -182,7 +182,7 @@ QByteArray Ports::receive() {
     if(!state) return {};
     snd_seq_event_t *e=nullptr;
     for(int i=0;i<128 && snd_seq_event_input(state->seq,&e)>=0 && e;++i) {
-        unsigned char bytes[16];
+        unsigned char bytes[256];
         const long size=snd_midi_event_decode(state->decoder,bytes,sizeof(bytes),e);
         snd_seq_free_event(e);
         if(size>0) return QByteArray(reinterpret_cast<char*>(bytes),size);
@@ -191,7 +191,7 @@ QByteArray Ports::receive() {
     if(state && state->in) try {
         auto &data=state->bytes;
         state->in->getMessage(&data);
-        if(!data.empty() && data.size()<=3)
+        if(!data.empty() && data.size()<=256)
             return QByteArray(reinterpret_cast<const char*>(data.data()),qsizetype(data.size()));
     } catch(const std::exception &) {state->in.reset();}
 #endif

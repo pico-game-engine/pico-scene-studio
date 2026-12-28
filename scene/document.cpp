@@ -249,6 +249,13 @@ bool deserialize(const QByteArray &bytes, Library &library, Scene &scene, QStrin
     }
     QSet<QString> eventIds;
     QSet<QUuid> objectIds;
+    // A legacy room may be loaded separately by Open, Upgrade and recovery.
+    // Use the same ID on each read until the first save persists it.
+    QUuid legacyScope;
+    auto legacyId=[&] {
+        if(legacyScope.isNull())legacyScope=QUuid::createUuidV5(QUuid(),bytes);
+        return QUuid::createUuidV5(legacyScope,QByteArray::number(result.objects.size()));
+    };
     Library embedded;
     QMap<QString, QString> importedKeys;
     if (imported || (axisScale && root.contains("imports"))) {
@@ -307,14 +314,12 @@ bool deserialize(const QByteArray &bytes, Library &library, Scene &scene, QStrin
                 obj.terrain=std::make_shared<Terrain>(std::move(grid));
             }
         }
-        if (j.contains("objectId")) {
-            obj.id=QUuid(j["objectId"].toString());
-            if (obj.id.isNull() || objectIds.contains(obj.id)) {
-                error=QString("Invalid or duplicate ID on object %1.").arg(result.objects.size()+1);
-                return false;
-            }
-            objectIds.insert(obj.id);
+        obj.id=j.contains("objectId") ? QUuid(j["objectId"].toString()) : legacyId();
+        if (obj.id.isNull() || objectIds.contains(obj.id)) {
+            error=QString("Invalid or duplicate ID on object %1.").arg(result.objects.size()+1);
+            return false;
         }
+        objectIds.insert(obj.id);
         if (j.contains("event")) {
             if (j.contains("grid") || !ObjectEvent::read(j["event"].toObject(), obj.event) || eventIds.contains(obj.event.id)) {
                 error = QString("Invalid or duplicate event on object %1.").arg(result.objects.size()+1);
@@ -362,6 +367,7 @@ bool deserialize(const QByteArray &bytes, Library &library, Scene &scene, QStrin
     }
     if (terrain) {
         Object object{"terrain"};
+        object.id=legacyId();
         object.terrain=std::make_shared<Terrain>(std::move(legacyLand));
         result.objects.append(object);
     }

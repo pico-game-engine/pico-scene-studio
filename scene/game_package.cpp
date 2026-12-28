@@ -3,6 +3,7 @@
 #include "board.hpp"
 #include <QCryptographicHash>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
@@ -118,6 +119,7 @@ QString archiveProject(const QString &path, const QString &manifest, const QStri
         return "The recovered room is no longer part of this project.";
     if(preview)return {};
     const auto result = writeZip(path,[&](archive *zip) {
+        QJsonObject checksums;
         // Original artwork can be much larger than an editable scene.
         // Stream it so archiving never needs another whole copy in memory.
         auto store = [&](const QString &source, const QString &name) {
@@ -131,10 +133,13 @@ QString archiveProject(const QString &path, const QString &manifest, const QStri
             const auto size=f.size();
             archive_entry_set_size(entry.get(),size);
             if (archive_write_header(zip,entry.get())!=ARCHIVE_OK) return false;
+            QCryptographicHash hash(QCryptographicHash::Sha256);
             while (!f.atEnd()) {
                 const auto block=f.read(256*1024);
+                hash.addData(block);
                 if (block.isEmpty() || archive_write_data(zip,block.constData(),block.size())!=block.size()) return false;
             }
+            checksums[name]=QString::fromLatin1(hash.result().toHex());
             return f.pos()==size && archive_write_finish_entry(zip)==ARCHIVE_OK;
         };
         if (!store(manifest,QFileInfo(manifest).fileName())) return false;
@@ -149,7 +154,8 @@ QString archiveProject(const QString &path, const QString &manifest, const QStri
                 return false;
             }
         }
-        return true;
+        if(!replacement.isEmpty()) checksums[replacement]=sha256(roomBytes);
+        return addFile(zip,"studio-checksums.json",QJsonDocument(checksums).toJson(QJsonDocument::Compact));
     });
     return error.isEmpty() ? result : error;
 }
@@ -169,6 +175,13 @@ QString write(const QString &path, const QString &name, const Build &game, bool 
         }
         else if (!info["has3DLevels"].toBool(true)) controls.clear();
         controls="Use Up and Down to choose a menu item and Center to select or continue. "+controls;
+    }
+    if (int lanes=info["rhythmLanes"].toInt()) {
+        if(!flow)controls.clear();
+        else controls=controls.trimmed()+" ";
+        controls+="In rhythm stages, match Left, Down, Up and Right on the gold line.";
+        if(lanes==7)controls+=" Seven lanes add 9, the letter O and zero, in that order.";
+        controls+=" Hold through long bars, roll pairs quickly and press Center after each stage.";
     }
     if (info["adventure"].toBool() && !info["king"].toBool()) {
         const QString adventure="In adventure rooms, Left and Right walk, Enter interacts or advances dialogue, and arrows select. I opens inventory, M looks around, H gives a hint and Esc cancels. S saves and L loads.";

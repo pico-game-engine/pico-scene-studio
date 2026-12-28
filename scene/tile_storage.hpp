@@ -1,10 +1,12 @@
 #pragma once
 #include "room_audio.hpp"
+#include "rhythm.hpp"
 
 // Keep map and collision data directly accessible. The player can seek to
 // any 8x8 sprite without expanding the rest of the art bank.
 inline QJsonObject writeTileData(QByteArray &records,const TileGame &game,const QMap<QString,int> &clips) {
     auto map=game.json();
+    if(!game.beatmap.isEmpty())map["beatmap"]=rhythm::timing(game);
     auto frame=[&](const QJsonValue &value) {
         const auto offset=records.size();
         records+="#@tile "+value.toString().toLatin1()+"\n";

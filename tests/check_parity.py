@@ -35,7 +35,7 @@ def check_route(rows):
     assert "rings" not in rows[2]["counters"] and rows[3]["counters"]["rings"] == 1
     assert rows[5]["message"] == "Game saved" and rows[6]["bag"] == {"Pass": 2}
     assert rows[7]["message"] == "Game loaded" and rows[7]["bag"] == {"Pass": 1}
-    assert rows[8]["room"] == "tower" and rows[9]["cut"] == "Arrival"
+    assert rows[8]["room"] == "rooms/tower.picoscene" and rows[9]["cut"] == "Arrival"
     assert not rows[10]["cut"] and rows[10]["counters"]["ArrivalSkipped"] == 1
     assert rows[10]["counters"]["visits"] == 1 and rows[10]["message"] == "Welcome"
 

@@ -495,6 +495,8 @@ class Sequencer : public Editor, private Transport {
         if(controls) controls->setDirection(width()>=1000?QBoxLayout::LeftToRight:QBoxLayout::TopToBottom);
     }
     QComboBox *learn=new QComboBox;
+    QCheckBox *allowSysEx=new QCheckBox("Receive SysEx");
+    QLineEdit *exclusive=new QLineEdit;
     QCheckBox *sync=new QCheckBox("Record clock");
     QMap<QString,QVariantMap> mappings;
     QSet<QString> heldControls;
@@ -920,6 +922,7 @@ class Sequencer : public Editor, private Transport {
         return !QStringList{"--mcp","--mcp-ui","--mcp-device"}.contains(qApp->arguments().value(1));
     }
     void portsChanged(bool save=false) {
+        echoes.clear();thru->setChecked(false);allowSysEx->setChecked(false);exclusive->clear();
         stop();
         auto issue=portsIO.connect(input->currentData().toString(),output->currentData().toString());
         if(!issue.isEmpty()) {
@@ -1067,18 +1070,22 @@ class Sequencer : public Editor, private Transport {
     void incoming(QByteArray bytes) {
         if(bytes.isEmpty()) return;
         auto s=quint8(bytes[0]);
-        if(sync->isChecked() && s>=248) {
-            if(s==250 && !recording) beginTake();
-            if(s==252 && recording) stop();
-            if(s==248) pulse();
+        if(systemExclusive(bytes)) {
+            if(allowSysEx->isChecked())monitor->setText("SysEx · "+bytes.toHex(' '));
+            return;
+        }
+        if(sync->isChecked() && transportMessage(bytes)) {
+            if((s==250 || s==251 || s==242) && !recording)beginTake();
+            transport(bytes);displayKeys();
             return;
         }
         if(!channelEvent(bytes)) return;
+        if(thru->isChecked() && echo(bytes))return;
         monitor->setText(describe(bytes)+"  ·  "+bytes.toHex(' '));
         if((s&0xe0)==128 || (s&0xf0)==176) {
-            auto id=QString::number(((s<160?(s|16):s)<<8)+quint8(bytes[1]));
+            auto id=controlId(bytes);
             auto &map=mappings[inputKey()];
-            bool down=(s>=144 && s<160 && bytes[2]) || (s>=176 && bytes[2]>=64);
+            bool down=pressed(bytes);
             if(!down) heldControls.remove(id);
             if(down && heldControls.contains(id)) return;
             if(down && (learn->currentIndex() || map.contains(id))) heldControls.insert(id);
@@ -1095,11 +1102,16 @@ class Sequencer : public Editor, private Transport {
                 case 2:stop();break;
                 case 3:beginTake();break;
                 case 4:loop->toggle();break;
+                case 6:stop();portsIO.panic();break;
+                case 7:stop();startAt->setValue(0);break;
+                case 8:clickTrack->toggle();click=clickTrack->isChecked();break;
                 }
                 return;
             }
         }
-        if(thru->isChecked()) portsIO.send(bytes);
+        if(thru->isChecked() && (input->currentData()==output->currentData() || !forward(bytes))) {
+            thru->setChecked(false);monitor->setText("Thru needs a different, connected output.");
+        }
         capture(bytes);
         const bool down=(s&240)==144 && bytes[2];
         if((s&224)==128) {
@@ -1325,7 +1337,8 @@ public:
         button(portsBar,"Panic",[this]{if(!playing && !recording) portsIO.panic();stop();monitor->setText("All notes off");});
         auto *mapping=row(devices);
         learn->setObjectName("MidiLearn");
-        learn->addItems({"MIDI Learn","Learn Play","Learn Stop","Learn Record","Learn Loop","Clear mappings"});
+        learn->addItem("MIDI Learn");
+        for(auto target:targets().mid(1))learn->addItem(target=="Clear"?"Clear mappings":"Learn "+target);
         learn->setToolTip("Pick a command, then press a key, pad or CC button. Mappings are saved for this input.");
         connect(learn,&QComboBox::activated,this,[this](int index){
             if(index==5) {
@@ -1335,12 +1348,27 @@ public:
                 monitor->setText("Cleared assignments for this input");
             } else if(index) monitor->setText("Press a key, pad or CC button");
         });
-        sync->setToolTip("Start and stop takes from incoming MIDI transport. Use clock pulses for note timing.");
+        sync->setToolTip("Follow Clock, Start, Continue and Song Position. Stop pauses. End take commits.");
         mapping->addWidget(thru);mapping->addWidget(clockOut);
         mapping->addWidget(learn);mapping->addWidget(sync);mapping->addStretch();
         auto *tip=new QLabel("Choose an input once. Studio remembers it and reconnects when available. Choose On-screen keys to forget it. Leaving MIDI ends the take and releases both ports.");
         tip->setWordWrap(true);
-        devices->addWidget(tip);devices->addStretch();
+        devices->addWidget(tip);
+        auto *transfer=row(devices);
+        exclusive->setPlaceholderText("F0 … F7 hex · up to 256 bytes");
+        exclusive->setAccessibleName("SysEx message");
+        auto *sendExclusive=new QPushButton("Send SysEx once");
+        transfer->addWidget(allowSysEx);transfer->addWidget(exclusive);transfer->addWidget(sendExclusive);
+        connect(sendExclusive,&QPushButton::clicked,this,[this]{
+            auto hex=exclusive->text().remove(' ').toLatin1().toLower();
+            auto msg=QByteArray::fromHex(hex);
+            if(!desktopSession() || !output->currentIndex() || msg.toHex()!=hex || !systemExclusive(msg)) {
+                monitor->setText("Select a physical output and enter one F0 … F7 message in the desktop editor.");return;
+            }
+            if(portsIO.send(msg)){exclusive->clear();monitor->setText("Sent to "+output->currentText());}
+            else monitor->setText("Could not send SysEx.");
+        });
+        devices->addStretch();
         auto *bar=new QWidget;
         auto *filters=new QHBoxLayout(bar);
         filters->setContentsMargins(0,0,0,0);

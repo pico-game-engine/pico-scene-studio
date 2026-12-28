@@ -120,6 +120,207 @@ struct StudioTest {
         return form;
     }
 
+    static void rhythmEditor(const QDir &root) {
+        loadEditorAppearance();
+        Editor host;
+        host.resize(920,680);host.show();
+        QString manifest;
+        auto world=rhythm::foundry();
+        CHECK(createProject(root.filePath("Shift"),world,host.library,manifest).isEmpty());
+        host.openDocument(manifest);QTest::qWait(100);
+        auto *workspace=host.tileWorkspace;
+        CHECK(workspace);
+        auto *board=workspace->inputTarget();
+        auto &map=host.scene.tiles->beatmap;
+        auto original=map;
+        auto initialRules=host.scene.tiles->rules;
+        const auto dashboard=host.dashboardModel(false);
+        CHECK(dashboard.subtitle.contains("Rhythm game") && dashboard.mapSize.contains("42 notes"));
+        CHECK(dashboard.pages.first().tasks[3].detail.contains("50%"));
+        CHECK(host.ribbon->tabs->tabText(SceneRibbon::Design)=="Rhythm");
+        auto button=[](QWidget *parent,QString text)->QPushButton*{
+            for(auto *b:parent->findChildren<QPushButton*>())if(b->text()==text && b->isVisible())return b;
+            qFatal("Missing button %s",qPrintable(text));
+        };
+        dashboard.pages.first().tasks[3].run();
+        auto *draft=tool(host,"Beatmap");
+        button(draft,"From music")->click();
+        CHECK(draft->property("roomDraft").toBool());
+        draft->reject();QTest::qWait(35);
+        CHECK(map==original && host.scene.tiles->rules==initialRules);
+        workspace->beatmap();
+        button(tool(host,"Beatmap"),"Start music…")->click();
+        QTest::qWait(70);
+        CHECK(host.audio->isVisible() && !QApplication::activeModalWidget());
+        button(host.audio,"Cancel")->click();
+        QTest::qWait(50);
+        CHECK(map==original && host.scene.tiles->rules==initialRules);
+        host.audioPanel->toggleAction()->setChecked(false);
+        QTest::mouseClick(board,Qt::RightButton);
+        auto *form=tool(host,"Beatmap");
+        auto *grid=form->findChild<QWidget*>("BeatGrid");
+        CHECK(grid && grid->isVisible());
+        auto *lanes=form->findChild<QComboBox*>("BeatLanes");
+        CHECK(lanes && lanes->currentData()==7 && map["lanes"]==7);
+        lanes->setCurrentIndex(0);
+        CHECK(lanes->currentData()==7 && map==original);
+        QTest::keyClick(grid,Qt::Key_Space);
+        auto *box=form->findChild<QDialogButtonBox*>();
+        auto *apply=box->button(QDialogButtonBox::Apply);
+        auto *cancel=box->button(QDialogButtonBox::Cancel);
+        QPushButton *loop=nullptr;
+        for(auto *b:form->findChildren<QPushButton*>())if(b->text()=="Loop bar")loop=b;
+        CHECK(loop);
+        loop->click();CHECK(loop->isChecked());
+        host.toolShelf->panel->toggleAction()->setChecked(false);QTest::qWait(65);
+        CHECK(!loop->isChecked() && map==original);
+        workspace->beatmap();CHECK(tool(host,"Beatmap")==form);
+        map["goal"]=42;
+        apply->click();CHECK(form->isVisible() && map["goal"]==42);
+        map=original;cancel->click();QTest::qWait(50);
+        CHECK(map==original);
+        board->setFocus();
+        QTest::keyClick(board,Qt::Key_F10,Qt::ShiftModifier);
+        form=tool(host,"Beatmap");
+        grid=form->findChild<QWidget*>("BeatGrid");
+        QTest::keyClick(grid,Qt::Key_Up);
+        QTest::keyClick(grid,Qt::Key_Space);
+        QTest::mousePress(grid,Qt::LeftButton,{},QPoint(27,30));
+        QTest::mouseMove(grid,QPoint(27+(grid->width()-24)*3/16,30));
+        QTest::mouseRelease(grid,Qt::LeftButton,{},QPoint(27+(grid->width()-24)*3/16,30));
+        form->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Apply)->click();
+        CHECK(map["notes"].toArray().first().toArray()==QJsonArray({0,0,3}));
+        CHECK(map["notes"].toArray()[1].toArray()==QJsonArray({0,6,0}));
+        CHECK(rhythm::clip(host.scene.tiles->rules,"start").contains("494:360"));
+        CHECK(host.scene.tiles->rules!=initialRules && map["linked"].toBool());
+        QTest::qWait(50);
+        // Existing documents have no lane count. Their four controls stay
+        // intact until the creator explicitly enables the extra rows.
+        map=QJsonObject{{"notes",QJsonArray{}}};
+        workspace->beatmap();
+        form=tool(host,"Beatmap");
+        grid=form->findChild<QWidget*>("BeatGrid");
+        lanes=form->findChild<QComboBox*>("BeatLanes");
+        CHECK(lanes->currentData()==4 && grid->isVisible());
+        lanes->setCurrentIndex(1);
+        CHECK(!map.contains("lanes") && lanes->currentData()==7);
+        QCheckBox *record=nullptr;
+        for(auto *b:form->findChildren<QCheckBox*>())if(b->text()=="Record taps")record=b;
+        loop=nullptr;
+        for(auto *b:form->findChildren<QPushButton*>())if(b->text()=="Loop bar")loop=b;
+        CHECK(record && loop);
+        record->click();loop->click();
+        for(auto key:{Qt::Key_9,Qt::Key_O,Qt::Key_0})QTest::keyClick(grid,key);
+        loop->click();
+        form->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Apply)->click();
+        CHECK(map["lanes"]==7 && map["notes"].toArray().size()==3);
+        for(int i=0;i<3;i++)CHECK(map["notes"].toArray()[i].toArray()[1]==4+i);
+        auto test=world.rooms[world.entry].tiles.value();
+        test.beatmap["notes"]=QJsonArray{QJsonArray{1,1,2},QJsonArray{4,2,0},QJsonArray{6,3,0}};
+        rhythm::Run run;run.start(test);
+        auto event=[](QString){};
+        run.advance(166,event);run.key(1,true,event);run.key(1,false,event);
+        run.advance(498-90,event);run.key(2,true,event);
+        run.advance(332+90,event);run.key(3,true,event);run.advance(600,event);
+        CHECK(run.complete && run.misses==1 && run.perfect==1 && run.hits==2);
+    }
+
+    static void recoveryWorkflow(const QDir &root) {
+        loadEditorAppearance();
+        const QDir fixture(QFINDTESTDATA("fixtures/legacy-project"));
+        CHECK(root.mkpath("Original/rooms"));
+        const auto original=root.filePath("Original/Legacy.picoproject");
+        CHECK(QFile::copy(fixture.filePath("Legacy.picoproject"),original));
+        for(auto path:projectScenes(fixture.filePath("Legacy.picoproject")))
+            CHECK(QFile::copy(fixture.filePath(path),root.filePath("Original/"+path)));
+        auto read=[](const QString &path){QFile f(path);CHECK(f.open(QIODevice::ReadOnly));return f.readAll();};
+        const auto zip=root.filePath("Museum.zip");
+        const auto room=root.filePath("Museum/rooms/entry.picoscene");
+        QByteArray saved;
+        {
+            Editor host;
+            host.resize(1200,760);
+            host.show();
+            host.openDocument(original);
+            const auto prior=host.scene.nodeLayout;
+            choose(root.filePath("Museum"));
+            host.upgradeAction->trigger();
+            CHECK(host.file==room && host.scene.nodeLayout==prior);
+            host.beforeEdit("Move player");
+            host.scene.spawn+=QPointF(.1,0);
+            host.edit(true);
+            CHECK(host.save(false));
+            saved=read(room);
+            CHECK(host.save(false) && saved==read(room));
+            CHECK(host.writeProjectArchive(zip,projectScenes(host.project),false).isEmpty());
+            host.beforeEdit("Move player again");
+            host.scene.spawn+=QPointF(.1,0);
+            host.edit(true);
+            CHECK(QMetaObject::invokeMethod(host.findChild<QTimer*>("RecoveryTimer"),"timeout"));
+            CHECK(SceneRecovery::available().isEmpty());
+            // Interrupt an actual atomic save before commit. Release the session
+            // lock without the normal close handler consuming its snapshot.
+            QSaveFile interrupted(room);
+            CHECK(interrupted.open(QIODevice::WriteOnly) && interrupted.write("{")==1);
+            interrupted.cancelWriting();
+        }
+        CHECK(saved==read(room) && SceneRecovery::available().size()==1);
+        Editor fresh;
+        fresh.resize(940,680);
+        fresh.show();
+        fresh.welcome(true);
+        auto *welcome=visibleTool("Welcome");
+        auto press=[&](QString text){
+            for(auto *b:welcome->findChildren<QPushButton*>())if(b->text()==text && b->isVisible() && b->isEnabled()){
+                b->setFocus();
+                QTest::keyClick(b,Qt::Key_Space);
+                QTest::qWait(35);
+                return;
+            }
+            qFatal("Missing action %s",qPrintable(text));
+        };
+        press("Preview recovery");
+        fresh.toolShelf->panel->toggleAction()->setChecked(false);
+        fresh.welcome();
+        CHECK(visibleTool("Welcome")==welcome);
+        press("Cancel");
+        CHECK(!fresh.recovered && saved==read(room));
+        press("Preview recovery");
+        const auto shots=qEnvironmentVariable("RECOVERY_SHOTS");
+        if(!shots.isEmpty())CHECK(welcome->grab().save(QDir(shots).filePath("recovery-preview.png")));
+        CHECK(writeBytesToFile(room,saved+" ").isEmpty());
+        press("Recover scene");
+        CHECK(!fresh.recovered && fresh.file.isEmpty());
+        CHECK(writeBytesToFile(room,saved).isEmpty());
+        press("Cancel");
+        press("Preview recovery");
+        press("Recover scene");
+        CHECK(fresh.recovered && qAbs(fresh.scene.spawn.x()-.2)<.001);
+        choose(root.filePath("Recovered.picoscene"));
+        CHECK(fresh.save(false) && saved==read(room) && SceneRecovery::available().isEmpty());
+        fresh.openDocument(root.filePath("Recovered.picoscene"));
+        CHECK(qAbs(fresh.scene.spawn.x()-.2)<.001);
+        fresh.play->click();
+        CHECK(fresh.playView()->isPlaying());
+        fresh.stop->click();
+        fresh.welcome();
+        welcome=visibleTool("Welcome");
+        press("Restore project ZIP…");
+        for(auto *field:welcome->findChildren<QLineEdit*>())if(field->accessibleName()=="Project ZIP")field->setText(zip);
+        press("Preview archive");
+        press("Cancel");
+        CHECK(!root.exists("Museum-restored"));
+        press("Restore project ZIP…");
+        press("Preview archive");
+        press("Restore and open");
+        CHECK(fresh.file==root.filePath("Museum-restored/rooms/entry.picoscene"));
+        CHECK(read(fresh.file)==saved && qAbs(fresh.scene.spawn.x()-.1)<.001);
+        fresh.play->click();
+        CHECK(fresh.playView()->isPlaying());
+        fresh.stop->click();
+        CHECK(read(original)==read(fixture.filePath("Legacy.picoproject")));
+    }
+
     static void projectAssets(const QDir &root) {
         loadEditorAppearance();
         const auto output=qEnvironmentVariable("STUDIO_ASSET_CAPTURE");
@@ -1124,7 +1325,7 @@ struct StudioTest {
             auto *d=tool(w,"New level");
             auto *type=d->findChild<QComboBox*>("LevelType");
             auto *name=d->findChild<QLineEdit*>("LevelName");
-            CHECK(type && type->count()==3 && type->currentData()=="room" && name);
+            CHECK(type && type->count()==4 && type->findData("rhythm")==3 && type->currentData()=="room" && name);
             auto *ok=d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
             name->setText(QFileInfo(w.file).completeBaseName());
             CHECK(!ok->isEnabled());
@@ -5908,7 +6109,7 @@ fi
         {
             auto *form=host.toolShelf->form(host.toolShelf->currentIndex());
             auto *presets=form->findChild<QListWidget*>();
-            CHECK(!QApplication::activeModalWidget() && presets && presets->count()==3);
+            CHECK(!QApplication::activeModalWidget() && presets && presets->count()==4);
             CHECK(presets->item(0)->text()=="3D Scene" && presets->item(1)->text()=="2D Tile Map");
             CHECK(presets->item(2)->text()=="2D Point and Click Adventure");
             form->findChild<QLineEdit*>("ProjectLocation")->setText(sandbox.path());
@@ -5925,7 +6126,7 @@ fi
         {
             auto *form=host.toolShelf->form(host.toolShelf->currentIndex());
             auto *games=form->findChild<QListWidget*>();
-            CHECK(!QApplication::activeModalWidget() && games && games->count()==16);
+            CHECK(!QApplication::activeModalWidget() && games && games->count()==17 && games->findItems("Beat Foundry",Qt::MatchExactly).size()==1);
             const auto village=games->findItems("Medieval Village",Qt::MatchExactly);
             CHECK(village.size()==1 && !village.first()->icon().isNull());
             const auto rebuilt=games->findItems("King Rebuilt",Qt::MatchExactly);
@@ -8046,7 +8247,7 @@ fi
             CHECK(scenes.size()==world.rooms.size());
             CHECK(GamePackage::archiveProject(folder+"-source.zip",manifest,scenes).isEmpty());
             const auto source = unzip(folder+"-source.zip");
-            CHECK(source.size()==scenes.size()+1+project_assets::sources(QDir(folder)).size());
+            CHECK(source.contains("studio-checksums.json") && source.size()==scenes.size()+2+project_assets::sources(QDir(folder)).size());
             auto archived=source.value(world.entry);
             CHECK(project_assets::Store(QDir(folder)).decodeScene(archived).isEmpty());
             CHECK(QJsonDocument::fromJson(archived)==QJsonDocument::fromJson(expected));
@@ -8061,8 +8262,21 @@ fi
                 auto *welcome=visibleTool("Welcome");
                 if(const auto dir=qEnvironmentVariable("SETTINGS_SHOTS");!dir.isEmpty())
                     CHECK(welcome->grab().save(QDir(dir).filePath("welcome.png")));
-                for(auto *b:welcome->findChildren<QPushButton*>())
-                    if(b->text()=="Recover scene"){b->click();break;}
+                auto press=[welcome](QString text){
+                    for(auto *b:welcome->findChildren<QPushButton*>())
+                        if(b->isVisible() && b->text()==text && b->isEnabled()){
+                            b->setFocus();
+                            QTest::keyClick(b,Qt::Key_Space);
+                            return;
+                        }
+                    qFatal("Missing Welcome button %s",qPrintable(text));
+                };
+                press("Preview recovery");
+                CHECK(!w.recovered);
+                press("Cancel");
+                CHECK(!w.recovered && SceneRecovery::available().size()==1);
+                press("Preview recovery");
+                press("Recover scene");
                 CHECK(w.isWindowModified() && w.recovered && serialize(w.scene,w.library)==expected);
                 choose(root.filePath("recovered"));
                 CHECK(w.save(false) && w.file.endsWith("recovered.picoscene"));
@@ -8105,6 +8319,7 @@ int main(int argc,char **argv) {
     if(app.arguments().size()==3 && app.arguments().at(1)=="--midi-input")
         return StudioTest::keyboard(QDir(tmp.path()),app.arguments().at(2));
     if(app.arguments().contains("--settings"))StudioTest::editorSettings();
+    else if(app.arguments().contains("--rhythm"))StudioTest::rhythmEditor(QDir(tmp.path()));
     else if(app.arguments().contains("--explorer"))StudioTest::projectExplorer(QDir(tmp.path()));
     else if(app.arguments().contains("--ribbon"))StudioTest::sceneRibbon();
     else if(app.arguments().contains("--pies")) StudioTest::pies(QDir(tmp.path()));
@@ -8114,6 +8329,7 @@ int main(int argc,char **argv) {
         StudioTest::otherDocks();
     }
     else if(app.arguments().contains("--properties")) StudioTest::properties(QDir(tmp.path()));
+    else if(app.arguments().contains("--recovery")) StudioTest::recoveryWorkflow(QDir(tmp.path()));
     else if(app.arguments().contains("--assets")) StudioTest::projectAssets(QDir(tmp.path()));
     else if(app.arguments().contains("--mechanics")) StudioTest::mechanics(QDir(tmp.path()));
     else if(app.arguments().contains("--hints")) StudioTest::hoverHelp(QDir(tmp.path()));

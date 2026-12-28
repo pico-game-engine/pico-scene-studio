@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "openingScene": "rooms/entry.picoscene",
+  "flow": {
+    "start": {
+      "kind": "start",
+      "x": 0,
+      "y": 0,
+      "to": [
+        "n1"
+      ]
+    },
+    "n1": {
+      "kind": "level",
+      "scene": "rooms/entry.picoscene",
+      "x": 230,
+      "y": 0,
+      "to": [
+        "n2",
+        ""
+      ]
+    },
+    "n2": {
+      "kind": "level",
+      "scene": "rooms/vault.picoscene",
+      "x": 460,
+      "y": 0,
+      "to": [
+        "n3",
+        ""
+      ]
+    },
+    "n3": {
+      "kind": "level",
+      "scene": "rooms/rules.picoscene",
+      "x": 690,
+      "y": 0,
+      "to": [
+        "",
+        ""
+      ]
+    }
+  },
+  "sharedClips": {
+    "a9d96063-b419-5bf3-bcd7-9877f96be6fa": {
+      "family": "fx",
+      "asset": {
+        "$asset": "4dc836e50b7d72128d3b9f338fbb6de1cd563693166902c9b26a07a8cd3f9291"
+      }
+    }
+  }
+}

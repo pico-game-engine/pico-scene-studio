@@ -65,10 +65,12 @@ with tempfile.TemporaryDirectory() as work:
         print("Recovered story, blocked stale ticket and overwrite, saved separately, original unchanged")
     with zipfile.ZipFile(target) as z:
         assert z.testzip() is None
-        z.extractall(root/"restored")
-    manifest, = (root/"restored").rglob("*.picoproject")
     with studio(root) as call:
-        call("project.open", path=str(manifest.relative_to(root)))
+        restore = dict(path=target.name, destination="restored")
+        plan = call("project.archive", **restore)
+        assert plan["indexed"] and not (root/"restored").exists()
+        copy = call("project.archive", confirm=True, digest=plan["digest"], **restore)
+        call("project.open", path=copy["project"])
         assert call(operation="story")["story"] == story
         assert call(operation="play", keys=["enter", "enter", "h"])["view"][5] == "Try it."
         assert scene.read_bytes() == saved

@@ -19,9 +19,11 @@ public:
 };
 
 void rememberDocument(const QString &path);
-enum class StartAction { Close, NewGame, Examples, Open, Recent, Guide, Recover };
+enum class StartAction { Close, NewGame, Examples, Open, Recent, Guide };
 struct StartChoice { StartAction action = StartAction::Close; QString path; };
-void welcomeScreen(QWidget *parent,const QStringList &recoveries,std::function<void(StartChoice)> choose);
+using CopyReview=std::function<QString(const QString &path,const QString &destination,
+                                       const QJsonObject &ticket,QJsonObject &report)>;
+void welcomeScreen(QWidget *parent,const QStringList &recoveries,CopyReview review,std::function<void(StartChoice)> choose);
 
 QStringList projectScenes(const QString &manifest);
 QJsonObject projectInfo(const QString &manifest);

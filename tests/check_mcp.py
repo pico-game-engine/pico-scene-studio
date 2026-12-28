@@ -3262,7 +3262,7 @@ else:
         control(label="Search help")
         assert not call("studio.panels",panel="help",open=False)["panels"]["help"]
         project_command("project.new-game")
-        assert control(label="Game presets")["items"]==["3D Scene","2D Tile Map","2D Point and Click Adventure"]
+        assert control(label="Game presets")["items"]==["3D Scene","2D Tile Map","2D Point and Click Adventure","Rhythm Game"]
         call("ui.invoke",id=control(label="Game presets")["id"],row=2)
         assert control(name="ProjectName")["text"]=="My Adventure"
         project_command("project.examples")

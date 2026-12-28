@@ -1,4 +1,5 @@
 #include "new_game.hpp"
+#include "rhythm.hpp"
 #include "tool_form.hpp"
 #include "studio_icons.hpp"
 #include <QDir>
@@ -22,7 +23,8 @@ struct Entry {
 const QList<Entry> presets = {
     {"room", {}, "3D Scene", "", "One empty 3D scene. Add your own models, terrain and rules.", "My 3D Game"},
     {"tiles", {}, "2D Tile Map", "", "One empty tile map. Paint tiles and draw the player at the start marker.", "My Tile Game"},
-    {"adventure", {}, "2D Point and Click Adventure", "", "One blank room for PicoCalc (320 × 320). Add your own backdrop, player and interactions.", "My Adventure"}
+    {"adventure", {}, "2D Point and Click Adventure", "", "One blank room for PicoCalc (320 × 320). Add your own backdrop, player and interactions.", "My Adventure"},
+    {"rhythm", {}, "Rhythm Game", "", "Seven empty lanes. Draw a beatmap and add music with Audio Studio.", "My Rhythm Game"}
 };
 
 const QList<Entry> examples = {
@@ -32,6 +34,7 @@ const QList<Entry> examples = {
      "Collect the brass key and unlock a second room. Travel back to see how the inventory remembers your pickup."},
     {"tiles", Starter::Tiles, "Gem Trail", "tiles",
      "Collect four gems on a small tile map. Paint new paths and edit the two frames of each sprite."},
+    {"beatFoundry", {}, "Beat Foundry", "tiles", "Restart five machines to the music. Match the arrows, 9, letter O and zero on the gold line. Play Game runs the campaign.", "Beat Foundry"},
     {"exploration", Starter::Exploration, "Beacon Run", "beacon",
      "Open the locked door and reach the animated exit beacon. Edit the key, door and finish rules in two rooms."},
     {"maze", Starter::Maze, "Maze Runner", "maze",
@@ -83,7 +86,7 @@ class Destination : public ToolForm {
         const auto &entry=entries(catalog)[row];
         description->setText(entry.description);
         if (!name->isModified()) name->setText(entry.initialName ? entry.initialName : entry.label);
-        const bool packaged=catalog==ProjectCatalog::Examples && !entry.sample;
+        const bool packaged=catalog==ProjectCatalog::Examples && !entry.sample && QString(entry.id)!="beatFoundry";
         for(QWidget *field:QList<QWidget*>{board,author,version})fields->setRowVisible(field,!packaged);
         if(board->isEnabled())preferredBoard=board->currentIndex();
         const bool adventure=QString(entry.id)=="adventure";
@@ -146,12 +149,13 @@ class Destination : public ToolForm {
             const QString id=entry.id,preview=entry.preview;
             auto icon=samples ? QIcon(preview.startsWith(':') ? preview : ":/scene/previews/"+preview+".png")
                               : studio_icons::glyph(id=="room"?Mark::Build:id=="tiles"?Mark::Map:Mark::Eye);
+            if(id=="beatFoundry" || id=="rhythm")icon=studio_icons::commandIcon("Music");
             auto *item=new QListWidgetItem(icon,entry.label,list);
             item->setData(Qt::UserRole,id);
             item->setToolTip(entry.description);
         }
         list->setMinimumWidth(list->sizeHintForColumn(0)+28);
-        list->setFixedHeight(list->sizeHintForRow(0)*(samples?4:3)+12);
+        list->setFixedHeight(list->sizeHintForRow(0)*4+12);
         form->setFormAlignment(Qt::AlignTop);
         form->addRow(list);
         description->setWordWrap(true);
@@ -238,6 +242,7 @@ bool isGamePreset(const QString &id) {
 QString createGame(const NewGame &game,const Library &library,QString &manifest) {
     if(game.catalog==ProjectCatalog::Examples) {
         for(const auto &entry:examples)if(entry.id==game.id) {
+            if(game.id=="beatFoundry")return createProject(game.folder,rhythm::foundry(),library,manifest,game.metadata);
             if(entry.sample)return createProject(game.folder,starterWorld(*entry.sample),library,manifest,game.metadata);
             return copyGameExample(game,manifest);
         }
@@ -250,7 +255,8 @@ QString createGame(const NewGame &game,const Library &library,QString &manifest)
     auto &scene=world.rooms[world.entry];
     auto metadata=game.metadata;
     metadata["blankAdventure"]=true;
-    if(game.id=="tiles")scene.tiles=TileGame::blank(metadata.value("title").toString(QDir(game.folder).dirName()));
+    if(game.id=="tiles" || game.id=="rhythm")scene.tiles=TileGame::blank(metadata.value("title").toString(QDir(game.folder).dirName()));
+    if(game.id=="rhythm")scene.tiles->beatmap={{"lanes",7},{"notes",QJsonArray{}}};
     return createProject(game.folder,world,library,manifest,metadata);
 }
 

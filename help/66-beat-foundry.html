@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Beat Foundry and the Rhythm Game beatmap editor</title></head>
+<body>
+<h1>Repair five machines in Beat Foundry</h1>
+<ol>
+<li>Choose <b>Project → Examples… → Beat Foundry → Create Copy</b>. The first level opens in the editor.</li>
+<li>Press <b>F9</b> for <b>Play Game</b>. Choose <b>Start shift</b> with Enter to begin at Ignition and save a new checkpoint. <b>Continue</b> restarts the last machine you entered. A missing or incompatible save starts at Ignition. Press the key as its note reaches the gold line. From left to right, the seven lanes are <b>← ↓ ↑ → 9 o 0</b>. The green <b>o</b> is the letter O. The yellow <b>0</b> is zero. Hold long bars through the tail. Play pairs together or roll the two directions quickly.</li>
+<li>Listen for C, D, E, F, G, A and B in lane order. A tap sounds for one step. Long bars sustain. A pair plays the higher pitch on the single speaker voice. The music follows the chart even if you miss a note.</li>
+<li>Perfect and Good hits build power. Every eight consecutive hits increases the multiplier, up to four times. A miss breaks the chain. Reach the target and press Enter to move on. Otherwise Enter retries the machine. The Overlord changes speed halfway through.</li>
+<li>Stop Play and open another stage in Project Explorer. <b>F5</b> plays just that stage. <a href="62-mixed-gameplay.html">Game Flow</a> connects the menu, instructions, levels, retries and ending.</li>
+</ol>
+<p><img src="images/beat-foundry.png" width="680" alt="The Beatmap grid beside Ignition, with left and down taps on steps 8 and 12"></p>
+<h2>Draw a pattern from scratch</h2>
+<ol>
+<li>Choose <b>Project → New Game… → Rhythm Game</b> or create a level with <b>Scene type → Rhythm game</b> in an existing project. Play starts with a blank screen until you add notes.</li>
+<li>Choose <b>Beatmap…</b> on the <b>Rhythm</b> tab or <b>Gameplay → Beatmap…</b>. On a rhythm canvas click, right-click or press Shift+F10 to reopen the same draft. On a tile map the command switches gameplay to rhythm only after Apply. Tile data stays in the level.</li>
+<li>Choose <b>7 lanes</b> for the full scale or <b>4 lanes</b> for arrows only. Charts without a lane count open in four lanes. Delete notes in the last three lanes before switching to four. Each bar has 16 steps. Click the third beat in the left lane and drag across three cells in the down lane on the fourth beat. Stack two taps in one column for a chord. Right-drag erases. With the grid focused, use arrows to move, Space to place a tap and Delete to erase. <b>Clear bar</b> removes notes touching that bar.</li>
+<li>Use <b>Previous</b>, <b>Next</b> or the bar number to seek. Select 50%, 75% or 100% and choose <b>Loop bar</b>. The moving column follows the practice speed. With <b>Link music to notes</b> checked, the loop uses the draft notes. Turn on <b>Record taps</b> to enter notes with the lane keys while the grid has focus. Hiding the tool stops playback and keeps edits.</li>
+<li>Set the percentage target and hit window. The inner half of the window scores Perfect. A positive offset treats a press as later. Leave <b>Link music to notes</b> checked and choose <b>Apply</b>. Play the level to hear each tap as it reaches the line. Undo restores the previous chart and music together. <b>Cancel</b> keeps the original. To restore tile gameplay, select <b>Remove beatmap and return to tiles</b> and Apply.</li>
+</ol>
+<h2>Choose what drives the music</h2>
+<ol>
+<li>New empty charts and new copies of Beat Foundry start with <b>Link music to notes</b> enabled. Draw a note and Apply to create Start music. Change its position or <b>Step (ms)</b> and Apply again. The same music node updates. Clearing the last note or removing the linked chart removes its generated music. One speaker plays the highest lane in a pair until the next attack or the end of the longest hold.</li>
+<li>To keep the current track while changing notes, uncheck <b>Link music to notes</b> and Apply. An independent Start track sets the chart step. A fixed tone is one step and a timeline quarter note is four steps. Without music, <b>Step (ms)</b> controls the silent clock.</li>
+<li>To edit a track, apply or cancel outstanding notes, reopen Beatmap and choose <b>Start music…</b> or <b>Shift music…</b>. In <a href="43-audio-studio.html">Audio Studio</a>, publishing the change unlinks the chart. Cancel keeps the link. If the level has no track yet, choose <b>Audio Studio…</b> and add music on Start.</li>
+<li>To draw notes from that track, reopen Beatmap and choose <b>From music</b>. Review the new draft, then Apply or Cancel. Studio reads one pass of the Start and optional Shift music, skips rests, rounds to sixteenths and maps pitches across octaves to the nearest available scale degree. Sustained notes become holds. One voice cannot recover both notes of a pair. This leaves the music independent.</li>
+<li>To relink an independent track, check <b>Link music to notes</b> and <b>Replace existing music</b> before Apply. Resolve multiple music nodes in the Node Editor and detach shared clips first. Each generated arrangement has room for 256 events including rests, 4096 bytes and 180 seconds. Shorten it or unlink for a larger chart.</li>
+</ol>
+<h2>Connect tempo, sprites and rules</h2>
+<ol>
+<li>On the last level, inspect the <b>Shift</b> signal. Step 160 starts the faster clip. Keep each linked hold on one side of the change. Set the shift step to zero to disable the change. Practice uses the tempo at the start of the selected bar.</li>
+<li>Open <b>Game and sprites…</b> and edit player frames 1 and 2. They alternate on the side panels every two steps.</li>
+<li>Inspect the <b>Perfect</b>, <b>Good</b> and <b>Combo</b> signal rules. Change the Perfect reward from two Bolts to three. Every Bolt adds ten points. Play again and see 130 points for the first Perfect. A <b>Miss</b> signal also fires on early release. Rules can read Combo, Hits and Accuracy. Accuracy is the percentage of the whole chart hit so far. <b>Clear</b> and <b>Broken</b> signal the final result.</li>
+</ol>
+<h2>Play or import a MIDI take</h2>
+<ol>
+<li>Choose an input in Beatmap. Expand <b>Advanced MIDI mapping</b> to see the key numbers. Select a row, choose <b>Learn lane</b>, then strike a key or pad. Repeat with one distinct key per lane. Apply to use them in desktop Play. The input choice lasts for the editor session. The mappings travel with the level. PicoCalc uses the arrow keys plus 9, O and 0 in seven-lane mode.</li>
+<li>Use <b>Loop bar</b> with <b>Record taps</b> for live entry. For a longer take use <a href="50-midi.html#takes">Audio Studio → MIDI…</a> and export the recording. Drop the file into Beatmap’s MIDI field or paste the path and choose <b>Import MIDI</b>.</li>
+<li>Import replaces draft notes matching the assigned lanes, rounded to sixteenth notes. Leave the chart linked to score those notes or unlink it to preserve a separate backing track. Choose <b>Cancel</b> to discard the import. The chart accepts up to 512 notes across 128 bars. A hold can extend up to 64 steps.</li>
+</ol>
+<p>See <a href="51-mcp.html#beatmap">the corresponding MCP operations</a>.</p>
+</body></html>

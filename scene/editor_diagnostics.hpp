@@ -67,7 +67,7 @@ void Editor::setupProblems(QMenu *viewMenu) {
     budgetDelay.setSingleShot(true);
     connect(&budgetDelay,&QTimer::timeout,this,[this]{
         if(scene.tiles) {
-            budgetIndicator->setText(QString("%1 × %2 tiles").arg(scene.tiles->rows.value(0).size()).arg(scene.tiles->rows.size()));
+            budgetIndicator->setText(!scene.tiles->beatmap.isEmpty() ? rhythm::summary(*scene.tiles) : QString("%1 × %2 tiles").arg(scene.tiles->rows.value(0).size()).arg(scene.tiles->rows.size()));
         } else {
             qint64 peak=0;
             resourceBudget(scene,library,&peak);

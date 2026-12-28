@@ -1,5 +1,6 @@
 # Screen geometry comes from the live display, including custom firmware sizes.
 _pico_tones = False
+_beat = None
 _tone = None
 _mono = False
 _levels = 0
@@ -139,7 +140,13 @@ def _begin_music(value, once=False, paused=False):
     _tracks.pop("music", None)
     _audio_clock.pop("music", None)
     if value:
-        track = _track_data(value)
+        prepared = _beat and _beat["shifted"] and _beat.get("prepared")
+        if prepared and prepared[0]==value:
+            track = prepared[1]
+            track[3] = ticks_ms()
+            _beat["prepared"] = None
+        else:
+            track = _track_data(value)
         _tracks["music"] = track
         _audio_clock["music"] = [track[3], 0, track[0], len(track[1]) if track[0] else track[4], once, paused]
 
@@ -150,7 +157,8 @@ _remember = False
 
 
 def _leave_room():
-    global _down, _profile, _remember
+    global _down, _profile, _remember, _beat
+    _beat = None
     _remember = False
     _profile = None
     _down = None
@@ -738,6 +746,10 @@ def _audio_action(vm, action, arg, trigger=""):
         _quiet(vm,"music")
         _begin_music(arg,action=="musicOnce")
         if arg:
+            # Establish the shift origin before the first note is played.
+            # Score and chart use the same deadline even on a late poll.
+            if _beat and trigger=="signal:Shift" and _beat["shifted"]:
+                _audio_clock["music"][0] = ticks_add(_beat["start"],_beat_time(GAME["beatmap"]["shift"]))
             _tick_audio(vm)
     elif action in ("pauseMusic","resumeMusic"):
         music = _audio_clock.get("music")
@@ -1209,11 +1221,18 @@ def _tick_audio(vm):
         if ticks_diff(now,track[3])<0:
             return
         ms,notes,index,_ = track
+        if channel=="music" and music and _beat is not None:
+            elapsed = music[1]+max(0,ticks_diff(now,music[0]))
+            index = elapsed//ms%len(notes)
+            track[2] = index
+            ms -= elapsed%ms
         hz = notes[index]
     if hz and vm:
         try:
             if vm.audio is None:
-                return _advance_track(channel,track,now) if track[0] else None
+                if track[0]:
+                    _advance_track(channel,track,now,ms)
+                return
             from picoware.system.audio import AudioNote
             # RP2350 Picoware starts PWM immediately with duration zero.
             # The track clock owns release, rests and channel preemption.
@@ -1226,11 +1245,11 @@ def _tick_audio(vm):
         except (RuntimeError,MemoryError,OSError,ImportError):
             _gain(vm,100)
     if track[0]:
-        _advance_track(channel,track,now)
+        _advance_track(channel,track,now,ms)
 
 
-def _advance_track(channel,track,now):
-    track[3] = ticks_add(now,track[0])
+def _advance_track(channel,track,now,ms):
+    track[3] = ticks_add(now,ms)
     track[2] = (track[2]+1)%len(track[1])
     if channel=="sound" and not track[2]:
         if "music" in _tracks:

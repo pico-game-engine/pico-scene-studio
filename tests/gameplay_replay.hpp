@@ -12,7 +12,7 @@ struct GameplayReplay {
         door.trigger="interact";
         door.required="Pass";
         door.otherwise="Locked";
-        door.destination="tower";
+        door.destination="rooms/tower.picoscene";
         const auto id=[](const Object &o){return o.id.toString(QUuid::WithoutBraces);};
         auto rule=[](QString event,QString action,QString value) {
             return QJsonArray{event,"always","",action,value};
@@ -34,12 +34,44 @@ struct GameplayReplay {
             rule("signal:ArrivalDone","message","Welcome"),
             rule("signal:ArrivalDone","add","visits=1")
         };
-        PlayWorld world{"hall",{{"hall",hall},{"tower",tower}}};
-        QString error;
+        // Save the two rooms in the older inline format. Replay the very
+        // same schedule before upgrade, after upgrade and in the SD player.
+        QTemporaryDir tmp;
+        QDir root(tmp.path());
+        CHECK(tmp.isValid() && root.mkpath("original/rooms"));
+        const auto manifest=root.filePath("original/Replay.picoproject");
+        auto write=[](QString path,QByteArray bytes) {
+            QFile f(path);
+            CHECK(f.open(QIODevice::NewOnly|QIODevice::WriteOnly) && f.write(bytes)==bytes.size());
+        };
+        write(manifest,projectManifest("hall.picoscene"));
+        write(root.filePath("original/hall.picoscene"),serialize(hall,assets));
+        write(root.filePath("original/rooms/tower.picoscene"),serialize(tower,assets));
+        auto load=[&](QString path) {
+            PlayWorld world;
+            Scene entry;
+            QString file;
+            CHECK(projectOpeningScene(path,file).isEmpty());
+            CHECK(readSceneFile(file,assets,entry).isEmpty());
+            CHECK(loadPlayWorld(path,file,entry,{},Scene{},assets,world).isEmpty());
+            return world;
+        };
+        const auto original=load(manifest);
+        QString upgraded,error;
+        CHECK(project_assets::upgrade(manifest,root.filePath("copy"),assets,upgraded).isEmpty());
+        const auto world=load(upgraded);
+        CHECK(!world.rooms.value(world.entry).nodeLayout.isEmpty());
+        const auto trace=replay(world,assets);
+        CHECK(replay(original,assets)==trace);
         auto game=buildGame(world,assets,error);
         if(!error.isEmpty()) qFatal("%s",qPrintable(error));
         CHECK(GamePackage::write(out.filePath("Replay.zip"),"Replay",game,false).isEmpty());
 
+        write(out.filePath("desktop.json"),QJsonDocument(trace).toJson());
+    }
+
+    static QJsonArray replay(PlayWorld world,Library &assets) {
+        auto hall=world.rooms.value(world.entry);
         Preview play(hall,assets);
         play.resize(480,360);
         play.resetScene();
@@ -77,9 +109,6 @@ struct GameplayReplay {
         sample(150,"idle");
         sample(20,"center",Qt::Key_Return);
         play.setMode(Preview::Editing);
-        QFile file(out.filePath("desktop.json"));
-        CHECK(file.open(QIODevice::WriteOnly|QIODevice::NewOnly));
-        const auto bytes=QJsonDocument(trace).toJson();
-        CHECK(file.write(bytes)==bytes.size());
+        return trace;
     }
 };

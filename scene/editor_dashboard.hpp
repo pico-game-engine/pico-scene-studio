@@ -16,6 +16,9 @@ dashboard::Model Editor::dashboardModel(bool capture) {
     using namespace dashboard;
     const bool game=!project.isEmpty(), tiles=scene.tiles.has_value();
     const bool adventure=kingWorkspace!=nullptr;
+    const bool beat=tiles && !scene.tiles->beatmap.isEmpty();
+    const bool emptyBeat=beat && scene.tiles->beatmap["notes"].toArray().isEmpty();
+    Run chart=[this]{if(tileWorkspace)tileWorkspace->beatmap();};
     const auto &cmd=toolsForRibbon;
     const auto info=projectInfo(project);
     const auto target=GameTarget::read(info);
@@ -25,7 +28,7 @@ dashboard::Model Editor::dashboardModel(bool capture) {
     const auto filename=QFileInfo(project).completeBaseName();
     Model m;
     m.title=game ? (title.isEmpty() ? filename : title) : "Start a game";
-    m.subtitle=game ? QStringList{adventure ? "2D adventure" : tiles ? "2D tile game" : scene.arena ? "3D arena" : "3D game",
+    m.subtitle=game ? QStringList{adventure ? "2D adventure" : beat ? "Rhythm game" : tiles ? "2D tile game" : scene.arena ? "3D arena" : "3D game",
         QFileInfo(project).fileName(),info["version"].toString(),info["author"].toString()}.filter(QRegularExpression(".+")).join("   ·   ")
         : "Start empty, copy an example or open a project.";
     m.scene=current.isEmpty() ? "Untitled scene" : current;
@@ -35,6 +38,7 @@ dashboard::Model Editor::dashboardModel(bool capture) {
         preview->isVisible() ? static_cast<QWidget*>(preview) : static_cast<QWidget*>(layoutView);
     if(capture && view->isVisible()) m.preview=view->grab();
     if(adventure) m.mapSize="320 × 240 room";
+    else if(beat)m.mapSize=rhythm::summary(*scene.tiles);
     else if(tiles) m.mapSize=QString("%1 × %2 tiles  ·  %3 gems").arg(scene.tiles->rows.value(0).size())
                         .arg(scene.tiles->rows.size()).arg(scene.tiles->gemCount());
     else resourceBudget(scene,library,&m.peak);
@@ -63,7 +67,7 @@ dashboard::Model Editor::dashboardModel(bool capture) {
     const Task create{"New Game…","Start an empty 3D, tile or point and click game.",route(startGame)};
     const Task examples{"Examples…","Make an editable copy of a sample game.",route(exampleGames)};
     const Task open{"Open…","Continue a .picoproject or open a single scene.",route(openFile)};
-    const Task edit{adventure ? "Room canvas" : tiles ? "Tile Map" : "Scene Editor", "Return to "+m.scene+".", [this]{
+    const Task edit{adventure ? "Room canvas" : beat ? "Rhythm canvas" : tiles ? "Tile Map" : "Scene Editor", "Return to "+m.scene+".", [this]{
         if(kingWorkspace){kingWorkspace->tool("Select");return;}
         ribbon->tabs->setCurrentIndex(SceneRibbon::Design);
         if(tileWorkspace) tileWorkspace->setFocus(); else preview->setFocus();
@@ -103,7 +107,8 @@ dashboard::Model Editor::dashboardModel(bool capture) {
             if(!check.error.isEmpty()) goalIssue=check.error;
             else if(goalIssue.isEmpty()) goalIssue=check.warning;
         }
-        end|=room.arena.has_value() || (room.tiles && !room.tiles->rulesGoal && room.tiles->gemCount()>0);
+        end|=room.arena.has_value() || (room.tiles && (!room.tiles->beatmap.isEmpty() ?
+            !room.tiles->beatmap["notes"].toArray().isEmpty() : !room.tiles->rulesGoal && room.tiles->gemCount()>0));
         chime|=room.tiles && room.tiles->sound;
         for(const auto &obj:room.objects) {
             ++objects;
@@ -169,8 +174,9 @@ dashboard::Model Editor::dashboardModel(bool capture) {
             {"Levels and player start",!error.isEmpty() ? "Review the issue above." :
                 QString("%1 of %2 saved levels connected").arg(connected).arg(all.size()),
                 error.isEmpty() ? browser : route(cmd.check),error.isEmpty() ? Done : Attention},
-            {"Victory condition",!goalIssue.isEmpty() ? goalIssue : end ? "Finish action or built-in goal found." : "Choose how the player wins.",
-                rules,!goalIssue.isEmpty() ? Attention : end ? Done : Pending},
+            {"Victory condition",!goalIssue.isEmpty() ? goalIssue : emptyBeat ? "Draw notes to make this stage playable." :
+                beat ? scene.tiles->goalText()+"." : end ? "Finish action or built-in goal found." : "Choose how the player wins.",
+                beat ? chart : Run(rules),!goalIssue.isEmpty() ? Attention : emptyBeat ? Pending : end ? Done : Pending},
             {"Main menu",menu ? "Menu connected in Game Flow." : "Optional · Add Title Menu Setup in Game Flow.",flow,menu ? Included : Optional},
             {"Music and sound",tracks.isEmpty() ? (chime || !effects.isEmpty() ? "Sound effects enabled · Music optional" : "Optional · Compose a loop or sound effect.") :
                 QString("Music loops in gameplay · %1").arg(tracks.size()),music,!tracks.isEmpty() || !effects.isEmpty() || chime ? Included : Optional},
@@ -227,7 +233,10 @@ dashboard::Model Editor::dashboardModel(bool capture) {
         assetPage.tasks.append({"Asset Library","Find and place models and billboards.",[this]{openLibrary();}});
         assetPage.tasks.append({"Asset Editor","Model, paint, animate and import artwork.",route(cmd.editAsset)});
         assetPage.tasks.append({"Generate Asset…","Start with a procedural model.",route(cmd.generate)});
-    } else assetPage.tasks.append({"Game and sprites…","Edit tile art and player frames.",[this]{tileWorkspace->settings();}});
+    } else {
+        assetPage.tasks.append({"Game and sprites…","Edit tile art and player frames.",[this]{tileWorkspace->settings();}});
+        assetPage.tasks.append({"Beatmap…","Draw four or seven lanes or import a MIDI take.",[this]{tileWorkspace->beatmap();}});
+    }
     assetPage.tasks<<audioTask;
     m.pages.append(assetPage);
     Page levels{"World",Mark::Map,"World","Build a room, set the player start and connect levels.",{edit}};
@@ -242,6 +251,7 @@ dashboard::Model Editor::dashboardModel(bool capture) {
     m.pages.append({"Gameplay",Mark::Link,"Gameplay","Give objects behavior and define what ends a level.",{
         sceneTask,{"Game Settings","Configure the rules for this type of game.",[this]{nodePanel->open();nodeEditor->showSettings();}},
         {"Node Library","Insert a preset or use a saved group.",[this]{nodePanel->open();nodeEditor->showLibrary();}},audioTask}});
+    if(beat)m.pages.last().tasks.prepend({"Beatmap…",m.mapSize+" · "+scene.tiles->goalText(),chart});
     Page ui{"Interface",Mark::Eye,"Interface","Design in-game layers and the screens between levels.",{interfaceTask}};
     if(game) {
         ui.tasks<<viewFlow;
@@ -289,9 +299,10 @@ void Editor::createLevel(bool duplicate,QString source,QString group) {
         type->addItem("2D Adventure room","adventure");
         type->addItem("2D Tile map","tiles");
         type->addItem("3D Scene","room");
-        type->setCurrentIndex(kingWorkspace?0:scene.tiles?1:2);
+        type->addItem("Rhythm game","rhythm");
+        type->setCurrentIndex(kingWorkspace?0:scene.tiles?(scene.tiles->beatmap.isEmpty()?1:3):2);
         form->addRow("Scene type",type);
-        auto limit=new QLabel("Connect adventure rooms, tile maps and 3D scenes in Game Flow. Select a Level to choose what carries over.");
+        auto limit=new QLabel("Connect adventure rooms, tile maps, rhythm stages and 3D scenes in Game Flow. Select a Level to choose what carries over.");
         limit->setWordWrap(true);
         form->addRow(limit);
     } else type->hide();
@@ -347,9 +358,9 @@ QString Editor::writeLevel(QString name,bool duplicate,QString &relative,bool pr
     auto data=QJsonDocument::fromJson(manifest.readAll()).object()["explorer"].toObject();
     manifest.close();
     if(!group.isEmpty() && !data["groups"].toArray().contains(group))return "Choose an existing level group.";
-    if(!kind.isEmpty() && (duplicate || !QStringList{"adventure","tiles","room"}.contains(kind)))
-        return "Choose adventure, tiles or room for a new level.";
-    if(kind.isEmpty()) kind=kingWorkspace?"adventure":scene.tiles?"tiles":"room";
+    if(!kind.isEmpty() && (duplicate || !QStringList{"adventure","tiles","room","rhythm"}.contains(kind)))
+        return "Choose adventure, tiles, rhythm or room for a new level.";
+    if(kind.isEmpty()) kind=kingWorkspace?"adventure":scene.tiles?(scene.tiles->beatmap.isEmpty()?"tiles":"rhythm"):"room";
     QString origin;
     if(duplicate) {
         origin=source.isEmpty()?relativeProjectScene(project,file):source;
@@ -368,7 +379,8 @@ QString Editor::writeLevel(QString name,bool duplicate,QString &relative,bool pr
     if(kind=="copy") {
         if(!QFile::copy(folder.filePath(origin),path)) return "Could not copy the current level.";
     } else {
-        if(kind=="tiles") blank.tiles=TileGame::blank(QFileInfo(path).completeBaseName());
+        if(kind=="tiles" || kind=="rhythm") blank.tiles=TileGame::blank(QFileInfo(path).completeBaseName());
+        if(kind=="rhythm")blank.tiles->beatmap={{"lanes",7},{"notes",QJsonArray{}}};
         auto bytes=serialize(blank,library);
         const auto id=project_assets::projectId(project);
         if(!id.isEmpty()) {

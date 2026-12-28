@@ -56,9 +56,9 @@ def _keyboard_event(vm):
 
 
 def _key_frame(vm, event):
-    # Only a consumed rule input repeats. A menu choice, interact or grid
-    # step stays a single press, including Enter on the way into a level.
-    if not _down:
+    # Rule inputs and rhythm lanes own holds. Leave menu, interaction and
+    # grid presses one-shot, including Enter on the way into a level.
+    if not _down and not (_beat and _beat["held"] and _mode=="walking"):
         _held_codes.clear()
     button = -1
     if event:
