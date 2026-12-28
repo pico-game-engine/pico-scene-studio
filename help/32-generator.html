@@ -5,6 +5,12 @@
 <h1>Generate a model or build your own generator</h1>
 <p>Open <b>File → Generate Asset…</b> in the scene or Asset Editor. You can also right-click in the scene’s <a href="01-assets.html#menu">Asset Library</a> and choose <b>Generate Asset…</b>. The Procedural Generator opens in the Asset Editor. Each thumbnail in <b>Generators</b> starts a different model. Search by name or material, such as <b>granite</b>. Press Enter to open an exact name or the first match.</p>
 <p>Choose another type and return to pick up its settings and last batch. After placing or saving a model, open <b>Generate Asset…</b> again to resume it in this editor session. Save a preset or library model to keep a recipe across restarts.</p>
+<h2>Clear the draft and keep the catalog open</h2>
+<ol>
+<li>Choose <b>File → Generate Asset…</b>. A fresh session starts empty. If you resumed a saved model, choose <b>File → New</b> for a blank draft. The thumbnails are choices. Click one to put a model on the grid.</li>
+<li>Choose <b>Clear Model</b> on the Generate ribbon, or focus the canvas and press Ctrl+A then Delete. The model disappears and <b>Generators</b> remains open. Ctrl+Z restores the recipe. Use <b>Bake to Mesh</b> first to delete individual faces.</li>
+<li>Close the Tools panel and click <b>Generate → Generators</b> to reopen it. Choose another thumbnail. Its parameters appear in Inspector. If space is tight, open <b>More…</b> or press Ctrl+Shift+P to find a command.</li>
+</ol>
 <h2 id="sliders">Adjust the model with sliders</h2>
 <ol>
 <li>Choose <b>Tree</b>. In <b>Inspector</b>, drag <b>Height</b> or click its track. Watch the model and the value change together. For fine adjustments on a wide range, hold Shift before dragging. Each pixel moves one step from the current value. Release the slider and press Ctrl+Z to undo the whole drag.</li>
@@ -56,7 +62,7 @@
 <li>Click <b>Randomize</b>. The seed changes and the preview updates. <b>Edit → Undo</b> returns to the previous tree. Choose <b>Presets → Save Preset…</b>, enter <b>Trail pine</b> and click <b>Apply</b>. Choose that preset again to restore the seed and settings.</li>
 <li>Name the model <b>Trail pine</b> at the top and click <b>Save to Library</b>. The editor returns to the scene with your new tree selected in <b>Nature</b>. Click <b>Add to scene</b> to place it.</li>
 </ol>
-<p><img src="images/generate-tree.png" width="640" alt="Tree 42 in the Asset Editor with a three-layer pine and the seed and crown controls"></p>
+<p><img src="images/generate-tree.png" width="640" alt="Tree 42 and its parameters in the Asset Editor"></p>
 <p><b>Trunk %</b> is the trunk diameter as a percentage of the spread. At zero <b>Variation %</b> the tree is regular and the seed has no effect. Presets are local to this computer. <b>Presets → Reset to Defaults</b> restores the current type’s starting settings.</p>
 <h2>Find a matching set of buildings</h2>
 <ol>
@@ -67,13 +73,13 @@
 <li>Drag a thumbnail onto a highlighted scene view. The workspace moves out of the way, and the drop point sets the prop’s position. Release outside a target or press Escape to return without placing it. <b>Place in Scene</b> places the current preview at the scene target. Undo in the scene removes the prop. Save the scene to keep it.</li>
 </ol>
 <p><b>Shape</b> varies the structure. <b>Materials</b> changes the finish while retaining the geometry. <b>Similar</b> makes smaller adjustments. The batch selector offers the same choices. A batch can include up to 24 different recipes. Locks and a limited palette can leave fewer alternatives.</p>
-<p><b>View → Gallery</b> hides or restores the thumbnails. <b>View → Generators</b> and <b>View → Parameters</b> toggle the side panels. Use F10 for ribbon keys, Ctrl+Shift+P for command search, or right-click a thumbnail for direct access. The Menu key and Shift+F10 also open its menu. On small screens, use <b>More…</b> and scroll the panels.</p>
+<p><b>View → Gallery</b> hides or restores the thumbnails. <b>Generate → Generators</b> and <b>View → Parameters</b> toggle the side panels. Use F10 for ribbon keys, Ctrl+Shift+P for command search, or right-click a thumbnail for direct access. The Menu key and Shift+F10 also open its menu. On small screens, use <b>More…</b> and scroll the panels.</p>
 <h2>Try a rock or building</h2>
 <ol>
-<li>Start another asset. Change <b>Tree</b> to <b>Rock</b>. Try <b>Stone → Sandstone</b>, adjust <b>Roughness %</b> and reduce <b>Sides</b>. The facets get wider and the triangle count drops. New rocks also go into <b>Nature</b>.</li>
+<li>Start another asset. Choose <b>Rock</b>. Try <b>Stone → Sandstone</b>, adjust <b>Roughness %</b> and reduce <b>Sides</b>. The facets get wider and the triangle count drops. New rocks also go into <b>Nature</b>.</li>
 <li>Switch to <b>Building</b> to preview a house instead. Set <b>Floors</b> to 3, <b>Window bays</b> to 4 and <b>Roof</b> to <b>Hip</b>. You should see three stories with a sloping roof. The seed varies the colors and lit windows. <b>Save to Library</b> adds the model to <b>Buildings</b>.</li>
 </ol>
-<p><img src="images/generate-rock.png" width="640" alt="Rock 42 showing the granite material, roughness and side count"></p>
+<p><img src="images/generate-rock.png" width="640" alt="Rock 42 and its parameters in the Asset Editor"></p>
 <p><img src="images/generate-building.png" width="640" alt="Building with the floor count locked and a gallery of six variations"></p>
 <h2>Remove a generator preset</h2>
 <ol>

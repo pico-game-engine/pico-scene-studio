@@ -981,6 +981,11 @@ with tempfile.TemporaryDirectory() as work:
         for operation in coverage["operations"]:
             assert "limit" not in operation or operation["id"] not in {"graph.draft","midi.live","workspace.recover"}
         layout = call("studio.layout")
+        mesh_layout = call("studio.layout", workspace="mesh")
+        assert "Extrude" in mesh_layout["commands"] and "Inset" in mesh_layout["commands"]
+        pin_mesh=dict(workspace="mesh",operation="ribbon",ribbon={"pins":["Extrude"]})
+        assert call("studio.layout",**pin_mesh,preview=True)["ribbon"]["pins"] == ["Extrude"]
+        assert call("studio.layout", workspace="mesh") == mesh_layout
         generator_layout = call("studio.layout", workspace="generator")
         assert "Generate Batch" in generator_layout["commands"] and "Place in Scene" in generator_layout["commands"]
         pin_generator=dict(workspace="generator",operation="ribbon",ribbon={"pins":["Generate Batch"]})
@@ -2230,6 +2235,19 @@ with tempfile.TemporaryDirectory() as work:
         for view in ["Quad View","2D Layout","Split","3D View"]:
             assert call("studio.view", view=view)["view"] == view
         catalog = call("asset.generators")
+        assert {"Extrude","Inset","Bevel","Mirror"} <= set(catalog["meshOperations"])
+        assert edit("asset.generate", name="Blank", recipe={}, preview=True)["triangles"] == 0
+        base = call("asset.inspect", asset="crate")
+        mesh = dict(asset="crate",name="Raised",operation="Extrude",faces=[0],preview=True)
+        assert edit("asset.edit", **mesh)["triangles"] == base["triangles"] + 6
+        assert edit("asset.edit", **dict(mesh,operation="Inset"))["triangles"] == base["triangles"] + 6
+        assert edit("asset.edit", asset="crate",name="Trim",operation="Bevel",edges=[0],preview=True)["triangles"] > base["triangles"]
+        assert edit("asset.edit", asset="crate",name="Empty",operation="Delete",preview=True)["triangles"] == 0
+        for bad in (dict(operation="Bad"),dict(edges=[1]),dict(axis=3),dict(amount=0),dict(faces=[-1])):
+            call("asset.edit", True, revision=call("studio.status")["revision"], **dict(mesh, **bad))
+        raised = edit("asset.edit", **dict(mesh,preview=False))
+        assert call("asset.inspect",asset=raised["asset"])["triangles"] == base["triangles"] + 6
+        assert call("asset.inspect",asset="crate")["triangles"] == base["triangles"]
         generators = catalog["generators"]
         fields = next(g["fields"] for g in generators if g["kind"]=="Tree")
         assert fields["height"]["step"]==.01 and fields["tiers"]["step"]==1

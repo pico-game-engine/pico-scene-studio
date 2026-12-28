@@ -24,6 +24,7 @@
 #include <QWheelEvent>
 #include "command_strip.hpp"
 #include "asset_icons.hpp"
+#include "mesh_operations.hpp"
 #include "asset_catalog.hpp"
 #include <QActionGroup>
 #include "canvas_panel.hpp"
@@ -201,7 +202,15 @@ Workspace::Workspace(QWidget *host, const Library &source, QString key, int obje
     setCentralWidget(canvas);
     auto *file = menuBar()->addMenu("&File");
     auto *fresh = file->addAction(icon(Icon::New), "New", this, [this] {
-        if (discard()) load(nullptr);
+        if (!discard()) return;
+        const bool keepGenerator = state.generating();
+        load(nullptr);
+        if (keepGenerator) {
+            state.blankGenerator = true;
+            updateUi();
+            toolsPanel->open();
+            inspector->open();
+        }
     });
     file->addAction(icon(Icon::Mesh), "Generate Asset…", this, &Workspace::startGenerator);
     auto *libraryTools=new ToolShelf(this,"Library");
@@ -579,8 +588,8 @@ void Workspace::updateContext() {
 void Workspace::sizePanels() {
     static constexpr int toolHeights[] = {486, 264, 532, 382};
     static constexpr int inspectorHeights[] = {368, 524, 504, 390};
-    toolsPanel->setDefaultSize({244, mode()==ModelMode && !state.doc.generator.isEmpty()?570:toolHeights[mode()]});
-    inspector->setDefaultSize(mode() == ModelMode && !state.doc.generator.isEmpty()
+    toolsPanel->setDefaultSize({244, mode()==ModelMode && state.generating()?570:toolHeights[mode()]});
+    inspector->setDefaultSize(mode() == ModelMode && state.generating()
                                   ? QSize(282, 522) : QSize(248, inspectorHeights[mode()]));
 }
 void Workspace::resetPanels() {
@@ -612,6 +621,7 @@ QString Workspace::run(Library &target) {
     // Let the active ribbon handle key tips (including Escape) before the
     // workspace considers leaving the edited document.
     qApp->installEventFilter(generatorRibbon);
+    qApp->installEventFilter(meshRibbon);
     loop.exec();
     qApp->removeEventFilter(this);
     playback.stop();
@@ -671,9 +681,9 @@ bool Workspace::eventFilter(QObject *o, QEvent *e) {
     }
     if (e->type() == QEvent::KeyPress && widget && (widget == this || isAncestorOf(widget))) {
         auto *k = static_cast<QKeyEvent *>(e);
-        if (mode() == ModelMode && !state.doc.generator.isEmpty() &&
+        if (mode() == ModelMode &&
             QKeySequence(k->keyCombination()) == QKeySequence("Ctrl+Shift+P")) {
-            searchGenerator();
+            (state.generating() ? searchGenerator : searchMesh)();
             return true;
         }
         if (cancelBlender) {
@@ -697,7 +707,7 @@ bool Workspace::eventFilter(QObject *o, QEvent *e) {
                 return widget != focus && !focus->isAncestorOf(widget);
         }
         if (k->key() == Qt::Key_Escape && widget->objectName()=="GeneratorNodes") return false;
-        if (k->key() == Qt::Key_Escape && widget->objectName()=="GeneratorCommandSearch") {
+        if (k->key() == Qt::Key_Escape && widget->objectName().endsWith("CommandSearch")) {
             widget->hide();
             canvas->setFocus();
             return true;
@@ -750,7 +760,7 @@ QJsonObject pickGenerator(QWidget *parent,Library library) {
 }
 
 void Workspace::startGenerator() {
-    if (state.doc.generator.isEmpty()) {
+    if (!state.generating()) {
         if (!discard()) return;
         load(nullptr);
         if (session && !session->state.doc.generator.isEmpty()) {
@@ -760,7 +770,8 @@ void Workspace::startGenerator() {
             canvas->fit();
             updateUi();
         } else {
-            regenerate(generators().first().defaults());
+            state.blankGenerator = true;
+            updateUi();
         }
     }
     tabs->setCurrentIndex(ModelMode);
@@ -810,8 +821,6 @@ void Workspace::load(const Asset *asset, QString key) {
     clean = revision = 0;
     if (asset)
         state.doc = Document::fromAsset(*asset);
-    else
-        primitive(state.doc.mesh, "Box", 1, {}, 0xffff);
     apply->setCurrentIndex(key == initialKey && instance >= 0 ? 1 : 0);
     hasTarget = key == initialKey && instance >= 0;
     currentKey = key;
@@ -838,7 +847,7 @@ bool Workspace::discard() {
     return (revision == clean && name->text() == savedName) || confirm(this, "Discard unsaved asset changes?");
 }
 void Workspace::leave() {
-    if ((useRecipe && !state.doc.generator.isEmpty()) || discard()) loop.quit();
+    if ((useRecipe && state.generating()) || discard()) loop.quit();
 }
 void Workspace::message(const QString &s) {
     status->setTextFormat(Qt::PlainText);
@@ -849,7 +858,10 @@ void Workspace::message(const QString &s) {
 }
 void Workspace::record(State before, bool generated) {
     // Painting the output sheet leaves the generator source untouched.
-    if (!generated && mode()!=BillboardMode) state.doc.generator = {};
+    if (!generated && mode()!=BillboardMode) {
+        state.blankGenerator = false;
+        state.doc.generator = {};
+    }
     else if (generated && name->text() == before.suggestedName) name->setText(state.suggestedName);
     if (before.doc.mesh.size() != state.doc.mesh.size()) state.uvPick.reset();
     if (mode() != BillboardMode) {
@@ -865,6 +877,7 @@ void Workspace::record(State before, bool generated) {
     }
     future.clear();
     updateUi();
+    if (state.blankGenerator) return;
     message(QString(useRecipe && generated ? "Edited · %1 faces · %2 undo steps · Generate → Use Model to continue" :
                     "Edited · %1 faces · %2 undo steps · Save to Library to keep changes").arg(state.doc.mesh.size()).arg(past.size()));
 }
@@ -886,7 +899,7 @@ void Workspace::history(bool forward) {
     auto &src = forward ? future : past;
     if (src.isEmpty()) return;
     (forward ? past : future) << state;
-    bool generating = !state.doc.generator.isEmpty() || !src.last().doc.generator.isEmpty();
+    bool generating = state.generating() || src.last().generating();
     if (generating && name->text() == state.suggestedName) name->setText(src.last().suggestedName);
     bool switchOutput=generating && state.baked!=src.last().baked;
     state = src.takeLast();
@@ -926,7 +939,26 @@ void Workspace::limitSelection() {
     state.pick.items.removeIf(
         [this](int k) { return !state.isolation.contains(state.pick.mode >= Edges ? k / 3 : k); });
 }
+void Workspace::clearGenerated() {
+    if (state.doc.generator.isEmpty()) return;
+    auto before = state;
+    state = State{};
+    state.blankGenerator = true;
+    state.recipes = before.recipes;
+    state.batches = before.batches;
+    state.doc.sheet = before.doc.sheet;
+    state.baked = before.baked;
+    displayedPart = -1;
+    record(std::move(before), true);
+    toolsPanel->open();
+    inspector->open();
+}
 void Workspace::useTool(const QString &type) {
+    if (state.generating() && type=="Delete") {
+        if (state.pick.faces(state.doc.mesh).size()==state.doc.mesh.size()) clearGenerated();
+        else message("Use Clear Model to start again or Bake to Mesh to delete individual faces.");
+        return;
+    }
     if (!state.isolation.isEmpty() &&
         !QStringList{"Paint faces", "Wireframe", "Flip winding", "Recalculate normals"}.contains(type)) {
         message("Show all faces before changing topology.");
@@ -1048,31 +1080,39 @@ void Workspace::modelUi(QHBoxLayout *page, QVBoxLayout *l, QVBoxLayout *r) {
     pivotMenu->addAction("Show Inspector", this, [this] { inspector->open(); });
     mesh->addSeparator();
     title(l, "Mesh tools");
-    operation = combo(l,
-                      {"Extrude",
-                       "Inset",
-                       "Mirror",
-                       "Duplicate",
-                       "Delete",
-                       "Merge Vertices",
-                       "Face from vertices",
-                       "Subdivide",
-                       "Bevel",
-                       "Fill Hole",
-                       "Bridge",
-                       "Join as Quad",
-                       "Split into Triangles",
-                       "Wireframe",
-                       "Flip winding",
-                       "Recalculate normals",
-                       "Cleanup",
-                       "Decimate",
-                       "Union",
-                       "Difference",
-                       "Intersection"},
-                      "Operation");
+    operation = combo(l, meshOperationNames(), "Operation");
+    addToolBarBreak();
+    meshBar = addToolBar("Mesh tools");
+    meshBar->setObjectName("AssetMeshBar");
+    meshBar->setMovable(false);
+    meshRibbon = new SceneRibbon(this, {"Mesh"}, "mesh/");
+    meshRibbon->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    meshBar->addWidget(meshRibbon);
+    meshRibbon->problems->hide();
+    QList<QPointer<QAction>> commands;
+    SceneRibbon::Group *group = nullptr;
     for (int i = 0; i < operation->count(); ++i) {
-        auto *action = mesh->addAction(operation->itemText(i), this, [this, i] {
+        const auto &spec = meshOperations[i];
+        const QString tool = spec.name;
+        const auto image = meshIcon(tool);
+        if (!group || group->name != spec.group) {
+            if (group) mesh->addSeparator();
+            group = meshRibbon->group(0, spec.group);
+        }
+        auto *run = new QAction(image, tool, meshRibbon);
+        run->setProperty("commandName", tool);
+        run->setToolTip(tool + (*spec.key ? QString(" (%1)").arg(spec.key) : QString()) + " · " + spec.hint);
+        connect(run, &QAction::triggered, this, [this, tool] {
+            if (mode()!=ModelMode || canvas->gesture!=Canvas::Idle) return;
+            operation->setCurrentText(tool);
+            useTool(tool);
+            canvas->setFocus();
+        });
+        meshActions.insert(tool, run);
+        commands << run;
+        group->action(run, tool, image, i < 3);
+        operation->setItemIcon(i, image);
+        auto *action = mesh->addAction(image, tool, this, [this, i] {
             operation->setCurrentIndex(i);
             toolsPanel->open();
             if (auto *scroll = qobject_cast<QScrollArea *>(left->currentWidget()))
@@ -1082,8 +1122,11 @@ void Workspace::modelUi(QHBoxLayout *page, QVBoxLayout *l, QVBoxLayout *r) {
         action->setCheckable(true);
         connect(mesh, &QMenu::aboutToShow, action,
                 [this, i, action] { action->setChecked(operation->currentIndex() == i); });
-        if (i == 2 || i == 10 || i == 17) mesh->addSeparator();
     }
+    meshRibbon->finish(commands);
+    if (!QSettings("PicoGameEngine","SceneStudio").contains("mesh/ribbon/state"))
+        meshRibbon->setMode(SceneRibbon::Compact);
+    searchMesh = commandSearch(meshRibbon, l, commands, "Mesh");
     amount = number(l, "Amount", .1, -10000, 10000);
     axis = combo(l, axes, "Mirror plane or duplicate axis");
     auto *hint = label(l, "Select a flat region. Amount is the distance.");
@@ -1691,7 +1734,9 @@ void Workspace::updateUi() {
     direction->setEnabled(b.count() > 0 && b.views > 1);
     sizePanels();
     apply->setVisible(hasTarget);
-    bool generating = mode() == ModelMode && !d.generator.isEmpty();
+    bool generating = mode() == ModelMode && state.generating();
+    meshBar->setVisible(mode() == ModelMode && !generating);
+    for (auto *action : meshActions) action->setEnabled(!d.mesh.isEmpty());
     colors->setVisible(!a && !generating);
     orbit->setVisible(!bb && (mode() != TextureMode || !d.mesh.isEmpty()));
     frameSelection->setVisible(!bb);
@@ -1727,7 +1772,7 @@ void Workspace::updateUi() {
         action->setVisible(!bb);
     updateContext();
     left->setCurrentIndex(generating ? 4 : int(mode()));
-    right->setCurrentIndex(generating ? 4 : int(mode()));
+    right->setCurrentIndex(generating ? (d.generator.isEmpty() ? 5 : 4) : int(mode()));
     if(!generating)libraryAction->setVisible(true);
     syncGenerator(generating);
     strip->setVisible(a || bb);
@@ -1789,8 +1834,8 @@ void Workspace::updateUi() {
                                         .arg(b.views)
                                   : "Empty");
     int bytes = 24 + c.views * (c.animated ? c.poses.size() : 1) * c.side * c.side * 9 / 8;
-    auto cost=generating?budget(d,detailProfile):QJsonObject{};
-    stats->setText(generating?QString("%1%2 / %3 triangles · %4 KiB")
+    auto cost=generating && !d.generator.isEmpty()?budget(d,detailProfile):QJsonObject{};
+    stats->setText(generating && d.generator.isEmpty() ? "Empty model" : generating?QString("%1%2 / %3 triangles · %4 KiB")
                      .arg(cost["overTarget"].toBool()?"Over target · ":"").arg(d.mesh.size()).arg(cost["target"].toInt())
                      .arg((cost["geometryBytes"].toInt()+cost["uvBytes"].toInt())/1024.,0,'f',1)
                    : bb  ? QString("%1 px   ·   %2 bytes").arg(b.side()).arg(b.bytes())
@@ -1798,7 +1843,8 @@ void Workspace::updateUi() {
                        : QString("%1 / 2048 triangles   ·   %2 faces selected")
                              .arg(d.mesh.size())
                              .arg(currentPick().faces(d.mesh).size()));
-    message(useRecipe && generating ? "Choose Generate → Use Model to return to the original draft."
+    message(generating && d.generator.isEmpty() ? "Choose a generator or preset in Generate → Generators."
+            : useRecipe && generating ? "Choose Generate → Use Model to return to the original draft."
             : generating ? "Right-drag to orbit. Save to keep settings. Manual edits bake the mesh."
             : state.staleBake ? "Source changed since baking. Review the frames or bake again in Animation."
             : bb && hasTarget ? "Choose Save as new asset or apply the billboard to scene objects."

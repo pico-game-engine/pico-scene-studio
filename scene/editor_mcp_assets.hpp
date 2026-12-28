@@ -1,5 +1,6 @@
 #pragma once
 #include "asset_generator.hpp"
+#include "mesh_operations.hpp"
 #include <QPainter>
 
 namespace studio_mcp {
@@ -91,7 +92,7 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
             spec["name"]=f.label;
             controls.append(spec);
         }
-        return {{"profiles",Arr::fromStringList(author::detailProfiles())},{"styles",styles},{"sources",Arr::fromStringList(author::componentSources())},{"componentFields",controls},
+        return {{"meshOperations",Arr::fromStringList(author::meshOperationNames())},{"profiles",Arr::fromStringList(author::detailProfiles())},{"styles",styles},{"sources",Arr::fromStringList(author::componentSources())},{"componentFields",controls},
                 {"graphOperations",Arr{"create","add","edit","remove"}},{"generators",entries},{"modes",Arr::fromStringList(author::variationModes())},{"maxCount",author::variationCount.maximum},{"commonFields",common},{"revision",revision}};
     }
     const bool generate=name=="asset.generate";
@@ -147,6 +148,11 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
         }
         author::Document doc;
         auto draft=args["recipe"].toObject();
+        if(generate && preview && args["recipe"].isObject() && draft.isEmpty() && !args.contains("commands") &&
+           !args.contains("style") && !args.contains("colors") && !args.contains("profile") && !args.contains("mode") &&
+           !args.contains("count") && !args.contains("batchSeed") && !args.contains("bakeBillboard") &&
+           !args.contains("walk") && !args.contains("directions") && !args.contains("size"))
+            return {{"recipe",Obj{}},{"triangles",0},{"revision",revision}};
         if(generate) {
             if(args.contains("style")) draft=author::styledRecipe(draft,args["style"].toInt(-1),args["colors"].toArray());
             else if(args.contains("colors"))return error("Choose Custom style with six colors.");
@@ -184,7 +190,32 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
                 }
                 if(pick.items.isEmpty()) return error("Choose at least one face.");
             } else pick.all(doc.mesh);
-            if(!args.contains("scale") && !args.contains("offset") && !args.contains("color") &&
+            if (args.contains("operation")) {
+                const auto op=args["operation"].toString();
+                if (!author::meshOperationNames().contains(op)) return error("Choose a mesh operation from asset.generators.");
+                const int axis=args["axis"].toInt(-1);
+                const double amount=args["amount"].toDouble(10001);
+                if ((args.contains("axis") && (axis<0 || axis>2)) ||
+                    (args.contains("amount") && !(amount>=-10000 && amount<=10000)))
+                    return error("Choose axis 0–2 and Amount between -10000 and 10000.");
+                if (args.contains("edges") || args.contains("vertices")) {
+                    if (args.contains("faces") || (args.contains("edges") && args.contains("vertices")))
+                        return error("Use one selection mode.");
+                    pick.mode=args.contains("edges") ? author::Edges : author::Vertices;
+                    pick.items.clear();
+                    for (auto v:args[pick.mode==author::Edges ? "edges" : "vertices"].toArray()) {
+                        const int i=v.toInt(-1);
+                        if (i<0 || i>=doc.mesh.size()*3) return error("Unknown triangle corner.");
+                        author::Pick selected;
+                        selected.mode=pick.mode;
+                        selected.select(doc.mesh, i/3, i%3, false);
+                        pick.items.unite(selected.items);
+                    }
+                    if (pick.items.isEmpty()) return error("Choose a triangle corner.");
+                }
+            } else if (args.contains("edges") || args.contains("vertices") || args.contains("axis") || args.contains("amount"))
+                return error("Supply a mesh operation.");
+            if(!args.contains("operation") && !args.contains("scale") && !args.contains("offset") && !args.contains("color") &&
                !args.contains("removePart") && !args.contains("animation") && !args.contains("texture") && !args.contains("projectUV") && !args["bakeBillboard"].toBool())
                 return error("Supply a model edit or request a billboard bake.");
             if(args.contains("scale") || args.contains("offset")) {
@@ -217,6 +248,15 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
                 if(axis< -1 || axis>2) return error("Choose -1 for automatic projection or axis 0–2.");
                 author::project(doc.mesh,pick.faces(doc.mesh),axis);
                 doc.mapped=true;
+            }
+            if (args.contains("operation")) {
+                const auto op=args["operation"].toString();
+                author::modelTool(doc,pick,op,args["amount"].toDouble(op=="Decimate" ? 50 : .1),args["axis"].toInt(0),0xffff);
+                if (doc.mesh.isEmpty()) {
+                    if (preview && !args["bakeBillboard"].toBool() && !args.contains("id") && !args.contains("all"))
+                        return {{"recipe",Obj{}},{"triangles",0},{"revision",revision}};
+                    return error("An empty draft cannot be saved or assigned.");
+                }
             }
             doc.generator={};
         }

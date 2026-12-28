@@ -230,11 +230,12 @@ QJsonObject Editor::workspaceTool(const QString &name,const QJsonObject &args,co
     if(args.contains("workspace")) {
         Obj result;
         QString issue;
-        if(args["workspace"]=="generator") {
+        if(args["workspace"]=="generator" || args["workspace"]=="mesh") {
             author::Workspace workspace(this,library,{},-1);
-            issue=workspace.generatorRibbon->settingsCommand(args,result);
+            auto *ribbon=args["workspace"]=="mesh" ? workspace.meshRibbon : workspace.generatorRibbon;
+            issue=ribbon->settingsCommand(args,result);
         } else if(args["workspace"]=="sprite") issue=sprites::ribbonSettings(args,result);
-        else return error("Choose workspace sprite or generator, or omit it for the scene.");
+        else return error("Choose workspace sprite, mesh or generator, or omit it for the scene.");
         if(!issue.isEmpty())return error(issue);
         return result;
     }

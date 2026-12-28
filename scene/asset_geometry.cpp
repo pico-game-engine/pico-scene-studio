@@ -672,6 +672,11 @@ void modelTool(Document &doc, Pick &pick, const QString &op, double amount, int 
         V n = m[*ids.begin()].normal(), p = pick.center(m);
         for (int i : ids)
             require(V::dotProduct(n, m[i].normal()) > .9999, "Select a flat region with consistent winding.");
+        // The bounding-box center of a right triangle can lie on its hypotenuse.
+        if (op == "Inset" && ids.size() == 1) {
+            const auto &face = m[*ids.begin()];
+            p = (face.v[0].p + face.v[1].p + face.v[2].p) / 3.f;
+        }
         float radius = 1e20;
         for (auto &[e, list] : links)
             if (list.size() == 1) radius = qMin(radius, p.distanceToLine(e.a, (e.b - e.a).normalized()));

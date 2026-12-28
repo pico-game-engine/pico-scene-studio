@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><title>Asset Editor • Create a model and edit placed objects</title></head>
 <body>
 <h1>Model a prop in the scene editor</h1>
-<p>Choose <b>Design → Asset Editor</b> beside <b>Add Asset</b>. A single selected free prop opens as a copy. With no prop selected you start with a box. You can also use <b>New Asset…</b> or <b>Edit Asset…</b> in the <a href="01-assets.html">Asset Library</a>.</p>
+<p>Choose <b>Design → Asset Editor</b> beside <b>Add Asset</b>. A single selected free prop opens as a copy. With no prop selected you start with an empty canvas. Choose a primitive such as <b>Box</b> and click <b>Add</b>. You can also use <b>New Asset…</b> or <b>Edit Asset…</b> in the <a href="01-assets.html">Asset Library</a>.</p>
 <p>Choose <a href="32-generator.html">File → Generate Asset…</a> to browse the model catalog. Choose <a href="32-generator.html#graph">Build with Nodes</a> to combine components and expose settings. Select a thumbnail, set locks and click <b>Generate Batch</b>. Drag a variation into the scene or choose <b>Save to Library</b>. Choose <b>Bake to Mesh</b> to switch to the modeling tools below.</p>
 <h2>Use Blender for a model edit</h2>
 <ol>
@@ -24,7 +24,7 @@
 <li>To use the left button, choose <b>Orbit</b> at the left of the bottom bar, then drag. Choose <b>Pan</b> to slide the view. Press <b>Esc</b> or click the active button again to resume editing.</li>
 <li>Middle-drag to pan or roll the wheel over a detail to zoom toward it. Hold <b>Ctrl + Shift</b> and middle-drag up to zoom in or down to zoom out. Choose <b>Frame Selection</b> or press <b>F</b> to orbit around a selected part. <b>Fit</b> or a middle-button double-click brings the whole model back into view.</li>
 </ol>
-<p><img src="images/asset-orbit.png" width="640" alt="The Orbit button highlighted below the crate and the green pivot showing where the view rotates"></p>
+<p><img src="images/asset-orbit.png" width="640" alt="The Orbit button highlighted below the crate and the Orbit indicator above it"></p>
 <p>Drag the round orientation gizmo to orbit, or click an axis to look along it. Orbiting from an aligned view such as <b>Top</b> or <b>Back</b> switches to <b>Orthographic</b>. In <b>Quad View</b>, an orbit drag in any pane rotates the bottom-right perspective view. The other three panes keep their fixed axes.</p>
 <p>Use <b>Display</b> for shading, <b>Show Grid</b>, <b>Orientation</b>, <b>Normals</b>, <b>Edge lengths</b> and <b>Backface culling</b>. With <b>Vertices</b> selected, turn on <b>Vertex info</b> and pick a vertex to see its X, Y and Z coordinates.</p>
 <h2>Change one of two crates</h2>
@@ -44,7 +44,7 @@
 </ol>
 <p>The magnet under <b>Modify</b> opens <b>Snapping</b>. Choose a distance to move in steps when dragging an axis. Rotation rings snap to 15° increments. Choose <b>Off</b> to move freely. The neighboring <b>Mesh tools</b> menu also offers <b>Selection</b> and <b>Pivot</b> commands.</p>
 <p>For <b>Bevel</b> pick one shared edge. <b>Fill Hole</b> needs one boundary loop and <b>Bridge</b> needs two with equal edge counts. For <b>Union</b>, <b>Difference</b> or <b>Intersection</b>, select one closed solid. The remaining faces form the second solid. Difference subtracts the second from the first. <b>Decimate</b> uses Amount as the percentage to keep and stops if further collapses are unsafe. <b>Cleanup</b> removes duplicate and degenerate faces.</p>
-<p>Choose <b>File → New</b> for a fresh box or <b>File → Open Library Asset…</b> to open the <b>Library</b> dock. Search the same previews and Favorites as in the scene. Select an entry and click <b>Open</b> to load a copy. Right-click a result to <a href="01-assets.html#menu">manage library entries</a>. <b>Delete from Library…</b> always asks for confirmation and keeps the current draft. Use <b>Edit → Undo</b> and <b>Edit → Redo</b> while editing. <b>Return to Scene</b> leaves without applying the draft. <a href="06-files.html">File → Save Project…</a> writes editable source. Continue with <a href="25-textures.html">Texture</a> or <a href="26-animation.html">Animation</a>.</p>
+<p>Choose <b>File → New</b> for an empty model or <b>File → Open Library Asset…</b> to open the <b>Library</b> dock. Search the same previews and Favorites as in the scene. Select an entry and click <b>Open</b> to load a copy. Right-click a result to <a href="01-assets.html#menu">manage library entries</a>. <b>Delete from Library…</b> always asks for confirmation and keeps the current draft. Use <b>Edit → Undo</b> and <b>Edit → Redo</b> while editing. <b>Return to Scene</b> leaves without applying the draft. <a href="06-files.html">File → Save Project…</a> writes editable source. Continue with <a href="25-textures.html">Texture</a> or <a href="26-animation.html">Animation</a>.</p>
 <h2>Check an edit before saving</h2>
 <ol>
 <li>Edit the model or texture. Read the status line for the face count and available undo steps. Use <b>Check UVs</b> when checking texture coordinates.</li>
@@ -53,9 +53,17 @@
 <h2>Use the model pie menu</h2>
 <ol>
 <li>Open a crate in <b>Model</b>. Right-click without dragging, or focus the canvas and press <b>Shift+F10</b> or the <b>Menu</b> key.</li>
-<li>Choose <b>Select all</b>. The visible model geometry becomes selected.</li>
-<li>Open the wheel again and choose <b>Rotate</b>. The rotation handles appear on the selection.</li>
+<li>The default slices are <b>Move</b>, <b>Rotate</b>, <b>Scale</b>, <b>Duplicate</b>, <b>Extrude</b>, <b>Inset</b>, <b>Bevel</b> and <b>Delete</b>. Press Esc to dismiss. Under <b>Options → Pie Menu Editor… → Asset model</b> you can also choose Frame, Quad View, Select all, Mirror or Subdivide. Saved custom wheels keep their slots.</li>
+<li>Select <b>Quads</b>, click one side, then right-click and choose <b>Extrude</b>. The face moves out by <b>Amount</b>. Press Ctrl+Z to restore the crate.</li>
 </ol>
-<p><b>Duplicate</b> and <b>Remove</b> require a geometry selection. They are disabled while faces are isolated or the model has an active animation clip. Hover over the slice for the reason.</p>
+<p><img src="images/mesh-pie.png" width="780" alt="The Asset model wheel above a selected quad. Extrude and Inset are available. Bevel requires Edges mode."></p>
+<h2>Run a mesh tool directly</h2>
+<ol>
+<li>Choose <b>Box → Add</b> in an empty model. In <b>Quads</b> mode select the top. Set <b>Amount</b> in Tools to 0.1.</li>
+<li>Click <b>Inset</b> on the <b>Mesh</b> ribbon, then <b>Extrude</b>. A raised panel appears. Each icon runs immediately. Use <b>Modify → Mesh tools</b> to choose an operation and review its settings before clicking <b>Apply tool</b>.</li>
+<li>In the canvas use <b>E</b> for Extrude, <b>I</b> for Inset, <b>Shift+D</b> for Duplicate and <b>Delete</b> to remove selected faces. For <b>Ctrl+B</b> (Bevel), switch to <b>Edges</b> and select one shared edge. Use Ctrl+A to select all and F to frame.</li>
+<li>Find hidden commands under <b>More…</b> or press <b>Ctrl+Shift+P</b> to search. Press F10 for key tips. Right-click a ribbon command to pin it. Switch between Compact and Expanded in <b>Ribbon</b> to see icons or more labels.</li>
+</ol>
+<p><b>Duplicate</b> and <b>Delete</b> require a geometry selection. They are disabled while faces are isolated or the model has an active animation clip. Hover over the slice for the reason.</p>
 <p><a href="51-mcp.html#models">Generate a model and edit its triangles with MCP tools</a>.</p>
 </body></html>

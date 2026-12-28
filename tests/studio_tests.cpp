@@ -5119,13 +5119,41 @@ fi
         CHECK(asset.mode()==author::ModelMode && !asset.state.doc.mesh.isEmpty());
         asset.state.pick.items.clear();
         asset.updateUi();
-        choose(asset.canvas,"Select all",{"Duplicate","Remove"});
+        CHECK(asset.meshActions.size()==21);
+        for (auto *action:asset.meshActions)
+            CHECK(!action->icon().isNull() && !action->toolTip().isEmpty());
+        choose(asset.canvas,"",{"Duplicate","Delete","Extrude","Inset","Bevel"});
         keyboard(asset.canvas);
+        asset.state.pick={author::Triangles,{0}};
+        asset.updateUi();
+        const int beforeMesh=asset.state.doc.mesh.size();
+        asset.resize(920,680);
+        QTest::qWait(70);
+        for (auto tool:{"Extrude","Inset","Bevel"}) {
+            bool shown=false;
+            for (auto *button:asset.meshRibbon->findChildren<QToolButton*>())
+                if (button->defaultAction()==asset.meshActions[tool] && button->isVisible()) shown=true;
+            CHECK(shown);
+        }
+        choose(asset.canvas,"Extrude",{"Bevel"});
+        QTest::keyClick(asset.canvas,Qt::Key_F10,Qt::ShiftModifier);
+        CHECK(asset.state.doc.mesh.size()==beforeMesh+6);
+        asset.history(false);
+        QTest::keyClick(asset.canvas,Qt::Key_I);
+        CHECK(asset.state.doc.mesh.size()==beforeMesh+6);
+        asset.history(false);
+        asset.meshActions["Subdivide"]->trigger();
+        CHECK(asset.state.doc.mesh.size()>beforeMesh);
+        asset.history(false);
+        QTest::keyClick(asset.canvas,Qt::Key_A,Qt::ControlModifier);
         CHECK(!asset.state.pick.items.isEmpty());
         asset.state.isolation=asset.state.pick.faces(asset.state.doc.mesh);
-        choose(asset.canvas,"Rotate",{"Duplicate","Remove"});
-        keyboard(asset.canvas);
+        choose(asset.canvas,"Rotate",{"Duplicate","Delete","Extrude"});
+        QTest::keyClick(asset.canvas,Qt::Key_Menu);
         CHECK(asset.canvas->gizmo.currentTool()==TransformTool::Rotate);
+        savePie(P::Asset,{C::Frame,C::Quad,C::Select,C::Remove});
+        choose(asset.canvas,"Select all");
+        keyboard(asset.canvas);
         asset.hide();
 
         w.setDocument(starterWorld(Starter::Tiles).rooms.first(),{},{});
@@ -6242,7 +6270,7 @@ fi
         w.show();
         bool foundNew=false;
         for(auto *b:w.findChildren<QAbstractButton*>())if(b->text()=="New") {
-            CHECK(studio_hints::describe(b,{}).contains("box"));
+            CHECK(studio_hints::describe(b,{}).contains("empty"));
             foundNew=true;
         }
         CHECK(foundNew);
@@ -6258,7 +6286,10 @@ fi
             qFatal("Missing command %s", qPrintable(label));
         };
         auto &doc = w.state.doc;
+        CHECK(doc.mesh.isEmpty() && !w.state.generating());
         w.startGenerator();
+        CHECK(doc.mesh.isEmpty() && w.state.generating());
+        w.regenerate(author::generators().first().defaults());
         w.tabs->setCurrentIndex(author::TextureMode);
         const auto recipe = doc.generator;
         CHECK(!recipe.isEmpty() && doc.mapped);
@@ -6293,6 +6324,8 @@ fi
             CHECK(w.status->text().contains("Create a mesh") && !doc.mapped && w.revision == emptyRevision);
         }
         w.load(nullptr);
+        author::primitive(doc.mesh, "Box", 1, {}, 0xffff);
+        w.state.pick.all(doc.mesh);
         w.tabs->setCurrentIndex(author::TextureMode);
         click("Apply UV transform");
         CHECK(doc.mapped && w.revision == 1);
@@ -6560,11 +6593,27 @@ fi
         }
         QTimer::singleShot(90, [&] {
             auto *w = static_cast<Workspace *>(host.findChild<QWidget *>("AssetWorkspace"));
-            CHECK(w && !w->state.doc.generator.isEmpty());
+            CHECK(w && w->state.generating() && w->state.doc.mesh.isEmpty());
             auto *kind = w->findChild<QListWidget *>("GeneratorKind");
             auto choose = [kind](const QString &type) {
                 kind->itemClicked(kind->findItems(type, Qt::MatchStartsWith).first());
             };
+            CHECK(kind && kind->isVisible() && kind->currentRow()==-1);
+            CHECK(!w->findChild<QAction *>("GenerateBatch")->isEnabled());
+            choose("Tree");
+            auto original=w->state.doc.generator;
+            QTest::keyClick(w->canvas,Qt::Key_A,Qt::ControlModifier);
+            QTest::keyClick(w->canvas,Qt::Key_Delete);
+            CHECK(w->state.doc.mesh.isEmpty() && w->state.generating() && kind->isVisible());
+            w->toolsPanel->toggleAction()->trigger();
+            CHECK(!kind->isVisible());
+            w->toolsPanel->toggleAction()->trigger();
+            CHECK(kind->isVisible() && w->state.doc.generator.isEmpty());
+            w->history(false);
+            CHECK(w->state.doc.generator==original);
+            w->history(true);
+            CHECK(w->state.doc.mesh.isEmpty() && w->state.generating());
+            choose("Tree");
             auto *seed = w->findChild<QDoubleSpinBox *>("GeneratorSeed");
             CHECK(kind && seed && kind->currentRow() == 0 && seed->value() == 42);
             auto *advanced=w->findChild<QCheckBox *>("GeneratorAdvanced");

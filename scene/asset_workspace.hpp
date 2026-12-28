@@ -29,6 +29,8 @@ namespace author {
 enum Mode { ModelMode, TextureMode, AnimationMode, BillboardMode };
 enum Apply { LibraryOnly, One, All };
 struct State {
+    bool blankGenerator = false;
+    bool generating() const { return blankGenerator || !doc.generator.isEmpty(); }
     QString suggestedName = "New asset";
     Document doc;
     QMap<QString, QJsonObject> recipes;
@@ -49,7 +51,9 @@ class Workspace : public QMainWindow {
     std::function<void(QJsonObject)> useRecipe;
     QString companionKey;
     QString detailProfile="Standard";
-    SceneRibbon *generatorRibbon = nullptr;
+    SceneRibbon *generatorRibbon = nullptr, *meshRibbon = nullptr;
+    QToolBar *meshBar = nullptr;
+    QMap<QString, QAction *> meshActions;
     struct GeneratorSession {
         State state;
         QString name;
@@ -123,7 +127,9 @@ class Workspace : public QMainWindow {
     void placeRecipe(const QJsonObject &, bool drag);
     void regenerate(QJsonObject recipe);
     std::function<void(bool)> syncGenerator;
-    std::function<void()> searchGenerator;
+    std::function<void()> searchGenerator, searchMesh;
+    std::function<void()> commandSearch(SceneRibbon *, QVBoxLayout *, const QList<QPointer<QAction>> &, QString);
+    void clearGenerated();
     void change(const std::function<void()> &fn);
     void history(bool forward);
     void chooseColor(QRgb color);

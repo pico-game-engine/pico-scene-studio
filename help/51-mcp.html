@@ -178,6 +178,12 @@
 <li>Repeat without preview. Pass the returned <code>asset</code> to <code>scene.place</code> with <code>x</code> set to 3 and <code>z</code> set to 2. Find the new prop ID in <code>scene.objects</code>. Use <code>asset.inspect</code> with <code>geometry</code> set to true to see its triangles.</li>
 <li>Call <code>asset.edit</code> with the model key, prop <code>id</code>, name <b>Painted Pine</b>, <code>faces</code> set to <code>[0]</code> and <code>color</code> set to <code>#268058</code>. The prop should now use a new model with its first triangle painted. Undo restores the previous model on the prop. The original model remains available.</li>
 </ol>
+<h3>Use the Mesh ribbon through MCP</h3>
+<ol>
+<li>List <code>meshOperations</code> with <code>asset.generators</code>. Use <code>studio.layout</code> with <code>workspace="mesh"</code> for the ribbon and <code>studio.pie</code> for the <code>asset</code> wheel. For an empty generator preview use <code>asset.generate</code> with a name, revision, <code>recipe={}</code> and <code>preview=true</code>. This returns zero triangles and creates no library entry.</li>
+<li>Inspect <code>crate</code> with <code>asset.inspect</code> and <code>geometry=true</code>. Call <code>asset.edit</code> with the current revision, <code>asset="crate"</code>, a new name, <code>operation="Extrude"</code>, <code>faces=[0]</code>, <code>amount=0.1</code> and <code>preview=true</code>. Expect six extra triangles. Omit preview to create a copy. Supply the original prop ID for an undoable replacement.</li>
+<li>For edge or vertex tools use <code>edges</code> or <code>vertices</code> instead of faces. Each number is three times the triangle index plus the corner index (0–2). The edge runs to the next corner. Mirror and Duplicate take <code>axis</code> 0, 1 or 2 for X, Y or Z.</li>
+</ol>
 <p>For a mesh edit you can also supply <code>scale</code> and <code>offset</code> as three numbers each. Manual edits bake the procedural recipe. Use <code>all</code> with an instance ID to replace matching unlocked, free instances. Without an ID you get a separate model.</p>
 <p>Generated and edited models stay in the session until you save a scene that uses them. Set <code>saveToLibrary</code> to true to keep a reusable copy in your local library. <code>asset.organize</code> changes <code>category</code> and <code>favorite</code> with explicit <code>confirm</code>. Library writes are separate from scene Undo.</p>
 <h3 id="generator-output">Render or simplify a generator recipe</h3>

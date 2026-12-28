@@ -1,4 +1,5 @@
 #include "asset_workspace.hpp"
+#include "mesh_operations.hpp"
 #include "editor_view.hpp"
 #include "pie_menu.hpp"
 #include "canvas_panel.hpp"
@@ -211,7 +212,8 @@ void Canvas::drawModel(QPainter &p, QRect area, int index, int kind, const Mesh 
         p.drawText(12, index == 0 && w.mode() != TextureMode ? 53 : 21,
                    QStringList{"Perspective", "Orthographic", "Top", "Left", "Front"}[kind]);
     }
-    if (m.isEmpty()) p.drawText(QRect(QPoint(), area.size()), Qt::AlignCenter, "Choose a primitive and click Add");
+    if (m.isEmpty()) p.drawText(QRect(QPoint(), area.size()), Qt::AlignCenter,
+        w.state.generating() ? "Choose a generator or preset" : "Choose a primitive and click Add");
     p.restore();
 }
 QImage &Canvas::image() {
@@ -614,13 +616,24 @@ void Canvas::keyPressEvent(QKeyEvent *e) {
         QWidget::keyPressEvent(e);
         return;
     }
+    if (gesture!=Idle) return;
+    if (e->key()==Qt::Key_Menu || (e->key()==Qt::Key_F10 && e->modifiers()==Qt::ShiftModifier)) {
+        if (!e->isAutoRepeat()) pie(mapToGlobal(rect().center()));
+        return;
+    }
     if (e->matches(QKeySequence::SelectAll)) {
         w.state.pick.all(w.state.doc.mesh);
         w.updateUi();
-    } else if (e->key() == Qt::Key_Delete)
-        w.useTool("Delete");
-    else
+    } else {
+        for (const auto &op : meshOperations) {
+            if (!*op.key || (w.state.generating() && e->key()!=Qt::Key_Delete)) continue;
+            if (QKeySequence(e->keyCombination()) == QKeySequence(op.key)) {
+                if (!e->isAutoRepeat()) w.meshActions.value(op.name)->trigger();
+                return;
+            }
+        }
         QWidget::keyPressEvent(e);
+    }
 }
 void Canvas::contextMenuEvent(QContextMenuEvent *e) {
     // Mouse release already distinguishes a right click from an orbit drag.
@@ -640,8 +653,8 @@ void Canvas::pie(QPoint point) {
         action->setEnabled(button->isEnabled());
         actions[tools[i]]=action;
     }
-    actions[C::Duplicate] = menu.addAction("Duplicate", this, [this] { w.useTool("Duplicate"); });
-    actions[C::Remove] = menu.addAction("Remove", this, [this] { w.useTool("Delete"); });
+    const QMap<C,QString> geometryTools{{C::Duplicate,"Duplicate"}, {C::Remove,"Delete"},
+        {C::Extrude,"Extrude"}, {C::Inset,"Inset"}, {C::Bevel,"Bevel"}, {C::Subdivide,"Subdivide"}, {C::Mirror,"Mirror"}};
     actions[C::Frame] = menu.addAction("Frame", this, [this] { fit(true); });
     actions[C::Quad] =
         menu.addAction("Quad View", this, [this] { w.camera->setCurrentIndex(view == Quad ? Perspective : Quad); });
@@ -657,9 +670,15 @@ void Canvas::pie(QPoint point) {
     if (state.pick.faces(state.doc.mesh).isEmpty()) reason="Select geometry first.";
     else if (!state.isolation.isEmpty()) reason="Show all faces before changing topology.";
     else if (state.doc.clip.active()) reason="Clear parts and poses before changing topology.";
-    for (auto cmd:{C::Duplicate,C::Remove}) {
-        actions[cmd]->setEnabled(reason.isEmpty());
-        actions[cmd]->setStatusTip(reason);
+    for (auto it=geometryTools.cbegin(); it!=geometryTools.cend(); ++it) {
+        auto *source = w.meshActions.value(it.value());
+        auto *action = menu.addAction(source->icon(), it.value(), source, &QAction::trigger);
+        auto why = reason;
+        if (why.isEmpty() && it.key()==C::Bevel && state.pick.mode!=Edges)
+            why = "Pick a shared edge in Edges mode.";
+        action->setEnabled(why.isEmpty());
+        action->setStatusTip(why);
+        actions[it.key()] = action;
     }
     showPieMenu(this, point, PieContext::Asset, actions);
 }

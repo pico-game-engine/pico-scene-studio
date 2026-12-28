@@ -6,6 +6,16 @@
 
 **Follow-up** · The [seven-lane update](FOUNDRY_VALIDATION.md) moved Apply and Cancel to the top of the existing Beatmap dock and added rhythm-specific package instructions. The observations below describe the earlier build.
 
+## Asset creation and model wheel
+
+The old Generate Asset command chose Tree before the creator made a choice. Deleting its faces erased the recipe, which also hid the catalog. A separate empty generator state now keeps the same Tools and Inspector panels open. New Asset also starts empty. A saved or placed model still resumes through Generate Asset, with File → New available for a fresh draft.
+
+For the [model wheel](help/24-asset-editor.html), Studio has no command frequency data. [MeshFlow, Table 1](https://cse.taylor.edu/~jdenning/projects/meshflow/meshflow_acm.pdf#page=3) covers five tutorial-based Blender models. Across them, selection accounts for 9,916 operations and transforms for 6,230. The group covering extrusion, deletion, subdivision and loop cuts has 751 in total. Individual command counts are unavailable. The [Blender mesh toolbar](https://docs.blender.org/manual/en/latest/modeling/meshes/tools/toolbar.html) also gives Inset and Bevel direct access.
+
+We kept Move, Rotate, Scale, Duplicate and Delete in their old positions. Extrude, Inset and Bevel replace Frame, Quad View and Select all on the default model wheel. The latter three remain available in the pie editor alongside Mirror and Subdivide. F, the view selector and Ctrl+A cover them outside the wheel. This is a design choice for quick face and edge editing. The scene and node wheels are unchanged.
+
+The compact Mesh ribbon uses the generator ribbon’s key tips, overflow, pins and search behavior. Its actions, pie and canvas keys share the existing Amount, axis, geometry validation and Undo path. The Mesh tools menu still lets a creator review settings first. MCP uses the same mesh operations through [asset.edit](help/51-mcp.html#models). The checks cover saved wheels, disabled slices, an empty generator, closing and reopening Tools, baking and undoing, a single triangular inset and a generated project reopened from the library.
+
 ## What was checked
 
 The working tree based on `d5eba73` includes the in-progress recovery and rhythm changes. On Linux, nine disposable profiles ran the Qt editor using its offscreen platform, UI controls and screen captures. The sample covered an empty Rhythm Game, Beat Foundry, Beacon Run, Gem Trail, the King rebuild, Moon Vault, Arena and Village. Beat Foundry was also opened at 150% scaling. The default logical window was 1320 × 700. All eight projects were queried through `studio.problems` and `build.check`. The command list contained 158 entries per profile. Availability depends on the active scene.

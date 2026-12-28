@@ -1,6 +1,7 @@
 #pragma once
 #include "appearance.hpp"
 #include <QPainter>
+#include <QPainterPath>
 
 // Draw on the same 24-unit grid as the scene tools. editorToolIcon applies
 // the current theme and disabled color whenever the toolbar is repainted.
@@ -302,5 +303,64 @@ inline QIcon icon(Icon kind, bool accent = false) {
     }
     p.end();
     return editorToolIcon(mask, accent);
+}
+inline QIcon meshIcon(const QString &tool) {
+    if (tool == "Duplicate") return icon(Icon::Duplicate);
+    if (tool == "Delete") return icon(Icon::Delete);
+    if (tool == "Mirror") return icon(Icon::Mirror);
+    QPixmap mask(48, 48);
+    mask.fill(Qt::transparent);
+    QPainter p(&mask);
+    p.scale(2, 2);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(QPen(Qt::white, 1.65, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    auto line = [&](QPolygonF points) { p.drawPolyline(points); };
+    if (tool == "Extrude") {
+        line({{3,11},{12,8},{21,11},{12,14},{3,11},{3,18},{12,21},{21,18},{21,11}});
+        p.drawLine(12,14,12,21);
+        line({{8,5},{12,1},{16,5}});
+        p.drawLine(12,1,12,10);
+    } else if (tool == "Bevel") {
+        line({{3,21},{3,3},{14,3},{21,10},{21,21},{3,21}});
+        line({{9,3},{21,15}});
+    } else if (tool == "Merge Vertices") {
+        for (int x : {3,21}) for (int y : {3,21}) p.drawLine(x,y,12,12);
+        p.setBrush(Qt::white);
+        p.drawEllipse(9,9,6,6);
+    } else if (tool == "Face from vertices" || tool == "Decimate") {
+        line({{3,20},{12,4},{21,20},{3,20}});
+        if (tool == "Decimate") line({{7,12},{17,12},{12,20},{7,12}});
+        else for (QPoint pt : {QPoint(3,20), QPoint(12,4), QPoint(21,20)}) p.drawEllipse(pt,2,2);
+    } else if (tool == "Bridge") {
+        for (int x : {2,16}) p.drawEllipse(x,4,6,16);
+        for (int y : {4,12,20}) p.drawLine(5,y,19,y);
+    } else if (tool == "Cleanup") {
+        line({{21,3},{13,11},{9,9},{2,17},{13,21},{16,14},{13,11}});
+        p.drawLine(7,18,10,14);
+    } else if (tool == "Flip winding" || tool == "Recalculate normals") {
+        line({{2,16},{12,12},{22,16},{12,21},{2,16}});
+        p.drawLine(12,3,12,16);
+        if (tool == "Flip winding") line({{8,11},{12,16},{16,11}});
+        else line({{8,7},{12,3},{16,7}});
+    } else if (tool == "Union" || tool == "Intersection" || tool == "Difference") {
+        QPainterPath a,b;
+        a.addEllipse(1,5,14,14);
+        b.addEllipse(9,5,14,14);
+        p.drawPath(a);
+        p.drawPath(b);
+        p.fillPath(tool=="Union" ? a+b : tool=="Difference" ? a-b : a&b, Qt::white);
+    } else {
+        p.drawRect(3,3,18,18);
+        if (tool=="Inset") p.drawRect(8,8,8,8);
+        if (tool=="Subdivide") {
+            p.drawLine(3,12,21,12);
+            p.drawLine(12,3,12,21);
+        }
+        if (tool=="Split into Triangles" || tool=="Wireframe") p.drawLine(3,21,21,3);
+        if (tool=="Wireframe") p.drawLine(3,3,21,21);
+        if (tool=="Fill Hole") p.fillRect(7,7,10,10,Qt::white);
+    }
+    p.end();
+    return editorToolIcon(mask);
 }
 } // namespace author

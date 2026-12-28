@@ -126,7 +126,7 @@ void Workspace::generatorUi() {
             if(accepted)++visible;
         }
         noMatch->setVisible(!visible);
-        star->setChecked(favorites.contains(state.doc.generator["kind"].toString()));
+        star->setChecked(favorites.contains(state.doc.generator.value("kind").toString()));
     };
     auto reloadLibrary = [=] {
         while(catalog->count()>generators().size())delete catalog->takeItem(catalog->count()-1);
@@ -146,8 +146,9 @@ void Workspace::generatorUi() {
         if(index>=generators().size())return catalog->item(index)->data(Qt::UserRole).toJsonObject();
         const auto &g=generators().at(index);
         auto current=state.doc.generator;
-        if (current["kind"]==g.name)return current;
+        if (current.value("kind")==g.name)return current;
         if(state.recipes.contains(g.name))return state.recipes.value(g.name);
+        if(current.isEmpty())return g.defaults();
         auto next=g.defaults(current["seed"].toInt());
         return current["style"].toInt()?styledRecipe(next,current["style"].toInt(),current["colors"].toArray()):next;
     };
@@ -157,7 +158,7 @@ void Workspace::generatorUi() {
         if(!issue.isEmpty())message(issue);
         filterCatalog();
     };
-    connect(star,&QToolButton::clicked,this,[=](bool on){favorite(state.doc.generator["kind"].toString(),on);});
+    connect(star,&QToolButton::clicked,this,[=](bool on){favorite(state.doc.generator.value("kind").toString(),on);});
     auto forget = [=](QString key) {
         if(!confirm(this,"Remove the saved generator preset "+key+"?"))return;
         auto issue=saved_items::forget("preset",key);
@@ -172,7 +173,7 @@ void Workspace::generatorUi() {
         } else {
             auto key=catalog->item(i)->data(Qt::UserRole+2).toString();
             auto saved=chooseRecipe(i);
-            menu.addAction("Use Style on Current Model",[this,saved] {
+            if(!state.doc.generator.isEmpty())menu.addAction("Use Style on Current Model",[this,saved] {
                 regenerate(styledRecipe(state.doc.generator,saved["style"].toInt(),saved["colors"].toArray()));
             });
             menu.addAction("Remove Preset…",[=]{forget(key);});
@@ -211,7 +212,7 @@ void Workspace::generatorUi() {
     connect(presets, &QMenu::aboutToShow, this, [this, presets, reloadLibrary, forget] {
         presets->clear();
         const auto saved = generatorPresets();
-        presets->addAction("Save Preset…", this, [this,reloadLibrary]() {
+        if(!state.doc.generator.isEmpty())presets->addAction("Save Preset…", this, [this,reloadLibrary]() {
             draft_input::text(this,"Save Preset","Preset name",{},[this,reloadLibrary,generator=state.doc.generator](QString text)->QString{
                 if(state.doc.generator!=generator)return "Generator changed. Reopen Save Preset.";
                 bool replace=generatorPresets().contains(text);
@@ -225,7 +226,7 @@ void Workspace::generatorUi() {
             auto *remove=presets->addMenu("Remove Preset…");
             for(const auto &key:saved.keys())remove->addAction(QString(key).replace("&","&&"),this,[=]{forget(key);});
         }
-        if(!saved.isEmpty()) {
+        if(!saved.isEmpty() && !state.doc.generator.isEmpty()) {
             auto *styles=presets->addMenu("Use Style");
             for(auto it=saved.cbegin();it!=saved.cend();++it) {
                 auto source=QJsonObject::fromVariantMap(it.value().toMap());
@@ -235,7 +236,7 @@ void Workspace::generatorUi() {
                 });
             }
         }
-        presets->addAction("Reset to Defaults", this, [this] {
+        if(!state.doc.generator.isEmpty())presets->addAction("Reset to Defaults", this, [this] {
             if (auto *g = generatorFor(state.doc.generator)) regenerate(g->defaults());
         });
         presets->addSeparator();
@@ -248,6 +249,9 @@ void Workspace::generatorUi() {
     });
 
     auto *properties = panel(right);
+    auto *empty = panel(right);
+    label(empty, "Choose a generator or a saved preset in Generators to start a model.");
+    empty->addStretch();
     auto *heading = label(properties, {});
     heading->setObjectName("PanelHeading");
     auto *targetRow=row(properties);
@@ -453,7 +457,7 @@ void Workspace::generatorUi() {
 
     gallery->drag = [=](int index) { placeRecipe(result(index), true); };
     gallery->remove = [=](int index) {
-        auto &batch = state.batches[state.doc.generator["kind"].toString()];
+        auto &batch = state.batches[state.doc.generator.value("kind").toString()];
         if (index <= 0 || index > batch.size()) return;
         State before = state;
         batch.removeAt(index-1);
@@ -461,12 +465,12 @@ void Workspace::generatorUi() {
     };
 
     auto *nodes=new AssemblyPanel(this,numbers,[this](QJsonObject recipe){
-        if(state.doc.generator["kind"]=="Custom")regenerate(recipe);
+        if(state.doc.generator.value("kind")=="Custom")regenerate(recipe);
     },[this](QString text){message(text);});
     addDockWidget(Qt::BottomDockWidgetArea,nodes);
     nodes->hide();
     auto openGraph=[=] {
-        if(state.doc.generator["kind"]!="Custom") {
+        if(state.doc.generator.value("kind")!="Custom") {
             try {regenerate(graphEdit(state.doc.generator,{{"op","create"}}));}
             catch(const QString &issue){message(issue);return;}
         }
@@ -512,13 +516,17 @@ void Workspace::generatorUi() {
         commands.append(a);
         group->action(a, text, image, large);
     };
+    QList<QAction *> needsModel;
     auto command = [&](SceneRibbon::Group *group, QString text, Mark image, const QString &hint, auto fn) {
         auto *a = new QAction(text, ribbon);
         a->setToolTip(hint);
+        needsModel << a;
         connect(a, &QAction::triggered, this, fn);
         add(group, a, text, glyph(image), true);
         return a;
     };
+    auto *browse = ribbon->group(0, "Create");
+    add(browse, toolsPanel->toggleAction(), "Generators", glyph(Mark::List));
     auto *vary = ribbon->group(0, "Randomize");
     auto randomize = [this](const QString &mode) {
         auto choices = variations(state.doc.generator, mode, 1, QRandomGenerator::global()->bounded(1000000));
@@ -538,7 +546,7 @@ void Workspace::generatorUi() {
             return;
         }
         State before = state;
-        state.batches[state.doc.generator["kind"].toString()] = list;
+        state.batches[state.doc.generator.value("kind").toString()] = list;
         batchSeed->setValue((int(batchSeed->value())+1)%1000000);
         record(std::move(before), true);
         dock->show();
@@ -560,6 +568,8 @@ void Workspace::generatorUi() {
     auto *edit = ribbon->group(0, "Edit");
     add(edit, undo, "Undo", undo->icon());
     add(edit, redo, "Redo", redo->icon());
+    command(edit, "Clear Model", Mark::Close, "Clear this draft and stay in Generators. Undo restores the model.",
+            [this] { clearGenerated(); })->setObjectName("ClearGenerated");
     command(edit, "Bake to Mesh", Mark::Build, "Finish generating and edit the mesh. Undo restores the recipe.",
             [this] { change([this] { state.pick.all(state.doc.mesh); }); })->setObjectName("BakeGenerator");
     auto *use = ribbon->group(0, "Use asset");
@@ -574,9 +584,9 @@ void Workspace::generatorUi() {
     place->setObjectName("PlaceGenerated");
     add(use, libraryAction, "Save to Library", viewportIcon(ViewportIcon::Library), true);
     auto *panels = ribbon->group(1, "Panels");
-    add(panels, toolsPanel->toggleAction(), "Generators", glyph(Mark::List));
     add(panels, inspector->toggleAction(), "Parameters", glyph(Mark::Inspector));
-    add(panels, dock->toggleViewAction(), "Gallery", glyph(Mark::Group));
+    auto *toggleGallery = dock->toggleViewAction();
+    add(panels, toggleGallery, "Gallery", glyph(Mark::Group));
     auto *work = ribbon->group(1, "Asset Editor");
     command(work, "Texture", Mark::Map, "Open the texture tools", [this] { tabs->setCurrentIndex(TextureMode); });
     command(work, "Animation", Mark::Live, "Open animation tools", [this] { tabs->setCurrentIndex(AnimationMode); });
@@ -614,6 +624,7 @@ void Workspace::generatorUi() {
         QApplication::clipboard()->setText(QString::fromUtf8(QJsonDocument(state.doc.generator).toJson()));
         message("Recipe copied. Use Paste Recipe in another project.");
     });
+    const auto modelCommands = needsModel;
     command(share,"Paste Recipe",Mark::Paste,"Load a copied generator recipe as an undoable draft",[this]{
         regenerate(QJsonDocument::fromJson(QApplication::clipboard()->text().toUtf8()).object());
     });
@@ -623,50 +634,13 @@ void Workspace::generatorUi() {
         else regenerate(recipe);
     });
     ribbon->finish(commands);
-    ribbon->search->setToolTip("Search generator commands · Ctrl+Shift+P");
-    auto *search = new QLineEdit;
-    search->setObjectName("GeneratorCommandSearch");
-    search->setPlaceholderText("Find generator command…");
-    search->setAccessibleName("Find generator command");
-    browser->insertWidget(0, search);
-    search->hide();
-    QMap<QString, QAction *> byName;
-    for (auto a : commands) byName[a->property("commandName").toString()] = a;
-    auto *match = new QCompleter(byName.keys(), search);
-    match->setCaseSensitivity(Qt::CaseInsensitive);
-    match->setFilterMode(Qt::MatchContains);
-    search->setCompleter(match);
-    searchGenerator = [=] {
-        toolsPanel->open();
-        search->show();
-        search->clear();
-        search->setFocus();
-        match->complete();
-    };
-    connect(ribbon->search, &QToolButton::clicked, this, searchGenerator);
-    auto runMatch = [=](const QString &text) {
-        if (search->isHidden()) return;
-        auto *a = byName.value(text);
-        if (!a) return;
-        search->hide();
-        canvas->setFocus();
-        if (a->isEnabled()) a->trigger();
-        else message(a->text() + " is unavailable for this selection.");
-    };
-    connect(search, &QLineEdit::returnPressed, this, [=] {
-        auto selected = match->popup()->currentIndex();
-        runMatch(selected.isValid() ? selected.data().toString() : match->currentCompletion());
-    });
-    connect(search, &QLineEdit::editingFinished, this, [=] {
-        QTimer::singleShot(0, search, [=] { if (!search->hasFocus()) search->hide(); });
-    });
-    connect(match, qOverload<const QString &>(&QCompleter::activated), this, runMatch);
+    searchGenerator = commandSearch(ribbon, browser, commands, "Generator");
 
     syncGenerator = [=, active=false, galleryShown=true, graphShown=false, displayed=QVector<QJsonObject>{},
                      readers=QMap<int,Readers>{}, exposedKeys=QStringList{}](bool generating) mutable {
         old->setVisible(!generating);
         bar->setVisible(generating);
-        bool custom=generating && state.doc.generator["kind"]=="Custom";
+        bool custom=generating && state.doc.generator.value("kind")=="Custom";
         if(active && !generating)graphShown=!nodes->isHidden();
         if(!custom && !nodes->isHidden()) {
             nodes->hide();
@@ -675,9 +649,9 @@ void Workspace::generatorUi() {
         buildGraph->setVisible(!custom);
         toggleNodes->setVisible(custom);
         if (generating != active) {
-            if (active) galleryShown = !dock->isHidden();
+            if (active && toggleGallery->isEnabled()) galleryShown = !dock->isHidden();
             active = generating;
-            dock->setVisible(active && galleryShown && !(custom && graphShown));
+            dock->setVisible(active && !state.blankGenerator && galleryShown && !(custom && graphShown));
             if(custom && graphShown)nodes->show();
             if (active) ribbon->updateLayout();
         }
@@ -686,8 +660,6 @@ void Workspace::generatorUi() {
             return;
         }
         const auto &r = state.doc.generator;
-        auto settings = editableRecipe(r);
-        int index = int(generatorFor(r) - generators().constData());
         if(!catalog->count()) {
             static QHash<QString,QIcon> thumbnails;
             for(const auto &g:generators()) {
@@ -699,6 +671,37 @@ void Workspace::generatorUi() {
             }
             reloadLibrary();
         }
+        const bool ready = !r.isEmpty();
+        if (ready != toggleGallery->isEnabled()) {
+            if (!ready && gallery->count()) galleryShown = !dock->isHidden();
+            toggleGallery->setEnabled(ready);
+            dock->setVisible(ready && galleryShown && nodes->isHidden());
+        }
+        for (auto *action : modelCommands) action->setEnabled(ready);
+        remove->setEnabled(ready && gallery->currentRow() > 0);
+        star->setEnabled(ready);
+        accept->setEnabled(ready && bool(useRecipe));
+        accept->setVisible(bool(useRecipe));
+        libraryAction->setVisible(!useRecipe);
+        if(useRecipe) {
+            back->setText("Cancel");
+            back->setAccessibleName("Cancel");
+            back->setToolTip("Cancel and return to the original draft");
+        }
+        place->setVisible(!useRecipe);
+        place->setEnabled(ready && bool(placeGenerated));
+        if (!ready) {
+            catalog->clearSelection();
+            catalog->setCurrentRow(-1);
+            star->setChecked(false);
+            star->setToolTip("Choose a generator first");
+            displayed.clear();
+            gallery->clear();
+            dock->setWindowTitle("Variations · Choose a generator first");
+            return;
+        }
+        auto settings = editableRecipe(r);
+        int index = int(generatorFor(r) - generators().constData());
         if(custom)nodes->load(settings);
         int row=index;
         if (category->currentIndex()==2 || catalog->currentRow()>=generators().size()) {
@@ -752,16 +755,6 @@ void Workspace::generatorUi() {
         dock->setWindowTitle(placeGenerated ? "Variations · Select to edit or drag a thumbnail into the scene"
                                             : "Variations · Select to edit");
         walk->setEnabled(canWalk(r));
-        accept->setEnabled(bool(useRecipe));
-        accept->setVisible(bool(useRecipe));
-        libraryAction->setVisible(!useRecipe);
-        if(useRecipe) {
-            back->setText("Cancel");
-            back->setAccessibleName("Cancel");
-            back->setToolTip("Cancel and return to the original draft");
-        }
-        place->setVisible(!useRecipe);
-        place->setEnabled(bool(placeGenerated));
         if (placeGenerated && !gallery->place)
             gallery->place = [=](int i) { placeRecipe(result(i), false); };
         gallery->setDragEnabled(bool(placeGenerated));
@@ -784,4 +777,48 @@ void Workspace::generatorUi() {
         }
         gallery->setCurrentRow(list.indexOf(r) + 1);
     };
+}
+
+std::function<void()> Workspace::commandSearch(SceneRibbon *ribbon, QVBoxLayout *browser,
+        const QList<QPointer<QAction>> &commands, QString workspace) {
+    ribbon->search->setToolTip("Search " + workspace + " commands · Ctrl+Shift+P");
+    auto *search = new QLineEdit;
+    search->setObjectName(workspace + "CommandSearch");
+    search->setPlaceholderText("Find " + workspace + " command…");
+    search->setAccessibleName("Find " + workspace + " command");
+    browser->insertWidget(0, search);
+    search->hide();
+    QMap<QString, QAction *> byName;
+    for (auto a : commands) byName[a->property("commandName").toString()] = a;
+    auto *match = new QCompleter(byName.keys(), search);
+    match->setCaseSensitivity(Qt::CaseInsensitive);
+    match->setFilterMode(Qt::MatchContains);
+    search->setCompleter(match);
+    auto openSearch = [=] {
+        toolsPanel->open();
+        search->show();
+        search->clear();
+        search->setFocus();
+        match->complete();
+    };
+    connect(ribbon->search, &QToolButton::clicked, this, openSearch);
+    auto runMatch = [=](const QString &text) {
+        if (search->isHidden()) return;
+        auto *a = byName.value(text);
+        if (!a) return;
+        search->hide();
+        canvas->setFocus();
+        if (a->isEnabled()) a->trigger();
+        else message(a->text() + " is unavailable for this selection.");
+    };
+    connect(search, &QLineEdit::returnPressed, this, [=] {
+        auto selected = match->popup()->currentIndex();
+        runMatch(selected.isValid() ? selected.data().toString() : match->currentCompletion());
+    });
+    connect(search, &QLineEdit::editingFinished, this, [=] {
+        QTimer::singleShot(0, search, [=] { if (!search->hasFocus()) search->hide(); });
+    });
+    connect(match, qOverload<const QString &>(&QCompleter::activated), this, runMatch);
+
+    return openSearch;
 }

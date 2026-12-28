@@ -510,7 +510,7 @@ void SceneRibbon::layoutRibbon() {
         auto style=[&](QAbstractButton *button,bool large){
             styleButton(button,large);
             const bool keepLabel=g->large.contains(button) && w>=(expanded && tab==Adventure?670:expanded?760:960);
-            if((compactGameplay || (tab==Adventure && w<(expanded?(g->name=="Logic"?1050:1530):1550)) || (!prefix.isEmpty() && w<(expanded?690:910))) && !button->icon().isNull() && !keepLabel)
+            if(((prefix=="mesh/" && !expanded) || compactGameplay || (tab==Adventure && w<(expanded?(g->name=="Logic"?1050:1530):1550)) || (!prefix.isEmpty() && w<(expanded?690:910))) && !button->icon().isNull() && !keepLabel)
                 if(auto *tool=qobject_cast<QToolButton*>(button))tool->setToolButtonStyle(Qt::ToolButtonIconOnly);
         };
         int col=6;
