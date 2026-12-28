@@ -401,6 +401,10 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
             }
             auto remaining=(available-linked).values();
             remaining.sort();
+#ifdef Q_OS_MACOS
+            // GPU rendering is CPU-only on macOS, so this action is omitted.
+            mapping.remove("Options › 3D Renderer › GPU (OpenGL)");
+#endif
             return {{"version",2},{"commands",commands},{"mapped",mapped},{"gaps",gaps},{"unreviewed",unreviewed},
                 {"unavailable",unavailable},{"stale",Arr::fromStringList(mapping.keys())},{"unknownTools",missing},
                 {"operations",additional},{"workspaces",workspaces},{"unmappedTools",Arr::fromStringList(remaining)}};
