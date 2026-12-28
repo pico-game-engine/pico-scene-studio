@@ -564,7 +564,12 @@ bool writeMaterials(const QString &directory, const Scene &scene, const Library 
     const QDir dir(QDir(directory).filePath("scene-assets"));
     QSet<QString> written;
     for (const Object &object : scene.objects) {
-        const auto &asset = library.constFind(object.asset).value();
+        const auto found = library.constFind(object.asset);
+        if (found == library.cend()) {
+            error = "Missing asset '" + object.asset + "'.";
+            return false;
+        }
+        const auto &asset = found.value();
         if (asset.texture.isEmpty() || written.contains(object.asset))
             continue;
         if (!dir.mkpath(".")) {

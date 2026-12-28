@@ -40,9 +40,12 @@ static void exportTest(const PlayWorld &world,const Library &library,QString out
 
 // The next build target compiles these exports as a host game would.
 static void exportHeaders(const QDir &output, const QString &models) {
+    fprintf(stderr, "exportHeaders: start\n");
     auto assets=readLibrary();
     QString error;
+    fprintf(stderr, "exportHeaders: library loaded %d\n", assets.size());
     auto write=[&](const QString &name,const Scene &room) {
+        fprintf(stderr, "exportHeaders: writing %s\n", qPrintable(name));
         HeaderStats stats;
         auto bytes=generateHeader(room,assets,name,&stats);
         QFile file(output.filePath(name+".hpp"));
@@ -57,12 +60,14 @@ static void exportHeaders(const QDir &output, const QString &models) {
                    {exitBeaconAsset().key(),{300,0}},{"terrain",{320,320}}};
     auto surface=std::make_shared<Terrain>();
     surface->generate();
+    fprintf(stderr, "exportHeaders: terrain generated\n");
     mixed.objects.last().terrain=surface;
     mixed.objects[0].id=QUuid("11111111-2222-3333-4444-555555555555");
     mixed.rules={QJsonArray{"start","always","","stream","12"},
                  QJsonArray{"start","always","","show",mixed.objects[2].id.toString(QUuid::WithoutBraces)}};
     Scene restored;
     CHECK(deserialize(serialize(mixed,assets),assets,restored,error));
+    fprintf(stderr, "exportHeaders: serialization round trip done\n");
     CHECK(restored.objects.first().id==mixed.objects.first().id);
     CHECK(write("Blocks",restored).active==4);
     restored.rules={};

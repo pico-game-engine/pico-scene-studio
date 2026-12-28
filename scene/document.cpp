@@ -446,6 +446,12 @@ static void writeStream(QTextStream &out, Scene &s, const Scene &source, const L
 
 QByteArray generateHeader(const Scene &source, const Library &assets, const QString &name, HeaderStats *stats) {
     if (source.tiles) return {};
+    // Every later constFind dereference assumes the asset exists.
+    for (const Object &obj : source.objects)
+        if (!assets.contains(obj.asset)) {
+            fprintf(stderr, "generateHeader: missing asset '%s'\n", qPrintable(obj.asset));
+            return {};
+        }
     const SceneryPlan plan(source);
     const int placed=source.objects.size();
     HeaderStats counts{placed,placed,plan.radius};

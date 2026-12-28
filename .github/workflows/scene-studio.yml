@@ -53,7 +53,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libarchive-dev zlib1g-dev libgl-dev libegl-dev squashfs-tools libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-image0 libxcb-render-util0 libxcb-xinerama0
+          sudo apt-get install -y libarchive-dev zlib1g-dev libgl-dev libegl-dev squashfs-tools libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-image0 libxcb-render-util0 libxcb-xinerama0 libva2 libva-drm2
       - name: macOS dependencies
         if: runner.os == 'macOS'
         run: |
@@ -151,7 +151,7 @@ jobs:
       - name: Build pinned desktop simulator
         run: |
           sudo apt-get update
-          sudo apt-get install -y libffi-dev pkg-config libarchive-dev zlib1g-dev libgl-dev libegl-dev
+          sudo apt-get install -y libffi-dev pkg-config libarchive-dev zlib1g-dev libgl-dev libegl-dev libva2 libva-drm2
           python -m pip install --only-binary=:all: "mpy-cross==${{ env.MPY_CROSS_VERSION }}"
           mpy-cross --version
           git -C micropython submodule update --init --depth 1 lib/mbedtls
