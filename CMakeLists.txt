@@ -132,6 +132,22 @@ option(STUDIO_DEPLOY_QT "Bundle Qt for a portable native package" OFF)
 if(STUDIO_DEPLOY_QT AND (WIN32 OR APPLE))
     qt_generate_deploy_app_script(TARGET pico-scene-studio OUTPUT_SCRIPT deploy_script)
     install(SCRIPT ${deploy_script})
+    if(APPLE)
+        # macdeployqt only copies the native cocoa plugin. Packaged checks
+        # run headless, so bundle the offscreen plugin too.
+        get_filename_component(QT_PREFIX "${Qt6_DIR}" DIRECTORY)
+        get_filename_component(QT_PREFIX "${QT_PREFIX}" DIRECTORY)
+        get_filename_component(QT_PREFIX "${QT_PREFIX}" DIRECTORY)
+        find_file(OFFSCREEN_PLUGIN NAMES libqoffscreen.dylib
+            HINTS "${QT_PREFIX}/share/qt/plugins/platforms" "${QT_PREFIX}/lib/plugins/platforms")
+        if(OFFSCREEN_PLUGIN)
+            # Copy contents, not the Homebrew symlink, into the bundle.
+            execute_process(COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${OFFSCREEN_PLUGIN}" "${CMAKE_CURRENT_BINARY_DIR}/offscreen-plugin/libqoffscreen.dylib")
+            install(FILES "${CMAKE_CURRENT_BINARY_DIR}/offscreen-plugin/libqoffscreen.dylib"
+                DESTINATION "pico-scene-studio.app/Contents/PlugIns/platforms")
+        endif()
+    endif()
     if(WIN32)
         # vcpkg places libarchive, zlib and their transitive DLLs beside the executable.
         install(DIRECTORY "$<TARGET_FILE_DIR:pico-scene-studio>/" DESTINATION ${CMAKE_INSTALL_BINDIR}
