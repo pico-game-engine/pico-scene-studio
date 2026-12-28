@@ -3,6 +3,7 @@
 #include <QPointer>
 class QAction;
 namespace sprites {
+bool saveArtDraft(const QString &id,const Obj &document,QString kind,int frame);
 bool saveDraftFile(const QString &id,const Sequence &seq,int frame);
 void chooseDraft(QWidget *parent,std::function<void(const Obj &)> use);
 void discardDraft(const QString &id);

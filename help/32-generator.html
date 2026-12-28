@@ -1,35 +1,83 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>Generate assets with the Procedural Generator for trees, rocks and buildings</title></head>
+<head><meta charset="utf-8"><title>Procedural Generator • Catalog, materials and custom generator nodes</title></head>
 <body>
-<h1>Generate a tree, rock or building</h1>
-<h2>Remove a generator preset</h2>
+<h1>Generate a model or build your own generator</h1>
+<p>Open <b>File → Generate Asset…</b> in the scene or Asset Editor. You can also right-click in the scene’s <a href="01-assets.html#menu">Asset Library</a> and choose <b>Generate Asset…</b>. The Procedural Generator opens in the Asset Editor. Each thumbnail in <b>Generators</b> starts a different model. Search by name or material, such as <b>granite</b>. Press Enter to open an exact name or the first match.</p>
+<p>Choose another type and return to pick up its settings and last batch. After placing or saving a model, open <b>Generate Asset…</b> again to resume it in this editor session. Save a preset or library model to keep a recipe across restarts.</p>
+<h2>Browse generators and share a visual style</h2>
 <ol>
-<li>Open <b>Presets → Remove Preset…</b> and select a saved name.</li>
-<li>Confirm to remove that preset. The model stays open and built-in recipes remain available.</li>
+<li>Choose a category above the search box. The catalog covers Nature, Architecture, Furniture, Props, Dungeon, Characters, Weapons, Vehicles, Science fiction and Environment. Try <b>House</b>, <b>Throne</b>, <b>Barrel</b>, <b>Guard</b> or <b>Spaceship</b>.</li>
+<li>Click the star beside the category to add the current generator type to <b>Favorites</b>. Click it again to remove it. You can also right-click an unselected thumbnail to change its favorite status.</li>
+<li>Select <b>House</b>. In <b>Inspector</b> choose <b>Style → Medieval</b>. The preview changes immediately. Click a color swatch, enter a hex color such as <code>#783826</code> and press Enter. The style changes to <b>Custom</b>. The six swatches control timber, masonry, accent, foliage, metal and light.</li>
+<li>Choose <b>Presets → Save Preset…</b>, name it <b>Old town</b> and click <b>Apply</b>. New generator types inherit the current style when first opened. For an existing draft, choose <b>Presets → Use Style → Old town</b> to copy the colors while keeping its dimensions. Undo reverses the change. Placed objects stay as they were until you edit and apply a new version.</li>
 </ol>
-
-<p>Choose <b>File → Generate Asset…</b> in the Scene Editor or Asset Editor. You can also right-click in the scene’s <a href="01-assets.html#menu">Asset Library</a> and choose <b>Generate Asset…</b>. This starts a new model. The selected asset stays intact.</p>
+<h2 id="graph">Build a reusable generator with nodes</h2>
+<ol>
+<li>Choose <b>House</b> and <b>Build with Nodes</b>. The <a href="23-node-editor.html">Node Editor</a> opens below the live model. The first component keeps your house settings. To start from a box, select <b>Custom</b> in the catalog and click <b>Node Editor</b>.</li>
+<li>Select <b>#1 House</b> in the graph. Choose <b>Tree</b> in the list beside <b>Add Node</b> and click <b>Add Node</b>. Set <b>Move X</b> to 3.3 to put the tree beside the house. The parent moves, scales and rotates its children. Choose <b>Model</b> as parent to make a component independent.</li>
+<li>Check <b>Move X</b> to expose it. The Inspector gains <b>#2 Move X</b> with a lock and optional variation limits. Try <b>Copies</b>, <b>Spacing</b>, <b>Scatter</b>, <b>Yaw °</b> and <b>Material</b> in the node properties. Add a <b>Group</b> to transform or repeat a whole branch.</li>
+<li>Drag a header to arrange the graph. Drag an output socket to an input to change its parent. Click a socket to add a child. Right-click a node or press Shift+F10 to edit, disconnect or remove it. <b>Frame All</b> or Home brings all nodes into view. <b>Remove Node</b> and Delete keep the root and last component safe. Move children to another parent before removing a branch.</li>
+<li>Choose <b>Presets → Save Preset…</b>, enter <b>Woodland house</b> and click <b>Apply</b>. Find it under <b>My generators</b>. Right-click it and choose <b>Edit Generator Nodes</b> to reopen the graph. <b>Generate Batch</b> varies the exposed settings. <b>Node Editor</b> restores the graph.</li>
+</ol>
+<p><img src="images/generate-nodes.png" width="780" alt="A house and tree linked in the Node Editor with the tree offset exposed in the Inspector"></p>
+<p>The Model root combines a tree of up to 32 components, with a maximum depth of 12 and a total of 2,048 triangles. The editor rejects loops and oversized assemblies. Edits use the Asset Editor’s Undo and Redo history. Toggling the panel keeps the graph. <b>Return to Scene</b> lets you discard unsaved changes. Saved generator models carry a copy of the complete recipe. Removing the local preset leaves those models intact.</p>
+<h2 id="output">Render a walking guard</h2>
+<ol>
+<li>Find <b>Guard</b> and press Enter. Choose <b>Output → Sprite Sheet</b> or press Ctrl+Shift+A. You can also right-click a generator or variation and choose <b>Open in Sprite Animator…</b>. Shift+F10 opens the same menu.</li>
+<li>Choose <b>Walk cycle</b> and set <b>Directions</b> to 8. The preview renders two strides with eight camera angles each. <b>Guard</b>, <b>Humanoid</b>, <b>Peasant</b> and <b>Skeleton</b> support this motion. For a model with its own poses, use <a href="57-sprite-animator.html#directions">Directional poses</a>.</li>
+<li>Click <b>Edit frames</b>. Paint the second stride or export the sheet from Sprite Animator. Cancel leaves the model alone.</li>
+<li>For a 3D scene, choose <b>Output → Walking Billboard</b>. Press <b>Play</b> and switch directions. <b>Bake Billboard</b> gives a single pose. Both open the <a href="27-billboards.html">billboard tools</a> at 16 pixels with eight directions.</li>
+</ol>
+<p><img src="images/generate-frames.png" width="780" alt="The guard and its rendered frames open side by side in Sprite Animator and the generator"></p>
+<p>For a <a href="56-adventure.html#generated">prop or bag icon</a> or an <a href="11-tile-games.html#generated">8 × 8 tile</a>, begin in that room’s sprite controls so Apply knows where to put your artwork.</p>
+<h2 id="budget">Fit the PicoCalc target</h2>
+<ol>
+<li>Choose <b>Tree</b>. In <b>Inspector → Target</b> select <b>Minimal</b>. The status bar compares the 70 triangles in a default pine with the target of 64. Low, Standard and Detailed allow 128, 256 and 512 triangles per model.</li>
+<li>Choose <b>Output → Reduce Detail</b>. The pine loses one layer and keeps its seed. Undo restores the original. Locked fields and ranges are respected. Counts such as layers, sides, window bays or detail can change, including in embedded recipes. Primitive nodes and connections stay intact.</li>
+<li>If <b>Over target</b> remains, review the locks or use a billboard. Scroll down in Inspector for mesh, UV and texture bytes and the number of 26-triangle streaming chunks before splitting. These are planning estimates. Shadows, collisions, clipping and repeated placements change the final cost. Check the <a href="30-compatibility.html">whole game</a> before installation.</li>
+</ol>
+<h2>Move or recover a recipe</h2>
+<ol>
+<li>Choose <b>Output → Copy Recipe</b>. Open the generator in a different project and choose <b>Paste Recipe</b>. The clipboard carries the settings, palette and node graph as JSON. Invalid text leaves the draft unchanged.</li>
+<li>After an interruption, open the generator and choose <b>Output → Recover Recipe</b> before adjusting another recipe. The most recent changed recipe is shared by this Studio profile. It excludes names, batch thumbnails, manual painting and Undo history.</li>
+<li>For a lasting copy, use <b>Save to Library</b> with a project open and archive the project. A generated billboard also saves its mesh with “source” in the name. Keep these source assets when reviewing unused files. Find them in Project Assets, open the Asset Library and choose <b>Edit Asset</b>.</li>
+</ol>
 <h2>Make a pine tree</h2>
 <ol>
-<li>In <b>Model → Tools</b>, leave <b>Procedural Generator</b> on <b>Tree</b>. Try <b>Seed</b> 42, <b>Crown</b> Pine, <b>Height</b> 4, <b>Spread</b> 2.4 and <b>Layers</b> 3. Right-drag to orbit the preview. Choose <b>Display → Textured</b> to see face colors without edges.</li>
-<li>Click <b>Randomize</b>. The seed changes and the preview updates. <b>Edit → Undo</b> returns to the previous tree. Choose <b>Presets → Save Preset…</b> and name it <b>Trail pine</b>. Choose that preset again to restore the seed and settings.</li>
+<li>Choose the <b>Tree</b> thumbnail. Adjust the settings in <b>Inspector</b>. Try <b>Seed</b> 42, <b>Crown</b> Pine, <b>Height</b> 4, <b>Spread</b> 2.4 and <b>Layers</b> 3. Right-drag to orbit the preview. Choose <b>Display → Textured</b> to see face colors without edges.</li>
+<li>Click <b>Randomize</b>. The seed changes and the preview updates. <b>Edit → Undo</b> returns to the previous tree. Choose <b>Presets → Save Preset…</b>, enter <b>Trail pine</b> and click <b>Apply</b>. Choose that preset again to restore the seed and settings.</li>
 <li>Name the model <b>Trail pine</b> at the top and click <b>Save to Library</b>. The editor returns to the scene with your new tree selected in <b>Nature</b>. Click <b>Add to scene</b> to place it.</li>
 </ol>
 <p><img src="images/generate-tree.png" width="640" alt="Tree 42 in the Asset Editor with a three-layer pine and the seed and crown controls"></p>
 <p><b>Trunk %</b> is the trunk diameter as a percentage of the spread. At zero <b>Variation %</b> the tree is regular and the seed has no effect. Presets are local to this computer. <b>Presets → Reset to Defaults</b> restores the current type’s starting settings.</p>
+<h2>Find a matching set of buildings</h2>
+<ol>
+<li>Select <b>Building</b>. Set <b>Floors</b> to 2 and click its lock. A highlighted lock keeps that value during randomization. You can still edit it by hand.</li>
+<li>To constrain the width, enable <b>Set variation ranges</b>. Check <b>Limit</b> below <b>Width</b> and set the limits to 4 and 7. Hiding the range controls preserves active limits. Uncheck <b>Limit</b> to remove one.</li>
+<li>Choose <b>All settings</b>, set <b>Variations</b> to 6 and click <b>Generate Batch</b>. Up to six new thumbnails appear beside <b>Current</b>. Each building keeps two floors. The same recipe, mode, count and <b>Batch seed</b> reproduce a batch. The next batch seed advances automatically.</li>
+<li>Click a thumbnail or use the arrow keys and press Enter to edit it. <b>Remove Variation</b> or Delete removes a preview from this batch. Undo restores it. The model you are editing stays available under <b>Current</b>.</li>
+<li>Drag a thumbnail onto a highlighted scene view. The workspace moves out of the way, and the drop point sets the prop’s position. Release outside a target or press Escape to return without placing it. <b>Place in Scene</b> places the current preview at the scene target. Undo in the scene removes the prop. Save the scene to keep it.</li>
+</ol>
+<p><b>Shape</b> varies the structure. <b>Materials</b> changes the finish while retaining the geometry. <b>Similar</b> makes smaller adjustments. The batch selector offers the same choices. A batch can include up to 24 different recipes. Locks and a limited palette can leave fewer alternatives.</p>
+<p><b>View → Gallery</b> hides or restores the thumbnails. <b>View → Generators</b> and <b>View → Parameters</b> toggle the side panels. Use F10 for ribbon keys, Ctrl+Shift+P for command search, or right-click a thumbnail for direct access. The Menu key and Shift+F10 also open its menu. On small screens, use <b>More…</b> and scroll the panels.</p>
 <h2>Try a rock or building</h2>
 <ol>
 <li>Start another asset. Change <b>Tree</b> to <b>Rock</b>. Try <b>Stone → Sandstone</b>, adjust <b>Roughness %</b> and reduce <b>Sides</b>. The facets get wider and the triangle count drops. New rocks also go into <b>Nature</b>.</li>
 <li>Switch to <b>Building</b> to preview a house instead. Set <b>Floors</b> to 3, <b>Window bays</b> to 4 and <b>Roof</b> to <b>Hip</b>. You should see three stories with a sloping roof. The seed varies the colors and lit windows. <b>Save to Library</b> adds the model to <b>Buildings</b>.</li>
 </ol>
 <p><img src="images/generate-rock.png" width="640" alt="Rock 42 showing the granite material, roughness and side count"></p>
-<p><img src="images/generate-building.png" width="640" alt="Building 42 with two floors, a gable roof and three window bays"></p>
+<p><img src="images/generate-building.png" width="640" alt="Building with the floor count locked and a gallery of six variations"></p>
+<h2>Remove a generator preset</h2>
+<ol>
+<li>Open <b>Presets → Remove Preset…</b> and select a saved name.</li>
+<li>Confirm to remove that preset. The model stays open and built-in recipes remain available.</li>
+</ol>
 <h2>Keep the settings or bake the model</h2>
 <p>Right-click a saved model and choose <b>Edit Asset…</b> to adjust the generator and save a variant. <b>File → Save Project…</b> keeps settings in the companion <code>.editor</code> file. Game exports use ordinary mesh geometry. The raw size estimate includes mesh and optional UV data before compression. See <a href="30-compatibility.html">PicoCalc compatibility</a> for runtime limits.</p>
 <p><b>Generate UVs</b> uses box projection. Some faces share image space. See <a href="25-textures.html">Texture</a> for editing the mapping.</p>
 <ol>
-<li>Generate a tree with <b>Generate UVs</b> enabled. In <b>Texture</b>, click <b>Show UV Inspector</b>.</li>
+<li>Generate a tree with <b>Generate UVs</b> enabled. Choose <b>View → Texture</b> and click <b>Show UV Inspector</b>.</li>
 <li>Leave all faces unselected, choose <b>Box</b> and click <b>Project UVs</b>. Return to <b>Model</b>. The generator settings remain available because the mapping stayed the same.</li>
 <li>In <b>Texture</b>, set <b>Scale</b> to 0.5 and click <b>Apply UV transform</b>. This changes the map and finishes generation. Choose <b>Edit → Undo</b> to restore the previous UVs and generator settings.</li>
 </ol>

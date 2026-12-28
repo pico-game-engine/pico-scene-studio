@@ -151,6 +151,10 @@ class RuleExplorer final : public QWidget {
     RuleIndex index;
     QJsonArray lastLayout;
     QTreeWidget *tree=new QTreeWidget;
+    QWidget *projectView=nullptr;
+    QLineEdit *projectQuery=nullptr;
+    QTreeWidget *projectRows=nullptr;
+    bool projectScope=false;
     QLineEdit *search=new QLineEdit;
     QTabBar *tabs=new QTabBar;
     QToolButton *path=new QToolButton;
@@ -166,6 +170,14 @@ class RuleExplorer final : public QWidget {
     QList<int> matches;
     QAction *nextMatch=nullptr,*previousMatch=nullptr;
     void cycle(int delta) {
+        if(projectScope) {
+            const int count=projectRows->topLevelItemCount();
+            if(!count)return;
+            const int row=projectRows->indexOfTopLevelItem(projectRows->currentItem());
+            projectRows->setCurrentItem(projectRows->topLevelItem((row+delta+count)%count));
+            projectRows->scrollToItem(projectRows->currentItem());
+            return;
+        }
         if(matches.isEmpty())return;
         int pos=matches.indexOf(current.node);
         if(pos<0)pos=delta>0?-1:0;
@@ -199,8 +211,9 @@ class RuleExplorer final : public QWidget {
     }
     void showOutline(bool show) {
         const bool listOnly=compact && show;
-        search->setVisible(!compact || show);
-        tree->setVisible(!compact || show);
+        search->setVisible(!projectScope && (!compact || show));
+        tree->setVisible(!projectScope && (!compact || show));
+        if(projectView)projectView->setVisible(projectScope && (!compact || show));
         canvas.setVisible(!listOnly);
         browse->setChecked(listOnly);
         updatePath();
@@ -213,6 +226,7 @@ class RuleExplorer final : public QWidget {
     }
     void resizeEvent(QResizeEvent *event) override {
         const bool narrow=width()<600;
+        const bool keepSearch=projectScope && projectView->isAncestorOf(QApplication::focusWidget());
         if (narrow!=compact) {
             compact=narrow;
             browse->setVisible(compact);
@@ -222,7 +236,8 @@ class RuleExplorer final : public QWidget {
         const int limit=compact ? QWIDGETSIZE_MAX : qBound(195,width()/4,255);
         tree->setMaximumWidth(limit);
         search->setMaximumWidth(limit);
-        showOutline(browse->isChecked());
+        if(projectView)projectView->setMaximumWidth(compact ? limit : qBound(235,width()/3,345));
+        showOutline(browse->isChecked() || keepSearch);
         QWidget::resizeEvent(event);
     }
     void remember() {
@@ -407,7 +422,7 @@ public:
         layout->addLayout(row,0,1);
         connect(browse,&QToolButton::clicked,this,[this](bool on){
             showOutline(on);
-            if (on) search->setFocus();
+            if (on) (projectScope ? projectQuery : search)->setFocus();
             else canvas.setFocus();
         });
         connect(search,&QLineEdit::textChanged,this,[this]{populate();});
@@ -431,6 +446,11 @@ public:
                 if(!item->parent())while(canvas.graph.at(i).input>=0)i=canvas.graph.at(i).input;
                 add("Show in graph",[this,i]{locate(i);});
                 add("Edit "+canvas.graph.at(i).op+"…",[this,i]{locate(i);canvas.editNode(i);});
+                if(canvas.chain->debug) {
+                    add("Debug from this node",[this,i]{canvas.chain->debug(i);});
+                    add(canvas.breakpoint==i+1?"Clear breakpoint":"Set breakpoint",
+                        [this,i]{canvas.toggleBreakpoint(canvas.breakpoint==i+1?0:i+1);});
+                }
                 add("Remove "+canvas.graph.at(i).op+"…",[this,i]{canvas.chain->remove(i);});
                 return;
             }
@@ -512,11 +532,32 @@ public:
         };
         shortcut(QKeySequence("F3"),[this]{cycle(1);});
         shortcut(QKeySequence("Shift+F3"),[this]{cycle(-1);});
-        shortcut(QKeySequence::Find,[this]{showOutline(true);search->setFocus();search->selectAll();});
+        shortcut(QKeySequence::Find,[this]{findLocal();});
         shortcut(QKeySequence("Alt+Left"),[this]{back->click();});
         shortcut(QKeySequence("Alt+Right"),[this]{forward->click();});
     }
 
+    void installProjectSearch(QWidget *view,QLineEdit *query,QTreeWidget *results) {
+        projectView=view;
+        projectQuery=query;
+        projectRows=results;
+        layout->addWidget(view,0,0,2,1);
+        view->hide();
+        auto *escape=new QShortcut(Qt::Key_Escape,view);
+        escape->setContext(Qt::WidgetWithChildrenShortcut);
+        connect(escape,&QShortcut::activated,this,[this]{findLocal();});
+    }
+    void findLocal(bool focus=true) {
+        projectScope=false;
+        showOutline(focus);
+        if(focus){search->setFocus();search->selectAll();}
+    }
+    void findProject() {
+        projectScope=true;
+        showOutline(true);
+        projectQuery->setFocus();
+        projectQuery->selectAll();
+    }
     QUuid activeProp() const {return current.prop;}
     QString activeFunction() const {return subgraphs::owner(canvas.graph,current.node);}
     void locate(int node,QUuid prop={},bool definition=false) {

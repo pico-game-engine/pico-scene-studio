@@ -46,7 +46,7 @@ QList<Preset> scenePresets(GameKind kind);
 QList<Preset> clipPresets(GameKind kind,const QString &manifest);
 bool builtinName(const QString &name,bool object);
 QString configureEnemy(QJsonArray &rows,QJsonObject &inputs);
-bool chooseEvent(QWidget *parent,Preset &preset,const QString &manifest,ObjectEvent &next);
+bool chooseEvent(QWidget *parent,const Preset &preset,const QString &manifest,std::function<bool(const ObjectEvent &,const QJsonObject &)> commit);
 
 class GroupLibrary final : public canvas_feedback::Source<QTreeWidget> {
   public:

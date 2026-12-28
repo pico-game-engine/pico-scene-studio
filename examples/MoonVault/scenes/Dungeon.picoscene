@@ -1,0 +1,133 @@
+{
+  "assetProject": "70cb0fbb-4a2d-475a-b914-9592f77377f3",
+  "objects": [
+    {
+      "angle": 0,
+      "asset": "wall-segment",
+      "objectId": "8bca9ea3-1b05-495a-8755-7aa470cf1d12",
+      "rotationX": 0,
+      "rotationZ": 0,
+      "scale": [
+        2,
+        1.6,
+        1
+      ],
+      "x": 0,
+      "y": 1.2,
+      "z": -3
+    },
+    {
+      "angle": 0,
+      "asset": "wall-segment",
+      "objectId": "d529ffff-7d6e-4ab5-a8dc-41f45473ca9b",
+      "rotationX": 0,
+      "rotationZ": 0,
+      "scale": [
+        2,
+        1.6,
+        1
+      ],
+      "x": 0,
+      "y": 1.2,
+      "z": 3
+    },
+    {
+      "angle": 90,
+      "asset": "wall-segment",
+      "objectId": "7a1ad79c-3474-4bee-bf71-bed6bdb2a021",
+      "rotationX": 0,
+      "rotationZ": 0,
+      "scale": [
+        1.5,
+        1.6,
+        1
+      ],
+      "x": -4,
+      "y": 1.2,
+      "z": 0
+    },
+    {
+      "angle": 90,
+      "asset": "wall-segment",
+      "objectId": "9a541de6-e075-4cbc-94e0-6a927c2d3342",
+      "rotationX": 0,
+      "rotationZ": 0,
+      "scale": [
+        1.5,
+        1.6,
+        1
+      ],
+      "x": 4,
+      "y": 1.2,
+      "z": 0
+    },
+    {
+      "angle": 90,
+      "asset": "wall-segment",
+      "objectId": "2baeb5d5-abe4-49a4-8f07-57fd476d54f6",
+      "rotationX": 0,
+      "rotationZ": 0,
+      "scale": [
+        1.5,
+        1.6,
+        1
+      ],
+      "x": -1.24,
+      "y": 1.2,
+      "z": 0
+    },
+    {
+      "angle": 0,
+      "asset": "wooden-door",
+      "event": {
+        "destination": "",
+        "finish": true,
+        "give": "",
+        "id": "lock",
+        "message": "Unlocked! Find both stars.",
+        "once": false,
+        "otherwise": "A candle key fits here.",
+        "prompt": "Use candle key",
+        "remove": false,
+        "required": "Key",
+        "sound": false,
+        "trigger": "interact"
+      },
+      "objectId": "787d5265-7aca-4260-b8ed-723b3bf11ed8",
+      "rotationX": 0,
+      "rotationZ": 0,
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "x": -1.52,
+      "y": 0,
+      "z": 0
+    }
+  ],
+  "sceneVersion": 7,
+  "shadows": false,
+  "spawn": {
+    "angle": 0,
+    "x": -3.02,
+    "z": 0
+  },
+  "version": 11,
+  "rules": [
+    [
+      "interact",
+      "has",
+      "Key",
+      "setFlag",
+      "flag_open"
+    ],
+    [
+      "interact",
+      "has",
+      "Key",
+      "take",
+      "Key"
+    ]
+  ]
+}

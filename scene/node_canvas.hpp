@@ -126,7 +126,7 @@ class Canvas final : public QWidget, public audio_studio::ClipTarget {
     // Ordered interaction chains use this canvas for hit testing, navigation
     // and wiring. Their commands own validation, layout and Undo.
     struct ChainTools {
-        std::function<void(int)> edit,add,remove;
+        std::function<void(int)> edit,add,remove,debug;
         std::function<void(int,QPoint)> menu;
         std::function<void()> moved;
         std::function<bool(int,int)> accepts;
@@ -134,6 +134,7 @@ class Canvas final : public QWidget, public audio_studio::ClipTarget {
         std::function<void(int,QString)> insert;
     };
     std::optional<ChainTools> chain;
+    bool generatorGraph=false;
     QPoint fieldCenter(int i) const {return (offset+(graph[i].pos+valueBox.center())*zoom).toPoint();}
     bool outcome(int i) const {
         return eventTools && graph[i].type<Action && graph[i].op!="collision" && graph[i].op!="watch" && eventTools->projected && eventTools->projected(i);
@@ -597,6 +598,7 @@ class Canvas final : public QWidget, public audio_studio::ClipTarget {
             refresh();
             if(clicked || dest==-1) chain->add(wire);
             else if(valid)chain->connect(fromInput?dest:wire,fromInput?wire:dest);
+            else if(generatorGraph)report("Connect a parent to a component. Loops are not allowed.");
             else report("Connect a requirement after a trigger or requirement, or an effect after dialogue or another effect.");
             return;
         }
@@ -905,6 +907,7 @@ private:
             QFont f=font();f.setPixelSize(12);f.setBold(true);p.setFont(f);
             auto heading=(family.isEmpty()?titles[n.type]:family).toUpper();
             if(outcome(i))heading="OUTCOME";
+            if(generatorGraph)heading=i?"COMPONENT":"ROOT";
             if (!eventTools && n.type==Condition) {
                 if (n.input>=0 && graph[n.input].type==Condition) heading=n.join+" "+heading;
                 else if (n.join.endsWith("NOT")) heading="NOT "+heading;
@@ -914,14 +917,14 @@ private:
                 p.setPen(color);p.drawText(39,19,p.fontMetrics().elidedText(heading,Qt::ElideRight,n.type==Action?58:119));
             } else {p.setPen(color);p.drawText(13,19,heading);}
             if (chain || (n.type==Action && !eventTools)) {
-                if(!chain && toggleBreakpoint) {
-                    const bool armed=order==breakpoint;
+                if(toggleBreakpoint) {
+                    const bool armed=(chain?i+1:order)==breakpoint;
                     p.setPen(QPen(armed ? QColor("#ff7066") : QColor("#91a3b4"),1.4));
                     p.setBrush(armed ? QColor("#ff7066") : QColor(Qt::transparent));
                     p.drawEllipse(QPointF(105,14),5,5);
                     p.setPen(color);
                 }
-                p.drawText(QRect(116,0,38,28),Qt::AlignRight|Qt::AlignVCenter,QString("#%1").arg(chain?i+1:order));
+                p.drawText(QRect(116,0,38,28),Qt::AlignRight|Qt::AlignVCenter,QString("#%1").arg(generatorGraph?i:chain?i+1:order));
             }
             if(!n.note.isEmpty() && !live.contains(i)) {
                 p.setPen(QColor("#ffcf83"));
@@ -1271,10 +1274,10 @@ private:
             update();return;
         }
         const int index=hit(pt);
-        if(index>=0 && !chain && toggleBreakpoint && graph[index].type==Action &&
+        if(index>=0 && toggleBreakpoint && (chain || graph[index].type==Action) &&
            QRectF(93,1,71,26).contains(pt-graph[index].pos)) {
-            int row=0;
-            for(int j=0;j<=index;++j) if(graph[j].type==Action) ++row;
+            int row=chain?index+1:0;
+            if(!chain)for(int j=0;j<=index;++j)if(graph[j].type==Action)++row;
             toggleBreakpoint(row==breakpoint ? 0 : row);
             return;
         }
@@ -1372,6 +1375,8 @@ private:
                 "Drag to a matching diamond or empty space to choose a connection. Editing a shared value changes both. Right-click to make this input unique.");
             const int in=port(pt,true),out=port(pt,false);
             const int i=in>=0?in:out>=0?out:hit(pt);
+            if(generatorGraph)return studio_hints::show(this,help,i<0?"Generator nodes":graph[i].op,
+                "Drag headers to arrange. Select to edit, click a socket to add a child or drag a wire to change parent. Right-click or Shift+F10 for commands.");
             if(chain)return studio_hints::show(this,help,i<0?"Action nodes":graph[i].op,
                 (i<0?QString():graph[i].value+"\n")+"Drag headers to arrange. Click a field to edit or a socket to add a step. Drag a wire to reorder compatible steps. Right-click or Shift+F10 for commands.");
             if(i<0) return studio_hints::show(this,help,eventTools?"Object Nodes":"Scene rules",
@@ -1382,7 +1387,7 @@ private:
             else if(out>=0) detail=eventTools?"Click or drag this output to add another action.":
                 "Output · Drag to another node or drop on empty space to add a compatible step.";
             else if(miniature())detail+="\nClick to focus this node.";
-            else if(toggleBreakpoint && n.type==Action && QRectF(93,1,71,26).contains(pt-n.pos))
+            else if(toggleBreakpoint && (chain || n.type==Action) && QRectF(93,1,71,26).contains(pt-n.pos))
                 detail="Click to set or clear a breakpoint on this rule for Debug Scene.";
             else if(outcome(i) && valueBox.contains(pt-n.pos))detail="Choose an action for this outcome.";
             else if(n.takesValue() && valueBox.contains(pt-n.pos)) {

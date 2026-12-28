@@ -1,18 +1,35 @@
 # Pico Scene Studio roadmap
 
-[Completed](#completed) · [Awaiting verification](#implemented-awaiting-verification) · [Remaining development](#remaining-development) · [Future ideas](#future-ideas)
+[Creative independence](#creative-independence) · [Next work](#remaining-development) · [Acceptance tests](#creative-independence-tests) · [Completed](#completed) · [Awaiting verification](#implemented-awaiting-verification) · [Future ideas](#future-ideas)
 
-**27 December 2026 · dev working tree** · 25 completed, 6 awaiting verification, 4 in development or planned and 4 future ideas.
+## Creative independence
 
-**Next step** · Set [PicoCalc performance and memory budgets](#runtime-budgets) for milestone 35. Use the silent baseline for the [physical audio checks](#physical-audio). The [archive portability check](#arrangements) can proceed independently on a second computer without MIDI devices.
+**Can a creator rebuild [A Slightly Dead King](help/55-king.html) from a blank project using Studio alone?** That is the release test. A creator must be able to draw or import the art, place it visually, author the rules, preview the game, diagnose a broken puzzle and publish a playable PicoCalc package. No source edits, hand-written project files or mandatory coordinate entry. Keep the existing playable example and editable project available throughout.
 
-Each milestone has one permanent ID. When its status changes, move the row and keep the number. The 2D and 3D starters share ID 4.
+**Start here** · In the first room of a blank adventure, follow [Opening, endings and hints](help/64-adventure-story.html). See the [King rebuild](#king-rebuild) for the clean archive test. Try the [three editable examples](help/65-first-adventures.html) and see [Phase 9 results](#creator-validation).
+
+**28 December 2026** · 32 completed, 9 awaiting verification, 4 in development or planned and 3 future ideas.
+
+Phase numbers give the delivery order. Each milestone has one permanent ID. When its status changes, move the row and keep the number. The 2D and 3D starters share ID 4. Carry forward previous evidence with its original scope. A passing test for one tool does not verify the entire editor.
 
 <a id="picoware-game-creation-studio-roadmap"></a>
 <a id="next-milestones--mcp-game-logic-and-midi"></a>
 <a id="where-we-are"></a>
 <a id="milestones"></a>
 <a id="delivery-and-acceptance-criteria"></a>
+
+## Remaining development
+
+Start with [the measured delay in the Throne Room](#creator-validation). Follow up under milestone 35. Keep physical checks and first-time observations open until recorded.
+
+**Supporting work and existing commitments** · Keep the silent baseline for [physical audio checks](#physical-audio). The [archive portability check](#arrangements) can proceed independently on a second computer without MIDI devices.
+
+| ID | Work | What would close it |
+| --- | --- | --- |
+| 35 | [PicoCalc performance and memory budgets](#runtime-budgets) | Set numerical limits and measure frame time, input polling and heap as scene and rule counts grow. |
+| 37 | [Automated gameplay comparisons](#gameplay-parity) | Run identical inputs in desktop Play and exported games in the simulator. Fail on differences in behavior. |
+| 38 | [Project migration and recovery](#project-integrity) | Round-trip older projects and recover interrupted edits without changing the source or losing references. |
+| 28 | [Live MIDI](#live-midi) | Finish transport, Thru protection, MIDI Learn and opt-in SysEx. Check editor and MCP behavior, then exercise physical ports on Linux, Windows and macOS. |
 
 ## Completed
 
@@ -45,6 +62,13 @@ These capabilities are available in the stated environments. Device checks for n
 | 33 | [Cutscene editor](#cutscene-editor) | The [docked timeline](help/54-cutscenes.html) supports reusable clips and editable 3D camera paths. Play [Sun Key](examples/Sun%20Key.picoscene), [Star Courier](examples/Star%20Courier.picoscene) and [Boot Tax](examples/Boot%20Tax.picoscene). The Tower check on PicoCalc covered completion and skipping. |
 | 34 | [Node Editor completeness and discoverability](#node-discovery) | Add Node and Node Library cover the runtime catalog across all three game types. The editor and MCP share all 26 object triggers, 90 first actions and branch compatibility checks. |
 | 36 | [Properties and workspace consistency](#workspace-checks) | Graph shortcuts open the referenced prop by ID. Desktop checks cover keyboard access, duplicate names, removal, Undo, dock state and scaled layouts. |
+| 40 | [Phase 1 · Editor consistency](#phase-1-review) | Verified the desktop workflows across blank and example projects, canvas and graph edits, draft handling and workspace customization. Physical playback comparisons remain under [37](#gameplay-parity). |
+| 41 | [Phase 2 · Sprites and backgrounds](#asset-creation) | [Candlelight](examples/Candlelight/Candlelight.picoproject) demonstrates painted layers, player poses, named animation, parallax, foreground occlusion and shared candles. Checked the desktop editor, Play, export and host simulation. |
+| 42 | [Phase 3 · Characters and animation](#character-motion) | [Candlelight](help/59-character-motion.html) demonstrates path editing, timed dialogue, pickup, exit and return. Verified the King wax sequence in desktop Play and compiled Picoware simulator packages. Physical timing remains under [48](#creator-validation). |
+| 43 | [Phase 4 · Dialogue and interactions](#dialogue-and-interactions) | [Lumen’s birthday](help/60-dialogue.html) includes a branching conversation, optional jokes, a wick and wax recipe, item use and a gift. Desktop Play and the compiled Picoware simulator passed the puzzle. Physical validation stays under [48](#creator-validation). |
+| 44 | [Phase 5 · Cinematics and effects](#cinematics-and-effects) | [The royal spell and two pickups](help/61-adventure-cutscenes.html) use the shared Cutscene Editor. Desktop replay and the Picoware simulator passed. Physical playback and audible output remain under [48](#creator-validation). |
+| 45 | [Phase 6 · Mixed gameplay](#mixed-runtime) | [Moon Vault](examples/MoonVault/MoonVault.picoproject) carries a key through three kinds of level and restores the changed conversation. Desktop Play, simulator and physical PicoCalc passed. |
+| 46 | [Phase 7 · Game debugging](#game-debugging) | [Debug Scene](help/63-adventure-debug.html) pauses on a failed adventure condition and steps through the repaired pickup. Verified in the running editor and through MCP. |
 
 ## Implemented, awaiting verification
 
@@ -56,17 +80,9 @@ These capabilities are available in the stated environments. Device checks for n
 | 21 | Additional display profiles | Measure contrast, controls and memory on Flipper Zero and POOM with the applicable monochrome or grayscale [board profiles](help/29-project-browser.html#board). |
 | 22 | File compatibility | Compare [MIDI round trips](#file-checks) with an independent reader. Check additional tracker dialects with real projects and document conversion losses. |
 | 25 | Editable arrangements and longer songs | On a second computer without MIDI devices, open the [same archive](#arrangements) in the editor and through MCP. Compare both original files byte for byte and verify both edited sequences. |
-
-## Remaining development
-
-Work in the order below. Record the build and environment for each result. Move a milestone to [awaiting verification](#implemented-awaiting-verification) once only platform, device or user checks remain.
-
-| ID | Work | What would close it |
-| --- | --- | --- |
-| 35 | [PicoCalc performance and memory budgets](#runtime-budgets) | Set numerical limits and measure frame time, input polling and heap as scene and rule counts grow. |
-| 37 | [Automated gameplay comparisons](#gameplay-parity) | Run identical inputs in desktop Play and exported games in the simulator. Fail on differences in behavior. |
-| 38 | [Project migration and recovery](#project-integrity) | Round-trip older projects and recover interrupted edits without changing the source or losing references. |
-| 28 | [Live MIDI](#live-midi) | Finish transport, Thru protection, MIDI Learn and opt-in SysEx. Check editor and MCP behavior, then exercise physical ports on Linux, Windows and macOS. |
+| 39 | [Phase 2 · Bitmap Font Designer](help/58-bitmap-font.html) | The editor, Play and exported player code agree in host tests. On PicoCalc, check the star and outlines in Candlelight, dialogue wrapping, memory headroom and redraw while moving. |
+| 47 | [Phase 8 · King rebuild](#king-rebuild) | The public editor rebuild, archive, three endings and restart passed. Record a first-time player's duration against the roughly 20-minute goal during Phase 9. |
+| 48 | [Phase 9 · Creator and hardware validation](#creator-validation) | Complete the [observed walkthrough](tests/creator_walkthrough.md), extended continuous rendering and hands-on D-pad and speaker checks. Automated device runs used temporary slots. |
 
 ## Future ideas
 
@@ -77,7 +93,182 @@ These proposals depend on hardware, platform support or measured performance. Th
 | 30 | [MPE, MIDI 2.0 and Universal MIDI Packets](#advanced-midi) | Establish compatible endpoints and verify expressive per-note input, playback and MIDI 1.0 fallback. |
 | 31 | [Richer game audio](#audio-experiments) | Test rendered loops, adaptive music and overlapping effects against measured SD, input and frame budgets before considering live synthesis or spatial mixing. |
 | 32 | More board profiles | Evaluate Cardputer and ADV audio individually. Revisit Flipper One and e-paper when their display and runtime details are available. |
-| 39 | Sprite font designer in Studio | Draw and edit glyphs on a pixel grid, set widths, spacing and outlines, then preview real dialogue over a scene at 320 × 320. Save fonts as reusable project assets and use the same lettering in Play and PicoCalc exports. Include MCP support. |
+
+## Creative independence tests
+
+### Phase 1 review
+
+**Baseline · dev `35824ca` · Linux, Qt offscreen, 1320 × 700** · In independent King project copies, Ctrl+Shift+F at 100% and **Edit → Find Project Nodes…** at 150% opened a blocking dialog. Escape returned to the unmodified project. At 150%, the existing Rule Explorer and adventure canvas were available together. The structured search `graph.list` with `project=true` and `search="Wax"` returned 18 matches. These observations cover project search only.
+
+**First repairs · Linux, Qt offscreen** · The existing [Rule Explorer](scene/rule_explorer.hpp) and [Node Editor](scene/node_editor.cpp) now host project search. Ctrl+Shift+F, the Edit command and the graph toolbar use the same action. Ctrl+F returns to local rules. Project results use the same catalog as `graph.list` and recheck the selected room and step before opening. In a compact dock the list takes the graph’s place until a result opens.
+
+| Workflow | Review against existing tools and evidence |
+| --- | --- |
+| [Project search](help/23-node-editor.html#project-search) | Compared the local explorer with the blocking picker in a King copy. Reused the outline, scoped shortcuts and item menus. At 760 × 620 and 1320 × 800, 100%, 125% and 150%, the room stayed visible. All 18 Wax results were reachable and visibly selected with F3 at the smaller size. Verified Enter, reverse cycling, Esc, Menu, Shift+F10, right-click on an unselected step and stale-result rejection. The two Royal Kitchen “Take item · Wax” results opened steps 39 and 46 on different branches. |
+| Cross-room edits | At 150%, changed Banquet Hall dialogue in Tools, followed a different room’s result and verified that the draft survived. Apply made the new words searchable. Undo removed them from the results. A hidden Grid Spacing edit also survived an attempted room change. Tested `graph.list`, `project.open_level` and `graph.open_editor` with preview and invalid targets. |
+| [Node inputs](help/23-node-editor.html) | Reproduced the blocking Save Group, Grid Spacing and Add Step prompts. Reused the adventure Tools tabs for these inputs and new value names. Tested saving a group, invalid names, changed selection, hiding and restoring a delay, changed grid settings, timed steps and Undo. Existing structured paths include `studio.panels`, `graph.save_group`, `graph.add_step` and `graph.update_node`. The local preset overwrite confirmation remains. |
+| [Linked Properties](help/39-beacon-run.html#prefab) | Replaced the two sequential pickers with one Tools tab per prop. Project and Object Properties share the action and `prefab.update` uses the same scene operations. Checked two linked crate copies, invalid refresh, changed selection, Cancel, Make unique and Undo. The affected-props confirmation remains. |
+| [Standalone King dialogue](help/55-king.html) | Reproduced two nested editors in the player. The existing player now pauses on its own dialogue page. Reused item menus and `adventure.king` validation. Checked keyboard and pointer access, two drafts, returning to play, Cancel, Apply and Undo. Project authoring continues to use the main editor. |
+
+**Workflow review · 27 December 2026** · Used the [workspace](help/15-workspace.html), [ribbon](help/42-ribbon.html), [shortcuts](help/08-shortcuts.html) and [design conventions](AGENTS.md) as the baseline. Compared the running Rule Explorer, Tools tabs, Sprite Animator and brush previews before changing their entry points. The existing dock, action registry, scene history and target checks serve both primary commands and item shortcuts.
+
+| Area | Entry points and checks | Result |
+| --- | --- | --- |
+| New Game, Examples and Project Explorer | Created and reopened 3D Scene, 2D Tile Map and Adventure presets. Inspected saved scenes and F5 and F9 frames. Compared editable example copies, converted a standalone scene and added an adventure room to other game types. Used right-click and Shift+F10 to cancel and apply a rename. Tested level duplication, protected removal, removal preview and reopening. | The 3D frame shows sky and ground. The two 2D playfields start black. No authored art, objects or story rules in the presets. New group, Rename and Move to group now use Tools and keep the original room or group identity. |
+| 3D, 2D Layout, tile and adventure canvases | Used crate placement and movement in the two scene views, Gem Patrol paint and erase, and King sprite and hotspot placement. Checked canceled drops, invalid destinations, the selection outline, undo and redo. Retained camera movement, Shift+right-click for tile actors, and graph disconnect. | The tile preview now uses the shared mint, red and amber guides. Escape discards a stroke or a scene transform. A committed drag takes one Undo step. Adventure drops outside the picture now show the blocked color. |
+| Node Editor, Game Flow, lists and Properties | Compared saved node layouts and rules-only scenes, followed references and distinct branches, edited ordered steps and revisited saved groups. Exercised unselected targets, Menu, Shift+F10, keyboard search and Undo. | One Rule Explorer serves both search scopes. Subgraph names, object preset options, Share Scene Rules and Save Screen Group use Tools. Saved rule replacements retain the affected-room review. |
+| Sprite Animator, assets, Audio Studio, Cutscenes and UI Designer | In King, detached Sprite Animator, hid it and reopened the same named draft. Checked asset naming, shared clips, a MIDI edit against a changed song, hidden cutscene playback, key cancellation, HUD drafts and saved recovery. | Panel controls preserve field focus. The shared clip tab survives a save that reloads its room. Changed targets reject stale edits. Document switches protect pending room tools. Scene and graph recovery remain separate from temporary input fields. |
+| Ribbon, panels and commands | Used F10, Ctrl+Shift+P, pinning, shortcut conflicts, group order, overflow, shared dock toggles, layout save and restore, and Ctrl+, from the main editor. | Welcome, Editor Settings, Customize ribbon and the command palette use Tools. Keyboard shortcuts open inside the Workspace settings page. Narrow settings scroll inside the active category and keep the action buttons visible. |
+
+**Verification scope** · Linux with Qt offscreen. Repeated the King layout, keyboard, settings and Wax search sequence at 760 × 620 and 1320 × 800 at 100%, 125% and 150%. The [desktop tests](tests/studio_tests.cpp) and [King tests](tests/king_ui.cpp) cover individual editing workflows. At each higher scale the focused suites covered editor tools, settings, ribbon, dock resizing, Project Explorer, project assets, audio and King UI. The [MCP checks](tests/check_mcp.py) also cover preview, invalid input, Undo, save and reopen, shared references and simulated SD installation. See the [tool mapping](help/51-mcp.html).
+
+**Limits** · The scale matrix covers the listed workflows. Automated Qt checks do not establish first-time creator usability, a native window manager’s behavior or physical PicoCalc timing. No physical device or MIDI port was available for this review. Project-wide mixed-engine runtime support remains tracked [separately](#mixed-runtime).
+
+### Asset creation
+
+#### Procedural Generator · Phase 3
+
+**Design plan and review** · Compared the running generator, Sprite Animator and Game and sprites against the [workspace](help/15-workspace.html) and [ribbon](help/42-ribbon.html) guides. The Output tab shares SceneRibbon commands, key tips, search and pins. Right-click or Shift+F10 on a generator or variation opens the exact recipe in Sprite Animator. Room and tile authors can choose a model in the same Asset Editor and return to their existing draft. The original sprite target and its Apply and Cancel checks still own the final write. No second graph editor or new modal input.
+
+**Verification** · [Rebuild the village](tests/rebuild_village.py) with the Studio executable and a fresh destination. The script previews and generates the assets, saves a scene and streaming graph, then reopens the source archive with a clean profile and checks each source recipe before packaging. The [simulator route](tests/village_sim.py) and [opt-in device harness](tests/creator_board.py) with `--only Village` start the packaged game, collect the pass and seal, turn and exit. [MCP guide](help/51-mcp.html#generator-output).
+
+**PicoCalc Pico 2 W** · On the connected board at 240 MHz with 320 × 320 output, the first passing scene with ten billboard instances used 41,936 data bytes. The revised village with 11 billboards and two streamed meshes used 7,045 data bytes. Both builds completed the same 13 scripted forward taps including releases. The run took 21,966 ms initially and 5,127 ms after the scene and renderer changes. The final player loaded in 2.42 seconds with 145,088 bytes free after collection. These are measurements of one scene. Per-asset detail targets are heuristic and cannot guarantee a frame rate. Temporary files were verified and removed, then Picoware restarted. Manual controls and sound were outside this automated check.
+
+#### Procedural Generator · Phase 2
+
+**Design plan and review** · Compared the running generator and Node Editor with the [workspace](help/15-workspace.html), [ribbon](help/42-ribbon.html) and [node](help/23-node-editor.html) guides. The catalog keeps the existing thumbnail, live preview, variation and placement workflow. The [generator document](help/32-generator.html#graph) uses the Node Editor canvas and the same sockets, navigation, context gestures and selection feedback as interaction graphs. Generator nodes use parent connections and compose meshes. The Asset Editor owns local Undo and Redo, independently of gameplay rules.
+
+**Content** · The ten catalog categories contain 60 built-in generators. Custom graphs can use these generators, seven primitives and a Group. Settings include relative transforms, repeated copies, scatter and material assignment. Each exposed control participates in the Inspector, locks, numeric ranges and batch generation. Recipes carry the graph, node positions and visual style. The personal library uses the existing local presets. No project artwork changes just by selecting a style.
+
+**Review checks** · [Editor tests](tests/studio_tests.cpp) exercise original recipes, minimum and maximum dimensions, seed variation, model round trips, exposed controls, node addition, removal and Undo. [MCP tests](tests/check_mcp.py) preview every catalog entry and reject cycles, recursive sources and invalid removal. The built-in guide shows a house with a child tree and a reusable placement control.
+
+#### Procedural Generator · Phase 1
+
+**Design plan and review** · Compared the running [Asset Editor](help/24-asset-editor.html), Asset Library and Sprite Animator with the [workspace](help/15-workspace.html) and [ribbon](help/42-ribbon.html) guides. The old type selector occupied a crowded model panel. The [generator](help/32-generator.html) now uses the same Asset Editor and camera, shared side panels, Sprite Animator’s grouped ribbon and Asset Library renderer. The thumbnail gallery is a resizable dock. The scene and asset File menus, command search and library menu lead to this workspace. Saved models reopen through Edit Asset. Model, Texture, Animation and Billboard keep their existing gestures. Mesh edits finish generation and Undo restores the recipe.
+
+**Scope** · Tree, Rock and Building have a shared catalog, deterministic variation modes, locks, ranges and versioned recipes. Drafts and preview batches stay in memory. Presets and saved models keep one recipe. [MCP](help/51-mcp.html#models) uses the same recipe validator, batch engine, preset storage and ribbon settings. Preview is read-only. Scene placement uses the existing scene history.
+
+**Review checks** · [Qt tests](tests/studio_tests.cpp) cover legacy recipes, geometry, locked values, range validation, seed repeatability, type switching, presets, baking, scene placement and Undo. The offscreen drag test sends the generated payload through scene enter, move, leave and drop events. [MCP tests](tests/check_mcp.py) cover invalid input, previews, local presets and ribbon pins. The running Qt editor was checked at 1450 × 940 and 760 × 620, including 125% scaling, F10, command search and gallery toggling.
+
+**Phase 2 review · 28 December 2026** · Compared the running [Sprite Animator](help/57-sprite-animator.html), its [workflow audit](SPRITE_WORKFLOW_AUDIT.md), [workspace](help/15-workspace.html), [ribbon](help/42-ribbon.html) and Examples picker with their implementations. The plan was to extend the existing timeline and share pixel drawing, local history behavior, recovery, dock visibility and target checks. The font and background open beside the live room, marker controls stay inline, and placement properties stay with the selected object. Examples uses the same independent project copy path as King. New Game still starts empty.
+
+| Workflow | Review and evidence |
+| --- | --- |
+| [Frames and layers](help/57-sprite-animator.html#markers) | [Qt checks](tests/king_ui.cpp) cover 3D poses, range painting, layer edits, duration, onion skin, history, marker placement, frame selection and stale targets. [MCP tests](tests/check_king.py) exercise sheet input and output, transforms, timed image imports, named frames, attachment coordinates, events, shared edits, detachment and reopening. The usual clipboard commands remain on the same grid. |
+| [Room art](help/56-adventure.html#layers) | Created the [Candlelight](help/52-example-games.html#candlelight) project through Studio commands starting from the empty preset. It has a painted balcony, a walking cat, three linked flames and a scrolling cloud. Checked F5, dialogue and the compiled package. The exported data test reads the room and layer records and runs the device strip compositor on a host GS8 buffer. It checks foreground pixels, offsets and glyphs. |
+| [Lettering](help/58-bitmap-font.html) | The designer uses the shared pixel grid and the player’s glyph rasterizer and speech layout. One room owns the project speech font. Tested edits across save and reopen from another room, preview, invalid input, removal, local and scene history, cancellation, recovery and a changed target. Custom symbols use printable ASCII slots. |
+| Layout | In the Qt offscreen editor at 100%, 125% and 150%, checked 1440 × 940 and 760 × 620, dock hiding and reopening, restored glyph edits, the narrow Glyphs, Draw and Preview tabs and background painting. At small sizes scroll to see the full native preview. |
+
+**Verification boundary** · The host simulation runs the exported drawing code with an emulated framebuffer. A physical PicoCalc was unavailable. Milestone 39 retains that display and memory check.
+
+### Character motion
+
+**Phase 3 review · 28 December 2026** · Before implementation, compared Walk Area, the Sprite Animator and the Interactions graph in the running editor, their source and the [workspace](help/15-workspace.html), [ribbon](help/42-ribbon.html), [animation](help/57-sprite-animator.html) and [node](help/23-node-editor.html) guides. The resulting [Motion inspector](help/59-character-motion.html) shares the room canvas, selection feedback, clip markers, draft and Apply workflow. Character motion is an operation in the existing Interactions graph. Blank presets still open without artwork.
+
+| Workflow | Review and evidence |
+| --- | --- |
+| Canvas and inspector | Assign named clips to movement, speech, pickup, expressions and custom states. Draw paths and extra walkable areas. The final point is the standing point. [Qt tests](tests/king_ui.cpp) cover direct and keyboard entry, target changes, hiding, recovery, cancellation, dragging, duplication, removal, Apply and referenced paths. Checked 760 × 620 and 1320 × 860 in the offscreen editor at 100%, 125% and 150%. |
+| Authoring | [MCP](help/51-mcp.html#character-motion) uses the same room and graph validation. [Tests](tests/check_king.py) cover preview, invalid input, Undo, Redo, save and reopen, level duplication and custom states. A separate edited King copy demonstrates Pip walking to the candle, collecting wax, reacting to the King’s line and waiting for Dr Mortis to leave before changing rooms. The original game retains all three endings. |
+| Playback | Compared desktop Play and the exported room records at 17 checkpoints, including repeated input during motion. The [Picoware simulator test](tests/character_motion_sim.py) ran the compiled Candlelight and King packages with the PicoCalc profile. Each sequence gave Wax once. Lumen returned to speak and the courtyard loaded after the exit. A physical PicoCalc was unavailable. |
+
+To retain both simulator fixtures, set <code>STUDIO_MOTION_CAPTURE</code> to a fresh directory when running the king-player test. Extract each ZIP into its own folder. From that folder run Picoware’s desktop MicroPython with [the test script](tests/character_motion_sim.py), the Picoware checkout and the module name <code>Game_Candlelight</code> or <code>Game_SlightlyDeadKing</code>.
+
+### Dialogue and interactions
+
+Use the shared [Node Editor](help/23-node-editor.html) for choices, conditions, remembered conversations, optional responses, repeat visits and fallbacks. Select speakers by stable reference even when labels match. Preview portraits, expressions, speech position, font, colour and wrapping over the scene. Keep searchable dialogue history and translation-ready text separate from speaker identity.
+
+Author Look, Examine, Talk, Take, Use, Give and a custom verb. Combine two inventory items, use one on an object and give another to an NPC. Test a failed attempt, a successful pickup, the already-taken branch and a nonessential scenery joke. Check state after leaving, saving and returning.
+
+**Phase 4 review · 28 December 2026** · Compared the running Interactions graph and Bitmap Font Designer with the [workspace](help/15-workspace.html), [ribbon](help/42-ribbon.html) and [node guide](help/23-node-editor.html). The plan was to keep one graph, use the existing Tools shelf for a working copy and share the font preview with Play. The delivered [walkthrough](help/60-dialogue.html) follows those controls.
+
+| Workflow | Review and evidence |
+| --- | --- |
+| Authoring | The room list, Project Explorer and graph open the targeted dialogue. Edit individual pages, link a reply and preview the current pose, portrait, position, colour and wrapping. Checked narrow layouts, hidden drafts, cancellation, stale targets and a second page in [Qt](tests/king_ui.cpp). |
+| Script and history | [MCP](help/51-mcp.html#dialogue) and the graph use the same branch validation. [Tests](tests/check_king.py) cover identical speaker names, renaming, invalid references, a cycle, preview, removal and Undo. Page keys stay separate from speaker slots. Desktop Play searches the last 32 lines. The device Journal browses them. Saves carry choice flags. |
+| Puzzle | Compared 11 desktop and exported checkpoints. Ran [dialogue_sim.py](tests/dialogue_sim.py) in the extracted Candlelight package using the same Picoware simulator arguments as Phase 3. Verified the optional Cloud joke, refusal, repeated pickup, combination, use, gift, fallback, Landing save, load and return. All three King endings still pass the desktop replay. |
+
+### Cinematics and effects
+
+**Phase 5 review · 28 December 2026** · Compared the running [3D timeline](help/54-cutscenes.html) with the [workspace](help/15-workspace.html) and [ribbon](help/42-ribbon.html) guides. The plan was to reuse its dock, ruler, clip gestures and draft lifecycle. The [adventure timeline](help/61-adventure-cutscenes.html) shares those controls and uses room actions as triggers. The action owns the inventory change. The sequence only presents the result.
+
+| Check | Evidence |
+| --- | --- |
+| Authoring | Scrubbed the spell in the running editor, checked F10, narrow and wide layouts at 100% and 150%, switched to Node Editor and returned to a paused draft. [Qt checks](tests/king_ui.cpp) cover keyboard insertion, removing a cue, shared references, Undo, Redo, Cancel, a stale target and Apply. |
+| Timing and state | [MCP](help/51-mcp.html#cinematics) and desktop Play agree on the sprite swap, shake, flash, particles and chime at 1080 ms. [Replay checks](tests/check_king.py) cover invalid cues, preview, Undo, skipping, history, movement and changing rooms. Duplicated rooms keep reusable rewards and omit the royal opening. |
+| Packaging | Checked both archives. Ran [cinematic_sim.py](tests/cinematic_sim.py) in the extracted compiled King package with the Phase 3 Picoware simulator setup. Verified the transformation, interrupted wax pickup, complete ticket pickup and inventory access. Counted three sound requests using a silent sink. No physical run was performed for Phase 5. |
+
+### Mixed runtime
+
+**Phase 6 review · 28 December 2026** · Compared [workspace](help/15-workspace.html), [ribbon](help/42-ribbon.html) and [Game Flow](help/34-game-flow.html) help with the running Node Editor. The plan was to extend its Level inspector, Main Menu button list, Undo history and Save Flow draft. The result uses those controls and the existing graph gestures. The [illustrated route](help/62-mixed-gameplay.html) covers authoring and play.
+
+| Area | Result |
+| --- | --- |
+| Authoring | Created a Moon Vault copy, checked the inspector at 100% and 150% including a narrow window, framed the graph, selected progress, undid the edit and saved a changed checkpoint. Verified menu cancellation and keyboard history. The [MCP guide](help/51-mcp.html) maps the same IDs to flow.inspect, flow.edit, flow.check and flow.save. Reopened the archive in an isolated profile. |
+| Ownership | Each Level imports named progress from the last different, completed level. Adventure visits remember story flags and inventory. Explicit imports replace both presence and absence. Counters, item quantities and tracked quests transfer between tile and 3D levels. Actors, dialogue, timers, animation, cutscenes, audio playback, HUD and signals restart with the level. Project input settings persist. [Checkpoint identity](scene/flow_progress.hpp) covers the project, route and progress definitions. Node placement can change without losing the save. Continue follows its wire when the slot is missing or incompatible. |
+| Desktop | [check_king.py](tests/check_king.py) plays two laps with project reopens. Lumen gives Key, the 3D door consumes it and sets flag_open, two maze stars set flag_lit and Lumen offers Report back. Checked fresh starts, moving nodes, rejected imports and a tile-first export. |
+| Export | The SD module switches engine callbacks and releases outgoing room data. [mixed_sim.py](tests/mixed_sim.py) ran the compiled package on the Picoware simulator with a 1 MiB heap and on PicoCalc. Three laps each included stop, start and Continue at all three destinations on the first lap. Checks cover state, score, changed dialogue and release of inactive renderers. |
+| Hardware | PicoCalc Pico 2 W, MicroPython 1.30.0-preview, 240 MHz, 320 × 320 HEAP display. The first dungeon exhausted allocation space decoding a batch. Removing a decorative rock and baked shadows and facing the door toward the player reduced the scene from 184 to 82 partition nodes. After collection the final run had 216,480 bytes free before import, 92,432 at the menu, at least 69,984 at dungeon entry and 87,296 at maze entry. Each return to Lumen left 43,408 bytes free. |
+| Timing and scope | Physical input-to-return including checkpoint writes took 1,635–1,653 ms entering Dungeon, 1,567–1,581 ms entering Maze and 1,469–1,477 ms returning to Lumen. Scripted key events exercised the real display and SD storage. This measures transitions, separate from sustained frame rates, manual keyboard feel and audio. Verified hashes and removal of the temporary app and saves, then restarted Picoware. No firmware update was performed. |
+
+### Game debugging
+
+**Phase 7 review · 28 December 2026** · Compared the running [Play Inspector](help/05-play.html#inspector), [Interactions canvas](help/23-node-editor.html) and [scene debugger](help/37-game-mechanics.html#debug) with the [workspace](help/15-workspace.html) and [ribbon](help/42-ribbon.html) guides. The plan was to reuse F7, the inspector dock, graph badges and history, and the Play Room renderer. The adventure inspector now uses those entry points. F5 and F9 retain their existing jobs.
+
+| Area | Result |
+| --- | --- |
+| [Candle test](help/63-adventure-debug.html) | In a King copy, changed Require absent to Require on wax. At node 4 the actual flag was off. The failed condition hid Take some wax. Reversed the edit, replayed and saw the wax flag, Wax item and pickup pose. Preserving the selected value when reversing a requirement keeps the exact ID. |
+| Desktop | Tested the running Qt editor offscreen, including 150% scaling and an 810 × 650 window. Used F7, badge clicks, hide and reopen, Stop, project Undo, and Shift+F10 on an earlier history entry to locate its node. Green shows the last step. Red marks the armed breakpoint. The dock scrolls at small heights. |
+| State and isolation | The [desktop probe](scene/king_debug.py) uses the adventure Game class with an empty slot and no disk save or load. Test seeds apply only to the new run. Hiding restores the editable room and suspends the clock. Editing or switching rooms discards the old run. Use the room tab and start again for a different room’s graph. |
+| [MCP](help/51-mcp.html#adventure-debug) | [check_debug](tests/check_king.py) exercises exact node starts, seed preview, failed and successful guards, step, resume, delayed effects, invalid input, stale revision, room changes, Undo and saved file comparisons. Also inspected a fresh blank room and stopped on Candlelight’s walk cue before the pickup. Desktop diagnostics add no debugger to SD games. |
+
+### King rebuild
+
+**Phase 8 review · 28 December 2026** · Compared [workspace](help/15-workspace.html), [ribbon](help/42-ribbon.html), [room editing](help/56-adventure.html) and the original King's running room list. Blank Start lacked its story section. Reused the list, Tools dock, Apply, Cancel, Undo, Shift+F10, Explorer search and existing canvas, sprite, font, node and cutscene editors. [Opening and endings](help/64-adventure-story.html) has two tabs. The F1 shortcut focused a hidden search box in Adventure. Enabled the same Help dock used by other workspaces.
+
+| Blocker and owner | Repair and repeat check |
+| --- | --- |
+| 1 and 4 · Only the example could start a story | Added Set up story, three ordered ending routes, bonus line, credits, hint pair creation and removal. Ran three independent flag outcomes with only text in Gate. Verified the new preset stays black. Undo, Redo, Cancel, changed targets, hiding and resuming a draft, keyboard access, direct entry editing, 760 × 620, minimum and wide layouts at 100%, 125% and 150% were exercised across the desktop checks. |
+| 2 and 3 · No public way to supply the cast and inventory artwork | Chose Classic court in the story tool. Imported 76 size-checked PNGs, then eight separate backgrounds. Invalid kit and preview left no files. The kit is a fixed format with cast, inventory order, illustrated panel, reward triggers and room effects. It retains the court choreography and fallback lines. All 18 pages have editable expressions. Tested a changed face through Apply, reopen and Undo. |
+| 4 and 5 · Opening spell, puzzle outcomes and story text | [Rebuild script](tests/rebuild_king.py) reads the [reference](examples/King/King.picoproject) through Studio. Creates a fresh adventure, places the cast and hotspots, adds conditions, item transfers, travel and final outcomes via graph commands, applies lettering and binds the spell and pocket reward. Compared 459 nodes, 239 dialogue entries, all room fields and opening reactions. No manifest or scene file was written by the script. Replayed all endings from an extracted archive with a new profile and a different project ID. The first 3,256,248 bytes of packaged records and rendered art through the last fixed asset matched the original. |
+| 6 and 7 · Replays had no working save slot | [MCP](help/51-mcp.html#adventure-story) now uses one temporary slot per play call. Replayed save, movement, load and isolation. [Picoware simulator](tests/rebuild_sim.py) ran the compiled package with a 1 MiB heap. All three routes traversed all eight rooms. Sampled drawing on room changes, the spell and finales. Button handling saved the wax and Continue restored room 0 at (25, 215) after a full app restart. An earlier continuous drawing run was interrupted. Full-session performance and physical controls belong to Phase 9. |
+
+**Timing** · The [walkthrough](tests/king_route.py) already knows the solutions. Restoration took 1,384 inputs, trousers 1,383 and Keith 1,399. Scripted simulator replay with sampled drawing took 5.12, 5.18 and 5.36 seconds respectively. The restoration path showed 144 dialogue pages with 1,038 words and 1,096 walking steps. At 160 words per minute and 120 ms per step, reading and walking alone would take about 8 minutes 40 seconds. Menu use, exploration and solving time remain unmeasured. Keep the 20-minute first-play target open for an uncoached player.
+
+### Creator validation
+
+**28 December 2026 · Studio 2.0.0-beta.1 on dev, working tree based on 35824ca** · [First adventure projects](help/65-first-adventures.html) covers Candlelight, Moon Vault and [King Rebuilt](examples/KingRebuilt/KingRebuilt.picoproject). The [walkthrough card and observation sheet](tests/creator_walkthrough.md) separate unaided tasks from the observer’s instructions. No new creator or first-time player was observed.
+
+**Editor review** · Compared [workspace](help/15-workspace.html), [ribbon](help/42-ribbon.html), [New Game](help/21-new-game.html), [story](help/64-adventure-story.html) and [recovery](help/28-project-tools.html) with the running Examples, Welcome and Archive Project commands and their source. Reused the Tools tabs, example selector, copy validation, F9 player and the existing archive writer. The original King remains available. The three presets stayed empty. No new workspace, gesture or editor window. The existing game player still blocks editing until closed.
+
+- The three buttons clipped in a narrow dock. New Game and Examples now stack them when needed, as in editor settings. Checked a wide window, 760 × 620 and minimum width at 100%, 125% and 150%. Exercised command search, keyboard selection, F10, duplicate names, switching, hiding, reopening, cancellation, Create Copy and Create and Play. Returning to the draft kept its name. F1 found the offline tutorial.
+- [MCP](help/51-mcp.html#levels) and the UI create independent copies. The [example tour](examples/play_examples.py) initially assumed every other project had 3D rules. It now plays all eight rebuilt rooms by identity and checks the spell. [Release checks](tests/creator_release.py) opened each archive in a clean profile and produced compiled packages. Replayed all three endings and matched 3,256,248 bytes of reference room data and rendered artwork.
+- [Migration](tests/check_mcp.py) upgraded a legacy Gem Audio project to a separate shared-asset copy and left the source byte-identical. An interrupted adventure saved as a standalone room lacked the ownership record needed to play inside the game. [Archive Project](help/28-project-tools.html#adventure) can now include the recovered room without replacing its source. [A real timed snapshot](tests/creator_recovery.py) survived process termination at 60.6 seconds. Rejected stale requests, replacement projects and rooms, and existing ZIPs. Reopened and played the recovered hint. In the editor, cancelled and retried a King recovery from a test snapshot. Only the recovered scene differed among 93 archive entries. The hint appeared in the extracted game. Older snapshots without an owner ID still support individual scene recovery.
+
+**Picoware simulator** · Desktop MicroPython from the Picoware checkout at 309ded38, 1 MiB heap, offline with silent audio. [King](tests/rebuild_sim.py) ran the 1,384, 1,383 and 1,399 input routes through all eight rooms, sampling draws on room changes, the spell and finales. Continue restored the wax at (25, 215) after restart. [Moon Vault](tests/mixed_sim.py) passed three laps through adventure, dungeon and maze with first-lap checkpoint reloads. These timings do not estimate human play time.
+
+**Physical PicoCalc** · Pico 2 W RP2350, board 3, MicroPython 1.30.0-preview 68993f3eeb-dirty dated 26 December 2026, 240 MHz, 320 × 320, LCD mode 1 (heap) before and after load. The [USB harness](tests/creator_board.py) verified both payloads by SHA-256 in unique temporary slots. The test clock covers SD import and view startup. Heap values are bytes after collection.
+
+| Package | Player and data SHA-256 prefixes | Load | Free before / after | Automated result |
+| --- | --- | --- | --- | --- |
+| King Rebuilt | 471c3bdd58c9 / 25ebbcafcb6f | 1.788 s | 216,928 / 47,920 | All three endings through credits with sampled frames. Free after each route was 63,616 / 63,584 / 65,568. Continue restored the wax, location and flags. |
+| Moon Vault | 24412e72462c / 17a8c8550731 | 3.213 s | 216,352 / 91,584 | Three laps, three checkpoint reloads, correct key consumption and return flags. Entry calls took 1,277–1,657 ms. Lowest sampled free heap was 42,976. |
+
+[Injected buttons](tests/creator_inputs.py) passed a tap, first step, held repeat after 45 ms, reversal and release. In the Throne Room, 60 tick-and-draw calls averaged 143.1 ms, with 207.7 ms at the 95th percentile and 222.7 ms maximum. The 60 alternating direction presses averaged 181.8 ms to return from the game call, with 211.6 ms at the 95th percentile and 261.7 ms maximum. These exceed the 120 ms animation interval. They exclude physical key scanning and panel response. The audio object and spell chime request were present. Audible output remains unverified.
+
+Continuous King replay was interrupted twice. The short run reused the same temporary slot after checking both file hashes. Verified removal of both test games and test saves. Picoware restarted to an update notice. No update, permanent installation or existing save change. Back up the installed game and preserve saves before any separately authorized replacement.
+
+**Repeat** · With mpy-cross available, run `python3 tests/creator_release.py build/pico-scene-studio build/CreatorCheck` using an empty output folder. Run `python3 tests/creator_recovery.py build/pico-scene-studio` for the one-minute interruption test. Physical testing is separate and opt-in. See `tests/creator_board.py --help` for board identification and temporary SD access.
+
+### Definition of done for every phase
+
+- [ ] Before implementation, compare the closest running tool, source and help. Record which workspace, commands, gestures and draft behavior will be reused. Review that comparison after implementation.
+- [ ] Verify discoverability, visual placement, selection, drag feedback, keyboard access and direct item editing from primary and secondary entry points.
+- [ ] Test creation, editing, duplication and removal where applicable. Check shared sources, dependencies, invalid targets, Cancel, Apply, Undo, Redo and save/reopen.
+- [ ] Switch tools, hide and reopen docks, restore focus and recover drafts. Check the minimum supported width, 760 × 620 and a wide layout at 100%, 125% and 150% scaling.
+- [ ] Ship structured MCP operations with the same validation, preview and state changes. Verify the task through both interfaces and keep device writes explicit.
+- [ ] Update offline help, screenshots and examples. Verify older projects and compare desktop Play, packaged simulation and relevant hardware. Record pending checks instead of claiming untested results.
+
+## Reference and test procedures
 
 ### Node Editor navigation and layout
 
@@ -91,7 +282,7 @@ Studio already has a minimap, branch history, a focused view and Arrange. In the
 
 ---
 
-**Reference and test procedures** · [Editor](#editor-evidence) · [MCP](#coverage) · [Audio and MIDI](#audio) · [Runtime](#runtime-stress-test)
+[Editor](#editor-evidence) · [MCP](#coverage) · [Audio and MIDI](#audio) · [Runtime](#runtime-stress-test)
 
 The sections below explain how to reproduce checks and interpret results. Update the status tables above when work changes.
 

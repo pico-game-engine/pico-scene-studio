@@ -5,6 +5,7 @@ QString Editor::clipCommand(const QJsonObject &request,QJsonObject &reply) {
     if(project.isEmpty() || recovered || stop->isEnabled() || projectPlayer || isWindowModified() ||
        nodeEditor->pending() || nodeEditor->designerPending() || nodeEditor->flowEditor->pending())
         return "Stop Play and save scene and editor drafts before changing shared clips or switching rooms.";
+    if(auto *tab=pendingRoomTool())return "Apply or cancel "+tab->windowTitle()+" before reloading rooms.";
     const bool locate=op=="locate";
     auto issue=project_assets::sharedAudio(project,locate?QJsonObject{}:request,reply,clipUndo);
     if(!issue.isEmpty())return issue;
@@ -56,7 +57,8 @@ QString Editor::clipCommand(const QJsonObject &request,QJsonObject &reply) {
 
 void Editor::showSharedClips(audio_studio::Clip clip,QJsonObject source) {
     const auto id=QUuid(clip.target);
-    project_assets::sharedAudioDialog(this,[this](QJsonObject request,QJsonObject &reply)->QString {
+    project_assets::sharedAudioDialog(this,[this,original=project](QJsonObject request,QJsonObject &reply)->QString {
+        if(project!=original)return "The project changed. Reopen Shared clips.";
         const auto op=request.value("operation").toString();
         if(op=="previewTone" || op=="editTone") {
             audio_studio::Clip track{request["clip"].toString(),request["family"]=="fx"};

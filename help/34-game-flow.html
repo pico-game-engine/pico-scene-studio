@@ -39,7 +39,7 @@
 <li>Drag the first level’s <b>Completed</b> pin. The possible destinations have dashed mint borders. Release over <b>cave</b> when its border turns solid and the label reads <b>Connect</b>. To show a title between levels, add <b>Transition</b>, connect <b>Completed</b> to it and connect <b>Next</b> to <b>cave</b>. Set its text to “The cave”.</li>
 <li>Click <b>Save Flow</b> and <b>Play Game</b>. Collect the gems and press Enter. The title fades in and out, then the second map opens with a fresh score.</li>
 </ol>
-<p>You can mix <a href="56-adventure.html">adventure rooms</a> with tile maps or with 3D levels. Use <b>Complete level / End game</b> on an interaction to follow its level’s <b>Completed</b> wire. The adventure remembers items and flags between visits during the same run. Tile and 3D levels cannot share a Game Flow. A level starts at its saved player start. <b>Completed</b> follows collecting all gems, winning an arena, an <b>End game</b> rule or a finishing object event. An unconnected outcome restarts that level when you confirm.</p>
+<p>You can mix <a href="56-adventure.html">adventure rooms</a> with tile maps and 3D levels in one game. Use <b>Complete level / End game</b> on an interaction to follow its level’s <b>Completed</b> wire. The adventure remembers items and flags between visits during the same run. See <a href="62-mixed-gameplay.html">Moon Vault</a> to carry an item through all three and set up Continue. A level starts at its saved player start. <b>Completed</b> follows collecting all gems, winning an arena, an <b>End game</b> rule or a finishing object event. An unconnected outcome restarts that level when you confirm.</p>
 <p>Blue dashed links show existing <a href="10-events.html">Go to scene</a> doors. Edit those destinations on the object. Doors keep inventory and collected objects across rooms. Game Flow level changes start a fresh session. Use level outcomes for arena transitions.</p>
 <h2>Offer Retry after a failure</h2>
 <ol>
@@ -63,10 +63,10 @@
 <h2 id="carry">Carry a key and quest progress into another level</h2>
 <ol>
 <li>Open <b>Key Delivery/Key Delivery.picoproject</b>. Choose <b>Project → Game Flow</b>. Select the Branch between the two levels. <b>Quest stage is</b> checks <code>delivery=2</code>.</li>
-<li>Select the Level for <b>grove.picoscene</b>. Its <b>Carry into level</b> field contains <code>item:Key, flag:ready, counter:gold, quest:delivery, quest:watch</code>. In your own project enter the names you want on the destination Level, click <b>Check</b>, then <b>Save Flow</b>.</li>
+<li>Select the Level for <b>grove.picoscene</b>. Under <b>Carry into level</b>, open <b>Choose progress…</b> to see the selected entries. <b>Advanced</b> shows <code>item:Key, flag:ready, counter:gold, quest:delivery, quest:watch</code>. In your own project tick the entries you want on the destination Level, click <b>Check</b>, then <b>Save Flow</b>.</li>
 <li>Choose <b>Play Game</b>. Press E, then Enter. In the grove, check <b>Play Inspector</b> for Key, ready, three gold and both quests. The local switch is gone. Press E to receive a Medal. Press Enter and choose <b>Play again</b> to start without the key.</li>
 </ol>
-<p>Up to 32 entries can carry over from a different completed level. Item quantities, quest stages and active objective text arrive before <b>Game starts</b>. Use exact names and omit local and per-object variables. A blank list, failure, same-level retry, Main Menu or Game Over resets the transfer. Room doors still share inventory. See <a href="39-beacon-run.html#tracking">Track quest</a> to choose the displayed objective.</p>
+<p>Up to 32 entries can carry over from a different completed level. Item quantities, quest stages and active objective text arrive before <b>Game starts</b>. Use exact names and omit local and per-object variables. A blank list, failure, same-level retry, Main Menu or Game Over resets the transfer. A menu button assigned to <b>Continue from checkpoint</b> can restore a saved transfer. Room doors still share inventory. See <a href="39-beacon-run.html#tracking">Track quest</a> to choose the displayed objective.</p>
 <h2 id="branch">Route a level result with Branch</h2>
 <ol>
 <li>Open <a href="52-example-games.html#chest">Locked Chest</a> and choose <b>Gameplay → Game Flow</b>. Follow <b>Completed</b> from the Level to <b>Branch</b>. Double-click it or use the node menu’s <b>Edit Branch</b>.</li>
@@ -78,7 +78,7 @@
 <p>Right-click the node or use <b>Shift+F10</b> for its menu. Right-clicking an output pin disconnects that wire.</p>
 <h2 id="groups">Reuse a group of screens</h2>
 <ol>
-<li>In a <a href="44-project-assets.html">shared asset project</a>, select a menu and choose <b>Edit → Save Screen Group…</b>. Give the group a unique name. It includes the selected screen and connected screens up to each Level.</li>
+<li>In a <a href="44-project-assets.html">shared asset project</a>, select a menu and choose <b>Edit → Save Screen Group…</b>. Give the group a unique name in <b>Tools</b> and click <b>Apply</b>. It includes the selected screen and connected screens up to each Level.</li>
 <li>Choose <b>Add Node → Screen Groups</b> and the saved name. Each screen gets a new ID. Internal links remain connected. Reconnect open outputs to Levels, connect the incoming link, then choose <b>Check</b> and <b>Save Flow</b>.</li>
 </ol>
 <h2 id="preview">Preview a draft Game Flow</h2>

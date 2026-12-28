@@ -6,15 +6,27 @@
 
 ## Try the example games
 
+Choose **Project → Examples… → King Rebuilt → Create Copy** for the [complete adventure project](examples/KingRebuilt/KingRebuilt.picoproject) made with the blank adventure preset. In the Throne Room, switch **Interactions** to **Opening, endings and hints**. Double-click **Opening** to edit the cast’s reactions. Press **F9** to see them. The [offline guide](help/65-first-adventures.html) covers two smaller projects and how to share an editable copy or a player ZIP.
+
 Choose **Project → A Slightly Dead King…** or run `./start-editor.sh --king` for the [eight-room adventure](help/55-king.html). Walk with the arrows and press Enter to interact. Press **M** to look around, move the magnifying glass with the arrows and press Enter for a comment. Desktop Play uses Python 3. **Dialogue…** edits conversations and **Build PicoCalc…** packages the game with `mpy-cross`.
 
-To [build an adventure](help/56-adventure.html), choose **Project → New Game… → 2D Point and Click Adventure**. The Start room opens directly onto an empty screen. The blank preset supplies no artwork, title screen or permanent HUD. Choose **Player animation** in the **Sprites** group and paint one pose to see your player in **Play Room**. Import a PNG with **Background**, drag a **Character** or **Object** into the room and choose **Sprite and animation…** to paint frames. Use **Walk Area** to set the floor and starting position, **Hotspot** to add an interaction and **Exit** to link rooms. **New Room** beside the room tabs adds levels. In **Node Editor**, use **Interactions** to edit the selected action and **Game Flow** to connect adventure rooms with tile maps or 3D scenes. Search with **Ctrl+F**, then use **F3** and **Shift+F3** to cycle through results. Use **Ctrl+Shift+F** to [search every room, follow wires and arrange nodes](help/23-node-editor.html#project-search). The [MCP guide](help/56-adventure.html#mcp) covers the same workflow.
+For a small editable art project, choose **Project → Examples… → [Candlelight](help/52-example-games.html#candlelight)**. Walk behind the middle candle, edit the linked flames, paint the skyline and try the [Bitmap Font Designer](help/58-bitmap-font.html). Try [Lumen’s birthday puzzle](help/60-dialogue.html) to preview dialogue, add a reply, combine wax and a wick, and test a remembered choice. The source is in [examples/Candlelight](examples/Candlelight/Candlelight.picoproject).
+
+Press **F7** in an adventure to [debug a puzzle](help/63-adventure-debug.html). Click a node number to break there, inspect the live inventory, then step through the effects. Test flags and items never touch a game save.
+
+Choose **Project → Examples… → [Moon Vault](help/62-mixed-gameplay.html) → Create Copy**. Press **F9** to take a key from an adventure into a 3D dungeon, solve a tile maze and return to a new conversation. Edit the transfers and checkpoints in **Node Editor → Game Flow**.
+
+To [build an adventure](help/56-adventure.html), choose **Project → New Game… → 2D Point and Click Adventure**. The Start room opens directly onto an empty screen. The blank preset supplies no artwork, title screen or permanent HUD. Choose **Player animation** in the **Sprites** group and paint one pose to see your player in **Play Room**. Import a PNG with **Background**, drag a **Character** or **Object** into the room and choose **Sprite and animation…** to paint frames. Use **Walk Area** to set the floor and starting position, **Hotspot** to add an interaction and **Exit** to link rooms. **New Room** beside the room tabs adds levels. In **Node Editor**, use **Interactions** to edit the selected action and **Game Flow** to connect adventure rooms with tile maps and 3D scenes. Search with **Ctrl+F**, then use **F3** and **Shift+F3** to cycle through results. Use **Ctrl+Shift+F** to [search every room, follow wires and arrange nodes](help/23-node-editor.html#project-search). The [MCP guide](help/56-adventure.html#mcp) covers the same workflow.
+
+To [write an opening and three endings](help/64-adventure-story.html), choose **Opening, endings and hints** above the first room’s list. The [rebuild test](tests/rebuild_king.py) uses public Studio commands to recreate the King from an empty preset. Run `python3 tests/rebuild_king.py build/pico-scene-studio build/KingReview` with a new output directory to keep the editable archive, walkthrough inputs and PicoCalc ZIP. Packaging needs mpy-cross.
 
 Choose **Project → A Slightly Dead King Project…** to make an editable copy, or open [King.picoproject](examples/King/King.picoproject) with **File → Open…**. In the Adventure tab, select **Candles → Take some wax** to see how a dialogue choice gives Pip an item. Follow it to **Royal Kitchen → Chopping block → Use Wax**. **F5** tests the current room and **F9** starts the complete game. See the [project walkthrough](help/55-king.html#project).
 
 Choose **Project → PicoTennis Example…** to make an editable copy of [PicoTennis](examples/PicoTennis/PicoTennis.picoproject). Press **F9** for the three-court tour. Use **Enter** to serve and **Left / Right** to line up your return. See the [controls and editor walkthrough](help/52-example-games.html#tennis).
 
 Open [Locked Chest](examples/Locked%20Chest/Locked%20Chest.picoproject) and choose **Play Game**. Start the level, press **E** and listen for the locked sound. Walk forward to collect the key, then press **E** again. The lid lifts, sparks appear and you receive Gold. After 1.5 seconds, press **Enter** to follow the [Game Flow inventory check](help/34-game-flow.html#branch) to **Treasure collected**. [Inspect both branches](help/23-node-editor.html#outcomes) in Object Nodes.
+
+In the Throne Room choose **Adventure → Cutscene Editor** to [scrub the transformation and edit the shared wax and ticket reward](help/61-adventure-cutscenes.html). At 1080 ms the sprite changes with a flash, particles, camera shake and a chime.
 
 Try the [cutscene editor](help/54-cutscenes.html) with [Sun Key](examples/Sun%20Key.picoscene) in 3D, [Star Courier](examples/Star%20Courier.picoscene) in 2D or [Boot Tax](examples/Boot%20Tax.picoscene) for third-person dialogue with wide shots and close-ups. Press F5 to play, then Enter on the tile title. Press Enter during any introduction to skip. Right-click **Play cutscene** in Scene rules to edit the sequence.
 
@@ -42,7 +54,7 @@ Open [Beacon Run – Harbor](examples/Beacon%20Run%20-%20Harbor/Beacon%20Run%20-
 
 Choose **Help → First game walkthrough…** for a guided 3D project. The [node and UI walkthrough](help/40-studio-workflows.html) covers typed function calls, graph diagnostics, action breakpoints, patrol routes and HUD and panel layers.
 
-Press **F1** for the [offline guide](help/00-start.html). See [recovery and recent projects](help/28-project-tools.html), [project tools](help/29-project-browser.html), [release notes](CHANGELOG.md) and the [Studio roadmap](ROADMAP.md) for editor, MCP, gameplay, audio and MIDI progress.
+Press **F1** for the [offline guide](help/00-start.html). See [recovery and recent projects](help/28-project-tools.html), [project tools](help/29-project-browser.html), [release notes](CHANGELOG.md) and the [Studio roadmap](ROADMAP.md) for editor, MCP, gameplay, audio and MIDI progress. The [creative independence plan](ROADMAP.md#creative-independence) tracks the work needed to rebuild **A Slightly Dead King** from a blank project using Studio alone.
 
 ### Compose a soundtrack
 
@@ -177,7 +189,7 @@ New games use [Project Assets](help/44-project-assets.html). Studio stores share
 
 To open a saved project directly, pass its path, for example `./start-editor.sh "My Game/My Game.picoproject"`. Scene files (`.picoscene`) work the same way.
 
-**Project → New Game…** starts an empty **3D Scene**, **2D Tile Map** or **2D Point and Click Adventure**. Choose a name and parent folder and click **Create Project**. **Project → Examples…** offers twelve editable games, including **A Slightly Dead King** and **PicoTennis**. Choose **Create Copy** to work on your own version. [New Game walkthrough](help/21-new-game.html)
+**Project → New Game…** starts an empty **3D Scene**, **2D Tile Map** or **2D Point and Click Adventure**. Choose a name and parent folder and click **Create Project**. **Project → Examples…** offers fourteen editable games, including **A Slightly Dead King** and **PicoTennis**. Choose **Create Copy** to work on your own version. [New Game walkthrough](help/21-new-game.html)
 
 **3D Arena Shooter** starts Pulse Circuit, a 22 × 16 arena with two side lanes, six cover blocks and up to five armed humanoid rivals. Move with WASD, turn with Left/Right or right-drag and fire with Space or a left click. On PicoCalc use the arrows and Center. A gold X shows a hit along with the rival’s remaining HP. A red X marks a rival out. The same pulse-pistol model appears in the asset library.
 
@@ -227,7 +239,7 @@ Choose **Design → Asset Editor** to [model a prop](help/24-asset-editor.html),
 
 In a 3D room, use **Terrain → Terrain Editor…** to generate a walkable object. Choose **Save Terrain to Library…** to reuse it. Drag copies into a room, move, rotate or scale them and sculpt each independently. Play and the PicoCalc SD app use the highest surface at each position. Start with **16 × 16** and check performance on the device. [Terrain guide](help/33-terrain.html).
 
-Right-click in **Asset Library** and choose **Generate Asset…** to create a tree, rock or building. Adjust the seed and shape in **Tools**, then **Save to Library** to keep the settings. **Bake to Mesh** switches to ordinary modeling tools. See the [procedural generator](help/32-generator.html).
+Right-click in **Asset Library** and choose **Generate Asset…** to browse 60 built-in models in ten categories. Choose **Build with Nodes** to combine models, primitives and repeated groups. Expose controls in the Inspector and save a preset under **My generators**. Select a thumbnail, lock the parameters you want to keep and click **Generate Batch**. Drag a result into the scene or use **Save to Library** to keep its recipe. **Bake to Mesh** switches to ordinary modeling tools. See the [procedural generator](help/32-generator.html).
 
 The searchable **Asset Library** contains bundled sprites and your imports. [Right-click an asset](help/01-assets.html#menu) to place, edit, duplicate or organize it. **Delete from Library…** always asks for confirmation. It removes only the custom library entry and its preferences. Existing scene objects and original import files stay intact. **Import assets…** accepts PicoGTA mesh files (`.sprite3d`), UV maps (`.uv`), and textures (`.rgb565`). Keep companion files together with their original names. Studio validates [Blender texture bundles](help/01-assets.html#atlas) and preserves UV maps before an image is assigned. Choose a mesh to import its available skins, or choose one texture to import just that variant. Meshes without materials use their face colors. Imports persist across editor sessions, and saved scenes embed the assets they use. Reopen the panel from **View → Asset Library**.
 

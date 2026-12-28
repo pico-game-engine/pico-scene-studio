@@ -5,6 +5,12 @@ class QWidget;
 class QImage;
 
 namespace king {
+inline bool hasSpell(const QJsonObject &room) {
+    return room.contains("intro") && (!room.contains("story") || room["story"].toObject()["classic"].toBool());
+}
+bool illustrated(const QString &manifest,const QJsonObject &active={});
+QString storyCommand(const QString &manifest,QJsonObject &draft,const QJsonObject &args,
+                     const QString &path,QJsonObject &result);
 QImage readGraphic(const QString &manifest,const QString &file,QString &issue);
 QStringList flagNames();
 QString openingIssue(const QString &manifest,const QString &relative);
@@ -20,6 +26,8 @@ QImage propImage(const QString &manifest,const QString &relative,QString &issue)
 QJsonObject overview(const QString &manifest,const QJsonObject &active,QStringList path);
 QString checkClips(const QString &manifest,const QJsonObject &room);
 QImage firstFrame(const QJsonObject &room,const QString &key,QImage fallback);
+QString validateFont(const QJsonObject &font);
+QString fontCommand(const QString &manifest,QJsonObject &room,const QJsonObject &args,QJsonObject &result);
 QString validateRoom(const QJsonObject &room);
 QWidget *flowLevel(QWidget *parent,const QString &manifest,const QJsonObject &active,int id,const QJsonArray &flags,
                    std::function<void()> complete);

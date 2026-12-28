@@ -1,4 +1,5 @@
 #include "sprite_studio.hpp"
+#include "asset_generator.hpp"
 #include <QBuffer>
 #include <QImageReader>
 #include <QPainter>
@@ -52,13 +53,18 @@ QString render(Sequence &seq,const Obj &source,const Library &library,const auth
         auto doc=model?*model:author::Document::fromAsset(*asset);
         auto &c=doc.clip;
         const auto mode=source["mode"].toString(c.poses.size()>1?"poses":"turntable");
-        if(mode!="poses" && mode!="turntable" && mode!="still")return "Choose poses, turntable or still.";
+        if(mode=="walk")author::walkCycle(doc);
+        const bool multiple=mode=="directions" || mode=="walk";
+        if(!multiple && mode!="poses" && mode!="turntable" && mode!="still")
+            return "Choose poses, directions, walk, turntable or still.";
         const int pose=number(source,"pose",0);
         const int first=number(source,"first",0),last=number(source,"last",c.poses.size()-1);
-        if(mode=="poses" && (first<0 || last<first || last>=c.poses.size()))
+        if((mode=="poses" || multiple) && (first<0 || last<first || last>=c.poses.size()))
             return "Choose an existing pose range.";
-        c.animated=mode=="poses";
-        c.views=mode=="turntable"?number(source,"count",8):1;
+        c.animated=mode=="poses" || multiple;
+        c.views=mode=="turntable" || multiple?number(source,"count",8):1;
+        if(multiple && ((c.views!=4 && c.views!=8) || last-first+1>16/c.views))
+            return "Choose 4 or 8 directions and at most 16 frames in total.";
         c.side=number(source,"size",32);
         c.front=number(source,"front",c.front);
         c.elevation=source.contains("elevation")?source["elevation"].toDouble(-200):c.elevation;
@@ -71,7 +77,7 @@ QString render(Sequence &seq,const Obj &source,const Library &library,const auth
         const int hold=c.animated?qRound(qBound(1.,1000./(120*c.fps),30.)):1;
         // Bake against the whole motion so separate trims share the same camera.
         for(int i=0;i<doc.sheet.frames.size();++i)
-            if(!c.animated || (i>=first && i<=last))seq.append(doc.sheet.frames[i],hold);
+            if(!c.animated || (i/c.views>=first && i/c.views<=last))seq.append(doc.sheet.frames[i],hold);
     } catch(const QString &error) {return error;}
     return {};
 }
@@ -84,7 +90,7 @@ QString encode(const QImage &frame) {
     return QString::fromLatin1(bytes.data().toBase64());
 }
 QImage decode(const QString &png,QSize expected) {
-    if(png.size()>512*1024)return {};
+    if(png.isEmpty() || png.size()>512*1024)return {};
     QBuffer bytes;
     bytes.setData(QByteArray::fromBase64(png.toLatin1(),QByteArray::AbortOnBase64DecodingErrors));
     bytes.open(QIODevice::ReadOnly);
@@ -115,6 +121,16 @@ QString create(Sequence &seq,const Obj &source,const Library &library,const auth
     if(seq.title.isEmpty() || seq.title.size()>36 || seq.title.contains(QRegularExpression(R"([\\/:.\x00-\x1f])")))
         return "Use 1–36 characters without dots, slashes or colons for the sprite name.";
     QString issue;
+    if(source.contains("recipe")) {
+        if(model || source.contains("animation") || source.contains("model") || source.contains("sheet") ||
+           source.contains("asset"))return "Choose one sprite source.";
+        try {
+            auto generated=author::generate(source["recipe"].toObject());
+            auto request=source;
+            request.remove("recipe");
+            return create(seq,request,library,&generated);
+        } catch(const QString &error) {return error;}
+    }
     if(source.contains("animation")) {
         if(source.contains("asset") || source.contains("sheet") || source.contains("model") || model)
             return "Choose one sprite source.";
@@ -167,6 +183,7 @@ Obj Sequence::inspect(int i,bool sheet) const {
         out["sheet"]=encode(strip());
         out["document"]=document();
     }
+    out["marks"]=marks;
     out["layer"]=layer;
     Array info;
     for(const auto &item:layers)info.append(Obj{{"name",item.name},{"visible",item.visible}});
@@ -340,6 +357,15 @@ static QString indexed(const QImage &image) {
         pixels+=QChar('0'+best);
     }
     return pixels;
+}
+QString generatedTile(const Obj &recipe,QImage &image) {
+    Sequence seq;
+    auto issue=create(seq,{{"recipe",recipe},{"mode","still"},{"front",1},{"size",32}}, {});
+    if(!issue.isEmpty())return issue;
+    auto pixels=indexed(seq.frames.first().scaled(8,8,Qt::IgnoreAspectRatio,Qt::SmoothTransformation));
+    if(pixels==QString(64,'0'))return "No visible tile pixels. Try a wider model.";
+    image=tileImage(pixels);
+    return {};
 }
 Sequence tiles(TileGame &game,int slot,int &selected) {
     Sequence seq;

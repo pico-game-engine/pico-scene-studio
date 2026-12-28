@@ -1,0 +1,285 @@
+{
+    "adventure": {
+        "background": "assets/graphics/room1-82be991768ba2d5a.png",
+        "cast": [
+            [
+                9,
+                244,
+                183
+            ],
+            [
+                12,
+                102,
+                181
+            ]
+        ],
+        "id": 1,
+        "look": [
+            [
+                27,
+                128,
+                "Throne Room",
+                "Pip: From out here you can hear every word said in the throne room.|Pip: I'm told that's why the hedge is so well informed."
+            ],
+            [
+                18,
+                16,
+                "Oak leaves",
+                "Pip: Every autumn we stick them all back on for the royal portrait."
+            ],
+            [
+                61,
+                84,
+                "Ivy",
+                "Pip: The ivy's got into the state apartments again. Last year it got as far as Deputy Treasurer."
+            ],
+            [
+                69,
+                145,
+                "Royal garden",
+                "Pip: I like the garden. You're allowed to stand still there without being given a tray."
+            ],
+            [
+                99,
+                164,
+                "Keith",
+                "Pip: He walks as if the ground has just been rolled out specially for him.",
+                "Pip: It has. There was a man here at dawn with a very small roller."
+            ],
+            [
+                105,
+                48,
+                "Round tower",
+                "Pip: That's the room where they keep the corners they cut when they built the castle."
+            ],
+            [
+                132,
+                112,
+                "Climbing roses",
+                "Pip: Those roses go all the way up to the princess's window. So did a suitor once.|Pip: The gardener pruned him in March."
+            ],
+            [
+                149,
+                153,
+                "Barrel",
+                "Pip: 'This end up.' On the bottom. I wonder how many people had to turn it over to check."
+            ],
+            [
+                76,
+                20,
+                "Tower roof",
+                "Pip: Red tiles. They make an excellent slide for the first two seconds."
+            ],
+            [
+                159,
+                60,
+                "Royal apartments",
+                "Pip: Three hundred windows and the Queen Mother still has to lean out to get a signal."
+            ],
+            [
+                179,
+                127,
+                "Death Office",
+                "Pip: The narrow door with the splendid view of the cemetery. Staff can see the fruits of their labour."
+            ],
+            [
+                207,
+                121,
+                "Blind arch",
+                "Pip: They bricked up that arch to keep the draught out. Now they have to send a man round to fetch it."
+            ],
+            [
+                244,
+                140,
+                "Sir Render",
+                "Pip: He stands like that for hours. If I listen very closely I can hear a little spoon stirring tea."
+            ],
+            [
+                229,
+                16,
+                "Red pennant",
+                "Pip: That's the emergency flag. It means 'Something's wrong with the other flag.'"
+            ],
+            [
+                281,
+                149,
+                "Kitchen",
+                "Pip: Follow the smell of warm bread. When it changes to hair, you've gone a bit too far."
+            ],
+            [
+                295,
+                125,
+                "Distant castle",
+                "Pip: That's our summer residence. We take a coach round the long way so it feels like a holiday."
+            ]
+        ],
+        "name": "Courtyard",
+        "spots": [
+            {
+                "name": "Throne Room",
+                "rules": [
+                    [
+                        "Go to Throne Room",
+                        "",
+                        "@0",
+                        ""
+                    ]
+                ],
+                "x": 23
+            },
+            {
+                "name": "Royal garden",
+                "rules": [
+                    [
+                        "Go to Royal garden",
+                        "",
+                        "@5",
+                        ""
+                    ]
+                ],
+                "x": 64
+            },
+            {
+                "name": "Keith",
+                "rules": [
+                    [
+                        "Interrogate the chicken",
+                        "",
+                        "",
+                        "Pip: Who crowned you?|Keith: Cluck.|Pip: When?|Keith: Cluck.|Pip: You're right. I should have brought a solicitor."
+                    ],
+                    [
+                        "Bow",
+                        "!bow",
+                        "bow",
+                        "Pip: Your Poultriness.|Keith: ...|Pip: He's extended one foot. I'm expected to kiss it."
+                    ],
+                    [
+                        "Kiss the royal foot",
+                        "bow !heir",
+                        "heir Gold_feather",
+                        "Pip: There. Happy?|Keith: Cluck!|Pip: A gold feather. Engraved 'In case of succession, break glass.'"
+                    ],
+                    [
+                        "Ask for constitutional advice",
+                        "heir",
+                        "",
+                        "Keith: Cluck.|Pip: A surprisingly nuanced position on hereditary rule."
+                    ]
+                ],
+                "x": 103
+            },
+            {
+                "name": "Barrel",
+                "rules": [
+                    [
+                        "Examine",
+                        "!b1",
+                        "b1",
+                        "Pip: A barrel.|Pip: Made of wood. Contains things.|Pip: Are we expecting further developments?"
+                    ],
+                    [
+                        "Examine",
+                        "b1 !b2",
+                        "b2",
+                        "Pip: Still a barrel."
+                    ],
+                    [
+                        "Examine",
+                        "b2 !b3",
+                        "b3",
+                        "Pip: I'm beginning to worry about you."
+                    ],
+                    [
+                        "Examine",
+                        "b3 !b4",
+                        "b4 Coin",
+                        "Pip: Fine. I'll look underneath.|Pip: A coin.|Pip: Happy now?"
+                    ],
+                    [
+                        "Examine",
+                        "b4",
+                        "",
+                        "Pip: The barrel has retained legal counsel."
+                    ],
+                    [
+                        "Kick",
+                        "",
+                        "",
+                        "Pip: Ow.|Barrel: Ow.|Pip: On balance, I'd rather not know."
+                    ]
+                ],
+                "x": 151
+            },
+            {
+                "name": "Death Office",
+                "rules": [
+                    [
+                        "Go to Death Office",
+                        "",
+                        "@4",
+                        ""
+                    ]
+                ],
+                "x": 194
+            },
+            {
+                "name": "Sir Render",
+                "rules": [
+                    [
+                        "Enter the armoury",
+                        "!admitted",
+                        "guard",
+                        "Render: Nobody enters without a written warrant. Signed by the king. In his own hand.|Pip: That last bit's going to be a problem.|Render: Try the kennel. I heard something applauding in there."
+                    ],
+                    [
+                        "*Warrant",
+                        "!admitted",
+                        "admitted -Warrant @6",
+                        "Render: His own hand. There's the tiny crown he puts over the i.|Pip: I thought that was a squashed fly.|Render: That's the Great Seal. In you go."
+                    ],
+                    [
+                        "Visit the armoury",
+                        "admitted",
+                        "@6",
+                        ""
+                    ],
+                    [
+                        "How did you get knighted?",
+                        "!bought",
+                        "sales",
+                        "Render: Thirteen campaigns. Never lost a man.|Pip: What's your secret?|Render: I surrendered before they got there.|Render: Now I sell invisibility cloaks on the side. One coin. Someone dropped one under that barrel."
+                    ],
+                    [
+                        "*Coin",
+                        "!bought",
+                        "bought -Coin Cloak",
+                        "Render: One invisible cloak. No refunds.|Pip: Which bit do I put my head through?|Render: That's a question for the manufacturer."
+                    ],
+                    [
+                        "Complain about the cloak",
+                        "bought",
+                        "",
+                        "Render: I said an invisible cloak. I never said it'd make YOU invisible.|Pip: I want to see your manager.|Render: He's wearing the deluxe model."
+                    ]
+                ],
+                "x": 242
+            },
+            {
+                "name": "Kitchen",
+                "rules": [
+                    [
+                        "Go to Kitchen",
+                        "",
+                        "@3",
+                        ""
+                    ]
+                ],
+                "x": 296
+            }
+        ]
+    },
+    "assetProject": "8ec69eb7-ff91-4d30-a967-9a8954633613",
+    "sceneVersion": 12,
+    "version": 11
+}

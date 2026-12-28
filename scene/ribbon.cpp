@@ -4,6 +4,8 @@
 #include <optional>
 #include "studio_hints.hpp"
 #include "ribbon.hpp"
+#include <QJsonObject>
+#include <QJsonArray>
 #include "sprite_panel.hpp"
 #include "command_strip.hpp"
 #include <QApplication>
@@ -300,6 +302,25 @@ QStringList SceneRibbon::groupNames() const {
     return names;
 }
 QStringList SceneRibbon::commandNames() const {return index.keys();}
+QString SceneRibbon::settingsCommand(const QJsonObject &args,QJsonObject &result) {
+    const auto op=args["operation"].toString("list");
+    const bool preview=args["preview"].toBool();
+    if(op!="list" && op!="ribbon")return "Use list or ribbon for a workspace ribbon.";
+    if(op=="list" && args.contains("ribbon"))return "Use operation ribbon to change this ribbon.";
+    auto changes=args["ribbon"].toObject();
+    if(op=="ribbon") {
+        if(!args["ribbon"].isObject())return "Supply ribbon settings.";
+        if(!preview && !args["confirm"].toBool())return "Changing the ribbon requires confirm=true.";
+        auto issue=configure(changes.toVariantMap(),preview);
+        if(!issue.isEmpty())return issue;
+    }
+    auto settings=QJsonObject::fromVariantMap(state());
+    if(preview)for(auto i=changes.begin();i!=changes.end();++i)settings[i.key()]=i.value();
+    result={{"ribbon",settings},{"preview",preview},{"groups",QJsonArray::fromStringList(groupNames())},
+            {"commands",QJsonArray::fromStringList(commandNames())}};
+    return {};
+}
+
 QString SceneRibbon::configure(const QVariantMap &settings,bool preview) {
     auto next=state();
     for(auto it=settings.begin();it!=settings.end();++it) {
@@ -346,7 +367,8 @@ QList<SceneRibbon::Group *> SceneRibbon::ordered(int tab) const {
 }
 void SceneRibbon::customize() {
     auto *owner=parentWidget();
-    if(prefix=="sprite/" && sprites::SpritePage::resume(owner,"ribbon"))return;
+    const bool sprite=prefix=="sprite/";
+    if(sprite?sprites::SpritePage::resume(owner,"ribbon"):ToolForm::resume(owner,"CustomizeRibbon"))return;
     auto &d=*new sprites::SpritePage(owner);
     d.setWindowTitle("Customize ribbon");
     auto &layout=*new QVBoxLayout(&d);
@@ -381,12 +403,13 @@ void SceneRibbon::customize() {
         }
         configure({{"order",nextOrder},{"hidden",nextHidden}},false);
     });
-    if(prefix=="sprite/")d.openTab("ribbon");
+    d.setProperty("workspaceTool",true);
+    if(sprite)d.openTab("ribbon");
     else {
-        // Preserve the existing scene and Editor Settings entry points.
-        d.setAttribute(Qt::WA_DeleteOnClose);
-        d.exec();
+        d.setObjectName("CustomizeRibbon");
+        d.present();
     }
+    pages.setFocus();
 }
 QSize SceneRibbon::sizeHint() const {
     const int row=qMax(30,fontMetrics().height()+14);
@@ -487,7 +510,7 @@ void SceneRibbon::layoutRibbon() {
         auto style=[&](QAbstractButton *button,bool large){
             styleButton(button,large);
             const bool keepLabel=g->large.contains(button) && w>=(expanded && tab==Adventure?670:expanded?760:960);
-            if((compactGameplay || (tab==Adventure && w<(expanded?1090:1460)) || (!prefix.isEmpty() && w<(expanded?690:910))) && !button->icon().isNull() && !keepLabel)
+            if((compactGameplay || (tab==Adventure && w<(expanded?(g->name=="Logic"?1050:1530):1550)) || (!prefix.isEmpty() && w<(expanded?690:910))) && !button->icon().isNull() && !keepLabel)
                 if(auto *tool=qobject_cast<QToolButton*>(button))tool->setToolButtonStyle(Qt::ToolButtonIconOnly);
         };
         int col=6;
@@ -612,7 +635,7 @@ bool SceneRibbon::eventFilter(QObject *obj,QEvent *event) {
     if(type==QEvent::KeyPress || type==QEvent::ShortcutOverride) {
         // F10 belongs to the ribbon of the focused workspace only.
         auto *focus=QApplication::focusWidget();
-        while(focus && focus->objectName()!="SpriteAnimatorPage")focus=focus->parentWidget();
+        while(focus && focus->objectName()!="SpriteAnimatorPage" && focus->objectName()!="AssetWorkspace")focus=focus->parentWidget();
         if((focus && !focus->isAncestorOf(this)) || (!focus && prefix=="sprite/"))return false;
     }
     if(type==QEvent::MouseButtonPress || type==QEvent::WindowDeactivate) {

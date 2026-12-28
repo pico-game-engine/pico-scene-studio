@@ -3,7 +3,10 @@
 <title>A Slightly Dead King — open the project, edit puzzles and play the adventure</title></head>
 <body>
 <h1>A Slightly Dead King</h1>
+<p>For the version made with the blank adventure preset, choose <a href="65-first-adventures.html#king">Project → Examples… → King Rebuilt</a>. The walkthrough below uses the original.</p>
+<p>In an editable copy, try <a href="58-bitmap-font.html">Bitmap Font Designer</a> on the candle dialogue or <a href="56-adventure.html#layers">paint the room background</a>. Save the copy to keep your changes.</p>
 <p>As Pip Wickle, fix a royal spell before the ambassadors arrive. Take your time. Supper waits for you. Choose <b>Project → A Slightly Dead King…</b> for the standalone player. It leaves the current project alone. Desktop Play needs Python 3 on your path.</p>
+<p>To start with a blank adventure, follow <a href="64-adventure-story.html#court">Rebuild the royal opening</a>.</p>
 <h2 id="project">Open the editable project</h2>
 <ol>
 <li>Choose <b>Project → A Slightly Dead King Project…</b> and name a new folder. Studio opens an independent copy. If you have the source tree, <b>File → Open…</b> also opens <code>examples/King/King.picoproject</code> directly. Saving there changes the source example.</li>
@@ -52,12 +55,14 @@
 <p>While walking, press <b>Esc</b> for the journal. <b>S</b> saves to one slot and <b>L</b> loads it. Move off <b>Cancel</b> and confirm with Enter. Choose <b>Continue</b> on the title screen to resume. Save before the banquet decision to try another ending. Desktop and PicoCalc keep separate saves.</p>
 <h2>Edit a conversation</h2>
 <ol>
-<li>Choose <b>Dialogue…</b>. Right-click the entry for <b>Throne Room / King Reginald / Ask about the dog</b> and choose <b>Edit dialogue</b>. The Menu key and Shift+F10 also work on the selected row.</li>
+<li>Choose <b>Dialogue…</b> to pause the game. Right-click the entry for <b>Throne Room / King Reginald / Ask about the dog</b> and choose <b>Edit dialogue</b>. The Menu key and Shift+F10 also work on the selected row.</li>
 <li>Change the first sentence. Keep one page per line and the speaker name followed by a colon and space. Use printable ASCII and keep each page under 109 characters. The opening has 18 fixed cues.</li>
-<li>Click <b>Apply</b> and <b>Close</b>. Ask the king again to hear the changed line. A conversation already in progress finishes with the previous words. <b>Cancel</b> discards a draft. <b>Undo</b> reverses the last applied dialogue change.</li>
+<li>Click <b>Apply</b>, then <b>Back to game</b>. Ask the king again to hear the changed line. A conversation already in progress finishes with the previous words. <b>Cancel</b> discards a draft. <b>Undo</b> reverses the last applied dialogue change.</li>
 </ol>
+<p>Editing another entry keeps your draft for each line. <b>Back to game</b> or Esc resumes play with the applied dialogue. Reopen <b>Dialogue…</b> to continue editing. If Undo or opening a copy changed the original line, copy your draft before cancelling and reopening it.</p>
+<p><img src="images/king-dialogue.png" width="520" alt="The player pauses with the candle dialogue open below the list and Apply and Cancel beside the draft"></p>
 <p>The same editor includes the comments under <b>Look</b> and <b>Look again</b> after the endings. For example, edit <b>Throne Room / Look / Glass castle</b>, then look at that window again.</p>
-<p><b>Save copy…</b> writes your dialogue changes to a new JSON file. Use <b>Open copy…</b> to reapply a saved set. Edits last until Studio exits. The bundled art, room layout and puzzle rules belong to the example source. The dialogue window only changes speech.</p>
+<p><b>Save copy…</b> writes your dialogue changes to a new JSON file. Use <b>Open copy…</b> to reapply a saved set. Edits last until Studio exits. The bundled art, room layout and puzzle rules belong to the example source. The dialogue page only changes speech.</p>
 <h2>Play on PicoCalc</h2>
 <p>With <code>mpy-cross</code> installed, click <b>Build PicoCalc…</b> and choose a new ZIP filename. Studio packages the current dialogue, compiled game and art. Follow README.txt inside the archive to copy both files to Picoware. Use a 320 × 320 PicoCalc, press Center for Enter and Back to exit. Save first. Installation is separate from building.</p>
 <h2 id="mcp">Use MCP</h2>
@@ -72,4 +77,6 @@
 <p>To inspect the glass castle, use <code>play</code> with <code>["enter","esc","m","down","down","down","down","down","down","down"]</code> in <code>keys</code>. The <code>motion.focus</code> array gives the lens centre in room pixels, or an empty array when hidden. Append <code>"enter"</code> to hear Pip. Use the numbered entry from <code>inspect</code> with <code>preview</code>, <code>apply</code> and <code>undo</code> to change or restore the line.</p>
 <p>For a fresh replay, send <code>{"operation":"play","keys":["enter","esc","h"]}</code>. The returned <code>view</code> contains the stage, Pip’s X, Y and pose, heading, body, choices, cursor, speaking state, marker positions and title state in order. The heading should say Hint. <code>flags</code> lists story progress and inventory. Replays use no personal save slot.</p>
 <p>Add <code>tick</code> to the key sequence for each 120 ms of animation. The returned <code>motion</code> object includes sprite poses, walking offsets, speech placement, bag icon IDs, new items in <code>loot</code> and the active reward in <code>card</code>. For example, <code>["enter","tick"]</code> shows the wizard speaking. After eight <code>enter</code> presses, <code>spell</code> runs from frame 0 to 16, then returns to −1. <code>portrait</code> identifies the framed face or is −1 when hidden. The <code>reactions</code> map uses sprite IDs as keys and mood values 0 (calm), 1 (shocked), 2 (angry), 3 (worried) and 4 (happy).</p>
+<p>During Play choose <b>History</b> or press Ctrl+F. Search for <code>skin</code> after the spell to find Reginald’s reaction. Choose <b>Back to game</b> to continue. To author replies in a project, see <a href="60-dialogue.html">Branching dialogue and inventory</a>.</p>
+<p>Open <b>Adventure → Cutscene Editor</b> to <a href="61-adventure-cutscenes.html">time the King’s transformation or add a shared reward</a>. A reward plays after its action and before the next reply.</p>
 </body></html>

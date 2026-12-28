@@ -4,6 +4,107 @@ from gc import collect
 _level_start, _level_run, _level_stop = start, run, stop
 _screen = None
 _adventure_flags = []
+_engines = globals().get("_engines")
+_flow_status = ""
+
+
+def _select_engine(tile):
+    global TILES, _level_start, _level_run, _level_stop, _restart, _draw, _trigger
+    global _game_id, _capture, _restore, _resume, _start_cut, _step_cut, _rt, _sprites
+    TILES = tile
+    (_level_start, _level_run, _level_stop, _restart, _draw, _trigger, _game_id,
+     _capture, _restore, _resume, _start_cut, _step_cut, _rt) = _engines[int(tile)]
+    if tile:
+        _rt = None
+    else:
+        _sprites = {}
+
+
+def _flow_path():
+    return __file__.rsplit(".", 1)[0]+".flow.sav"
+
+
+def _save_entry():
+    global _flow_status
+    try:
+        # Keep the save small even if the previous renderer had hundreds of
+        # local variables. Only named imports can affect the next level.
+        counts, flags, bag, journal, tracked = {}, [], {}, {}, ""
+        if _carry_next:
+            values, marks, items = _outcome
+            for part in _carry_next[0].split(","):
+                if not part:
+                    continue
+                kind, name = part.strip().split(":")
+                if kind=="item" and name in items:
+                    bag[name] = items[name]
+                elif kind=="flag" and name in marks:
+                    flags.append(name)
+                elif kind=="counter" and name in values:
+                    counts[name] = values[name]
+                elif kind=="quest" and "$"+name in values:
+                    counts["$"+name] = values["$"+name]
+                    if name in _journal[0]:
+                        journal[name] = _journal[0][name]
+                        if name == _journal[1]:
+                            tracked = name
+        _write_save(_flow_path(), [FLOW_ID, LEVELS[_screen["scene"]], _previous_level,
+                                  _adventure_flags, counts, flags, bag, journal, tracked])
+        _flow_status = "Saved"
+    except (OSError, ValueError, MemoryError):
+        _flow_status = "Checkpoint failed"
+
+
+def _continue_route(fallback):
+    global _flow_status, _previous_level, _adventure_flags, _outcome, _journal
+    _flow_status = "No compatible checkpoint"
+    try:
+        schema, node, source, story, counts, flags, bag, journal, tracked = _read_save(_flow_path())
+        if (schema != FLOW_ID or not isinstance(node, str) or node not in FLOW
+                or not _record(FLOW[node]).get("checkpoint") or not isinstance(source, str)
+                or not isinstance(story, list) or not isinstance(flags, list)
+                or not isinstance(tracked, str) or not isinstance(journal, dict)
+                or not isinstance(bag, dict) or not isinstance(counts, dict)
+                or any(not isinstance(s, str) or not s for s in story+flags)
+                or any(type(v)!=int or not 1<=v<=999999 for v in bag.values())
+                or any(type(v) not in (int,float) for v in counts.values())
+                or any(not isinstance(v,str) for v in journal.values())):
+            return fallback
+        _outcome = (counts, set(flags), bag)
+        _journal = (journal, tracked)
+        _previous_level, _adventure_flags = source, story
+        _flow_status = "Resumed"
+        return node
+    except (OSError, ValueError, TypeError, MemoryError):
+        return fallback
+
+
+def _story_carry():
+    global _carry_next
+    if not _carry_next:
+        return
+    entries, (_, flags, bag), journal, tracked = _carry_next
+    _carry_next = None
+    for part in entries.split(","):
+        if not part:
+            continue
+        kind, name = part.strip().split(":")
+        if kind in ("item", "flag"):
+            has = name in (bag if kind=="item" else flags)
+            if has and name not in _adventure_flags:
+                _adventure_flags.append(name)
+            if not has and name in _adventure_flags:
+                _adventure_flags.remove(name)
+
+
+def _release_engine():
+    global _actors, _motion, _tile_cut, _pending_tile, _items
+    if TILES:
+        _actors, _motion, _tile_cut, _pending_tile, _items = [], None, None, [], set()
+        _reset_logic()
+        _index_rules(())
+    elif _rt:
+        _rt.__init__()
 
 
 def _record(offset):
@@ -128,8 +229,10 @@ _journal = ({}, "")
 
 def _visit(vm, target, key=None):
     global _previous_level, _carry_next, _journal
-    global _outcome
-    global _screen, _choice, _since, _frame_time, _previous, _failed, _mode, _center_held, _held, ENTRY, GAME
+    global _choice, _since, _frame_time, _previous, _failed, _mode, _center_held, _held, ENTRY, GAME
+    global _outcome, _flow_status, _screen
+    if _screen and _screen["kind"]=="level":
+        _flow_status = ""
     if _screen and _screen["kind"]=="sound":
         _audio_action(vm,"stopSound","")
     global _adventure_flags
@@ -147,6 +250,8 @@ def _visit(vm, target, key=None):
         _level_stop(vm)
         if TILES:
             GAME = None
+        if _engines:
+            _release_engine()
         collect()
         _tracks.clear()
         _audio_clock.clear()
@@ -179,10 +284,15 @@ def _visit(vm, target, key=None):
         _carry_next = None
         if _previous_level and _previous_level!=_screen["scene"] and _screen.get("carry"):
             _carry_next = (_screen["carry"],_outcome,_journal[0],_journal[1])
+        if _screen.get("checkpoint") and _flow_status!="Resumed":
+            _save_entry()
+        if _engines and "adventure" not in _screen:
+            _select_engine("map" in _screen)
         _journal = ({},"")
         _outcome = ({},set(),{})
         _failed = False
         if "adventure" in _screen:
+            _story_carry()
             if not adv_start(vm, ADVENTURE_OFFSET, _screen["adventure"], _adventure_flags):
                 vm.back()
         elif TILES:
@@ -205,7 +315,8 @@ def _visit(vm, target, key=None):
 
 
 def start(vm):
-    global _adventure_flags
+    global _adventure_flags, _flow_status, _journal
+    _journal, _flow_status = ({}, ""), ""
     _adventure_flags = []
     global _screen, _outcome, _previous_level, _carry_next
     _previous_level, _carry_next = "", None
@@ -246,7 +357,10 @@ def run(vm, key=None):
             _visit(vm,target or LEVELS[node["scene"]],key)
     elif kind in ("menu","over"):
         if confirm:
-            _visit(vm,_screen["to"][_choice],key)
+            dest = _screen["to"][_choice]
+            if _screen.get("resume")==_choice+1:
+                dest = _continue_route(dest)
+            _visit(vm,dest,key)
         elif press and key in (BUTTON_UP,BUTTON_DOWN):
             _choice = (_choice+(1 if key==BUTTON_DOWN else -1)) % len(_screen["to"])
             _screen_draw(vm.draw,0,True)
@@ -262,7 +376,8 @@ def run(vm, key=None):
 
 def stop(vm):
     _quiet(vm)
-    global _screen, GAME, _outcome
+    global _screen, GAME, _outcome, _journal, _adventure_flags, _carry_next
+    _journal, _adventure_flags, _carry_next = ({}, ""), [], None
     _outcome = None
     if _screen and "adventure" in _screen:
         adv_stop(vm)
@@ -270,6 +385,8 @@ def stop(vm):
         _level_stop(vm)
         if TILES:
             GAME = None
+        if _engines:
+            _release_engine()
     _screen = None
     _tracks.clear()
     _audio_clock.clear()

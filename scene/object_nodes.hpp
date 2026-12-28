@@ -31,8 +31,8 @@ class ObjectNodes final : public QWidget {
     std::function<QString(const QSet<int>&)> removeLinked;
     std::function<bool()> pendingRules;
     QList<studio_nodes::Preset> libraryEntries() const;
-    bool applyPreset(const studio_nodes::Preset &preset);
-    bool useOnProp(const studio_nodes::Preset &preset);
+    bool applyPreset(const studio_nodes::Preset &preset,std::function<void()> done={});
+    void useOnProp(const studio_nodes::Preset &preset,std::function<void()> done);
     static bool removePreset(QWidget *parent,const QString &name);
     bool setTarget(int index, const QString &manifest);
     void finishEdit();

@@ -1,4 +1,5 @@
 #include "cutscene_editor.hpp"
+#include "adventure_cinema.hpp"
 #include "cutscene_path.hpp"
 #include "tile_workspace.hpp"
 #include "studio_tools.hpp"
@@ -10,7 +11,7 @@
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QHeaderView>
-#include <QInputDialog>
+#include "draft_input.hpp"
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -312,13 +313,15 @@ class CutscenePane::Workspace final : public QWidget {
         Data data;
         auto error=group.bake(scene,data);
         if(!error.isEmpty()){status->setText(error);return;}
-        auto label=QInputDialog::getText(this,"Compound clip","Name").trimmed();
-        if(label.isEmpty())return;
-        begin();
-        for(int i:ids)d.clips.removeAt(i);
-        auto id=d.add(label,end-start,data["frames"].toArray());
-        d.clips.append({id,start,end-start,0,end-start});
-        d.select({int(d.clips.size())-1,-1});finish();
+        draft_input::text(this,"Compound clip","Name",{},[this,ids,start,end,data,original=d.data()](QString label)->QString{
+            if(d.data()!=original)return "The timeline changed. Select the clips again.";
+            begin();
+            for(int i:ids)d.clips.removeAt(i);
+            auto id=d.add(label,end-start,data["frames"].toArray());
+            d.clips.append({id,start,end-start,0,end-start});
+            d.select({int(d.clips.size())-1,-1});finish();
+            return {};
+        });
     }
     void curve() {
         auto s=d.current;
@@ -365,7 +368,7 @@ class CutscenePane::Workspace final : public QWidget {
         d.select({i,key});finish();seek(at);
         status->setText(title(track)+(exists?" key selected":" key inserted"));
     }
-    void addKey(QString k,bool record=false);
+    void addKey(QString k,bool record=false,QString value={});
     void buildMenus();
     void shelfAction(QString id,int action);
     void arrange(const Library &assets);
@@ -722,16 +725,22 @@ void CutscenePane::Workspace::buildMenus() {
     };
 }
 
-void CutscenePane::Workspace::addKey(QString k,bool record) {
+void CutscenePane::Workspace::addKey(QString k,bool record,QString value) {
     halt();
     if(d.locked.contains(k)){status->setText("Unlock the track first.");return;}
     int at=scrub->value();
     Row r{0,k,0,0,0,0,1};
     if(cue(k)) {
-        if(k=="message") {
-            auto text=QInputDialog::getText(this,"Dialogue","Line (up to 36 characters)");
-            if(text.trimmed().isEmpty())return;
-            r={0,k,text};
+        auto insert=[this,original=d.data(),at,k,record](QString text)->QString{
+            if(d.data()!=original || at!=scrub->value())return "Timeline or playhead changed. Cancel and add the key again.";
+            if(k=="message" && text.size()>36)return "Enter up to 36 characters.";
+            addKey(k,record,text);
+            return {};
+        };
+        if(!value.isEmpty())r={0,k,value};
+        else if(k=="message") {
+            draft_input::text(this,"Dialogue","Line (up to 36 characters)",{},insert);
+            return;
         } else {
             QStringList names,values;
             for(int i=0;i<graph.size();++i) {
@@ -742,9 +751,11 @@ void CutscenePane::Workspace::addKey(QString k,bool record) {
                 }
             }
             if(names.isEmpty()){status->setText("Add a "+title(k)+" node with a clip to this scene first.");return;}
-            auto label=QInputDialog::getItem(this,title(k),"Clip",names,0,false);
-            if(label.isEmpty())return;
-            r={0,k,values[names.indexOf(label)]};
+            draft_input::choice(this,title(k),"Clip",names,0,[this,insert,values,original=logic::encode(graph)](QString,int row)->QString{
+                if(row<0 || row>=values.size() || original!=logic::encode(graph))return "The clips changed. Choose a clip again.";
+                return insert(values[row]);
+            });
+            return;
         }
     } else {
         auto pose=record?path->view():monitor->view();
@@ -812,7 +823,7 @@ void CutscenePane::Workspace::properties(int i,QString id,int selected,bool addi
     auto rows=source["frames"].toArray();
     Clip c;
     if(i>=0)c=d.clips[i];
-    QDialog panel(this);
+    auto &panel=*new ToolForm(this);
     panel.setObjectName("ClipProperties");
     panel.setWindowTitle(i<0?"Edit source":selected>=0?"Edit key":"Edit clip");
     auto *layout=new QVBoxLayout(&panel);
@@ -911,7 +922,12 @@ void CutscenePane::Workspace::properties(int i,QString id,int selected,bool addi
     auto *actions=new QDialogButtonBox(QDialogButtonBox::Apply|QDialogButtonBox::Cancel);
     layout->addWidget(actions);
     connect(actions,&QDialogButtonBox::rejected,&panel,&QDialog::reject);
-    connect(actions->button(QDialogButtonBox::Apply),&QPushButton::clicked,&panel,[&]{
+    const auto trialBase=d;
+    if(adding){d=before;sync();}
+    const auto original=d.data();
+    panel.setProperty("roomDraft",true);
+    connect(actions->button(QDialogButtonBox::Apply),&QPushButton::clicked,&panel,[=,&panel]() mutable {
+        if(d.data()!=original || protectedSource(id)){error->setText("The timeline changed. Cancel and reopen this edit.");return;}
         Row next;
         for(int j=0;j<rows.size();++j) {
             auto f=rows.at(j).toArray();
@@ -929,7 +945,7 @@ void CutscenePane::Workspace::properties(int i,QString id,int selected,bool addi
             }
             next.append(f);
         }
-        Draft trial=d;
+        Draft trial=trialBase;
         if(i>=0) {
             c.start=start->value();c.length=len->value();c.loops=loops->value();c.in=in->value();c.out=out->value();
             if(bind)c.bind=bind->currentData().toString();
@@ -947,23 +963,36 @@ void CutscenePane::Workspace::properties(int i,QString id,int selected,bool addi
         auto check=trial.data();
         auto problem=prepare(scene,check);
         if(!problem.isEmpty()){error->setText(problem);return;}
-        if(!adding)begin();
+        begin();
         d=trial;finish();panel.accept();
     });
     panel.resize(620,450);
-    if(panel.exec()!=QDialog::Accepted && adding){d=before;sync();}
+    panel.present();
+    label->setFocus();
 }
 CutscenePane::CutscenePane(QWidget *parent):QWidget(parent) {
     auto *box=new QVBoxLayout(this);
     box->setContentsMargins(0,0,0,0);
 }
 
-bool CutscenePane::pending() const {return editor && editor->pending();}
-QJsonObject CutscenePane::state() const {return editor?editor->state():QJsonObject{};}
+void CutscenePane::editAdventure(const QString &manifest,const QJsonObject &room,
+                                 std::function<QString(const QJsonObject &)> apply,int spot,int rule) {
+    if(!adventure || (!pending() && adventure->property("baseRoom").toJsonObject()!=room)) {
+        clear();
+        adventure=king::cinema::timeline(this,manifest,room,apply,modified,[this]{finish();});
+        adventure->setProperty("baseRoom",room);
+        layout()->addWidget(adventure);
+    }
+    if(spot>=0)king::cinema::select(adventure,spot,rule);
+}
+
+bool CutscenePane::pending() const {return adventure?adventure->property("dirty").toBool():editor && editor->pending();}
+QJsonObject CutscenePane::state() const {return adventure?king::cinema::state(adventure):editor?editor->state():QJsonObject{};}
 
 void CutscenePane::clear() {
     const bool changed=pending();
-    QWidget *old=editor?static_cast<QWidget*>(editor):chooser;
+    QWidget *old=adventure?adventure:editor?static_cast<QWidget*>(editor):chooser;
+    adventure=nullptr;
     editor=nullptr;chooser=nullptr;
     if(old) {
         layout()->removeWidget(old);

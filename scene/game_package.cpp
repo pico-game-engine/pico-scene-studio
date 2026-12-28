@@ -94,7 +94,8 @@ static QString writeZip(const QString &path, Fill fill) {
     return file.commit() ? QString() : file.errorString();
 }
 
-QString archiveProject(const QString &path, const QString &manifest, const QStringList &scenes) {
+QString archiveProject(const QString &path, const QString &manifest, const QStringList &scenes,
+                       const QString &replacement,const QByteArray &roomBytes,bool preview) {
     QString opening;
     auto error = projectOpeningScene(manifest,opening);
     if (!error.isEmpty()) return error;
@@ -113,6 +114,9 @@ QString archiveProject(const QString &path, const QString &manifest, const QStri
         for(const auto &entry:assets)if(!entry.issue.isEmpty() && (!entry.uses.isEmpty() || !entry.parents.isEmpty()))return entry.issue;
         if (!error.isEmpty()) return error;
     }
+    if(!replacement.isEmpty() && (!managed || !scenes.contains(replacement) || roomBytes.isEmpty()))
+        return "The recovered room is no longer part of this project.";
+    if(preview)return {};
     const auto result = writeZip(path,[&](archive *zip) {
         // Original artwork can be much larger than an editable scene.
         // Stream it so archiving never needs another whole copy in memory.
@@ -139,7 +143,8 @@ QString archiveProject(const QString &path, const QString &manifest, const QStri
         }
         for (const auto &name : scenes) {
             const auto source = root.filePath(name);
-            if (name.contains('\\') || relativeProjectScene(manifest,source)!=name || !store(source,name)) {
+            if (name.contains('\\') || relativeProjectScene(manifest,source)!=name ||
+                !(name==replacement ? addFile(zip,name.toUtf8(),roomBytes) : store(source,name))) {
                 error = "Could not archive " + name;
                 return false;
             }
@@ -158,7 +163,10 @@ QString write(const QString &path, const QString &name, const Build &game, bool 
         : arena ? "Move with Up/Down, turn with Left/Right and press Center to fire. Clear all rivals before your shield runs out. Press Center to restart."
         : "Use Up and Down to walk, Left and Right to turn, and Center to interact.";
     if (flow) {
-        if (info["hasTileLevels"].toBool(tiles)) controls="Move with the arrows and follow the goal shown at the start of each level.";
+        if (info["hasTileLevels"].toBool(tiles)) {
+            if(!info["has3DLevels"].toBool())controls.clear();
+            controls+=" Move with the arrows in tile levels and follow the goal shown at the start.";
+        }
         else if (!info["has3DLevels"].toBool(true)) controls.clear();
         controls="Use Up and Down to choose a menu item and Center to select or continue. "+controls;
     }

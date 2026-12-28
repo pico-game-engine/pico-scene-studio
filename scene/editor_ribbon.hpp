@@ -526,6 +526,9 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
     auto *room=ribbon->group(R::Adventure,"Room");
     roomTool(room,"Select","Select or drag a sprite or marker. Right-click for editing. Escape cancels a drag.",viewportIcon(ViewportIcon::Box),true);
     room->action(backgroundAction,"Background",icon(I::Texture));
+    roomTool(room,"Paint background","Paint this room in Sprite Animator.",icon(I::ImageSave),false,
+             [](auto *work){work->paintBackground();});
+    roomTool(room,"Motion","Bind character clips, set speed and facing, draw paths and extend walkable ground.",icon(I::Motion));
     roomTool(room,"Walk Area","Drag the top or bottom edge, or drag Start.",studio_icons::glyph(M::Floor));
     auto *place=ribbon->group(R::Adventure,"Place");
     roomTool(place,"Character","Choose a character and drag it into the room.",icon(I::Motion));
@@ -538,13 +541,28 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
     spritesGroup->action(findChild<QAction*>("SpriteAnimator"),"Sprite Animator",icon(I::Frames),true);
     roomTool(spritesGroup,"Player animation","Draw or edit this room’s player poses.",icon(I::Billboard),false,
              [](auto *work){work->editSprite(true);});
+    QPixmap letter(24,24);
+    letter.fill(Qt::transparent);
+    {
+        QPainter ink(&letter);
+        int y=2;
+        for(int bits:{14,17,17,31,17,17,17}) {
+            for(int x=0;x<5;++x)if(bits&(16>>x))ink.fillRect(4+x*3,y,3,3,Qt::white);
+            y+=3;
+        }
+    }
+    roomTool(spritesGroup,"Bitmap Font Designer","Design project dialogue letters and preview them over this room.",editorToolIcon(letter),false,
+             [](auto *work){work->designFont();});
     roomTool(spritesGroup,"Shared sprites","Create, place and edit reusable animations across rooms.",studio_icons::glyph(M::Group),false,
              [](auto *work){work->sharedSprites();});
     auto *roomLogic=ribbon->group(R::Adventure,"Logic");
     roomLogic->action(cmd.nodes,"Node Editor",{},true);
     roomLogic->action(cmd.library,"Node Library");
     roomLogic->action(cmd.flow,"Game Flow");
+    roomLogic->action(cutscene,"Cutscene Editor");
     auto *testGame=ribbon->group(R::Adventure,"Test");
     testGame->action(cmd.game,"Play Game",icon(I::Play),true);
+    testGame->action(cmd.debug);
+    testGame->action(cmd.inspector);
     ribbon->finish(commandsIndex);
 }

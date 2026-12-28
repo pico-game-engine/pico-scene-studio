@@ -1,0 +1,15 @@
+{
+    "assetProject": "a0935817-9082-4d82-9ec9-a64676a217da",
+    "game": {
+        "adventure": true,
+        "blankAdventure": true,
+        "board": 3,
+        "title": "Candlelight"
+    },
+    "hud": {
+        "corner": "Top left",
+        "item": ""
+    },
+    "openingScene": "scenes/Start.picoscene",
+    "version": 1
+}

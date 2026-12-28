@@ -18,13 +18,28 @@ if '--room' in sys.argv:
 send_font = '--sprites' in sys.argv
 for line in sys.stdin:
     request = json.loads(line)
-    if isinstance(request, dict):
+    if isinstance(request, dict) and 'sample' in request:
+        # Absolute samples use a fresh playback state and no save slot.
+        game = Game(records.__getitem__, '', story.get('info'))
+        game.title, game.menu = False, []
+        game.move(request['room'])
+        game.film = request['sample']
+        tick = request['tick']
+        game.clock = game.age = tick
+        if game.film.get('opening'):
+            game.intro = 8
+            game.pages = ['King: ...']
+        game.sample_film(tick)
+        request = []
+    elif isinstance(request, dict):
         records[:] = unpack(request)
         game.place = records[game.room if game.room < 8 else game.room+5]
+        game.bind_motion()
         continue
     for button in request:
         game.key(button)
     result = dict(completed=game.completed, view=game.view(), flags=game.flags, motion=game.motion())
+    result["history"] = game.history
     if send_font:
         result['letters'] = [glyph(i).hex() for i in range(len(_ROWS))]
         result['pitch'] = LINE_HEIGHT

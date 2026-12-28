@@ -1,0 +1,84 @@
+{
+  "assetProject": "70cb0fbb-4a2d-475a-b914-9592f77377f3",
+  "game": {
+    "adventure": true,
+    "blankAdventure": true,
+    "board": 3,
+    "title": "Moon Vault"
+  },
+  "hud": {
+    "corner": "Top left",
+    "item": ""
+  },
+  "openingScene": "scenes/Lumen.picoscene",
+  "version": 1,
+  "flow": {
+    "start": {
+      "kind": "start",
+      "x": 0,
+      "y": 0,
+      "to": [
+        "n1"
+      ]
+    },
+    "n1": {
+      "kind": "menu",
+      "title": "Moon Vault",
+      "choices": [
+        "New game",
+        "Continue",
+        "Quit"
+      ],
+      "resume": 2,
+      "x": 224,
+      "y": 0,
+      "to": [
+        "n2",
+        "n2",
+        "n5"
+      ]
+    },
+    "n2": {
+      "kind": "level",
+      "scene": "scenes/Lumen.picoscene",
+      "x": 460,
+      "y": 0,
+      "to": [
+        "n3",
+        ""
+      ],
+      "carry": "item:Key,flag:flag_lit",
+      "checkpoint": true
+    },
+    "n3": {
+      "kind": "level",
+      "scene": "scenes/Dungeon.picoscene",
+      "x": 704,
+      "y": 0,
+      "to": [
+        "n4",
+        ""
+      ],
+      "carry": "item:Key",
+      "checkpoint": true
+    },
+    "n4": {
+      "kind": "level",
+      "scene": "scenes/Maze.picoscene",
+      "x": 704,
+      "y": 182,
+      "to": [
+        "n2",
+        ""
+      ],
+      "carry": "flag:flag_open",
+      "checkpoint": true
+    },
+    "n5": {
+      "kind": "exit",
+      "x": 224,
+      "y": 182,
+      "to": []
+    }
+  }
+}

@@ -20,7 +20,6 @@
 #include <QContextMenuEvent>
 #include <QWheelEvent>
 #include <QTabBar>
-#include <QInputDialog>
 #include "graph_checks.hpp"
 #include <QScrollArea>
 #include <QScrollBar>
@@ -28,6 +27,26 @@
 #include <archive_entry.h>
 
 #define CHECK(condition) do { if (!(condition)) qFatal("Line %d: %s",__LINE__,#condition); } while (false)
+
+static QDialog *visibleTool(QString id) {
+    CHECK(!QApplication::activeModalWidget());
+    for(auto *w:QApplication::allWidgets())
+        if(w->isVisible() && w->objectName()==id)
+            if(auto *dialog=qobject_cast<QDialog*>(w))return dialog;
+    qFatal("Missing tool %s",qPrintable(id));
+}
+
+static void submitDraft(QString name,bool apply=true) {
+    auto *form=visibleTool("DraftInput");
+    if(auto *line=form->findChild<QLineEdit*>("DraftValue"))line->setText(name);
+    else {
+        auto *box=form->findChild<QComboBox*>("DraftValue");
+        CHECK(box && box->isEditable());
+        box->setEditText(name);
+    }
+    form->findChild<QDialogButtonBox*>()->button(apply?QDialogButtonBox::Apply:QDialogButtonBox::Cancel)->click();
+    CHECK(!form->isVisible());
+}
 
 static bool showsGuide(QWidget *widget, QColor color) {
     const auto image=widget->grab().toImage().convertToFormat(QImage::Format_RGB32);
@@ -195,13 +214,8 @@ struct StudioTest {
         popup->hide();
         auto *rename=popup->actions().at(1);
         CHECK(rename->text()=="Rename file…");
-        QTimer::singleShot(40,[]{
-            auto *box=qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
-            CHECK(box);
-            box->setTextValue("Other");
-            box->accept();
-        });
         rename->trigger();
+        submitDraft("Other");
         CHECK(dir.exists("assets/audio/music/Other.picoasset"));
         CHECK(dir.exists(files.filter("assets/audio/music/").first()));
         const auto font=root.filePath("Display.ttf");
@@ -265,18 +279,24 @@ struct StudioTest {
         source.append(QJsonArray{"signal:unrelated","always","","message","Skip"});
         canvas->graph=logic::fromRules(source);
         canvas->selected={2};
-        auto saveAs=[&](QString label) {
-            QTimer::singleShot(0,[label]{
-                auto *box=qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
-                CHECK(box);
-                if(label.isEmpty())box->reject();
-                else {box->setTextValue(label);box->accept();}
-            });
+        auto saveAs=[&](QString label,bool stale=false) {
             saveGroup->trigger();
+            CHECK(host.toolShelf->currentIndex()>=0 && !QApplication::activeModalWidget());
+            auto *form=host.toolShelf->form(host.toolShelf->currentIndex());
+            auto *field=form->findChild<QLineEdit*>("NodeGroupName");
+            CHECK(field);
+            if(label.isEmpty()){form->reject();return;}
+            field->setText(label);
+            if(stale)canvas->selected={1};
+            form->findChild<QDialogButtonBox*>()->accepted();
+            CHECK(!QApplication::activeModalWidget());
+            if(!form->isHidden())form->reject();
+            if(stale)canvas->selected={2};
         };
         const auto revision=host.revision;
         saveAs({});
         saveAs("Harbor Music");
+        saveAs("Wrong target",true);
         CHECK(host.revision==revision && project_assets::Store(dir).values("group").size()==1);
         saveAs("Delayed reward");
         CHECK(host.revision==revision+1);
@@ -334,9 +354,10 @@ struct StudioTest {
         auto *shared=host.audio->findChild<QPushButton*>("SharedClips");
         CHECK(shared && shared->isVisible());
         const auto initial=read(audioProject);
-        QTimer::singleShot(100,[&]{
-            auto *dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
-            CHECK(dialog && dialog->objectName()=="SharedAudio");
+        shared->click();
+        QTest::qWait(100);
+        {
+            auto *dialog=visibleTool("SharedAudio");
             auto *uses=dialog->findChild<QTreeWidget*>("SharedClipUses");
             CHECK(uses && uses->topLevelItemCount()==2);
             auto *first=uses->topLevelItem(0),*second=uses->topLevelItem(1);
@@ -386,8 +407,7 @@ struct StudioTest {
             press("Undo clip change");
             CHECK(uses->topLevelItem(0)->text(3).contains("Selected clip"));
             dialog->reject();
-        });
-        shared->click();
+        }
         CHECK(host.save(false));
         QJsonObject report;
         CHECK(host.clipCommand({},report).isEmpty() && report["clips"].toArray().size()==1);
@@ -748,13 +768,8 @@ struct StudioTest {
         w.nodeEditor->reload();
         CHECK(subgraphs::entry(g,"takeDamage_2")>=0 && g[2].value=="takeDamage_2");
         menu->aboutToShow();
-        QTimer::singleShot(50,&w,[]{
-            auto *dialog=qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
-            CHECK(dialog);
-            dialog->setTextValue("bonus");
-            dialog->accept();
-        });
         action(menu,"New subgraph…")->trigger();
+        submitDraft("bonus");
         CHECK(breadcrumb->text().contains("bonus") && g.last().op=="chime");
         w.nodeEditor->locateNode(g.size()-1);
         menu->aboutToShow();
@@ -952,46 +967,77 @@ struct StudioTest {
         CHECK(showsGuide(map,canvas_feedback::target));
         CHECK(showsGuide(w.preview,canvas_feedback::target));
         CHECK(w.scene.objects.isEmpty() && !w.isWindowModified());
-        auto drop=[&](QString key,bool cancel) {
+        auto drop=[&](SelectionView *destination,QString key,bool cancel) {
             QMimeData data;
             data.setData(sceneAssetMime,key.toUtf8());
             data.setImageData(card->icon().pixmap(64,64).toImage());
 #if QT_VERSION >= QT_VERSION_CHECK(6,12,0)
-            QPointF point=map->rect().center();
+            QPointF point=destination->rect().center();
 #else
-            QPoint point=map->rect().center();
+            QPoint point=destination->rect().center();
 #endif
-            if(cancel)point.setY(map->height()*3/4);
+            if(cancel || destination==w.preview)point.setY(destination->height()*3/4);
             QDragEnterEvent enter(point,Qt::CopyAction,&data,Qt::LeftButton,{});
-            QApplication::sendEvent(map,&enter);
+            QApplication::sendEvent(destination,&enter);
             CHECK(enter.isAccepted());
             QDragMoveEvent move(point,Qt::CopyAction,&data,Qt::LeftButton,{});
-            QApplication::sendEvent(map,&move);
+            QApplication::sendEvent(destination,&move);
             CHECK(move.isAccepted()==(key=="crate"));
+            if(key=="missing")CHECK(showsGuide(destination,canvas_feedback::blocked));
             if(cancel) {
                 if(!output.isEmpty())CHECK(w.grab().save(QDir(output).filePath("drag-targets.png")));
                 QDragLeaveEvent leave;
-                QApplication::sendEvent(map,&leave);
+                QApplication::sendEvent(destination,&leave);
             } else {
                 QDropEvent finish(point,Qt::CopyAction,&data,Qt::LeftButton,{});
-                QApplication::sendEvent(map,&finish);
+                QApplication::sendEvent(destination,&finish);
                 CHECK(finish.isAccepted()==(key=="crate"));
             }
             w.assets->previewDrag({});
-            CHECK(!map->dropPoint);
+            CHECK(!destination->dropPoint);
         };
-        drop("crate",true);
+        drop(map,"crate",true);
         CHECK(map->grab().toImage()==plain && w.preview->grab().toImage()==plain3D);
         w.assets->previewDrag("missing");
         CHECK(map->grab().toImage()==plain && w.preview->grab().toImage()==plain3D);
-        drop("missing",false);
+        drop(map,"missing",false);
         CHECK(w.scene.objects.isEmpty() && !w.isWindowModified());
         w.assets->previewDrag("crate");
-        drop("crate",false);
+        drop(w.preview,"missing",false);
+        CHECK(w.scene.objects.isEmpty() && !w.isWindowModified());
+        w.assets->previewDrag("crate");
+        drop(w.preview,"crate",false);
+        CHECK(w.scene.objects.size()==1 && w.scene.objects.first().asset=="crate");
+        w.history.undo();
+        CHECK(w.scene.objects.isEmpty() && !w.isWindowModified());
+        w.assets->previewDrag("crate");
+        drop(map,"crate",false);
         CHECK(w.scene.objects.size()==1 && w.scene.objects.first().asset=="crate");
         CHECK(showsGuide(map,canvas_feedback::selected));
         w.preview->frameSelection();
         CHECK(showsGuide(w.preview,canvas_feedback::selected));
+        const auto anchor=w.scene.objects.first().position;
+        const auto beforeMove=w.history.index();
+        for(SelectionView *view:{static_cast<SelectionView*>(map),static_cast<SelectionView*>(w.preview)}) {
+            view->setFocus();
+            auto move=[&](int offset){
+                auto point=anchor+QPointF(offset,0);
+                if(view==map)map->move(point);
+                else w.preview->moveObject(0,point,w.scene.objects.first().height);
+            };
+            view->editingGesture(true);
+            move(8);
+            CHECK(w.scene.objects.first().position!=anchor);
+            QTest::keyClick(view,Qt::Key_Escape);
+            view->editingGesture(false);
+            CHECK(w.scene.objects.first().position==anchor && w.history.index()==beforeMove);
+            view->editingGesture(true);
+            move(8);move(12);
+            view->editingGesture(false);
+            CHECK(w.history.index()==beforeMove+1);
+            w.history.undo();
+            CHECK(w.scene.objects.first().position==anchor);
+        }
         if(!mapVisible)w.mapDock->hide();
         w.libraryPanel->toggleAction()->setChecked(false);
         QTest::qWait(250);
@@ -1124,12 +1170,6 @@ struct StudioTest {
                 for(auto *action:menu->actions())CHECK(action->text()!="Move to group…");
                 for(auto *action:menu->actions())if(action->text()=="Rename…"){
                     menu->setActiveAction(action);
-                    QTimer::singleShot(55,menu,[apply]{
-                        auto *dialog=qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
-                        CHECK(dialog);
-                        dialog->setTextValue("Lookout");
-                        if(apply)dialog->accept();else dialog->reject();
-                    });
                     QTest::keyClick(menu,Qt::Key_Return);return;
                 }
                 qFatal("Missing rename");
@@ -1140,6 +1180,7 @@ struct StudioTest {
                 QContextMenuEvent ctx(QContextMenuEvent::Mouse,pos,tree->viewport()->mapToGlobal(pos));
                 QApplication::sendEvent(tree->viewport(),&ctx);
             }
+            submitDraft("Lookout",apply);
         };
         CHECK(tree->currentItem()==level(first));
         rename(false,false);CHECK(level(second)->text(0)!="Lookout");
@@ -1660,17 +1701,14 @@ struct StudioTest {
                         auto *menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());
                         CHECK(menu && menu->actions().first()->text()=="Edit key…");
                         menu->setActiveAction(menu->actions().first());
-                        QTimer::singleShot(40,menu,[]{
-                            auto *panel=qobject_cast<QDialog*>(QApplication::activeModalWidget());
-                            CHECK(panel && panel->objectName()=="ClipProperties");
-                            auto *keys=panel->findChild<QTableWidget*>("SequenceFrames");
-                            CHECK(keys && keys->rowCount()==2 && keys->currentRow()==1);
-                            keys->item(1,2)->setText("7");
-                            panel->reject();
-                        });
                         QTest::keyClick(menu,Qt::Key_Return);
                     });
                     QTest::keyClick(strip,Qt::Key_F10,Qt::ShiftModifier);
+                    auto *panel=visibleTool("ClipProperties");
+                    auto *keys=panel->findChild<QTableWidget*>("SequenceFrames");
+                    CHECK(keys && keys->rowCount()==2 && keys->currentRow()==1);
+                    keys->item(1,2)->setText("7");
+                    panel->reject();
                     host.resize(720,720);
                     QTest::qWait(50);
                     capture("cutscene-narrow",dialog);
@@ -2118,12 +2156,31 @@ struct StudioTest {
         QPushButton *addStep=nullptr;
         for(auto *b:host.nodeEditor->findChildren<QPushButton*>())if(b->text()=="Add Step…")addStep=b;
         CHECK(addStep && addStep->isEnabled());
-        QTimer::singleShot(0,addStep,[]{
-            auto *delay=qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
-            CHECK(delay);
-            delay->setIntValue(200);delay->accept();
-        });
         addStep->click();
+        CHECK(!QApplication::activeModalWidget() && host.toolShelf->currentIndex()>=0);
+        auto *stepTab=host.toolShelf->form(host.toolShelf->currentIndex());
+        auto *delay=stepTab->findChild<QSpinBox*>("NodeStepDelay");
+        CHECK(delay);
+        delay->setValue(200);
+        host.nodeEditor->gridSpacing->trigger();
+        auto *gridTab=host.toolShelf->form(host.toolShelf->currentIndex());
+        auto *spacing=gridTab->findChild<QSpinBox*>("NodeGridUnits");
+        CHECK(spacing && spacing->minimum()==4 && spacing->maximum()==128);
+        const int originalGrid=host.nodeEditor->nodeGrid;
+        spacing->setValue(24);
+        host.toolShelf->panel->toggleAction()->setChecked(false);
+        host.nodeEditor->gridSpacing->trigger();
+        CHECK(gridTab==host.toolShelf->form(host.toolShelf->currentIndex()) && spacing->value()==24);
+        CHECK(host.nodeEditor->nodeGrid==originalGrid);
+        host.nodeEditor->setNodeGrid(40);
+        gridTab->findChild<QDialogButtonBox*>()->accepted();
+        CHECK(host.nodeEditor->nodeGrid==40 && !gridTab->isHidden());
+        gridTab->reject();
+        host.nodeEditor->setNodeGrid(originalGrid);
+        addStep->click();
+        CHECK(stepTab==host.toolShelf->form(host.toolShelf->currentIndex()) && delay->value()==200);
+        CHECK(logic::encode(canvas->graph)==created);
+        stepTab->findChild<QDialogButtonBox*>()->accepted();
         auto *actions=qobject_cast<QMenu*>(QApplication::activePopupWidget());
         CHECK(actions);
         for(auto *a:actions->actions())if(a->text()=="Play music once"){a->trigger();break;}
@@ -2530,6 +2587,32 @@ struct StudioTest {
         CHECK(board && host.scene.tiles->actors.size()==3);
         const int unit=qMin((board->width()-24)/12,(board->height()-48)/10);
         const QPoint boardOrigin((board->width()-12*unit)/2,(board->height()-10*unit+16)/2);
+        const auto initialMap=host.scene.tiles->json();
+        const auto start=boardOrigin+host.scene.tiles->start()*unit+QPoint(unit/2,unit/2);
+        QTest::mousePress(board,Qt::RightButton,{},start);
+        CHECK(showsGuide(board,canvas_feedback::blocked));
+        QTest::mouseRelease(board,Qt::RightButton,{},start);
+        CHECK(host.scene.tiles->json()==initialMap);
+        const auto corner=boardOrigin+QPoint(unit/2,unit/2);
+        CHECK(host.scene.tiles->rows[0][0]=='#');
+        auto stroke=[&](bool cancel){
+            QTest::mousePress(board,Qt::RightButton,{},corner);
+            CHECK(showsGuide(board,canvas_feedback::target));
+            QTest::mouseMove(board,corner+QPoint(2*unit,0));
+            CHECK(host.scene.tiles->json()==initialMap);
+            if(cancel)QTest::keyClick(board,Qt::Key_Escape);
+            QTest::mouseRelease(board,Qt::RightButton,{},corner+QPoint(2*unit,0));
+        };
+        stroke(true);
+        CHECK(host.scene.tiles->json()==initialMap);
+        stroke(false);
+        CHECK(host.scene.tiles->rows[0].startsWith("...") && showsGuide(board,canvas_feedback::selected));
+        host.history.undo();
+        CHECK(host.scene.tiles->json()==initialMap);
+        host.history.redo();
+        CHECK(host.scene.tiles->rows[0].startsWith("..."));
+        host.history.undo();
+        board=host.tileWorkspace->findChild<QWidget*>("TileBoard");
         QTest::mouseClick(board,Qt::RightButton,Qt::ShiftModifier,boardOrigin+QPoint(5*unit+unit/2,unit+unit/2));
         auto *editActor=tool(host,"Edit actor · Scout");
         capture("tile-actors");
@@ -2896,11 +2979,8 @@ struct StudioTest {
         auto *order=page->findChild<QListWidget*>("SongOrder");
         auto *notes=page->findChild<QListWidget*>("SongEvents");
         CHECK(notes->item(0)->text().contains("441 Hz"));
-        QTimer::singleShot(40,[]{
-            auto *dialog=qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
-            CHECK(dialog);dialog->setTextValue("Verse");dialog->accept();
-        });
         press("Duplicate");
+        submitDraft("Verse");
         bool countedUnused=false;
         for(auto *label:page->findChildren<QLabel*>())
             if(label->text().startsWith("8 / 256 events"))countedUnused=true;
@@ -3377,15 +3457,16 @@ struct StudioTest {
                 CHECK(menu && menu->actions().size()==3 && menu->actions()[1]->text()=="Edit note end…");
                 CHECK(menu->actions().last()->text()=="Delete Note");
                 menu->hide();
-                QTimer::singleShot(30,dialog,[&]{
-                    auto *editor=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                menu->actions()[1]->trigger();
+                QTest::qWait(50);
+                {
+                    auto *editor=visibleTool("MidiEvent");
                     CHECK(editor && editor->windowTitle()=="Edit MIDI event");
                     auto spins=editor->findChildren<QSpinBox*>();
                     CHECK(spins.size()==2 && spins.last()->value()==tick);
                     spins.last()->setValue(tick+1);
-                    if(apply) editor->accept();else editor->reject();
-                });
-                menu->actions()[1]->trigger();
+                    editor->findChild<QDialogButtonBox*>()->button(apply?QDialogButtonBox::Apply:QDialogButtonBox::Cancel)->click();
+                }
             };
             editRelease(false);
             CHECK(release()==tick);
@@ -3396,7 +3477,14 @@ struct StudioTest {
             QTest::keySequence(timeline,QKeySequence::Undo);
             CHECK(release()==tick);
             const int countBefore=events->rowCount();
-            QApplication::sendEvent(timeline,&noteMenu);
+            QTest::qWait(70);
+            // The Tools tab can change the width of the piano roll. Recompute
+            // the first note hit position after returning to the canvas.
+            const int visible=qBound(8,(timeline->height()-18)/11,16);
+            const QPoint hit(42+qRound((timeline->width()-42)/64.),
+                             18+qRound((base->value()+visible-1-60+.5)*(timeline->height()-18)/visible));
+            QContextMenuEvent removeAt(QContextMenuEvent::Mouse,hit,timeline->mapToGlobal(hit));
+            QApplication::sendEvent(timeline,&removeAt);
             auto *removeMenu=qobject_cast<QMenu*>(QApplication::activePopupWidget());
             CHECK(removeMenu);removeMenu->hide();removeMenu->actions().last()->trigger();
             // Firefly repeats this pitch later. Only the first pair is gone.
@@ -3422,8 +3510,10 @@ struct StudioTest {
             QTest::qWait(30);
             const int count=events->rowCount();
             for(bool apply:{false,true}) {
-                QTimer::singleShot(60,dialog,[&]{
-                    auto *grid=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                dialog->findChild<QPushButton*>("MidiDrums")->click();
+                QTest::qWait(50);
+                {
+                    auto *grid=visibleTool("DrumGrid");
                     CHECK(grid && grid->objectName()=="DrumGrid");
                     auto *cells=grid->findChild<QTableWidget*>("DrumSteps");
                     cells->setCurrentCell(0,0);
@@ -3431,22 +3521,32 @@ struct StudioTest {
                     CHECK(cells->item(0,0)->checkState()==Qt::Checked);
                     capture(grid,"drum-grid");
                     grid->findChild<QDialogButtonBox*>()->button(apply?QDialogButtonBox::Apply:QDialogButtonBox::Cancel)->click();
-                });
-                dialog->findChild<QPushButton*>("MidiDrums")->click();
+                }
                 CHECK(events->rowCount()==count+(apply?2:0));
             }
             QTest::keySequence(timeline,QKeySequence::Undo);
             CHECK(events->rowCount()==count);
-            QTimer::singleShot(60,dialog,[&]{
-                auto *lane=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            dialog->findChild<QPushButton*>("MidiRange")->click();
+            auto *range=visibleTool("NoteRange");
+            range->findChild<QSpinBox*>("transpose")->setValue(3);
+            QTest::keySequence(timeline,QKeySequence::Redo);
+            CHECK(events->rowCount()==count+2);
+            range->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Apply)->click();
+            CHECK(range->isVisible() && events->rowCount()==count+2);
+            range->reject();
+            QTest::keySequence(timeline,QKeySequence::Undo);
+            CHECK(events->rowCount()==count);
+            dialog->findChild<QPushButton*>("MidiLane")->click();
+            QTest::qWait(50);
+            {
+                auto *lane=visibleTool("ControllerLane");
                 CHECK(lane && lane->objectName()=="ControllerLane");
                 lane->findChild<QComboBox*>("LaneControl")->setCurrentIndex(12);
                 lane->findChild<QSpinBox*>("LaneFrom")->setValue(12);
                 lane->findChild<QSpinBox*>("LaneTo")->setValue(120);
                 capture(lane,"controller-lane");
                 lane->findChild<QPushButton*>("LaneApply")->click();
-            });
-            dialog->findChild<QPushButton*>("MidiLane")->click();
+            }
             CHECK(events->rowCount()==count+9);
             int point=-1;
             for(int j=0;j<events->rowCount();++j)
@@ -3458,15 +3558,16 @@ struct StudioTest {
             auto *popup=qobject_cast<QMenu*>(QApplication::activePopupWidget());
             CHECK(popup && events->currentRow()==point && popup->actions().last()->text()=="Open controller lane…");
             popup->hide();
-            QTimer::singleShot(60,dialog,[&]{
-                auto *lane=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            popup->actions().last()->trigger();
+            QTest::qWait(50);
+            {
+                auto *lane=visibleTool("ControllerLane");
                 CHECK(lane && lane->objectName()=="ControllerLane");
                 CHECK(lane->findChild<QComboBox*>("LaneControl")->currentData().toInt()==11);
                 CHECK(lane->findChild<QSpinBox*>("LaneFrom")->value()==120);
                 lane->findChild<QSpinBox*>("LaneFrom")->setValue(77);
                 lane->reject();
-            });
-            popup->actions().last()->trigger();
+            }
             CHECK(events->item(point,3)->text().endsWith("CC 11 = 120"));
             for(auto *b:dialog->findChildren<QPushButton*>()) if(b->text()=="Undo") {b->click();break;}
             CHECK(events->rowCount()==count);
@@ -3966,12 +4067,9 @@ fi
         CHECK(action);
         const auto out=qEnvironmentVariable("SETTINGS_SHOTS");
         auto open=[&](auto test) {
-            QTimer::singleShot(110,&w,[&]{
-                auto *d=qobject_cast<QDialog*>(QApplication::activeModalWidget());
-                CHECK(d && d->objectName()=="EditorSettings");
-                test(d);
-            });
             action->trigger();
+            QTest::qWait(110);
+            test(visibleTool("EditorSettings"));
         };
         open([&](QDialog *d){
             auto *nav=d->findChild<QListWidget*>("SettingsNav");
@@ -3992,8 +4090,14 @@ fi
             for(auto name:{"settings-workspace","settings-display","settings-nodes","settings-audio","settings-midi","settings-blender"}) {
                 nav->setCurrentRow(nav->currentRow()+1);shot(name);
             }
-            d->resize(610,420);QTest::qWait(45);
-            CHECK(d->width()<=610 && d->height()<=420);
+            w.resize(760,620);
+            QTest::qWait(55);
+            CHECK(d->width()<=610 && d->isVisible());
+            themes->setFocus();
+            w.toolShelf->panel->toggleAction()->setChecked(false);
+            CHECK(!d->isVisible());
+            action->trigger();
+            CHECK(visibleTool("EditorSettings")==d && themes->hasFocus());
             QTest::keyClick(d,Qt::Key_F,Qt::ControlModifier);
             CHECK(search->hasFocus());
             QTest::keyClicks(search,"velocity");
@@ -4042,8 +4146,8 @@ fi
             CHECK(!snap->isChecked() && !apply->isEnabled());
             nav->setCurrentRow(1);
             auto customize=[&](QString name,QString title) {
-                QTimer::singleShot(90,d,[=] {
-                    auto *editor=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                auto checkTool=[&] {
+                    auto *editor=name=="EditKeys"?d->findChild<QDialog*>("ShortcutEditor"):tool(w,title);
                     CHECK(editor && editor->windowTitle()==title);
                     if(name=="EditKeys") {
                         auto *filter=editor->findChild<QLineEdit*>();
@@ -4061,9 +4165,10 @@ fi
                         CHECK(action->shortcut()==saved);
                     }
                     editor->reject();
-                });
+                };
                 d->findChild<QPushButton*>(name)->click();
-                CHECK(QApplication::activeModalWidget()==d && !apply->isEnabled());
+                checkTool();
+                CHECK(!QApplication::activeModalWidget() && d->isVisible() && !apply->isEnabled());
             };
             customize("RibbonGroups","Customize ribbon");
             customize("PieEditor","Pie Menu Editor");
@@ -5774,16 +5879,30 @@ fi
         CHECK(!host.roomsDock->isHidden() && !host.focusGame->isChecked());
         host.roomsDock->hide();
         host.playInspector->toggleAction()->setChecked(false);
-        QTimer::singleShot(60,&host,[&]{
-            auto *d=QApplication::activeModalWidget();CHECK(d && d->windowTitle()=="Command palette");
+        action("Command palette…")->trigger();
+        QTest::qWait(60);
+        {
+            auto *d=visibleTool("CommandPalette");
             auto *input=d->findChild<QLineEdit*>();CHECK(input);
             input->setText("project");
             auto *results=d->findChild<QListWidget*>();CHECK(results && results->count()>1);
             const auto dir=qEnvironmentVariable("STUDIO_TEST_SCREENSHOTS");
             if(!dir.isEmpty())CHECK(d->grab().save(QDir(dir).filePath("commands.png")));
-            d->close();
-        });
-        action("Command palette…")->trigger();
+            action("Command palette…")->trigger();
+            CHECK(visibleTool("CommandPalette")==d && input->text()=="project");
+            d->reject();
+        }
+        action("Save layout…")->trigger();
+        auto *save=tool(host,"Save layout");
+        save->findChild<QComboBox*>()->setEditText("Studio test");
+        save->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Apply)->click();
+        CHECK(!save->isVisible());
+        host.roomsDock->show();
+        action("Restore layout…")->trigger();
+        auto *restore=tool(host,"Restore layout");
+        restore->findChild<QComboBox*>()->setCurrentText("Studio test");
+        restore->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Apply)->click();
+        CHECK(host.roomsDock->isHidden());
         host.startGame->trigger();
         QTest::qWait(60);
         {
@@ -5806,7 +5925,17 @@ fi
         {
             auto *form=host.toolShelf->form(host.toolShelf->currentIndex());
             auto *games=form->findChild<QListWidget*>();
-            CHECK(!QApplication::activeModalWidget() && games && games->count()==12);
+            CHECK(!QApplication::activeModalWidget() && games && games->count()==16);
+            const auto village=games->findItems("Medieval Village",Qt::MatchExactly);
+            CHECK(village.size()==1 && !village.first()->icon().isNull());
+            const auto rebuilt=games->findItems("King Rebuilt",Qt::MatchExactly);
+            CHECK(rebuilt.size()==1 && !rebuilt.first()->icon().isNull());
+            games->setCurrentItem(rebuilt.first());
+            CHECK(form->findChild<QLineEdit*>("ProjectName")->text()=="King Rebuilt");
+            CHECK(!form->findChild<QComboBox*>("TargetBoard")->isVisible());
+            CHECK(games->findItems("A Slightly Dead King",Qt::MatchExactly).size()==1);
+            CHECK(games->findItems("Moon Vault",Qt::MatchExactly).size()==1);
+            CHECK(games->findItems("Candlelight",Qt::MatchExactly).size()==1);
             const auto exploration=games->findItems("Beacon Run",Qt::MatchExactly);
             CHECK(exploration.size()==1);
             games->setCurrentItem(exploration.first());
@@ -6173,6 +6302,38 @@ fi
             auto recipe = g.defaults();
             const auto asset = generate(recipe).compile(g.name, false);
             CHECK(asset.key() == generate(recipe).compile(g.name, false).key());
+            if(recipe["version"]==2) {
+                auto legacy = recipe;
+                legacy["version"] = 1;
+                for (auto key : {"locks", "ranges", "palette"}) legacy.remove(key);
+                CHECK(generate(legacy).compile(g.name, false).mesh == asset.mesh);
+                CHECK(editableRecipe(legacy) == recipe);
+            }
+            auto styled=styledRecipe(recipe,1);
+            CHECK(generate(styled).compile(g.name,false).mesh!=asset.mesh);
+            CHECK(generatorFor(styledRecipe(recipe,8,styleColors(4))));
+            auto constrained = recipe;
+            auto locked = g.name=="Custom"?QString("finish"):g.fields.first().key;
+            constrained["locks"] = QJsonArray{"seed", locked};
+            const QString limit = g.name=="Custom"?"scale":locked=="width"?"height":"width";
+            constrained["ranges"] = QJsonObject{{limit, QJsonArray{2., 3.}}};
+            auto choices = variations(constrained, "all", 12, 72);
+            CHECK(choices.size() == 12 && variations(constrained, "all", 12, 72) == choices);
+            for (auto v : choices) {
+                CHECK(v["seed"] == 42 && v[locked] == recipe[locked]);
+                CHECK(v[limit].toDouble() >= 2 && v[limit].toDouble() <= 3);
+                CHECK(Document::fromAsset(generate(v).compile(g.name, false)).generator == v);
+            }
+            auto finishes = variations(recipe, "materials", 24, 50);
+            CHECK(!finishes.isEmpty() && finishes.size() < 5);
+            for (const auto &v : finishes) {
+                auto from = generate(recipe).mesh, to = generate(v).mesh;
+                CHECK(from.size() == to.size());
+                for (int i = 0; i < from.size(); ++i)
+                    for (int j = 0; j < 3; ++j) CHECK(from[i].v[j].p == to[i].v[j].p);
+            }
+            constrained["ranges"] = QJsonObject{{limit, QJsonArray{5, 2}}};
+            CHECK(!generatorFor(constrained));
             CHECK(asset.mesh != generate(g.defaults(314)).compile(g.name, false).mesh);
             CHECK(asset.uv.size() == asset.faces.size() * 24);
             CHECK(Document::fromAsset(asset).generator == recipe);
@@ -6199,11 +6360,14 @@ fi
         QTimer::singleShot(90, [&] {
             auto *w = static_cast<Workspace *>(host.findChild<QWidget *>("AssetWorkspace"));
             CHECK(w && !w->state.doc.generator.isEmpty());
-            auto *kind = w->findChild<QComboBox *>("GeneratorKind");
+            auto *kind = w->findChild<QListWidget *>("GeneratorKind");
+            auto choose = [kind](const QString &type) {
+                kind->itemClicked(kind->findItems(type, Qt::MatchStartsWith).first());
+            };
             auto *seed = w->findChild<QDoubleSpinBox *>("GeneratorSeed");
-            CHECK(kind && seed && kind->currentText() == "Tree" && seed->value() == 42);
+            CHECK(kind && seed && kind->currentRow() == 0 && seed->value() == 42);
             seed->setValue(17);
-            kind->activated(kind->findText("Building"));
+            choose("Building");
             CHECK(w->name->text() == "Building 17");
             w->name->setText("Town hall");
             auto *floors = w->findChild<QDoubleSpinBox *>("floors");
@@ -6213,22 +6377,55 @@ fi
             CHECK(floors->value() == 2 && w->name->text() == "Town hall");
             w->history(true);
             CHECK(floors->value() == 4);
+            auto *styles=w->findChild<QComboBox *>("GeneratorStyle");
+            styles->activated(1);
+            CHECK(w->state.doc.generator["style"]==1);
+            w->findChild<QAction *>("BuildGeneratorGraph")->trigger();
+            CHECK(w->state.doc.generator["kind"]=="Custom");
+            auto *source=w->findChild<QComboBox *>("NewComponent");
+            source->setCurrentText("Lantern");
+            w->findChild<QPushButton *>("AddComponent")->click();
+            CHECK(w->state.doc.generator["nodes"].toArray().size()==2);
+            w->findChild<QDoubleSpinBox *>("Component_x")->setValue(2.5);
+            w->findChild<QCheckBox *>("Expose_x")->click();
+            CHECK(fieldValue(w->state.doc.generator,"part2.x")==2.5);
+            auto *exposed=w->findChild<QDoubleSpinBox *>("part2.x");
+            CHECK(exposed && exposed->value()==2.5);
+            exposed->setValue(1.75);
+            CHECK(fieldValue(w->state.doc.generator,"part2.x")==1.75);
+            auto assembly=w->state.doc.generator;
+            CHECK(Document::fromAsset(generate(assembly).compile("Manor",false)).generator==assembly);
+            w->findChild<QPushButton *>("RemoveComponent")->click();
+            CHECK(w->state.doc.generator["nodes"].toArray().size()==1);
+            w->history(false);
+            CHECK(w->state.doc.generator==assembly);
+            choose("Building");
+            CHECK(w->state.doc.generator["style"]==1 && floors->value()==4);
             auto *presets = w->findChild<QMenu *>("GeneratorPresets");
             presets->aboutToShow();
-            QTimer::singleShot(30, [] {
-                auto *box = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
-                CHECK(box);
-                box->setTextValue("Arcade");
-                box->accept();
-            });
             presets->actions().first()->trigger();
-            kind->activated(kind->findText("Rock"));
+            submitDraft("Arcade");
+            choose("Rock");
+            choose("Building");
+            CHECK(floors->value() == 4);
+            choose("Rock");
             presets->aboutToShow();
             CHECK(presets->actions().last()->text().contains("Arcade"));
             presets->actions().last()->trigger();
-            CHECK(floors->value() == 4 && kind->currentText() == "Building" && seed->value() == 17);
-            for (auto *b : w->findChildren<QPushButton *>())
-                if (b->text() == "Bake to Mesh") b->click();
+            CHECK(floors->value() == 4 && kind->currentRow() == 2 && seed->value() == 17);
+            w->findChild<QToolButton *>("Lock_floors")->click();
+            w->findChild<QToolButton *>("Lock_seed")->click();
+            w->findChild<QAction *>("GenerateBatch")->trigger();
+            auto *gallery = w->findChild<QListWidget *>("VariationList");
+            CHECK(gallery && gallery->count() == 7);
+            gallery->itemClicked(gallery->item(2));
+            CHECK(floors->value() == 4 && seed->value() == 17);
+            auto chosen = w->state.doc.generator;
+            choose("Tree");
+            CHECK(gallery->count() == 1);
+            choose("Building");
+            CHECK(gallery->count() == 7 && chosen == w->state.doc.generator);
+            w->findChild<QAction *>("BakeGenerator")->trigger();
             CHECK(w->state.doc.generator.isEmpty());
             w->history(false);
             CHECK(w->state.doc.generator["floors"] == 4 && kind->isVisible());
@@ -6239,8 +6436,111 @@ fi
         CHECK(host.assets->currentName() == "Town hall" && host.assets->categories.get(key) == "Buildings");
         const auto stored = readLibrary().value(key);
         CHECK(Document::fromAsset(stored).generator["seed"] == 17);
+        const auto initialCount = host.scene.objects.size();
+        QJsonObject sample;
+        QTimer::singleShot(90, [&] {
+            auto *w = static_cast<Workspace *>(host.findChild<QWidget *>("AssetWorkspace"));
+            w->findChild<QAction *>("GenerateBatch")->trigger();
+            auto *list = w->findChild<QListWidget *>("VariationList");
+            list->itemClicked(list->item(3));
+            sample = w->state.doc.generator;
+            CHECK(!sample.isEmpty() && w->placeGenerated);
+            w->findChild<QAction *>("PlaceGenerated")->trigger();
+        });
+        host.openAsset({}, -1, Editor::AssetTool::Generate);
+        CHECK(host.scene.objects.size() == initialCount+1);
+        CHECK(Document::fromAsset(host.library.value(host.scene.objects.last().asset)).generator == sample);
+        host.history.undo();
+        CHECK(host.scene.objects.size() == initialCount);
+        QTimer::singleShot(90, [&] {
+            auto *w = static_cast<Workspace *>(host.findChild<QWidget *>("AssetWorkspace"));
+            CHECK(w->state.doc.generator == sample && w->findChild<QListWidget *>("VariationList")->count()==7);
+            w->leave();
+        });
+        host.openAsset({}, -1, Editor::AssetTool::Generate);
+        // The offscreen Qt platform has no native drag loop. Deliver the actual
+        // generated MIME payload to the visible scene while the editor is hidden.
+        if (QGuiApplication::platformName() == "offscreen") {
+            auto preview = host.assets->previewDrag;
+            bool cancel = true, delivered = false;
+            host.assets->previewDrag = [&](const QString &key) {
+                preview(key);
+                if (key.isEmpty()) return;
+                CHECK(!host.findChild<QWidget *>("AssetWorkspace")->isVisible());
+                auto *view = host.preview;
+                CHECK(view->isVisible());
+                auto *drag = host.findChildren<QDrag *>(QString(),Qt::FindDirectChildrenOnly).last();
+                auto *data = drag->mimeData();
+                CHECK(data->hasImage() && data->data(sceneAssetMime) == key.toUtf8());
+#if QT_VERSION >= QT_VERSION_CHECK(6,12,0)
+                QPointF point(view->width()/2,view->height()*3/4);
+#else
+                QPoint point(view->width()/2,view->height()*3/4);
+#endif
+                QDragEnterEvent enter(point,Qt::CopyAction,data,Qt::LeftButton,{});
+                QApplication::sendEvent(view,&enter);
+                QDragMoveEvent move(point,Qt::CopyAction,data,Qt::LeftButton,{});
+                QApplication::sendEvent(view,&move);
+                CHECK(enter.isAccepted() && move.isAccepted());
+                if (cancel) {
+                    QDragLeaveEvent leave;
+                    QApplication::sendEvent(view,&leave);
+                } else {
+                    QDropEvent finish(point,Qt::CopyAction,data,Qt::LeftButton,{});
+                    QApplication::sendEvent(view,&finish);
+                    delivered = finish.isAccepted();
+                }
+            };
+            QTimer::singleShot(90, [&] {
+                auto *w = static_cast<Workspace *>(host.findChild<QWidget *>("AssetWorkspace"));
+                auto card = w->findChild<QListWidget *>("VariationList")->item(1)->data(Qt::UserRole).toJsonObject();
+                auto before = host.library.keys();
+                w->placeRecipe(card,true);
+                CHECK(w->isVisible() && host.scene.objects.size()==initialCount && host.library.keys()==before);
+                cancel = false;
+                w->placeRecipe(card,true);
+            });
+            host.openAsset({}, -1, Editor::AssetTool::Generate);
+            host.assets->previewDrag = preview;
+            CHECK(delivered && host.scene.objects.size()==initialCount+1);
+            host.history.undo();
+        }
+        host.generatorSession = {};
         Workspace reopened(&host, host.library, key, -1);
         CHECK(reopened.state.doc.generator["floors"] == 4);
+        auto output=[&](QString label) {
+            for(auto *action:reopened.generatorRibbon->findChildren<QAction*>())
+                if(action->property("commandName")==label) {
+                    CHECK(action->isEnabled());
+                    action->trigger();
+                    return;
+                }
+            qFatal("Missing generator command");
+        };
+        auto building=reopened.state.doc.generator;
+        output("Copy Recipe");
+        auto guard=std::find_if(generators().cbegin(),generators().cend(),
+                                [](const auto &g){return g.name=="Guard";})->defaults();
+        reopened.regenerate(guard);
+        CHECK(lastRecipe()==guard);
+        output("Paste Recipe");
+        CHECK(reopened.state.doc.generator==building);
+        reopened.history(false);
+        CHECK(reopened.state.doc.generator==guard);
+        output("Walking Billboard");
+        CHECK(reopened.mode()==BillboardMode && reopened.state.doc.sheet.count()==2);
+        CHECK(reopened.state.doc.sheet.frames.size()==16 && reopened.state.doc.generator==guard);
+        reopened.history(false);
+        CHECK(reopened.mode()==ModelMode && reopened.state.doc.sheet.count()==0);
+        reopened.history(true);
+        CHECK(reopened.mode()==BillboardMode && reopened.state.doc.sheet.bytes()==4632);
+        reopened.history(false);
+        reopened.history(false);
+        CHECK(reopened.state.doc.generator==building);
+        rememberRecipe(guard);
+        output("Recover Recipe");
+        CHECK(reopened.state.doc.generator==guard);
+        reopened.history(false);
         reopened.change([&] { reopened.state.doc.mesh.last().color = 0; });
         CHECK(reopened.state.doc.generator.isEmpty() && host.library.value(key).key() == stored.key());
     }
@@ -6265,14 +6565,6 @@ fi
             CHECK(a->isEnabled());
             menu->setActiveAction(a);
             QTest::keyClick(menu, Qt::Key_Return);
-        };
-        auto enterName = [](QString name) {
-            QTimer::singleShot(40, [name] {
-                auto *dialog = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
-                CHECK(dialog);
-                dialog->setTextValue(name);
-                dialog->accept();
-            });
         };
         const int before=host.scene.objects.size();
         QTimer::singleShot(40,[&]{
@@ -6307,18 +6599,18 @@ fi
             CHECK(!action("Delete from Library…")->isEnabled() && !action("Rename in Library…")->isEnabled());
             CHECK(action("Generate Asset…")->isEnabled());
             CHECK(action("Edit in Blender…")->isEnabled() && action("Add to scene")->isEnabled());
-            enterName("Menu crate");
             activate("Duplicate…");
         });
         const auto pos = list->visualItemRect(crate).center();
         QContextMenuEvent rightClick(QContextMenuEvent::Mouse, pos, viewport->mapToGlobal(pos));
         QApplication::sendEvent(viewport, &rightClick);
+        submitDraft("Menu crate");
         CHECK(list->currentName() == "Menu crate");
         const auto key = list->currentKey();
         CHECK(readLibrary().contains(key) && list->categories.get(key) == "Props");
         CHECK(bundledAsset(exitBeaconAsset().key()));
-        enterName("Library crate");
         QTest::keyClick(list, Qt::Key_F2);
+        submitDraft("Library crate");
         CHECK(list->currentName() == "Library crate" && list->currentKey() == key);
         QTimer::singleShot(40, [&] { activate("Asset Details…"); });
         QTest::keyClick(list, Qt::Key_F10, Qt::ShiftModifier);
@@ -6485,6 +6777,20 @@ fi
         click("Undo"); CHECK(!panel->pending());
         click("Redo");
         auto beforeBranch=panel->document();
+        // Undo from a selector, then redo with the graph focused.
+        for(auto it=beforeBranch.begin();it!=beforeBranch.end();++it)
+            if(it.value().toObject()["kind"]=="menu")panel->locate(it.key(),-1,{});
+        auto *resume=panel->findChild<QComboBox*>("FlowResume");
+        CHECK(resume && resume->isVisible() && resume->currentIndex()==0);
+        resume->setFocus();
+        QTest::keyClick(resume,Qt::Key_Down);
+        CHECK(resume->currentIndex()==1);
+        QTest::keyClick(resume,Qt::Key_Z,Qt::ControlModifier);
+        CHECK(panel->document()==beforeBranch);
+        QTest::keyClick(canvas,Qt::Key_Z,Qt::ControlModifier|Qt::ShiftModifier);
+        CHECK(panel->document()!=beforeBranch);
+        click("Undo");
+        CHECK(panel->document()==beforeBranch);
         for(auto *bar:panel->findChildren<QToolButton*>())if(bar->text()=="Add Node") {
             auto *popup=bar->menu();
             popup->aboutToShow();
@@ -7559,13 +7865,8 @@ fi
             groups->setCurrentText("Uncategorized");
             CHECK(catalog.assets->currentKey() == key);
             auto set = [&](const QString &text) {
-                QTimer::singleShot(30, [text] {
-                    auto *input = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
-                    CHECK(input && input->isComboBoxEditable());
-                    input->setTextValue(text);
-                    input->accept();
-                });
                 assign->click();
+                submitDraft(text);
             };
             set("Garden props");
             CHECK(groups->currentText() == "Garden props");
@@ -7690,13 +7991,12 @@ fi
                     CHECK(SceneRecovery::available().isEmpty());
                 }
                 CHECK(SceneRecovery::available().size()==1);
-                QTimer::singleShot(80,[]{
-                    auto *dialog=QApplication::activeModalWidget();
-                    for (auto *b : dialog->findChildren<QPushButton*>())
-                        if (b->text()=="Recover scene") { b->click(); return; }
-                    qFatal("Missing recovery action");
-                });
                 w.welcome(true);
+                auto *welcome=visibleTool("Welcome");
+                if(const auto dir=qEnvironmentVariable("SETTINGS_SHOTS");!dir.isEmpty())
+                    CHECK(welcome->grab().save(QDir(dir).filePath("welcome.png")));
+                for(auto *b:welcome->findChildren<QPushButton*>())
+                    if(b->text()=="Recover scene"){b->click();break;}
                 CHECK(w.isWindowModified() && w.recovered && serialize(w.scene,w.library)==expected);
                 choose(root.filePath("recovered"));
                 CHECK(w.save(false) && w.file.endsWith("recovered.picoscene"));

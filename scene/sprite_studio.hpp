@@ -28,6 +28,7 @@ struct Sequence {
     bool prop=true,tile=false,perFrameReset=false;
     int ticks=1;
     QString title;
+    Array marks;
     void append(QImage image,int hold=1);
     QString modify(int &index,const Obj &args);
     QString edits(int &index,const Array &steps);
@@ -45,6 +46,7 @@ QString resolveLinks(const QString &manifest,Obj &room,const Obj &active={});
 QString validateLinks(const QString &manifest,const Obj &room);
 QString ribbonSettings(const Obj &args,Obj &result);
 QString compose(const Library &library,const Obj &args,Obj &result);
+QString generatedTile(const Obj &recipe,QImage &image);
 Sequence tiles(TileGame &game,int slot,int &selected);
 void storeTiles(TileGame &game,int slot,const Sequence &seq);
 QString tileEdit(QString &pixels,const Array &steps);

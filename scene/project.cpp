@@ -6,6 +6,7 @@
 #include "asset_document.hpp"
 #include "play_collision.hpp"
 #include "project.hpp"
+#include "new_game.hpp"
 #include "king.hpp"
 #include "input_map.hpp"
 #include "game_package.hpp"
@@ -78,6 +79,16 @@ static QString copyExample(const QString &folder, QString &manifest, const QStri
     stage.setAutoRemove(false);
     manifest=QDir(folder).absoluteFilePath(name);
     return {};
+}
+
+QString copyGameExample(const NewGame &game,QString &manifest) {
+    if(game.id=="king")return createKingExample(game.folder,manifest);
+    if(game.id=="picoTennis")return createTennisExample(game.folder,manifest);
+    if(game.id=="kingRebuilt")return copyExample(game.folder,manifest,":/examples/KingRebuilt/");
+    if(game.id=="village")return copyExample(game.folder,manifest,":/examples/Village/");
+    if(game.id=="moonvault")return copyExample(game.folder,manifest,":/examples/MoonVault/");
+    if(game.id=="candlelight")return copyExample(game.folder,manifest,":/examples/Candlelight/");
+    return "Unknown game example.";
 }
 
 QString createTennisExample(const QString &folder, QString &manifest) {
@@ -639,6 +650,10 @@ QByteArray saveSchema(const PlayWorld &world,const Library &library) {
     }
     QJsonArray schema{"room-slot-2",world.entry,flow};
     for(auto it=world.rooms.cbegin();it!=world.rooms.cend();++it) {
+        if(it->tiles) {
+            schema.append(QJsonArray{it.key(),it->tiles->saveSchema()});
+            continue;
+        }
         QJsonArray objects,rows;
         for(const auto &o:it->objects) {
             auto event=o.event.json();
@@ -660,6 +675,15 @@ QByteArray saveSchema(const PlayWorld &world,const Library &library) {
 
 static QByteArray playerSource(const PlayWorld &world, const Library &library, QString &error,
                                QStringList *bakedAssets, QByteArray *data, bool compile) {
+    // A mixed build uses the 3D writer for meshes and the flow writer for
+    // individual tile maps, regardless of which level Game Start reaches first.
+    if(!world.flow.isEmpty() && world.rooms.value(world.entry).tiles) {
+        for(auto i=world.rooms.cbegin();i!=world.rooms.cend();++i)if(!i->tiles && i->adventure.isEmpty()) {
+            auto host=world;
+            host.entry=i.key();
+            return playerSource(host,library,error,bakedAssets,data,compile);
+        }
+    }
     if (bakedAssets) bakedAssets->clear();
     const auto entry = world.rooms.constFind(world.entry);
     if (entry == world.rooms.cend()) { error = "Missing opening scene."; return {}; }
@@ -785,7 +809,7 @@ static QByteArray playerSource(const PlayWorld &world, const Library &library, Q
     QJsonObject offsets;
     bool sound = hasArena;
     for (auto room = world.rooms.cbegin(); room != world.rooms.cend(); ++room) {
-        if(!room->adventure.isEmpty()) continue;
+        if(!room->adventure.isEmpty() || room->tiles) continue;
         out.flush();
         offsets[room.key()] = records.size();
         for (const auto &row : room->rules) if (usesAction(row.toArray(),"cutscene") || usesAction(row.toArray(),"chime") || usesAction(row.toArray(),"sound") || usesAction(row.toArray(),"music") || usesAction(row.toArray(),"musicOnce") || usesAction(row.toArray(),"queueMusic") || usesAction(row.toArray(),"soundIdle")) sound=true;

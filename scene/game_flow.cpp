@@ -1,5 +1,7 @@
 #include "project_assets.hpp"
 #include "game_flow.hpp"
+#include "flow_progress.hpp"
+#include "adventure_items.hpp"
 #include "king.hpp"
 #include "node_catalog.hpp"
 #include "tile_storage.hpp"
@@ -135,6 +137,11 @@ QString validate(const QJsonObject &graph) {
         }
         if((n.contains("x") && !n["x"].isDouble()) || (n.contains("y") && !n["y"].isDouble()) ||
            qAbs(n["x"].toDouble())>1000000 || qAbs(n["y"].toDouble())>1000000)return label+" has invalid coordinates.";
+        if(n.contains("checkpoint") && (kind!="level" || !n["checkpoint"].isBool()))
+            return "Only a Level accepts a checkpoint switch.";
+        if(n.contains("resume") && (kind!="menu" || n["resume"].toInt()<1 ||
+                                     n["resume"].toInt()>n["choices"].toArray().size()))
+            return "Choose an existing Main Menu button for Continue.";
         if(n.contains("carry")) {
             static const QRegularExpression allowed(R"(\A(?:(flag|counter|quest):[A-Za-z_][A-Za-z0-9_]{0,19}|item:[^,\s:][^,\r\n:]{0,27})\z)");
             if(kind!="level" || !n["carry"].isString()) return "Only a Level accepts a carry list.";
@@ -321,6 +328,9 @@ QString edit(QJsonObject &graph,const QJsonObject &request,QJsonObject &result) 
         const int port=request["port"].toInt(-1);
         if(choices.size()<2 || choices.size()!=links.size() || port<0 || port>=choices.size())
             return "Choose an existing button and keep at least one.";
+        const int resume=node["resume"].toInt();
+        if(resume==port+1)node.remove("resume");
+        else if(resume>port+1)node["resume"]=resume-1;
         choices.removeAt(port);links.removeAt(port);
         node["choices"]=choices;node["to"]=links;graph[id]=node;
     } else if(op=="remove" && id!="start") {
@@ -378,7 +388,7 @@ QString load(const QString &manifest, const QString &editedPath, const Scene &ed
     error=validate(graph);
     if (!error.isEmpty()) return "Game Flow: "+error;
     world={};
-    int engine=-1;
+    QStringList storyItems;
     QStringList todo{"start"};
     const auto dir=QFileInfo(manifest).absoluteDir();
     while (!todo.isEmpty()) {
@@ -403,11 +413,23 @@ QString load(const QString &manifest, const QString &editedPath, const Scene &ed
                 world.liveAdventure=edited.adventure;
                 auto checked=king::projectCommand(manifest,edited.adventure,{{"operation","check"}},{});
                 if(checked.contains("error")) return checked["error"].toString();
+                if(header["game"].toObject()["king"].toBool()) {
+                    for(auto word:king::flagNames())if(king::itemToken(word))storyItems.append(word);
+                } else {
+                    auto rooms=king::roomList(manifest,error);
+                    if(!error.isEmpty())return error;
+                    storyItems=king::projectItems(edited.adventure,rooms);
+                }
             }
-        } else {
-            int type=first.tiles ? 1 : 0;
-            if(engine>=0 && type!=engine) return "Use either tile levels or 3D levels in one game. Adventure rooms work with either. Disconnect the other type in Game Flow.";
-            engine=type;
+            for(auto raw:node["carry"].toString().split(',',Qt::SkipEmptyParts)) {
+                const auto token=raw.trimmed(),key=token.section(':',1);
+                if(token.startsWith("item:")) {
+                    if(!storyItems.contains(key))return path+": add an adventure inventory sprite for "+key+" before importing it.";
+                } else if(!token.startsWith("flag:") || key=="end" || king::itemToken(key) ||
+                          (!key.startsWith("flag_") && !king::flagNames().contains(key))) {
+                    return path+": adventures accept inventory items and story flags such as flag:flag_open.";
+                }
+            }
         }
         world.sets.insert(rooms.sets);
         for (auto r=rooms.rooms.cbegin();r!=rooms.rooms.cend();++r) {
@@ -417,6 +439,13 @@ QString load(const QString &manifest, const QString &editedPath, const Scene &ed
         }
     }
     if (world.entry.isEmpty()) return "Game Flow: connect Game Start to a playable Level.";
+    // Keep progress isolated between copies, even with identical rules. Only
+    // the loaded runtime graph gets this scope, never the editable document.
+    if(std::any_of(world.flow.constBegin(),world.flow.constEnd(),[](QJsonValue v){return v.toObject()["checkpoint"].toBool();})) {
+        auto start=world.flow["start"].toObject();
+        start["scope"]=header["assetProject"].toString(QFileInfo(manifest).completeBaseName());
+        world.flow["start"]=start;
+    }
     if (world.flow.size()!=graph.size()) {
         for (auto it=graph.begin();it!=graph.end();++it) if (!world.flow.contains(it.key())) {
             auto node=it.value().toObject();
@@ -455,6 +484,23 @@ void appendPlayer(QByteArray &app,QByteArray &records,const PlayWorld &world,QSt
     if (world.flow.isEmpty()) return;
     QFile runtime(":/scene/flow_app.py");
     if (!runtime.open(QIODevice::ReadOnly)) { error=runtime.errorString(); return; }
+    const bool tiles=world.rooms.value(world.entry).tiles.has_value();
+    const bool hasTiles=std::any_of(world.rooms.cbegin(),world.rooms.cend(),[](const Scene &s){return s.tiles.has_value();});
+    if(hasTiles && !tiles) {
+        // Both players share the rule interpreter. Capture its engine callbacks
+        // before loading the tile definitions into the same bytecode module.
+        QFile tile(":/scene/tile_app.py");
+        if(!tile.open(QIODevice::ReadOnly)){error=tile.errorString();return;}
+        app+=R"(
+def _engine_api():
+    return (start, run, stop, _restart, _draw, _trigger, _game_id, _capture,
+            _restore, _resume, globals().get('_start_cut'), globals().get('_step_cut'), _rt)
+
+_room_api = _engine_api()
+)";
+        app+=tile.readAll().replace("Center to restart","Center to continue");
+        app+="\n_engines = (_room_api, _engine_api())\n";
+    }
     app+="\n"+runtime.readAll()+"\n";
     QJsonObject offsets,levels;
     auto store=[&](const QJsonObject &data) {
@@ -462,11 +508,13 @@ void appendPlayer(QByteArray &app,QByteArray &records,const PlayWorld &world,QSt
         records+="#@flow "+QJsonDocument(data).toJson(QJsonDocument::Compact).toBase64()+"\n";
         return offset;
     };
-    const bool tiles=world.rooms.value(world.entry).tiles.has_value();
-    const auto clips=tiles?room_audio::writeClips(records,world):QMap<QString,int>{};
+    const auto clips=hasTiles?room_audio::writeClips(records,world):QMap<QString,int>{};
     for (auto it=world.flow.begin();it!=world.flow.end();++it) {
         auto node=it.value().toObject();
         node.remove("x"); node.remove("y");
+        // Dispatch and file offsets come from the validated scene, never from
+        // arbitrary fields of a hand-edited flow node.
+        node.remove("map");node.remove("adventure");node.remove("image");
         if (node.contains("art")) {
             const auto &board=world.target.display;
             const int side=world.target.automatic ? 320 : qMin(board.width,board.height);
@@ -492,7 +540,7 @@ void appendPlayer(QByteArray &app,QByteArray &records,const PlayWorld &world,QSt
             levels[path]=it.key();
             if(!world.rooms.value(path).adventure.isEmpty())
                 node["adventure"]=world.rooms.value(path).adventure["id"];
-            else if (tiles) {
+            else if (world.rooms.value(path).tiles) {
                 auto map=writeTileData(records,*world.rooms.value(path).tiles,clips);
                 map["levelId"]=path;
                 node["map"]=store(map);
@@ -500,6 +548,7 @@ void appendPlayer(QByteArray &app,QByteArray &records,const PlayWorld &world,QSt
         }
         offsets[it.key()]=store(node);
     }
+    app+="FLOW_ID = '"+progressId(world)+"'\n";
     app+="FLOW, LEVELS, TILES = json.loads(a2b_base64(b'"+
         QJsonDocument(QJsonArray{offsets,levels,tiles}).toJson(QJsonDocument::Compact).toBase64()+"'))\n";
 }

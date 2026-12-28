@@ -195,6 +195,20 @@ runs=[]
 screen=SimpleNamespace(image_bytearray=lambda p,size,data:runs.append((p.x,p.y,bytes(data))))
 env["_blit_mask"](screen,(0,0,4,4,2,bytes([1,2,3,4,0x90])),0,0,4,4)
 assert runs==[(0,0,b'\1\1'),(0,1,b'\1\1'),(2,2,b'\4\4'),(2,3,b'\4\4')]
+# Enlarged billboards can use native solid rectangles. Compare fractional
+# scales, crop edges and holes against the original per-pixel mask sampling.
+for left,top,w,h in [(-2.2,-1.7,11.3,9.2),(0,0,9,10),(-1.5,0,13,12)]:
+    pixels={}
+    def fill_rect(p,size,rgb):
+        for y in range(p.y,p.y+size.y):
+            for x in range(p.x,p.x+size.x):
+                assert (x,y) not in pixels
+                pixels[x,y]=rgb
+    screen.fill_rectangle=fill_rect
+    env["_blit_mask"](screen,(left,top,w,h,2,bytes([0xe0,0,0,3,0x90])),1,1,8,7)
+    assert pixels=={(x,y):0xf800 if x+.5<left+w/2 else 31
+                    for y in range(1,7) for x in range(1,8)
+                    if (x+.5<left+w/2)==(y+.5<top+h/2)}
 profile.render(1,now*1000-13)
 profile.render(1,now*1000-10)
 assert profile.draws=={1:23}

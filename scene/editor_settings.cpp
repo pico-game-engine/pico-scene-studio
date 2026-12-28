@@ -1,4 +1,5 @@
 #include "editor_settings.hpp"
+#include "tool_form.hpp"
 #include "editor_themes.hpp"
 #include "appearance.hpp"
 #include "audio_preferences.hpp"
@@ -113,9 +114,23 @@ public:
     }
 };
 
-class SettingsDialog final : public QDialog {
+class SettingsDialog final : public ToolForm {
 public:
-    using QDialog::QDialog;
+    using ToolForm::ToolForm;
+    // The active category already provides scrolling. Do not let the outer
+    // Tools scroll area size this form to the tallest category.
+    bool hasHeightForWidth() const override {return false;}
+    int heightForWidth(int) const override {return -1;}
+    QSize minimumSizeHint() const override {return {345,290};}
+    void keyPressEvent(QKeyEvent *key) override {
+        auto *search=findChild<QLineEdit*>("FindSettings");
+        if(key->key()==Qt::Key_Escape && search && !search->text().isEmpty()) {
+            search->clear();
+            key->accept();
+            return;
+        }
+        ToolForm::keyPressEvent(key);
+    }
     std::function<void()> fit;
     void resizeEvent(QResizeEvent *event) override {
         QDialog::resizeEvent(event);
@@ -169,11 +184,18 @@ public:
 }
 
 void EditorSettings::show(QWidget *parent) const {
-    SettingsDialog d(parent);
+    if(ToolForm::resume(parent,"EditorSettings"))return;
+    auto &d=*new SettingsDialog(parent);
+    d.setProperty("workspaceTool",true);
     d.setWindowTitle("Editor Settings");
     d.setObjectName("EditorSettings");
     d.resize(824,566);
-    QVBoxLayout outer(&d);
+    auto &outer=*new QVBoxLayout(&d);
+    // Each category scrolls independently. Keep the footer and category
+    // selector inside the dock even after a theme changes the style metrics.
+    outer.setSizeConstraint(QLayout::SetNoConstraint);
+    d.setMinimumSize(345,290);
+    d.setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Ignored);
     outer.setContentsMargins(0,0,0,0);outer.setSpacing(0);
     auto *body=new QBoxLayout(QBoxLayout::LeftToRight);
     body->setSpacing(0);
@@ -225,13 +247,14 @@ void EditorSettings::show(QWidget *parent) const {
     const auto state=inspect();
     const auto choices=state["choices"].toObject(),defaults=state["defaults"].toObject();
     const auto caps=state["capabilities"].toObject();
-    auto baseline=state["settings"].toObject();
+    auto &baseline=d.keep<QJsonObject>(state["settings"].toObject());
     QSettings prefs("PicoGameEngine","SceneStudio");
-    auto savedPath=prefs.value(Blender::setting).toString(),savedDevice=GpuRaster::deviceId();
-    auto draft=baseline;
+    auto &savedPath=d.keep<QString>(prefs.value(Blender::setting).toString());
+    auto &savedDevice=d.keep<QString>(GpuRaster::deviceId());
+    auto &draft=d.keep<QJsonObject>(baseline);
     auto *path=new QLineEdit(savedPath);
     auto *device=new QComboBox;
-    auto changes=[&]{
+    auto changes=[&draft,&baseline]{
         QJsonObject patch;
         for(auto it=draft.begin();it!=draft.end();++it)if(it.value()!=baseline[it.key()])patch[it.key()]=it.value();
         return patch;
@@ -244,23 +267,23 @@ void EditorSettings::show(QWidget *parent) const {
         QStringList keys;
         QList<Hit> hits;
     };
-    QList<Page> pages;
-    QMap<QString,QToolButton*> resets;
-    auto current=[&](const QString &key)->QJsonValue {
+    auto &pages=d.keep<QList<Page>>();
+    auto &resets=d.keep<QMap<QString,QToolButton*>>();
+    auto current=[path,device,&draft](const QString &key)->QJsonValue {
         if(key=="blenderPath")return path->text().trimmed();
         if(key=="GraphicsDevice")return device->currentData().toString();
         return draft.value(key);
     };
-    auto original=[&](const QString &key)->QJsonValue {
+    auto original=[&savedPath,&savedDevice,&baseline](const QString &key)->QJsonValue {
         if(key=="blenderPath")return savedPath;
         if(key=="GraphicsDevice")return savedDevice;
         return baseline.value(key);
     };
-    auto message=[&](QString text) {
+    auto message=[status,body](QString text) {
         status->setText(text);
         status->setVisible(!text.isEmpty() || body->direction()==QBoxLayout::LeftToRight);
     };
-    auto changed=[&] {
+    auto changed=[=,&pages,&resets] {
         bool dirty=false;
         for(int i=0;i<pages.size();++i) {
             bool modified=false;
@@ -293,7 +316,7 @@ void EditorSettings::show(QWidget *parent) const {
         pages.append(Page{layout,scroll,name,name+" "+hint+" "+keywords,{},{}});
         return pages.size()-1;
     };
-    auto restore=[&](const QString &key) {
+    auto restore=[=,&d](const QString &key) {
         if(key=="theme")d.findChild<QListWidget*>("Themes")->setCurrentRow(0);
         else if(key=="GraphicsDevice")device->setCurrentIndex(0);
         else if(key=="blenderPath")path->clear();
@@ -308,7 +331,7 @@ void EditorSettings::show(QWidget *parent) const {
         button->setAccessibleName("Reset "+label);
         button->setToolTip("Reset "+label+" to default");
         button->setFixedSize(26,26);
-        QObject::connect(button,&QToolButton::clicked,&d,[&,key]{restore(key);});
+        QObject::connect(button,&QToolButton::clicked,&d,[restore,key]{restore(key);});
         pages.last().keys<<key;
         resets[key]=button;
         return button;
@@ -362,7 +385,7 @@ void EditorSettings::show(QWidget *parent) const {
             }
             box->setCurrentIndex(box->findData(baseline[key].toString()));
 
-            QObject::connect(box,&QComboBox::currentIndexChanged,&d,[&,key,box]{
+            QObject::connect(box,&QComboBox::currentIndexChanged,&d,[changed,key,box,&draft]{
                 draft[key]=box->currentData().toString();changed();
             });
             control=box;
@@ -371,13 +394,13 @@ void EditorSettings::show(QWidget *parent) const {
             auto limits=state["ranges"].toObject()[key].toArray();
             spin->setRange(limits.first().toInt(),limits.last().toInt());
             spin->setValue(baseline[key].toInt());
-            QObject::connect(spin,&QSpinBox::valueChanged,&d,[&,key](int value){draft[key]=value;changed();});
+            QObject::connect(spin,&QSpinBox::valueChanged,&d,[changed,key,&draft](int value){draft[key]=value;changed();});
             control=spin;
         } else {
             auto *toggle=new Switch;
             toggle->setFixedSize(toggle->sizeHint());
             toggle->setChecked(baseline[key].toBool());
-            QObject::connect(toggle,&QCheckBox::toggled,&d,[&,key](bool on){draft[key]=on;changed();});
+            QObject::connect(toggle,&QCheckBox::toggled,&d,[changed,key,&draft](bool on){draft[key]=on;changed();});
             control=toggle;
         }
         control->setObjectName(key);
@@ -414,7 +437,7 @@ void EditorSettings::show(QWidget *parent) const {
         const auto pos=themes->viewport()->mapTo(scroll->widget(),rect.center());
         scroll->ensureVisible(pos.x(),pos.y(),0,rect.height()/2+5);
     };
-    QObject::connect(themes,&QListWidget::currentTextChanged,&d,[&](QString name){
+    QObject::connect(themes,&QListWidget::currentTextChanged,&d,[&draft,&d,changed,revealTheme](QString name){
         if(name.isEmpty())return;
         draft["theme"]=name;editor_themes::preview(name);changed();
         QTimer::singleShot(0,&d,revealTheme);
@@ -430,9 +453,11 @@ void EditorSettings::show(QWidget *parent) const {
         QObject::connect(b,&QPushButton::clicked,&d,fn);
         return b;
     };
-    auto *groups=command("RibbonGroups","Customize ribbon…","Reorder or hide groups.",[&]{ribbon->customize();});
-    auto *keys=command("EditKeys","Keyboard shortcuts…","Assign shortcuts and pin commands.",[&]{editShortcuts(&d);});
-    auto *pies=command("PieEditor","Pie Menu Editor…","Change right-click menu slices.",[&]{editPieMenus(&d);});
+    auto *groups=command("RibbonGroups","Customize ribbon…","Reorder or hide groups.",[ribbon=ribbon]{ribbon->customize();});
+    auto *shortcutPage=new QWidget;
+    (new QVBoxLayout(shortcutPage))->setContentsMargins(0,0,0,0);
+    auto *keys=command("EditKeys","Keyboard shortcuts…","Assign shortcuts and pin commands.",[shortcutPage,editShortcuts=editShortcuts]{editShortcuts(shortcutPage);});
+    auto *pies=command("PieEditor","Pie Menu Editor…","Change right-click menu slices.",[parent]{editPieMenus(parent);});
     auto *workspace=pages.last().layout;
     workspace->addSpacing(6);
     workspace->addWidget(heading("Customize the workspace",1));
@@ -443,6 +468,7 @@ void EditorSettings::show(QWidget *parent) const {
         pages.last().hits.append({b,b,b->text()+" "+b->toolTip()});
     }
     workspace->addLayout(tools);
+    workspace->addWidget(shortcutPage);
     workspace->addStretch();
 
     page(Mark::Map,"Display","Choose how the editor draws your scene.","gpu opengl graphics card grid");
@@ -523,13 +549,13 @@ void EditorSettings::show(QWidget *parent) const {
     pages.last().hits.append({path,path,"blender executable bridge path browse"});
     external->addLayout(files);
     auto *detected=description("");
-    auto detect=[&]{
+    auto detect=[path,detected,changed]{
         auto file=Blender::executable(path->text());
         detected->setText(file.isEmpty()?"Blender executable not found.":QDir::toNativeSeparators(file));
         changed();
     };
     QObject::connect(path,&QLineEdit::textChanged,&d,detect);
-    QObject::connect(browse,&QPushButton::clicked,&d,[&]{
+    QObject::connect(browse,&QPushButton::clicked,&d,[&d,path]{
         auto file=QFileDialog::getOpenFileName(&d,"Choose Blender",path->text());
         if(!file.isEmpty())path->setText(QDir::toNativeSeparators(file));
     });
@@ -548,10 +574,10 @@ void EditorSettings::show(QWidget *parent) const {
     stack->addWidget(empty);
     int sidebar=0;
     for(const auto &p:pages)sidebar=qMax(sidebar,nav->fontMetrics().horizontalAdvance(p.name+"  •")+96);
-    bool compact=false;
-    int columns=3;
+    auto &compact=d.keep<bool>(false);
+    auto &columns=d.keep<int>(3);
     side->setFixedWidth(sidebar);
-    d.fit=[&] {
+    d.fit=[=,&d,&outer,&compact,&columns] {
         bool narrow=d.width()<sidebar+360;
         if(compact!=narrow) {
             compact=narrow;
@@ -599,9 +625,10 @@ void EditorSettings::show(QWidget *parent) const {
 
     // Score individual rows first. A category name may qualify a row
     // ("midi grid"), but unrelated words in different rows cannot match.
-    QStringList terms;
-    QWidget *highlight=nullptr,*target=nullptr;
-    auto score=[&](QString text,QString category) {
+    auto &terms=d.keep<QStringList>();
+    auto &highlight=d.keep<QWidget*>(nullptr);
+    auto &target=d.keep<QWidget*>(nullptr);
+    auto score=[&terms](QString text,QString category) {
         int result=0;
         for(const auto &word:terms) {
             if(text.contains(word,Qt::CaseInsensitive))++result;
@@ -609,7 +636,7 @@ void EditorSettings::show(QWidget *parent) const {
         }
         return result;
     };
-    auto match=[&](int i) {
+    auto match=[&pages,score](int i) {
         const auto &p=pages.at(i);
         Hit best{};
         int high=0;
@@ -619,7 +646,7 @@ void EditorSettings::show(QWidget *parent) const {
         }
         return best;
     };
-    auto showMatch=[&] {
+    auto showMatch=[=,&d,&highlight,&target,&terms,&pages] {
         const int i=nav->currentRow();
         auto hit=i<0?Hit{}:match(i);
         auto mark=[](QWidget *w,bool on) {
@@ -633,16 +660,16 @@ void EditorSettings::show(QWidget *parent) const {
         auto *scroll=pages[i].scroll;
         if(i==0){QTimer::singleShot(0,&d,revealTheme);return;}
         if(!terms.isEmpty() && !highlight)scroll->verticalScrollBar()->setValue(0);
-        if(highlight)QTimer::singleShot(0,&d,[&,scroll,row=highlight]{
+        if(highlight)QTimer::singleShot(0,&d,[&highlight,scroll,row=highlight]{
             if(row==highlight && row->isVisible())scroll->ensureWidgetVisible(row,0,10);
         });
     };
-    QObject::connect(nav,&QListWidget::currentRowChanged,&d,[&](int i){
+    QObject::connect(nav,&QListWidget::currentRowChanged,&d,[=,&pages](int i){
         stack->setCurrentIndex(i<0?pages.size():i);resetPage->setEnabled(i>=0);
         showMatch();
     });
     nav->setCurrentRow(0);
-    QObject::connect(search,&QLineEdit::textChanged,&d,[&](const QString &text){
+    QObject::connect(search,&QLineEdit::textChanged,&d,[=,&terms,&pages](const QString &text){
         terms=text.simplified().split(' ',Qt::SkipEmptyParts);
         int first=-1;
         for(int i=0;i<pages.size();++i) {
@@ -653,28 +680,33 @@ void EditorSettings::show(QWidget *parent) const {
         if(nav->currentRow()<0 || nav->currentItem()->isHidden())nav->setCurrentRow(first);
         showMatch();
     });
-    QObject::connect(new QShortcut(QKeySequence::Find,&d),&QShortcut::activated,search,[search]{search->setFocus();search->selectAll();});
+    auto *find=new QShortcut(QKeySequence::Find,&d);
+    find->setContext(Qt::WidgetWithChildrenShortcut);
+    QObject::connect(find,&QShortcut::activated,search,[search]{search->setFocus();search->selectAll();});
     for(auto key:{Qt::Key_Return,Qt::Key_Enter}) {
         auto *enter=new QShortcut(QKeySequence(key),search);
         enter->setContext(Qt::WidgetShortcut);
-        QObject::connect(enter,&QShortcut::activated,&d,[&]{
+        QObject::connect(enter,&QShortcut::activated,&d,[&target,nav]{
             if(target && target->isEnabled())target->setFocus(Qt::TabFocusReason);
             else if(nav->currentRow()>=0)nav->setFocus();
         });
     }
-    auto *clear=new QShortcut(QKeySequence(Qt::Key_Escape),&d);
-    clear->setEnabled(false);
-    QObject::connect(search,&QLineEdit::textChanged,clear,[clear](QString s){clear->setEnabled(!s.isEmpty());});
-    QObject::connect(clear,&QShortcut::activated,search,&QLineEdit::clear);
-    auto resetValues=[&](bool all) {
+    auto resetValues=[&pages,nav,restore](bool all) {
         int i=nav->currentRow();
         if(!all && i<0)return;
         for(int index=0;index<pages.size();++index)
             if(all || index==i)for(const auto &key:pages.at(index).keys)restore(key);
     };
-    QObject::connect(resetPage,&QAction::triggered,&d,[&]{resetValues(false);});
-    QObject::connect(resetAll,&QAction::triggered,&d,[&]{resetValues(true);});
-    auto save=[&]{
+    QObject::connect(resetPage,&QAction::triggered,&d,[resetValues]{resetValues(false);});
+    QObject::connect(resetAll,&QAction::triggered,&d,[resetValues]{resetValues(true);});
+    auto save=[=,settings=*this,&savedPath,&savedDevice,&draft,&baseline]{
+        const auto live=settings.inspect()["settings"].toObject();
+        for(const auto &key:changes().keys()) {
+            if(live[key]!=baseline[key] && live[key]!=draft[key]) {
+                message("Settings changed elsewhere. Cancel and reopen before applying.");
+                return false;
+            }
+        }
         auto file=path->text().trimmed();
         if(file!=savedPath && !file.isEmpty() && Blender::executable(file).isEmpty()) {
             search->clear();nav->setCurrentRow(integrations);path->setFocus();
@@ -684,13 +716,13 @@ void EditorSettings::show(QWidget *parent) const {
         QVariantMap local;
         if(savedPath!=file)local[Blender::setting]=file;
         if(savedDevice!=device->currentData().toString())local["display/device"]=device->currentData();
-        const auto result=update(changes(),false,true,local);
+        const auto result=settings.update(changes(),false,true,local);
         if(result.contains("error")) {message(result["error"].toString());return false;}
         savedPath=file;
         if(savedDevice!=device->currentData().toString()) {
             savedDevice=device->currentData().toString();
             GpuRaster::setDeviceId(savedDevice);
-            if(GpuRaster::enabled())menus["renderer"]->actions().at(backend->currentIndex())->trigger();
+            if(GpuRaster::enabled())settings.menus["renderer"]->actions().at(backend->currentIndex())->trigger();
         }
         gpu->setText(GpuRaster::instance().status());
         baseline=draft=result["settings"].toObject();
@@ -698,9 +730,12 @@ void EditorSettings::show(QWidget *parent) const {
         return true;
     };
     QObject::connect(apply,&QPushButton::clicked,&d,save);
-    QObject::connect(buttons,&QDialogButtonBox::accepted,&d,[&]{if(save())d.accept();});
+    QObject::connect(buttons,&QDialogButtonBox::accepted,&d,[&d,save]{if(save())d.accept();});
     QObject::connect(buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);
     detect();
+    QObject::connect(&d,&QDialog::rejected,&d,[&draft,&baseline]{
+        if(draft["theme"]!=baseline["theme"])editor_themes::preview(editorTheme());
+    });
+    d.present();
     themes->setFocus();
-    if(d.exec()!=QDialog::Accepted && draft["theme"]!=baseline["theme"])editor_themes::preview(editorTheme());
 }

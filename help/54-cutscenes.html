@@ -3,6 +3,8 @@
 <title>Cutscene timeline — reusable clips and 3D camera paths</title></head>
 <body>
 <h1>Edit and play a cutscene</h1>
+<p>For an adventure, open <b>Adventure → Cutscene Editor</b> and follow <a href="61-adventure-cutscenes.html">Time the royal spell</a>. The same dock shows timed cues and the room’s <b>Play after</b> actions.</p>
+<h2>Tile games and 3D rooms</h2>
 <p>Choose <b>File → Open…</b> and try one of the three editable scenes in <code>examples</code>. Each has a <b>Play cutscene</b> node connected to the start trigger. In Game Flow, entering that level starts the same sequence.</p>
 <h2>Dock the Cutscene Editor</h2>
 <ol>
@@ -13,7 +15,7 @@
 </ol>
 <p><img src="images/cutscene-dock.png" width="720" alt="Sun Key open in Studio with the Cutscene Editor docked under the scene"></p>
 <p>Finish edits with <b>Apply</b> or <b>Cancel</b> before saving or playing the scene. If you change scene rules while a draft is hidden, the editor prevents the draft from overwriting them. Undo the conflicting rule change or cancel the draft and reopen it.</p>
-<p>With no cutscenes, the button opens a draft. <b>Apply</b> adds a <b>Game starts</b> rule that plays it. If <b>Live node updates</b> is off, review the rule and click <b>Apply</b> in the Node Editor too. Stop Play before editing. Cutscenes are available in 3D rooms and tile games.</p>
+<p>With no cutscenes, the button opens a draft. <b>Apply</b> adds a <b>Game starts</b> rule that plays it. If <b>Live node updates</b> is off, review the rule and click <b>Apply</b> in the Node Editor too. Stop Play before editing.</p>
 <h2 id="insert">Insert a keyframe</h2>
 <ol>
 <li>Select a camera, player or prop clip. Move the playhead between two diamonds. With no motion track selected, Studio uses Camera.</li>
@@ -56,7 +58,7 @@
 <li>Open <b>Boot Tax.picoscene</b> and press F5. A wide shot shows Pip and Moss at camp. Watch the close-ups alternate as they talk about the coarse sand in Pip’s boots.</li>
 <li>When the camera settles behind Pip, hold Up to walk toward the camp box. Press E at the prompt or Center on PicoCalc. You should see “Two boots lighter!”</li>
 <li>Stop Play and open <b>Edit cutscene</b>. Scrub to 1500 ms for Pip and 3900 ms for Moss. Each cut uses two camera frames one millisecond apart, holding the outgoing shot until the next begins. Both cameras stay on the same side of the characters so their eyelines match.</li>
-<li>Double-click a Dialogue clip and change its <b>Line or clip</b> cell. Click <b>Apply</b>. At 11100 ms the camera pulls back to show both characters. The final pose at 13500 ms matches the <b>3D camera</b> in follow mode. <b>Player model</b> keeps Pip visible when you take control.</li>
+<li>Double-click a Dialogue clip. In the <b>Tools</b> tab, change its <b>Line or clip</b> cell. Click <b>Apply</b>. At 11100 ms the camera pulls back to show both characters. The final pose at 13500 ms matches the <b>3D camera</b> in follow mode. <b>Player model</b> keeps Pip visible when you take control.</li>
 </ol>
 <p><img src="images/boot-tax.png" width="720" alt="Boot Tax cutscene editor with a close-up of Pip in the dunes"></p>
 <h2>Move the camera in 3D</h2>

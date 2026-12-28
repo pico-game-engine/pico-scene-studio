@@ -1,7 +1,7 @@
 #pragma once
 #include "rule_explorer.hpp"
 #include "tool_form.hpp"
-#include <QInputDialog>
+#include "draft_input.hpp"
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QSpinBox>
@@ -26,36 +26,37 @@ class SubgraphMenu final : public QMenu {
             "Follow Else to the next test. Unmatched results run "+plan.fallback+".");
         return {};
     }
-    QString prompt(QString title,QString suggestion,QString previous={}) {
-        bool ok=false;
-        const auto before=encode(graph);
-        auto fn=QInputDialog::getText(this,title,"Subgraph name",QLineEdit::Normal,suggestion,&ok).trimmed();
-        if(!ok || fn==previous)return {};
-        static const QRegularExpression valid(R"(\A[A-Za-z_][A-Za-z0-9_]{0,19}\z)");
-        if(before!=encode(graph))canvas.report("The graph changed. Select the nodes again.");
-        else if(!valid.match(fn).hasMatch())canvas.report("Use up to 20 letters, digits or underscores. Start with a letter or underscore.");
-        else if(subgraphs::reserved(graph).contains(fn))canvas.report("This name is in use. Choose a different subgraph name.");
-        else return fn;
-        return {};
+    void prompt(QString title,QString suggestion,std::function<void(QString)> apply,QString previous={}) {
+        draft_input::text(parentWidget(),title,"Subgraph name",suggestion,
+            [this,apply,previous,before=encode(graph),selection=canvas.selected](QString fn)->QString {
+            if(fn==previous)return {};
+            static const QRegularExpression valid(R"(\A[A-Za-z_][A-Za-z0-9_]{0,19}\z)");
+            if(before!=encode(graph) || selection!=canvas.selected)return "The graph or selection changed. Select the nodes again.";
+            if(!valid.match(fn).hasMatch())return "Use up to 20 letters, digits or underscores. Start with a letter or underscore.";
+            if(subgraphs::reserved(graph).contains(fn))return "This name is in use. Choose a different subgraph name.";
+            apply(fn);
+            return {};
+        });
     }
     void create(bool extract) {
-        const auto fn=prompt(extract?"Extract subgraph":"New subgraph",subgraphs::unique("mechanic",subgraphs::reserved(graph)));
-        if(fn.isEmpty())return;
-        if(!extract) {
-            canvas.append(fromRules(QJsonArray{QJsonArray{"function:"+fn,"always","","chime",""}}));
-            explorer.locate(subgraphs::entry(graph,fn),{},true);
-            return;
-        }
-        const auto error=subgraphs::extractionIssue(graph,canvas.selected);
-        if(!error.isEmpty()){canvas.report(error);return;}
-        int call;
-        auto next=subgraphs::extract(graph,canvas.selected,fn,call);
-        canvas.checkpoint();
-        graph=std::move(next);
-        ++canvas.indexGeneration;
-        canvas.selected={call};
-        canvas.refresh();
-        canvas.openDefinition(call);
+        prompt(extract?"Extract subgraph":"New subgraph",subgraphs::unique("mechanic",subgraphs::reserved(graph)),
+            [this,extract](QString fn) {
+                if(!extract) {
+                    canvas.append(fromRules(QJsonArray{QJsonArray{"function:"+fn,"always","","chime",""}}));
+                    explorer.locate(subgraphs::entry(graph,fn),{},true);
+                    return;
+                }
+                const auto error=subgraphs::extractionIssue(graph,canvas.selected);
+                if(!error.isEmpty()){canvas.report(error);return;}
+                int call;
+                auto next=subgraphs::extract(graph,canvas.selected,fn,call);
+                canvas.checkpoint();
+                graph=std::move(next);
+                ++canvas.indexGeneration;
+                canvas.selected={call};
+                canvas.refresh();
+                canvas.openDefinition(call);
+        });
     }
     void addCall(int source,QString fn) {
         const int row=subgraphs::entry(graph,fn);
@@ -190,9 +191,9 @@ class SubgraphMenu final : public QMenu {
         }
         if(callers->isEmpty())callers->addAction("No callers yet")->setEnabled(false);
         addAction("Rename subgraph…",this,[this,fn]{
-            auto next=prompt("Rename subgraph",fn,fn);
-            if(next.isEmpty())return;
-            canvas.checkpoint();subgraphs::rename(graph,fn,next);canvas.refresh();
+            prompt("Rename subgraph",fn,[this,fn](QString next){
+                canvas.checkpoint();subgraphs::rename(graph,fn,next);canvas.refresh();
+            },fn);
         })->setToolTip("Update the definition and all calls, including state transitions, in this scene.");
         if(call)addAction("Detach copy",this,[this,i,fn]{detach(i,fn);})
             ->setToolTip("Give just this caller its own copy. Nested subgraphs and named state remain shared.");

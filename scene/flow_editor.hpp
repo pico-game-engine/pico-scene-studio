@@ -25,5 +25,6 @@ class FlowEditor : public QWidget {
     std::function<void(audio_studio::Clip,audio_studio::ApplyTrack)> editAudio;
     std::function<QImage(QString)> assetImage;
     std::function<QString(const QJsonObject &,bool)> check;
-    std::function<QMap<QString,QStringList>(const QStringList &)> doors;
+    std::function<QJsonObject(const QStringList &)> describeLevels;
+    QJsonObject levels;
 };

@@ -45,6 +45,7 @@ class SceneRibbon final : public QWidget {
     QVariantMap state() const;
     QStringList groupNames() const;
     QStringList commandNames() const;
+    QString settingsCommand(const QJsonObject &args,QJsonObject &result);
     QString configure(const QVariantMap &settings,bool preview);
     void restore(const QVariantMap &state);
     void pinMenu(QAbstractButton *button,QAction *action);

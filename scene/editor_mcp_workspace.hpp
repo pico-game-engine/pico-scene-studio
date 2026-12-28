@@ -228,9 +228,13 @@ QJsonObject Editor::workspaceTool(const QString &name,const QJsonObject &args,co
     }
     if(name!="studio.layout") return error("Unknown workspace operation.");
     if(args.contains("workspace")) {
-        if(args["workspace"]!="sprite")return error("Choose workspace sprite or omit it for the scene.");
         Obj result;
-        auto issue=sprites::ribbonSettings(args,result);
+        QString issue;
+        if(args["workspace"]=="generator") {
+            author::Workspace workspace(this,library,{},-1);
+            issue=workspace.generatorRibbon->settingsCommand(args,result);
+        } else if(args["workspace"]=="sprite") issue=sprites::ribbonSettings(args,result);
+        else return error("Choose workspace sprite or generator, or omit it for the scene.");
         if(!issue.isEmpty())return error(issue);
         return result;
     }

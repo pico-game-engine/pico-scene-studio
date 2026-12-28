@@ -29,18 +29,24 @@ def adv_asset(at, length):
     return adv_file.read(length)
 
 
-def adv_texture(at, w, h):
+def adv_texture(at, w, h, flip=False):
+    key = -1-at if flip else at
     # Limit the cache to this stage. Active textures remain alive in _layers.
-    if at in adv_cache:
-        return adv_cache[at]
+    if key in adv_cache:
+        return adv_cache[key]
     if len(adv_cache) >= 16 or gc.mem_free() < 35000:
         adv_cache.clear()
         gc.collect()
     data = bytearray(w*h)
     adv_file.seek(adv_origin + at)
     adv_file.readinto(data)
+    if flip:
+        for i in range(0, w*h, w):
+            for j in range(w//2):
+                k = i+w-j-1
+                data[i+j], data[k] = data[k], data[i+j]
     image = framebuf.FrameBuffer(data, w, h, framebuf.GS8)
-    adv_cache[at] = image
+    adv_cache[key] = image
     return image
 
 
@@ -54,6 +60,10 @@ def adv_scene(number):
         adv_layers.append([actor, x, y, w, h, addr, None, None, None])
     if not adv_game.blank and (not tracks or tracks[-1][0] != 0):
         adv_layers.append([0, 0, 0, 44, 56, adv_index[14], None, None, None])
+    front = [16+i for i, loop in enumerate(adv_game.place.get('loops', ()))
+             if len(loop)>3 and loop[3].get('front')]
+    if front:
+        adv_layers.sort(key=lambda layer: layer[0] in front)
     # Load from the floor up. Even with a large script or fragmented heap
     # keep the strips under the walking sprites. Leave headroom for the cast.
     while adv_backing is not None and len(adv_base)<15 and gc.mem_free()>65000:
@@ -66,27 +76,33 @@ def adv_scene(number):
 
 
 def adv_mask(y, h):
-    return ((1 << ((y+h+15)//16)) - (1 << (y//16))) & 32767
+    return ((1 << max(0, (y+h+15)//16)) - (1 << max(0, y//16))) & 32767
 
 
 def adv_world(draw, view, motion, dirty):
     # Erase old bounds and composite every layer intersecting the changed
     # scanlines. This keeps foreground Pip intact while an NPC walks behind him.
+    shot = motion.get('shot')
+    if shot or (adv_previous and adv_previous[1].get('shot')):
+        dirty = 32767
     poses, offsets = motion['poses'], motion['offsets']
     for layer in adv_layers:
         actor, x, y, w, h, base, old, prev, image = layer
         x += offsets.get(actor, 0)
+        y += motion["rise"].get(actor, 0)
         if actor == 0:
-            x, y = view[1]-22, view[2]-56
+            x, y = view[1]-22+offsets.get(0, 0), view[2]-56+motion["rise"].get(0, 0)
         frame = poses[actor]
-        if (x, y) != old or prev != frame:
+        flip = actor in motion['mirrored']
+        changed = prev != frame or (adv_previous and flip != (actor in adv_previous[1]['mirrored']))
+        if (x, y) != old or changed:
             if old:
                 dirty |= adv_mask(old[1], h)
             dirty |= adv_mask(y, h)
             layer[6] = (x, y)
-            if prev != frame:
+            if changed:
                 layer[7] = frame
-                layer[8] = None if frame < 0 else adv_texture(base+frame*w*h, w, h)
+                layer[8] = None if frame < 0 else adv_texture(base+frame*w*h, w, h, flip)
     focus = motion['focus']
     old_focus = adv_previous[1]['focus'] if adv_previous else []
     if focus != old_focus:
@@ -99,6 +115,17 @@ def adv_world(draw, view, motion, dirty):
         for caption in (before, speech):
             if caption:
                 dirty |= adv_mask(caption[1], LINE_HEIGHT*len(caption[3]))
+    face = motion.get('face', -1)
+    old_face = adv_previous[1].get('face', -1) if adv_previous else -1
+    frame = None
+    if old_face >= 0:
+        dirty |= adv_mask(4 if before[1] > 100 else 172, 64)
+    if face >= 0:
+        face_y = 4 if speech[1] > 100 else 172
+        dirty |= adv_mask(face_y, 64)
+        for layer in adv_layers:
+            if layer[0] == face:
+                frame = layer
     for i in range(15):
         if not dirty & (1 << i):
             continue
@@ -114,12 +141,28 @@ def adv_world(draw, view, motion, dirty):
             x, y = layer[6]
             if layer[8] is not None and y < top+16 and y+layer[4] > top:
                 adv_canvas.blit(layer[8], x, y-top, 227)
+        if shot:
+            dx = shot.get('dx', 0)
+            if dx:
+                adv_canvas.scroll(dx, 0)
+                adv_canvas.fill_rect(0 if dx>0 else 320+dx,0,abs(dx),16,0)
+            if shot.get('flash'):
+                for line in range(0,16,3):
+                    adv_canvas.hline(0,line,320,255)
+            for x,y,r in shot.get('stars',()):
+                if top-r <= y < top+16+r:
+                    adv_canvas.hline(x-r+dx,y-top,2*r+1,255)
+                    adv_canvas.vline(x+dx,y-top-r,2*r+1,252)
         if focus and focus[1]-14 < top+16 and focus[1]+22 > top:
             if adv_game.blank:
                 adv_canvas.hline(focus[0]-5,focus[1]-top,11,255)
                 adv_canvas.vline(focus[0],focus[1]-5-top,11,255)
             else:
                 adv_canvas.blit(adv_texture(adv_index[34],36,36),focus[0]-14,focus[1]-14-top,227)
+        if frame and frame[8] and face_y < top+16 and face_y+64 > top:
+            adv_canvas.fill_rect(4, face_y-top, 64, 64, 255)
+            adv_canvas.fill_rect(5, face_y+1-top, 62, 62, 0)
+            adv_canvas.blit(frame[8], 36-frame[3]//2, face_y+32-frame[4]//2-top, 227)
         if speech and speech[1] < top+16 and speech[1]+len(speech[3])*LINE_HEIGHT > top:
             adv_speech(speech, top)
         draw.image_bytearray(Vector(0, top), Vector(320, 16), adv_buffer)
@@ -333,6 +376,18 @@ def adv_hud(draw, view, motion):
 
 
 
+def adv_sound(vm):
+    if adv_game.shot.get('sound') and not adv_game.heard:
+        # Keep audio out of the paint path. Repaints and seeks are silent.
+        adv_game.heard = True
+        try:
+            if vm.audio is not None:
+                from picoware.system.audio import AudioNote
+                vm.audio.play_note(AudioNote(880,880,50))
+        except (AttributeError,RuntimeError,ImportError,MemoryError,OSError):
+            pass
+
+
 def adv_start(vm, offset=0, room=None, flags=None):
     global adv_origin
     adv_origin = offset
@@ -402,11 +457,13 @@ def adv_run(vm, button=None):
         adv_game.key(k)
     _down = 0 <= adv_held < 4 and not adv_game.pages and not adv_game.menu
     if tick or k >= 0:
+        adv_sound(vm)
         adv_paint(vm.draw)
 
 
 def adv_stop(vm):
-    global _down
+    global _down, adv_index, adv_rooms, adv_stages
+    adv_index = adv_rooms = adv_stages = None
     _down = None
     global adv_file, adv_game, adv_canvas, adv_buffer, adv_layers, adv_cache, adv_base, adv_previous
     global adv_letters, adv_palette, adv_marks

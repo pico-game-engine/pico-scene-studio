@@ -46,6 +46,7 @@ bool SceneRecovery::snapshot(const QString &file, const QString &project, const 
     if(extra.size()>16*1024*1024) return false;
     if (scene.isEmpty() || scene.size()>32*1024*1024) return false;
     if (!lock) {
+        owner=project_assets::projectId(project);
         auto dir = recoveryDir();
         const auto local=project_assets::directory(project,".studio/recovery");
         if (!local.isEmpty() && QFileInfo(local).isWritable()) {
@@ -65,7 +66,7 @@ bool SceneRecovery::snapshot(const QString &file, const QString &project, const 
         if (!guard->tryLock()) return false;
         lock = std::move(guard);
     }
-    const auto header = QJsonDocument(QJsonObject{{"file",file},{"project",project},{"draftBytes",extra.size()}}).toJson(QJsonDocument::Compact)+'\n';
+    const auto header = QJsonDocument(QJsonObject{{"file",file},{"project",project},{"assetProject",owner},{"draftBytes",extra.size()}}).toJson(QJsonDocument::Compact)+'\n';
     QSaveFile out(path);
     return out.open(QIODevice::WriteOnly) && out.write(header)==header.size() &&
            out.write(extra)==extra.size() && out.write(scene)==scene.size() && out.commit();
@@ -75,6 +76,7 @@ void SceneRecovery::clear() {
     if (lock) QFile::remove(path);
     lock.reset();
     path.clear();
+    owner.clear();
 }
 
 static bool insideWorkspace(const QString &root,const QString &path) {
@@ -156,6 +158,7 @@ bool SceneRecovery::claim(const QString &record, QString &file, QString &project
     file = header["file"].toString();
     project = header["project"].toString();
     if (!QFileInfo(project).isFile() || relativeProjectScene(project,file).isEmpty()) project.clear();
+    owner=header["assetProject"].toString();
     path = record;
     lock = std::move(guard);
     return true;
@@ -170,8 +173,10 @@ void rememberDocument(const QString &path) {
     QSettings("PicoGameEngine","SceneStudio").setValue("files/recent",files.mid(0,10));
 }
 
-StartChoice welcomeScreen(QWidget *parent, const QStringList &recoveries) {
-    QDialog d(parent);
+void welcomeScreen(QWidget *parent,const QStringList &recoveries,std::function<void(StartChoice)> choose) {
+    if(ToolForm::resume(parent,"Welcome"))return;
+    auto &d=*new ToolForm(parent);
+    d.setObjectName("Welcome");
     d.setWindowTitle("Welcome to Pico Scene Studio");
     auto *layout = new QVBoxLayout(&d);
     layout->setContentsMargins(22,18,22,18);
@@ -182,16 +187,15 @@ StartChoice welcomeScreen(QWidget *parent, const QStringList &recoveries) {
     top->addWidget(logo);
     top->addWidget(new QLabel("<h2>Pico Scene Studio</h2>Design, play and package a Picoware game."),1);
     layout->addLayout(top);
-    StartChoice choice;
-    auto finish = [&](StartAction action, const QString &path = {}) { choice = {action,path}; d.accept(); };
+    auto finish = [choose,&d](StartAction action,QString path={}) { d.accept();choose({action,path}); };
     auto *actions = new QHBoxLayout;
     auto button = [&](QString label, StartAction action) {
         auto *b = new QPushButton(label);
         actions->addWidget(b);
-        QObject::connect(b,&QPushButton::clicked,&d,[&,action]{finish(action);});
+        QObject::connect(b,&QPushButton::clicked,&d,[finish,action]{finish(action);});
         return b;
     };
-    button("New Game…",StartAction::NewGame)->setDefault(true);
+    auto *create=button("New Game…",StartAction::NewGame);
     button("Examples…",StartAction::Examples);
     button("Open…",StartAction::Open);
     button("First steps",StartAction::Guide);
@@ -222,7 +226,7 @@ StartChoice welcomeScreen(QWidget *parent, const QStringList &recoveries) {
         auto *go = new QPushButton(recover ? "Recover scene" : "Open selected");
         layout->addWidget(go);
         list->setCurrentRow(0);
-        auto run = [&,list,recover] {
+        auto run = [finish,list,recover] {
             if (auto *item = list->currentItem())
                 finish(recover ? StartAction::Recover : StartAction::Recent,item->data(Qt::UserRole).toString());
         };
@@ -240,10 +244,11 @@ StartChoice welcomeScreen(QWidget *parent, const QStringList &recoveries) {
     bottom->addWidget(close);
     layout->addLayout(bottom);
     QObject::connect(close,&QPushButton::clicked,&d,&QDialog::reject);
-    d.setMinimumWidth(505);
-    d.exec();
-    settings.setValue("files/welcome",startup->isChecked());
-    return choice;
+    QObject::connect(startup,&QCheckBox::toggled,&d,[](bool show){
+        QSettings("PicoGameEngine","SceneStudio").setValue("files/welcome",show);
+    });
+    d.present();
+    create->setFocus();
 }
 
 QStringList projectScenes(const QString &manifest) {

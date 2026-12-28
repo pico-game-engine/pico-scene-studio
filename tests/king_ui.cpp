@@ -1,6 +1,9 @@
 #include "king.hpp"
+#include "adventure_debug.hpp"
+#include "cutscene_editor.hpp"
 #include "sprite_studio.hpp"
 #include <QContextMenuEvent>
+#include <QClipboard>
 #include <QSpinBox>
 #include <QTabBar>
 #include "king_workspace.hpp"
@@ -18,6 +21,7 @@
 #include <QLayout>
 #include <QMenu>
 #include <QLineEdit>
+#include <QLabel>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -80,6 +84,18 @@ static void checkSpriteAnimator() {
                 QTest::keyClick(grid,k,m);
             };
             grid->setFocus();
+            auto copied=[&]{
+                key(Qt::Key_C,Qt::ControlModifier);
+                return QApplication::clipboard()->image().convertToFormat(QImage::Format_ARGB32);
+            };
+            auto image=copied();
+            if(image!=original[0])qFatal("Copy frame missed first pose");
+            key(Qt::Key_Right);
+            key(Qt::Key_V,Qt::ControlModifier);
+            if(copied()!=image)qFatal("Paste frame missed second pose");
+            key(Qt::Key_Z,Qt::ControlModifier);
+            if(copied()!=original[1])qFatal("Paste did not undo");
+            key(Qt::Key_Left);
             key(Qt::Key_D,Qt::ControlModifier);
             if(list->count()!=3 || list->currentRow()!=1)qFatal("Duplicate shortcut failed");
             key(Qt::Key_Left,Qt::AltModifier);
@@ -211,11 +227,63 @@ static void checkSharedSprites(const QString &manifest,QJsonObject room) {
     }
 }
 
+static void checkStory(const QString &manifest) {
+    auto room=king::emptyRoom(0,"Start");
+    king::Workspace work(room,manifest,[&](auto draft){
+        auto error=king::validateRoom(draft);
+        if(error.isEmpty()){room=draft;work.refresh();}
+        return error;
+    });
+    work.resize(760,480);
+    work.show();
+    for(auto *box:work.findChildren<QComboBox*>())
+        if(box->accessibleName()=="Room contents")box->setCurrentText("Opening, endings and hints");
+    auto tree=work.findChild<QTreeWidget*>();
+    if(!tree || !tree->currentItem() || tree->currentItem()->text(0)!="Set up story")qFatal("Story setup missing");
+    for(int attempt=0;attempt<3;++attempt) {
+        QTest::keyClick(tree,Qt::Key_Return);
+        auto *form=adventureForm(__LINE__);
+        if(form->objectName()!="AdventureStory")qFatal("Wrong tool");
+        auto pages=form->findChildren<QPlainTextEdit*>();
+        if(pages.size()!=4)qFatal("Missing routes");
+        for(auto *page:pages)page->setPlainText(page->accessibleName()+" text");
+        form->hide();
+        work.tool("Select");
+        form->show();
+        if(attempt==1)room["name"]="Different";
+        click(form,attempt?"Apply":"Cancel");
+        if(attempt==1) {
+            if(!form->isVisible())qFatal("Accepted stale target");
+            click(form,"Cancel");
+        }
+        if(room.contains("story")!=(attempt==2))qFatal("Wrong story draft lifecycle");
+    }
+    if(room["intro"]!="Opening text" || king::hasSpell(room) || king::illustrated(manifest,room))
+        qFatal("Simple story changed its artwork");
+    click(&work,"Add hint…");
+    auto *hint=adventureForm(__LINE__);
+    auto fields=hint->findChildren<QLineEdit*>();
+    if(fields.size()!=3)qFatal("Missing hint controls");
+    fields[1]->setText("Try the door.");
+    fields[2]->setText("Turn the key.");
+    click(hint,"Apply");
+    if(room["hints"].toArray().size()!=1 || !tree->currentItem()->text(0).contains("Try the door"))
+        qFatal("New hint target");
+    QTimer::singleShot(0,[]{
+        auto *question=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        if(!question)qFatal("Missing hint removal confirmation");
+        question->button(QMessageBox::Yes)->click();
+    });
+    QTest::keyClick(tree,Qt::Key_Delete);
+    if(!room["hints"].toArray().isEmpty() || !room.contains("intro"))qFatal("Remove only the selected hint");
+}
+
 static void checkBlankAdventure() {
     QTemporaryDir tmp;
     QString manifest;
     auto issue=createAdventure(tmp.filePath("Empty"),manifest);
     if(!issue.isEmpty())qFatal("%s",qPrintable(issue));
+    checkStory(manifest);
     for(bool fromRoom:{false,true}) {
         bool checked=false;
         QTimer::singleShot(100,[&]{
@@ -238,12 +306,295 @@ static void checkBlankAdventure() {
             if(empty())qFatal("Requested journal did not appear");
             QTest::keyClick(window,Qt::Key_Escape);
             if(!empty())qFatal("Closing the journal left a panel behind");
+            QTest::keyClick(window,Qt::Key_I);
+            QTest::keyClick(window,Qt::Key_F,Qt::ControlModifier);
+            auto search=window->findChild<QLineEdit*>();
+            auto results=window->findChild<QListWidget*>();
+            if(!search || !search->isVisible() || screen->isVisible())qFatal("History did not pause Play");
+            search->setText("Inventory");
+            if(!results->item(0)->text().contains("Inventory"))qFatal("Missing transcript line");
+            search->setText("never spoken");
+            if(!results->item(0)->text().contains("No matching"))qFatal("History search ignored");
+            QTest::keyClick(search,Qt::Key_Escape);
+            if(!screen->isVisible() || empty())qFatal("Lost speech on return from history");
             checked=true;
             window->close();
         });
         king::playProject(nullptr,manifest,king::emptyRoom(0,"Start"),fromRoom);
         if(!checked)qFatal("Blank adventure did not open");
     }
+}
+
+static void checkArt(const QString &manifest,QJsonObject room) {
+    king::Workspace work(room,manifest,[&](auto draft){room=draft;return QString();});
+    work.show();
+    const auto source=room;
+    for(bool commit:{false,true}) {
+        work.paintBackground();
+        QTest::qWait(30);
+        auto *page=spritePage();
+        auto *grid=page->findChild<QWidget*>("AdventurePixels");
+        QTest::mouseClick(grid,Qt::LeftButton,{},grid->rect().center());
+        click(page,commit?"Apply":"Cancel");
+        if(room.contains("backdrop")!=commit)qFatal("Background draft committed incorrectly");
+        work.designFont();
+        QTest::qWait(40);
+        auto *font=spritePage("Bitmap Font Designer");
+        auto *letters=font->findChild<QListWidget*>();
+        letters->setCurrentRow('~'-32);
+        letters->itemActivated(letters->currentItem());
+        auto *pixels=font->findChild<QWidget*>("GlyphGrid");
+        QTest::mouseClick(pixels,Qt::RightButton,{},pixels->rect().center());
+        QTest::mouseClick(pixels,Qt::LeftButton,{},pixels->rect().center());
+        if(!font->property("roomDraft").toBool())qFatal("Font stroke did not mark draft");
+        QTest::keyClick(pixels,Qt::Key_Z,Qt::ControlModifier);
+        QTest::keyClick(pixels,Qt::Key_Y,Qt::ControlModifier);
+        font->hide();QTest::qWait(360);font->show();QTest::qWait(20);
+        QJsonObject recovery;
+        sprites::draftCommand({},recovery);
+        bool found=false;
+        for(auto raw:recovery["drafts"].toArray()) {
+            auto row=raw.toObject();
+            if(row["kind"]!="font" || row["frame"]!='~'-32)continue;
+            QJsonObject saved;
+            sprites::draftCommand({{"id",row["id"]}},saved);
+            found|=saved["document"].toObject()["glyphs"].toObject().contains("~");
+        }
+        if(!found)qFatal("Missing glyph recovery copy");
+        if(letters->currentRow()!='~'-32 || !font->property("roomDraft").toBool())qFatal("Lost glyph draft");
+        room["id"]=7;
+        click(font,"Apply");
+        if(!font->isVisible() || room.contains("lettering"))qFatal("Font overwrote another room");
+        room["id"]=source["id"];
+        click(font,commit?"Apply":"Cancel");
+        if(room.contains("lettering")!=commit || (!commit && room!=source))qFatal("Font draft committed incorrectly");
+        if(commit && !room["lettering"].toObject()["glyphs"].toObject().contains("~"))qFatal("Missing custom symbol");
+    }
+}
+static void checkCinema(const QString &manifest,const QJsonObject &room) {
+    studio_nodes::CutscenePane pane(nullptr);
+    pane.resize(1120,380);
+    bool stale=false;
+    QJsonObject saved;
+    auto apply=[&](const QJsonObject &next)->QString {
+        if(stale)return "Room changed";
+        saved=next;
+        return {};
+    };
+    pane.editAdventure(manifest,room,apply);
+    pane.show();
+    QTest::qWait(50);
+    auto pos=pane.findChild<QSpinBox*>("AdventurePlayhead");
+    auto strip=pane.findChild<QWidget*>("ClipTimeline");
+    auto monitor=pane.findChild<QLabel*>("AdventureShot");
+    if(!pos || !monitor || !strip)qFatal("Missing cutscene controls");
+    pos->setValue(1080);
+    if(monitor->pixmap().isNull() || pane.pending())qFatal("Scrub did not preview cleanly");
+    strip->setFocus();
+    QTest::keyClick(strip,Qt::Key_Right);
+    if(pos->value()!=1200)qFatal("Frame stepping");
+    click(&pane,"Play");
+    if(!pane.state()["playing"].toBool())qFatal("Preview did not play");
+    pane.hide();
+    if(pane.state()["playing"].toBool())qFatal("Hidden playback");
+    pane.show();
+    pane.editAdventure(manifest,room,apply,4,1);
+    if(pane.state()["sequence"].toObject()["id"]!="pocket")qFatal("Wrong reward shortcut");
+    click(&pane,"Remove cutscene");
+    if(pane.pending())qFatal("Deleted a shared reward");
+    click(&pane,"Add cutscene");
+    strip->setFocus();
+    QTest::keyClick(strip,Qt::Key_Insert);
+    auto count=[&]{return pane.state()["sequence"].toObject()["cues"].toArray().size();};
+    if(count()!=1 || !pane.pending())qFatal("Insert cue");
+    click(&pane,"Undo");
+    if(count()!=0)qFatal("Draft undo");
+    click(&pane,"Redo");
+    pane.hide();pane.show();
+    if(count()!=1 || !pane.pending())qFatal("Lost draft");
+    stale=true;
+    click(&pane,"Apply");
+    if(!pane.pending() || !saved.isEmpty())qFatal("Applied to stale room");
+    click(&pane,"Cancel");
+    QTest::qWait(30);
+    if(pane.active() || !saved.isEmpty())qFatal("Cancel");
+    stale=false;
+    pane.editAdventure(manifest,room,apply,0,1);
+    click(&pane,"Remove cue");
+    click(&pane,"Apply");
+    auto before=room["cinematics"].toArray(),after=saved["cinematics"].toArray();
+    if(pane.active() || after.size()!=2 || before[0]!=after[0] ||
+       before[1].toObject()["cues"].toArray().size()!=after[1].toObject()["cues"].toArray().size()+1 ||
+       room["spots"]!=saved["spots"])qFatal("Applied to wrong cutscene");
+}
+
+static void checkDialogue(const QString &manifest,QJsonObject room) {
+    auto original=room;
+    int edits=0;
+    king::Workspace work(room,manifest,[&](QJsonObject draft) {
+        auto issue=king::validateRoom(draft);
+        if(issue.isEmpty()){++edits;room=draft;work.refresh();}
+        return issue;
+    });
+    work.resize(780,480);
+    work.show();
+    for(int attempt=0;attempt<3;++attempt) {
+        work.editDialogue(0,0);
+        auto form=adventureForm(__LINE__);
+        auto words=form->findChild<QPlainTextEdit*>();
+        auto speaker=form->findChild<QComboBox*>("DialogueSpeaker");
+        auto preview=form->findChild<QLabel*>("DialoguePreview");
+        if(!words || !speaker || !preview || speaker->count()<3)qFatal("Missing dialogue controls");
+        speaker->setCurrentIndex(1);
+        words->setPlainText("The crown is on holiday.");
+        words->setFocus();
+        QTest::keyClick(words,Qt::Key_Tab);
+        if(words->toPlainText().contains('\t'))qFatal("Tab inserted an unsupported glyph");
+        click(form,"Add");
+        words->setPlainText("Paid leave?");
+        speaker->setCurrentIndex(2);
+        form->hide();
+        work.tool("Motion");
+        form->show();
+        if(!QTest::qWaitFor([&]{return !preview->pixmap().isNull();},2000)
+          || words->toPlainText()!="Paid leave?" || room!=original)qFatal("Lost dialogue draft or preview");
+        click(form,"Remove");
+        if(words->toPlainText()!="The crown is on holiday.")qFatal("Page removal lost the preceding line");
+        if(attempt==1) {
+            room["name"]="Different";
+            click(form,"Apply");
+            if(edits || !form->isVisible())qFatal("Applied dialogue to a changed room");
+            room=original;
+        }
+        click(form,attempt==2?"Apply":"Cancel");
+        if(edits!=int(attempt==2))qFatal("Wrong dialogue edit count");
+        QTest::qWait(20);
+    }
+    const auto row=room["spots"].toArray().at(0).toObject()["rules"].toArray().at(0).toArray();
+    auto second=original["spots"].toArray().at(0).toObject()["rules"].toArray().at(0).toArray().at(3).toString().section('|',1);
+    if(row.at(3)!="The crown is on holiday.|"+second || row.at(4).toObject()["pages"].toArray().at(0).toObject()["speaker"]!=0)
+        qFatal("Dialogue identity was lost");
+    work.editDialogue(0,0,true);
+    auto form=adventureForm(__LINE__);
+    auto tabs=form->findChild<QTabWidget*>("DialogueTabs");
+    auto label=tabs->widget(1)->findChildren<QLineEdit*>().first();
+    label->setText("Ask nicely");
+    tabs->setCurrentIndex(0);
+    form->findChild<QPlainTextEdit*>()->setPlainText("No.");
+    click(form,"Apply");
+    auto reply=room["spots"].toArray().at(0).toObject()["rules"].toArray().last().toArray();
+    if(edits!=2 || reply.at(4).toObject()["parent"]!=row.at(4).toObject()["id"])qFatal("Reply was not linked");
+}
+
+static void checkMotion(const QString &manifest,QJsonObject room) {
+    auto original=room;
+    {
+        king::Workspace first(room,manifest,[](auto){qFatal("Recovery committed early");return QString();});
+        first.show();
+        first.tool("Motion");
+        first.findChild<QSpinBox*>("MotionSpeed")->setValue(17);
+    }
+    int edits=0;
+    king::Workspace work(room,manifest,[&](QJsonObject draft) {
+        auto error=king::validateRoom(draft);
+        if(error.isEmpty()){room=draft;++edits;work.refresh();}
+        return error;
+    });
+    work.resize(760,465);
+    work.show();
+    work.activateWindow();
+    auto tree=work.findChild<QTreeWidget*>();
+    auto section=work.findChild<QComboBox*>();
+    auto map=work.findChild<QWidget*>("AdventureCanvas");
+    work.tool("Motion");
+    if(work.findChild<QSpinBox*>("MotionSpeed")->value()!=17)qFatal("Motion draft recovery failed");
+    click(work.findChild<QWidget*>("CharacterMotion"),"Cancel");
+    section->setCurrentIndex(2);
+    QApplication::processEvents();
+    for(bool keyboard:{false,true}) {
+        tree->setCurrentItem(tree->topLevelItem(keyboard?0:1));
+        tree->setFocus();
+        QTimer::singleShot(40,[]{
+            auto menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());
+            if(!menu)qFatal("Missing character context menu");
+            for(auto action:menu->actions())if(action->text().startsWith("Character motion")) {
+                menu->setActiveAction(action);
+                QTest::keyClick(menu,Qt::Key_Return);
+                return;
+            }
+            qFatal("Character menu missing Motion");
+        });
+        if(keyboard)QTest::keyClick(tree,Qt::Key_F10,Qt::ShiftModifier);
+        else QTest::mouseClick(tree->viewport(),Qt::RightButton,{},tree->visualItemRect(tree->topLevelItem(0)).center());
+        auto actor=work.findChild<QComboBox*>("MotionCharacter");
+        if(!actor || actor->currentData().toInt()!=7 || QApplication::activeModalWidget())qFatal("Wrong motion target");
+        if(!keyboard)work.tool("Select");
+    }
+    auto panel=work.findChild<QWidget*>("CharacterMotion");
+    auto mode=panel->findChild<QComboBox*>("MotionMode");
+    auto speed=panel->findChild<QSpinBox*>("MotionSpeed");
+    speed->setValue(12);
+    work.hide();work.show();
+    work.tool("Walk Area");work.tool("Motion");
+    if(speed->value()!=12 || edits)qFatal("Lost pending speed");
+    room["id"]=3;
+    click(panel,"Apply");
+    if(edits || !panel->isVisible())qFatal("Stale actor edit applied");
+    room=original;
+    click(panel,"Cancel");
+    work.tool("Motion");
+    if(speed->value()!=5 || room!=original)qFatal("Cancel retained speed");
+    mode->setCurrentIndex(1);
+    click(panel,"Add path");
+    QApplication::processEvents();
+    auto pixel=[map](int x,int y){
+        auto sz=QSize(320,240).scaled(map->size(),Qt::KeepAspectRatio);
+        return QPoint((map->width()-sz.width())/2+qRound(x*sz.width()/320.),
+                      (map->height()-sz.height())/2+qRound(y*sz.height()/240.));
+    };
+    QTest::mouseClick(map,Qt::LeftButton,{},pixel(70,208));
+    QTest::mousePress(map,Qt::LeftButton,{},pixel(70,208));
+    QTest::mouseMove(map,pixel(100,212));
+    QTest::keyClick(map,Qt::Key_Escape);
+    QTest::mouseRelease(map,Qt::LeftButton,{},pixel(100,212));
+    QTest::mouseClick(map,Qt::LeftButton,{},pixel(85,205));
+    click(panel,"Duplicate");
+    click(panel,"Remove path");
+    click(panel,"Remove point");
+    QTest::mousePress(map,Qt::LeftButton,{},pixel(70,208));
+    QTest::mouseMove(map,pixel(36,214));
+    QTest::mouseRelease(map,Qt::LeftButton,{},pixel(36,214));
+    QTest::keyClick(map,Qt::Key_Insert);
+    QTest::keyClick(map,Qt::Key_Right);
+    QTest::keyClick(map,Qt::Key_Delete);
+    mode->setCurrentIndex(2);
+    click(panel,"Add area");
+    QTest::keyClick(map,Qt::Key_Up,Qt::ShiftModifier);
+    click(panel,"Remove area");
+    QTest::mousePress(map,Qt::LeftButton,{},pixel(90,166));
+    QTest::mouseMove(map,pixel(121,205));
+    QTest::mouseRelease(map,Qt::LeftButton,{},pixel(121,205));
+    click(panel,"Apply");
+    auto m=room.value("motion").toObject();
+    auto pts=m["routes"].toObject()["1"].toObject()["points"].toArray();
+    if(edits!=1 || pts.size()!=1 || qAbs(pts.first().toArray().at(0).toInt()-36)>1 ||
+       m["areas"].toArray().size()!=1 || panel->isVisible())qFatal("Path gesture or Apply lost data");
+    auto node=king::graph(room,work.rooms())["nodes"].toArray().first().toObject();
+    work.nodeDialog(node,true,"motion");
+    auto form=adventureForm(__LINE__);
+    for(auto box:form->findChildren<QComboBox*>()) {
+        if(box->findText("walk")>=0)box->setCurrentText("walk");
+        if(box->findData("before")>=0)box->setCurrentIndex(box->findData("before"));
+    }
+    click(form,"Apply");
+    if(edits!=2 || !room["spots"].toArray().at(0).toObject()["rules"].toArray().at(0).toArray().at(2).toString().contains("~0:walk:1:before:"))
+        qFatal("Motion node did not retain the selected path or timing");
+    work.tool("Motion");
+    mode->setCurrentIndex(1);
+    click(panel,"Remove path");
+    click(panel,"Apply");
+    if(edits!=2 || !panel->isVisible())qFatal("Removed a referenced path");
+    click(panel,"Cancel");
 }
 
 static void checkProject() {
@@ -259,7 +610,11 @@ static void checkProject() {
     Library library;
     auto &room=scene.adventure;
     room=QJsonDocument::fromJson(file.readAll()).object()["adventure"].toObject();
+    checkCinema(manifest,room);
+    checkDialogue(manifest,room);
+    checkMotion(manifest,room);
     checkSharedSprites(manifest,room);
+    checkArt(manifest,room);
     int edits=0;
     king::Workspace work(room,manifest,[&](auto draft){
         auto error=king::validateRoom(draft);
@@ -269,6 +624,27 @@ static void checkProject() {
     work.resize(980,540);
     work.show();
     QApplication::processEvents();
+    {
+        std::unique_ptr<king::Debugger> debug(king::Debugger::create(manifest,room,work.stage));
+        debug->show();
+        auto *bp=debug->findChild<QComboBox*>("DebugBreakNode");
+        if(!bp || !bp->itemText(4).contains("wax"))qFatal("Missing wax breakpoint");
+        bp->setCurrentIndex(4);
+        click(debug.get(),"Start");
+        if(!debug->active() || !debug->screen()->isVisible())qFatal("No inline debug view");
+        QTest::keyClick(debug->screen(),Qt::Key_Return);
+        auto paused=debug->command({});
+        if(!paused["paused"].toBool() || paused["events"].toArray().last().toObject()["index"]!=3)
+            qFatal("Failed to pause at the selected condition");
+        debug->hide();
+        if(debug->screen()->isVisible())qFatal("Hidden inspector kept the player on the canvas");
+        debug->show();
+        if(!debug->screen()->isVisible() || debug->command({})["events"]!=paused["events"])
+            qFatal("Reopening lost the paused session");
+        click(debug.get(),"Resume");
+        click(debug.get(),"Stop");
+        if(debug->active() || edits)qFatal("Debugger changed the project");
+    }
     auto tree=work.findChild<QTreeWidget*>();
     auto section=work.findChild<QComboBox*>();
     section->setCurrentIndex(1);
@@ -310,7 +686,9 @@ static void checkProject() {
         text->setPlainText("Pip: Delicious wax.");
         click(dialog,"Apply");
     }
-    if(room["spots"].toArray().at(0).toObject()["rules"].toArray().at(1).toArray().at(3)!="Pip: Delicious wax.")
+    auto wax=room["spots"].toArray().at(0).toObject()["rules"].toArray().at(1).toArray();
+    if(wax.at(3)!="Pip: Delicious wax.|King: If you steal the light, put it back before dark." ||
+       wax.at(4).toObject()["cinematic"]!="pocket")
         qFatal("Wrong action edit");
     work.resize(980,600);
     QApplication::processEvents();
@@ -412,43 +790,62 @@ static void checkProject() {
     editor->currentRoom=[&]{return relativeProjectScene(manifest,path);};
     editor->revealRoom=[&](QString room){return room==editor->currentRoom();};
     const int beforeNavigation=edits;
+    auto *query=editor->findChild<QLineEdit*>("ProjectNodeQuery");
+    auto *rows=editor->findChild<QTreeWidget*>("ProjectNodeResults");
+    editor->activateWindow();
+    editor->findProjectNodes->trigger();
+    if(!query || !rows || !query->isVisible() || !canvas->isVisible() || QApplication::activeModalWidget())
+        qFatal("Project search must share the graph dock");
+    query->setText("Trapdoor");
+    if(rows->topLevelItemCount()!=2 || editor->projectNodes("Trapdoor")["results"].toArray().size()!=2)
+        qFatal("Draft missing in search");
+    QTest::qWait(35);
+    QTest::keyClick(query,Qt::Key_F3,Qt::ShiftModifier);
+    if(rows->currentItem()!=rows->topLevelItem(1))qFatal("Previous result did not wrap");
+    QTest::keyClick(query,Qt::Key_Escape);
+    if(!search->isVisible() || rows->isVisible())qFatal("Escape did not return to local search");
+    editor->hide();
+    editor->show();
+    editor->activateWindow();
+    editor->findProjectNodes->trigger();
+    if(query->text()!="Trapdoor" || rows->currentItem()!=rows->topLevelItem(1))qFatal("Lost project search");
+    QTest::keyClick(query,Qt::Key_Return);
+    if(canvas->current()!=dialogue || edits!=beforeNavigation)qFatal("Enter did not reveal the match");
     for(int attempt=0;attempt<2;++attempt) {
-        QTimer::singleShot(30,[attempt]{
-            auto *dialog=QApplication::activeModalWidget();
-            auto *query=dialog?dialog->findChild<QLineEdit*>("ProjectNodeQuery"):nullptr;
-            if(!query)qFatal("Missing project search");
-            query->setText("Trapdoor");
-            auto *rows=dialog->findChild<QTreeWidget*>("ProjectNodeResults");
-            if(rows->topLevelItemCount()!=2)qFatal("Draft missing in search");
-            auto *second=rows->topLevelItem(1);
-            if(!attempt) {
-                const auto p=rows->visualItemRect(second).center();
-                QContextMenuEvent ctx(QContextMenuEvent::Mouse,p,rows->viewport()->mapToGlobal(p));
-                QApplication::sendEvent(rows->viewport(),&ctx);
-            }
-            else {
-                dialog->activateWindow();
-                rows->setCurrentItem(second);
-                rows->setFocus();
-                if(!QTest::qWaitFor([rows]{return rows->hasFocus();},1000))qFatal("Search results did not receive focus");
-                QTest::keyClick(rows,Qt::Key_F10,Qt::ShiftModifier);
-            }
-            auto *menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());
-            if(!menu || menu->actions().last()->text()!="Edit Dialogue…")qFatal("Wrong result menu %d %s",attempt,menu?qPrintable(menu->actions().last()->text()):"missing");
-            menu->setActiveAction(menu->actions().last());
-            QTimer::singleShot(50,[attempt]{
-                auto *dialog=adventureForm(__LINE__);
-                auto *text=dialog?dialog->findChild<QPlainTextEdit*>():nullptr;
-                if(!text || text->toPlainText()!="Pip: Still a gap.")qFatal("Wrong project search result %d, %s, %s",attempt,dialog?qPrintable(dialog->windowTitle()):"no dialog",text?qPrintable(text->toPlainText()):"no field");
-                text->setPlainText("Pip: A long way down.");
-                click(dialog,attempt?"Apply":"Cancel");
-            });
-            QTest::keyClick(menu,Qt::Key_Return);
-        });
+        editor->activateWindow();
         editor->findProjectNodes->trigger();
-        QTest::qWait(75);
+        rows->setCurrentItem(rows->topLevelItem(0));
+        auto *second=rows->topLevelItem(1);
+        if(!attempt) {
+            const auto p=rows->visualItemRect(second).center();
+            QContextMenuEvent ctx(QContextMenuEvent::Mouse,p,rows->viewport()->mapToGlobal(p));
+            QApplication::sendEvent(rows->viewport(),&ctx);
+        } else {
+            rows->setCurrentItem(second);
+            rows->setFocus();
+            if(!QTest::qWaitFor([rows]{return rows->hasFocus();},1000))qFatal("Search results did not receive focus");
+            QTest::keyClick(rows,Qt::Key_F10,Qt::ShiftModifier);
+        }
+        auto *menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());
+        if(!menu || menu->actions().last()->text()!="Edit Dialogue…")qFatal("Wrong result menu");
+        menu->setActiveAction(menu->actions().last());
+        QTest::keyClick(menu,Qt::Key_Return);
+        auto *dialog=adventureForm(__LINE__);
+        auto *text=dialog?dialog->findChild<QPlainTextEdit*>():nullptr;
+        if(!text || text->toPlainText()!="Pip: Still a gap.")qFatal("Wrong project search result");
+        text->setPlainText("Pip: A long way down.");
+        click(dialog,attempt?"Apply":"Cancel");
+        QTest::qWait(45);
         if(edits!=beforeNavigation+attempt)qFatal("Unexpected project search edit");
     }
+    editor->selectLinked(dialogue-1,"only",false);
+    query->returnPressed();
+    if(!editor->findChild<QLabel*>("ProjectNodeSummary")->text().contains("changed") ||
+       canvas->current()!=dialogue-1 || QApplication::activeModalWidget())qFatal("Stale search result opened");
+    editor->findProjectNodes->trigger();
+    query->setText("A long way down");
+    if(rows->topLevelItemCount()!=1)qFatal("Search did not refresh after Apply");
+    QTest::keyClick(query,Qt::Key_F,Qt::ControlModifier);
     editor->selectLinked(dialogue,"upstream",false);
     if(canvas->selected.size()!=2)qFatal("Wrong linked selection");
     canvas->frame();
@@ -525,6 +922,24 @@ static void checkProject() {
         auto frames=room.value("clips").toObject()["props:0"].toObject()["frames"].toArray();
         if(frames.size()!=2*pass || (pass && frames.last().toString().isEmpty()))qFatal("Animation draft not isolated");
     }
+    work.editSprite(false,1);
+    QTest::qWait(30);
+    auto *frame=spritePage();
+    if(frame->findChild<QListWidget*>("SpriteFrames")->currentRow()!=1)qFatal("Wrong animation frame opened");
+    for(auto *action:frame->findChildren<QAction*>())if(action->text()=="Name clip…")action->trigger();
+    for(auto *field:frame->findChildren<QComboBox*>())if(field->accessibleName()=="clip") {
+        field->setEditText("Spark");
+        QTest::keyClick(field->lineEdit(),Qt::Key_Return);
+    }
+    QApplication::processEvents();
+    for(auto *action:frame->findChildren<QAction*>())if(action->text()=="Set pivot…")action->trigger();
+    auto *grid=frame->findChild<QWidget*>("AdventurePixels");
+    QTest::mouseClick(grid,Qt::LeftButton,{},grid->rect().center());
+    click(frame,"Apply");
+    auto marks=room["clips"].toObject()["props:0"].toObject()["artwork"].toObject()["marks"].toArray();
+    if(marks.size()!=2 || marks[1].toObject()["clip"]!="Spark" || !marks[1].toObject().contains("pivot") || !marks[0].toObject().isEmpty())
+        qFatal("Pivot missed its frame");
+    if(auto error=king::checkClips(manifest,room); !error.isEmpty())qFatal("After pivot: %s",qPrintable(error));
     // A docked draft must not overwrite edits made while the canvas stayed active.
     tree->setCurrentItem(tree->topLevelItem(0));
     work.editSprite();
@@ -613,6 +1028,9 @@ static void checkProject() {
 }
 
 int main(int argc,char **argv) {
+    QTemporaryDir home;
+    if(!home.isValid())qFatal("Missing temporary home for draft recovery");
+    qputenv("HOME",home.path().toUtf8());
     QApplication app(argc,argv);
     QStandardPaths::setTestModeEnabled(true);
     checkSpriteAnimator();
@@ -658,43 +1076,58 @@ int main(int argc,char **argv) {
         press(Qt::Key_Right);
         capture("king-inventory");
         press(Qt::Key_Escape);
-        QTimer::singleShot(50,[&]{
-            auto panel=QApplication::activeModalWidget();
-            auto list=panel->findChild<QListWidget *>();
-            if(!list || list->count()<100) qFatal("Missing dialogue");
-            auto results=list->findItems(" / Look / Glass castle",Qt::MatchContains);
-            if(results.size()!=1) qFatal("Missing Look dialogue");
-            const int row=list->row(results.first());
-            list->scrollToItem(list->item(row));
-            auto original=list->item(row)->data(Qt::UserRole).toString();
-            for(int i=0;i<2;++i) {
-                QTimer::singleShot(10,[&]{
-                    auto menu=qobject_cast<QMenu *>(QApplication::activePopupWidget());
-                    if(!menu) qFatal("Missing context menu");
-                    QTest::keyClick(menu,Qt::Key_Down);
-                    QTest::keyClick(menu,Qt::Key_Return);
-                });
-                QTimer::singleShot(50,[&]{
-                    auto edit=QApplication::activeModalWidget();
-                    auto input=edit->findChild<QPlainTextEdit *>();
-                    if(!input || input->toPlainText()!=original) qFatal("Wrong target");
-                    input->setPlainText("Pip: Test the candles.");
-                    click(edit,i ? "Apply" : "Cancel");
-                });
-                if(!i) {
-                    const auto point=list->visualItemRect(list->item(row)).center();
-                    QContextMenuEvent ctx(QContextMenuEvent::Mouse,point,list->viewport()->mapToGlobal(point));
-                    QApplication::sendEvent(list->viewport(),&ctx);
-                } else QTest::keyClick(list,Qt::Key_F10,Qt::ShiftModifier);
-                if(list->item(row)->data(Qt::UserRole).toString()!=(i ? "Pip: Test the candles." : original))
-                    qFatal("Wrong change");
-            }
-            click(panel,"Undo");
-            if(list->item(row)->data(Qt::UserRole).toString()!=original) qFatal("Undo failed");
-            ++completed;
-            panel->close();
-        });
         click(window,"Dialogue…");
+        auto *panel=window->findChild<QWidget*>("KingDialogue");
+        if(!panel || !panel->isVisible() || QApplication::activeModalWidget()!=window)qFatal("Expected inline dialogue page");
+        auto list=panel->findChild<QListWidget *>();
+        if(!list || list->count()<100) qFatal("Missing dialogue");
+        auto results=list->findItems(" / Look / Glass castle",Qt::MatchContains);
+        if(results.size()!=1) qFatal("Missing Look dialogue");
+        const int row=list->row(results.first());
+        auto original=list->item(row)->data(Qt::UserRole).toString();
+        auto *input=panel->findChild<QPlainTextEdit *>();
+        for(int i=0;i<2;++i) {
+            QApplication::processEvents();
+            list->scrollToItem(list->item(row));
+            window->activateWindow();
+            list->setFocus();
+            if(!QTest::qWaitFor([list]{return list->hasFocus();},1000))qFatal("Missing dialogue focus");
+            list->scrollToItem(list->item(row),QAbstractItemView::PositionAtCenter);
+            QTest::qWait(35);
+            if(!i) {
+                const auto point=list->visualItemRect(list->item(row)).center();
+                QContextMenuEvent ctx(QContextMenuEvent::Mouse,point,list->viewport()->mapToGlobal(point));
+                QApplication::sendEvent(list->viewport(),&ctx);
+            } else QTest::keyClick(list,Qt::Key_F10,Qt::ShiftModifier);
+            auto menu=qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            if(!menu)qFatal("Missing context menu attempt %d, row %d, y %d",i,list->currentRow(),list->visualItemRect(list->item(row)).center().y());
+            menu->setActiveAction(menu->actions().first());
+            QTest::keyClick(menu,Qt::Key_Return);
+            if(!input || !input->isVisible() || input->toPlainText()!=original || QApplication::activeModalWidget()!=window)
+                qFatal("Wrong target");
+            input->setPlainText("Pip: Test the candles.");
+            click(panel,"Back to game");
+            if(panel->isVisible())qFatal("Dialogue stayed open");
+            click(window,"Dialogue…");
+            if(input->toPlainText()!="Pip: Test the candles.")qFatal("Lost draft");
+            click(panel,i?"Apply":"Cancel");
+            if(list->item(row)->data(Qt::UserRole).toString()!=(i ? "Pip: Test the candles." : original))
+                qFatal("Wrong change");
+        }
+        click(panel,"Undo");
+        if(list->item(row)->data(Qt::UserRole).toString()!=original)qFatal("Undo failed");
+        list->itemActivated(list->item(row));
+        input->setPlainText("Pip: Pending rewrite.");
+        list->itemActivated(list->item(1));
+        input->setPlainText("Pip: Other draft.");
+        list->itemActivated(list->item(row));
+        if(input->toPlainText()!="Pip: Pending rewrite.")qFatal("Draft identity lost");
+        click(panel,"Cancel");
+        list->itemActivated(list->item(1));
+        if(input->toPlainText()!="Pip: Other draft.")qFatal("Wrong draft cancelled");
+        click(panel,"Cancel");
+        ++completed;
+        click(panel,"Back to game");
         window->close();
     });
     king::open(nullptr);

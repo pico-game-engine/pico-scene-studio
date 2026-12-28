@@ -99,24 +99,42 @@ def _advance(rows):
     return width
 
 
+_FONT = {}
 _ADVANCES = bytes([_advance(rows) for rows in _ROWS])
 
 
+def configure_font(font):
+    global _FONT, _ADVANCES
+    _FONT = font
+    glyphs = font.get('glyphs', {})
+    spacing = font.get('spacing', 0)
+    _ADVANCES = bytes([2 + spacing + 2*glyphs[c]['width'] if c in glyphs
+                       else spacing + _advance(_ROWS[ord(c)-32])
+                       for c in (chr(i) for i in range(32, 127))])
+
+
 def glyph(index):
-    # Shared 8-bit sprite indices for Studio and framebuf. A 4x4 outline
-    # behind each 2x2 stroke keeps the inside counters open at native size.
+    # Identical indices and metrics for the designer, Play and framebuf.
     w = _ADVANCES[index]
     pixels = bytearray(w*LINE_HEIGHT)
+    rows = _FONT.get('glyphs', {}).get(chr(index+32), {}).get('rows', _ROWS[index])
+    weight = _FONT.get('weight', 2)
+    shift = _FONT.get('baseline', 7) - 7
+    style = _FONT.get('style', 'outline')
     for ink in (1, 2):
-        size = 6-ink*2
-        for y, row in enumerate(_ROWS[index]):
-            x = w-4
+        if ink == 1 and style == 'plain':
+            continue
+        pad = 1 if ink == 2 else 2 if style == 'shadow' else 0
+        size = weight + (2 if pad == 0 else 0)
+        for y, row in enumerate(rows):
+            x = w-4-_FONT.get('spacing', 0)
             while row:
                 if row & 1:
-                    start = (2*y+ink-1)*w + x+ink-1
                     for i in range(size):
-                        for j in range(size):
-                            pixels[start+i*w+j] = ink
+                        line = 2*y+shift+pad+i
+                        if 0 <= line < LINE_HEIGHT:
+                            for j in range(size):
+                                pixels[line*w+x+pad+j] = ink
                 row >>= 1
                 x -= 2
     return pixels
@@ -172,7 +190,9 @@ def label(token):
 class Game:
     def __init__(self, read, slot, info=None):
         self.info = info or {}
-        self.royal = self.info.get('king', True)
+        configure_font(self.info.get('lettering', {}))
+        self.story = self.info.get('story', {})
+        self.royal = self.info.get('king', True) or self.story.get('classic', False)
         self.blank = self.info.get('blank', False)
         self.inventory = self.info.get('items', ()) if self.blank else _ITEMS
         self.player = 'Player' if self.blank else 'Pip'
@@ -180,9 +200,14 @@ class Game:
         self.completed = False
         self.last_words, self.lines = None, []
         self.examined = set()
+        self.history = []
+        self.page_number = 0
+        self.page = {}
+        self.styles = ()
+        self.branch = None
         self.read = read
         self.slot = slot
-        self.title = not self.blank
+        self.title = not self.blank or bool(self.story)
         self.mode = ""
         self.flags = []
         self.pending = []
@@ -195,11 +220,14 @@ class Game:
         self.pickup = self.reward = self.traveler = -1
         self.elapsed = 0
         self.loot = []
-        self.move(self.info.get('start', 0), 100 if self.title else 42)
+        self.move(self.info.get('start', 0), 100 if not self.blank else 42)
         if self.title:
             self.choose(self.info.get('title', 'A Slightly Dead King'), ['New game', 'Continue', 'Controls'], 'title')
 
     def move(self, room, x=42):
+        self.branch = None
+        self.film = self.reward_film = None
+        self.shot = {}
         self.room = room
         self.x, self.y = x, 215
         self.pose = self.step = 0
@@ -222,6 +250,29 @@ class Game:
         self.walk = self.place.get('walk', (191, 234, x, 215))
         self.x, self.y = self.walk[2], self.walk[3]
         self.look_cursor = 0
+        self.positions, self.facing, self.hidden = {}, {}, []
+        self.queue = self.active = None
+        self.walking = False
+        self.bind_motion()
+
+    def bind_motion(self):
+        # Resolve names once per room, outside the render loop. The editor
+        # and a packaged game both keep the original marker records.
+        self.director = self.place.get('motion', {})
+        self.profiles = {}
+        self.clips = {}
+        for key, profile in self.director.get('actors', {}).items():
+            actor = int(key)
+            self.profiles[actor] = profile
+            for row in self.place.get('poseMarks', ()):
+                if row[0] != actor:
+                    continue
+                clips = {}
+                for state, name in profile.get('states', {}).items():
+                    frames = [i for i, marker in enumerate(row[5]) if marker.get('clip') == name]
+                    if frames:
+                        clips[state] = frames
+                self.clips[actor] = clips
 
     def has(self, conditions):
         for c in conditions.split():
@@ -238,20 +289,39 @@ class Game:
     def target(self):
         best, distance = None, 25
         for spot in self.place['spots']:
-            if spot.get('hide') in self.flags:
+            if spot.get('hide') in self.flags or spot.get('actor') in self.hidden:
                 continue
             d = abs(self.x - spot['x'])
             if d < distance:
                 best, distance = spot, d
         return best
 
-    def talk(self, speech, effect=''):
+    def present(self, index):
+        self.page_number = index
+        self.page = self.styles[index] if index < len(self.styles) else {}
+        if self.pages:
+            speaker, words = self.line()
+            self.history.append([self.room, self.page.get('speaker', -1), speaker, words, self.page.get('key', '')])
+            if len(self.history) > 32:
+                self.history.pop(0)
+
+    def line(self):
+        actor = self.page.get('speaker')
+        if actor is not None:
+            return (self.player if not actor else self.cast[actor-6]), self.pages[0]
+        parts = self.pages[0].split(': ', 1)
+        return (parts[0], parts[1]) if len(parts) == 2 else (self.player, parts[0])
+
+    def talk(self, speech, effect='', styles=()):
         self.age = 0
         self.menu = []
         self.pending = effect.split()
         self.pages = speech.split('|') if speech else []
+        self.styles = styles
+        self.present(0)
         if not self.pages:
             self.finish()
+            self.start_reward()
 
     def finish(self):
         for v in self.pending:
@@ -275,12 +345,39 @@ class Game:
     def choose(self, head, options, mode):
         self.head, self.menu, self.mode, self.cursor = head, options, mode, 0
 
+    def seen_key(self, meta):
+        return 'seen_' + str(self.room) + '_' + meta['id']
+
+    def available(self, spot, parent=None, item=None):
+        choices, fallback = [], []
+        for r in spot['rules']:
+            meta = r[4] if len(r) > 4 else {}
+            if meta.get('parent') != parent or meta.get('pair'):
+                continue
+            if (r[0] != '*'+item if item else r[0].startswith('*')):
+                continue
+            if not self.has(r[1]) or (meta.get('once') and self.seen_key(meta) in self.flags):
+                continue
+            if meta.get('recipient') in self.hidden:
+                continue
+            (fallback if meta.get('fallback') else choices).append(r)
+        return choices or fallback
+
+    def offer_replies(self):
+        if not self.branch:
+            return
+        spot, parent = self.branch
+        self.branch = None
+        self.actions = self.available(spot, parent)
+        if self.actions:
+            self.choose(spot['name'], [r[0] for r in self.actions]+['Leave'], 'reply')
+
     def options(self):
         spot = self.target()
         if not spot:
             self.map()
             return
-        self.actions = [r for r in spot['rules'] if not r[0].startswith('*') and self.has(r[1])]
+        self.actions = self.available(spot)
         if len(spot['rules']) == 1 and self.actions and self.actions[0][2].startswith('@'):
             self.apply(self.actions[0])
             return
@@ -309,10 +406,13 @@ class Game:
     def inspect(self):
         self.look_cursor = self.cursor
         row = self.place['look'][self.cursor]
-        key = (self.room, self.cursor)
-        again = len(row)>4 and key in self.examined
+        key = 'look_' + str(self.room) + '_' + str(self.cursor)
+        again = len(row)>4 and (key in self.flags or key in self.examined)
         if len(row)>4:
-            self.examined.add(key)
+            if self.blank and not again:
+                self.flags.append(key)
+            else:
+                self.examined.add(key)
         self.mode = 'observing'
         self.talk(row[4 if again else 3])
 
@@ -324,17 +424,314 @@ class Game:
         self.choose('Use on ' + spot['name'] if spot else 'Inventory',
                     [label(i) for i in self.items()] + ['Leave'], 'bag')
 
+    # Cinematics are presentation only. The rule commits once, before a
+    # reward starts. Sampling, cancelling or looping never invokes its effects.
+    def begin_film(self, name=None):
+        for film in self.place.get('cinematics', ()):
+            if (film.get('opening') if name is None else film['id'] == name):
+                self.film = film
+                self.sample_film(0)
+                return
+
+    def film_line(self, cue):
+        actor = cue['actor']
+        name = self.cast[actor-6] if actor else self.player
+        self.history.append([self.room, actor, name, cue['value'], ''])
+        if len(self.history) > 32:
+            self.history.pop(0)
+
+    def stop_film(self, skipped=False):
+        if skipped:
+            # Leave the same transcript even if the player skips the effect.
+            ms = self.shot['tick'] * TICK_MS
+            lines = [cue for cue in self.film['cues'] if cue['track'] == 'dialogue' and cue['at'] > ms]
+            for cue in sorted(lines, key=lambda c: c['at']):
+                self.film_line(cue)
+        reward = not self.film.get('opening')
+        self.film = None
+        self.shot = {}
+        if reward:
+            self.pickup = self.reward = -1
+            self.loot = []
+            self.offer_replies()
+
+    def film_position(self, actor):
+        if self.intro == 8 and actor:
+            return (160,169) if actor==7 else (246,184)
+        return self.position(actor)
+
+    def sample_film(self, tick):
+        film = self.film
+        ms = tick*TICK_MS
+        if ms >= film['duration']:
+            self.stop_film()
+            if self.intro == 8:
+                self.age = SPELL_FRAMES
+            return
+        shot = {'id': film['id'], 'tick': tick}
+        for cue in film['cues']:
+            kind, value = cue['track'], cue['value']
+            start = cue['at']
+            t = (ms-start)//TICK_MS
+            if kind == 'event' and value == 'swap':
+                # Retiming the key stretches the approach and release
+                # independently. The ninth baked frame is the impact pose.
+                if ms < start:
+                    shot['swap'] = ms*9//start
+                else:
+                    shot['swap'] = 9+(ms-start)*8//(film['duration']-start)
+            if t < 0 or ms >= start+cue['length']:
+                continue
+            if kind == 'camera':
+                shot['dx'] = (3,-2,2,-1)[t%4]
+            elif kind == 'effect':
+                if value == 'flash':
+                    shot['flash'] = True
+                else:
+                    actor = cue['actor']
+                    x,y = self.film_position(actor)
+                    # Integer radial paths with gravity and a short tail.
+                    stars = []
+                    for i,(u,v) in enumerate(((5,0),(4,-4),(0,-5),(-4,-4),(-5,0),(-4,4),(0,5),(4,4))):
+                        a = (t + i%2)%10
+                        stars.append([x+u*(a+2), y-32+v*(a+2)+a*a//3, 3-a//4])
+                    shot['stars'] = stars
+            elif kind == 'actor':
+                shot['actor'] = [cue['actor'], (0,-5,-9,-11,-11,-9,-5,0)[t%8]]
+            elif kind in ('animation','expression','dialogue'):
+                shot[kind] = [cue['actor'],value,t]
+                if kind == 'dialogue' and not t:
+                    self.film_line(cue)
+            elif not t:
+                shot[kind] = value
+        self.shot = shot
+        self.heard = False
+
+    def start_reward(self):
+        name = self.reward_film
+        self.reward_film = None
+        if name and not self.menu and not self.completed and not self.pages:
+            self.begin_film(name)
+        if not self.film:
+            self.offer_replies()
+
     def apply(self, rule):
         self.actions = []
-        self.talk(rule[3] or ('The End' if 'end' in rule[2].split() else ''), rule[2])
+        meta = rule[4] if len(rule) > 4 else {}
+        self.reward_film = meta.get("cinematic")
+        effect = rule[2]
+        speech = rule[3] or ('The End' if 'end' in effect.split() else '')
+        styles = meta.get('pages', ())
+        if meta:
+            if meta.get('once') or meta.get('repeat'):
+                key = self.seen_key(meta)
+                if key in self.flags and meta.get('repeat'):
+                    speech = meta['repeat']
+                    styles = [styles[0].copy()]
+                    styles[0]['key'] = meta['id']+'.repeat'
+                effect = key + ' ' + effect
+            if meta.get('pair'):
+                effect = '-'+rule[0][1:]+' -'+meta['pair']+' '+meta['result']+' '+effect
+            elif meta.get('recipient'):
+                effect = '-'+rule[0][1:]+' '+effect
+            spot = self.target()
+            if spot and not rule[0].startswith('*'):
+                self.branch = (spot, meta['id'])
+        use = rule[0].startswith('*') and 'use' in self.clips.get(0, {})
+        if '~' not in effect and not use:
+            self.talk(speech, effect, styles)
+            return
+        self.styles = styles
+        self.page = {}
+        self.menu, self.pending, self.pages = [], [], []
+        # Timed cues run in three phases. A page stays up until its cues
+        # finish AND the player accepts it. Effects retain their graph order.
+        before, during, after = [], {}, []
+        for word in effect.split():
+            if word.startswith('~'):
+                actor, state, route, when, ticks = word[1:].split(':')
+                cue = (int(actor), state, route, int(ticks))
+                if when == 'before':
+                    before.append(cue)
+                elif when == 'after':
+                    after.append(cue)
+                else:
+                    during.setdefault(int(when), []).append(cue)
+            else:
+                after.append(word)
+        if use and '~0:use:' not in rule[2]:
+            before.append((0, 'use', '0', 4))
+        self.queue = before
+        if speech:
+            for i, line in enumerate(speech.split('|')):
+                self.queue.append([line, i])
+                self.queue.extend(during.get(i+1, ()))
+                self.queue.append(None)
+        self.queue.extend(after)
+        # An explicit player pickup times a single Give, even when the reach
+        # happens before speech. A plain Give keeps the default pickup.
+        self.transfer = None
+        if '~0:pickup:' in rule[2]:
+            for step in after:
+                if isinstance(step, str) and step in self.inventory:
+                    self.transfer = step
+                    self.queue.remove(step)
+                    break
+        self.advance()
+
+    def profile(self, actor):
+        return self.profiles.get(actor, {})
+
+    def floor(self, x, y):
+        if not 22 <= x <= 298:
+            return False
+        if self.walk[0] <= y <= self.walk[1]:
+            return True
+        for l, t, r, b in self.director.get('areas', ()):
+            if l <= x <= r and t <= y <= b:
+                return True
+        return False
+
+    def position(self, actor):
+        if not actor:
+            return self.x, self.y
+        if actor in self.positions:
+            return self.positions[actor]
+        for row in self.place['cast']:
+            if row[0] == actor:
+                return row[1], row[2]
+
+    def advance(self):
+        self.active = None
+        self.walking = False
+        self.pose = 6 if self.facing.get(0) == 'left' else 0
+        while self.queue:
+            step = self.queue.pop(0)
+            if step is None:
+                return
+            if isinstance(step, list):
+                self.pages, self.age = [step[0]], 0
+                self.present(step[1])
+            elif isinstance(step, tuple):
+                actor, state, route, ticks = step
+                self.active, self.beat = step, 0
+                x, y = self.position(actor)
+                self.path = []
+                if state == 'walk':
+                    self.path = list(self.director['routes'][route]['points'])
+                elif state in ('entrance', 'exit'):
+                    facing = self.profile(actor).get('facing', 'auto')
+                    left = x < 160 if facing == 'auto' else facing == 'left'
+                    if state == 'entrance':
+                        for row in self.place['cast']:
+                            if row[0] == actor:
+                                x, y = row[1], row[2]
+                        if facing != 'auto':
+                            left = not left
+                        self.positions[actor] = (-64 if left else 384, y)
+                        self.path = [(x, y)]
+                    else:
+                        self.path = [(-64 if left else 384, y)]
+                if actor in self.hidden and self.path:
+                    self.hidden.remove(actor)
+                if self.path:
+                    self.turn(actor, self.path[0][0]-self.position(actor)[0])
+                return
+            else:
+                self.pending = [step]
+                if step.startswith('@'):
+                    self.loot = []
+                elif step in self.inventory or step in _REWARDS:
+                    self.elapsed = 0
+                self.finish()
+                if self.pickup == 0:
+                    self.active = (0, 'pickup', '0', 7)
+                    self.beat, self.path = 0, []
+                    return
+        self.queue = None
+        self.after_dialogue()
+
+    def turn(self, actor, dx):
+        if dx:
+            self.facing[actor] = 'left' if dx < 0 else 'right'
+
+    def tick_cue(self):
+        actor, state, route, duration = self.active
+        self.beat += 1
+        if not self.path:
+            if self.beat >= duration:
+                if actor == 0 and state == 'pickup' and self.transfer:
+                    self.pending = [self.transfer]
+                    self.elapsed = 0
+                    self.transfer = None
+                    self.finish()
+                    self.pickup = -1
+                self.advance()
+            return
+        x, y = self.position(actor)
+        tx, ty = self.path[0]
+        dx, dy = tx-x, ty-y
+        self.turn(actor, dx)
+        distance = max(abs(dx), abs(dy), 1)
+        speed = min(distance, self.profile(actor).get('speed', 5))
+        if actor:
+            self.positions[actor] = x+dx*speed//distance, y+dy*speed//distance
+        else:
+            for i in range(1, speed+1):
+                u, v = x+dx*i//distance, y+dy*i//distance
+                if not self.floor(u, v):
+                    self.active = self.queue = None
+                    self.branch = self.reward_film = None
+                    self.talk(self.player + ": I can't get there.")
+                    return
+                self.x, self.y = u, v
+        if speed == distance:
+            self.path.pop(0)
+            if not self.path:
+                if state == 'exit' and actor not in self.hidden:
+                    self.hidden.append(actor)
+                self.advance()
+
+    def recipes(self):
+        for spot in self.place['spots']:
+            for r in spot['rules']:
+                if len(r)>4 and r[4].get('pair'):
+                    yield r
+
+    def select_item(self, item):
+        if len(self.items())>1 and any(True for r in self.recipes()):
+            self.first_item = item
+            self.partners = [i for i in self.items() if i != item]
+            spot = self.target()
+            self.choose(label(item), ['Use on '+spot['name'] if spot else 'Use here']+
+                        ['Combine with '+label(i) for i in self.partners]+['Leave'], 'combine')
+        else:
+            self.use(item)
+
+    def combine(self, a, b):
+        fallback = None
+        for r in self.recipes():
+            first, second = r[0][1:], r[4]['pair']
+            if (a == first and b == second) or (a == second and b == first):
+                if not self.has(r[1]) or (r[4].get('once') and self.seen_key(r[4]) in self.flags):
+                    continue
+                if r[4].get('fallback'):
+                    fallback = r
+                elif r[4]['result'] not in self.flags:
+                    self.apply(r)
+                    return
+        if fallback:
+            self.apply(fallback)
+        else:
+            self.talk("Those don't fit together.")
 
     def use(self, item):
         spot = self.target()
         if spot:
-            for rule in spot['rules']:
-                if rule[0] == '*' + item and self.has(rule[1]):
-                    self.apply(rule)
-                    return
+            rules = self.available(spot, item=item)
+            if rules:
+                self.apply(rules[0])
+                return
         if self.blank:
             self.talk('Cannot use '+label(item)+' here.')
             return
@@ -355,7 +752,7 @@ class Game:
         self.talk('Pip: ' + line)
 
     def clue(self):
-        if not self.royal:
+        if not self.royal and not self.story:
             self.talk('M to look around. I for inventory.' if self.blank else 'Pip: M lets me look around. I opens my pockets.')
             return
         for cond, first, second in self.read(9):
@@ -363,6 +760,7 @@ class Game:
                 self.talk("Hint: " + (second if self.hint == first else first))
                 self.hint = first
                 return
+        self.talk("No hint available yet.")
 
     def checkpoint(self, load):
         try:
@@ -377,7 +775,8 @@ class Game:
                     raise ValueError()
                 self.move(room, x)
                 self.x = x
-                y = min(self.walk[1], max(self.walk[0], y))
+                if not self.floor(x, y):
+                    y = min(self.walk[1], max(self.walk[0], y))
                 # Earlier saves allowed showing the ticket before calling the mirror.
                 if 'exposed' in flags and 'called' not in flags:
                     flags.append('called')
@@ -398,15 +797,16 @@ class Game:
         if mode == 'title':
             if n == 0:
                 self.title = False
-                if self.royal:
-                    self.intro = 1
+                if self.royal or self.story:
+                    self.intro = 1 if self.royal else 0
                     self.talk(self.read(8))
                 else:
                     self.move(self.info.get('start', 0))
             elif n == 1:
                 self.checkpoint(True)
             else:
-                self.talk("Pip: Walk with the arrows. Enter interacts. Up and Down choose. Esc backs out.|Pip: I opens the bag. H hints twice. S saves. L loads. M lets me look around.|Pip: The guests won't arrive until we're ready. Take your time.")
+                self.talk("Arrows move. Enter interacts. I opens inventory. M looks around. H gives hints. S saves. L loads." if self.blank else
+                          "Pip: Walk with the arrows. Enter interacts. Up and Down choose. Esc backs out.|Pip: I opens the bag. H hints twice. S saves. L loads. M lets me look around.|Pip: The guests won't arrive until we're ready. Take your time.")
         elif last:
             return
         elif mode == 'actions':
@@ -419,11 +819,54 @@ class Game:
         elif mode == 'map':
             self.inspect()
         elif mode == 'bag':
-            self.use(self.items()[n])
+            self.select_item(self.items()[n])
+        elif mode == 'combine':
+            if n:
+                self.combine(self.first_item, self.partners[n-1])
+            else:
+                self.use(self.first_item)
+        elif mode == 'reply':
+            self.apply(self.actions[n])
         elif mode == 'confirm':
             self.checkpoint(self.loading)
         elif mode == 'journal':
-            self.key((BAG, HINT, 11, SAVE, LOAD)[n])
+            if n == 5:
+                self.choose('History', [h[2]+': '+h[3] for h in self.history[::-1]]+['Leave'], 'history')
+            else:
+                self.key((BAG, HINT, 11, SAVE, LOAD)[n])
+        elif mode == 'history':
+            line = self.history[-1-n]
+            self.pending = []
+            self.pages = [line[2]+': '+line[3]]
+            self.page, self.styles, self.page_number = {}, (), 0
+
+    def after_dialogue(self):
+        if not self.title and 'end' not in self.flags:
+            self.start_reward()
+        if self.title:
+            self.__init__(self.read, self.slot, self.info)
+        elif 'end' in self.flags:
+            self.flags.remove('end')
+            if self.info.get('flow'):
+                self.completed = True
+                return
+            self.title = True
+            if self.story:
+                first, second = self.story.get('first'), self.story.get('second')
+                route = 10 if first and self.has(first) else 11 if second and self.has(second) else 12
+                ending = self.read(route)
+                if self.story.get('bonus') and self.has(self.story.get('bonusIf', '')):
+                    ending += '|' + self.story['bonus']
+                if self.story.get('credits'):
+                    ending += '|' + self.story['credits']
+                self.talk(ending)
+                return
+            if not self.royal:
+                self.__init__(self.read, self.slot, self.info)
+                return
+            self.talk(self.read(10 if 'human' in self.flags else 11 if 'bones' in self.flags else 12)
+                      + ('|Pip: The wizard now answers complaints. The echo down there is wonderful.' if 'trial' in self.flags else '')
+                      + '|The End: A Slightly Dead King. No monarchs were permanently inconvenienced.')
 
     def key(self, k):
         if k == TICK:
@@ -432,10 +875,27 @@ class Game:
             if self.pickup >= 0:
                 self.pickup = self.pickup+1 if self.pickup < 6 else -1
             self.elapsed = min(60, self.elapsed+1)
+            if self.film:
+                self.sample_film(self.shot['tick']+1)
+            if self.active:
+                self.tick_cue()
             return
+        if self.queue is not None:
+            if not self.active and self.pages and k == OK:
+                self.pages = []
+                self.page = {}
+                self.advance()
+            return
+        self.walking = False
         if k == IDLE:
             self.pose = 6 if self.pose in (7, 8, 9) else 0 if self.pose in (1, 2, 3) else self.pose
             return
+        if self.film:
+            if self.intro == 8 and k not in (OK, CANCEL):
+                return
+            self.stop_film(True)
+            if self.menu or (self.intro != 8 and k in (OK, CANCEL)):
+                return
         self.pickup = self.reward = self.traveler = -1
         self.elapsed = 0
         self.loot = []
@@ -447,9 +907,12 @@ class Game:
                 self.age = 0
             else:
                 return
+            self.present(self.page_number+1)
             if self.pages:
                 if self.intro:
                     self.intro += 1
+                    if self.intro == 8:
+                        self.begin_film()
                     if self.intro in (15, 18):
                         self.traveler = 8 if self.intro == 15 else 13
                 return
@@ -458,20 +921,7 @@ class Game:
                 self.map()
                 return
             self.finish()
-            if self.title:
-                self.__init__(self.read, self.slot, self.info)
-            elif 'end' in self.flags:
-                self.flags.remove('end')
-                if self.info.get('flow'):
-                    self.completed = True
-                    return
-                self.title = True
-                if not self.royal:
-                    self.__init__(self.read, self.slot, self.info)
-                    return
-                self.talk(self.read(10 if 'human' in self.flags else 11 if 'bones' in self.flags else 12)
-                          + ('|Pip: The wizard now answers complaints. The echo down there is wonderful.' if 'trial' in self.flags else '')
-                          + '|The End: A Slightly Dead King. No monarchs were permanently inconvenienced.')
+            self.after_dialogue()
             return
         if self.menu:
             if k in (UP, LEFT, RIGHT, DOWN):
@@ -489,8 +939,14 @@ class Game:
             return
         if k < 4:
             self.step = (self.step + 1) % 8
-            self.x = min(298, max(22, self.x + (0, 0, 5, -5)[k]))
-            self.y = min(self.walk[1], max(self.walk[0], self.y + (-4, 4, 0, 0)[k]))
+            speed = self.profile(0).get('speed', 5 if k >= 2 else 4)
+            dx, dy = (0, 0, 1, -1)[k], (-1, 1, 0, 0)[k]
+            self.turn(0, dx)
+            for i in range(speed):
+                if not self.floor(self.x+dx, self.y+dy):
+                    break
+                self.walking = True
+                self.x, self.y = self.x+dx, self.y+dy
             self.pose = (5, 4, 1, 7)[k] + ((0, 1, 2, 1)[self.step//2] if k >= 2 else 0)
         elif k == OK:
             self.options()
@@ -505,9 +961,9 @@ class Game:
             self.choose('Save and load' if self.blank else 'Royal archives', ['Load saved game?' if self.loading else 'Save over slot 1?', 'Cancel'], 'confirm')
             self.cursor = 1
         elif k == CANCEL:
-            self.choose('Journal', ['Inventory', 'Hint', 'Look around', 'Save', 'Load', 'Leave'], 'journal')
+            self.choose('Journal', ['Inventory', 'Hint', 'Look around', 'Save', 'Load', 'History', 'Leave'], 'journal')
 
-    def speech(self, offsets):
+    def speech(self, offsets, rise=None):
         if not self.pages or (self.title and self.room == 0):
             return []
         view = self.view()
@@ -515,14 +971,15 @@ class Game:
         actors = self.place['cast']
         if stage in (8, 9):
             actors = ((6 if stage == 8 else 7,160,169), (8,246,184))
-        if name == self.player:
+        slot = self.page.get("speaker")
+        if slot == 0 or (slot is None and name == self.player):
             x, bottom, color = self.x, self.y-61, 0xffffff
         else:
             for placement in actors:
                 actor, x, feet = placement[:3]
-                if self.cast[actor-6] == name:
+                if (actor == slot if slot is not None else self.cast[actor-6] == name) and actor not in self.hidden:
                     x += offsets.get(actor, 0)
-                    bottom = head_top(actor, feet)
+                    bottom = head_top(actor, feet + (rise.get(actor, 0) if rise else 0))
                     color = _COLORS[actor-6]
                     break
             else:
@@ -534,9 +991,18 @@ class Game:
         left = max(4, min(316-self.line_width, x-self.line_width//2))
         for placement in actors:
             actor, center, feet = placement[:3]
+            if actor in self.hidden:
+                continue
             center += offsets.get(actor, 0)
+            feet += rise.get(actor, 0) if rise else 0
             if left-22 <= center <= left+self.line_width+22:
                 bottom = min(bottom, head_top(actor, feet))
+        pos = self.page.get('position')
+        if pos in ('top', 'bottom'):
+            x = 160
+            bottom = 236 if pos == 'bottom' else 4
+        if 'color' in self.page:
+            color = int(self.page['color'][1:], 16)
         return [x, max(4, bottom-LINE_HEIGHT*len(self.lines)), color, self.lines]
 
     def reactions(self, name):
@@ -545,8 +1011,12 @@ class Game:
         if self.blank:
             return {}
         if self.intro:
-            pip, king, wizard = _OPENING[self.intro-1]
-            return {0:pip, 6:king, 7:king, 8:wizard}
+            moods = _OPENING[self.intro-1]
+            if self.story.get('faces'):
+                names = ('neutral', 'shock', 'angry', 'worried', 'happy')
+                moods = [moods[i] if v == 'auto' else names.index(v)
+                         for i, v in enumerate(self.story['faces'][self.intro-1])]
+            return {0:moods[0], 6:moods[1], 7:moods[1], 8:moods[2]}
         if not self.pages:
             return {0:HAPPY} if self.loot or self.reward >= 0 else {}
         if 'human' in self.pending and len(self.pages)<=5:
@@ -574,13 +1044,17 @@ class Game:
         # Never advance story state, consume a key or delay movement for a pose.
         t, age = self.clock, self.age
         speaker = name = ''
-        spell = self.intro == 8 and age < SPELL_FRAMES
+        shot = self.shot
+        spell = self.intro == 8 and (bool(shot) or age < SPELL_FRAMES)
+        slot = self.page.get('speaker') if self.pages else None
+        expression = self.page.get('expression', 'auto') if self.pages else 'auto'
         if self.pages and not spell:
-            parts = self.pages[0].split(': ', 1)
-            name = parts[0] if len(parts) == 2 else self.player
-            if age < min(32, 4+len(parts[-1])//3) and parts[-1].strip('. '):
+            name, words = self.line()
+            if age < min(32, 4+len(words)//3) and words.strip('. '):
                 speaker = name
         moods = self.reactions(name)
+        if slot is not None and expression != 'auto':
+            moods[slot] = ('neutral','shock','angry','worried','happy').index(expression)
         if spell:
             moods[8] = ANGRY if age < 5 else SHOCK
         pip = self.pose
@@ -600,7 +1074,7 @@ class Game:
         for i in range(len(_CAST)):
             beat = (t + 7*i) % (14 + i % 5 * 2)
             frame = 2 if beat == 0 else int(3 <= beat <= 9)
-            if speaker == self.cast[i]:
+            if speaker == self.cast[i] and (slot is None or slot == 6+i):
                 frame = (3, 0, 4, 1, 3, 4, 0, 3, 1)[age % 9]
             actor = 6+i
             mood = moods.get(actor)
@@ -609,6 +1083,7 @@ class Game:
                 walks = 8 if actor==12 else 4 if actor in (7,8) else 0
                 frame = 5+walks+2*(mood-1)+int(frame in (3,4))
             poses.append(frame)
+        rise, offsets, front, points, events = {}, {}, [], {}, []
         for loop in self.place.get('loops', ()):
             if len(loop)>2 and loop[2] in self.flags:
                 poses.append(-1)
@@ -616,6 +1091,7 @@ class Game:
             count, ticks = loop[0], loop[1]
             if isinstance(ticks, int):
                 poses.append((t // ticks) % count)
+                phase = t % ticks
             else:
                 phase = t % sum(ticks)
                 for frame, hold in enumerate(ticks):
@@ -623,8 +1099,25 @@ class Game:
                         poses.append(frame)
                         break
                     phase -= hold
+            if len(loop) > 3:
+                layer = loop[3]
+                actor = len(poses)-1
+                if layer.get('front'):
+                    front.append(actor)
+                w, h = layer['size']
+                x, y = layer['at']
+                m = layer['marks'][poses[-1]] if layer.get('marks') else {}
+                px, py = m.get('pivot', (w//2, h))
+                left = x-px-(self.x-self.walk[2])*layer.get('scroll', 0)//100
+                if layer.get('drift'):
+                    left = (left+w+t*layer['drift']) % (320+w)-w
+                offsets[actor] = left-x+w//2
+                rise[actor] = rise.get(actor, 0) + h-py
+                if m.get('points'):
+                    points[actor] = {k:[left+p[0], y-py+p[1]] for k,p in m['points'].items()}
+                if m.get('event') and not phase:
+                    events.append([actor, m['event']])
         elapsed = self.elapsed
-        offsets = {}
         if self.traveler == 8 and elapsed < 10:
             poses[8] = 5 + elapsed % 4
             offsets[8] = elapsed*12
@@ -639,6 +1132,94 @@ class Game:
             step = t%44
             poses[12] = (5 if step<6 else 9) + step%4
             offsets[12] = min(step, 12-step)*3
+        mirrored, states = [], {}
+        anim = shot.get('animation')
+        mood_cue = shot.get('expression')
+        if self.director or self.active or self.positions or anim or mood_cue:
+            for row in self.place['cast']:
+                actor = row[0]
+                if actor in self.positions:
+                    x, y = self.positions[actor]
+                    offsets[actor], rise[actor] = x-row[1], y-row[2]
+            for actor in range(16):
+                if actor and actor < 6:
+                    continue
+                if actor in self.hidden:
+                    poses[actor] = -1
+                    continue
+                profile = self.profiles.get(actor)
+                active = self.active and self.active[0] == actor
+                expressive = actor == slot and expression not in ('auto', 'neutral')
+                animate = anim and anim[0] == actor
+                react = mood_cue and mood_cue[0] == actor
+                if not profile and not active and not expressive and actor not in self.positions and not animate and not react:
+                    continue
+                talking = (slot is None or actor == slot) and speaker == (self.cast[actor-6] if actor else self.player)
+                state = 'talk' if talking else 'idle'
+                frame = age if talking else t
+                if not actor and self.walking:
+                    state, frame = 'walk', self.step//2
+                if not actor and self.pickup >= 0:
+                    state, frame = 'pickup', self.pickup
+                if expressive:
+                    state, frame = expression, age
+                if active:
+                    state, frame = self.active[1], self.beat
+                if animate:
+                    state, frame = anim[1], anim[2]
+                if react:
+                    state, frame = mood_cue[1], mood_cue[2]
+                states[actor] = state
+                face = profile.get('facing', 'auto') if profile else 'auto'
+                left = (self.facing.get(actor) if face == 'auto' else face) == 'left'
+                walks = 8 if actor == 12 else 4 if actor in (7, 8) else 0
+                moving = state in ('walk', 'exit', 'entrance')
+                if state in ('shock', 'angry', 'worried', 'happy', 'reaction'):
+                    mood = ('reaction', 'shock', 'angry', 'worried', 'happy').index(state) or 1
+                    moods[actor] = mood
+                    poses[actor] = (5+walks if actor else 30) + 2*(mood-1) + int(talking and frame%3 != 1)
+                elif moving and (not actor or walks):
+                    poses[actor] = (5 if actor else 0) + frame%4
+                elif state == 'talk':
+                    poses[actor] = (3+frame%2 if actor else 14+frame%4)
+                elif not actor and state in ('pickup', 'use'):
+                    poses[0] = 10 + min(3, frame*4//(self.active[3] if active else 7))
+                elif not actor:
+                    poses[0] = 26 if t%18 in (5,6,7,8,9,10) else 0
+                clips = self.clips.get(actor)
+                if clips:
+                    frames = clips.get(state)
+                    if not frames and moving:
+                        frames = clips.get('walk')
+                    if not frames and state in ('shock', 'angry', 'worried', 'happy'):
+                        frames = clips.get('reaction')
+                    if frames:
+                        poses[actor] = frames[frame % len(frames)]
+                if left:
+                    mirrored.append(actor)
+        for actor, x, y, w, h, marks in self.place.get('poseMarks', ()):
+            if not actor:
+                x, y = self.x, self.y
+            if poses[actor] < 0:
+                continue
+            mark = marks[poses[actor]]
+            if 'pivot' in mark:
+                px, py = mark['pivot']
+                if actor in mirrored:
+                    px = w-px
+                offsets[actor] = offsets.get(actor, 0) + w//2-px
+                rise[actor] = h-py
+            if 'points' in mark:
+                left = x-w//2+offsets.get(actor, 0)
+                top = y-h+rise.get(actor, 0)
+                points[actor] = {k:[left+(w-1-p[0] if actor in mirrored else p[0]), top+p[1]] for k,p in mark['points'].items()}
+            if mark.get('event'):
+                events.append([actor, mark['event']])
+        if 'actor' in shot:
+            actor, lift = shot['actor']
+            rise[actor] = rise.get(actor,0)+lift
+        if spell:
+            poses[2] = shot.get('swap',age)
         icons = []
         if self.menu and self.mode == 'bag':
             carried = self.items()
@@ -648,22 +1229,33 @@ class Game:
         age = elapsed - (6 if self.loot else 0)
         if self.reward >= 0 and 0 <= age < 16:
             card = [self.reward, _CAPTIONS[self.reward], age]
-        speech = self.speech(offsets) if not card and not spell else []
+        speech = self.speech(offsets, rise) if not card and not spell else []
+        if 'dialogue' in shot:
+            actor, words, phase = shot['dialogue']
+            x,y = self.film_position(actor)
+            speech = [x, 6, 0xffda78 if actor else 0xffffff, dialogue_lines(words)]
         portrait = -1
         if spell:
             portrait = (8-5)*5 + moods[8]
         elif not self.blank and (speech or (not self.menu and not self.pages)):
             actor = 0
-            if name in _CAST:
+            if slot is not None:
+                actor = slot
+            elif name in _CAST:
                 actor = 6 + _CAST.index(name)
                 if actor==6 and not (self.restored() or 0 < self.intro <= 7):
                     actor = 7
             portrait = (actor-5 if actor else 0)*5 + moods.get(actor,0)
+        if 'portrait' in self.page and self.pages and not self.page['portrait']:
+            portrait = -1
+        face = slot if self.blank and slot is not None and self.page.get('portrait') and speech else -1
         focus = []
         if self.menu and self.mode == 'map' and self.cursor < len(self.menu)-1:
             focus = self.place['look'][self.cursor][:2]
-        return dict(poses=poses, offsets=offsets, bag=icons, card=card, focus=focus,
-                    portrait=portrait, reactions=moods, spell=poses[2] if spell else -1,
+        return dict(shot=shot, poses=poses, offsets=offsets, rise=rise, front=front,
+                    mirrored=mirrored, states=states, busy=bool(self.active),
+                    points=points, events=events, bag=icons, card=card, focus=focus,
+                    face=face, portrait=portrait, reactions=moods, spell=poses[2] if spell else -1,
                     speech=speech,
                     loot=self.loot if elapsed < 12 else [])
 
@@ -674,11 +1266,11 @@ class Game:
     def view(self):
         # The opening and two final tableaus have their own painted stages.
         stage = self.room if self.room < 8 else self.room+5
-        if self.intro==8 and self.age<SPELL_FRAMES:
+        if self.intro==8 and (self.shot or self.age<SPELL_FRAMES):
             return (12, self.x, self.y, self.pose, 'Royal sorcery', '', [], 0, True, [], False)
         if self.intro:
             stage = 8 if self.intro <= 7 else 9 if self.intro <= 14 else 0
-        if self.royal and self.restored():
+        if self.royal and self.restored() and 7 in self.info.get("ids", range(8)):
             stage = 10
         if self.traveler == 8 and self.elapsed < 10:
             stage = 9
@@ -688,8 +1280,7 @@ class Game:
             stage = 0
         spot = self.target()
         if self.pages:
-            line = self.pages[0].split(': ', 1)
-            head, body = line if len(line) == 2 else (self.player, line[0])
+            head, body = self.line()
             rows = []
         elif self.menu:
             head, body = self.look_heading() if self.mode=='map' else self.head, ''
@@ -700,6 +1291,8 @@ class Game:
             if self.blank and not spot:
                 body = ''
             rows = []
+        if self.active and not self.pages:
+            head, body = '', ''
         if self.traveler == 7 and self.elapsed < 15:
             head, body = 'Throne Room', 'Off to the banquet...'
             return (stage, 160, 215, 0, head, body, [], 0, True, [], False)

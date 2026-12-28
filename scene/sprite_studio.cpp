@@ -1,3 +1,5 @@
+#include "sprite_grid.hpp"
+#include "asset_generator.hpp"
 #include "sprite_file.hpp"
 #include "sprite_studio.hpp"
 #include "sprite_drafts.hpp"
@@ -49,177 +51,6 @@
 namespace sprites {
 namespace {
 using author::Icon;
-
-QBrush checker() {
-    QPixmap tile(16,16);
-    tile.fill(QColor("#485165"));
-    QPainter p(&tile);
-    for(int i:{0,8})p.fillRect(i,i,8,8,QColor("#596378"));
-    p.end();
-    return QBrush(tile);
-}
-QPixmap thumbnail(const QImage &frame,int side) {
-    QPixmap icon(side,side);
-    QPainter p(&icon);p.fillRect(icon.rect(),checker());
-    auto size=frame.size().scaled(side,side,Qt::KeepAspectRatio);
-    p.drawImage(QRect(QPoint((side-size.width())/2,(side-size.height())/2),size),frame);
-    return icon;
-}
-class Grid final : public QWidget {
-public:
-    Grid() {
-        setMinimumSize(90,110);
-        setObjectName("AdventurePixels");setAccessibleName("Sprite pixels");
-        setFocusPolicy(Qt::StrongFocus);setMouseTracking(true);setCursor(Qt::CrossCursor);
-        setToolTip("Left draws · Right erases · Shift-click samples · Menu or Shift+F10 for frame commands · Wheel zooms · Middle-drag pans · Esc cancels a stroke");
-    }
-    QColor ink=Qt::white;
-    QImage frame,before,after;
-    QRect selection,originalSelection;
-    Array steps;
-    bool writable=true;
-    std::function<QImage(const QImage&)> composite;
-    Array region() const {return {selection.x(),selection.y(),selection.width(),selection.height()};}
-    bool onion=false,lines=true,filled=false;
-    int brush=1;
-    QString tool="pencil";
-    std::function<void(QColor)> pick;
-    std::function<void(const QImage&)> commit,preview;
-    std::function<void(QString)> info;
-    void fit(){scale=0;pan={};update();}
-    void changeZoom(int delta,QPoint point) {
-        const int old=zoom();
-        const auto relative=point-origin();
-        scale=qBound(1,old+delta*qMax(1,old/5),96);
-        pan+=point-origin()-relative*double(scale)/old;
-        limit();update();
-    }
-    void cancel() {
-        if(!drawing)return;
-        drawing=false;frame=initial;selection=originalSelection;preview(composite(frame));update();
-    }
-    bool drawing=false;
-private:
-    QPoint pan,anchor,last,hand,hover{-1,-1};
-    int scale=0;
-    bool panning=false;
-    QString stroke;
-    QImage initial;
-    int zoom() const {
-        return scale?scale:qMax(1,qMin((width()-12)/frame.width(),(height()-12)/frame.height()));
-    }
-    QPoint origin() const {return rect().center()+pan-QRect(QPoint(),frame.size()*zoom()).center();}
-    void limit() {
-        const auto span=frame.size()*zoom();
-        int x=qMax(0,(span.width()-width())/2+12),y=qMax(0,(span.height()-height())/2+12);
-        pan={qBound(-x,pan.x(),x),qBound(-y,pan.y(),y)};
-    }
-    QPoint cell(QPoint p) const {
-        p-=origin();
-        return {qFloor(double(p.x())/zoom()),qFloor(double(p.y())/zoom())};
-    }
-    void paintEvent(QPaintEvent *) override {
-        QPainter p(this);p.fillRect(rect(),QColor("#131d25"));
-        if(frame.isNull())return;
-        const int z=zoom();
-        p.translate(origin());
-        QRect area(QPoint(),frame.size()*z);
-        p.setClipRect(area);
-        p.fillRect(area,checker());
-        if(onion) {
-            for(bool prev:{true,false}) {
-                auto shadow=prev?before:after;
-                if(shadow.isNull())continue;
-                QPainter tint(&shadow);tint.setCompositionMode(QPainter::CompositionMode_SourceIn);
-                tint.fillRect(shadow.rect(),prev?QColor("#68d9ff"):QColor("#ff97bd"));tint.end();
-                p.setOpacity(.4);p.drawImage(area,shadow);
-            }
-            p.setOpacity(1);
-        }
-        p.drawImage(area,composite(frame));
-        if(lines && z>=6) {
-            p.setPen(QColor(13,20,31,75));
-            for(int x=0;x<area.width();x+=z)p.drawLine(x,0,x,area.height());
-            for(int y=0;y<area.height();y+=z)p.drawLine(0,y,area.width(),y);
-        }
-        if(!selection.isEmpty()) {
-            auto box=QRect(selection.topLeft()*z,selection.size()*z).adjusted(0,0,-1,-1);
-            p.setPen(QPen(Qt::black,2));p.drawRect(box);
-            p.setPen(QPen(QColor("#ffe5a0"),2,Qt::DashLine));p.drawRect(box);
-        }
-        if(frame.rect().contains(hover) && !panning) {
-            auto box=QRect(hover*z,QSize(z,z));
-            p.setPen(Qt::black);p.drawRect(box.adjusted(0,0,-1,-1));
-            p.setPen(Qt::white);p.drawRect(box.adjusted(1,1,-2,-2));
-        }
-    }
-    void strokeTo(QPoint at) {
-        at={qBound(0,at.x(),frame.width()-1),qBound(0,at.y(),frame.height()-1)};
-        if(stroke=="select") {
-            selection=QRect(anchor,at).normalized();last=at;update();return;
-        }
-        if(stroke=="fill" && !selection.isEmpty() && !selection.contains(at))return;
-        const bool free=stroke=="pencil" || stroke=="erase";
-        auto a=free?last:anchor;
-        Sequence s;
-        s.frames={free?frame:initial};
-        int index=0;
-        Obj args{{"action",stroke},{"x",a.x()},{"y",a.y()},{"x2",at.x()},{"y2",at.y()},
-                 {"dx",at.x()-a.x()},{"dy",at.y()-a.y()},{"brush",brush},{"filled",filled},
-                 {"color",ink.name(QColor::HexArgb)}};
-        if(!selection.isEmpty())args["region"]=region();
-        if(s.modify(index,args).isEmpty()) {
-            if(!free)steps={};
-            steps.append(args);
-            frame=s.frames[0];preview(composite(frame));last=at;update();
-        }
-    }
-    void mousePressEvent(QMouseEvent *e) override {
-        setFocus();
-        if(e->button()==Qt::MiddleButton){panning=true;hand=e->pos();return;}
-        if(drawing || (e->button()!=Qt::RightButton && e->button()!=Qt::LeftButton))return;
-        hover=cell(e->pos());
-        if(!frame.rect().contains(hover))return;
-        if(e->button()==Qt::LeftButton && (tool=="pick" || e->modifiers()&Qt::ShiftModifier)) {
-            pick(composite(frame).pixelColor(hover));return;
-        }
-        initial=frame;anchor=last=hover;drawing=true;
-        stroke=e->button()==Qt::RightButton?"erase":tool;
-        if(stroke!="select" && !writable) {
-            drawing=false;info("Show the selected layer to paint");return;
-        }
-        steps={};originalSelection=selection;
-        strokeTo(hover);
-    }
-    void mouseMoveEvent(QMouseEvent *e) override {
-        if(panning){pan+=e->pos()-hand;hand=e->pos();limit();update();return;}
-        hover=cell(e->pos());
-        info(QString("%1×   %2").arg(zoom()).arg(frame.rect().contains(hover)?
-             QString("X %1   Y %2").arg(hover.x()).arg(hover.y()):QString()));
-        if(drawing && stroke!="fill")strokeTo(hover);
-        update();
-    }
-    void mouseReleaseEvent(QMouseEvent *e) override {
-        if(e->button()==Qt::MiddleButton){panning=false;return;}
-        if(!drawing)return;
-        if(stroke!="fill" && cell(e->pos())!=last)strokeTo(cell(e->pos()));
-        drawing=false;
-        if(stroke!="select" && !steps.isEmpty())commit(frame);
-        if(stroke=="shift" && !selection.isEmpty()) {
-            selection=selection.translated(last-anchor).intersected(frame.rect());update();
-        }
-    }
-    void leaveEvent(QEvent *) override {hover={-1,-1};update();}
-    void wheelEvent(QWheelEvent *e) override {
-        if(!drawing)changeZoom(e->angleDelta().y()>0?1:-1,e->position().toPoint());
-        e->accept();
-    }
-    void keyPressEvent(QKeyEvent *e) override {
-        if(e->key()==Qt::Key_Escape && drawing){cancel();e->accept();return;}
-        if(e->key()==Qt::Key_Escape && !selection.isEmpty()){selection={};update();e->accept();return;}
-        QWidget::keyPressEvent(e);
-    }
-};
 
 class Timeline final : public QListWidget {
     int from=-1,to=-1;
@@ -312,6 +143,7 @@ class Animator final : public SpritePage {
     void resetRange(){first=last=-1;}
     QPointer<QWidget> options;
     void closeOptions() {
+        grid->stamp={};grid->dismiss={};
         if(options){options->hide();options->deleteLater();options=nullptr;}
         grid->setFocus();
     }
@@ -393,7 +225,7 @@ class Animator final : public SpritePage {
         auto next=seq;
         auto error=next.modify(i,operation);
         if(!error.isEmpty()){status->setText(error);return;}
-        if(next.frames==seq.frames && next.holds==seq.holds && next.layers==seq.layers && i==index)return;
+        if(next.frames==seq.frames && next.holds==seq.holds && next.layers==seq.layers && next.marks==seq.marks && i==index)return;
         checkpoint();seq=next;
         if(structure){resetRange();index=i;}
         refresh();
@@ -412,9 +244,11 @@ class Animator final : public SpritePage {
     }
     void select(int i) {
         if(i<0 || i>=seq.frames.size())return;
+        if(index!=i && grid->stamp)closeOptions();
         grid->cancel();index=pose=i;
         if(ranged() && (i<first || i>last)){resetRange();refresh();return;}
         grid->frame=seq.cell(i);
+        grid->mark=seq.marks.at(i).toObject();
         grid->writable=seq.layers.isEmpty() || seq.layers[seq.layer].visible;
         grid->before=sameGroup(i-1)?seq.frames[i-1]:QImage();
         grid->after=sameGroup(i+1)?seq.frames[i+1]:QImage();
@@ -424,6 +258,12 @@ class Animator final : public SpritePage {
         caption->setText(QString("Frame %1    ·    %2    ·    %3 × %4 px").arg(i+1).arg(seq.names[i])
                          .arg(grid->frame.width()).arg(grid->frame.height()));
         if(ranged())caption->setText(QString("Editing %1–%2  ·  Frame %3").arg(first+1).arg(last+1).arg(i+1));
+        auto clip=grid->mark["clip"].toString();
+        auto event=grid->mark["event"].toString();
+        caption->setWordWrap(true);
+        if(!clip.isEmpty())caption->setText(caption->text()+" · "+clip);
+        if(!event.isEmpty())caption->setText(caption->text()+" · "+event);
+        caption->setToolTip(QString::fromUtf8(QJsonDocument(grid->mark).toJson(QJsonDocument::Compact)));
         earlier->setEnabled(i>0);later->setEnabled(i+1<seq.frames.size());
     }
     void refresh() {
@@ -451,6 +291,8 @@ class Animator final : public SpritePage {
         for(int i=0;i<seq.frames.size();++i) {
             auto text=QString("%1 · %2").arg(i+1).arg(seq.prop?QString::number(seq.holds[i]*120)+" ms":seq.names[i]);
             auto *item=new QListWidgetItem(thumbnail(seq.frames[i],48),QString::number(i+1),strip);
+            auto m=seq.marks.at(i).toObject();
+            for(auto k:{"clip","event"})if(m.contains(k))text+=" · "+m[k].toString();
             item->setData(Qt::AccessibleTextRole,text);
             if(ranged() && i>=first && i<=last){item->setBackground(QColor("#32695f"));item->setForeground(Qt::white);}
             item->setToolTip(text+(seq.prop?" · Drag to reorder. Right-click for frame commands.":" · Fixed gameplay pose"));
@@ -602,7 +444,10 @@ class Animator final : public SpritePage {
         play->setChecked(true);
         connect(&timer,&QTimer::timeout,this,[this]{
             if(!play->isChecked() || grid->drawing)return;
-            if(sameGroup(pose+1))++pose;
+            auto name=seq.marks.at(index).toObject()["clip"].toString();
+            if(!name.isEmpty()) {
+                do {pose=(pose+1)%seq.frames.size();}while(seq.marks.at(pose).toObject()["clip"]!=name);
+            } else if(sameGroup(pose+1))++pose;
             else while(sameGroup(pose-1))--pose;
             showPose();
         });
@@ -646,11 +491,69 @@ class Animator final : public SpritePage {
     }
 
 
+    void frameMarker(QString field) {
+        auto *bar=inlineBar();
+        const bool point=field=="points", spatial=point || field=="pivot";
+        auto *name=new QComboBox;
+        name->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
+        name->setAccessibleName(point?"Attachment name":field);
+        name->setEditable(true);name->setInsertPolicy(QComboBox::NoInsert);
+        name->lineEdit()->setMaxLength(24);
+        name->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        name->setMinimumContentsLength(5);
+        name->lineEdit()->setPlaceholderText(point?"Point name":field+" name");
+        if(point)name->addItems(grid->mark["points"].toObject().keys());
+        else {
+            for(auto v:seq.marks) {
+                auto text=v.toObject()[field].toString();
+                if(!text.isEmpty() && name->findText(text)<0)name->addItem(text);
+            }
+            name->setEditText(grid->mark[field].toString());
+        }
+        bar->insertWidget(0,name,1);
+        name->setVisible(field!="pivot");
+        auto *set=new QPushButton(spatial?"Click pixel":"Set");
+        set->setEnabled(!spatial);
+        bar->insertWidget(1,set);
+        set->setVisible(!point);
+        auto *clear=new QPushButton("Remove");
+        clear->setAccessibleName("Remove "+field);
+        bar->insertWidget(2,clear);
+        const int target=index;
+        auto update=[=](bool remove,QPoint xy={}) {
+            if(index!=target){closeOptions();status->setText("Select the frame and reopen the command.");return;}
+            auto label=name->currentText().trimmed();
+            if((point || !spatial) && label.isEmpty() && (!remove || point)){name->setFocus();return;}
+            QJsonValue value=spatial?QJsonValue(Array{xy.x(),xy.y()}):QJsonValue(label);
+            if(remove)value=QJsonValue::Null;
+            if(point) {
+                Obj points{{label,value}};
+                value=points;
+            }
+            change({{"action","mark"},{"merge",true},{"mark",Obj{{field,value}}}});
+            closeOptions();
+        };
+        connect(clear,&QPushButton::clicked,this,[update]{update(true);});
+        connect(set,&QPushButton::clicked,this,[update]{update(false);});
+        if(spatial) {
+            grid->stamp=[update](QPoint xy){update(false,xy);};
+            grid->dismiss=[this]{closeOptions();};
+            status->setText("Click the pixel grid to place the marker. Esc cancels.");
+        } else connect(name->lineEdit(),&QLineEdit::returnPressed,set,&QPushButton::click);
+        if(field=="pivot")grid->setFocus();else {name->setFocus();name->lineEdit()->selectAll();}
+    }
     void setupFrames() {
         commands->addMenu(frameMenu);
         auto *range=action(frameMenu,"Edit range…","Ctrl+R",[this]{rangeDialog();});
         clearRange=action(frameMenu,"End range","Ctrl+Shift+R",[this]{resetRange();refresh();});
         group(2,"Frame range",{range,clearRange});
+        if(!seq.tile && (seq.prop || seq.frames.first().size()!=QSize(320,240))) {
+            auto marker=[this](QString title,QString field){
+                return action(frameMenu,title,{},[this,field]{frameMarker(field);});
+            };
+            group(2,"Markers",{marker("Name clip…","clip"),marker("Set pivot…","pivot"),
+                               marker("Attachment point…","points"),marker("Frame event…","event")});
+        }
         auto *timing=action(frameMenu,"Frame duration","D",[this]{duration->setFocus();duration->selectAll();});
         timing->setVisible(seq.prop);
         if(seq.prop) {
@@ -795,7 +698,8 @@ class Animator final : public SpritePage {
     void recover() {
         chooseDraft(this,[this](const Obj &entry){
             auto next=seq;
-            if(entry["kind"]!=(seq.tile?"tile":seq.prop?"prop":"character")) {
+            auto kind=seq.tile?"tile":seq.prop?"prop":seq.frames.first().size()==QSize(320,240)?"background":"character";
+            if(entry["kind"]!=kind) {
                 status->setText("Open the matching sprite type first.");return;
             }
             if(seq.prop && !apply)next={};
@@ -869,6 +773,7 @@ class Animator final : public SpritePage {
         QDialog::reject();
     }
 public:
+    void focusFrame(int i){if(i>=0 && i<seq.frames.size())strip->setCurrentRow(i);}
     const auto &spriteActions() const {return actions;}
     SceneRibbon *commandRibbon() const {return ribbon;}
     Animator(QWidget *parent,Sequence draft,Apply fn,int initial)
@@ -1033,31 +938,19 @@ QString shortcutCommand(const Obj &args,Obj &result) {
     return configureKeys(editor.spriteActions(),request,result);
 }
 QString ribbonSettings(const Obj &args,Obj &result) {
-    const auto op=args["operation"].toString("list");
-    const bool preview=args["preview"].toBool();
-    if(op!="list" && op!="ribbon")return "Use list or ribbon for Sprite Animator.";
-    if(op=="list" && args.contains("ribbon"))return "Use operation ribbon to change the sprite ribbon.";
     Sequence seq;
     auto issue=create(seq,{},{});
     if(!issue.isEmpty())return issue;
     Animator editor(nullptr,seq,[](const Sequence &){return QString();},0);
-    auto *bar=editor.commandRibbon();
-    auto changes=args["ribbon"].toObject();
-    if(op=="ribbon") {
-        if(!args["ribbon"].isObject())return "Supply ribbon settings.";
-        if(!preview && !args["confirm"].toBool())return "Changing the ribbon requires confirm=true.";
-        issue=bar->configure(changes.toVariantMap(),preview);
-        if(!issue.isEmpty())return issue;
-    }
-    auto settings=Obj::fromVariantMap(bar->state());
-    if(preview)for(auto i=changes.begin();i!=changes.end();++i)settings[i.key()]=i.value();
-    result={{"ribbon",settings},{"preview",preview},{"groups",Array::fromStringList(bar->groupNames())},
-            {"commands",Array::fromStringList(bar->commandNames())}};
-    return {};
+    return editor.commandRibbon()->settingsCommand(args,result);
 }
 
 void edit(QWidget *parent,Sequence seq,Apply apply,int index,QString target) {
-    if(SpritePage::resume(parent,target))return;
+    if(SpritePage::resume(parent,target)) {
+        auto *shelf=spriteShelf(parent);
+        if(auto *page=dynamic_cast<Animator*>(shelf->form(shelf->currentIndex())))page->focusFrame(index);
+        return;
+    }
     if(parent && apply) {
         apply=[owner=QPointer<QWidget>(parent),apply](const Sequence &draft) {
             if(!owner || owner->property("spriteClosed").toBool())
@@ -1133,9 +1026,13 @@ static void chooseSource(QWidget *parent,const Library &library,Apply apply,QStr
     if(!asset.isEmpty())mesh->setCurrentIndex(mesh->findData(asset));
     else if(mesh->findData("crate")>=0)mesh->setCurrentIndex(mesh->findData("crate"));
     form->addRow("Model",mesh);
+    auto *generate=new QPushButton("Generate 3D model…");
+    form->addRow(generate);
     auto *mode=new QComboBox;
     mode->setAccessibleName("Render mode");
     mode->addItem("Turntable","turntable");mode->addItem("Animation poses","poses");mode->addItem("Still","still");
+    mode->addItem("Directional poses","directions");
+
     form->addRow("Render",mode);
     auto *size=spin("Render size",8,128,32);
     auto *count=spin("Frames",1,16,1);
@@ -1192,10 +1089,13 @@ static void chooseSource(QWidget *parent,const Library &library,Apply apply,QStr
             doc["name"]=name->text();
             spec=Obj{{"document",doc}};
         } else {
-            if(mode->currentData()=="poses") {
+            if(mode->currentData()=="poses" || mode->currentData()=="directions") {
                 spec["first"]=first->value()-1;spec["last"]=last->value()-1;
             }
-            spec["asset"]=mesh->currentData().toString();
+            if(!model) {
+                if(mesh->currentData().canConvert<Obj>())spec["recipe"]=mesh->currentData().toJsonObject();
+                else spec["asset"]=mesh->currentData().toString();
+            }
             spec["mode"]=mode->currentData().toString();
             spec["size"]=size->value();spec["count"]=count->value();
             spec["pose"]=sample->value()-1;spec["front"]=front->currentIndex();
@@ -1211,7 +1111,8 @@ static void chooseSource(QWidget *parent,const Library &library,Apply apply,QStr
         }
         auto frame=draft.frames.first();
         summary->setText(QString("%1 × %2 pixels\n%3 frame%4").arg(frame.width()).arg(frame.height())
-                         .arg(draft.frames.size()).arg(draft.frames.size()==1?"":"s"));
+                         .arg(draft.frames.size()).arg(draft.frames.size()==1?"":"s")+
+                         QString("\n%1 KiB RGBA").arg(frame.width()*frame.height()*draft.frames.size()/256.,0,'f',1));
         hint->setText(kind==3?"Durations round to 120 ms ticks. Import up to 16 consecutive frames.":
                       kind>=4?"Continue drawing with the original layers and frame holds.":kind==2?"The render uses a copy of the model. Edit individual frames after rendering.":
                       kind==1?"Set the dimensions of one frame. Cells are read left to right across each row.":
@@ -1224,28 +1125,38 @@ static void chooseSource(QWidget *parent,const Library &library,Apply apply,QStr
         form->setRowVisible(load,kind==1 || kind>=3);
         load->setText(kind==3?"Choose animation…":kind==4?"Open sprite…":kind==5?"Recover draft…":"Choose PNG…");
         form->setRowVisible(w,kind<2);form->setRowVisible(h,kind<2);
-        bool showRange=kind==3 || (three && mode->currentData()=="poses");
+        bool multi=mode->currentData()=="directions" || mode->currentData()=="walk";
+        bool showRange=kind==3 || (three && (mode->currentData()=="poses" || mode->currentData()=="directions"));
+        form->setRowVisible(generate,!model && (!kind || three));
+        auto *countLabel=qobject_cast<QLabel*>(form->labelForField(count));
+        countLabel->setText(three && multi?"Directions":"Frames");
+        count->setAccessibleName(countLabel->text());
         form->setRowVisible(first,showRange);form->setRowVisible(last,showRange);
         form->setRowVisible(mesh,three && !model);
         for(QWidget *control:QList<QWidget*>{mode,size,front,elevation,outline,limited})form->setRowVisible(control,three);
-        form->setRowVisible(sample,three && mode->currentData()!="poses");
-        form->setRowVisible(count,!kind || (three && turn));
+        form->setRowVisible(sample,three && !multi && mode->currentData()!="poses");
+        form->setRowVisible(count,!kind || (three && (turn || multi)));
         ok->setEnabled(false);debounce.start(100);
     };
     QObject::connect(&debounce,&QTimer::timeout,&d,build);
     auto chooseModel=[=]{
         if(source->currentIndex()!=2)return;
         try {
-            auto doc=model?*model:author::Document::fromAsset(library.value(mesh->currentData().toString()));
+            auto recipe=mesh->currentData().toJsonObject();
+            auto doc=model?*model:!recipe.isEmpty()?author::generate(recipe):
+                     author::Document::fromAsset(library.value(mesh->currentData().toString()));
             const int n=doc.clip.poses.size();
             sample->setMaximum(qMax(1,n));sample->setValue(model?pose+1:1);
             first->setMaximum(qMax(1,n));last->setMaximum(qMax(1,n));
             first->setValue(1);last->setValue(qBound(1,n,16));
-            mode->setCurrentIndex(n>1?1:0);
-            front->setCurrentIndex(doc.clip.front);
+            const bool walking=author::canWalk(doc.generator);
+            if(walking && mode->findData("walk")<0)mode->addItem("Walk cycle","walk");
+            if(!walking && mode->findData("walk")>=0)mode->removeItem(mode->findData("walk"));
+            mode->setCurrentIndex(walking?mode->findData("walk"):n>1?1:!recipe.isEmpty()?2:0);
+            front->setCurrentIndex(walking || !recipe.isEmpty()?1:doc.clip.front);
             elevation->setValue(qRound(doc.clip.elevation));
             if(!name->isModified() && !model) {
-                auto title=library.value(mesh->currentData().toString()).name.left(36);
+                auto title=mesh->currentText().section("  ·  ",0,0).left(36);
                 name->setText(title.replace(QRegularExpression(R"([\/:.])"),"_"));
             }
         } catch(const QString &) { /* The preview reports the model error. */ }
@@ -1301,6 +1212,17 @@ static void chooseSource(QWidget *parent,const Library &library,Apply apply,QStr
             if(source->currentIndex()==kind)readSheet(path);
             else hint->setText("Source type changed. Choose the file again.");
         });
+    });
+    QObject::connect(generate,&QPushButton::clicked,&d,[=,&d,&animation,showPreview=show] {
+        animation.stop();
+        auto recipe=author::pickGenerator(&d,library);
+        if(recipe.isEmpty()) {showPreview();return;}
+        auto base=recipe["kind"].toString()+" "+QString::number(recipe["seed"].toInt());
+        auto label=base;
+        for(int i=2;mesh->findText(label)>=0;++i)label=base+QString(" (%1)").arg(i);
+        mesh->addItem(label,recipe);
+        mesh->setCurrentIndex(mesh->count()-1);
+        source->setCurrentIndex(2);
     });
     QObject::connect(mesh,&QComboBox::currentIndexChanged,&d,chooseModel);
     QObject::connect(mode,&QComboBox::currentIndexChanged,&d,changed);

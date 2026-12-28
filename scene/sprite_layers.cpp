@@ -13,6 +13,27 @@ bool validName(QString s) {
     return !s.trimmed().isEmpty() && s.size()<=64 &&
            std::all_of(s.cbegin(),s.cend(),[](QChar c){return c.isPrint();});
 }
+bool validMark(const Obj &mark,QSize size) {
+    auto valid=[](const QString &s){return s.size()<=24 && s==s.trimmed() && validName(s);};
+    auto inside=[size](QJsonValue v){
+        const auto xy=v.toArray();
+        return xy.size()==2 && xy[0].toInt(-1)>=0 && xy[0].toInt()<=size.width() &&
+               xy[1].toInt(-1)>=0 && xy[1].toInt()<=size.height();
+    };
+    for(auto key:mark.keys()) {
+        auto value=mark[key];
+        if(key=="clip" || key=="event") {
+            if(!valid(value.toString()))return false;
+        } else if(key=="pivot") {
+            if(!inside(value))return false;
+        } else if(key=="points") {
+            auto points=value.toObject();
+            if(!value.isObject() || points.size()>8)return false;
+            for(auto name:points.keys())if(!valid(name) || !inside(points[name]))return false;
+        } else return false;
+    }
+    return true;
+}
 QString part(Sequence &seq,int index,Obj args) {
     const auto selection=args.take("region").toArray();
     if(selection.isEmpty())return seq.modifyCell(index,args);
@@ -57,6 +78,9 @@ QString part(Sequence &seq,int index,Obj args) {
 
 QImage Sequence::composite(int i,const QImage &replacement) const {
     if(layers.isEmpty())return replacement.isNull()?frames[i]:replacement;
+    // A one-layer document must preserve the RGB bytes of transparent pixels.
+    if(layers.size()==1 && layers.first().visible)
+        return replacement.isNull()?layers.first().cells[i]:replacement;
     auto image=clearImage(frames[i].size());
     QPainter p(&image);
     for(int n=0;n<layers.size();++n)if(layers[n].visible)
@@ -76,7 +100,9 @@ Obj Sequence::document() const {
     };
     if(layers.isEmpty())write({"Base",frames});
     else for(const auto &item:layers)write(item);
-    return {{"version",1},{"name",title},{"layer",layer},{"layers",stack},{"holds",times},{"ticks",ticks}};
+    Obj data{{"version",1},{"name",title},{"layer",layer},{"layers",stack},{"holds",times},{"ticks",ticks}};
+    if(!marks.isEmpty())data["marks"]=marks;
+    return data;
 }
 QString Sequence::restore(const Obj &object) {
     Sequence out=*this;
@@ -119,6 +145,9 @@ QString Sequence::restore(const Obj &object) {
         out.names.fill("Loop",times.size());
         out.perFrameReset=true;
     }
+    out.marks=object["marks"].toArray();
+    if(object.contains("marks") && (tile || out.marks.size()!=times.size()))return "Check the frame markers.";
+    for(auto m:out.marks)if(!m.isObject() || !validMark(m.toObject(),size))return "Invalid frame marker.";
     out.flatten();
     if(fresh)out.base=out.frames;
     *this=out;
@@ -168,6 +197,15 @@ QString Sequence::modify(int &index,const Obj &args) {
         const int from=index;
         auto issue=modifyCell(index,command);
         if(!issue.isEmpty())return issue;
+        if(!marks.isEmpty()) {
+            if(op=="blank" || op=="duplicate")marks.insert(index,op=="blank"?Obj{}:marks.at(from).toObject());
+            else if(op=="remove")marks.removeAt(from);
+            else if(op=="reverse") {
+                Array reversed;
+                for(auto m:marks)reversed.prepend(m);
+                marks=reversed;
+            } else marks.insert(index,marks.takeAt(from));
+        }
         for(auto &item:layers) {
             if(op=="blank" || op=="duplicate") {
                 auto copy=op=="blank"?clearImage(frames[0].size()):item.cells[from];
@@ -182,6 +220,30 @@ QString Sequence::modify(int &index,const Obj &args) {
     }
     int last=args.contains("through")?args["through"].toInt(-1):index;
     if(last<index || last>=frames.size())return "Choose a valid inclusive frame range.";
+    if(op=="mark") {
+        if(tile || (!prop && frames.first().size()==QSize(320,240)) || !args["mark"].isObject())return "Provide frame markers for a sprite.";
+        auto next=marks;
+        if(next.isEmpty())for(int i=0;i<frames.size();++i)next.append(Obj{});
+        auto patch=args["mark"].toObject();
+        for(int i=index;i<=last;++i) {
+            auto m=args["merge"].toBool()?next.at(i).toObject():Obj{};
+            for(auto k:patch.keys()) {
+                if(k=="points" && args["merge"].toBool() && patch[k].isObject()) {
+                    auto points=m[k].toObject(),edits=patch[k].toObject();
+                    for(auto label:edits.keys()) {
+                        if(edits[label].isNull())points.remove(label);
+                        else points[label]=edits[label];
+                    }
+                    if(points.isEmpty())m.remove(k);else m[k]=points;
+                } else if(patch[k].isNull())m.remove(k);
+                else m[k]=patch[k];
+            }
+            if(!validMark(m,frames[i].size()))return "Use names up to 24 letters and points inside the frame.";
+            next[i]=m;
+        }
+        marks=std::all_of(next.cbegin(),next.cend(),[](QJsonValue m){return m.toObject().isEmpty();})?Array{}:next;
+        return {};
+    }
     if(args.contains("region") && args["region"].toArray().size()!=4)return "Provide x, y, width and height.";
     auto pixels=args;
     pixels.remove("hold");pixels.remove("ticks");

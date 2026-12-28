@@ -7,7 +7,7 @@
 #include "studio_icons.hpp"
 #include "event_dialog.hpp"
 #include "node_canvas.hpp"
-#include <QInputDialog>
+#include "draft_input.hpp"
 #include <QMessageBox>
 #include <QToolButton>
 #include <QJsonDocument>
@@ -949,7 +949,8 @@ bool ObjectNodes::removePreset(QWidget *parent,const QString &name) {
     return false;
 }
 
-bool ObjectNodes::useOnProp(const Preset &preset) {
+void ObjectNodes::useOnProp(const Preset &preset,std::function<void()> done) {
+    QList<QUuid> ids;
     QStringList choices;
     QList<int> targets;
     const auto contacts=physicalRuleTargets(scene.rules);
@@ -960,27 +961,35 @@ bool ObjectNodes::useOnProp(const Preset &preset) {
         if (!obj.event.trigger.isEmpty() || contacts.contains(obj.id)) label+="  (replace behavior)";
         choices << label;
         targets << i;
+        ids << obj.id;
     }
     if (choices.isEmpty()) {
-        QMessageBox::information(this,"Choose a prop","Add or unlock a free prop first.");
-        return false;
+        summary->setText("Add or unlock a free prop first.");
+        return;
     }
-    bool accepted=false;
-    const auto choice=QInputDialog::getItem(this,preset.name,preset.description+"\n\nUse on prop",
-        choices,qMax(0,targets.indexOf(index)),false,&accepted);
-    if (!accepted || !choices.contains(choice)) return false;
-    const auto chosen=targets.at(choices.indexOf(choice));
-    if (selectObject) selectObject(chosen);
-    return index==chosen && applyPreset(preset);
+    draft_input::choice(this,preset.name,preset.description+"\n\nUse on prop",choices,qMax(0,targets.indexOf(index)),
+        [this,preset,ids,done](QString,int row)->QString {
+        if(row<0 || row>=ids.size())return "Choose a prop.";
+        const auto chosen=scene.objectIndex(ids[row]);
+        if(chosen<0)return "This prop is no longer available.";
+        const auto &obj=scene.objects.at(chosen);
+        if(!obj.selectable() || obj.placement || obj.terrain || (scene.arena && obj.asset=="humanoid"))
+            return "This prop is no longer available.";
+        if(selectObject)selectObject(chosen);
+        if(index!=chosen || !applyPreset(preset,done))return "No changes applied. Check the selected prop.";
+        return {};
+    });
 }
 
-bool ObjectNodes::applyPreset(const Preset &preset) {
+bool ObjectNodes::applyPreset(const Preset &preset,std::function<void()> done) {
     if(index<0 || index>=scene.objects.size())return false;
-    const auto token=target.lock();
-    ObjectEvent next;
-    auto configured=preset;
-    if(!token || !chooseEvent(this,configured,manifest,next) || token!=target.lock())return false;
-    return install(next,configured.data.toObject());
+    return chooseEvent(this,preset,manifest,[this,token=target,original=event.json(),rules=scene.rules,done]
+        (const ObjectEvent &next,const QJsonObject &data){
+        if(!token.lock() || token.lock()!=target.lock() || original!=event.json() || rules!=scene.rules)return false;
+        if(!install(next,data))return false;
+        if(done)done();
+        return true;
+    });
 }
 
 void ObjectNodes::choosePreset() {
@@ -1016,9 +1025,9 @@ void ObjectNodes::choosePreset() {
         const auto *selected=browser->current();
         if (!selected || !selected->available) return;
         const auto copy=*selected;
-        if(!applyPreset(copy))return;
-        browser->used(copy);
-        dialog.accept();
+        applyPreset(copy,[guard=QPointer<QDialog>(&dialog),browser,copy]{
+            if(guard){browser->used(copy);guard->accept();}
+        });
     };
     connect(use,&QPushButton::clicked,&dialog,apply);
     connect(browser->list,&QTreeWidget::itemActivated,&dialog,apply);
@@ -1038,20 +1047,24 @@ void ObjectNodes::choosePreset() {
 void ObjectNodes::saveGroup() {
     if (index<0 || !hasBehavior(scene,scene.objects[index]) || !event.destination.isEmpty() || !event.openTarget.isNull()) return;
     if(pendingRules && pendingRules()) {summary->setText("Apply scene rules before saving a group.");return;}
-    const auto name=QInputDialog::getText(this,"Save Group","Name for this object behavior").trimmed();
-    if (name.isEmpty()) return;
-    if (name.size()>48 || builtinName(name,true) || savedEvents().keys().contains(name,Qt::CaseInsensitive)) {
-        summary->setText("Choose a unique name of up to 48 characters.");
-        return;
-    }
-    auto groups=savedEvents();
-    QJsonObject data;
-    auto error=saveBehaviorComponent(manifest,name,scene,scene.objects[index],event,data,false);
-    if(!error.isEmpty()){summary->setText(error);return;}
-    groups.insert(name,data);
-    QSettings settings("PicoGameEngine","SceneStudio");
-    settings.setValue(objectGroups,QJsonDocument(groups).toJson(QJsonDocument::Compact));
-    settings.sync();
-    if (settings.status()!=QSettings::NoError) {summary->setText("Could not save group.");return;}
-    summary->setText("Saved in Start from…");
+    draft_input::text(this,"Save Group","Name for this object behavior",{},
+        [this,token=target,original=event.json(),rules=scene.rules](QString name)->QString {
+            if(!token.lock() || token.lock()!=target.lock() || index<0 || index>=scene.objects.size() ||
+               event.json()!=original || scene.rules!=rules || (pendingRules && pendingRules()))
+                return "The selected behavior changed. Reopen Save Group.";
+            if (name.size()>48 || builtinName(name,true) || savedEvents().keys().contains(name,Qt::CaseInsensitive)) {
+                return "Choose a unique name of up to 48 characters.";
+            }
+            auto groups=savedEvents();
+            QJsonObject data;
+            auto error=saveBehaviorComponent(manifest,name,scene,scene.objects[index],event,data,false);
+            if(!error.isEmpty())return error;
+            groups.insert(name,data);
+            QSettings settings("PicoGameEngine","SceneStudio");
+            settings.setValue(objectGroups,QJsonDocument(groups).toJson(QJsonDocument::Compact));
+            settings.sync();
+            if (settings.status()!=QSettings::NoError) return "Could not save group.";
+            summary->setText("Saved in Start from…");
+            return {};
+    });
 }

@@ -1,0 +1,186 @@
+{
+    "adventure": {
+        "background": "assets/graphics/room6-6108c0543031a145.png",
+        "cast": [
+        ],
+        "id": 6,
+        "look": [
+            [
+                25,
+                92,
+                "Courtyard",
+                "Pip: From this side the door says 'Push'. From the other side it says 'Pull'.|Pip: Someone here knows what they're doing."
+            ],
+            [
+                22,
+                57,
+                "Sunlit window",
+                "Pip: The sun comes in here for exactly nine minutes a day. The cat's never missed it.",
+                "Pip: We haven't got a cat. That's what worries me."
+            ],
+            [
+                65,
+                75,
+                "Sword in the stone",
+                "Pip: The grip's worn smooth where generations of young men have had a really good go."
+            ],
+            [
+                43,
+                156,
+                "Moss",
+                "Pip: Tiny green cushion. In case a very small king gets tired on the way up."
+            ],
+            [
+                98,
+                69,
+                "Spears",
+                "Pip: They used to let us borrow those for the school sports. Until the high jump."
+            ],
+            [
+                127,
+                48,
+                "Shields",
+                "Pip: A lion, an eagle and three little flowers. Guess which regiment never got sent to the front."
+            ],
+            [
+                171,
+                113,
+                "Chain mail",
+                "Pip: One broken link and your whole afternoon comes unravelled.",
+                "Pip: Ah. That's what the little envelope of spare links was for."
+            ],
+            [
+                173,
+                43,
+                "Eagle crest",
+                "Pip: Dad was the model for that eagle. Just the legs."
+            ],
+            [
+                151,
+                96,
+                "Helmets",
+                "Pip: You can tell which one's the captain's. His has a handle for lifting him off his horse."
+            ],
+            [
+                195,
+                79,
+                "Red plume",
+                "Pip: That feather cost the lives of three men. The goose was fine."
+            ],
+            [
+                254,
+                124,
+                "Rope",
+                "Pip: There are two loose ends. One's mine. I was supposed to be sweeping."
+            ],
+            [
+                282,
+                141,
+                "Roped crate",
+                "Pip: The little pictures say 'This way up', 'Keep dry' and 'Do not let Pip open'."
+            ],
+            [
+                279,
+                53,
+                "Halberds",
+                "Pip: A spear with an axe on the end. Someone was playing both teams in the school sports."
+            ]
+        ],
+        "name": "Armoury",
+        "spots": [
+            {
+                "name": "Courtyard",
+                "rules": [
+                    [
+                        "Go to Courtyard",
+                        "",
+                        "@1",
+                        ""
+                    ]
+                ],
+                "x": 20
+            },
+            {
+                "name": "Sword in the stone",
+                "rules": [
+                    [
+                        "Pull the sword",
+                        "!pulled",
+                        "pulled",
+                        "Pip: Hnnnng!|Stone: No.|Pip: Fair enough."
+                    ],
+                    [
+                        "Take the stone",
+                        "pulled !rock",
+                        "rock Sword_and_stone",
+                        "Pip: The sword doesn't budge. The stone, however...|Pip: I'm not going to question the carrying capacity of this bag if you don't.|Stone: Neither am I."
+                    ],
+                    [
+                        "Examine the plinth",
+                        "rock",
+                        "",
+                        "Pip: They keep a spare for the tourists."
+                    ]
+                ],
+                "x": 70
+            },
+            {
+                "name": "Shields",
+                "rules": [
+                    [
+                        "Inspect coat of arms",
+                        "",
+                        "crest",
+                        "Pip: A chicken rampant on a field of gravy.|Pip: That's either the old royal line or the lunch menu."
+                    ]
+                ],
+                "x": 134
+            },
+            {
+                "name": "Helmets",
+                "rules": [
+                    [
+                        "Shout into a helmet",
+                        "",
+                        "",
+                        "Pip: HELLO!|Helmet: He's out.|Pip: Sorry."
+                    ],
+                    [
+                        "Try one on",
+                        "",
+                        "",
+                        "Pip: The point of the hat sticks out through the visor. I look like a siege engine."
+                    ]
+                ],
+                "x": 186
+            },
+            {
+                "name": "Roped crate",
+                "rules": [
+                    [
+                        "Untie knot",
+                        "!crate",
+                        "",
+                        "Rope: AUTHENTICATE.|Pip: Please?|Rope: INCORRECT. TWO ATTEMPTS REMAIN.|Pip: I'll need something sharp. And royal."
+                    ],
+                    [
+                        "*Sword_and_stone",
+                        "!crate",
+                        "crate silk Empty_kit Trousers -Sword_and_stone",
+                        "Pip: I'll just swing the whole thing.|Rope: AUTHENTICAAAAA...|Pip: One emergency kit, completely empty. And a pair of ceremonial trousers.|Pip: The tag says to use the kit on the kitchen block once I've got the ingredients."
+                    ],
+                    [
+                        "Read packing slip",
+                        "crate",
+                        "",
+                        "Pip: 'Contents insured against fire, theft and acts of apprentice.'|Pip: Fair."
+                    ]
+                ],
+                "x": 265
+            }
+        ]
+    },
+    "assetProject": "8ec69eb7-ff91-4d30-a967-9a8954633613",
+    "sceneVersion": 12,
+    "version": 11
+}

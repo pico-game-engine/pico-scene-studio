@@ -11,7 +11,7 @@
 #include "cutscene.hpp"
 #include <QDropEvent>
 #include <QDirIterator>
-#include <QInputDialog>
+#include "draft_input.hpp"
 #include <QJsonDocument>
 #include <QLineEdit>
 #include <QMenu>
@@ -19,6 +19,7 @@
 #include <QPushButton>
 #include <QShortcut>
 #include <QToolButton>
+#include <QToolTip>
 #include <QVBoxLayout>
 
 namespace {
@@ -312,7 +313,7 @@ QJsonArray ProjectExplorer::levelItems(const QString &room,const Scene &level,co
         for(auto raw:king::entries(level.adventure,manifest)) {
             auto item=raw.toObject();
             item["room"]=room;
-            auto section=QStringList{"Interactions","Look around","Characters","Prop sprites"}.at(item["mode"].toInt());
+            auto section=QStringList{"Interactions","Look around","Characters","Prop sprites","Opening, endings and hints"}.at(item["mode"].toInt());
             addItem(section,"adventure",item["name"].toString(),item);
         }
         return items;
@@ -469,7 +470,7 @@ void ProjectExplorer::populate(const Arr &items) {
         return item;
     };
     auto *root=tree->invisibleRootItem();
-    for(QString title:{"Levels","Screens","Interactions","Look around","Characters","Prop sprites","Objects","Cutscenes","Music & Sounds","Prefabs","Assets"}) {
+    for(QString title:{"Levels","Screens","Interactions","Look around","Characters","Prop sprites","Opening, endings and hints","Objects","Cutscenes","Music & Sounds","Prefabs","Assets"}) {
         const auto kind=title=="Levels"?"levels":"section";
         auto *item=row(root,title,{{"kind",kind},{"name",title}},title=="Levels"?Mark::Map:title=="Music & Sounds"?Mark::Audio:Mark::Group);
         sections[title]=item;
@@ -493,7 +494,8 @@ void ProjectExplorer::populate(const Arr &items) {
         if(kind=="level") {
             parent=groups.value(data["group"].toString(),groups.value({}));
             if(room==opening)text+="  ·  Opening";
-        } else if(!room.isEmpty())text+="  ·  "+label(room)+"  #"+QString::number(data["index"].toInt()+1);
+        } else if(kind=="adventure" && data["mode"]==4)text+="  ·  "+label(room);
+        else if(!room.isEmpty())text+="  ·  "+label(room)+"  #"+QString::number(data["index"].toInt()+1);
         else if(data.contains("flowId"))text+="  ·  "+data["flowId"].toString();
         else if(data.contains("type"))text+="  ·  "+data["type"].toString();
         auto *item=row(parent,text,data,kind=="level"?Mark::Floor:kind=="flow"?Mark::Link:kind=="music" || kind=="sound"?Mark::Music:Mark::List);
@@ -636,9 +638,40 @@ void ProjectExplorer::showMenu(Obj item,QPoint position,bool tab) {
             };
             if(item["mode"]==2 || item["mode"]==3) {
                 direct("Edit sprite and animation…","sprite");
+                if(item["mode"]==2)direct("Character motion…","motion");
+                auto frames=item.value("frames").toArray();
+                if(!frames.isEmpty()) {
+                    auto *picker=menu.addMenu("Edit frame");
+                    for(int i=0;i<frames.size();++i) {
+                        auto label=frames.at(i).toString().replace("&","&&");
+                        picker->addAction(QString::number(i+1)+(label.isEmpty()?QString():" · "+label),
+                            this,[this,item,i]() mutable {
+                                item["editor"]="sprite";item["frame"]=i;
+                                command("open",item);
+                            });
+                    }
+                }
                 direct("Interaction and nodes…","interaction");
-            } else if(item["mode"]==0)direct("Edit action nodes","nodes");
-            if(active)direct("Remove adventure entry…","remove");
+            } else if(item["mode"]==0) {
+                direct("Edit action nodes","nodes");
+                auto *lines=menu.addMenu("Edit dialogue");
+                auto *shots=menu.addMenu("Edit cutscene");
+                auto labels=item.value("choices").toArray();
+                for(int r=0;r<labels.size();++r)
+                    shots->addAction(QString::number(r+1)+" · "+labels.at(r).toString().replace("&","&&"),
+                        this,[this,item,r]() mutable {
+                            item["editor"]="cinematic";item["rule"]=r;command("open",item);
+                        });
+                for(int r=0;r<labels.size();++r)
+                    lines->addAction(QString::number(r+1)+" · "+labels.at(r).toString().replace("&","&&"),
+                        this,[this,item,r]() mutable {
+                            item["editor"]="dialogue";item["rule"]=r;command("open",item);
+                        });
+            }
+            if(item["mode"]==4)direct("Edit opening and endings…","story");
+            direct("Bitmap Font Designer","font");
+            if(active && item["mode"]!=4)direct("Remove adventure entry…","remove");
+            if(active && item["mode"]==4 && item["index"]!=0)direct("Remove story…","remove");
         }
         if(kind=="prop" && blocked.isEmpty()) {
             if(item.value("objectNodes").toBool())option("Open Node Editor","nodes");
@@ -685,51 +718,65 @@ void ProjectExplorer::command(QString action,Obj item) {
         return;
     }
     if(action!="addGroup" && action!="undo" && action!="redo" && kind!="group" && kind!="level")return;
-    Obj request;
+    auto submit=[this,kind,room,group,project=manifest](QString action,Obj request) mutable ->QString{
+        if(project!=manifest)return "Project changed. Reopen this command.";
+        if(action=="rename" || action=="move" || action=="removeGroup") {
+            if(kind=="group")request["group"]=group;
+            else request["room"]=room;
+        }
+        request["operation"]=action;
+        request["confirm"]=true;
+        Obj result;
+        const auto issue=organize(request,result);
+        if(!issue.isEmpty())return issue;
+        if(action!="addGroup" && action!="rename" && action!="move")return {};
+        if(action=="addGroup" || kind=="group") {
+            auto parent=action=="rename"?parentOf(group):request["parent"].toString();
+            group=join(parent,action=="move"?group.section('/',-1):request["name"].toString());
+            room.clear();
+        }
+        search->clear();
+        for(QTreeWidgetItemIterator it(tree);*it;++it) {
+            const auto data=dataOf(*it);
+            if(room.isEmpty() ? data["kind"]=="group" && data["group"]==group : data["kind"]=="level" && data["room"]==room) {
+                for(auto *p=(*it)->parent();p;p=p->parent())p->setExpanded(true);
+                tree->setCurrentItem(*it);
+                tree->scrollToItem(*it);
+                break;
+            }
+        }
+        return {};
+    };
     if(action=="addGroup" || action=="rename") {
         const auto initial=action=="addGroup"?QString():kind=="group"?group.section('/',-1):label(room);
-        auto text=QInputDialog::getText(this,action=="addGroup"?"New group":"Rename",
+        draft_input::text(this,action=="addGroup"?"New group":"Rename",
             action=="rename" && kind=="level"?"Level display name (keeps the file and links)":"Group name",
-            QLineEdit::Normal,initial).trimmed();
-        if(text.isEmpty())return;
-        request["name"]=text;
-        if(action=="addGroup")request["parent"]=group;
-    } else if(action=="remove") {
-        if(QMessageBox::question(this,"Remove group","Remove “"+group+"” and move its contents up one level?",
-           QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes)return;
-        action="removeGroup";
-    } else if(action=="choose") {
+            initial,[=](QString text) mutable ->QString{
+                if(action=="rename" && kind=="level" && label(room)!=initial)return "Level changed. Reopen Rename.";
+                Obj request{{"name",text}};
+                if(action=="addGroup")request["parent"]=group;
+                return submit(action,request);
+            });
+        return;
+    }
+    if(action=="choose") {
         const auto groups=destinations(item);
         if(groups.isEmpty())return;
         QStringList choices;
         for(const auto &g:groups)choices<<(g.isEmpty()?"Levels":"Levels / "+g);
-        auto choice=QInputDialog::getItem(this,"Move to group","Destination",choices,0,false);
-        if(choice.isEmpty())return;
-        request["parent"]=groups[choices.indexOf(choice)];action="move";
-    } else if(action=="move")request["parent"]=item["parent"];
-    if(action=="rename" || action=="move" || action=="removeGroup") {
-        if(kind=="group")request["group"]=group;
-        else request["room"]=room;
+        draft_input::choice(this,"Move to group","Destination",choices,0,[=](QString,int row) mutable ->QString{
+            if(!destinations(item).contains(groups[row]))return "Destination changed. Choose another group.";
+            return submit("move",{{"parent",groups[row]}});
+        });
+        return;
     }
-    request["operation"]=action;
-    request["confirm"]=true;
-    Obj result;
-    const auto issue=organize(request,result);
-    if(!issue.isEmpty()){QMessageBox::warning(this,"Project Explorer",issue);return;}
-    if(action!="addGroup" && action!="rename" && action!="move")return;
-    if(action=="addGroup" || kind=="group") {
-        auto parent=action=="rename"?parentOf(group):request["parent"].toString();
-        group=join(parent,action=="move"?group.section('/',-1):request["name"].toString());
-        room.clear();
+    if(action=="remove") {
+        if(QMessageBox::question(this,"Remove group","Remove “"+group+"” and move its contents up one level?",
+           QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes)return;
+        action="removeGroup";
     }
-    search->clear();
-    for(QTreeWidgetItemIterator it(tree);*it;++it) {
-        const auto data=dataOf(*it);
-        if(room.isEmpty() ? data["kind"]=="group" && data["group"]==group : data["kind"]=="level" && data["room"]==room) {
-            for(auto *p=(*it)->parent();p;p=p->parent())p->setExpanded(true);
-            tree->setCurrentItem(*it);
-            tree->scrollToItem(*it);
-            break;
-        }
-    }
+    Obj request;
+    if(action=="move")request["parent"]=item["parent"];
+    const auto issue=submit(action,request);
+    if(!issue.isEmpty())QToolTip::showText(tree->mapToGlobal(tree->rect().center()),issue,tree);
 }

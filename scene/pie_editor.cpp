@@ -135,7 +135,10 @@ class EditorWheel final : public QWidget {
 }
 
 void editPieMenus(QWidget *parent) {
+    if(ToolForm::resume(parent,"PieEditor"))return;
     auto &dialog=*new ToolForm(parent);
+    dialog.setObjectName("PieEditor");
+    dialog.setProperty("workspaceTool",true);
     dialog.setWindowTitle("Pie Menu Editor");
     auto *outer = new QVBoxLayout(&dialog);
     auto *contextRow = new QHBoxLayout;
@@ -247,9 +250,6 @@ void editPieMenus(QWidget *parent) {
         for (auto ctx : contexts)
             if (draft[int(ctx)] != original[int(ctx)]) savePie(ctx,draft[int(ctx)]);
     });
-    // A modal settings window blocks the main tool shelf.
-    if(parent && parent->isModal()) {
-        dialog.exec();
-        dialog.deleteLater();
-    } else dialog.present();
+    dialog.present();
+    context->setFocus();
 }

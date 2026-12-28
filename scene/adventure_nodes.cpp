@@ -1,4 +1,6 @@
 #include "king_workspace.hpp"
+#include "adventure_motion.hpp"
+#include "adventure_dialogue.hpp"
 #include "tool_form.hpp"
 #include "studio_tools.hpp"
 #include "king.hpp"
@@ -24,7 +26,7 @@ constexpr Operation catalog[]={
     {"has","Require",1,""},{"missing","Require absent",1,"!"},
     {"say","Dialogue",3,""},{"give","Give item or set flag",2,""},
     {"take","Take item or clear flag",2,"-"},{"go","Go to room",2,"@"},
-    {"end","Complete level",2,"end"}
+    {"end","Complete level",2,"end"},{"motion","Character motion",2,"~"}
 };
 QStringList words(QJsonValue v) {return v.toString().split(' ',Qt::SkipEmptyParts);}
 QString layoutKey(const Obj &node) {
@@ -53,6 +55,9 @@ Obj graph(const Obj &room,const Array &rooms) {
     for(int s=0;s<spots.size();++s) {
         auto spot=spots[s].toObject();
         auto rules=spot["rules"].toArray();
+        QHash<QString,int> speakers;
+        QList<QPair<int,QString>> replies;
+        const bool royal=rooms.at(0).toObject()["illustrated"].toBool();
         for(int r=0;r<rules.size();++r) {
             auto rule=rules[r].toArray();
             int input=-1,column=0;
@@ -62,7 +67,7 @@ Obj graph(const Obj &room,const Array &rooms) {
                     auto value=values[token];
                     int kind=field==0 ? (value.startsWith('*')?1:0) :
                              field==1 ? (value.startsWith('!')?3:2) :
-                             field==3 ? 4 : value=="end"?8:value.startsWith('@')?7:value.startsWith('-')?6:5;
+                             field==3 ? 4 : value.startsWith('~')?9:value=="end"?8:value.startsWith('@')?7:value.startsWith('-')?6:5;
                     auto op=catalog[kind];
                     value.remove(0,int(strlen(op.prefix)));
                     auto display=value;
@@ -84,6 +89,35 @@ Obj graph(const Obj &room,const Array &rooms) {
                     Obj node{{"index",index},{"input",input},{"op",op.op},{"title",title},
                         {"value",value},{"display",display},{"spot",s},{"name",spot["name"]},
                         {"rule",r},{"field",field},{"token",token}};
+                    const auto meta=rule.at(4).toObject();
+                    if(field==3) {
+                        node["dialogue"]=dialogue::read(rule);
+                        if(!meta.isEmpty()) {
+                            speakers[meta["id"].toString()]=index;
+                            auto line=dialogue::summary(room,rule,royal);
+                            if(!line.isEmpty())node["display"]=line;
+                        }
+                    }
+                    if(!field && !meta.isEmpty()) {
+                        if(meta.contains("parent")) {
+                            replies.append({index,meta["parent"].toString()});
+                            node["title"]="Reply";
+                        }
+                        if(meta["verb"]=="Give") {
+                            node["title"]="Give";
+                            node["display"]=display+" → "+dialogue::speakerName(room,meta["recipient"].toInt(),royal);
+                        } else if(meta["verb"]=="Combine") {
+                            node["title"]="Combine";
+                            node["display"]=display+" + "+meta["pair"].toString()+" → "+meta["result"].toString();
+                        }
+                        if(meta["once"].toBool())node["title"]=node.value("title").toString()+" once";
+                        if(meta["fallback"].toBool())node["title"]="Fallback";
+                    }
+                    if(kind==9) {
+                        auto cue=parseCue(value);
+                        node["cue"]=cue;
+                        node["display"]=describeCue(room,cue,rooms.at(0).toObject()["illustrated"].toBool());
+                    }
                     auto pos=room["nodeLayout"].toObject()[layoutKey(node)].toArray();
                     node["x"]=pos.at(0).toDouble(column++*215);
                     node["y"]=pos.at(1).toDouble(r*132);
@@ -92,7 +126,30 @@ Obj graph(const Obj &room,const Array &rooms) {
                 }
             }
         }
+        // Lay out reply branches after the speaker, including nested choices.
+        // Leave manually positioned nodes at their saved coordinates.
+        for(auto pair:replies) {
+            auto trigger=result.at(pair.first).toObject();
+            trigger["input"]=speakers.value(pair.second,-1);
+            result[pair.first]=trigger;
+            int depth=0;
+            auto id=pair.second;
+            while(speakers.contains(id) && depth<rules.size()) {
+                auto parent=result.at(speakers.value(id)).toObject();
+                depth+=1;
+                id=parent["dialogue"].toObject()["parent"].toString();
+            }
+            for(int i=pair.first;i<result.size();++i) {
+                auto node=result.at(i).toObject();
+                if(node["rule"]!=trigger["rule"])break;
+                if(!room["nodeLayout"].toObject().contains(layoutKey(node))) {
+                    node["x"]=node.value("x").toDouble()+depth*430;
+                    result[i]=node;
+                }
+            }
+        }
     }
+    types.append(Obj{{"op","reply"},{"title","Add reply…"},{"field",0}});
     return {{"nodes",result},{"catalog",types},{"destinations",rooms}};
 }
 
@@ -108,6 +165,14 @@ QString changeNode(Obj &room,const Array &rooms,const QString &operation,const O
     auto row=rules[r].toArray();
     bool add=operation=="graph.add_step",erase=operation=="graph.remove";
     if(!add && !erase && operation!="graph.update_node") return "Unknown adventure graph operation.";
+    if(!erase && (args.contains("dialogue") || args["op"]=="reply")) {
+        if(!args["dialogue"].isObject() || (add?args["op"]!="reply":field!=3) ||
+           args.contains("value") || args.contains("cue") || args.contains("input") || args.contains("x") || args.contains("y"))
+            return "Edit a Dialogue node or add a reply with a dialogue object.";
+        return dialogue::change(room,rooms,node,args["dialogue"].toObject(),add);
+    }
+    if(args.contains("cue") && (args.contains("input") || args.contains("x") || args.contains("y")) && !erase)
+        return "Edit the motion cue separately from moving the node.";
     if(operation=="graph.update_node" && (args.contains("x") || args.contains("y"))) {
         if(args.contains("input") || args.contains("op") || args.contains("value"))return "Move nodes separately.";
         auto x=args["x"],y=args["y"];
@@ -140,21 +205,29 @@ QString changeNode(Obj &room,const Array &rooms,const QString &operation,const O
         auto issue=validateRoom(room);
         return issue.isEmpty()?checkExits(room,rooms):issue;
     }
+    if(erase && field==0)return dialogue::removeAction(room,s,r);
     if(add || (erase && field!=3))resetLayout(room,s);
     auto name=args["op"].toString(node["op"].toString());
     auto value=args["value"].toString(node["value"].toString());
+    if(!erase && args.contains("cue")) {
+        if(name!="motion" || args.contains("value"))return "Supply a cue only for Character motion.";
+        value=cueText(args["cue"].toObject());
+    }
     const Operation *type=nullptr;
     for(auto &op:catalog) if(name==op.op) type=&op;
     if(!type || (!add && type->field!=field) || (add && type->field!=1 && type->field!=2))
         return "Choose a compatible adventure operation.";
     field=type->field;
-    if(erase && field==0) return "Remove this action in the interaction list.";
     if(name=="end")value.clear();
     if(!erase && ((field==1 || field==2 || name=="use") && name!="end" &&
         (value.isEmpty() || value.contains(' ') || !value[0].isLetterOrNumber() || value=="end")))
         return "Choose a single flag, item or room.";
     if(!erase && name=="interact" && value.startsWith('*'))return "Choose Use item for inventory triggers.";
     QString encoded=QString::fromLatin1(type->prefix)+value;
+    if(field==3 && row.size()>4 && erase) {
+        auto meta=row.at(4).toObject();
+        meta["pages"]=Array{};meta.remove("repeat");row[4]=meta;
+    }
     if(field==0 || field==3) row[field]=erase?QString():encoded;
     else {
         auto values=words(row[field]);
@@ -196,6 +269,9 @@ void Workspace::removeNode(Obj node) {
 }
 
 void Workspace::nodeDialog(Obj node,bool add,QString operation) {
+    if((!add && node["op"]=="say") || operation=="reply" || operation=="dialogue") {
+        editDialogue(node["spot"].toInt(),node["rule"].toInt(),operation=="reply");return;
+    }
     QString issue;
     auto rooms=roomList(manifest,issue);
     auto &dialog=*new ToolForm(this);
@@ -223,13 +299,20 @@ void Workspace::nodeDialog(Obj node,bool add,QString operation) {
     auto text=new QPlainTextEdit;
     form->addRow("Value",value);
     form->addRow("Pages",text);
+    auto cue=new CueFields(room,node,illustrated(manifest,room));
+    form->addRow(cue);
     const auto items=projectItems(room,rooms);
-    const bool blank=projectInfo(manifest)["blankAdventure"].toBool();
+    const bool blank=!illustrated(manifest,room);
     auto update=[=]{
         auto op=kind->currentData().toString();
         auto original=!add && node["op"]==op ? node["value"].toString() : QString();
-        tip->setVisible(blank && op!="say" && op!="interact" && op!="go" && op!="end");
-        form->setRowVisible(value,op!="say" && op!="end");
+        // Inverting a requirement should keep its exact flag or item.
+        if((op=="has" || op=="missing") && value->currentIndex()>=0 &&
+           value->currentText()==value->itemText(value->currentIndex()))
+            original=value->currentData().toString();
+        form->setRowVisible(cue,op=="motion");
+        tip->setVisible(blank && op!="motion" && op!="say" && op!="interact" && op!="go" && op!="end");
+        form->setRowVisible(value,op!="motion" && op!="say" && op!="end");
         form->setRowVisible(text,op=="say");
         text->setPlainText(QString(original).replace('|','\n'));
         value->clear();
@@ -285,12 +368,12 @@ void Workspace::nodeDialog(Obj node,bool add,QString operation) {
         if(!valid())return;
         auto op=kind->currentData().toString();
         auto v=op=="say"?text->toPlainText().replace('\n','|'):op=="go"?value->currentData().toString():value->currentText();
-        if(op!="say" && op!="go" && op!="interact" && op!="end") {
+        if(op=="motion")v=cue->value();
+        else if(op!="say" && op!="go" && op!="interact" && op!="end") {
             if(value->currentIndex()>=0 && value->currentText()==value->itemText(value->currentIndex()))v=value->currentData().toString();
             else if(!v.isEmpty() && !v.startsWith("flag_")) {
                 v=v.simplified().replace(' ','_');
-                const auto match=items.indexOf(v);
-                if(match<0)v="flag_"+v;
+                if(value->findData(v)<0 && !items.contains(v))v="flag_"+v;
             }
         }
         auto draft=room;

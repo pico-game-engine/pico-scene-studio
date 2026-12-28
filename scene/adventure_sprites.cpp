@@ -30,7 +30,7 @@ struct Clip : Sequence {
         key=id;
         QString issue;
         Graphics local;
-        local.blank=projectInfo(manifest)["blankAdventure"].toBool();
+        local.blank=!illustrated(manifest,room);
         QScopedValueRollback<Graphics*> scope(graphics,&local);
         auto loadArt=[&](QString type,int from,int count) {
             if(local.blank)return;
@@ -38,7 +38,10 @@ struct Clip : Sequence {
                 auto file=type+QString::number(i)+".png";
                 QString problem;
                 auto image=readGraphic(manifest,file,problem);
-                if(image.isNull()) image=QImage(":/examples/King/assets/graphics/"+file);
+                if(image.isNull()) {
+                    if(projectInfo(manifest)["blankAdventure"].toBool()){issue=problem;return;}
+                    image=QImage(":/examples/King/assets/graphics/"+file);
+                }
                 local.images.insert(file,image);
             }
         };
@@ -46,6 +49,7 @@ struct Clip : Sequence {
             prop=false;
             loadArt("cast",0,6);
             loadArt("action",0,8);
+            if(!issue.isEmpty())return issue;
             base=local.blank ? QList<QImage>(46,canvas(44,56)) : playerFrames();
             for(int i=0;i<base.size();++i)
                 names<<(i<4?"Walk right":i<6?"Idle":i<10?"Walk left":i<14?"Pick up":i<18?"Talk":
@@ -66,6 +70,7 @@ struct Clip : Sequence {
                 if(actorId<6 || actorId>15)return "Unknown character.";
                 loadArt("cast",actorId,1);
                 if(actorId==7 || actorId==8 || actorId==12)loadArt("walk",actorId==8?0:actorId==7?4:8,4);
+                if(!issue.isEmpty())return issue;
                 base=actor(actorId,0,0).frames;
                 names={"Idle","Breathe","Blink","Talk","Talk"};
                 while(names.size()<base.size()-8)names<<"Walk";
@@ -127,7 +132,7 @@ struct Clip : Sequence {
             data["holds"]=timing;
             changed=true;
         }
-        if(!layers.isEmpty()) {
+        if(!layers.isEmpty() || !marks.isEmpty()) {
             data["artwork"]=document();
             changed=true;
         }
@@ -157,7 +162,15 @@ QString animation::loadClips(const QString &manifest,const Obj &room,Graphics &t
             return "Keep at least one visible frame or remove the drawn sprite.";
     QSet<int> animated;
     for(int i=0;i<props.size();++i)
-        if(props.at(i).toArray().at(3).toObject()["hide"].toBool())animated.insert(i);
+    {
+        auto options=props.at(i).toArray().at(3).toObject();
+        auto marks=room["clips"].toObject()["props:"+QString::number(i)].toObject()["artwork"].toObject()["marks"].toArray();
+        if(options["hide"].toBool() || options.contains("front") || options.contains("scroll") ||
+           options.contains("drift") || !marks.isEmpty())animated.insert(i);
+        if(options.contains("clip") && std::none_of(marks.cbegin(),marks.cend(),[&](QJsonValue m){
+            return m.toObject()["clip"]==options["clip"];
+        }))return "Choose an existing clip or All frames before removing a named clip.";
+    }
     for(auto key:room.value("clips").toObject().keys()) {
         Clip clip;
         auto issue=clip.load(manifest,room,key);
@@ -211,6 +224,24 @@ QString sharedCommand(const QString &,Obj &,const Obj &,Obj &,const Library &);
 QString adventure(const QString &manifest,Obj &room,const Obj &args,Obj &result,const Library &library) {
     const bool edit=args["operation"]=="editSprite";
     if(args.contains("edits") && !args["edits"].isArray())return "Provide an array of sprite edits.";
+    if(args["kind"]=="background") {
+        if(args["frame"].toInt()!=0)return "Choose the single background frame.";
+        Sequence seq;
+        QString issue;
+        seq.append(king::background(manifest,room,issue));
+        if(!issue.isEmpty())return issue;
+        seq.title="Background";
+        seq.prop=false;
+        seq.base=seq.frames;
+        if(room.contains("backdrop"))issue=seq.restore(room["backdrop"].toObject());
+        int index=0;
+        if(edit && issue.isEmpty())issue=seq.modify(index,args);
+        if(edit && issue.isEmpty())issue=seq.edits(index,args["edits"].toArray());
+        if(!issue.isEmpty())return issue;
+        if(edit)room["backdrop"]=seq.document();
+        result=seq.inspect(0,true);
+        return {};
+    }
     if(args["kind"]=="shared")return sharedCommand(manifest,room,args,result,library);
     const bool creating=edit && args["action"]=="create";
     int frame=args["frame"].toInt(args.contains("frame")?-1:0);
@@ -263,16 +294,40 @@ QString projectKey(const QString &manifest) {
     return QFileInfo(manifest).canonicalFilePath()+"#"+project_assets::projectId(manifest);
 }
 }
-void Workspace::editSprite(bool player) {
+void Workspace::paintBackground() {
+    auto *host=qobject_cast<QMainWindow*>(window());
+    QWidget *owner=host?static_cast<QWidget*>(host):this;
+    const auto project=projectKey(manifest);
+    const auto target=project+"#"+QString::number(room["id"].toInt())+":background";
+    sprites::Sequence seq;
+    QString issue;
+    seq.append(king::background(manifest,room,issue));
+    seq.base=seq.frames;
+    seq.prop=false;
+    seq.title="Background";
+    if(issue.isEmpty() && room.contains("backdrop"))issue=seq.restore(room["backdrop"].toObject());
+    if(!issue.isEmpty()){detail->setPlainText(issue);return;}
+    sprites::edit(owner,seq,[host,owner,project,original=room](const sprites::Sequence &result)->QString {
+        auto *work=dynamic_cast<Workspace*>(host?host->centralWidget():owner);
+        if(!work || projectKey(work->manifest)!=project || work->room["id"]!=original.value("id") ||
+           work->room["backdrop"]!=original.value("backdrop") || work->room["background"]!=original.value("background"))
+            return "Return to the original room and background before applying.";
+        auto draft=work->room;
+        draft["backdrop"]=result.document();
+        return work->apply(draft);
+    },0,target);
+}
+void Workspace::editSprite(bool player,int initial) {
     auto mode=section->currentIndex();
     if(!player && (mode<2 || mode>3 || !tree->currentItem()))return;
     auto key=player?QString("player"):QString(mode==2?"cast:":"props:")+QString::number(tree->indexOfTopLevelItem(tree->currentItem()));
     if(room.value("clips").toObject()[key].toObject().contains("shared")) {
-        sharedSprites();return;
+        sharedSprites(initial);return;
     }
     Clip clip;
     auto issue=clip.load(manifest,room,key);
     if(!issue.isEmpty()){detail->setPlainText(issue);return;}
+    if(initial<0 || initial>=clip.frames.size()){detail->setPlainText("Choose an existing frame.");return;}
     if(!clip.prop) clip.title=player?QString("Player"):QString("Character");
     // The main editor survives a level switch. Resolve the active workspace
     // again on Apply, then compare the source placement and animation below.
@@ -297,7 +352,7 @@ void Workspace::editSprite(bool player) {
         static_cast<sprites::Sequence&>(clip)=result;
         clip.store(draft);
         return work->apply(draft);
-    },0,target);
+    },initial,target);
 }
 void Workspace::createSprite(QPoint at) {
     const Library empty;

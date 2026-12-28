@@ -41,10 +41,15 @@ void assign(QAction *a,const QList<QKeySequence> &keys) {
 }
 }
 bool saveDraftFile(const QString &id,const Sequence &seq,int frame) {
+    return saveArtDraft(id,seq.document(),seq.tile?"tile":seq.prop?"prop":
+                        seq.frames.first().size()==QSize(320,240)?"background":"character",frame);
+}
+bool saveArtDraft(const QString &id,const Obj &document,QString kind,int frame) {
+    if(QUuid(id).isNull())return false;
     auto root=drafts();
     if(!root.mkpath("."))return false;
     QSaveFile file(root.filePath(id+".json"));
-    Obj record{{"document",seq.document()},{"frame",frame},{"kind",seq.tile?"tile":seq.prop?"prop":"character"}};
+    Obj record{{"document",document},{"frame",frame},{"kind",kind}};
     const auto bytes=QJsonDocument(record).toJson(QJsonDocument::Compact);
     return file.open(QIODevice::WriteOnly) && file.write(bytes)==bytes.size() && file.commit();
 }
@@ -66,6 +71,7 @@ QString draftCommand(const Obj &args,Obj &result) {
         auto doc=record["document"].toObject();
         Obj row{{"id",key},{"kind",record["kind"]},{"name",doc["name"]},{"frame",record["frame"]},
                 {"date",info.lastModified().toString(Qt::ISODate)},{"count",doc["holds"].toArray().size()}};
+        if(record["kind"]=="font")row["count"]=doc["glyphs"].toObject().size();
         if(id.isEmpty()){entries.append(row);continue;}
         result=row;
         if(!remove)result["document"]=doc;
@@ -93,7 +99,9 @@ void chooseDraft(QWidget *parent,std::function<void(const Obj &)> use) {
     Obj data;draftCommand({},data);
     for(auto raw:data["drafts"].toArray()) {
         auto row=raw.toObject();
-        auto item=new QListWidgetItem(QString("%1   ·   %2 frames   ·   %3\n%4").arg(row["name"].toString())
+        auto format=row["kind"]=="font" ? QString("%1   ·   %2 custom glyphs   ·   %3\n%4"):
+                                         QString("%1   ·   %2 frames   ·   %3\n%4");
+        auto item=new QListWidgetItem(format.arg(row["name"].toString())
                 .arg(row["count"].toInt()).arg(row["kind"].toString(),row["date"].toString()),&list);
         item->setData(Qt::UserRole,row["id"].toString());
     }

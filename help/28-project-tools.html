@@ -3,11 +3,11 @@
 <body>
 <h1>Start a game or recover an edit</h1>
 <ol>
-<li>Choose <b>File → Welcome…</b>. Click <b>Examples…</b> and select <b>Beacon Run</b>.</li>
+<li>Choose <b>File → Welcome…</b>. In <b>Tools</b>, click <b>Examples…</b> and select <b>Beacon Run</b>.</li>
 <li>Enter <b>BeaconRun</b> in an unused location and click <b>Create Copy</b>. Press <b>F5</b> to play, then <b>Stop</b>.</li>
 <li>Choose <b>File → Welcome…</b> again. Your project appears under <b>Recent projects and scenes</b>. Select it and click <b>Open selected</b> to return to its opening room.</li>
 </ol>
-<p><img src="images/welcome.png" width="520" alt="Welcome with a recent BeaconRun project"></p>
+<p><img src="images/welcome.png" width="520" alt="Welcome with unsaved scenes and recent files"></p>
 <p><b>First steps</b> opens this guide. Studio starts directly in an empty level by default. Check <b>Show on startup</b> if you prefer the Welcome screen. Studio remembers your choice. Opening a scene or project from the command line skips Welcome.</p>
 <h2>Recover a scene after an interrupted session</h2>
 <p>Once a minute, Studio writes a separate recovery copy of a modified scene. The original file stays unchanged. Review <a href="41-problems.html#recover">recovered rules, Game Flow, Game Settings and UI Designer layers</a> before applying them. Save Asset Editor drafts separately. Edits since the last snapshot may be lost.</p>
@@ -16,6 +16,14 @@
 <li>Select the time and file you want and click <b>Recover scene</b>. Inspect the recovered scene in the editor.</li>
 <li>Choose <b>File → Save</b> and give the copy a new name. The recovered file is saved there. Saving or deliberately discarding changes removes the recovery copy.</li>
 </ol>
+<h2 id="adventure">Keep a recovered adventure playable</h2>
+<ol>
+<li>Choose <b>Recover scene</b> for the adventure room. Keep its original project and artwork in place. Review the room and finish any pending edits.</li>
+<li>Before saving the room separately, choose <b>Project → Archive Project…</b>. Select a new ZIP name. Studio puts the recovered room at its original path inside the ZIP alongside the other saved levels and artwork. Your source and recovery copy stay in place.</li>
+<li>Extract into a new folder. Open the extracted <b>.picoproject</b> in another Studio window and press F9 to check your change. Once satisfied, close the recovered session. A standalone scene file alone lacks the project links needed for adventure Play.</li>
+</ol>
+<p><img src="images/adventure-recovered.png" width="420" alt="The extracted King Rebuilt project shows the changed hint in Play"></p>
+<p>If the project or room identity changed, or an older snapshot lacks the project ID, keep a separate scene file and check the original project before restoring the changes.</p>
 <p>See <a href="29-project-browser.html">Project Browser and editable archives</a> or <a href="30-compatibility.html">Check Game Compatibility</a>.</p>
 <p>An agent can <a href="51-mcp.html#recovery">preview and recover workspace snapshots</a>.</p>
 <p>Use <a href="51-mcp.html#session">MCP tools to list recent workspace files and change Show on startup</a>.</p>

@@ -202,6 +202,8 @@ dashboard::Model Editor::dashboardModel(bool capture) {
         auto tool=[this](QString name)->Run{return [this,name]{kingWorkspace->tool(name);};};
         m.pages.append({"Assets",Mark::Group,"Room artwork","Choose a thumbnail, then place it on the canvas.",{
             {"Background…","Choose or import a room image.",route(backgroundAction)},
+            {"Paint background","Paint a layered backdrop.",[this]{kingWorkspace->paintBackground();}},
+            {"Bitmap Font Designer","Draw letters for dialogue across rooms.",[this]{kingWorkspace->designFont();}},
             {"Character","Place a character and edit its sprite and animation.",tool("Character")},
             {"Object","Place a prop or import a PNG.",tool("Object")},
             {"Sprite Animator…","Draw a new sprite or render a 3D model into frames.",route(findChild<QAction*>("SpriteAnimator"))},
@@ -289,7 +291,7 @@ void Editor::createLevel(bool duplicate,QString source,QString group) {
         type->addItem("3D Scene","room");
         type->setCurrentIndex(kingWorkspace?0:scene.tiles?1:2);
         form->addRow("Scene type",type);
-        auto limit=new QLabel("Game Flow can connect adventure rooms with either tile maps or 3D scenes. Keep the other type disconnected.");
+        auto limit=new QLabel("Connect adventure rooms, tile maps and 3D scenes in Game Flow. Select a Level to choose what carries over.");
         limit->setWordWrap(true);
         form->addRow(limit);
     } else type->hide();

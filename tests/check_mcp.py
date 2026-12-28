@@ -974,6 +974,13 @@ with tempfile.TemporaryDirectory() as work:
         for operation in coverage["operations"]:
             assert "limit" not in operation or operation["id"] not in {"graph.draft","midi.live","workspace.recover"}
         layout = call("studio.layout")
+        generator_layout = call("studio.layout", workspace="generator")
+        assert "Generate Batch" in generator_layout["commands"] and "Place in Scene" in generator_layout["commands"]
+        pin_generator=dict(workspace="generator",operation="ribbon",ribbon={"pins":["Generate Batch"]})
+        assert call("studio.layout",**pin_generator,preview=True)["ribbon"]["pins"] == ["Generate Batch"]
+        assert call("studio.layout",workspace="generator") == generator_layout
+        call("studio.layout",**pin_generator,confirm=True)
+        assert call("studio.layout",workspace="generator")["ribbon"]["pins"] == ["Generate Batch"]
         sprite_layout = call("studio.layout", workspace="sprite")
         assert "0/Preview" in sprite_layout["groups"] and "Onion skin" in sprite_layout["commands"]
         pin = dict(workspace="sprite", operation="ribbon", ribbon={"pins":["Onion skin"]})
@@ -1406,6 +1413,16 @@ with tempfile.TemporaryDirectory() as work:
         edit("studio.undo")
         original=call("tiles.inspect")
         assert original["start"]==[1,1] and original["gems"]==4 and len(original["sprites"])==18
+        tile_recipe = next(g["recipe"] for g in call("asset.generators")["generators"] if g["kind"]=="Lantern")
+        generated = [dict(frame=11, recipe=tile_recipe)]
+        proposed = edit("tiles.edit", sprites=generated, preview=True)
+        assert call("tiles.inspect")["sprites"] == original["sprites"]
+        assert len(set(proposed["sprites"][11]["pixels"])) > 1
+        assert edit("tiles.edit", sprites=generated)["sprites"] == proposed["sprites"]
+        edit("studio.undo")
+        assert call("tiles.inspect")["sprites"] == original["sprites"]
+        original = call("tiles.inspect")
+        call("tiles.edit",True,revision=call("studio.status")["revision"],sprites=[dict(frame=11,recipe={},pixels="0"*64)])
         stroke = [dict(action="clear"), dict(action="rect", x=1, y=1, x2=6, y2=6, filled=True, color="#edb44e")]
         draft = dict(source=dict(width=8, height=8), edits=stroke, path="frames.png")
         rendered = call("sprite.compose", preview=True, **draft)
@@ -1860,7 +1877,10 @@ with tempfile.TemporaryDirectory() as work:
             assert live("cancel")["song"]==reference
         live("close",confirm=True)
         print("Virtual MIDI monitoring, takes, Undo, playback and port release passed", flush=True)
-        for invalid in ({"preset":"king"}, {"example":"adventure"}, {"preset":"tiles","example":"tiles"}):
+        call("project.create", path="Village", example="village")
+        assert len(call("scene.objects")["objects"]) == 13
+        assert call("build.check")["dataBytes"] > 0
+        for invalid in ({"preset":"village"}, {"preset":"king"}, {"preset":"kingRebuilt"}, {"example":"adventure"}, {"preset":"tiles","example":"tiles"}):
             call("project.create", True, path="bad-catalog", **invalid)
             assert not (folder/"bad-catalog").exists()
         for kind in ("room", "tiles", "adventure"):
@@ -2203,11 +2223,47 @@ with tempfile.TemporaryDirectory() as work:
         for view in ["Quad View","2D Layout","Split","3D View"]:
             assert call("studio.view", view=view)["view"] == view
         generators = call("asset.generators")["generators"]
-        assert {g["kind"] for g in generators} == {"Tree","Rock","Building"}
+        assert {"Tree","Rock","Building","Tower","Chair","Candle","Arch","Peasant","Sword",
+                "Aircraft","Console","Fence","Custom"} <= {g["kind"] for g in generators}
+        assert len(generators) >= 55
+        parts=[dict(op="create"),dict(op="add",source="Lantern",parent=1,
+               values=dict(x=1.5,copies=2,spacing=2,expose=["copies","spacing"]))]
+        assembly=edit("asset.generate",name="Grove",recipe=generators[0]["recipe"],commands=parts,style=1,preview=True)
+        assert assembly["exposed"]["part2.copies"]["value"]==2 and assembly["recipe"]["style"]==1
+        for cmd in [dict(op="remove",index=1),dict(op="edit",index=1,values={"parent":2}),
+                    dict(op="add",source="Custom"),dict(op="edit",index=2,values=dict(copies=999))]:
+            call("asset.generate",True,name="Bad",recipe=assembly["recipe"],commands=[cmd],
+                 revision=call("studio.status")["revision"],preview=True)
+        assert edit("asset.generate",name="Grove",recipe=assembly["recipe"],preview=True)["asset"]==assembly["asset"]
         for g in generators:
             assert edit("asset.generate", name=g["kind"], recipe=g["recipe"], preview=True)["triangles"] > 0
         recipe = next(g["recipe"] for g in generators if g["kind"] == "Tree")
+        def fit(r, reject=False, **options):
+            return call("asset.generate",reject,revision=call("studio.status")["revision"],name="Budget test", recipe=r, preview=True, **options)
+        trimmed = fit(recipe, profile="Minimal")
+        assert trimmed["recipe"]["tiers"] == 2 and not trimmed["budget"]["overTarget"]
+        for limit in [dict(locks=["tiers"]), dict(ranges={"tiers":[3,5]})]:
+            fixed = fit(dict(recipe, **limit), profile="Minimal")
+            assert fixed["budget"]["overTarget"] and fixed["recipe"]["tiers"]==3
+        fit(recipe, profile="invalid", reject=True)
+        fit(recipe, bakeBillboard=True, walk=True, reject=True)
+        guard = next(g["recipe"] for g in generators if g["kind"]=="Guard")
+        board = fit(guard, bakeBillboard=True, walk=True, directions=4)
+        assert board["budget"]["sheetBytes"] == 2328 and board["sourceAsset"] not in call("asset.list")["assets"]
+        walking = dict(recipe=guard, mode="walk", count=8)
+        poses = call("sprite.compose", source=walking)
+        assert len(poses["frames"]) == 16 and poses["png"] != call("sprite.compose",source=walking,frame=8)["png"]
+        call("sprite.compose",True,source=dict(walking,count=7))
         recipe["seed"] = 72
+        constrained = dict(recipe, locks=["seed", "tiers"], ranges={"height": [2,3]})
+        batch = dict(name="Forest", recipe=constrained, count=8, mode="all", batchSeed=7, preview=True)
+        variants = edit("asset.generate", **batch)["variations"]
+        assert len(variants)==8 and edit("asset.generate", **batch)["variations"] == variants
+        assert all(v["recipe"]["seed"]==72 and 2 <= v["recipe"]["height"] <= 3
+                   and v["recipe"]["tiers"]==recipe["tiers"] for v in variants)
+        for bad in [dict(count=25), dict(batchSeed=-2), dict(preview=False), dict(mode="bad"),
+                    dict(recipe=dict(recipe,locks=["invalid"])),dict(recipe=dict(recipe,ranges={"height":[5,1]}))]:
+            call("asset.generate",True,revision=call("studio.status")["revision"],**dict(batch,**bad))
         call("asset.generate",True, name="Bad",recipe=dict(recipe, tiers=22),revision=call("studio.status")["revision"])
         tree = edit("asset.generate", name="Pine", recipe=recipe, preview=True)["asset"]
         assert tree not in call("asset.list")["assets"]
@@ -2226,6 +2282,10 @@ with tempfile.TemporaryDirectory() as work:
         first = call("sprite.compose", source=animation)
         second = call("sprite.compose", source=animation, frame=1)
         assert len(first["frames"]) == 2 and first["png"] != second["png"]
+        directions = dict(animation, mode="directions", count=8)
+        full = call("sprite.compose", source=directions, frame=8)
+        assert len(full["frames"]) == 16 and full["png"] != call("sprite.compose",source=directions)["png"]
+        assert call("sprite.compose",source=dict(directions,first=1))["png"] == full["png"]
         assert call("asset.inspect", asset=moving["asset"])["animation"]["poses"] == motion["poses"]
         packed = {"name":"Triangle","mesh":base64.b64encode(struct.pack("<9fHBB",0,0,0,1,0,0,0,1,0,0xffff,0,0)).decode(),"uv":"","texture":""}
         assert call("sprite.compose", source={"model":packed,"front":1,"mode":"still"})["width"] == 32
@@ -3172,20 +3232,29 @@ else:
         def project_command(key):
             commands=call("studio.commands")["commands"]
             call("studio.command",id=next(c["id"] for c in commands if c["commandId"]==key))
+        assert any(t["article"]=="65-first-adventures.html" for t in call("studio.help",query="King Rebuilt")["articles"])
+        assert any(t["article"]=="64-adventure-story.html" for t in call("studio.help",query="Classic court")["articles"])
+        assert call("studio.panels",panel="help",open=True)["panels"]["help"]
+        control(label="Search help")
+        assert not call("studio.panels",panel="help",open=False)["panels"]["help"]
         project_command("project.new-game")
         assert control(label="Game presets")["items"]==["3D Scene","2D Tile Map","2D Point and Click Adventure"]
         call("ui.invoke",id=control(label="Game presets")["id"],row=2)
         assert control(name="ProjectName")["text"]=="My Adventure"
         project_command("project.examples")
-        examples=control(label="Game examples")["items"]
-        assert {"A Slightly Dead King","PicoTennis","Gem Trail","One Room"} <= set(examples)
+        example_list=control(label="Game examples")
+        examples=example_list["items"]
+        assert {"A Slightly Dead King","King Rebuilt","PicoTennis","Candlelight","Moon Vault","Gem Trail","One Room"} <= set(examples)
+        call("ui.invoke",id=example_list["id"],row=examples.index("King Rebuilt"))
+        assert control(name="ProjectName")["text"]=="King Rebuilt"
         call("ui.invoke",id=control(text="Cancel")["id"])
         assert control(name="ProjectName")["text"]=="My Adventure"
         call("ui.invoke",id=control(text="Cancel")["id"])
         assert not call("studio.status")["modified"]
         layout = call("studio.layout")
         assert {"7/Room", "7/Place", "7/Interactions", "7/Sprites", "7/Logic", "7/Test"} <= set(layout["groups"])
-        assert "Adventure › Walk Area" in layout["commands"]
+        assert {"Adventure › Walk Area", "Adventure › Motion", "Adventure › Paint background",
+                "Adventure › Bitmap Font Designer"} <= set(layout["commands"])
         controls = call("ui.list")["controls"]
         buttons = [c.get("text") for c in controls if c["class"] == "QToolButton"]
         for title in ("Save", "New Room", "Play Room", "Select", "Character"):
@@ -3218,6 +3287,27 @@ else:
         call("ui.invoke", id=source_cancel["id"])
         time.sleep(.15)
         assert not call("studio.panels")["spriteTabs"]
+        # The Tools tab belongs to the prop that opened it, even when hidden.
+        call("project.open",path="prefab-test/prefab-test.picoproject")
+        linked=[o for o in call("scene.objects")["objects"] if o["prefabSource"]]
+        call("scene.select",id=linked[-1]["id"])
+        project_command("project.linked-properties")
+        assert "yaw" in control(name="LinkedProperty")["items"]
+        call("ui.invoke",id=control(name="LinkedOperation")["id"],row=3)
+        call("studio.panels",panel="tools",open=False)
+        # A document switch must also respect a dirty tab hidden behind the canvas.
+        blocked = call("scene.open", True, path="Gem Audio.picoscene")
+        assert "Linked Properties" in str(blocked), blocked
+        project_command("project.linked-properties")
+        assert control(name="LinkedOperation")["items"][3]=="Make unique"
+        assert len([t for t in call("studio.panels")["tools"] if t.startswith("Linked Properties")])==1
+        call("scene.select",id=linked[-2]["id"])
+        revision=call("studio.status")["revision"]
+        call("ui.invoke",id=control(text="Apply")["id"])
+        time.sleep(.1)
+        assert call("studio.status")["revision"]==revision
+        call("ui.invoke",id=control(text="Cancel")["id"])
+        time.sleep(.1)
         call("scene.open", path="Gem Audio.picoscene")
         music = next(n for n in call("graph.list")["nodes"] if n["op"]=="music")
         call("graph.open_editor",index=music["index"])
@@ -3225,6 +3315,16 @@ else:
         assert control(name="TrackName")["text"]=="Firefly"
         call("ui.invoke",id=control(name="SaveTrack")["id"])
         time.sleep(.1)
+        assert "Tower" in call("studio.saved_items",kind="generator",favorite="Tower",enabled=True,confirm=True)["items"]
+        assert "Tower" not in call("studio.saved_items",kind="generator",favorite="Tower",enabled=False,confirm=True)["items"]
+        preset=call("asset.generators")["generators"][0]["recipe"]
+        save=dict(kind="preset",save="Forest test",recipe=preset)
+        assert "Forest test" not in call("studio.saved_items",**save,preview=True)["items"]
+        call("studio.saved_items",True,**save)
+        call("studio.saved_items",**save,confirm=True)
+        call("studio.saved_items",True,**save,confirm=True)
+        assert call("studio.saved_items",kind="preset",read="Forest test")["recipe"] == preset
+        call("studio.saved_items",kind="preset",remove="Forest test",confirm=True)
         assert "Firefly" in call("studio.saved_items",kind="track",remove="Firefly",preview=True)["items"]
         call("studio.saved_items",True,kind="track",remove="Firefly")
         assert "Firefly" not in call("studio.saved_items",kind="track",remove="Firefly",confirm=True)["items"]

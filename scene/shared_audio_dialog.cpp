@@ -4,7 +4,7 @@
 #include <QComboBox>
 #include <QDialog>
 #include <QHeaderView>
-#include <QInputDialog>
+#include "draft_input.hpp"
 #include <QJsonArray>
 #include <QLabel>
 #include <QMessageBox>
@@ -13,10 +13,14 @@
 #include <QVBoxLayout>
 
 namespace project_assets {
-void sharedAudioDialog(QWidget *parent,ClipCommand command,QString room,QString nodeId,QString clipId,
+void sharedAudioDialog(QWidget *parent,ClipCommand command,QString initialRoom,QString initialNode,QString initialClip,
                        QString draft,bool fx,QJsonObject source) {
     using Object=QJsonObject;
-    QDialog d(parent);
+    if(ToolForm::resume(parent,"SharedAudio"))return;
+    auto &d=*new ToolForm(parent);
+    auto &room=d.keep<QString>(initialRoom);
+    auto &nodeId=d.keep<QString>(initialNode);
+    auto &clipId=d.keep<QString>(initialClip);
     d.setWindowTitle("Shared clips");
     d.setObjectName("SharedAudio");
     d.resize(830,610);
@@ -55,7 +59,11 @@ void sharedAudioDialog(QWidget *parent,ClipCommand command,QString room,QString 
     auto *row=buttons();
     auto *play=button(row,"Preview","Listen to the saved game tones.");
     auto *edit=button(row,"Edit in Audio Studio","Open a draft. Return here to update all linked uses.");
-    auto *rename=button(row,"Rename…","Keep the same clip ID and update its linked nodes.");
+    auto *name=new QLineEdit;
+    name->setAccessibleName("Shared clip name");
+    name->setPlaceholderText("Shared clip name");
+    row->addWidget(name,1);
+    auto *rename=button(row,"Rename","Keep the same clip ID and update its linked nodes.");
     auto *duplicate=button(row,"Duplicate","Create another ID with its own future edits.");
     auto *remove=button(row,"Remove unused","Make all uses unique before removing a shared clip.");
     row=buttons();
@@ -83,7 +91,10 @@ void sharedAudioDialog(QWidget *parent,ClipCommand command,QString room,QString 
         const auto *item=view->currentItem();
         return item?item->data(0,Qt::UserRole).toJsonObject():Object{};
     };
-    auto state=[&] {
+    QObject::connect(clips,&QTreeWidget::currentItemChanged,&d,[=]{
+        name->setText(selected(clips)["name"].toString());
+    });
+    auto state=[=] {
         const auto c=selected(clips),n=selected(nodes);
         const bool ok=!c.isEmpty() && !c.contains("issue");
         const bool saved=n.contains("index"),independent=n.value("clipId").toString().isEmpty();
@@ -105,10 +116,10 @@ void sharedAudioDialog(QWidget *parent,ClipCommand command,QString room,QString 
                 id.isEmpty()?"Independent":id==c["clipId"]?"✓ Selected clip":id.left(8));
         }
     };
-    auto refresh=[&] {
+    auto refresh=[=,&room,&nodeId,&clipId] {
         Object data;
         auto issue=command({},data);
-        if(!issue.isEmpty()) {QMessageBox::warning(&d,"Shared clips",issue);return false;}
+        if(!issue.isEmpty()) {info->setText(issue);return false;}
         clips->clear();
         nodes->clear();
         undo->setEnabled(data["canUndo"].toBool());
@@ -141,10 +152,10 @@ void sharedAudioDialog(QWidget *parent,ClipCommand command,QString room,QString 
         state();
         return true;
     };
-    if(!refresh())return;
+    refresh();
     QObject::connect(family,&QComboBox::currentIndexChanged,&d,refresh);
     for(auto *view:{nodes,clips})QObject::connect(view,&QTreeWidget::currentItemChanged,&d,state);
-    auto run=[&](QPushButton *action) {
+    auto run=[=,&d,&room,&nodeId,&clipId](QPushButton *action) {
         const auto n=selected(nodes),c=selected(clips);
         room=n["room"].toString();nodeId=n["nodeId"].toString();clipId=c["clipId"].toString();
         const bool target=action==share || action==link || action==unique || action==locate;
@@ -154,7 +165,7 @@ void sharedAudioDialog(QWidget *parent,ClipCommand command,QString room,QString 
             if(action!=locate)req=c;
             req["operation"]=action==play?"previewTone":action==edit?"editTone":"locate";
             auto issue=command(req,result);
-            if(!issue.isEmpty())QMessageBox::warning(&d,"Shared clips",issue);
+            if(!issue.isEmpty())info->setText(issue);
             else if(action!=play)d.accept();
             return;
         }
@@ -165,12 +176,7 @@ void sharedAudioDialog(QWidget *parent,ClipCommand command,QString room,QString 
             req["operation"]=action==link?"link":action==unique?"unique":action==duplicate?"duplicate":
                 action==remove?"remove":"update";
         }
-        if(action==rename) {
-            bool accepted=false;
-            auto name=QInputDialog::getText(&d,"Rename shared clip","Name",QLineEdit::Normal,c["name"].toString(),&accepted);
-            if(!accepted)return;
-            req["name"]=name;
-        }
+        if(action==rename)req["name"]=name->text().trimmed();
         if(action==create || action==update) {
             req["family"]=family->currentData().toString();
             req["clip"]=draft;
@@ -178,7 +184,7 @@ void sharedAudioDialog(QWidget *parent,ClipCommand command,QString room,QString 
         }
         req["preview"]=true;
         auto issue=command(req,result);
-        if(!issue.isEmpty()) {QMessageBox::warning(&d,"Shared clips",issue);return;}
+        if(!issue.isEmpty()) {info->setText(issue);return;}
         QStringList details;
         for(auto f:result["files"].toArray())details<<f.toString();
         for(auto v:result["uses"].toArray()) {
@@ -198,13 +204,15 @@ void sharedAudioDialog(QWidget *parent,ClipCommand command,QString room,QString 
         req.remove("preview");
         req["confirm"]=true;
         req["digest"]=result["digest"];
+        d.setProperty("reloadingScene",true);
         issue=command(req,result);
-        if(!issue.isEmpty())QMessageBox::warning(&d,"Shared clips",issue);
-        else clipId=result["clipId"].toString();
+        d.setProperty("reloadingScene",false);
+        if(!issue.isEmpty()){info->setText(issue);return;}
+        clipId=result["clipId"].toString();
         refresh();
     };
     for(auto *b:{play,edit,rename,duplicate,remove,create,update,share,link,unique,locate,undo})
-        QObject::connect(b,&QPushButton::clicked,&d,[&,b]{run(b);});
+        QObject::connect(b,&QPushButton::clicked,&d,[run,b]{run(b);});
     auto menu=[](QTreeWidget *view,QList<QPushButton*> actions) {
         itemShortcuts(view,[actions](auto add,auto *) {
             for(auto *b:actions)if(b->isEnabled())add(b->text(),[b]{b->click();});
@@ -212,6 +220,7 @@ void sharedAudioDialog(QWidget *parent,ClipCommand command,QString room,QString 
     };
     menu(clips,{edit,play,rename,duplicate,update,remove});
     menu(nodes,{locate,share,link,unique});
-    d.exec();
+    d.present();
+    clips->setFocus();
 }
 }

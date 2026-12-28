@@ -46,10 +46,18 @@ const QList<Entry> examples = {
      "Investigate an empty stand, follow the evidence into the store and tell the keeper what happened."},
     {"arena", Starter::Arena, "Pulse Circuit", "arena",
      "Face five rivals across three lanes. Turn with Left/Right and fire with Space or a click. A gold X shows a hit and a red X marks a rival out."},
+    {"candlelight", {}, "Candlelight", ":/help/images/candlelight.png",
+     "Make a birthday wish for Lumen. Edit talking sprites, branching replies, a wick and wax puzzle, and the star in the dialogue font."},
+    {"moonvault", {}, "Moon Vault", "moonvault",
+     "Borrow a key from Lumen, unlock a 3D dungeon and solve the tile maze. Edit the checkpoints and return route in Game Flow."},
     {"king", {}, "A Slightly Dead King", ":/examples/King/assets/graphics/room0.png",
      "Explore an absurd point-and-click adventure. Edit rooms, sprites, puzzles and dialogue in your own copy."},
+    {"kingRebuilt", {}, "King Rebuilt", ":/examples/KingRebuilt/assets/graphics/room7-2e033c56ba36937f.png",
+     "A Slightly Dead King made from a blank adventure. Open the Throne Room list to edit expressions, hints and three endings.", "King Rebuilt"},
     {"picoTennis", {}, "PicoTennis", ":/help/images/picotennis-lawn.png",
-     "Play and edit a tennis game. The copy keeps the example’s project settings."}
+     "Play and edit a tennis game. The copy keeps the example’s project settings."},
+    {"village", {}, "Medieval Village", ":/help/images/village.png",
+     "Read the notice and show your pass to the guard. Open the generator models in Project Assets and compare them with the baked billboards."}
 };
 
 const QList<Entry> &entries(ProjectCatalog catalog) {
@@ -59,6 +67,7 @@ const QList<Entry> &entries(ProjectCatalog catalog) {
 class Destination : public ToolForm {
     QFormLayout *fields = new QFormLayout(this);
     QLabel *description = new QLabel;
+    QBoxLayout *buttons=new QBoxLayout(QBoxLayout::TopToBottom);
     QPushButton *submit;
     QPushButton *quick = new QPushButton("Create and Play");
     ProjectCatalog catalog;
@@ -98,6 +107,23 @@ class Destination : public ToolForm {
     }
 
   public:
+    // A horizontal row can make the form wider than its scroll area.
+    // Measure the viewport even when the form itself cannot shrink.
+    void fitButtons() {
+        const auto margins=fields->contentsMargins();
+        int width=margins.left()+margins.right()+buttons->spacing()*(buttons->count()-1);
+        for(int i=0;i<buttons->count();++i)width+=buttons->itemAt(i)->sizeHint().width();
+        buttons->setDirection(parentWidget()->width()<width ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+    }
+    void showEvent(QShowEvent *event) override {
+        ToolForm::showEvent(event);
+        parentWidget()->installEventFilter(this);
+        fitButtons();
+    }
+    bool eventFilter(QObject *watched,QEvent *event) override {
+        if(watched==parentWidget() && event->type()==QEvent::Resize)fitButtons();
+        return ToolForm::eventFilter(watched,event);
+    }
     bool matches(ProjectCatalog other) const { return catalog==other; }
     void focusEntry(const QString &initial) {
         for(int i=0;i<list->count();++i)
@@ -164,7 +190,6 @@ class Destination : public ToolForm {
         });
         submit=new QPushButton(samples ? "Create Copy" : "Create Project");
         auto *cancel=new QPushButton("Cancel");
-        auto *buttons=new QHBoxLayout;
         for(auto *button:{submit,quick,cancel}) {
             button->setIcon(studio_icons::commandIcon(button->text()));
             button->setAutoDefault(false);
@@ -199,6 +224,12 @@ class Destination : public ToolForm {
 };
 }
 
+bool NewGame::packagedExample() const {
+    if(catalog==ProjectCatalog::Examples)
+        for(const auto &entry:examples)if(entry.id==id)return !entry.sample;
+    return false;
+}
+
 bool isGamePreset(const QString &id) {
     for(const auto &entry:presets)if(entry.id==id)return true;
     return false;
@@ -208,8 +239,7 @@ QString createGame(const NewGame &game,const Library &library,QString &manifest)
     if(game.catalog==ProjectCatalog::Examples) {
         for(const auto &entry:examples)if(entry.id==game.id) {
             if(entry.sample)return createProject(game.folder,starterWorld(*entry.sample),library,manifest,game.metadata);
-            if(game.id=="king")return createKingExample(game.folder,manifest);
-            if(game.id=="picoTennis")return createTennisExample(game.folder,manifest);
+            return copyGameExample(game,manifest);
         }
         return "Unknown game example.";
     }

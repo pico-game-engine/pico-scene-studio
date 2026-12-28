@@ -309,13 +309,57 @@ def tour(studio, folder):
         scenes = sorted((project.parent / "scenes").glob("*.picoscene"))
         build = studio.call("build.check")
         assert set(build["includedRooms"]) == {p.relative_to(project.parent).as_posix() for p in scenes}
+        if project.stem == "KingRebuilt":
+            assert len(scenes) == 8 and build["images"] == 84
+            story = studio.call("adventure.king", operation="story")["story"]
+            assert len(story["faces"]) == 18 and len(story["endings"]) == 3
+            swap = studio.call("adventure.king", operation="play", keys=["enter"]*8+["tick"]*9)
+            assert swap["motion"]["spell"] == 9
+            print("King Rebuilt        Opening spell, three endings and eight playable rooms")
+        if project.stem == "MoonVault":
+            # Starting the dungeon alone skips the key supplied by Lumen.
+            studio.edit("play.project")
+            try:
+                for keys, engine in [(("Return",)*7, "room"), (("E", "Return"), "tiles")]:
+                    for key in keys:
+                        studio.call("play.input", key=key)
+                    for _ in range(40):
+                        game = studio.call("play.inspect")["game"]
+                        if game.get("engine") == engine:
+                            break
+                        time.sleep(.025)
+                    assert game.get("engine") == engine and game["checkpoint"] == "Saved"
+                    if engine == "room":
+                        assert game["state"]["bag"] == {"Key": 1}
+                    else:
+                        assert not game["state"]["bag"] and "flag_open" in game["state"]["flags"]
+                print("Moon Vault          Borrow a key, open the dungeon and enter the maze")
+            finally:
+                studio.call("play.stop")
+            continue
         for scene in scenes:
             room = scene.relative_to(project.parent).as_posix()
             if studio.call("project.inspect")["currentRoom"] != room:
                 studio.edit("project.open_level", room=room)
-            if project.stem == "King":
+            if project.stem == "Candlelight":
+                if scene.stem == "Landing":
+                    back = studio.call("adventure.king", operation="play", fromRoom=True, keys=["enter"])
+                    assert back["view"][0] == 0 and back["view"][1] == 42
+                    continue
+                walk = studio.call("adventure.king", operation="play", fromRoom=True, keys=["right"]*25)
+                assert walk["view"][1] == 167 and walk["motion"]["front"] == [18]
+                assert walk["motion"]["points"]["18"]["Wick"] == [167,188]
+                talk = studio.call("adventure.king", operation="play", keys=["enter","enter"])
+                assert talk["motion"]["speech"][3] == ["Three candles and a moon. ~"]
+                print("Candlelight         Walk behind a linked flame and speak with a custom symbol")
+            elif project.stem in ("King", "KingRebuilt"):
                 view = studio.call("adventure.king", operation="play", fromRoom=True, keys=[])["view"]
-                assert view[0] == int(scene.stem[:2])-1
+                if project.stem == "King":
+                    assert view[0] == int(scene.stem[:2])-1
+                else:
+                    room = studio.call("adventure.king", operation="inspect")["room"]
+                    assert view[0] == room["id"]
+                    assert room["name"] == ("Throne Room" if scene.stem == "Start" else scene.stem)
             else:
                 play(studio, scene)
     for prefab in sorted(folder.glob("*.picoprefab")):

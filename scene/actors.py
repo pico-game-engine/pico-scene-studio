@@ -531,7 +531,38 @@ def _draw_model(i,eye,direction,source=None):
 
 def _blit_mask(draw,info,x0,y0,x1,y1):
     left,top,w,h,side,frame = info[:6]
-    cols = [max(0,min(side-1,int((x+.5-left)*side/w))) for x in range(x0,x1)]
+    # For enlarged sprites draw equal-color source runs once at display scale.
+    # Pixel centers match the nearest-neighbor samples of the small-sprite path.
+    if w >= side*2 and h >= side*2 and hasattr(draw,"fill_rectangle"):
+        mask = side*side
+        edges = [max(x0,min(x1,ceil(left+w*i/side-.5))) for i in range(side+1)]
+        for row in range(side):
+            start = max(y0,ceil(top+h*row/side-.5))
+            end = min(y1,ceil(top+h*(row+1)/side-.5))
+            if start>=end:
+                continue
+            x = 0
+            while x<side:
+                i = row*side+x
+                if not frame[mask+i//8] & (128 >> (i%8)):
+                    x += 1
+                    continue
+                color = frame[i]
+                first = edges[x]
+                x += 1
+                while x<side:
+                    i += 1
+                    if frame[i]!=color or not frame[mask+i//8] & (128 >> (i%8)):
+                        break
+                    x += 1
+                if edges[x]>first:
+                    rgb = ((color>>5)*31//7<<11) | (((color>>2)&7)*9<<5) | ((color&3)*31//3)
+                    draw.fill_rectangle(Vector(first,start),Vector(edges[x]-first,end-start),rgb)
+        return
+    # One byte per screen column, even close to a billboard on a fragmented heap.
+    cols = bytearray(x1-x0)
+    for x in range(x0,x1):
+        cols[x-x0] = max(0,min(side-1,int((x+.5-left)*side/w)))
     mask = side*side
     y = y0
     while y<y1:

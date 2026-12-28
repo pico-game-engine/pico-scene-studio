@@ -3,21 +3,29 @@
 <body>
 <p><a href="38-sky-ferry.html#functions">Give props separate counters and state machines</a> or <a href="38-sky-ferry.html#panel">design an interactive panel</a> from Scene rules.</p>
 <h1>Build a gameplay rule and reuse it in another project</h1>
+<h2>Connect generator components</h2>
+<ol>
+<li>Choose <b>File → Generate Asset…</b>, select a model and click <b>Build with Nodes</b>.</li>
+<li>Choose a component beside <b>Add Node</b> and click the button. The new child appears in the graph. Drag a wire from a different parent to that child’s input to move its branch.</li>
+<li>Check a property in the node panel. Its value appears in the Inspector for the <a href="32-generator.html#graph">custom generator</a>. Game rules stay separate from the model.</li>
+</ol>
 <h2>Switch between interactions and levels</h2>
+<p>For a conversation, select an action and choose <b>Add reply…</b> in Properties. Follow <a href="60-dialogue.html">Lumen’s birthday puzzle</a> to preview a speaker, connect replies and combine two items.</p>
 <ol>
 <li>Open <a href="55-king.html">A Slightly Dead King Project…</a>. Choose <b>Candles → Take some wax</b> in the room and open <b>Node Editor</b>. The <b>Interactions</b> tab shows that action. The room stays open above the dock.</li>
 <li>Choose <b>Node Library</b> to find requirements and effects. Select a node header and choose <b>Properties → Edit node…</b>. Choose <b>Cancel</b> to inspect it without making a change.</li>
 <li>Switch to <b>Game Flow</b> in the same dock. Click <b>Interactions</b> to return to the selected action. In a tile or 3D scene, the same editor shows <b>Scene rules</b>. The <a href="56-adventure.html">adventure guide</a> explains how to connect them.</li>
 </ol>
+<p>Use <a href="59-character-motion.html#nodes">Character motion</a> to make a character walk before dialogue, react on a particular page or leave before a room change.</p>
 <h2 id="project-search">Find project nodes and follow their wires</h2>
 <ol>
-<li>Open <b>A Slightly Dead King</b>. Choose <b>Edit → Find Project Nodes…</b> or press <b>Ctrl+Shift+F</b>. Type <b>Wax</b>. The list shows the room, interaction or trigger, and step. Hover over a result to see its room file and full text.</li>
-<li>Try <b>Banquet Hall #18</b>. Choose <b>Show in graph</b> or press Enter. The editor opens the Banquet Hall and centers the Restoration kit trigger. Right-click a result or use Menu or Shift+F10 to edit the exact step instead. Cancel leaves it unchanged.</li>
+<li>Open <a href="55-king.html#project">A Slightly Dead King Project…</a>. Choose <b>Edit → Find Project Nodes…</b> or press <b>Ctrl+Shift+F</b>. Type <b>Wax</b>. Project results replace the local list in the Node Editor. Hover over a match for the room file, interaction and full step. Use F3 and Shift+F3 to move through the results without switching rooms.</li>
+<li>Try <b>Banquet Hall #18</b>. Choose <b>Show</b> or press Enter. The editor opens the Banquet Hall and centers the Restoration kit trigger. Press Down to focus the list. Choose <b>Edit…</b>, right-click a result or use Menu or Shift+F10 to edit the exact step. Cancel leaves it unchanged.</li>
 <li>Click the <b>Dialogue</b> header. Choose <b>Select Upstream</b> to include the trigger. Select the dialogue again with a single click after clearing the selection, then choose <b>Select Downstream</b> to include the flag and level completion. Both commands follow execution wires and include the starting node. Shared values and calls stay separate.</li>
-<li>Choose <b>Grid Spacing…</b> and enter <b>24</b>. Turn on <b>Snap Nodes</b> and drag a selected header. The grabbed node snaps and the rest move together. Turn snapping off to drag freely. Changing grid settings alone leaves all nodes in place.</li>
+<li>Choose <b>Grid Spacing…</b>, enter <b>24</b> in Tools and click <b>Apply</b>. Turn on <b>Snap Nodes</b> and drag a selected header. The grabbed node snaps and the rest move together. Turn snapping off to drag freely. Changing grid settings alone leaves all nodes in place.</li>
 </ol>
-<p><img src="images/find-project-nodes.png" width="780" alt="Project search for Wax shows matching steps in the Throne Room, Wizard’s Tower and Royal Kitchen"></p>
-<p>The search includes the current graph draft and reads the other rooms from disk. Switching rooms uses the usual save prompt. If a room could not be read, use the search errors button to see its path. Clear the query to browse all steps. For a single scene use Ctrl+F. In a narrow dock look under <b>More</b> for the graph commands. Grid spacing ranges from 4 to 128 units and applies for this session.</p>
+<p><img src="images/find-project-nodes.png" width="780" alt="The Node Editor shows Wax matches beside the interaction graph below the Throne Room"></p>
+<p>The search includes the current graph draft and reads the other rooms from disk. Hover over the error count for unreadable room paths. Clear the query to browse all steps. Press Esc in project search or Ctrl+F to search the current room. Ctrl+Shift+F restores your project query and refreshes the list. If you see <b>Result changed</b>, refresh and check the new result before editing. Finish pending edits in Tools before switching rooms. The usual save prompt protects unsaved scene changes. In a narrow dock look under <b>More</b> for the graph commands. Grid spacing ranges from 4 to 128 units and applies for this session.</p>
 <h2 id="code">Edit Code on one node or a level definition</h2>
 <ol>
 <li>Choose <b>Gameplay → Node Editor → Scene rules</b>. Right-click an action and choose <b>Edit Code</b>. You can also use <b>Shift+F10</b>, the <b>Menu</b> key, the rule list or the <b>Edit Code</b> button in Properties. For a blank action, choose <b>Add Node → Action → Custom Code</b> and connect it to a trigger.</li>
@@ -208,11 +216,12 @@ else:
 </ol>
 <p><img src="images/kit-chest.png" width="720" alt="Locked chest with parallel Success and Denied rows and two different Sound FX nodes"></p>
 <p>In 3D rooms, <b>Attempt</b> runs before the built-in item check. A failed gate there can block the whole event. Use <b>Denied</b> for the missing item, and <b>Contact</b> for physical contact. Choose <b>Add action…</b> on an outcome to search for another action. The object view summarizes the branches. Open a linked step in Scene rules for the full conditions and wiring. Edit the base event immediately in Object Nodes. Apply scene drafts before copying or removing the event.</p>
+<p>On <b>Interactions</b>, click a node number to arm a breakpoint or right-click and choose <b>Debug from this node</b>. Follow the <a href="63-adventure-debug.html">candle example</a> to inspect failed requirements.</p>
 <h2 id="steps">Search, sequence and debug a branch</h2>
 <ol>
 <li>Choose <b>Project → Node Library</b>. Type <b>Play sound</b> in <b>Search nodes and groups</b>. The exact action is selected. Drag a block onto a compatible node to connect it, or onto empty space to wire later.</li>
 <li>Drag a trigger output into empty space. Search the suggested and compatible nodes. Press Enter to add a match or Esc to cancel.</li>
-<li>Select a connected Action or Else in <b>Scene rules</b>. In <b>Properties</b> click <b>Add Step…</b>, enter <b>500</b> and choose <b>Show message</b>. The new step runs half a second later. Zero runs immediately. For paired branches Studio creates named functions to evaluate the condition once. A delay creates a timer and its own continuation. Triggering the same delay again restarts it. Sibling actions keep their order.</li>
+<li>Select a connected Action or Else in <b>Scene rules</b>. In <b>Properties</b> click <b>Add Step…</b>, enter <b>500</b> in Tools, then click <b>Choose action…</b> and choose <b>Show message</b>. The new step runs half a second later. Zero runs immediately. For paired branches Studio creates named functions to evaluate the condition once. A delay creates a timer and its own continuation. Triggering the same delay again restarts it. Sibling actions keep their order.</li>
 <li>Enter a <b>Note</b> in Properties. Hover for the full text. Click <b>Minimap</b> and click the overview to center a zoomed graph. Use <b>More</b> when the toolbar is narrow. The map appears when the canvas has at least 340 by 150 logical pixels.</li>
 <li>Click <b>Apply</b> if needed and press <b>F5</b>. The running path lights up. Hover over the latest event for recent actions. Click an action number in Scene rules to set a breakpoint.</li>
 </ol>
@@ -346,7 +355,7 @@ else:
 <h2>Show a welcome message and finish on the second gem</h2>
 <ol>
 <li>Open a fresh <a href="11-tile-games.html">Gem Trail example</a>. Open the <b>Node Editor</b> and double-click <b>Welcome</b> in <b>Node Library → Timers &amp; Triggers</b>. You should see <b>Game starts → Always → Show message</b>.</li>
-<li>Under <b>Show message</b>, click <b>Ready!</b>, type <b>Welcome back!</b> and press <b>Enter</b>. With that node selected, click <b>Save Group</b>, enter <b>Arrival</b> and click <b>OK</b>. The library now contains the complete rule, including its trigger and condition.</li>
+<li>Under <b>Show message</b>, click <b>Ready!</b>, type <b>Welcome back!</b> and press <b>Enter</b>. With that node selected, click <b>Save Group</b>, enter <b>Arrival</b> in Tools and click <b>Save Group</b>. The library now contains the complete rule, including its trigger and condition.</li>
 <li>Return to <b>Node Library</b>, expand <b>Objectives &amp; Scoring</b> and double-click <b>Two gems</b>. Click the <b>Condition</b> header above <b>Score equals</b> and check that <b>Value</b> is 2. Click <b>Check rules</b>. You should see <b>Rules checked · 2</b>.</li>
 <li>Click <b>Apply</b>, save the scene and press <b>F5</b>, then <b>Enter</b>. You should see the welcome message. Collect two gems to end the round with “Two gems found”.</li>
 </ol>
@@ -362,6 +371,7 @@ else:
 <li>Drag <b>Arrival</b> onto the canvas or select it and click <b>Insert Group</b>. Click <b>Welcome back!</b> under <b>Show message</b>. Type <b>Look for the key</b> and press <b>Enter</b>.</li>
 <li>Click <b>Apply</b> and press <b>F5</b>. The room opens with the new hint. The tile game and the saved Arrival group still say “Welcome back!”</li>
 </ol>
+<p>To name a new flag or item, open the value list on the node or in Properties, choose the new name option, type the name in Tools and click <b>Apply</b>. Hiding Tools keeps the draft. Repeat the command to return to its tab. <b>Cancel</b> drops that draft. If the graph or selection changed, check the target and reopen the command.</p>
 <p>For Scene rules, <b>Save Group</b> adds a reusable copy to <b>Project groups</b> under <a href="44-project-assets.html">Project Assets</a> in new and upgraded projects. Studio also keeps a local copy in <b>My Presets</b> so you can insert it in other projects. Standalone scenes and older projects use the local library. Saving a group takes effect immediately, even if you later click <b>Revert</b>. <b>−</b> (<b>Remove saved group</b>) removes the local copy. Project groups and existing scenes keep their copies. Groups marked <b>(unavailable)</b> use operations the open game cannot run.</p>
 <p>Use a new name for each project group. Names differing only in capitalization count as the same name. If an older project already has two versions with the same name, the library shows a short identifier beside each. Either version can be inserted. Replacing a copy in <b>My Presets</b> affects only that computer.</p>
 <p>When you select a caller, Studio includes the functions and handlers it uses. See <a href="49-subgraphs.html#callbacks">Reuse a reward with a delayed action</a>.</p>

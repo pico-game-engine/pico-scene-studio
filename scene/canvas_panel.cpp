@@ -7,6 +7,7 @@
 #include <QLabel>
 #include <QDockWidget>
 #include <QMenu>
+#include <QPointer>
 #include <QRubberBand>
 #include <QMainWindow>
 #include <QMenuBar>
@@ -163,6 +164,9 @@ CanvasPanel::CanvasPanel(QMainWindow *host, const QString &title, const QString 
     auto button = [&](const QString &symbol, const QString &hint,M mark) {
         auto *b = new QToolButton;
         b->setObjectName("PanelButton");
+        // Header clicks should leave keyboard focus on the active editor.
+        // The same controls remain reachable with Tab.
+        b->setFocusPolicy(Qt::TabFocus);
         b->setText(symbol);
         b->setIcon(studio_icons::glyph(mark));
         b->setIconSize({14,14});
@@ -225,6 +229,12 @@ CanvasPanel::CanvasPanel(QMainWindow *host, const QString &title, const QString 
             }
             syncVisibility();
         }
+    });
+    connect(toggle,&QAction::toggled,this,[this](bool visible){
+        if(!visible || collapsed || !active)return;
+        auto *field=content->focusWidget();
+        if(field && field->isEnabled() && field->isVisibleTo(this))
+            field->setFocus(Qt::OtherFocusReason);
     });
     connect(close, &QToolButton::clicked, this, [this] { toggle->setChecked(false); });
     connect(collapseButton, &QToolButton::clicked, this, [this] { setCollapsed(!collapsed); });
@@ -510,6 +520,7 @@ void CanvasPanel::setCollapsed(bool value) {
 
 void CanvasPanel::setDetached(bool detached) {
     if (!dock && isWindow() == detached) return;
+    QPointer<QWidget> field=content->focusWidget();
     const QPoint global = mapToGlobal(QPoint());
     leaveDock();
     setParent(host, detached ? Qt::Tool | Qt::FramelessWindowHint : Qt::Widget);
@@ -521,6 +532,7 @@ void CanvasPanel::setDetached(bool detached) {
     if (detached) move(global);
     setCollapsed(collapsed);
     syncVisibility();
+    if(field && field->isVisible() && field->isEnabled())field->setFocus(Qt::OtherFocusReason);
 }
 
 void CanvasPanel::setWorkspaceActive(bool value) {

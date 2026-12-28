@@ -1,8 +1,12 @@
 #include "king_workspace.hpp"
+#include "adventure_motion.hpp"
+#include "adventure_dialogue.hpp"
+#include <QStackedWidget>
 #include "sprite_file.hpp"
 #include <QCheckBox>
 #include "sprite_studio.hpp"
 #include "king.hpp"
+#include "adventure_items.hpp"
 #include "canvas_feedback.hpp"
 #include <QComboBox>
 #include <QListWidget>
@@ -33,19 +37,12 @@
 #include <QTextBrowser>
 #include <QTreeWidget>
 #include <QTimer>
+#include <QTabWidget>
 
 namespace king {
 namespace {
 using Array=QJsonArray;
 enum Section { Interactions, Scenery, Cast, Props, Story };
-const QStringList actors={"King Reginald","King Reginald","Fumbleworth","Sir Render","Nigel",
-    "Bernard","Keith","Royal dog","Dr Mortis","Lady of the Lake"};
-QString actorLabel(bool blank,int id,bool variant=false) {
-    if(blank)return QString("Character %1").arg(id-5);
-    auto label=actors.value(id-6);
-    if(variant && (id==6 || id==7))label+=id==6?" · living":" · skeleton";
-    return label;
-}
 QString castLabel(bool blank,const Array &row,bool distinguish=false) {
     auto fallback=actorLabel(blank,row.at(0).toInt());
     auto name=row.at(3).toString();
@@ -60,13 +57,15 @@ QImage actorPreview(const QString &manifest,bool blank,int id) {
         QPainter p(&image);
         p.setPen(QPen(QColor("#99daca"),1,Qt::DashLine));
         p.drawRect(0,0,43,55);
-        p.drawText(image.rect(),Qt::AlignCenter,QString::number(id-5));
+        p.drawText(image.rect(),Qt::AlignCenter,id?QString::number(id-5):QString("Player"));
         return image;
     }
     QString issue;
     const auto file=QString("cast%1.png").arg(id);
     auto sprite=readGraphic(manifest,file,issue);
-    return sprite.isNull()?QImage(":/examples/King/assets/graphics/"+file):sprite;
+    if(sprite.isNull() && !projectInfo(manifest)["blankAdventure"].toBool())
+        return QImage(":/examples/King/assets/graphics/"+file);
+    return sprite;
 }
 const QStringList keys={"spots","look","cast","props","hints"};
 QString identity(int mode,int i) {return keys[mode]+":"+QString::number(i);}
@@ -91,9 +90,10 @@ void updatePlacement(QJsonObject &draft,int mode,int index,bool removing=false) 
         if(clips.contains(identity(mode,i))) clips[identity(mode,i-1)]=clips.take(identity(mode,i));
     draft["clips"]=clips;
 }
-QString describeTokens(QString codes,bool effects,const QJsonArray &rooms) {
+QString describeTokens(QString codes,bool effects,const QJsonArray &rooms,const QJsonObject &room={}) {
     QStringList result;
     for(auto word:codes.split(' ',Qt::SkipEmptyParts)) {
+        if(word.startsWith('~')){result<<describeCue(room,parseCue(word.mid(1)),rooms.at(0).toObject()["illustrated"].toBool());continue;}
         if(word=="end") {result<<"Complete level";continue;}
         if(word.startsWith('@')) {
             QString name="missing room";
@@ -110,8 +110,15 @@ QString describeTokens(QString codes,bool effects,const QJsonArray &rooms) {
     }
     return result.isEmpty() ? (effects ? "No change" : "Always available") : result.join("  ·  ");
 }
-QString action(QString s) {
-    return s.startsWith('*') ? "Use "+s.mid(1).replace('_',' ') : s;
+QString actionLabel(const QJsonObject &room,const Array &row,bool blank) {
+    auto name=row.at(0).toString();
+    const auto meta=row.at(4).toObject();
+    if(meta.contains("parent"))return "↳ "+name;
+    if(!name.startsWith('*'))return name;
+    auto item=name.mid(1).replace('_',' ');
+    if(meta["verb"]=="Combine")return "Combine "+item+" + "+meta["pair"].toString().replace('_',' ');
+    if(meta["verb"]=="Give")return "Give "+item+" to "+dialogue::speakerName(room,meta["recipient"].toInt(),!blank);
+    return "Use "+item;
 }
 QString html(QString s) {
     return s.toHtmlEscaped().replace('|',"<br>");
@@ -119,8 +126,10 @@ QString html(QString s) {
 }
 
 class Map final : public QWidget {
-    QImage background;
+    QImage background,playerPreview;
     QList<QPair<QImage,QPoint>> characters;
+    QList<QPoint> pivots;
+    QSet<int> foreground;
     int propCount=0;
     QRect frame() const {
         auto size=QSize(320,240).scaled(this->size(),Qt::KeepAspectRatio);
@@ -137,7 +146,7 @@ class Map final : public QWidget {
         if(!placing)return;
         const auto zone=castDrop?QRect(pixel({16,96}),pixel({304,234})):frame().adjusted(2,2,-2,-2);
         const bool valid=over && frame().contains(pointer);
-        canvas_feedback::destination(p,zone,valid);
+        canvas_feedback::destination(p,zone,valid,!over || valid);
         if(!over)return;
         if(valid) {
             const auto feet=placement(pointer);
@@ -161,8 +170,29 @@ class Map final : public QWidget {
         p.drawImage(frame(),background);
         p.save();
         p.setClipRect(frame());
-        for(auto &[image,at]:characters)
-            p.drawImage(spriteRect(image,at),image);
+        const bool showingMotion=director && director->isVisible();
+        for(bool front:{false,true}) {
+            if(front && showingMotion) {
+                auto image=director->selectedCast()<0?director->preview(playerPreview):playerPreview;
+                auto pos=QPoint(walk[2].toInt()-image.width()/2,walk[3].toInt()-image.height());
+                p.drawImage(spriteRect(image,pos),image);
+                if(director->selectedCast()<0)canvas_feedback::border(p,spriteRect(image,pos));
+            }
+            for(int i=0;i<characters.size();++i) {
+                if(foreground.contains(i)!=front)continue;
+                const auto &[image,at]=characters.at(i);
+                bool selected=showingMotion && i>=propCount && i-propCount==director->selectedCast();
+                p.drawImage(spriteRect(image,at),selected?director->preview(image):image);
+                if(selected)canvas_feedback::border(p,spriteRect(image,at));
+            }
+        }
+        if(showingMotion) {
+            p.translate(frame().topLeft());
+            p.scale(frame().width()/320.,frame().height()/240.);
+            director->paint(p);
+            p.restore();
+            return;
+        }
         if(!walking && selectedSprite>=0 && selectedSprite<characters.size()) {
             const auto &[image,at]=characters.at(selectedSprite);
             auto box=spriteRect(image,at).adjusted(-2,-2,2,2).intersected(frame().adjusted(2,2,-2,-2));
@@ -219,6 +249,7 @@ public:
     }
     bool inside(QPoint p) const {return frame().contains(p);}
     void clearDrop(){placing=over=false;ghost={};update();}
+    MotionPanel *director=nullptr;
     bool walking=false,blank=false;
     Array walk;
     QList<QPoint> points;
@@ -231,8 +262,9 @@ public:
         setToolTip("Drag a sprite or marker. Click empty space to place an entry. Right-click for actions. Escape cancels a drag.");
     }
     void load(const QString &manifest,const QJsonObject &room) {
-        blank=projectInfo(manifest)["blankAdventure"].toBool();
-        characters.clear();
+        blank=!illustrated(manifest,room);
+        characters.clear();pivots.clear();foreground.clear();
+        playerPreview=firstFrame(room,"player",actorPreview(manifest,blank,0));
         walk=room["walk"].toArray();
         if(walk.isEmpty()) walk={191,234,42,215};
         QString issue;
@@ -244,8 +276,20 @@ public:
         for(auto raw:props) {
             auto row=raw.toArray();
             auto image=propImage(manifest,row[0].toString(),issue);
-            image=firstFrame(resolved,identity(Props,characters.size()),image);
-            characters.append({image,{row[1].toInt()-image.width()/2,row[2].toInt()-image.height()}});
+            int index=characters.size();
+            auto key=identity(Props,index);
+            auto settings=row.at(3).toObject();
+            if(settings["front"].toBool())foreground.insert(index);
+            auto clip=resolved["clips"].toObject()[key].toObject();
+            auto marks=clip["artwork"].toObject()["marks"].toArray();
+            int frame=0;
+            if(settings.contains("clip"))while(frame<marks.size() && marks.at(frame).toObject()["clip"]!=settings["clip"])++frame;
+            auto cell=sprites::decode(clip["frames"].toArray().at(frame).toString());
+            if(!cell.isNull())image=cell;
+            auto pivot=marks.at(frame).toObject()["pivot"].toArray();
+            QPoint origin(pivot.at(0).toInt(image.width()/2),pivot.at(1).toInt(image.height()));
+            pivots.append(origin);
+            characters.append({image,QPoint(row[1].toInt(),row[2].toInt())-origin});
         }
         for(auto raw:room["cast"].toArray()) {
             auto sprite=actorPreview(manifest,blank,raw.toArray()[0].toInt());
@@ -271,7 +315,7 @@ public:
     int spriteIndex(int i) const {return i<propCount?i:i-propCount;}
     void moveActor(int mode,int i,QPoint pos) {
         auto &sprite=characters[i+(mode==Cast?propCount:0)];
-        sprite.second=pos-QPoint(sprite.first.width()/2,sprite.first.height());
+        sprite.second=pos-(mode==Props?pivots.at(i):QPoint(sprite.first.width()/2,sprite.first.height()));
     }
     void position(Array cast) {
         for(int i=0;i<cast.size();++i) {
@@ -300,7 +344,9 @@ Workspace::Workspace(const QJsonObject &source,const QString &manifest,Apply com
     map=new Map;
     map->installEventFilter(this);
     map->setAcceptDrops(true);
-    column->addWidget(map,3);
+    stage=new QStackedWidget;
+    stage->addWidget(map);
+    column->addWidget(stage,3);
     detail=new QTextBrowser;
     detail->setAccessibleName("How this works");
     column->addWidget(detail,1);
@@ -329,13 +375,15 @@ Workspace::Workspace(const QJsonObject &source,const QString &manifest,Apply com
     palette->setFixedHeight(104);
     palette->hide();
     column->addWidget(palette);
-    auto right=new QWidget(split);
+    inspector=new QStackedWidget(split);
+    auto right=new QWidget;
+    inspector->addWidget(right);
     column=new QVBoxLayout(right);
     column->setContentsMargins(0,0,0,0);
     section=new QComboBox;
     section->setAccessibleName("Room contents");
     section->addItems({"Interactions","Look around","Characters","Prop sprites"});
-    if(room.contains("intro")) section->addItem("Opening, endings and hints");
+    if(room["id"]==0) section->addItem("Opening, endings and hints");
     column->addWidget(section);
     tree=new QTreeWidget;
     tree->setHeaderHidden(true);
@@ -371,7 +419,20 @@ Workspace::Workspace(const QJsonObject &source,const QString &manifest,Apply com
     connect(interactionButton,&QPushButton::clicked,this,&Workspace::interaction);
     auto options=[this](QPoint p){
         auto item=palette->itemAt(p);
-        if(!item || !(item->flags()&Qt::ItemIsEnabled))return;
+        if(!item)return;
+        if(!(item->flags()&Qt::ItemIsEnabled)) {
+            if(currentTool=="Character") {
+                auto cast=room["cast"].toArray();
+                for(int i=0;i<cast.size();++i)if(cast.at(i).toArray().at(0).toInt()==item->data(Qt::UserRole).toInt()) {
+                    QMenu choices(this);
+                    choices.addAction("Edit sprite and animation…",this,[this,i]{choose(i);editSprite();});
+                    spriteMenu(&choices,Cast,i);
+                    choices.exec(palette->viewport()->mapToGlobal(p));
+                    break;
+                }
+            }
+            return;
+        }
         palette->setCurrentItem(item);
         QMenu m(this);
         m.addAction("Place "+item->toolTip()+"…",this,[this]{place({160,190});});
@@ -403,12 +464,16 @@ Workspace::Workspace(const QJsonObject &source,const QString &manifest,Apply com
             more->setFocusPolicy(Qt::StrongFocus);
         }
     }
+    map->setProperty("roomManifest",manifest);
+    motionPanel=nullptr;
     split->setChildrenCollapsible(false);
     split->setSizes({680,310});
     connect(button,&QPushButton::clicked,this,&Workspace::edit);
     connect(tree,&QTreeWidget::itemActivated,this,[this]{edit();});
     connect(section,&QComboBox::currentIndexChanged,this,[this]{
         currentTool.clear();
+        inspector->setCurrentIndex(0);
+        detail->setVisible(compactBar->isHidden());
         palette->hide();
         map->walking=false;
         if(toolChanged)toolChanged({});
@@ -423,6 +488,7 @@ Workspace::Workspace(const QJsonObject &source,const QString &manifest,Apply com
     tool("Select");
 }
 void Workspace::refresh() {
+    if(roomChanged)roomChanged();
     int mode=section->currentIndex();
     auto old=tree->currentItem();
     const bool first=!old;
@@ -433,13 +499,17 @@ void Workspace::refresh() {
     QString issue;
     destinations=roomList(manifest,issue);
     map->load(manifest,room);
-    add->setVisible(mode!=Story);
-    add->setText(mode==Props?"Add sprite…":mode==Cast?"Add actor…":mode==Scenery?"Add look…":"Add spot…");
-    remove->setVisible(mode!=Story);
+    if(currentTool=="Motion")motionPanel->open();
+    add->setVisible(mode!=Story || room.contains("intro"));
+    add->setText(mode==Story?"Add hint…":mode==Props?"Add sprite…":mode==Cast?"Add actor…":mode==Scenery?"Add look…":"Add spot…");
+    remove->setVisible(mode!=Story || room.contains("intro"));
     addActionButton->setVisible(mode==Interactions);
     map->points.clear();
     auto values=room[keys[mode]].toArray();
-    if(mode==Story) {
+    if(mode==Story && room.contains("story")) {
+        new QTreeWidgetItem(tree,{"Opening"});
+        for(auto ending:{"Ending 1","Ending 2","Otherwise"})new QTreeWidgetItem(tree,{ending});
+    } else if(mode==Story && room.contains("intro")) {
         new QTreeWidgetItem(tree,{"Opening spell"});
         for(auto ending:{"Restoration","Royal trousers","King Keith"}) new QTreeWidgetItem(tree,{ending});
     }
@@ -457,8 +527,9 @@ void Workspace::refresh() {
             map->points.append({spot["x"].toInt(),qBound(map->walk[0].toInt(),217,map->walk[1].toInt())});
             for(auto r:spot["rules"].toArray()) {
                 auto rule=r.toArray();
-                auto entry=new QTreeWidgetItem(item,{action(rule[0].toString())});
-                entry->setToolTip(0,describeTokens(rule[1].toString(),false,destinations)+"\n"+describeTokens(rule[2].toString(),true,destinations));
+                auto label=actionLabel(room,rule,map->blank);
+                auto entry=new QTreeWidgetItem(item,{label});
+                entry->setToolTip(0,describeTokens(rule[1].toString(),false,destinations)+"\n"+describeTokens(rule[2].toString(),true,destinations,room));
             }
             item->setExpanded(true);
         } else if(mode==Scenery) {
@@ -470,6 +541,11 @@ void Workspace::refresh() {
         } else name="Hint · "+row[1].toString();
         item->setText(0,QString::number(i+1)+"   "+name);
         item->setToolTip(0,name);
+    }
+    if(mode==Story && (!room.contains("intro") || room.contains("story"))) {
+        auto setup=new QTreeWidgetItem(tree,{room.contains("intro")?"Story settings":"Set up story"});
+        setup->setData(0,Qt::UserRole,"settings");
+        setup->setToolTip(0,"Edit the opening, ending conditions, credits and Classic court artwork.");
     }
     auto item=tree->topLevelItem(qMin(index,tree->topLevelItemCount()-1));
     if(first && mode==Interactions) child=room.contains("intro") ? 1 : 0;
@@ -492,6 +568,22 @@ void Workspace::describe() {
     }
     remove->setEnabled(item && (!item->parent() || item->parent()->childCount()>1));
     remove->setToolTip(remove->isEnabled()?"Remove the selected entry from this room":"Keep one action per interaction. Remove the parent to remove the whole interaction.");
+    const bool settings=mode==Story && item && item->data(0,Qt::UserRole)=="settings";
+    remove->setText(mode!=Story?"Remove…":settings?"Remove story…":"Remove hint…");
+    if(mode==Story) {
+        remove->setEnabled(settings?room.contains("story"):index>=4);
+        remove->setToolTip(settings?"Detach opening, endings, hints and kit. Keep all PNGs.":
+            index>=4?"Remove this hint pair":"The opening and endings belong to the story.");
+    }
+    if(item && item->parent() && mode==Interactions) {
+        auto rules=room["spots"].toArray().at(index).toObject()["rules"].toArray();
+        auto id=rules.at(item->parent()->indexOfChild(item)).toArray().at(4).toObject()["id"].toString();
+        if(!id.isEmpty())for(auto raw:rules)if(raw.toArray().at(4).toObject()["parent"]==id) {
+            remove->setEnabled(false);
+            remove->setToolTip("Move or remove the replies before removing this action.");
+            break;
+        }
+    }
     bool placed=mode==Cast || mode==Props;
     for(auto button:{spriteButton,interactionButton}) {
         button->setVisible(placed);
@@ -510,14 +602,19 @@ void Workspace::describe() {
     map->update();
     auto text="<b>"+html(room["name"].toString())+" &nbsp; / &nbsp; ";
     if(!item) {
-        const bool start=map->blank && mode==Interactions && room["background"].toString().isEmpty()
+        const bool start=map->blank && mode==Interactions && !room.contains("backdrop") && room["background"].toString().isEmpty()
             && room["cast"].toArray().isEmpty() && room["props"].toArray().isEmpty() && room["clips"].toObject().isEmpty();
         detail->setHtml(text+section->currentText()+"</b><p>"+(start ?
-            "Choose <b>Background</b> to import a room image or <b>Player animation</b> to draw your first character. Press F5 to play this room." :
+            (room["id"]==0?"Choose <b>Background</b> or <b>Player animation</b> for art. Select <b>Opening, endings and hints</b> above the room list to write a story. F5 plays the room. F9 starts the game.":
+            "Choose <b>Background</b> to import a room image or <b>Player animation</b> to draw your first character. Press F5 to play this room.") :
             "Click in the room to place an entry. Drag it to adjust its position.")+"</p>");
         return;
     }
     text+=html(item->text(0))+"</b>";
+    if(settings) {
+        detail->setHtml(text+"<p>Double-click to write the opening, set ending conditions or import a Classic court kit. Use Play Game to see the opening.</p>");
+        return;
+    }
     auto value=mode==Story && index<4 ? QJsonValue() : room[keys[mode]].toArray().at(mode==Story?index-4:index);
     auto row=value.toArray();
     if(mode==Interactions) {
@@ -526,7 +623,7 @@ void Workspace::describe() {
         if(item->parent()) {
             auto rule=spot["rules"].toArray()[item->parent()->indexOfChild(item)].toArray();
             text+="<br><b>Requires</b> &nbsp; "+html(describeTokens(rule[1].toString(),false,destinations))+
-                "<br><b>Result</b> &nbsp; "+html(describeTokens(rule[2].toString(),true,destinations))+"<br>"+html(rule[3].toString());
+                "<br><b>Result</b> &nbsp; "+html(describeTokens(rule[2].toString(),true,destinations,room))+"<br>"+html(dialogue::summary(room,rule,!map->blank));
         } else text+="<p>Enter targets the nearest interaction within 24 pixels. Select an action below this entry to see what it changes.</p>";
     } else if(mode==Scenery) {
         text+="<br>";
@@ -544,21 +641,72 @@ void Workspace::describe() {
 void Workspace::choose(int index) {
     tree->setCurrentItem(tree->topLevelItem(index));
 }
+void Workspace::spriteMenu(QMenu *menu,int mode,int index,QString label) {
+    QJsonObject draft=room,result;
+    const bool player=mode<0;
+    if(player || mode==Cast) {
+        int slot=player?0:room["cast"].toArray().at(index).toArray().at(0).toInt();
+        menu->addAction("Character motion"+label+"…",this,[this,slot]{if(currentTool!="Motion")tool("Motion");motionPanel->open(slot);});
+    }
+    auto issue=sprites::adventure(manifest,draft,{{"operation","sprite"},{"kind",player?"player":mode==Cast?"cast":"props"},
+                                                  {"index",index}},result,{});
+    auto frames=result["frames"].toArray();
+    if(!issue.isEmpty() || frames.size()<2)return;
+    auto *sub=menu->addMenu("Edit frame"+label);
+    for(int i=0;i<frames.size();++i) {
+        auto clip=result["marks"].toArray().at(i).toObject()["clip"].toString();
+        auto name=QString("%1 · %2").arg(i+1).arg(clip.isEmpty()?frames.at(i).toString():clip);
+        sub->addAction(name.replace("&","&&"),this,[=]{
+            if(!player){section->setCurrentIndex(mode);choose(index);}
+            editSprite(player,i);
+        });
+    }
+}
 void Workspace::menu(QPoint screen) {
     auto item=tree->currentItem();
     if(!item) return;
     QMenu menu(this);
-    menu.addAction("Edit "+QString(item->text(0)).replace("&","&&")+"…",this,&Workspace::edit);
+    const bool choice=section->currentIndex()==Interactions && item->parent();
+    auto at=actionTarget();
+    auto rules=room["spots"].toArray().at(at.x()).toObject()["rules"].toArray();
+    const bool structured=choice && rules.at(at.y()).toArray().size()>4;
+    if(!structured)menu.addAction("Edit "+QString(item->text(0)).replace("&","&&")+"…",this,&Workspace::edit);
+    if(choice) {
+        menu.addAction("Edit dialogue…",this,[this,at]{editDialogue(at.x(),at.y());});
+        if(debugAction)menu.addAction("Debug action",this,[this,at]{debugAction(at.x(),at.y());});
+        if(openCutscene)menu.addAction("Edit cutscene…",this,[this,at]{openCutscene(at.x(),at.y());});
+        if(!rules.at(at.y()).toArray().at(0).toString().startsWith('*'))
+            menu.addAction("Add reply…",this,[this,at]{editDialogue(at.x(),at.y(),true);});
+    } else if(section->currentIndex()==Interactions && !rules.isEmpty()) {
+        auto sub=menu.addMenu("Edit dialogue");
+        auto shots=openCutscene?menu.addMenu("Edit cutscene"):nullptr;
+        for(int i=0;i<rules.size();++i) {
+            auto name=actionLabel(room,rules.at(i).toArray(),map->blank).replace("&","&&");
+            if(shots)shots->addAction(QString("%1 · %2").arg(i+1).arg(name),this,[this,at,i]{
+                selectAction(at.x(),i);openCutscene(at.x(),i);
+            });
+            sub->addAction(QString("%1 · %2").arg(i+1).arg(name),this,[this,at,i]{
+                selectAction(at.x(),i);editDialogue(at.x(),i);
+            });
+        }
+    }
     if(section->currentIndex()==Cast || section->currentIndex()==Props) {
         menu.addAction("Edit sprite and animation…",spriteButton,&QPushButton::click);
+        spriteMenu(&menu,section->currentIndex(),tree->indexOfTopLevelItem(item));
         menu.addAction("Interaction and nodes…",interactionButton,&QPushButton::click);
     }
+    menu.addAction("Bitmap Font Designer",this,&Workspace::designFont);
     if(section->currentIndex()==Interactions) menu.addAction("Add action…",addActionButton,&QPushButton::click);
     if(section->currentIndex()==Interactions) menu.addAction("Edit action nodes",this,[this]{showNodes();});
-    if(section->currentIndex()!=Story && remove->isEnabled()) menu.addAction("Remove entry…",this,&Workspace::removeEntry);
+    if(remove->isEnabled()) menu.addAction(section->currentIndex()==Story?remove->text():"Remove entry…",this,&Workspace::removeEntry);
     menu.exec(screen);
 }
 bool Workspace::eventFilter(QObject *obj,QEvent *event) {
+    if(obj==map && currentTool=="Motion") {
+        QPoint pos;
+        if(auto mouse=dynamic_cast<QMouseEvent*>(event))pos=mouse->position().toPoint();
+        if(motionPanel->input(event,map->logical(pos),map->inside(pos)))return true;
+    }
     if(obj==map && event->type()==QEvent::DragLeave) {
         map->over=false;map->update();return true;
     }
@@ -610,7 +758,7 @@ bool Workspace::eventFilter(QObject *obj,QEvent *event) {
         auto k=static_cast<QKeyEvent*>(event);
         if(k->key()==Qt::Key_Escape && drag>=0) {refresh();return true;}
         if(k->key()==Qt::Key_Escape){tool("Select");return true;}
-        if(k->key()==Qt::Key_Delete && section->currentIndex()!=Story && remove->isEnabled()) {removeEntry();return true;}
+        if(k->key()==Qt::Key_Delete && remove->isEnabled()) {removeEntry();return true;}
         if(k->key()==Qt::Key_Menu || (k->key()==Qt::Key_F10 && k->modifiers()==Qt::ShiftModifier)) {
             menu(tree->viewport()->mapToGlobal(tree->visualItemRect(tree->currentItem()).center()));
             return true;
@@ -680,11 +828,15 @@ bool Workspace::eventFilter(QObject *obj,QEvent *event) {
                         choices.addAction(QString("Edit %1 · %2…").arg(i+1).arg(name.replace("&","&&")),
                             this,[this,mode,i]{section->setCurrentIndex(mode);choose(i);edit();});
                         choices.addAction("Edit sprite and animation · "+name+"…",this,[this,mode,i]{section->setCurrentIndex(mode);choose(i);editSprite();});
+                        spriteMenu(&choices,mode,i," · "+name);
                         choices.addAction("Interaction and nodes · "+name+"…",this,[this,mode,i]{section->setCurrentIndex(mode);choose(i);interaction();});
                         choices.addAction("Remove "+name+"…",this,[this,mode,i]{section->setCurrentIndex(mode);choose(i);removeEntry();});
                     }
                     for(int i=0;i<4;++i) choices.addAction("Place "+section->itemText(i)+"…",this,[this,i,at]{section->setCurrentIndex(i);addEntry(at);});
                     choices.addAction("New sprite here…",this,[this,at]{createSprite(at);});
+                    choices.addAction("Paint background",this,&Workspace::paintBackground);
+                    choices.addAction("Bitmap Font Designer",this,&Workspace::designFont);
+                    spriteMenu(&choices,-1,0," · Player");
                     choices.addAction("Change background…",this,&Workspace::editBackground);
                     choices.exec(screen);
                     return true;
@@ -694,6 +846,8 @@ bool Workspace::eventFilter(QObject *obj,QEvent *event) {
                 QMenu choices(this);
                 for(int i:hits) choices.addAction((right?"Edit ":"Inspect ")+tree->topLevelItem(i)->text(0),
                     this,[this,i,right]{choose(i);if(right)edit();});
+                if(right && section->currentIndex()==Cast)for(int i:hits)
+                    spriteMenu(&choices,Cast,i," · "+tree->topLevelItem(i)->text(0).replace("&","&&"));
                 choices.exec(screen);
             } else if(!hits.isEmpty()) {
                 choose(hits.first());
@@ -723,16 +877,40 @@ bool Workspace::eventFilter(QObject *obj,QEvent *event) {
     return QWidget::eventFilter(obj,event);
 }
 QJsonArray entries(const QJsonObject &room,const QString &manifest) {
-    const bool blank=projectInfo(manifest)["blankAdventure"].toBool();
+    const bool blank=!illustrated(manifest,room);
     Array result;
+    auto resolved=room;
+    if(room.contains("props"))sprites::resolveLinks(manifest,resolved);
     for(int mode=Interactions;mode<=Props;++mode) {
         auto list=room[keys[mode]].toArray();
         for(int i=0;i<list.size();++i) {
             auto value=list.at(i);
             auto name=mode==Interactions ? value.toObject()["name"].toString() :
                       mode==Scenery ? value.toArray()[2].toString() : mode==Props ? QFileInfo(value.toArray()[0].toString()).completeBaseName() : castLabel(blank,value.toArray(),true);
-            result.append(QJsonObject{{"mode",mode},{"index",i},{"name",name}});
+            QJsonObject entry{{"mode",mode},{"index",i},{"name",name}};
+            if(mode==Interactions) {
+                Array labels;
+                for(auto row:value.toObject()["rules"].toArray())labels.append(actionLabel(room,row.toArray(),blank));
+                entry["choices"]=labels;
+            }
+            if(mode==Cast || mode==Props) {
+                auto clip=resolved["clips"].toObject()[identity(mode,i)].toObject();
+                auto marks=clip["artwork"].toObject()["marks"].toArray();
+                int n=clip["frames"].toArray().size();
+                if(mode==Cast && !n) {
+                    const int id=value.toArray()[0].toInt();
+                    n=13+(id==12?8:id==7 || id==8?4:0);
+                }
+                Array frames;
+                for(int f=0;f<n;++f)frames.append(marks.at(f).toObject()["clip"].toString());
+                if(n>1)entry["frames"]=frames;
+            }
+            result.append(entry);
         }
+    }
+    if(room.contains("story")) {
+        result.append(QJsonObject{{"mode",Story},{"index",0},{"name","Opening and expressions"}});
+        result.append(QJsonObject{{"mode",Story},{"index",4+room["hints"].toArray().size()},{"name","Story settings"}});
     }
     return result;
 }
@@ -743,7 +921,23 @@ void Workspace::openEntry(const QJsonObject &entry) {
         if(value["mode"]==entry["mode"] && value["index"]==entry["index"] && value["name"]==entry["name"]) {
             section->setCurrentIndex(value["mode"].toInt());
             choose(value["index"].toInt());
-            if(entry["editor"]=="sprite")editSprite();
+            if(entry["editor"]=="motion" && value["mode"]==Cast) {
+                if(currentTool!="Motion")tool("Motion");
+                motionPanel->open(room["cast"].toArray().at(value["index"].toInt()).toArray().at(0).toInt());
+            }
+            else if((entry["editor"]=="dialogue" || entry["editor"]=="cinematic") && value["mode"]==Interactions) {
+                if(value["choices"]!=entry["choices"]) {detail->setPlainText("Actions changed. Open the list again.");return;}
+                auto r=entry["rule"].toInt();selectAction(value["index"].toInt(),r);
+                if(entry["editor"]=="cinematic" && openCutscene)openCutscene(value["index"].toInt(),r);
+                else editDialogue(value["index"].toInt(),r);
+            }
+            else if(entry["editor"]=="sprite") {
+                if(entry.contains("frame") && value["frames"]!=entry["frames"]) {
+                    detail->setPlainText("Animation changed. Choose the frame again.");return;
+                }
+                editSprite(false,entry["frame"].toInt());
+            }
+            else if(entry["editor"]=="font")designFont();
             else if(entry["editor"]=="interaction")interaction();
             else if(entry["editor"]=="nodes") {
                 if(entry.contains("rule")) {
@@ -770,7 +964,15 @@ void Workspace::commit(QJsonObject draft) {
 
 void Workspace::addEntry(QPoint point,bool action) {
     int mode=section->currentIndex();
-    if(mode==Story)return;
+    if(mode==Story) {
+        if(!room.contains("intro")){storySettings();return;}
+        auto draft=room;
+        auto hints=room["hints"].toArray();
+        hints.append(Array{"","",""});
+        draft["hints"]=hints;
+        form(draft,Story,hints.size()+3,-1,"Add hint");
+        return;
+    }
     auto draft=room;
     auto list=draft[keys[mode]].toArray();
     int index=list.size(), child=-1;
@@ -829,34 +1031,37 @@ void Workspace::addEntry(QPoint point,bool action) {
 void Workspace::removeEntry() {
     auto item=tree->currentItem();
     auto mode=section->currentIndex();
-    if(!item || mode==Story || !remove->isEnabled())return;
+    if(!item || !remove->isEnabled())return;
     auto draft=room;
+    if(mode==Story && item->data(0,Qt::UserRole)=="settings") {
+        QJsonObject result;
+        auto issue=storyCommand(manifest,draft,{{"operation","removeStory"}},{},result);
+        if(!issue.isEmpty()){detail->setPlainText(issue);return;}
+        if(QMessageBox::question(this,"Remove story","Remove the opening, all hints, endings and credits and detach the kit? Room actions and PNG files stay in the project.",
+           QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)==QMessageBox::Yes)commit(draft);
+        return;
+    }
     auto list=draft[keys[mode]].toArray();
-    int index=map->selected;
+    int index=map->selected-(mode==Story?4:0);
     if(index<0 || index>=list.size())return;
+    if(item->parent()) {
+        auto error=dialogue::removeAction(draft,index,item->parent()->indexOfChild(item));
+        if(!error.isEmpty()){detail->setPlainText(error);return;}
+    }
     auto question="Remove "+item->text(0)+" from this room?";
     if(item->childCount()) question+=QString("\nThis removes its %1 actions.").arg(item->childCount());
     if(mode==Cast || mode==Props) question+="\nThis removes its local animation. Its source image and interactions stay available. Linked actions become independent hotspots.";
     if(QMessageBox::question(this,"Remove entry",question,QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes)return;
-    if(item->parent()) {
-        auto spot=list[index].toObject();
-        auto rules=spot["rules"].toArray();
-        rules.removeAt(item->parent()->indexOfChild(item));
-        spot["rules"]=rules;
-        list[index]=spot;
-    } else list.removeAt(index);
+    if(item->parent()){commit(draft);return;}
+    list.removeAt(index);
     draft[keys[mode]]=list;
     if(mode==Interactions) {
         auto layout=draft["nodeLayout"].toObject();
         QJsonObject kept;
         for(auto k:layout.keys()) {
             int s=k.section(':',0,0).toInt(),r=k.section(':',1,1).toInt();
-            if(s==index) {
-                if(!item->parent())continue;
-                int removed=item->parent()->indexOfChild(item);
-                if(r==removed)continue;
-                if(r>removed)--r;
-            } else if(s>index && !item->parent())--s;
+            if(s==index)continue;
+            if(s>index)--s;
             kept[QString::number(s)+":"+QString::number(r)+":"+k.section(':',2)]=layout[k];
         }
         if(!kept.isEmpty())draft["nodeLayout"]=kept;
@@ -881,7 +1086,8 @@ void Workspace::editBackground() {
         if(QImageReader(graphics.filePath(file)).size()==QSize(320,240)) combo->addItem(file,relative);
     }
     auto original=room["background"].toString(QString("assets/graphics/room%1.png").arg(room["id"].toInt()));
-    combo->setCurrentIndex(combo->findData(original));
+    if(room.contains("backdrop"))combo->insertItem(0,"Painted background · keep layers","painted");
+    combo->setCurrentIndex(room.contains("backdrop")?0:combo->findData(original));
     auto preview=new QLabel;
     preview->setFixedSize(320,240);
     auto load=new QPushButton("Import PNG…");
@@ -898,7 +1104,8 @@ void Workspace::editBackground() {
         auto value=combo->currentData().toString();
         QString issue;
         QImage image;
-        if(QDir::isAbsolutePath(value)) image=QImage(value).scaled(320,240);
+        if(value=="painted")image=king::background(manifest,room,issue);
+        else if(QDir::isAbsolutePath(value)) image=QImage(value).scaled(320,240);
         else image=king::background(manifest,{{"background",value}},issue);
         preview->setPixmap(QPixmap::fromImage(image));
         buttons->button(QDialogButtonBox::Apply)->setEnabled(!image.isNull() && combo->currentIndex()>=0);
@@ -916,14 +1123,18 @@ void Workspace::editBackground() {
     });
     connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
     connect(buttons->button(QDialogButtonBox::Apply),&QPushButton::clicked,&dialog,[=,&dialog,base=room]{
-        if(base.value("background")!=room["background"] || base.value("id")!=room["id"]) {
+        if(base.value("backdrop")!=room["backdrop"] || base.value("background")!=room["background"] || base.value("id")!=room["id"]) {
             error->setText("Background changed. Reopen this tool.");return;
         }
         auto draft=room;
         auto value=combo->currentData().toString();
         QString issue;
+        if(value=="painted"){dialog.accept();return;}
+        if(draft.contains("backdrop") && QMessageBox::question(&dialog,"Replace painted background",
+             "Replace the painted background and its layers in this room?",QMessageBox::Yes|QMessageBox::Cancel,
+             QMessageBox::Cancel)!=QMessageBox::Yes)return;
         if(QDir::isAbsolutePath(value)) issue=importBackground(manifest,value,draft,false);
-        else if(value!=original) draft["background"]=value;
+        else if(value!=original || draft.contains("backdrop")) {draft["background"]=value;draft.remove("backdrop");}
         if(issue.isEmpty()) issue=apply(draft);
         if(issue.isEmpty()) dialog.accept();
         else error->setText(issue);
@@ -932,12 +1143,195 @@ void Workspace::editBackground() {
     dialog.present();
 }
 
+void Workspace::storySettings() {
+    const bool startOnEndings=room.contains("story") && tree->currentItem() &&
+                              tree->currentItem()->data(0,Qt::UserRole)=="settings";
+    if(ToolForm::resume(this,"AdventureStory")) {
+        if(room.contains("story"))
+            if(auto *tabs=window()->findChild<QTabWidget*>("AdventureStoryPages"))
+                tabs->setCurrentIndex(startOnEndings?1:0);
+        return;
+    }
+    auto &dialog=*new ToolForm(this);
+    dialog.setObjectName("AdventureStory");
+    dialog.setWindowTitle("Opening and endings");
+    auto layout=new QVBoxLayout(&dialog);
+    auto tabs=new QTabWidget;
+    tabs->setObjectName("AdventureStoryPages");
+    tabs->setAccessibleName("Story pages");
+    layout->addWidget(tabs);
+    auto tab=[&](QString title){
+        auto panel=new QWidget;
+        auto fields=new QFormLayout(panel);
+        fields->setRowWrapPolicy(QFormLayout::WrapLongRows);
+        fields->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+        tabs->addTab(panel,title);
+        return fields;
+    };
+    auto form=tab("Opening");
+    auto note=[&](QString text){
+        auto label=new QLabel(text);
+        label->setWordWrap(true);
+        label->setTextFormat(Qt::PlainText);
+        form->addRow(label);
+        return label;
+    };
+    const auto config=room["story"].toObject();
+    auto classic=new QCheckBox("Classic court");
+    classic->setChecked(config["classic"].toBool());
+    auto pick=new QPushButton("Choose kit PNG…");
+    auto kit=new QLabel;
+    kit->setWordWrap(true);
+    kit->setTextFormat(Qt::PlainText);
+    form->addRow(classic,pick);
+    form->addRow(kit);
+    auto &path=dialog.keep<QString>();
+    auto showKit=[=,&path]{
+        pick->setVisible(classic->isChecked());
+        kit->setVisible(classic->isChecked());
+        kit->setText((path.isEmpty()?QString("Use the project's court artwork."):QDir(path).dirName())+
+            " Select any of the 76 kit PNGs to import its folder. Uses fixed cast, expressions, item icons, effects and an 18-page spell.");
+    };
+    connect(classic,&QCheckBox::toggled,&dialog,showKit);
+    connect(pick,&QPushButton::clicked,&dialog,[=,&dialog,&path]{
+        sprites::pickFile(&dialog,"Choose a Classic court image","PNG images (*.png)",{},[=,&path](QString file){
+            if(!file.isEmpty()){path=QFileInfo(file).absolutePath();showKit();}
+        });
+    });
+    showKit();
+    note("Write one page per line, up to 108 characters. Set all three endings on the Endings tab.");
+    auto pages=[&](QString label,QString value) {
+        auto field=new QPlainTextEdit(value.replace('|','\n'));
+        field->setAccessibleName(label);
+        field->setTabChangesFocus(true);
+        if(label=="Opening")field->setMinimumHeight(116);
+        else field->setFixedHeight(68);
+        field->setMinimumWidth(140);
+        form->addRow(label,field);
+        return field;
+    };
+    auto opening=pages("Opening",room["intro"].toString());
+    auto &faces=dialog.keep<Array>(config["faces"].toArray());
+    if(faces.isEmpty())for(int i=0;i<18;++i)faces.append(Array{"auto","auto","auto"});
+    auto faceBox=new QWidget;
+    auto expressions=new QFormLayout(faceBox);
+    expressions->setContentsMargins(0,0,0,0);
+    expressions->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    auto page=new QLabel;
+    expressions->addRow(page);
+    auto currentPage=[=]{return opening->textCursor().blockNumber();};
+    auto updatePage=[=]{
+        page->setText(QString("Expressions on opening page %1").arg(currentPage()+1));
+    };
+    connect(opening,&QPlainTextEdit::cursorPositionChanged,&dialog,updatePage);
+    updatePage();
+    const QStringList names{"Pip","King","Fumbleworth"};
+    for(int actor=0;actor<3;++actor) {
+        auto mood=new QComboBox;
+        mood->setAccessibleName(names[actor]+" expression");
+        for(QString value:{"Auto","Neutral","Shock","Angry","Worried","Happy"})
+            mood->addItem(value,value.toLower());
+        expressions->addRow(names[actor],mood);
+        auto sync=[=,&faces]{
+            int i=currentPage();
+            mood->setEnabled(i<faces.size());
+            mood->setCurrentIndex(mood->findData(faces.at(i).toArray().at(actor).toString()));
+        };
+        connect(opening,&QPlainTextEdit::cursorPositionChanged,&dialog,sync);
+        connect(mood,&QComboBox::activated,&dialog,[=,&faces]{
+            int i=currentPage();
+            if(i>=faces.size())return;
+            auto trio=faces.at(i).toArray();
+            trio[actor]=mood->currentData().toString();
+            faces[i]=trio;
+        });
+        sync();
+    }
+    form->addRow(faceBox);
+    faceBox->setVisible(classic->isChecked());
+    connect(classic,&QCheckBox::toggled,faceBox,&QWidget::setVisible);
+    form=tab("Endings");
+    note("End game tests the first two conditions in order. Leave a condition empty to skip it. The third ending is the fallback.");
+    auto condition=[&](QString label,QString key) {
+        auto box=new QComboBox;
+        box->setAccessibleName(label);
+        box->setEditable(true);
+        box->setMinimumContentsLength(9);
+        box->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        box->addItem("");
+        auto words=projectItems(room,destinations);
+        if(!map->blank)words+=flagNames();
+        for(auto raw:room["spots"].toArray())
+            for(auto rule:raw.toObject()["rules"].toArray())
+                for(auto token:rule.toArray().at(2).toString().split(' ',Qt::SkipEmptyParts))
+                    if(token.startsWith("flag_"))words<<token;
+        words.removeDuplicates();
+        words.sort();
+        for(auto word:words)if(!word.startsWith('@') && word!="end")box->addItem(word);
+        box->setCurrentText(config[key].toString());
+        box->setToolTip("Use an existing flag or item, or type flag_name. Prefix ! to require its absence.");
+        form->addRow(label,box);
+        return box;
+    };
+    auto endings=room["endings"].toArray();
+    auto first=condition("If","first");
+    auto one=pages("Ending 1",endings.at(0).toString());
+    auto second=condition("Else if","second");
+    auto two=pages("Ending 2",endings.at(1).toString());
+    auto three=pages("Otherwise",endings.at(2).toString());
+    auto bonusIf=condition("Bonus if","bonusIf");
+    auto bonus=new QLineEdit(config["bonus"].toString());
+    auto credits=new QLineEdit(config["credits"].toString());
+    form->addRow("Bonus line",bonus);
+    form->addRow("Credits",credits);
+    auto error=new QLabel;
+    error->setWordWrap(true);
+    error->setTextFormat(Qt::PlainText);
+    layout->addWidget(error);
+    auto buttons=new QDialogButtonBox(QDialogButtonBox::Apply|QDialogButtonBox::Cancel);
+    layout->addWidget(buttons);
+    connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    connect(buttons->button(QDialogButtonBox::Apply),&QPushButton::clicked,&dialog,[=,&dialog,&path,&faces,base=room]{
+        if(base!=room){error->setText("Room changed. Reopen story settings before applying.");return;}
+        for(auto field:{opening,one,two,three})if(field->toPlainText().trimmed().isEmpty()) {
+            tabs->setCurrentIndex(field==opening?0:1);
+            error->setText("Write a page for "+field->accessibleName()+".");
+            field->setFocus();
+            return;
+        }
+        auto text=[](QPlainTextEdit *f){return f->toPlainText().replace('\n','|');};
+        QJsonObject story{{"classic",classic->isChecked()},{"intro",text(opening)},{"hints",room["hints"].toArray()},
+            {"endings",Array{text(one),text(two),text(three)}},{"first",first->currentText()},
+            {"second",second->currentText()},{"bonusIf",bonusIf->currentText()},
+            {"bonus",bonus->text()},{"credits",credits->text()}};
+        if(classic->isChecked())story["faces"]=faces;
+        QJsonObject draft=room,result;
+        auto issue=storyCommand(manifest,draft,{{"operation","editStory"},{"story",story}},
+                                classic->isChecked()?path:QString(),result);
+        if(issue.isEmpty())issue=apply(draft);
+        if(!issue.isEmpty()){error->setText(issue);return;}
+        dialog.accept();
+        tree->setFocus();
+    });
+    if(startOnEndings)tabs->setCurrentIndex(1);
+    dialog.present();
+    if(startOnEndings)first->setFocus();else opening->setFocus();
+}
+
+
 void Workspace::edit() {
     auto item=tree->currentItem();
     if(!item) return;
     auto mode=section->currentIndex();
     auto key=keys[mode];
     int index=tree->indexOfTopLevelItem(item->parent()?item->parent():item);
+    if(mode==Story && (item->data(0,Qt::UserRole)=="settings" || (index==0 && room.contains("story")))){storySettings();return;}
+    if(mode==Interactions && item->parent()) {
+        auto r=item->parent()->indexOfChild(item);
+        if(room["spots"].toArray().at(index).toObject()["rules"].toArray().at(r).toArray().size()>4) {
+            editDialogue(index,r);return;
+        }
+    }
     form(room,mode,index,item->parent()?item->parent()->indexOfChild(item):-1,"Edit "+item->text(0));
 }
 void Workspace::form(QJsonObject initial,int mode,int index,int child,QString title) {
@@ -1038,7 +1432,7 @@ void Workspace::form(QJsonObject initial,int mode,int index,int child,QString ti
         show(false);
         if(!row[1].toString().isEmpty() || !effects.isEmpty())
             note(describeTokens(row[1].toString(),false,destinations)+"\n"+
-                 describeTokens(row[2].toString(),true,destinations));
+                 describeTokens(row[2].toString(),true,destinations,room));
         read.append([&,original,originalIndex,effects,target]{
             if(originalIndex==target->currentIndex() && row[2].toString()==effects.join(' ')) row[2]=original;
             else row[2]=(row[2].toString()+" "+target->currentData().toString()).trimmed();
@@ -1124,12 +1518,42 @@ void Workspace::form(QJsonObject initial,int mode,int index,int child,QString ti
             note("The first frame becomes the bag icon. Choose this item in a Give item step. Removing the item keeps the prop.");
             read.append([&row,item,hide]{
                 auto name=item->text().simplified().replace(' ','_');
-                if(row.size()>3)row.removeAt(3);
-                if(name.isEmpty())return;
+                auto settings=row.size()>3?row.takeAt(3).toObject():QJsonObject{};
+                settings.remove("item");settings.remove("hide");
+                if(name.isEmpty()){if(!settings.isEmpty())row.append(settings);return;}
                 name[0]=name.at(0).toUpper();
-                row.append(QJsonObject{{"item",name},{"hide",hide->isChecked()}});
+                settings["item"]=name;settings["hide"]=hide->isChecked();
+                row.append(settings);
             });
         }
+        auto settings=row.at(3).toObject();
+        auto *front=new QCheckBox("Foreground · in front of player");
+        front->setChecked(settings["front"].toBool());
+        form->addRow(front);
+        auto *clip=new QComboBox;
+        clip->addItem("All frames",QString());
+        auto linked=room;
+        sprites::resolveLinks(manifest,linked);
+        for(auto mark:linked["clips"].toObject()[identity(Props,index)].toObject()["artwork"].toObject()["marks"].toArray()) {
+            auto name=mark.toObject()["clip"].toString();
+            if(!name.isEmpty() && clip->findData(name)<0)clip->addItem(name,name);
+        }
+        clip->setCurrentIndex(qMax(0,clip->findData(settings["clip"].toString())));
+        form->addRow("Animation clip",clip);
+        auto *scroll=new QSpinBox,*drift=new QSpinBox;
+        scroll->setRange(-100,100);scroll->setSuffix("%");scroll->setValue(settings["scroll"].toInt());
+        drift->setRange(-8,8);drift->setSuffix(" px / tick");drift->setValue(settings["drift"].toInt());
+        form->addRow("Parallax",scroll);form->addRow("Drift",drift);
+        note("Parallax follows the player’s horizontal movement. Drift scrolls and wraps every 120 ms.");
+        read.append([&row,front,clip,scroll,drift]{
+            auto options=row.size()>3?row.takeAt(3).toObject():QJsonObject{};
+            for(auto key:{"clip","front","scroll","drift"})options.remove(key);
+            if(front->isChecked())options["front"]=true;
+            if(clip->currentIndex()>0)options["clip"]=clip->currentData().toString();
+            if(scroll->value())options["scroll"]=scroll->value();
+            if(drift->value())options["drift"]=drift->value();
+            if(!options.isEmpty())row.append(options);
+        });
         auto load=new QPushButton("Import PNG…");
         form->addRow(load);
         connect(load,&QPushButton::clicked,&dialog,[=,&dialog]{
@@ -1165,7 +1589,7 @@ void Workspace::form(QJsonObject initial,int mode,int index,int child,QString ti
         number("Centre X",row[1],16,304);
         number("Feet Y",row[2],96,234);
     } else if(key=="intro") {
-        note("Keep the 18 pages in sync with the opening animation.");
+        if(!map->blank)note("Keep the 18 pages in sync with the opening animation.");
         speech("Opening",draft["intro"]);
     } else if(key=="endings") speech("Ending",list[index]);
     else {
@@ -1211,6 +1635,7 @@ void Workspace::form(QJsonObject initial,int mode,int index,int child,QString ti
         auto issue=apply(draft);
         if(!issue.isEmpty()) {error->setText(issue);return;}
         dialog.accept();
+        if(mode==Story && title=="Add hint")choose(index+4);
         if(mode!=Story) {
             section->setCurrentIndex(mode);
             if(!currentTool.isEmpty())tool("Select");
@@ -1231,14 +1656,32 @@ void Workspace::tool(QString name) {
     if(name=="Object")section->setCurrentIndex(Props);
     if(name=="Hotspot" || name=="Exit")section->setCurrentIndex(Interactions);
     if(name=="Look")section->setCurrentIndex(Scenery);
+    if(name=="Motion" && currentTool==name)name="Select";
     currentTool=name;
+    if(name=="Motion" && !motionPanel) {
+        motionPanel=map->director=new MotionPanel(room,map,[this](QJsonObject draft){return apply(draft);},
+            [this](int slot){
+                if(!slot){editSprite(true);return;}
+                auto cast=room["cast"].toArray();
+                for(int i=0;i<cast.size();++i)if(cast.at(i).toArray().at(0)==slot) {
+                    section->setCurrentIndex(Cast);choose(i);editSprite();return;
+                }
+            },[this]{tool("Select");});
+        inspector->addWidget(motionPanel);
+    }
+    inspector->setCurrentIndex(name=="Motion"?1:0);
+    detail->setVisible(name!="Motion" && compactBar->isHidden());
+    if(name=="Motion")motionPanel->open();
     if(toolChanged)toolChanged(name);
     map->walking=name=="Walk Area";
     palette->setVisible(name=="Character" || name=="Object");
     if(!palette->isHidden())fillPalette();
+    map->setToolTip(name=="Motion"?"Select a character, place and drag path points, or drag an area. Right-click for actions. Escape cancels a drag.":
+        "Drag a sprite or marker. Click empty space to place an entry. Right-click for actions. Escape cancels a drag.");
     map->setCursor(map->walking?Qt::SizeVerCursor:name=="Select"?Qt::ArrowCursor:Qt::CrossCursor);
     map->setFocus();
     map->update();
+    if(name=="Motion"){motionPanel->findChild<QComboBox*>("MotionMode")->setFocus();return;}
     if(map->walking) detail->setText("Drag the top or bottom line to change where the player can walk. Drag Start to set the entry point. Escape returns to Select.");
     else if(name=="Character" && map->blank)
         detail->setText("Drag a numbered character into the room. Choose Sprite and animation to draw its poses. Undrawn characters only appear in the editor.");
@@ -1313,7 +1756,7 @@ void Workspace::selectAction(int spot,int rule) {
 }
 
 void Workspace::graphVisible(bool open,bool expanded) {
-    detail->setVisible(!open);
+    detail->setVisible(!open && currentTool!="Motion");
     entryButtons->setVisible(!open);
     compactBar->setVisible(open);
     map->setMinimumHeight(open?84:135);

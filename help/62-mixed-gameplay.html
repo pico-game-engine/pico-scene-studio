@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Moon Vault — mix adventure, 3D and tile levels, carry inventory and resume checkpoints</title></head>
+<body>
+<h1>Take a key through three kinds of level</h1>
+<ol>
+<li>Choose <b>Project → Examples… → Moon Vault</b>. Choose a project name and folder, then click <b>Create Copy</b>. Press <b>F9</b> for <b>Play Game</b>. F5 plays just the current scene.</li>
+<li>Choose <b>New game</b>. Press Enter to talk to Lumen, choose <b>Borrow the candle key</b> and advance the reply. Talk again and choose <b>Enter the vault</b>.</li>
+<li>In the 3D dungeon, face the door and press <b>E</b> on desktop or the centre button on PicoCalc. The door consumes the key. Press Enter to start the tile maze.</li>
+<li>Use the arrows to collect both stars, then press Enter. Talk to Lumen and choose <b>Report back</b>. Lumen now has a question about the electricity bill. Choose <b>Try again</b> to repeat the trip.</li>
+<li>Close Play, press F9 and choose <b>Continue</b>. You return to the last saved level entrance. Try this in the dungeon before opening the door. You should still have the key.</li>
+</ol>
+<h2>Set up the handoff</h2>
+<p><img src="images/moon-vault-flow.png" width="880" alt="Moon Vault in the Node Editor with the Dungeon level selected, Item · Key imported and Save checkpoint on entry enabled"></p>
+<ol>
+<li>Open <b>Node Editor → Game Flow</b>. You can also press Ctrl+Shift+P and search for <b>Game Flow</b>. Follow the <b>Completed</b> wires from Lumen to Dungeon, Maze and back. Right-click a Level and choose <b>Open Level</b> to edit that scene.</li>
+<li>Select the destination Level. Under <b>Carry into level</b> open <b>Choose progress…</b>. Dungeon takes <b>Item · Key</b>. Maze takes <b>Flag · flag_open</b>. Lumen takes <b>Flag · flag_lit</b> and <b>Item · Key</b>. Importing a missing item clears it, so Lumen remembers the key was used. <b>Advanced</b> shows the exact IDs.</li>
+<li>Tick <b>Save checkpoint on entry</b> on each Level you want to resume. On <b>Main Menu</b> set <b>Continue from checkpoint</b> to the Continue button. Connect that button to a safe starting level as a fallback.</li>
+<li>Choose <b>Check</b>, then <b>Save Flow</b>. Test with F9. The Play Game title shows checkpoint status. Use Ctrl+Z and Ctrl+Shift+Z in Game Flow to undo and redo draft changes. Save the flow again to keep a revision.</li>
+</ol>
+<h2>What survives a trip?</h2>
+<p>Use the same spelling and case in both levels. Select up to 32 entries from the last different, completed level. Imports arrive before start rules. Failures and same-level retries skip the transfer. Ordinary 3D doors still share inventory. Within an adventure, room exits and later visits remember story flags and items for the run. Returning to Main Menu or Game Over clears that memory for a fresh run.</p>
+<p>Adventure imports accept story flags such as <code>flag:flag_lit</code> and items with inventory sprites, such as <code>item:Key</code>. An adventure item is either present or absent. Tile and 3D levels can also carry quantities, counters, quest stages, objective text and the tracked quest. See <a href="34-game-flow.html#carry">Carry a key and quest progress</a>.</p>
+<p>Each level starts at its saved start with its own actors, dialogue, animations, cutscenes, timers, audio, HUD and signals. Project controls still apply. The checkpoint stores the entrance, story memory and selected progress. Mid-level movement and scene save slots are separate.</p>
+<p>Each new checkpoint replaces the previous one for this project or device package. New game starts fresh and writes at the first marked entrance. Continue follows its normal wire when no compatible checkpoint exists. Moving nodes preserves compatibility. Changing routes, rules or item definitions can invalidate a save.</p>
+<p>See <a href="56-adventure.html">Create an adventure</a>, <a href="34-game-flow.html">Game Flow</a> and <a href="51-mcp.html">MCP operations</a>.</p>
+</body></html>

@@ -3,6 +3,12 @@
 <head><meta charset="utf-8"><title>Paint a 2D tile map and build a collection game</title></head>
 <body>
 <h1>Paint a 2D tile map and build a collection game</h1>
+<h2>Preview and cancel a brush stroke</h2>
+<ol>
+<li>Open <b>Project → Examples… → Gem Trail</b>. Move the brush across the map. Mint marks an available cell. Red explains a protected start or patrol route.</li>
+<li>Drag with the left button to paint, or the right button to erase. Press <b>Esc</b> before releasing to discard the entire preview. <b>Shift+right-click</b> still opens the brush menu.</li>
+<li>Repeat the stroke and release. An amber border marks the last cell. One <b>Undo</b> restores the previous map. <b>Redo</b> puts the stroke back.</li>
+</ol>
 <p><a href="43-audio-studio.html">Compose music and sound effects in Audio Studio</a> and add them to the scene.</p>
 <p>To start empty, choose <b>Project → New Game… → 2D Tile Map</b>, enter a name and click <b>Create Project</b>. The grid has one player start and no artwork. Until you draw the sprites in <b>Game and sprites…</b>, the editor marks the player with P, gems with * and painted tiles with their number on the active layer. These guides disappear in Play. For a working example, follow the steps below.</p>
 <p>In Gem Trail you move one tile at a time and win by collecting every gem. The starter gives you a complete 12 × 10 map with four gems. Try the opening move before changing the layout.</p>
@@ -13,6 +19,12 @@
 <li>Press <b>F5</b> to pause or resume. Click <b>Stop</b> to return to the map. The brush instructions return and all four gems are ready for the next run.</li>
 </ol>
 <p><img src="images/gem-trail-editor.png" width="600" alt="Gem Trail in the editor with Tile Map and Gameplay tabs, tile brushes, player start, walls and four gems"></p>
+<h2 id="generated">Generate a tile</h2>
+<ol>
+<li>Open <b>Tile Map → Game and sprites…</b>. Choose <b>Tile 8</b> under <b>Sprite</b> and click <b>Generate tile…</b>. Shift+F10 on the frame selector or pixel grid also offers the command. Right-drag still erases.</li>
+<li>Find <b>Lantern</b> and press Enter. Click <b>Generate → Use Model</b>. Studio renders the model from the front and fits it to the 8 × 8 palette. Adjust individual pixels in Sprite Animator.</li>
+<li>Press <b>Apply</b> to return to the tile draft. Press <b>OK</b> to commit or <b>Cancel</b> to leave the game untouched. Undo restores the previous tile.</li>
+</ol>
 <h2 id="goal">Win by reaching an exit</h2>
 <ol>
 <li>In Gem Trail, choose <b>Tile Map → Game and sprites…</b>. Set <b>Win condition</b> to <b>Rules</b>. Enter <b>Reach the exit</b> in <b>Objective</b> and click <b>OK</b>.</li>

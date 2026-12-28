@@ -5,6 +5,8 @@
 <h1>Build a two-room adventure</h1>
 <p>Choose <b>Project → New Game… → 2D Point and Click Adventure</b>. Name the project Harbour, choose a parent folder and click <b>Create Project</b>. The Adventure tab opens a blank room called Start. It has no artwork, player, characters or story. For the full example with Pip, choose <a href="55-king.html">Project → A Slightly Dead King Project…</a>. Desktop play uses Python 3. This game type targets a 320 × 320 PicoCalc.</p>
 <p><img src="images/adventure-start.png" width="880" alt="Start room with the Adventure ribbon and New Room beside the room tabs"></p>
+<p>In the first room choose <a href="64-adventure-story.html">Opening, endings and hints</a> in the room list to write a story. F9 starts at the title after you apply it.</p>
+<p>Press F7 to <a href="63-adventure-debug.html">see walkable areas and interaction ranges, test a flag or trace a missing dialogue option</a>.</p>
 <h2>Draw your first player</h2>
 <ol>
 <li>Click <b>Play Room</b> (F5). The entire game screen starts black. Close the player and try <b>Play Game</b> (F9). It opens directly in Start, with no title screen or bottom panel.</li>
@@ -12,17 +14,25 @@
 <li>Paint more poses for walking and talking. In a blank project the first painted pose fills unpainted poses during play. Each room has its own poses. Use <b>Duplicate level…</b> to carry them into a new room.</li>
 </ol>
 <p>The <a href="42-ribbon.html">ribbon</a> groups commands by task. Use <b>Room</b> to set the background and walk area, <b>Place</b> for the cast and objects, <b>Interactions</b> for markers and exits, and <b>Logic</b> for nodes and Game Flow. Use <b>More…</b> if a group does not fit.</p>
+<p>Open <a href="59-character-motion.html">Motion</a> to draw paths and standing points, assign clips to the player or cast and trigger an exit from a dialogue page.</p>
 <h2>Set the scene</h2>
 <ol>
 <li>Choose <b>Background → Import PNG…</b>. Pick a picture, check the 320 × 240 preview and choose <b>Apply</b>. The image fills the upper part of the screen. The lower 80 pixels stay clear until an interaction prompt, dialogue or menu needs space. Choose <b>No image</b> to detach it.</li>
 <li>Choose <b>Character</b>. Drag a numbered thumbnail onto the floor where the character’s feet should land, or select a thumbnail and click in the room. The dashed mint border shows where the feet can go. The translucent sprite previews the placement. A red message means the pointer is outside the room. Enter <b>Name</b> (for example Mira), check the character slot and click <b>Apply</b>. Use <code>Mira: Welcome aboard.</code> in dialogue. If two characters share a name, specify the slot as in <code>Mira #2: Me too.</code> The slot keeps poses and selection separate. Choose <b>Sprite and animation…</b> and paint a pose to replace the numbered guide. The guide only appears in the editor. Drag the character to move it. Escape cancels a drag. A finished drag takes one Undo.</li>
-<li>Choose <b>Object</b>, click the floor and choose or import a transparent PNG up to 320 × 240 pixels. Static props are baked into the background at play time. Animated props play in front of static props and behind characters. You can still move or remove it in the editor.</li>
+<li>Choose <b>Object</b>, click the floor and choose or import a transparent PNG up to 320 × 240 pixels. Ordinary static props become part of the background in Play. Animated props appear behind characters unless you select <b>Foreground</b>. You can still move or remove it in the editor.</li>
 <li>Choose <b>Look</b>, click a detail, name it and write a comment such as <code>Player: These gulls have better job security than I do.</code> Click <b>Apply</b>. Press F5 and M to see a crosshair on the detail.</li>
 </ol>
 <p>Select a character or object in the room list. An amber border surrounds its sprite and the numbered dot marks the placement point. In <a href="55-king.html">A Slightly Dead King</a>, open the Throne Room, choose <b>Characters</b> in the right panel and select <b>King Reginald</b>.</p>
 <p><img src="images/adventure-selection.png" width="820" alt="The Throne Room with King Reginald selected in the Characters list and outlined in amber on the canvas"></p>
 <p>Right-click a sprite or marker to edit it, or use <b>Menu</b> or <b>Shift+F10</b> on a list entry. Right-click empty space for placement choices and <b>Change background…</b>. Use <b>Remove…</b> to review an entry before removing it. Removing a prop leaves its source PNG and any separate walk-up interaction in place. Undo restores the previous room. Imports leave the original file alone.</p>
 <p>Use <b>Select</b> to drag existing entries. Expand <b>Position</b> for exact numbers. Choose <b>Walk Area</b> and drag the two horizontal edges to mark the floor. Drag <b>Start</b> to set where the player enters. Press Escape to return to Select.</p>
+<h2 id="layers">Paint the room and walk behind a candle</h2>
+<ol>
+<li>Choose <b>Adventure → Paint background</b> or right-click empty room space. Use <b>Fill</b> for the wall. Add a layer and draw the floor. Zoom with the wheel and pan with the middle mouse button. <b>Apply</b> stores editable layers in this room. You can start with an imported image. To remove the painting, choose <b>Background → No image</b> and confirm replacement. The source PNG stays in Project Assets.</li>
+<li>Draw a candle with two flame poses in <a href="57-sprite-animator.html#markers">Sprite Animator</a>. Name both frames Flicker. Apply, drag the candle to the walk area and right-click it. Choose the numbered <b>Edit</b> command. Set <b>Animation clip</b> to Flicker and check <b>Foreground · in front of player</b>. Apply and press F5. Walk through the candle. The changing flame and candle cover the player where they overlap.</li>
+<li>Try a second placement via <a href="#shared">Shared sprites</a>. Leave Foreground off. Set <b>Parallax</b> to 50% and <b>Drift</b> to 1 px per tick. Walk right. The layer moves left by half the player’s travel while scrolling right by one pixel every 120 ms. Drift wraps at the room edge. These settings affect only this placement.</li>
+</ol>
+<p>Each room has up to eight separately animated, marked, moving, foreground or hideable props. The background layers flatten to a single image for the player. To change dialogue lettering, use <a href="58-bitmap-font.html">Bitmap Font Designer</a>.</p>
 <h2>Paint sprites and animate a prop</h2>
 <p>Choose <b>Sprite Animator</b> or right-click the room and choose <b>New sprite here…</b> to <a href="57-sprite-animator.html">draw from scratch, import a PNG sheet or render a 3D model</a>. The new sprite is stored in this room.</p>
 <ol>
@@ -30,6 +40,12 @@
 <li>Choose a frame below the image. Pick <b>Color…</b> and paint with the left button. Right erases and Shift-click samples a color. <b>Import frame…</b> accepts a PNG of the displayed size. <b>Undo</b> reverses a stroke and <b>Reset frame</b> restores its original pixels.</li>
 <li>For a small prop, choose <b>Duplicate frame</b>, paint a glint on the copy and set <b>Hold</b> to 2 × 120 ms and click <b>Set all</b>. The preview alternates every 240 ms. Use <b>Remove frame</b> to shorten the loop. Keep at least one frame. A room supports eight animated props, each up to 128 × 128 pixels and 16 frames.</li>
 <li>Choose <b>Apply</b> and press F5. The prop should glint in the room. <b>Cancel</b> drops the entire draft. Studio Undo reverses the applied edit. Other placements and the original PNG stay unchanged.</li>
+</ol>
+<h2 id="generated">Make a prop and inventory icon</h2>
+<ol>
+<li>In a blank adventure, right-click the room and choose <b>New sprite here…</b>. Choose <b>Generate 3D model…</b>, find <b>Bottle</b> and click <b>Generate → Use Model</b>.</li>
+<li>Choose <b>Still</b> and set <b>Render size</b> to 24. Click <b>Edit frames</b>, paint highlights and click <b>Apply</b>. The bottle appears at the chosen point in the original room.</li>
+<li>Right-click the prop and choose its numbered <b>Edit</b> command. Enter <b>Elixir</b> under <b>Inventory item</b>. Choose Elixir in a <b>Give item</b> step. After pickup, the bag uses the first frame as the icon.</li>
 </ol>
 <h2 id="shared">Share a sprite across rooms</h2>
 <ol>
@@ -60,6 +76,7 @@
 <p><img src="images/adventure-nodes.png" width="880" alt="The shared Node Editor focuses Take some wax with a flag requirement, dialogue and two effects."></p>
 <p>Choose an action in the room list or open <b>Interaction and nodes…</b> from a sprite. In <a href="23-node-editor.html#explorer">Rule Explorer</a> search for a hotspot, action, item or line of dialogue. Select a result to focus its branch and select the corresponding room action. Press <b>F3</b> and <b>Shift+F3</b> to cycle through results. Use <b>Properties → Edit node…</b> to change the selected step. Each Apply updates the room and supports <b>Edit → Undo</b>.</p>
 <p>The <b>Node Library</b> contains adventure commands for this room. Drag an effect over the graph. Dashed mint borders mark possible targets. Check the action name beside the pointer before you release. Drop the effect onto its action, or select a step and double-click the effect in the library. Use <b>Game Flow</b> in the same dock to switch to level connections. <b>Interactions</b> brings you back.</p>
+<p>Right-click an action and choose <b>Edit dialogue…</b> to set a speaker, portrait and expression for each page. Choose <b>Add reply…</b> for a branch. Follow <a href="60-dialogue.html">Make a birthday wish for Lumen</a> to create one-time choices, repeat responses and inventory recipes.</p>
 <p>Use <b>Add action…</b> for another choice on the same spot. Use <b>Use item</b> for a bag action. The picker lists items defined on props across the project. In Quay, edit the trigger of a new action, choose <b>Use item</b> and select <b>Item · Coin</b>. Add <b>Take item or clear flag</b> for Coin. Press I at the spot and select the coin. After the dialogue the coin leaves the bag and the hidden prop and linked hotspot return. Use a separate flag and a requirement to prevent a second pickup. To clear a definition, remove its rule references, choose <b>Remove item</b> in the prop editor and apply. The sprite stays in the room. The King example retains its supplied inventory. To create your own flag, type a new name such as <code>gate open</code> in the value field. Studio stores it as <code>flag_gate_open</code>. <b>Take item or clear flag</b> clears it. Dialogue and triggers are part of each action. Clear dialogue to silence it or remove a whole action in the list. Keep one action per spot.</p>
 <p>Drag a node header to arrange it. Drag a socket to a compatible step to change its input within this hotspot. A requirement follows a trigger or another requirement. An effect follows dialogue or an earlier effect. The step moves to its new action. Changing the chain resets that hotspot’s layout. Click a socket to add a step. Use <b>Delete</b> to review removal of the selection, <b>Frame All</b> to fit the graph, and the wheel to zoom.</p>
 <h2>Mix in a tile map or a 3D level</h2>
@@ -68,7 +85,7 @@
 <li>Open <a href="34-game-flow.html">Game Flow</a>. Add Start and the new level from <b>Scenes</b>. Connect Game Start to Start, Start’s <b>Completed</b> output to the new level and its <b>Completed</b> output back to Start. Save the graph.</li>
 <li>Press F9 and finish the dialogue. The other level starts. On returning to the adventure in the same run, the player keeps their items and flags. A room exit stays inside the adventure. Completion follows the Game Flow wire for the level that began this visit.</li>
 </ol>
-<p>One Game Flow can combine adventure rooms with tile levels or with 3D levels. You can keep all three types in a project. Leave either the tile maps or the 3D scenes disconnected. The level chooser explains this limit and Game Flow checks the connections before play or export. Without Game Flow, completing a game created from the blank adventure preset restarts its opening room. Use <b>Build → Package Game…</b> to build a playable ZIP. Save all edits and choose <b>Archive Project…</b> to share editable sources.</p>
+<p>One Game Flow can connect all three kinds of level. Follow <a href="62-mixed-gameplay.html">Moon Vault</a> to bring the outcome of a tile puzzle back to a character in an adventure. Without Game Flow, completing a game created from the blank adventure preset restarts its opening room. Use <b>Build → Package Game…</b> to build a playable ZIP. Save all edits and choose <b>Archive Project…</b> to share editable sources.</p>
 <h2 id="mcp">Author the same project with MCP</h2>
 <p>Use <code>studio.status</code> for the current revision. Inspect again after each change. Paths are relative to the MCP workspace.</p>
 <ol>
@@ -82,4 +99,5 @@
 <li>Use <code>graph.list</code> for nodes, operations and room IDs. Provide <code>search</code> to receive the matching indices in <code>matches</code>. Use <code>graph.update_node</code> or <code>graph.add_step</code> with revision, index, op and value. For <code>go</code>, pass the destination ID as a string. Use <code>graph.remove</code> with one index in <code>indices</code>. Preview with <code>preview=true</code>. Use <code>graph.update_node</code> with <code>x</code> and <code>y</code> to position the node, or <code>input</code> to move it after a compatible step. Re-read indices after each edit.</li>
 <li>Use <code>scene.save</code> with revision and <code>overwrite=true</code>. Test with <code>adventure.king</code> operation <code>play</code>, <code>fromRoom=true</code> and <code>keys</code>. Use <code>flow.save</code> and <code>play.project</code> for a mixed game, then <code>build.package</code> for the ZIP. <code>project.remove_level</code> supports preview and confirmed removal to recovery.</li>
 </ol>
+<p>Open <b>Adventure → Cutscene Editor</b> to <a href="61-adventure-cutscenes.html">time the King’s transformation or add a shared reward</a>. A reward plays after its action and before the next reply.</p>
 </body></html>

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Write an adventure opening, hints and three endings or rebuild A Slightly Dead King</title></head>
+<body>
+<h1>Give an adventure three endings</h1>
+<p>To inspect the finished project first, <a href="65-first-adventures.html#king">copy King Rebuilt</a> and open the Throne Room.</p>
+<p>Use the first room of a standalone <a href="56-adventure.html">2D Point and Click Adventure</a>. A new game starts without a story. Adding one gives Play Game a menu with New game, Continue and Controls. Play Room still goes straight into the room. In <a href="62-mixed-gameplay.html">Game Flow</a>, completing a level follows the flow instead.</p>
+<ol>
+<li>Above the room list, change <b>Interactions</b> to <b>Opening, endings and hints</b>. Double-click <b>Set up story</b> or select it and press Enter. The <b>Opening and endings</b> tool opens beside the canvas.</li>
+<li>Leave <b>Classic court</b> off. In <b>Opening</b> write “The gate has three locks. I brought a spoon.” Use one page per line, up to 108 printable ASCII characters per page.</li>
+<li>Switch to <b>Endings</b>. Enter <code>flag_open</code> in <b>If</b> and write “The gate swings open.” in <b>Ending 1</b>. In <b>Else if</b> enter <code>flag_locked</code>. Write “Still locked.” in <b>Ending 2</b> and “The spoon bends.” in <b>Otherwise</b>. Click <b>Apply</b>.</li>
+<li>Make a Gate interaction in the player's reach. In <a href="23-node-editor.html">Node Editor</a> set <code>flag_open</code> before <b>Complete level</b>. Add a short dialogue line. Press <b>F9</b>, choose <b>New game</b> and use the Gate. After the dialogue you should see “The gate swings open.”</li>
+</ol>
+<p>The first matching condition wins. A blank condition skips that route. A space means both conditions must hold. Use <code>!</code> for absence. A <b>Bonus line</b> appears when <b>Bonus if</b> matches, or every time if that condition is empty. Optional <b>Credits</b> come last.</p>
+<h2>Give a second hint</h2>
+<ol>
+<li>Click <b>Add hint…</b>. Leave <b>Requires</b> empty or enter a condition such as <code>!flag_open</code>.</li>
+<li>Fill <b>First hint</b> and <b>Second hint</b>. Apply and save. In Play, press H, dismiss the line and press H again. You should see the second clue for the first matching pair. Put unconditional hints last.</li>
+<li>Right-click the pair or use Shift+F10 to edit it. <b>Remove hint…</b> affects just that pair. Undo restores it.</li>
+</ol>
+<p>Double-click <b>Opening</b> to return to the draft. Select <b>Story settings</b> to edit conditions and credits. You can also right-click the story in Project Explorer. Hiding Tools keeps the draft. Cancel drops pending changes. If another edit changed the room, reopen the tool before applying. <b>Remove story…</b> on Story settings removes the opening, hints and endings together. Detach the opening spell in Cutscene Editor first. Artwork stays in the project.</p>
+<h2 id="court">Rebuild the royal opening</h2>
+<ol>
+<li>Create an editable <a href="55-king.html#project">King example</a> in another folder as a reference. Start a separate empty adventure. Use <b>Background</b> and <b>Import PNG…</b> for <code>assets/graphics/room0.png</code> from the reference.</li>
+<li>In <b>Set up story</b> select <b>Classic court</b>. Use <b>Choose kit PNG…</b> and select <code>cast0.png</code>. Studio checks the 76 action, cast, walk, item and reward PNGs in that folder. Apply imports them without overwriting conflicting files. Import room backgrounds separately.</li>
+<li>Enter the 18 opening lines. Move the caret to a line to set Pip, King and Fumbleworth expressions for that page. <b>Auto</b> uses the court choreography. Page 8 is the swap. Enter the three endings and set the first two conditions to <code>human</code> and <code>bones</code>. The bird ending is the fallback. Apply.</li>
+<li>Use <a href="61-adventure-cutscenes.html">Cutscene Editor</a> to time the swap and rewards. Press F9 to see the spell. Use <a href="57-sprite-animator.html">Sprite Animator</a> to change a pose and <a href="58-bitmap-font.html">Bitmap Font Designer</a> to change the lettering.</li>
+</ol>
+<p><img src="images/adventure-story.png" width="850" alt="The third opening line in the rebuilt Throne Room with Pip worried, the king happy and Fumbleworth angry"></p>
+<p>The court kit uses a fixed cast, inventory order, illustrated panel, reward triggers and room effects. For the matching scenery, add rooms in this order after the Throne Room. Use Courtyard, Wizard's Tower, Royal Kitchen, Death Office, Royal Garden, Armoury and Banquet Hall. Import room1 through room7 in that order. Place the cast and interactions, then connect exits, conditions, item transfers and endings in Node Editor. The artwork kit adds no puzzle rules.</p>
+<p>Save each room. Choose <b>Archive Project…</b>, extract the ZIP in an empty folder and open the extracted <code>.picoproject</code>. Test all routes there. In Play, use S and confirm to save. Restart and choose Continue to check the room and inventory. See <a href="51-mcp.html#adventure-story">the matching MCP operations</a>.</p>
+</body></html>

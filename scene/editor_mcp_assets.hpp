@@ -66,10 +66,20 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
         for(const auto &g:author::generators()) {
             Obj fields;
             for(const auto &p:g.fields) fields[p.key]=Obj{{"label",p.label},{"min",p.minimum},{"max",p.maximum},
-                {"decimals",p.decimals},{"choices",Arr::fromStringList(p.choices)}};
-            entries.append(Obj{{"kind",g.name},{"recipe",g.defaults()},{"fields",fields}});
+                {"material",p.material},{"decimals",p.decimals},{"choices",Arr::fromStringList(p.choices)}};
+            entries.append(Obj{{"kind",g.name},{"category",g.category},{"tags",g.tags},{"recipe",g.defaults()},{"fields",fields}});
         }
-        return {{"generators",entries},{"revision",revision}};
+        Arr styles,controls;
+        int i=0;
+        for (auto style:author::generatorStyles()) {
+            styles.append(Obj{{"index",i},{"name",style},{"colors",style=="Custom"?Arr{}:author::styleColors(i)}});
+            ++i;
+        }
+        for (const auto &f:author::componentFields())
+            controls.append(Obj{{"key",f.key},{"name",f.label},{"default",f.initial},{"min",f.minimum},{"max",f.maximum},
+                                {"decimals",f.decimals},{"choices",Arr::fromStringList(f.choices)}});
+        return {{"profiles",Arr::fromStringList(author::detailProfiles())},{"styles",styles},{"sources",Arr::fromStringList(author::componentSources())},{"componentFields",controls},
+                {"graphOperations",Arr{"create","add","edit","remove"}},{"generators",entries},{"modes",Arr::fromStringList(author::variationModes())},{"maxCount",24},{"revision",revision}};
     }
     const bool generate=name=="asset.generate";
     if(!generate && !library.contains(key)) return error("Unknown asset.");
@@ -123,7 +133,30 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
             return result;
         }
         author::Document doc;
-        if(generate) doc=author::generate(args["recipe"].toObject());
+        auto draft=args["recipe"].toObject();
+        if(generate) {
+            if(args.contains("style")) draft=author::styledRecipe(draft,args["style"].toInt(-1),args["colors"].toArray());
+            else if(args.contains("colors"))return error("Choose Custom style with six colors.");
+            if(args.contains("commands") && !args["commands"].isArray())return error("Supply an array of graph commands.");
+            for(auto cmd:args["commands"].toArray()) draft=author::graphEdit(draft,cmd.toObject());
+        }
+        auto profile=args["profile"].toString("Standard");
+        if(generate && args.contains("profile"))draft=author::fitDetail(draft,profile);
+        if(generate && !args["bakeBillboard"].toBool() && (args.contains("walk") || args.contains("directions") || args.contains("size")))
+            return error("Choose bakeBillboard for billboard settings.");
+        if(generate && (args.contains("mode") || args.contains("count") || args.contains("batchSeed"))) {
+            if(!preview) return error("Preview variations first. Commit a selected recipe without batch options.");
+            if(args.contains("profile") || args.contains("bakeBillboard"))return error("Apply output options to one selected recipe.");
+            Arr items;
+            for(const auto &recipe:author::variations(draft,args["mode"].toString("all"),
+                    args.value("count").toInt(args.contains("count")?-1:6),
+                    args.value("batchSeed").toInt(args.contains("batchSeed")?-1:42))) {
+                auto sample=author::generate(recipe);
+                items.append(Obj{{"recipe",recipe},{"triangles",int(sample.mesh.size())}});
+            }
+            return {{"variations",items},{"revision",revision}};
+        }
+        if(generate) doc=author::generate(draft);
         else {
             const auto &base=library.constFind(key).value();
             if(!base.picoCalcMesh()) return error("Choose a model with editable triangles.");
@@ -175,11 +208,14 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
             doc.generator={};
         }
         const bool bake=args["bakeBillboard"].toBool();
-        if(bake) doc.bake(0);
+        if(bake && generate)author::generatedBoard(doc,args["walk"].toBool(),args["directions"].toInt(8),args["size"].toInt(16));
+        else if(bake) doc.bake(0);
         const auto compiled=doc.compile(args["name"].toString(),bake);
         Asset checked;
         QString issue;
         if(!unpackAsset(compiled.pack(),checked,issue)) return error(issue);
+        std::optional<Asset> source;
+        if(generate && bake) source=doc.compile(checked.name+" source",false);
         const auto saved=checked.key();
         const int index=scene.objectIndex(QUuid(args["id"].toString()));
         const bool all=args["all"].toBool();
@@ -199,19 +235,37 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
         }
         if(!preview) {
             if(args["saveToLibrary"].toBool()) {
+                bool added=!library.contains(saved);
+                if(source && !storeAsset(*source,library,issue)) return error(issue);
                 if(!storeAsset(checked,library,issue)) return error(issue);
+                if(generate && added) assets->categories.assign(saved,author::generatorFor(doc.generator)->category);
                 if(!project_assets::projectId(project).isEmpty()) {
-                    issue=project_assets::Store(QFileInfo(project).absoluteDir()).addModel(checked);
+                    project_assets::Store store(QFileInfo(project).absoluteDir());
+                    issue=store.addModel(checked);
+                    if(issue.isEmpty() && source)issue=store.addModel(*source);
                     if(!issue.isEmpty()) return error("Saved in the library only. "+issue);
                 }
             } else {
                 if(assets->removed.contains(saved)) return error("Choose another name for this previously removed asset.");
+                if(source) {
+                    if(assets->removed.contains(source->key()))return error("Choose a new name for the source model.");
+                    library.insert(source->key(),*source);
+                }
                 library.insert(saved,checked);
             }
             refreshAssets(saved);
             if(!affected.isEmpty()) assignModel(key,saved,index,all);
         }
         auto result=info(saved,checked);
+        if(generate) {
+            result["recipe"]=draft;
+            result["budget"]=author::budget(doc,profile);
+            if(source)result["sourceAsset"]=source->key();
+            Obj exposed;
+            for (const auto &f:author::exposedFields(draft))
+                exposed[f.key]=Obj{{"label",f.label},{"value",author::fieldValue(draft,f.key)}};
+            result["exposed"]=exposed;
+        }
         if(args.contains("removePart"))result["animation"]=doc.animation();
         result["affected"]=affected;
         result["revision"]=revision;

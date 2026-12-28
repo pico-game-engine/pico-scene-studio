@@ -28,7 +28,7 @@
 #include <QSignalBlocker>
 #include <QFileDialog>
 #include <QHeaderView>
-#include <QInputDialog>
+#include "draft_input.hpp"
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -659,17 +659,18 @@ class Sequencer : public Editor, private Transport {
             for(const auto &n:source.notes()) if(n.off==index) {tick=n.start;break;}
         }
         const int interval=grid->value();
-        QDialog dialog(this);
+        auto &dialog=*new ToolForm(this);
         dialog.setObjectName(drums?"DrumGrid":"NoteRange");
         dialog.setWindowTitle(drums?"Drum grid":"Edit note range");
-        QVBoxLayout layout(&dialog);
-        QLabel heading(QString("Track %1 · %2 · From tick %3 · Grid %4")
+        auto &layout=*new QVBoxLayout(&dialog);
+        auto &heading=dialog.control<QLabel>(QString("Track %1 · %2 · From tick %3 · Grid %4")
             .arg(target+1).arg(drums?"Channel 10":ch<0?"All channels":QString("Channel %1").arg(ch+1)).arg(tick).arg(interval));
         layout.addWidget(&heading);
         QJsonObject args{{"track",target},{"channel",drums?9:ch},{"start",tick},{"grid",interval}};
         QMap<QString,QSpinBox*> fields;
-        QFormLayout form;
-        QTableWidget cells;
+        const int strength=velocity->value();
+        auto &cells=dialog.control<QTableWidget>();
+        cells.setVisible(drums);
         if(drums) {
             const QList<int> keys{36,38,39,42,46,45,50,49};
             cells.setObjectName("DrumSteps");
@@ -694,6 +695,7 @@ class Sequencer : public Editor, private Transport {
             }
             layout.addWidget(&cells);
         } else {
+            auto &form=*new QFormLayout;
             auto field=[&](QString label,QString key,int min,int max,int value) {
                 auto *box=new QSpinBox;
                 box->setObjectName(key);box->setRange(min,max);box->setValue(value);
@@ -706,13 +708,13 @@ class Sequencer : public Editor, private Transport {
             field("Velocity (0 keeps original)","velocity",0,127,0);
             layout.addLayout(&form);
         }
-        QLabel info(drums?QString("Check to add at velocity %1. Uncheck to remove. Off-grid strikes stay unchanged.").arg(velocity->value()):
+        auto &info=dialog.control<QLabel>(drums?QString("Check to add at velocity %1. Uncheck to remove. Off-grid strikes stay unchanged.").arg(velocity->value()):
             "Only note starts in the selection move. Lengths stay unchanged.");
         info.setWordWrap(true);layout.addWidget(&info);
-        QDialogButtonBox buttons(QDialogButtonBox::Apply|QDialogButtonBox::Cancel);
+        auto &buttons=dialog.control<QDialogButtonBox>(QDialogButtonBox::Apply|QDialogButtonBox::Cancel);
         layout.addWidget(&buttons);
         connect(&buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
-        connect(buttons.button(QDialogButtonBox::Apply),&QPushButton::clicked,&dialog,[&]{
+        connect(buttons.button(QDialogButtonBox::Apply),&QPushButton::clicked,&dialog,[=,&dialog,&cells,&info]() mutable {
             if(recording || song.json()!=source.json()) {info.setText("Song changed. Cancel and reopen.");return;}
             if(drums) {
                 QJsonArray changes;
@@ -720,7 +722,7 @@ class Sequencer : public Editor, private Transport {
                     const auto *item=cells.item(r,c);
                     bool on=item->checkState()==Qt::Checked;
                     if(on!=item->data(Qt::UserRole+1).toBool())
-                        changes.append(QJsonArray{item->data(Qt::UserRole).toInt(),c,on?velocity->value():0});
+                        changes.append(QJsonArray{item->data(Qt::UserRole).toInt(),c,on?strength:0});
                 }
                 if(changes.isEmpty()) {dialog.reject();return;}
                 args["hits"]=changes;
@@ -730,7 +732,8 @@ class Sequencer : public Editor, private Transport {
             if(!issue.isEmpty()) {info.setText(issue);return;}
             change(draft);dialog.accept();
         });
-        dialog.exec();
+        dialog.present();
+        if(drums)cells.setFocus();else fields.value("end")->setFocus();
     }
     void controllerLane(int row=-1) {
         if(recording) {monitor->setText("Stop recording before editing.");return;}
@@ -745,12 +748,12 @@ class Sequencer : public Editor, private Transport {
             t=e.track;ch=e.data[0]&15;cc=status==224?-1:e.data[1];
             v=cc<0?e.data[1]+128*e.data[2]:e.data[2];start=end=e.tick;
         }
-        QDialog dialog(this);
+        auto &dialog=*new ToolForm(this);
         dialog.setObjectName("ControllerLane");
         dialog.setWindowTitle("Controller lane");
         dialog.resize(640,398);
-        QVBoxLayout layout(&dialog);
-        QGridLayout fields;
+        auto &layout=*new QVBoxLayout(&dialog);
+        auto &fields=*new QGridLayout;
         layout.addLayout(&fields);
         auto number=[&](int r,int c,QString title,QString id,int min,int max,int value) {
             auto *box=new QSpinBox;
@@ -761,7 +764,7 @@ class Sequencer : public Editor, private Transport {
         };
         auto *tr=number(0,0,"Track","LaneTrack",1,song.tracks,t+1);
         auto *channelBox=number(0,1,"Channel","LaneChannel",1,16,ch+1);
-        QComboBox control;
+        auto &control=dialog.control<QComboBox>();
         control.setObjectName("LaneControl");
         control.addItem("Pitch bend",-1);
         const QMap<int,QString> names{{1,"Modulation"},{7,"Volume"},{10,"Pan"},{11,"Expression"},{64,"Sustain"},{74,"Brightness"}};
@@ -773,24 +776,24 @@ class Sequencer : public Editor, private Transport {
         auto *interval=number(1,2,"Spacing","LaneSpacing",1,0x0fffffff,grid->value());
         auto *from=number(2,0,"From","LaneFrom",0,cc<0?16383:127,v);
         auto *to=number(2,1,"To","LaneTo",0,cc<0?16383:127,row<0?30:v);
-        QCheckBox smooth("Smooth ramp");
+        auto &smooth=dialog.control<QCheckBox>("Smooth ramp");
         fields.addWidget(&smooth,2,4,1,2);
-        ControllerPlot plot;
+        auto &plot=dialog.control<ControllerPlot>();
         layout.addWidget(&plot,1);
-        QLabel info;
+        auto &info=dialog.control<QLabel>();
         info.setWordWrap(true);
         layout.addWidget(&info);
-        QDialogButtonBox buttons(QDialogButtonBox::Cancel);
+        auto &buttons=dialog.control<QDialogButtonBox>(QDialogButtonBox::Cancel);
         auto *clear=buttons.addButton("Clear range",QDialogButtonBox::DestructiveRole);
         auto *apply=buttons.addButton("Apply ramp",QDialogButtonBox::AcceptRole);
         apply->setObjectName("LaneApply");
         layout.addWidget(&buttons);
-        auto input=[&] {
+        auto input=[=,&control,&smooth] {
             return QJsonObject{{"track",tr->value()-1},{"channel",channelBox->value()-1},{"controller",control.currentData().toInt()},
                 {"smooth",smooth.isChecked()},{"start",first->value()},{"end",last->value()},{"spacing",interval->value()},{"from",from->value()},
                 {"to",first->value()==last->value()?from->value():to->value()}};
         };
-        auto refreshPlot=[&] {
+        auto refreshPlot=[=,&plot,&smooth,&info] {
             plot.smooth=smooth.isChecked();plot.start=first->value();plot.end=last->value();plot.spacing=interval->value();
             plot.low=from->value();plot.high=to->value();plot.limit=from->maximum();
             to->setEnabled(plot.start!=plot.end);
@@ -804,18 +807,18 @@ class Sequencer : public Editor, private Transport {
                 .arg(plot.existing.size()).arg(count));
         };
         connect(&smooth,&QCheckBox::toggled,&dialog,refreshPlot);
-        auto refreshLane=[&] {
+        auto refreshLane=[=,&plot] {
             plot.existing=source.lane(input())["points"].toArray();
             refreshPlot();
         };
-        plot.setPoint=[&](bool left,int value){(left || first->value()==last->value()?from:to)->setValue(value);};
+        plot.setPoint=[=](bool left,int value){(left || first->value()==last->value()?from:to)->setValue(value);};
         for(auto *box:{tr,channelBox,first,last}) connect(box,&QSpinBox::valueChanged,&dialog,refreshLane);
         for(auto *box:{interval,from,to}) connect(box,&QSpinBox::valueChanged,&dialog,refreshPlot);
-        connect(&control,&QComboBox::currentIndexChanged,&dialog,[&](int i) {
+        connect(&control,&QComboBox::currentIndexChanged,&dialog,[=](int i) {
             for(auto *box:{from,to}) {box->setMaximum(i?127:16383);box->setValue(i?100:8192);}
             refreshLane();
         });
-        auto commit=[&](const QString &operation) {
+        auto commit=[=,&info,&dialog](const QString &operation) {
             if(recording || song.json()!=source.json()) {info.setText("Song changed. Cancel and reopen the lane.");return;}
             auto args=input();args["operation"]=operation;
             const auto data=source.lane(args);
@@ -826,38 +829,50 @@ class Sequencer : public Editor, private Transport {
             change(draft);
             dialog.accept();
         };
-        connect(apply,&QPushButton::clicked,&dialog,[&]{commit("ramp");});
-        connect(clear,&QPushButton::clicked,&dialog,[&]{commit("clear");});
+        connect(apply,&QPushButton::clicked,&dialog,[commit]{commit("ramp");});
+        connect(clear,&QPushButton::clicked,&dialog,[commit]{commit("clear");});
         connect(&buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
         refreshLane();
-        dialog.exec();
+        dialog.present();
+        control.setFocus();
     }
     void eventEditor(int row) {
         if(recording || row>=song.events.size()) return;
-        QDialog d(this);
+        auto &d=*new ToolForm(this);
+        d.setObjectName("MidiEvent");
         d.setWindowTitle(row<0?"Add MIDI event":"Edit MIDI event");
-        QFormLayout form(&d);
-        QSpinBox tick,t;
+        auto &form=*new QFormLayout(&d);
+        auto &t=d.control<QSpinBox>(),&tick=d.control<QSpinBox>();
         t.setRange(1,song.tracks);
         tick.setRange(0,0x0fffffff);
-        QLineEdit bytes;
+        auto &bytes=d.control<QLineEdit>();
         if(row>=0) {
             auto e=song.events[row];t.setValue(e.track+1);tick.setValue(e.tick);bytes.setText(e.data.toHex(' '));
         } else {t.setValue(qMax(0,trackId())+1);bytes.setText("b0 07 64");}
         form.addRow("Track",&t);form.addRow("Tick",&tick);form.addRow("Event bytes (hex)",&bytes);
         form.addRow(new QLabel("Examples   90 3c 64  ·  note on      b0 40 7f  ·  sustain"));
-        QDialogButtonBox buttons(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
+        auto &buttons=d.control<QDialogButtonBox>(QDialogButtonBox::Apply|QDialogButtonBox::Cancel);
+        auto &error=d.control<QLabel>();
+        error.setWordWrap(true);
+        form.addRow(&error);
         form.addRow(&buttons);
-        connect(&buttons,&QDialogButtonBox::accepted,&d,&QDialog::accept);
         connect(&buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);
-        if(d.exec()!=QDialog::Accepted) return;
-        auto raw=bytes.text().remove(' ').toLower().toLatin1();
-        auto data=QByteArray::fromHex(raw);
-        if(raw!=data.toHex()) {monitor->setText("Enter pairs of hex digits.");return;}
-        Song draft=song;
-        Event e{t.value()-1,tick.value(),data};
-        if(row<0) draft.events.append(e);else draft.events[row]=e;
-        change(draft);
+        connect(buttons.button(QDialogButtonBox::Apply),&QPushButton::clicked,&d,
+                [this,row,original=song.json(),&bytes,&t,&tick,&d,&error]{
+            if(recording || original!=song.json()){error.setText("Song changed. Cancel and reopen.");return;}
+            auto raw=bytes.text().remove(' ').toLower().toLatin1();
+            auto data=QByteArray::fromHex(raw);
+            if(raw.isEmpty() || raw!=data.toHex()) {error.setText("Enter pairs of hex digits.");return;}
+            Song draft=song;
+            Event e{t.value()-1,tick.value(),data};
+            if(row<0) draft.events.append(e);else draft.events[row]=e;
+            auto issue=draft.prepare();
+            if(!issue.isEmpty()){error.setText(issue);return;}
+            change(draft);
+            d.accept();
+        });
+        d.present();
+        bytes.setFocus();
     }
     void loadFile(QString path,bool recovery=false) {
         if(path.isEmpty()) return;
@@ -1399,16 +1414,22 @@ public:
             monitor->setText("Choose the start or end of a paired note.");
         })->setToolTip("Delete both note events. On the piano roll select a note and press Delete.");
         button(events,"Transpose…",[this]{
-            bool ok;
-            int delta=QInputDialog::getInt(this,"Transpose","Semitones",0,-36,36,1,&ok);
-            if(!ok || !delta) return;
-            auto draft=song;
-            for(auto &e:draft.events) if(included(e) && (quint8(e.data[0])&224)==128) {
-                int key=e.data[1]+delta;
-                if(key<0 || key>127) {monitor->setText("Transpose exceeds the MIDI note range.");return;}
-                e.data[1]=char(key);
-            }
-            change(draft);
+            auto *amount=new QSpinBox;
+            amount->setRange(-36,36);
+            draft_input::show(this,"Transpose","Semitones",amount,
+                [this,original=song.json(),tr=trackId(),ch=channelId()](QString,int delta)->QString {
+                    if(recording || song.json()!=original || tr!=trackId() || ch!=channelId())
+                        return "The song or selected track changed. Cancel and reopen Transpose.";
+                    if(!delta)return {};
+                    auto draft=song;
+                    for(auto &e:draft.events) if(included(e) && (quint8(e.data[0])&224)==128) {
+                        int key=e.data[1]+delta;
+                        if(key<0 || key>127) return "Transpose exceeds the MIDI note range.";
+                        e.data[1]=char(key);
+                    }
+                    change(draft);
+                    return {};
+            });
         });
         button(events,"Quantize",[this]{
             auto draft=song;

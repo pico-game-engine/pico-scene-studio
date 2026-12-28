@@ -3,7 +3,7 @@
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
-#include <QInputDialog>
+#include "draft_input.hpp"
 #include <QKeyEvent>
 #include <QLabel>
 #include <QMessageBox>
@@ -145,9 +145,15 @@ TerrainPanel::TerrainPanel(QWidget *parent, const Scene &scene, const Library &l
     column = integer(tools,"Column",0,0,0);
     row = integer(tools,"Row",0,0,0);
     button(tools,"Bake Chunk to Library…",[this] {
-        auto name=QInputDialog::getText(this,"Bake Chunk to Library","Asset name",QLineEdit::Normal,
-            QString("Terrain %1-%2-%3").arg(this->scene.objects.at(current()).terrain->seed).arg(column->value()).arg(row->value())).trimmed();
-        if (!name.isEmpty()) bake(column->value(),row->value(),name);
+        const int i=current(),x=column->value(),y=row->value();
+        if(i<0)return;
+        draft_input::text(this,"Bake Chunk to Library","Asset name",
+            QString("Terrain %1-%2-%3").arg(this->scene.objects.at(i).terrain->seed).arg(x).arg(y),
+            [this,i,x,y,token=active.lock()](QString name)->QString{
+                if(current()!=i || token!=active.lock() || x!=column->value() || y!=row->value())
+                    return "Terrain or chunk changed. Reopen Bake Chunk.";
+                bake(x,y,name);return {};
+            });
     });
     auto *props = page("Scatter");
     props->addRow(hint("Choose an asset in the Asset Library. Scatter copies of it or mix models from its category."));
@@ -187,9 +193,12 @@ void TerrainPanel::promptSave() {
     int i=current();
     if (i<0) return;
     auto &land=*scene.objects.at(i).terrain;
-    auto name=QInputDialog::getText(this,"Save Terrain to Library","Asset name",QLineEdit::Normal,
-        QString("%1 %2").arg(Terrain::presets().at(land.preset)).arg(land.seed)).trimmed();
-    if (!name.isEmpty() && current()==i) saveAsset(name);
+    draft_input::text(this,"Save Terrain to Library","Asset name",
+        QString("%1 %2").arg(Terrain::presets().at(land.preset)).arg(land.seed),
+        [this,i,token=active.lock()](QString name)->QString{
+            if(current()!=i || token!=active.lock())return "Terrain changed. Reopen Save Terrain.";
+            saveAsset(name);return {};
+        });
 }
 
 void TerrainPanel::sync(int selected) {

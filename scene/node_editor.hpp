@@ -24,6 +24,7 @@ class NodeEditor : public QWidget {
     static NodeEditor *create(const Scene &scene,const Library &library);
     QAction *findProjectNodes=nullptr,*snapNodes=nullptr,*gridSpacing=nullptr;
     int nodeGrid=20;
+    std::function<void()> revealPanel;
     std::function<QString()> currentRoom;
     std::function<bool(const QString &)> revealRoom;
     virtual QJsonObject projectNodes(const QString &query) const=0;

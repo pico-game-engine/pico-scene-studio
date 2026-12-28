@@ -10,7 +10,7 @@
 #include <QDrag>
 #include <QFileDialog>
 #include <QHeaderView>
-#include <QInputDialog>
+#include "draft_input.hpp"
 #include <QLabel>
 #include <QMessageBox>
 #include <QPointer>
@@ -175,10 +175,14 @@ class Browser final : public ToolForm {
                 ids<<candidate.id;
             }
             if(options.isEmpty()){detail->setText("Import another compatible .picoasset with Add source… first.");return;}
-            bool ok=false;
-            auto item=QInputDialog::getItem(this,"Replace References",entry.name+" →",options,0,false,&ok);
-            if(!ok)return;
-            request["replacement"]=ids.at(options.indexOf(item));
+            draft_input::choice(this,"Replace References",entry.name+" →",options,0,
+                [this,request,ids,id=entry.id](QString,int row) mutable ->QString{
+                    if(!selected() || selected()->id!=id)return "Reselect the original asset.";
+                    request["replacement"]=ids[row];
+                    execute(request);
+                    return {};
+                });
+            return;
         }
         execute(request);
     }
@@ -205,11 +209,13 @@ class Browser final : public ToolForm {
         if (!item || item->id.isEmpty()) return;
         const auto id=item->id;
         const QFileInfo original(root.filePath(item->path));
-        bool ok=false;
-        const auto name=QInputDialog::getText(this,"Rename file","File name without extension",QLineEdit::Normal,
-                                              original.completeBaseName(),&ok).trimmed();
-        if (!ok || name==original.completeBaseName()) return;
-        execute({{"operation","rename"},{"id",id},{"name",name}},false);
+        draft_input::text(this,"Rename file","File name without extension",original.completeBaseName(),
+            [this,id,original](QString name)->QString{
+                if(!selected() || selected()->id!=id || root.filePath(selected()->path)!=original.filePath())
+                    return "File or selection changed. Reopen Rename file.";
+                if(name!=original.completeBaseName())execute({{"operation","rename"},{"id",id},{"name",name}},false);
+                return {};
+            });
     }
     void openEntry() {
         const auto *selectedEntry=selected();

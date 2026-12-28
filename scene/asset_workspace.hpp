@@ -9,6 +9,7 @@
 #include <QPointer>
 
 class CanvasPanel;
+class SceneRibbon;
 class QButtonGroup;
 class QActionGroup;
 class QToolButton;
@@ -30,6 +31,8 @@ enum Apply { LibraryOnly, One, All };
 struct State {
     QString suggestedName = "New asset";
     Document doc;
+    QMap<QString, QJsonObject> recipes;
+    QMap<QString, QVector<QJsonObject>> batches;
     bool baked = false, modelEdited = false, staleBake = false;
     QSet<int> isolation;
     Pick pick;
@@ -43,6 +46,16 @@ class Workspace : public QMainWindow {
     QString run(Library &target);
     void editInBlender();
     void startGenerator();
+    std::function<void(QJsonObject)> useRecipe;
+    QString companionKey;
+    QString detailProfile="Standard";
+    SceneRibbon *generatorRibbon = nullptr;
+    struct GeneratorSession {
+        State state;
+        QString name;
+    };
+    GeneratorSession *session = nullptr;
+    std::function<bool(const Asset &, bool)> placeGenerated;
     Apply scope = LibraryOnly;
 
   private:
@@ -92,7 +105,7 @@ class Workspace : public QMainWindow {
     QLineEdit *partName;
     QRgb ink = qRgb(255, 255, 255);
     QImage clipboard;
-    QWidget *colors, *generatorPanel;
+    QWidget *colors;
     bool syncing = false, hasTarget = false;
     int lastScope = 1, conversionScope = 0;
     Pick &currentPick();
@@ -105,9 +118,11 @@ class Workspace : public QMainWindow {
     void resetNavigation();
     void message(const QString &s);
     void record(State before, bool generated = false);
-    void generatorUi(QVBoxLayout *layout);
+    void generatorUi();
+    void placeRecipe(const QJsonObject &, bool drag);
     void regenerate(QJsonObject recipe);
-    std::function<void()> syncGenerator;
+    std::function<void(bool)> syncGenerator;
+    std::function<void()> searchGenerator;
     void change(const std::function<void()> &fn);
     void history(bool forward);
     void chooseColor(QRgb color);

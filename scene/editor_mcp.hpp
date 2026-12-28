@@ -216,10 +216,12 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
     using Obj=QJsonObject;
     using Arr=QJsonArray;
     auto target=studio_mcp::path(root,args["path"].toString());
+    auto *adventureDebug=kingWorkspace?kingWorkspace->debugger:nullptr;
+    bool testing=adventureDebug && adventureDebug->active() && !projectPlayer;
     auto status=[&]() -> Obj {
         return {{"workspace",root},{"revision",revision},{"scene",file},{"project",project},
             {"pending",nodeEditor->pending()},{"designerPending",nodeEditor->designerPending()},{"cutscenePending",nodeEditor->cuts->pending()},{"modified",isWindowModified()},{"recovered",recovered},{"selection",selected},
-            {"canUndo",history.canUndo()},{"canRedo",history.canRedo()},{"playing",stop->isEnabled() || bool(projectPlayer)},{"playingProject",bool(projectPlayer)}};
+            {"canUndo",history.canUndo()},{"canRedo",history.canRedo()},{"playing",testing || stop->isEnabled() || bool(projectPlayer)},{"playingProject",bool(projectPlayer)}};
     };
     auto debugStatus=[&]() -> Obj {
         return {{"breakpoint",debugger.breakpoint},{"paused",debugger.paused},{"row",breakRow},
@@ -246,8 +248,8 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
         auto *window=QApplication::activeModalWidget();
         const auto scope=args["target"].toString("editor");
         if(scope=="game") {
-            if(!projectPlayer && !stop->isEnabled() && !debugger.paused) return error("Start Play first.");
-            window=projectPlayer ? flow::inputTarget(projectPlayer) :
+            if(!testing && !projectPlayer && !stop->isEnabled() && !debugger.paused) return error("Start Play first.");
+            window=testing ? adventureDebug->screen() : projectPlayer ? flow::inputTarget(projectPlayer) :
                 tileWorkspace ? tileWorkspace->inputTarget() : static_cast<QWidget*>(playView());
             if(!window) return error("No active game view.");
         } else if(scope!="editor") return error("Choose editor or game.");
@@ -283,6 +285,47 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
         }
         result["revision"]=revision;
         return result;
+    }
+    if(name=="adventure.king" && args["operation"]=="debug") {
+        if(!adventureDebug)return error("Open an adventure room to debug.");
+        if(args["action"].toString("inspect")!="inspect" && args["revision"].toInt(-1)!=revision)
+            return error("Inspect the current room and supply its revision.");
+        auto result=adventureDebug->command(args);
+        result["revision"]=revision;
+        return result;
+    }
+    if(adventureDebug && !projectPlayer) {
+        Obj request;
+        if(name=="play.breakpoint") {
+            const auto operation=args["operation"].toString(args.contains("row")?"set":"inspect");
+            if(operation=="set") {
+                if(args["revision"].toInt(-1)!=revision || args["row"].toInt(-1)<0)
+                    return error("Supply the current revision and a node number, or zero to clear.");
+                request={{"action","configure"},{"breakpoint",args["row"].toInt()-1},{"preview",args["preview"]}};
+            } else if(args.contains("preview") || args.contains("row"))
+                return error("Only set accepts a row and preview.");
+            else if(operation=="clear") request={{"action","configure"},{"breakpoint",-1}};
+            else if(operation=="inspect" || operation=="step" || operation=="resume")request["action"]=operation;
+            else return error("Use set, inspect, clear, step or resume.");
+            auto result=adventureDebug->command(request);
+            if(!result.contains("error"))result["breakpoint"]=result["breakpoint"].toInt()+1;
+            return result;
+        }
+        if(name=="play.start" && args["mode"]=="debug")request["action"]="start";
+        else if(testing && name=="play.start" && !args.contains("mode"))request["action"]="resume";
+        else if(testing && (name=="play.inspect" || name=="play.input" || name=="play.pause" || name=="play.stop")) {
+            if(name=="play.input" && args["mode"].toString("tap")!="tap")return error("Use a tap in adventure debugging.");
+            request={{"action",name.section('.',1)},{"key",args["key"]}};
+        }
+        if(!request.isEmpty()) {
+            auto result=adventureDebug->command(request);
+            if(result.contains("error"))return result;
+            result["breakpoint"]=result["breakpoint"].toInt()+1;
+            auto out=status();
+            out["playing"]=adventureDebug->active();
+            out["debug"]=result;
+            return out;
+        }
     }
     if(name=="adventure.king" && !kingWorkspace) return king::command(args,target);
     if(name=="studio.coverage" || name=="studio.commands") {
@@ -454,6 +497,53 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
             result["revision"]=revision;
             return result;
         }
+        if(name=="adventure.king" && (args["operation"]=="cinematics" || args["operation"]=="editCinematics")) {
+            bool edit=args["operation"]=="editCinematics",preview=args["preview"].toBool();
+            if(edit && !preview && (args["revision"].toInt(-1)!=revision || !args["confirm"].toBool()))
+                return error("Inspect cinematics and supply the current revision and confirm=true.");
+            if(edit && !preview && nodeEditor->cuts->pending())return error("Apply or cancel the open cutscene draft first.");
+            QJsonObject result,draft=scene.adventure;
+            auto issue=king::cinema::command(project,draft,args,result);
+            if(issue.isEmpty() && edit)issue=editAdventure(draft,preview);
+            if(!issue.isEmpty())return error(issue);
+            result["revision"]=revision;result["applied"]=edit && !preview;
+            return result;
+        }
+        if(name=="adventure.king" && args["operation"]=="dialogue") {
+            QJsonObject result;
+            auto issue=king::dialogue::catalog(project,scene.adventure,args,result);
+            if(!issue.isEmpty())return error(issue);
+            result["revision"]=revision;
+            return result;
+        }
+        if(name=="adventure.king" && (args["operation"]=="motion" || args["operation"]=="editMotion")) {
+            bool change=args["operation"]=="editMotion",preview=args["preview"].toBool();
+            auto draft=scene.adventure;
+            if(change) {
+                if(!args["motion"].isObject())return error("Supply motion settings.");
+                if(!preview && (!args["confirm"].toBool() || args["revision"].toInt(-1)!=revision))
+                    return error("Provide current revision and confirm=true to change motion.");
+                if(args["motion"].toObject().isEmpty())draft.remove("motion");
+                else draft["motion"]=args["motion"];
+                auto issue=editAdventure(draft,preview);
+                if(!issue.isEmpty())return error(issue);
+            }
+            return {{"actors",king::motionCatalog(draft,king::illustrated(project,draft))},{"motion",draft.value("motion").toObject()},
+                    {"revision",revision},{"applied",change && !preview}};
+        }
+        if(name=="adventure.king" && (args["operation"]=="font" || args["operation"]=="editFont" || args["operation"]=="removeFont")) {
+            bool change=args["operation"]!="font",preview=args["preview"].toBool();
+            if(change && !preview && (!args["confirm"].toBool() || args["revision"].toInt(-1)!=revision))
+                return error("Provide current revision and confirm=true to change project lettering.");
+            auto draft=scene.adventure;
+            QJsonObject result;
+            auto issue=king::fontCommand(project,draft,args,result);
+            if(issue.isEmpty() && change)issue=editAdventure(draft,preview);
+            if(!issue.isEmpty())return error(issue);
+            result["revision"]=revision;
+            result["applied"]=change && !preview;
+            return result;
+        }
         if(name=="adventure.king" && (args["operation"]=="sprite" || args["operation"]=="editSprite")) {
             bool change=args["operation"]=="editSprite",preview=args["preview"].toBool();
             if(change && !preview && (!args["confirm"].toBool() || args["revision"].toInt(-1)!=revision))
@@ -478,6 +568,20 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
             if(issue.isEmpty() && !preview) issue=editAdventure(draft);
             if(!issue.isEmpty()) return error(issue);
             return {{"room",draft},{"revision",revision},{"applied",!preview}};
+        }
+        if(name=="adventure.king" && (args["operation"]=="story" || args["operation"]=="editStory" ||
+                                      args["operation"]=="removeStory")) {
+            const bool change=args["operation"]!="story",preview=args["preview"].toBool();
+            if(change && !preview && (!args["confirm"].toBool() || !args.contains("revision")))
+                return error("Provide revision and confirm=true to change the opening story.");
+            if(args.contains("path") && target.isEmpty())return error("Choose artwork inside the workspace.");
+            QJsonObject result,draft=scene.adventure;
+            auto issue=king::storyCommand(project,draft,args,target,result);
+            if(issue.isEmpty() && change && !preview)issue=editAdventure(draft);
+            if(!issue.isEmpty())return error(issue);
+            result["revision"]=revision;
+            result["applied"]=change && !preview;
+            return result;
         }
         if(name=="adventure.king" && args["operation"]=="editRoom") {
             bool preview=args["preview"].toBool();
@@ -507,7 +611,7 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
             }
             return result;
         }
-        if(name=="play.start") return error("Use play.project for Game Flow or adventure.king play for a single room.");
+        if(name=="play.start") return error("Use mode debug for this adventure room, play.project for Game Flow or adventure.king play for a single room.");
         if(name.startsWith("graph.") || name.startsWith("tiles.") || name.startsWith("world.") ||
            name.startsWith("terrain.") || name.startsWith("city.") ||
            name=="prefab.insert" || name.startsWith("hud.") ||
@@ -522,9 +626,31 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
     if(name=="studio.saved_items") {
         if(!mcpLocal)return error("Personal libraries require --mcp-ui.");
         const auto kind=args["kind"].toString(),item=args["remove"].toString();
+        if(kind=="generator") {
+            if(args.contains("favorite")) {
+                if(!args["preview"].toBool() && !args["confirm"].toBool())return error("Preview or confirm favorites.");
+                if(!args["enabled"].isBool())return error("Set enabled to true or false.");
+                auto issue=author::favoriteGenerator(args["favorite"].toString(),args["enabled"].toBool(),args["preview"].toBool());
+                if(!issue.isEmpty())return error(issue);
+            }
+            return {{"items",Arr::fromStringList(author::generatorFavorites())},{"recovery",author::lastRecipe()}};
+        }
         if(kind!="preset" && kind!="track" && kind!="take")return error("Choose preset, track or take.");
         const auto manifest=project_assets::projectId(project).isEmpty()?QString():project;
         const bool preview=args["preview"].toBool();
+        if(args.contains("read") || args.contains("save")) {
+            if(kind!="preset" || args.contains("remove") || (args.contains("read") && args.contains("save")))
+                return error("Choose one generator preset operation.");
+            if(args.contains("read")) {
+                auto recipe=Obj::fromVariantMap(author::generatorPresets().value(args["read"].toString()).toMap());
+                if(!author::generatorFor(recipe))return error("Unknown or unsupported preset.");
+                return {{"recipe",recipe}};
+            }
+            if(!preview && !args["confirm"].toBool())return error("Preview or confirm saving.");
+            auto issue=author::saveGeneratorPreset(args["save"].toString(),args["recipe"].toObject(),
+                                                   args["replace"].toBool(),preview);
+            if(!issue.isEmpty())return error(issue);
+        }
         if(args.contains("remove")) {
             if(!preview && !args["confirm"].toBool())return error("Preview or confirm removal.");
             if(kind=="take" && audio->recordingTake())return error("Stop recording first.");
@@ -843,6 +969,10 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
     if(name=="studio.welcome" || name=="studio.repeat" || name=="studio.quit" || name=="studio.layout" ||
        name=="studio.panels" || name=="studio.pie" || name=="build.header" || name=="build.profile")
         return workspaceTool(name,args,root);
+    if(!args["preview"].toBool() && (name=="scene.new" || name=="scene.open" || name=="project.open" ||
+       name=="project.create" || name=="project.from_scene" || name=="project.upgrade" ||
+       name=="project.open_level" || name=="project.create_level" || name=="project.set_opening"))
+        if(auto *tab=pendingRoomTool())return error("Apply or cancel "+tab->windowTitle()+" before switching rooms.");
     if(name=="scene.new") {
         if(isWindowModified()) return error("Save edits before opening a new scene.");
         setDocument(Scene{},{},{});
@@ -924,7 +1054,7 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
             Obj ports;
             for(auto it=graph.begin();it!=graph.end();++it)
                 ports[it.key()]=Arr::fromStringList(flow::outputs(it.value().toObject()));
-            return {{"graph",graph},{"ports",ports},{"revision",revision}};
+            return {{"graph",graph},{"ports",ports},{"levels",editor->levels},{"revision",revision}};
         }
         auto graph=args["graph"].toObject();
         if(name=="flow.edit") {
@@ -1177,11 +1307,15 @@ QJsonObject Editor::tool(const QString &name,const QJsonObject &args,const QStri
         return status();
     }
     if(name=="project.archive") {
-        if(project.isEmpty() || isWindowModified() || !target.endsWith(".zip") || QFileInfo::exists(target))
-            return error("Save the project and choose a new ZIP.");
-        auto issue=GamePackage::archiveProject(target,project,projectScenes(project));
+        const bool include=args["recovered"].toBool(), preview=args["preview"].toBool();
+        if(include && !args.contains("revision"))return error("Inspect studio.status for the current revision.");
+        if(path(root,project).isEmpty() || !target.endsWith(".zip") || QFileInfo::exists(target))
+            return error("Open a workspace project and choose a new ZIP.");
+        const auto files=projectScenes(project);
+        auto issue=writeProjectArchive(target,files,include,preview);
         if(!issue.isEmpty()) return error(issue);
-        return {{"path",target}};
+        return {{"path",target},{"revision",revision},{"rooms",Arr::fromStringList(files)},
+                {"recoveredRoom",include?relativeProjectScene(project,file):QString()},{"written",!preview}};
     }
     if(name=="build.devices") {
         if(!mcpDevice) return error("Device access requires --mcp-device.");

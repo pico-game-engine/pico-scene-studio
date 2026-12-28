@@ -1,4 +1,5 @@
 #include "king.hpp"
+#include "sprite_studio.hpp"
 #include "adventure_items.hpp"
 #include "project.hpp"
 #include "studio_tools.hpp"
@@ -29,8 +30,21 @@ static Obj document(const QString &manifest,const QString &path) {
     return QJsonDocument::fromJson(f.readAll()).object();
 }
 
+// Only the first room owns story settings. Unsaved edits in that room
+// take priority over the last saved version, including Undo and removal.
+static Obj openingRoom(const QString &manifest) {
+    auto header=document(manifest,QFileInfo(manifest).fileName());
+    return document(manifest,header["openingScene"].toString())["adventure"].toObject();
+}
+bool illustrated(const QString &manifest,const Obj &active) {
+    if(!projectInfo(manifest)["blankAdventure"].toBool())return true;
+    const auto room=active["id"]==0?active:openingRoom(manifest);
+    return room["story"].toObject()["classic"].toBool();
+}
+
 QString openingIssue(const QString &manifest,const QString &relative) {
     auto game=projectInfo(manifest);
+    if(openingRoom(manifest).contains("story"))return "Remove the opening story before changing the starting room.";
     if(game["king"].toBool()) return "The opening spell uses the Throne Room.";
     if(game["adventure"].toBool()!=document(manifest,relative).contains("adventure"))
         return "Use Game Flow to start in a different game type.";
@@ -51,6 +65,7 @@ Array roomList(const QString &manifest,QString &issue) {
     auto header=document(manifest,QFileInfo(manifest).fileName());
     auto owner=header["assetProject"].toString();
     if(QUuid(owner).isNull()) {issue="Missing adventure project ID.";return {};}
+    const bool classic=illustrated(manifest);
     QSet<int> used;
     for(const auto &path:projectScenes(manifest)) {
         const auto doc=document(manifest,path);
@@ -64,6 +79,9 @@ Array roomList(const QString &manifest,QString &issue) {
         }
         used.insert(id);
         Obj info{{"id",id},{"path",path},{"name",room["name"]}};
+        if(classic)info["illustrated"]=true;
+        if(header["game"].toObject()["king"].toBool())info["king"]=true;
+        if(room.contains("lettering"))info["lettering"]=room["lettering"];
         const auto items=inventoryOf(room),uses=inventoryUses(room);
         if(!items.isEmpty()) info["items"]=Array::fromStringList(items);
         if(!uses.isEmpty()) info["uses"]=Array::fromStringList(uses);
@@ -87,7 +105,12 @@ QString createRoom(const QString &manifest,const QString &name,const QString &so
         if(copy.isEmpty()) return "Choose an adventure room to duplicate.";
         for(auto key:{"cast","spots","look"}) result[key]=copy[key];
         if(copy.contains("props")) result["props"]=copy["props"];
-        if(copy.contains("clips"))result["clips"]=copy["clips"];
+        if(copy.contains("backdrop"))result["backdrop"]=copy["backdrop"];
+        QJsonArray rewards;
+        for(auto raw:copy.value("cinematics").toArray())
+            if(!raw.toObject()["opening"].toBool())rewards.append(raw);
+        if(!rewards.isEmpty())result["cinematics"]=rewards;
+        for(auto key:{"clips","motion","walk"})if(copy.contains(key))result[key]=copy[key];
         result["background"]=copy["background"].toString(QString("assets/graphics/room%1.png").arg(copy["id"].toInt()));
     }
     return validateRoom(result);
@@ -140,6 +163,11 @@ Obj overview(const QString &manifest,const Obj &active,QStringList path) {
 
 QString checkExits(const Obj &room,const Array &rooms) {
     auto items=projectItems(room,rooms);
+    if(room.contains("lettering"))for(auto raw:rooms) {
+        auto other=raw.toObject();
+        if(other["id"]!=room["id"] && other.contains("lettering"))
+            return "Edit the shared dialogue font in "+other["name"].toString();
+    }
     auto uses=inventoryUses(room);
     for(auto raw:rooms) {
         auto info=raw.toObject();
@@ -164,6 +192,8 @@ QString removeIssue(const QString &manifest,const QString &relative) {
     for(auto raw:rooms)
         if(raw.toObject()["path"]==relative) id=raw.toObject()["id"].toInt();
     if(id<0) return {};
+    if(rooms.size()>1 && document(manifest,relative)["adventure"].toObject().contains("lettering"))
+        return "Remove the shared dialogue font in Bitmap Font Designer before removing its room.";
     auto remaining=rooms;
     for(int i=0;i<remaining.size();++i)
         if(remaining.at(i).toObject()["id"]==id){remaining.removeAt(i);break;}
@@ -171,6 +201,8 @@ QString removeIssue(const QString &manifest,const QString &relative) {
     if(!itemIssue.isEmpty())return itemIssue;
     if(!document(manifest,relative)["adventure"].toObject()["spriteLibrary"].toObject().isEmpty())
         return "Remove shared sprite sources from this room before removing the room.";
+    if(document(manifest,relative)["adventure"].toObject().contains("story"))
+        return "Remove the opening story before removing this room.";
     if(id<8 && projectInfo(manifest)["king"].toBool()) return "The King's cutscenes require the eight original rooms.";
     for(auto raw:rooms) {
         auto path=raw.toObject()["path"].toString();
@@ -181,6 +213,12 @@ QString removeIssue(const QString &manifest,const QString &relative) {
 }
 
 QImage background(const QString &manifest,const Obj &room,QString &issue) {
+    if(room.contains("backdrop")) {
+        sprites::Sequence seq;
+        seq.append(QImage(320,240,QImage::Format_ARGB32));
+        issue=seq.restore(room["backdrop"].toObject());
+        return issue.isEmpty()?seq.frames.first():QImage{};
+    }
     auto relative=room["background"].toString(QString("assets/graphics/room%1.png").arg(room["id"].toInt()));
     if(relative.isEmpty()) {
         QImage blank(320,240,QImage::Format_RGB32);
@@ -270,6 +308,7 @@ QString importBackground(const QString &manifest,const QString &path,Obj &room,b
             return "Cannot write background.";
         }
     }
+    if(!sprite)room.remove("backdrop");
     room[sprite?"source":"background"]=relative;
     return {};
 }

@@ -91,7 +91,7 @@ class Strip : public QAbstractScrollArea {
             const auto &c=d.clips[i];
             auto b=block(i,l);
             if(!d.tracks(i).contains(lanes[l]) || !b.adjusted(-5,0,5,0).contains(p))continue;
-            if(!collapsed.contains(lanes[l]) && p.y()>=b.bottom()-16) {
+            if(!spansOnly && !collapsed.contains(lanes[l]) && p.y()>=b.bottom()-16) {
                 auto rows=d.frames(i);
                 for(int r=0;r<rows.size();++r) {
                     auto f=rows.at(r).toArray();
@@ -115,7 +115,7 @@ class Strip : public QAbstractScrollArea {
         return best;
     }
 public:
-    bool snap=true;
+    bool snap=true,spansOnly=false;
     int playhead=0;
     QSet<QString> collapsed;
     std::function<QString(QString)> title;
@@ -141,6 +141,17 @@ public:
         setFocusPolicy(Qt::StrongFocus);setAcceptDrops(true);setMouseTracking(true);
         setMinimumHeight(127);
         setToolTip("Click the ruler to seek. Drag clips or edges. Ctrl-click to group. Alt bypasses snap. Right-click a motion clip to insert a key here, or a track name to mute or lock. Menu or Shift+F10 uses the playhead.");
+    }
+    void useSpans() {spansOnly=true;heightPerLane=28;gutter=94;setAcceptDrops(false);}
+    void reveal(int clip) {
+        if(clip<0 || clip>=d.clips.size())return;
+        auto list=d.tracks(clip);
+        if(list.isEmpty())return;
+        int l=lanes.indexOf(*list.begin());
+        if(l<0)return;
+        auto v=verticalScrollBar();
+        if(y(l)<ruler)v->setValue(l*heightPerLane);
+        else if(y(l+1)>viewport()->height())v->setValue(v->value()+y(l+1)-viewport()->height());
     }
     void rebuild() {
         lanes.clear();
@@ -205,7 +216,7 @@ public:
                 auto name=d.sources.value(c.source)["name"].toString();
                 if(c.loops>1)name+=QString(" ×%1").arg(c.loops);
                 if(b.width()>23)p.drawText(b.adjusted(8,2,-5,-1),Qt::AlignTop,fontMetrics().elidedText(name,Qt::ElideRight,b.width()-13));
-                if(collapsed.contains(k))continue;
+                if(spansOnly || collapsed.contains(k))continue;
                 auto rows=d.frames(i);
                 for(int j=0;j<rows.size();++j) {
                     const auto f=rows.at(j).toArray();
@@ -295,6 +306,7 @@ public:
         const int lane=laneAt(e->pos());
         if(lane<0 || lane>=lanes.size())return;
         auto k=lanes[lane];
+        if(spansOnly && e->pos().x()<gutter-5){trackMenu(e->globalPos(),k,playhead,{});return;}
         if(e->pos().x()<gutter-5) {
             QMenu m;
             auto *mute=m.addAction(d.muted.contains(k)?"Unmute track":"Mute track");
@@ -324,7 +336,7 @@ public:
         else if(e->key()==Qt::Key_Return || e->key()==Qt::Key_F2)edit();
         else if((e->key()==Qt::Key_Up || e->key()==Qt::Key_Down) && !d.clips.isEmpty())
             choose({(d.current.clip+(e->key()==Qt::Key_Down?1:-1)+int(d.clips.size()))%int(d.clips.size()),-1},false);
-        else if(e->key()==Qt::Key_Left || e->key()==Qt::Key_Right)seek(playhead+(e->key()==Qt::Key_Right?1:-1)*(e->modifiers()&Qt::ShiftModifier?1:100));
+        else if(e->key()==Qt::Key_Left || e->key()==Qt::Key_Right)seek(playhead+(e->key()==Qt::Key_Right?1:-1)*(spansOnly?120:(e->modifiers()&Qt::ShiftModifier?1:100)));
         else QAbstractScrollArea::keyPressEvent(e);
     }
     void dragEnterEvent(QDragEnterEvent *e) override {

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Bitmap Font Designer — draw a glyph and preview dialogue over a room</title></head>
+<body>
+<h1>Draw letters for adventure dialogue</h1>
+<p>Open <b>Adventure → Bitmap Font Designer</b>, or right-click empty room space and choose the same command. You can also use Menu or Shift+F10 on a room entry. The designer shares the Sprite Animator dock. In a small dock use the <b>Glyphs</b>, <b>Draw</b> and <b>Preview</b> tabs. Widen it to work beside the preview.</p>
+<p><img src="images/bitmap-font.png" width="920" alt="The Bitmap Font Designer in the Throne Room with A selected in the glyph grid and a candle line previewed over the room"></p>
+<p>For a working example, open <a href="52-example-games.html#candlelight">Candlelight</a> and select the tilde slot.</p>
+<h2>Try a custom symbol</h2>
+<ol>
+<li>Pick the tilde <b>~</b> in the overview. Navigate with the arrow keys and press Enter to draw. You can also right-click a letter and choose <b>Edit glyph</b>. Each of the 95 printable ASCII characters has a slot.</li>
+<li>Erase the wave with the right mouse button. Set <b>Width</b> to 5. Use <b>Pencil</b> to draw a star. Wheel zooms and middle-drag pans. Try <b>Line</b> or <b>Fill</b>. Undo and Redo work inside the draft. <b>Reset glyph</b> restores that character alone.</li>
+<li>In the dialogue preview field, type <code>One wish ~</code>. A star appears at the end of the line. The sample initially uses the first available interaction line. Changing this field leaves the script alone. Unsupported characters are flagged and previewed as question marks. An empty non-space glyph used in the sample also triggers a warning.</li>
+<li>Try <b>Weight</b> 2 and <b>Style</b> outline, shadow or plain. <b>Spacing</b> adds horizontal pixels between letters. <b>Baseline</b> shifts the ink vertically from 7. Check the lowest strokes against the 20-pixel line height. The preview uses the player’s line wrapping and glyph pixels over the 320 × 240 room. Scroll or expand the dock to see the edges.</li>
+<li>Give the font a name and choose <b>Apply</b>. Save the room, put <code>Player: One wish ~</code> in an action, press F5 and perform the action. The star appears above the player. In the King example use Pip as the speaker.</li>
+</ol>
+<h2>Where changes go</h2>
+<p>The first room where you apply the font owns it. Every adventure room in the project uses that font for speech. The heading identifies linked rooms and their owner. Save the owner before changing rooms. Open the owner to edit, or choose <b>Remove font</b> to restore built-in lettering across the project. Removing the owner room requires removing the font first. Panel and menu text use their existing lettering.</p>
+<p><b>Package</b> estimates the extra uncompressed bytes for the font record. <b>Full glyph cache</b> counts the pixel bytes for all 95 glyphs. The device caches letters on demand and also needs memory for objects and game data.</p>
+<p>Hide and reopen Sprite Animator with Ctrl+Shift+A to keep a draft. Apply checks the original project, room and font. Cancel drops the draft. After an interruption choose <b>Recover draft…</b> and open a font copy. Recent strokes may be missing during the 300 ms backup delay. Check the result before applying. Studio Undo reverses an applied edit.</p>
+<p><a href="56-adventure.html">Build a room</a> · <a href="57-sprite-animator.html">Draw animations</a> · <a href="51-mcp.html#art">Edit with MCP</a></p>
+<p><a href="60-dialogue.html">Preview a line with a named speaker and build a branching puzzle</a></p>
+</body></html>

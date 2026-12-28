@@ -73,7 +73,7 @@
 <ol>
 <li>Save a <b>Play sound</b> action in each room, for example on each door’s success event. Open <b>Gameplay → Audio Studio → Sound FX → Shared clips…</b>.</li>
 <li>Right-click the first room’s sound and choose <b>Share node</b>. Review the files and choose <b>Save</b>. Select that clip above, then the second room’s sound below. Choose <b>Link</b> and save. Both rows show <b>Selected clip</b> and <b>Uses</b> shows 2.</li>
-<li>Choose <b>Preview</b> to listen. Use <b>Rename…</b> and save. Both rooms keep the same clip ID. Choose <b>Go to node</b> to open the exact rule, even in another room.</li>
+<li>Choose <b>Preview</b> to listen. Edit the <b>Shared clip name</b> field in the <b>Shared clips</b> tab, click <b>Rename</b>, review the affected files and save. Both rooms keep the same clip ID. Choose <b>Go to node</b> to open the exact rule, even in another room.</li>
 <li>To change just one door, choose its row and <b>Make unique</b>. Save, go to that node and choose <b>Open Audio Studio</b>. It now has its own tones.</li>
 <li>To change every remaining link, select the shared clip and choose <b>Edit in Audio Studio</b>. Edit the draft, reopen <b>Shared clips…</b>, check the ID and choose <b>Update from draft</b>. Review the affected nodes before saving. <b>Cancel</b> leaves the files unchanged.</li>
 </ol>
@@ -92,7 +92,7 @@
 <h2 id="timeline">Arrange a song beyond 32 steps</h2>
 <ol>
 <li>Open a saved Gem Trail scene. Choose <b>Gameplay → Music</b>, select Firefly and click <b>Arrange…</b>. You can also right-click an entry in the Track Library and choose <b>Open arrangement</b>. Give the song a new name. The first pattern keeps the exact pitches in Hz.</li>
-<li>Choose <b>Duplicate</b>, name the copy Verse and click <b>Place</b> twice. You should see the original followed by two uses of Verse. Select an entry and use <b>Earlier</b> or <b>Later</b> to move it. Each entry shows its starting tick.</li>
+<li>Choose <b>Duplicate</b>, enter Verse in <b>Pattern name</b>, click <b>Apply</b> and click <b>Place</b> twice. You should see the original followed by two uses of Verse. Select an entry and use <b>Earlier</b> or <b>Later</b> to move it. Each entry shows its starting tick.</li>
 <li>Choose Verse. Shift-select adjacent events, set <b>Snap ticks</b> to 160 and click <b>Quantize selection</b>. Both uses change together. Try <b>Undo</b> and <b>Redo</b>. To change a pitch, set <b>Hz</b> and <b>Ticks</b>, then click <b>Set selected</b>. <b>Insert after</b> adds an event. Zero Hz makes a rest. <b>Tie</b> continues the previous pitch across a beat or bar without a new attack.</li>
 <li>Set <b>Loop</b> to 2 and <b>through</b> to 3, then click <b>Set loop</b>. You should see Intro, Loop, Loop. Each beat lasts 480 ticks. For 120 BPM use 500000 <b>µs/beat</b> and <b>Set tempo</b>. Select a timeline entry or enter a <b>Cursor tick</b> and click <b>Play here</b> to audition one pass from that point.</li>
 <li>Choose <b>Set music &amp; save</b> and press F5. The intro plays once, followed by the repeating region. Entries after the loop are the tail. <b>Play once &amp; save</b> includes the tail and stops. Sound FX always play once. On a saved arrangement node, <b>Open Audio Studio</b> returns directly to the timeline. <b>Update node &amp; save</b> updates that use.</li>

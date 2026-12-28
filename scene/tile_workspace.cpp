@@ -1,10 +1,12 @@
 #include "tool_form.hpp"
+#include "asset_generator.hpp"
 #include "cutscene.hpp"
 #include "studio_icons.hpp"
 #include "gameplay.hpp"
 #include "tile_workspace.hpp"
 #include "input_map.hpp"
 #include "tile_edit.hpp"
+#include "canvas_feedback.hpp"
 #include <QCursor>
 #include "pie_menu.hpp"
 #include <QToolBar>
@@ -84,6 +86,7 @@ class TileBoard : public QWidget {
     enum Mode { Editing, Title, Walking, Won };
     TileBoard(TileGame &source, QWidget *parent) : QWidget(parent), source(source) {
         setFocusPolicy(Qt::StrongFocus);
+        setMouseTracking(true);
         // Leave space for the docked audio transport and save controls at 720p.
         setMinimumSize(250,200);
         logicTimer.setInterval(20);
@@ -234,7 +237,7 @@ class TileBoard : public QWidget {
     QString controlHint() const {
         if (paused) return "F5 to resume";
         switch (mode) {
-        case Editing: return "Left-drag to paint · Right-drag to erase · Shift + right-click for brushes or Edit actor";
+        case Editing: return "Drag to paint · Right-drag to erase · Esc cancels · Shift + right-click for brushes or Edit actor";
         case Title: return "Enter to start";
         case Walking:
             if(!state.controls.bindings.isEmpty() || !state.controls.project.isEmpty()) {
@@ -252,6 +255,8 @@ class TileBoard : public QWidget {
         return {};
     }
     void begin() {
+        cancelStroke();
+        selectedCell.reset();
         session=source; mode=Title; frame=0; paused=false;
         if(session.plain && !levelEnded)startLevel();
         timer.start(); update(); setFocus();
@@ -310,7 +315,7 @@ class TileBoard : public QWidget {
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);
         p.fillRect(rect(),ink);
-        if (mode==Editing) { drawBoard(p); return; }
+        if (mode==Editing) { drawBoard(p); drawBrush(p); return; }
         QImage frame(display.size(),QImage::Format_RGB32);
         frame.fill(session.plain || display.monochrome() ? Qt::black : ink);
         QPainter game(&frame);
@@ -322,7 +327,7 @@ class TileBoard : public QWidget {
         display.present(p,rect(),frame);
     }
     void drawBoard(QPainter &p) {
-        const auto &game=mode==Editing ? source : session;
+        const auto &game=mode==Editing ? (painting ? *painting : source) : session;
         const auto &rows=mode==Walking || mode==Won ? field : game.rows;
         const auto map=mapRect();
         const QSize cells=visibleCells();
@@ -431,26 +436,65 @@ class TileBoard : public QWidget {
             caption(1,paused ? "F5 to resume" : mode==Title ? "Enter to start" : levelEnded ? "Enter to continue" : "Enter to restart");
         }
     }
+    QChar mark() const {
+        if(strokeButton==Qt::RightButton)return '.';
+        if(!layer)return brush;
+        return layer==3 ? QChar('#') : QChar('0'+tileId);
+    }
+    void drawBrush(QPainter &p) const {
+        const auto map=mapRect();
+        const int unit=map.width()/source.rows.first().size();
+        auto box=[=](QPoint cell){return QRect(map.topLeft()+cell*unit,QSize(unit,unit)).adjusted(1,1,-1,-1);};
+        if(selectedCell && map.contains(box(*selectedCell)))canvas_feedback::border(p,box(*selectedCell));
+        if(!pointer)return;
+        if(!map.contains(*pointer)) {
+            if(painting)canvas_feedback::hint(p,rect(),*pointer,"Move inside the map",false);
+            return;
+        }
+        const auto pos=*pointer-map.topLeft();
+        const QPoint cell(pos.x()/unit,pos.y()/unit);
+        const auto &game=painting?*painting:source;
+        auto issue=tilePaintIssue(game,cell.x(),cell.y(),mark());
+        if(!layer && game.rows[cell.y()][cell.x()]=='P' && mark()!='P')issue="Move Player start first";
+        canvas_feedback::destination(p,box(cell),true,issue.isEmpty());
+        if(!issue.isEmpty())canvas_feedback::hint(p,rect(),*pointer,issue,false);
+    }
+    void cancelStroke() {
+        painting.reset();previous.reset();pointer.reset();
+        stroke=false;strokeButton=Qt::NoButton;update();
+    }
+    void leaveEvent(QEvent *) override {pointer.reset();update();}
     void mousePressEvent(QMouseEvent *e) override {
-        stroke=false;
-        strokeButton = Qt::NoButton;
-        previous.reset();
-        if (mode==Editing && brushPie && e->button()==Qt::RightButton && e->modifiers().testFlag(Qt::ShiftModifier)) {
+        if(mode!=Editing)return;
+        cancelStroke();
+        if (brushPie && e->button()==Qt::RightButton && e->modifiers().testFlag(Qt::ShiftModifier)) {
             contextAt(e->pos()); return;
         }
-        if (e->button() != Qt::LeftButton && e->button() != Qt::RightButton) return;
-        strokeButton = e->button();
+        if ((e->button()!=Qt::LeftButton && e->button()!=Qt::RightButton) || !mapRect().contains(e->pos()))return;
+        setFocus();
+        strokeButton=e->button();
+        painting=source;
+        baseMap=source.json();
+        pointer=e->pos();
         paintTile(e->pos());
+        update();
     }
     void mouseMoveEvent(QMouseEvent *e) override {
-        if (strokeButton != Qt::NoButton && e->buttons().testFlag(strokeButton)) paintTile(e->pos());
+        if(mode!=Editing)return;
+        pointer=e->pos();
+        if(painting && e->buttons().testFlag(strokeButton))paintTile(e->pos());
+        update();
     }
     void mouseReleaseEvent(QMouseEvent *e) override {
-        if (e->button() != strokeButton) return;
-        if (previous) paintTile(e->pos());
-        strokeButton = Qt::NoButton;
-        previous.reset();
-        stroke=false;
+        if(!painting || e->button()!=strokeButton)return;
+        if(previous)paintTile(e->pos());
+        if(stroke && source.json()==baseMap && painting->json()!=baseMap) {
+            if(record)record();
+            source=std::move(*painting);
+            selectedCell=previous;
+            cancelStroke();
+            if(edited)edited();
+        } else cancelStroke();
     }
     void contextMenuEvent(QContextMenuEvent *e) override {
         if (mode == Editing && brushPie && e->reason() == QContextMenuEvent::Keyboard) {
@@ -459,6 +503,13 @@ class TileBoard : public QWidget {
         } else QWidget::contextMenuEvent(e);
     }
     bool event(QEvent *e) override {
+        if(painting && (e->type()==QEvent::Hide || e->type()==QEvent::WindowDeactivate))cancelStroke();
+        if(painting && (e->type()==QEvent::ShortcutOverride || e->type()==QEvent::KeyPress) &&
+           static_cast<QKeyEvent*>(e)->key()==Qt::Key_Escape) {
+            if(e->type()==QEvent::KeyPress)cancelStroke();
+            e->accept();
+            return true;
+        }
         if(mode==Walking && !paused && (e->type()==QEvent::ShortcutOverride || e->type()==QEvent::KeyPress)) {
             auto *key=static_cast<QKeyEvent*>(e);
             if(state.controls.mapped(key->key())) {
@@ -616,24 +667,14 @@ class TileBoard : public QWidget {
         previous = target;
         const QPoint delta = target - from;
         const int steps = std::max({1, std::abs(delta.x()), std::abs(delta.y())});
-        bool changed = false;
         for (int i = 1; i <= steps; ++i) {
             const QPoint point = from + delta * (double(i)/steps);
-            if (paintCell(point.x(), point.y(), tile)) changed = true;
-        }
-        if (changed) {
-            if (edited) edited();
-            update();
+            paintTileCell(*painting,layer,point.x(),point.y(),mark(),[this]{stroke=true;});
         }
     }
-    bool paintCell(int x, int y, QChar tile) {
-        const QChar mark=!layer ? tile : strokeButton==Qt::RightButton ? QChar('.') :
-                         layer==3 ? QChar('#') : QChar('0'+tileId);
-        return paintTileCell(source,layer,x,y,mark,[this] {
-            if(!stroke && record) record();
-            stroke=true;
-        });
-    }
+    std::optional<TileGame> painting;
+    QJsonObject baseMap;
+    std::optional<QPoint> selectedCell,pointer;
     std::optional<QPoint> previous;
     Qt::MouseButton strokeButton = Qt::NoButton;
     TileGame &source;
@@ -735,7 +776,7 @@ TileWorkspace::TileWorkspace(TileGame &game, std::function<void()> beforeEdit, Q
         auto *action=brushes->addAction(studio_icons::commandIcon(brush.label),brush.label);
         pieActions.insert(brush.command,action);
         action->setCheckable(true); group->addAction(action); action->setChecked(brush.tile=='#');
-        connect(action,&QAction::triggered,this,[this,c=brush.tile]{board->brush=c; board->setFocus();});
+        connect(action,&QAction::triggered,this,[this,c=brush.tile]{board->brush=c; board->setFocus();board->update();});
     }
     brushes->addSeparator();
     auto *layers=new QComboBox;
@@ -994,10 +1035,23 @@ void TileWorkspace::settings() {
     form.addRow("Paint color",&colors); form.addRow(&pixels);
     auto &animate=dialog.control<QPushButton>("Sprite Animator…");
     form.addRow(&animate);
-    auto openAnimator=[&]{
+    auto &generate=dialog.control<QPushButton>("Generate tile…");
+    auto &problem=dialog.control<QLabel>();
+    problem.setWordWrap(true);
+    form.addRow(&generate);
+    form.addRow(&problem);
+    auto openAnimator=[&](bool generated=false){
         int i=0,slot=frames.currentIndex();
         auto seq=sprites::tiles(draft,slot,i);
-        sprites::edit(&dialog,seq,[&draft,&pixels,slot,original=seq.frames](const sprites::Sequence &result){
+        const auto original=seq.frames;
+        problem.clear();
+        if(generated) {
+            auto recipe=author::pickGenerator(&dialog,{});
+            if(recipe.isEmpty())return;
+            auto issue=sprites::generatedTile(recipe,seq.frames[i]);
+            if(!issue.isEmpty()){problem.setText(issue);return;}
+        }
+        sprites::edit(&dialog,seq,[&draft,&pixels,slot,original](const sprites::Sequence &result){
             int selected=0;
             if(sprites::tiles(draft,slot,selected).frames!=original)
                 return QString("Tile pixels changed. Reopen this sprite before applying.");
@@ -1006,19 +1060,23 @@ void TileWorkspace::settings() {
             return QString();
         },i,"tile:"+QString::number(slot));
     };
-    connect(&animate,&QPushButton::clicked,&dialog,openAnimator);
+    connect(&animate,&QPushButton::clicked,&dialog,[openAnimator]{openAnimator();});
+    auto *generateFrame=new QAction("Generate tile…",&pixels);
+    connect(generateFrame,&QAction::triggered,&dialog,[openAnimator]{openAnimator(true);});
+    connect(&generate,&QPushButton::clicked,generateFrame,&QAction::trigger);
     pixels.setFocusPolicy(Qt::StrongFocus);
     auto *editFrame=new QAction("Edit in Sprite Animator…",&pixels);
-    connect(editFrame,&QAction::triggered,&dialog,openAnimator);
+    connect(editFrame,&QAction::triggered,&dialog,[openAnimator]{openAnimator();});
     for(QWidget *control:{static_cast<QWidget*>(&pixels),static_cast<QWidget*>(&frames)}) {
         control->addAction(editFrame);
+        control->addAction(generateFrame);
         if(control==&frames)control->setContextMenuPolicy(Qt::ActionsContextMenu);
         control->setToolTip("Right-drag erases pixels. Shift+F10 or Menu opens the frame commands.");
         for(auto key:{QKeySequence(Qt::Key_Menu),QKeySequence("Shift+F10")}) {
             auto *shortcut=new QShortcut(key,control);
             shortcut->setContext(Qt::WidgetShortcut);
-            connect(shortcut,&QShortcut::activated,control,[control,editFrame]{
-                QMenu menu;menu.addAction(editFrame);menu.exec(control->mapToGlobal(control->rect().center()));
+            connect(shortcut,&QShortcut::activated,control,[control,editFrame,generateFrame]{
+                QMenu menu;menu.addAction(editFrame);menu.addAction(generateFrame);menu.exec(control->mapToGlobal(control->rect().center()));
             });
         }
     }

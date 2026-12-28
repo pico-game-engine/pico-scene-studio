@@ -49,8 +49,8 @@
 <h2>Refresh one linked property</h2>
 <ol>
 <li>Insert two linked copies of the same file. Change the rotation of the first copy. In <b>Object Properties → Prefab</b> the rotation appears under <b>Overrides</b>.</li>
-<li>Choose <b>Project → Linked Properties…</b>, then <b>Refresh from Prefab</b>. Choose <b>yaw</b> and the original file. The unchanged instance follows the source. Your local rotation stays in place. Choose <b>Revert Linked Prop</b> and <b>yaw</b> in the same dialog to discard that override.</li>
-<li>Choose <b>Make unique</b> to detach only the selected prop. <b>Undo</b> restores its link.</li>
+<li>Choose <b>Project → Linked Properties…</b> or <b>Linked Properties…</b> in Object Properties. In Tools set <b>Operation</b> to <b>Refresh from Prefab</b>, choose <b>yaw</b> under <b>Property</b> and use <b>Browse…</b> to locate the original file. Click <b>Apply</b> and review the affected props. The unchanged instance follows the source. Your local rotation stays in place. To discard that override, reopen <b>Linked Properties…</b> and apply <b>Revert Linked Prop</b> for <b>yaw</b>.</li>
+<li>Choose <b>Make unique</b> and click <b>Apply</b> to detach only the named prop. <b>Cancel</b> leaves it linked. If you change selection, reselect the named prop before applying. <b>Undo</b> restores its link.</li>
 </ol>
 <p>New links use the source path and part ID. Two files saved from the same prop stay independent. Keep the original filename and location. Inside a project the path is relative, so the project can move as a unit. Older links still work together within a room. They have no file identity for a source refresh.</p>
 <h2 id="timeline">Animate a prop, a camera and a sound cue</h2>

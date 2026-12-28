@@ -22,6 +22,8 @@ inline QStringList inventoryUses(const QJsonObject &room) {
         for(auto rule:raw.toObject()["rules"].toArray()) {
             auto row=rule.toArray();
             auto action=row.at(0).toString();
+            const auto dialogue=row.at(4).toObject();
+            for(auto key:{"pair","result"})if(dialogue.contains(key))uses.append(dialogue[key].toString());
             if(action.startsWith('*'))uses.append(action.mid(1));
             for(int i:{1,2})for(auto word:row.at(i).toString().split(' ',Qt::SkipEmptyParts)) {
                 if(word.startsWith('!') || word.startsWith('-'))word.remove(0,1);

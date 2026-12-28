@@ -168,9 +168,8 @@ QJsonObject Editor::tilesTool(const QString &name,const QJsonObject &args) {
         area+=dx*dy;
         if(area>65536) return error("Too many cells in one edit.");
         for(int r=y;r<y+dy;++r) for(int c=x;c<x+dx;++c) {
-            if((mark=="#" || mark=="P") && draft.actorAt({c,r})>=0) return error("Move the actor before painting over its start.");
-            if(mark=="#") for(const auto &a:std::as_const(draft.actors))
-                if(a.route.contains({c,r})) return error("Move the patrol point for "+a.name+" first.");
+            const auto issue=tilePaintIssue(draft,c,r,mark[0]);
+            if(!issue.isEmpty())return error(issue);
             paintTileCell(draft,layer,c,r,mark[0],[]{});
         }
     }
@@ -178,15 +177,29 @@ QJsonObject Editor::tilesTool(const QString &name,const QJsonObject &args) {
     for(auto sprite:args["sprites"].toArray()) {
         auto spec=sprite.toObject();
         const int frame=spec["frame"].toInt(-1);
-        if(!knownFields(spec,{"frame","pixels","edits"}) || frame<0 || frame>=18 || updated.contains(frame))
+        if(!knownFields(spec,{"frame","pixels","edits","recipe"}) || frame<0 || frame>=18 || updated.contains(frame))
             return error("Use each frame index at most once, from 0 to 17.");
         updated.insert(frame);
         if(frame>=4) draft.initArt();
+        if(spec.contains("recipe")) {
+            if(spec.contains("pixels"))return error("Choose a recipe or pixel data.");
+            QImage image;
+            auto issue=sprites::generatedTile(spec["recipe"].toObject(),image);
+            if(!issue.isEmpty())return error(issue);
+            int i=0;
+            auto seq=sprites::tiles(draft,frame,i);
+            seq.frames[i]=image;
+            sprites::storeTiles(draft,frame,seq);
+        }
         if(spec.contains("edits")) {
             if(!spec["edits"].isArray() || spec.contains("pixels"))return error("Choose pixel data or a list of drawing edits.");
             auto issue=sprites::tileEdit(draft.pixelFrame(frame),spec["edits"].toArray());
             if(!issue.isEmpty())return error(issue);
-        } else draft.pixelFrame(frame)=spec["pixels"].toString();
+        } else if(!spec.contains("recipe")) {
+            auto pixels=spec["pixels"].toString();
+            if(!QRegularExpression("^[0-3]{64}\\z").match(pixels).hasMatch())return error("Use 64 digits from 0 to 3.");
+            draft.pixelFrame(frame)=pixels;
+        }
     }
     TileGame checked;
     if(edit && !TileGame::read(draft.json(),checked)) return error("Check title (1–28 characters) and 8×8 sprite frames (64 digits from 0 to 3).");

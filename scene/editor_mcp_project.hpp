@@ -92,7 +92,15 @@ QJsonObject Editor::projectTool(const QString &name,const QJsonObject &args,cons
         QJsonValue value;
         auto issue=project_assets::Store(folder).read(args["id"].toString(),value);
         if(!issue.isEmpty()) return error(issue);
-        return {{"id",args["id"]},{"value",value},{"revision",revision}};
+        Obj result{{"id",args["id"]},{"value",value},{"revision",revision}};
+        if(value.toObject().contains("mesh")) {
+            Asset model;
+            if(unpackAsset(value.toObject(),model,issue) && model.picoCalcMesh()) {
+                result["asset"]=model.key();
+                result["recipe"]=author::Document::fromAsset(model).generator;
+            }
+        }
+        return result;
     }
     if(name=="play.project") {
         auto assets=library;

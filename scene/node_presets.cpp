@@ -17,7 +17,7 @@
 #include "prefabs.hpp"
 #include <QComboBox>
 #include <QSpinBox>
-#include <QInputDialog>
+#include "draft_input.hpp"
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QLineEdit>
@@ -443,39 +443,36 @@ QString configureEnemy(QJsonArray &rows,QJsonObject &inputs) {
     return validateRules(rows,GameKind::Room);
 }
 
-bool chooseEvent(QWidget *parent,Preset &preset,const QString &manifest,ObjectEvent &next) {
-    if (!preset.available || !readBehavior(preset.data.toObject(),next)) return false;
-    auto data=preset.data.toObject();
-    auto rows=data["rules"].toArray();
+bool chooseEvent(QWidget *parent,const Preset &preset,const QString &manifest,
+                 std::function<bool(const ObjectEvent &,const QJsonObject &)> commit) {
+    ObjectEvent initial;
+    const auto data=preset.data.toObject();
+    if(!preset.available || !readBehavior(data,initial))return false;
+    const auto rows=data["rules"].toArray();
     auto [i,j]=enemyAction(rows);
+    const bool custom=!initial.trigger.isEmpty() && (preset.saved() || preset.category=="Project groups");
+    if(i<0 && !custom && !preset.destination)return commit(initial,data);
+
+    auto &options=*new ToolForm(parent);
+    options.setWindowTitle("Configure "+preset.name);
+    options.setProperty("roomDraft",true);
+    auto *form=new QFormLayout(&options);
+    form->setRowWrapPolicy(QFormLayout::WrapLongRows);
+    auto &next=options.keep<ObjectEvent>(initial);
+    QSpinBox *hp=nullptr,*damage=nullptr;
+    QLineEdit *drop=nullptr,*signal=nullptr;
     if(i>=0) {
         auto values=rows[i].toArray()[j].toString().section('|',1).split(',');
-        if(values.size()!=4) return false;
-        QDialog options(parent);
-        options.setWindowTitle("Configure "+preset.name);
-        QFormLayout form(&options);
-        QSpinBox hp,damage;
-        hp.setRange(1,9999);damage.setRange(1,9999);
-        hp.setValue(values[0].toInt());damage.setValue(values[1].toInt());
-        QLineEdit drop(values[2]),signal(values[3]);
-        form.addRow("Enemy HP",&hp);form.addRow("Damage per strike",&damage);
-        form.addRow("Drop item or -",&drop);form.addRow("Defeat signal or -",&signal);
-        QDialogButtonBox buttons(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
-        form.addRow(&buttons);
-        QObject::connect(&buttons,&QDialogButtonBox::accepted,&options,&QDialog::accept);
-        QObject::connect(&buttons,&QDialogButtonBox::rejected,&options,&QDialog::reject);
-        if(!options.exec())return false;
-        QJsonObject inputs{{"hp",hp.value()},{"damage",damage.value()},{"drop",drop.text()},{"signal",signal.text()}};
-        auto issue=configureEnemy(rows,inputs);
-        if(!issue.isEmpty()) {QMessageBox::warning(parent,"Damage enemy",issue);return false;}
-        data["rules"]=rows;
-        preset.data=data;
+        if(values.size()!=4){options.deleteLater();return false;}
+        hp=new QSpinBox; damage=new QSpinBox;
+        hp->setRange(1,9999);damage->setRange(1,9999);
+        hp->setValue(values[0].toInt());damage->setValue(values[1].toInt());
+        drop=new QLineEdit(values[2]);signal=new QLineEdit(values[3]);
+        form->addRow("Enemy HP",hp);form->addRow("Damage per strike",damage);
+        form->addRow("Drop item or -",drop);form->addRow("Defeat signal or -",signal);
     }
-    if(!next.trigger.isEmpty() && (preset.saved() || preset.category=="Project groups")) {
-        QDialog options(parent);
-        options.setWindowTitle("Configure "+preset.name);
-        auto *form=new QFormLayout(&options);
-        QList<QPair<QString*,QLineEdit*>> fields;
+    QList<QPair<QString*,QLineEdit*>> fields;
+    if(custom) {
         auto input=[&](QString label,QString &value,int limit){
             auto *edit=new QLineEdit(value);
             edit->setMaxLength(limit);
@@ -484,26 +481,44 @@ bool chooseEvent(QWidget *parent,Preset &preset,const QString &manifest,ObjectEv
         if(next.trigger=="interact")input("Prompt",next.prompt,24);
         input("Has item",next.required,28);input("Otherwise",next.otherwise,80);
         input("Give item",next.give,28);input("Message",next.message,80);
-        auto *buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
-        form->addRow(buttons);
-        QObject::connect(buttons,&QDialogButtonBox::accepted,&options,&QDialog::accept);
-        QObject::connect(buttons,&QDialogButtonBox::rejected,&options,&QDialog::reject);
-        if(!options.exec())return false;
+    }
+    QComboBox *scenes=nullptr;
+    if(preset.destination) {
+        scenes=new QComboBox;
+        sceneChoices(*scenes,manifest,{});
+        scenes->removeItem(0);
+        form->addRow("Go to scene",scenes);
+    }
+    auto *error=new QLabel;
+    error->setWordWrap(true);
+    form->addRow(error);
+    auto *buttons=new QDialogButtonBox(QDialogButtonBox::Apply|QDialogButtonBox::Cancel);
+    form->addRow(buttons);
+    QObject::connect(buttons,&QDialogButtonBox::rejected,&options,&QDialog::reject);
+    QObject::connect(buttons->button(QDialogButtonBox::Apply),&QPushButton::clicked,&options,[=,&options,&next]{
+        auto configured=data;
+        if(hp) {
+            auto rules=rows;
+            QJsonObject inputs{{"hp",hp->value()},{"damage",damage->value()},{"drop",drop->text()},{"signal",signal->text()}};
+            auto issue=configureEnemy(rules,inputs);
+            if(!issue.isEmpty()){error->setText(issue);return;}
+            configured["rules"]=rules;
+        }
         for(const auto &pair:fields)*pair.first=pair.second->text().trimmed();
-    }
-    if (!preset.destination) return true;
-    QComboBox scenes;
-    sceneChoices(scenes,manifest,{});
-    QStringList paths;
-    for (int i=1;i<scenes.count();++i) paths << scenes.itemData(i).toString();
-    if (paths.isEmpty()) {
-        QMessageBox::information(parent,"Portal","Open a project with a saved destination scene first.");
-        return false;
-    }
-    paths.sort(Qt::CaseInsensitive);
-    bool accepted=false;
-    next.destination=QInputDialog::getItem(parent,"Portal","Go to scene",paths,0,false,&accepted);
-    return accepted && !next.destination.isEmpty();
+        if(scenes) {
+            next.destination=scenes->currentData().toString();
+            QComboBox fresh;
+            sceneChoices(fresh,manifest,{});
+            if(next.destination.isEmpty() || fresh.findData(next.destination)<1){
+                error->setText("Choose a saved destination scene. Reopen after adding a level.");return;
+            }
+        }
+        if(commit(next,configured))options.accept();
+        else error->setText("No changes applied. Check the original prop and its behavior.");
+    });
+    options.present();
+    if(auto *field=form->itemAt(0,QFormLayout::FieldRole))field->widget()->setFocus();
+    return true;
 }
 
 QList<Preset> blocks(GameKind kind) {

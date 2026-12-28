@@ -31,7 +31,7 @@ QString collect(const QString &manifest,const Obj &active,Catalog &catalog) {
     QString issue;
     auto rooms=king::roomList(manifest,issue);
     if(!issue.isEmpty())return issue;
-    struct Reference { QString id, label, source; };
+    struct Reference { QString id, label, source, animation; };
     QList<Reference> references;
     for(auto raw:rooms) {
         auto entry=raw.toObject();
@@ -56,7 +56,8 @@ QString collect(const QString &manifest,const Obj &active,Catalog &catalog) {
             int index=it.key().section(':',1).toInt();
             if(index<0 || it.key()!="props:"+QString::number(index))return "Invalid linked prop index.";
             references.append(Reference{clip["shared"].toString(),room["name"].toString()+" · "+it.key(),
-                room["props"].toArray().at(index).toArray().at(0).toString()});
+                room["props"].toArray().at(index).toArray().at(0).toString(),
+                room["props"].toArray().at(index).toArray().at(3).toObject()["clip"].toString()});
         }
     }
     QMap<QString,QString> paths;
@@ -73,6 +74,10 @@ QString collect(const QString &manifest,const Obj &active,Catalog &catalog) {
             paths[ref.id]=placement["props"].toArray().first().toArray().first().toString();
         }
         if(paths.value(ref.id)!=ref.source)return "Shared sprite size or name changed at "+ref.label+". Detach its placement first.";
+        auto marks=item->doc.value("marks").toArray();
+        if(!ref.animation.isEmpty() && std::none_of(marks.cbegin(),marks.cend(),[&](QJsonValue v){
+            return v.toObject()["clip"]==ref.animation;
+        }))return "Change the clip on "+ref.label+" before removing "+ref.animation+".";
         item->uses.append(ref.label);
     }
     return {};
@@ -202,12 +207,27 @@ QString sharedCommand(const QString &manifest,Obj &room,const Obj &args,Obj &res
 }
 }
 
-void king::Workspace::sharedSprites() {
+void king::Workspace::sharedSprites(int initial) {
     using namespace sprites;
     const int placement=section->currentIndex()==3?tree->indexOfTopLevelItem(tree->currentItem()):-1;
     const auto link=room.value("clips").toObject()["props:"+QString::number(placement)].toObject()["shared"].toString();
     const auto key="library:"+link+":"+QString::number(placement);
-    if(SpritePage::resume(this,key))return;
+    auto openFrame=[initial,link](SpritePage *page){
+        if(initial<0 || link.isEmpty())return;
+        auto *list=page->findChild<QListWidget*>();
+        auto *edit=page->findChild<QPushButton*>("EditLinked");
+        if(!edit || !list)return;
+        for(int i=0;i<list->count();++i)if(list->item(i)->data(Qt::UserRole).toJsonObject()["clip"]==link) {
+            list->setCurrentRow(i);
+            edit->setProperty("initial",initial);edit->click();edit->setProperty("initial",0);
+            return;
+        }
+    };
+    if(SpritePage::resume(this,key)){
+        auto *shelf=spriteShelf(this);
+        if(auto *page=dynamic_cast<SpritePage*>(shelf->form(shelf->currentIndex())))openFrame(page);
+        return;
+    }
     auto &d=*new SpritePage(this);
     d.setWindowTitle("Shared sprites");
     auto &layout=*new QVBoxLayout(&d);
@@ -270,7 +290,8 @@ void king::Workspace::sharedSprites() {
         if(!issue.isEmpty()){report(issue);return;}
         section->setCurrentIndex(3);tool("Select");tree->setCurrentItem(tree->topLevelItem(index));d.accept();
     });
-    connect(&edit,&QPushButton::clicked,&d,[this,current,report,models,run]{
+    edit.setObjectName("EditLinked");
+    connect(&edit,&QPushButton::clicked,&d,[this,current,report,models,run,&edit]{
         auto id=current().value("clip");
         Obj draft=room,result;
         auto issue=sharedCommand(manifest,draft,{{"operation","sprite"},{"clip",id}},result,models);
@@ -288,7 +309,7 @@ void king::Workspace::sharedSprites() {
                 uses.join(", ")+"\nApply these changes to every linked placement?",QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes)
                 return QString("Shared edits have not been applied.");
             return run({{"action","editShared"},{"clip",id},{"source",Obj{{"document",next.document()}}}});
-        },0,id.toString());
+        },edit.property("initial").toInt(),id.toString());
     });
     connect(&remove,&QPushButton::clicked,&d,[current,report,run,&d]{
         auto item=current();
@@ -312,5 +333,5 @@ void king::Workspace::sharedSprites() {
     d.visibility=[current,link,reload](bool visible){
         if(visible)reload(current().value("clip").toString(link));
     };
-    d.resize(510,410);d.openTab(key);
+    d.resize(510,410);d.openTab(key);openFrame(&d);
 }

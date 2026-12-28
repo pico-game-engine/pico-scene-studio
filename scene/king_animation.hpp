@@ -30,6 +30,14 @@ inline QImage canvas(int w,int h) {
     return frame;
 }
 
+inline void drawFace(QPainter &p,const QImage &frame,const QJsonObject &motion) {
+    if(frame.isNull())return;
+    int y=motion["speech"].toArray().at(1).toInt()>100?4:172;
+    p.fillRect(4,y,64,64,Qt::white);
+    p.fillRect(5,y+1,62,62,Qt::black);
+    p.drawImage(36-frame.width()/2,y+32-frame.height()/2,frame);
+}
+
 // The same face details are visible in the scene and in the larger cameo.
 // Coordinates are relative to the original (unmirrored) art, before breathing.
 enum Mood { Calm, Shock, Angry, Worried, Happy };

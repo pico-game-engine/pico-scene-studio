@@ -40,8 +40,14 @@ public:
     QDialog *form(int index) const {
         return static_cast<QDialog*>(static_cast<QScrollArea*>(widget(index))->widget());
     }
+    // Workspace preferences survive level changes. A shared file operation
+    // may also have to reload the current scene while its own tab is active.
     void clearTools() {
-        while(count()) form(count()-1)->reject();
+        for(int i=count()-1;i>=0;--i) {
+            if(i>=count())continue;
+            auto *tab=form(i);
+            if(!tab->property("workspaceTool").toBool() && !tab->property("reloadingScene").toBool())tab->reject();
+        }
     }
     void showForm(QDialog *tool) {
         for(int i=0;i<count();++i) if(form(i)==tool) {
@@ -104,6 +110,22 @@ public:
         auto *item=new T(std::forward<Args>(args)...);
         item->setParent(this);
         return *item;
+    }
+    static bool resume(QWidget *owner,const QString &id) {
+        for(auto *w=owner;w;w=w->parentWidget()) {
+            auto *host=qobject_cast<QMainWindow*>(w);
+            if(!host)continue;
+            auto *tabs=static_cast<ToolShelf*>(host->findChild<QTabWidget*>("StudioTools"));
+            if(!tabs)continue;
+            for(int i=0;i<tabs->count();++i) {
+                auto *tab=tabs->form(i);
+                if(tab->objectName()!=id)continue;
+                tabs->showForm(tab);
+                if(auto *field=tab->focusWidget())field->setFocus();
+                return true;
+            }
+        }
+        return false;
     }
     void present() {
         for(auto *w=parentWidget();w;w=w->parentWidget()) {

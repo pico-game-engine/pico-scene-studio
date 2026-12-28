@@ -20,5 +20,6 @@ QString findTool(const QString &name);
 QString appName(const QString &projectName);
 QString write(const QString &path, const QString &name, const Build &game, bool tiles, bool arena = false,
               const QJsonObject &info = {}, bool flow = false);
-QString archiveProject(const QString &path, const QString &manifest, const QStringList &scenes);
+QString archiveProject(const QString &path, const QString &manifest, const QStringList &scenes,
+                       const QString &replacement={},const QByteArray &roomBytes={},bool preview=false);
 }

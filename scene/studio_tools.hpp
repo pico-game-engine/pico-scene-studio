@@ -7,9 +7,10 @@ class QWidget;
 class QAction;
 
 class SceneRecovery {
-    QString path;
+    QString path,owner;
     std::unique_ptr<QLockFile> lock;
 public:
+    QString projectId() const { return owner; }
     bool snapshot(const QString &file, const QString &project, const QByteArray &scene,const QJsonObject &draft={});
     void clear();
     static QStringList available(const QString &workspace={},const QString &project={});
@@ -20,7 +21,7 @@ public:
 void rememberDocument(const QString &path);
 enum class StartAction { Close, NewGame, Examples, Open, Recent, Guide, Recover };
 struct StartChoice { StartAction action = StartAction::Close; QString path; };
-StartChoice welcomeScreen(QWidget *parent, const QStringList &recoveries);
+void welcomeScreen(QWidget *parent,const QStringList &recoveries,std::function<void(StartChoice)> choose);
 
 QStringList projectScenes(const QString &manifest);
 QJsonObject projectInfo(const QString &manifest);

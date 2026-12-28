@@ -3,7 +3,7 @@
 #include "item_shortcuts.hpp"
 #include "play_media.hpp"
 #include <QCheckBox>
-#include <QInputDialog>
+#include "draft_input.hpp"
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -125,10 +125,15 @@ class Timeline final : public QWidget {
         Obj edit{{"operation",op},{"pattern",id}};
         if(op=="place") edit["position"]=timeline->currentRow()+1;
         if(op=="addPattern" || op=="duplicate" || op=="rename") {
-            bool ok=false;
-            edit["label"]=QInputDialog::getText(this,"Pattern name","Name",QLineEdit::Normal,
-                op=="addPattern"?"":patterns->currentItem()->text()+(op=="duplicate"?" copy":""),&ok);
-            if(!ok)return;
+            draft_input::text(this,"Pattern name","Name",
+                op=="addPattern"?"":patterns->currentItem()->text()+(op=="duplicate"?" copy":""),
+                [this,id,edit,original=state](QString name) mutable ->QString{
+                    if(state!=original || pattern()!=id)return "Pattern changed. Reopen the command.";
+                    edit["label"]=name;
+                    if(!change(edit))return "Check the pattern name and length.";
+                    return {};
+                });
+            return;
         }
         change(edit);
     }

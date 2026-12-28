@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>First adventure projects — Candlelight, Moon Vault and King Rebuilt</title></head>
+<body>
+<h1>Take an adventure from the editor to a player</h1>
+<p>Choose <b>Project → Examples…</b> or press Ctrl+Shift+P, search for <b>Examples</b> and press Enter. Each example opens in its own folder. For an empty room, start with <a href="56-adventure.html">New Game…</a>.</p>
+<h2>Try one change at a time</h2>
+<ol>
+<li>Choose <b>Candlelight → Create Copy</b>. Press F5 and Enter twice. Look for the star in the cat’s line. Close Play, <a href="58-bitmap-font.html">redraw the star</a> and replay the line. To follow the whole puzzle, try <a href="60-dialogue.html">making a birthday candle</a>.</li>
+<li>Copy <b>Moon Vault</b>. Press F9. Borrow the candle key from Lumen and enter the vault. Close Play before using the key. Press F9 and choose <b>Continue</b>. The dungeon should reopen with the key. Follow the key through the three levels in <a href="62-mixed-gameplay.html">Game Flow</a>.</li>
+<li>Copy <b>King Rebuilt</b> to see a complete game made with the blank adventure preset. Use the walkthrough below to change its opening. The separate <a href="55-king.html">A Slightly Dead King</a> example keeps the original project for comparison.</li>
+</ol>
+<p><img src="images/king-rebuilt.png" width="800" alt="The Examples tab with King Rebuilt highlighted next to the Throne Room canvas"></p>
+<h2 id="king">Change the King's reaction</h2>
+<ol>
+<li>In <b>Examples</b>, select <b>King Rebuilt</b>. Give your copy an unused <b>Project name</b>, choose a <b>Parent folder</b> and click <b>Create Copy</b>. The Throne Room opens. <b>Create and Play</b> also opens the title screen. Close Play to edit.</li>
+<li>Above the right-hand room list, change <b>Interactions</b> to <b>Opening, endings and hints</b>. Double-click <b>Opening</b>. In <b>Opening and endings</b>, place the caret on the third line. Change the King’s expression and click <b>Apply</b>.</li>
+<li>Press <b>F9</b>, choose <b>New game</b> and advance to the third line. Watch the king. F5 starts inside the room and skips the introduction. Close Play, use Undo to compare, then Redo and save. See <a href="64-adventure-story.html">opening lines, hints and three endings</a> for the conditions behind each outcome.</li>
+<li>Explore the <a href="55-king.html#project">candle puzzle</a>. Walk with the arrows and press Enter at the candles. After taking the wax, press I to check its icon. Return to the room, press S, move off Cancel and confirm. Close Play, press F9 and choose Continue. The wax should still be in the bag.</li>
+</ol>
+<h2>Share a working copy</h2>
+<ol>
+<li>Save your changes. Choose <a href="29-project-browser.html">Project → Archive Project…</a>. Extract the ZIP into a new folder. Open its <b>.picoproject</b> and check the same reaction again. To retrieve an interrupted edit, use <a href="28-project-tools.html#adventure">Recover scene</a> and archive the recovered adventure under a new ZIP name.</li>
+<li>For a player, run <b>Build → Check Game Compatibility</b> and then <a href="13-packaging.html">Build → Package Game…</a>. Check the SD name in the ZIP before copying anything. Both King examples can use the same game title. Back up the existing player, data and save before <a href="14-usb-install.html">installing</a>.</li>
+</ol>
+<p>For automation, call <a href="51-mcp.html#levels">project.create</a> with <code>{"path":"MyCourt","example":"kingRebuilt"}</code>. Use <code>project.inspect</code> to find the eight rooms and <a href="51-mcp.html#adventure-story">adventure.king</a> with <code>operation=story</code> to read all 18 reactions. Use <code>project.archive</code> for the editable ZIP and <code>build.package</code> for the player.</p>
+</body></html>
