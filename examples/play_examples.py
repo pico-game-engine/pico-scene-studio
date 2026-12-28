@@ -212,6 +212,14 @@ def play(studio, path):
             else:
                 assert not state["bag"]
             return
+        if title == "Village":
+            # The generated village uses interactions and streaming, without
+            # a soundtrack. Verify its first pickup instead of expecting audio.
+            assert len(data["objects"]) == 13 and not state["state"]["bag"]
+            state = studio.call("play.input", key="E")
+            assert state["state"]["bag"] == {"Pass": 1}
+            print("Village             Streamed scenery and pass pickup")
+            return
         keys, cue = ROUTES.get(title, ([], None))
         if title == "Locked Chest":
             locked = studio.call("play.input", key="E")

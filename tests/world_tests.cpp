@@ -3,6 +3,7 @@
 #include "prefabs.hpp"
 #include "world_editor.hpp"
 #include "play_budget.hpp"
+#include "game_package.hpp"
 #include "graph_checks.hpp"
 #include "interface_designer.hpp"
 #include "function_design.hpp"
@@ -122,6 +123,7 @@ int main(int argc,char **argv) {
     }
     CHECK(shadows==26 && visible==26 && batches==6);
     CHECK(playGeometryCost(faces,true).batches==batches);
+    const bool budgets=argc==3 && QByteArray(argv[1])=="--budgets";
     QString output=argc==2?QString::fromLocal8Bit(argv[1]):QString();
     auto assets=readLibrary();
     QString project=QFINDTESTDATA("../examples/Beacon Run - Harbor/Beacon Run - Harbor.picoproject");
@@ -240,6 +242,34 @@ int main(int argc,char **argv) {
     CHECK(blocks.stream(street.objects[3].position) && blocks.level.objectIndex(street.objects[3].id)>=0);
     CHECK(blocks.stream({0,0}) && blocks.level.objectIndex(street.objects[3].id)<0);
     exportTest({"main",{{"main",street}}},streetAssets,output,"RoadProbe");
+
+    if(budgets) {
+        QDir folder(app.arguments()[2]);
+        CHECK(folder.exists() && folder.isEmpty());
+        auto package=[&](QString name,const PlayWorld &w,const Library &lib) {
+            QString issue;
+            auto game=buildGame(w,lib,issue);
+            if(!issue.isEmpty()) qFatal("%s",qPrintable(issue));
+            CHECK(game.extension==".mpy");
+            auto path=folder.filePath(name+"-PicoCalc.zip");
+            CHECK(GamePackage::write(path,name,game,w.rooms[w.entry].tiles.has_value()).isEmpty());
+            fprintf(stderr,"%s %lld bytes\n",qPrintable(name),static_cast<long long>(game.size()));
+        };
+        auto gem=starterWorld(Starter::Tiles);
+        gem.rooms[gem.entry].tiles->sound=false;
+        package("GemTrail",gem,assets);
+        package("Beacon",world,assets);
+        package("LoadProbe",{"main",{{"main",stress}}},assets);
+        Scene sensors;
+        sensors.objects={{"crate",{0,0}}};
+        const auto id=sensors.objects[0].id.toString(QUuid::WithoutBraces);
+        sensors.rules.append(QJsonArray{"start","always","","rotate",id+"|0"});
+        sensors.rules.append(QJsonArray{"watch:"+id+"|enter||200|0|0|0|0","always","","add","hit0=1"});
+        CHECK(validateRules(sensors.rules,GameKind::Room).isEmpty() && sensors.checkTargets().isEmpty());
+        package("Sensors",{"main",{{"main",sensors}}},assets);
+        package("RoadProbe",{"main",{{"main",street}}},streetAssets);
+        return 0;
+    }
 
     // Live slot zero is authored object one. Pick it, edit it and reopen.
     {

@@ -50,7 +50,8 @@ def _step_cut(vm,skip):
 
 
 def _restart():
-    global _tile_cut
+    global _tile_view, _tile_cut
+    _tile_view = None
     _tile_cut = None
     global _player, _gems, _total, _score, _items, _message, _ending, _failed
     global _actors, _pending_tile
@@ -87,6 +88,8 @@ def _capture():
 
 
 def _restore(data, vm):
+    global _tile_view
+    _tile_view = None
     global _player, _gems, _score
     global _motion,_last_motion
     global _actors
@@ -223,20 +226,51 @@ def _draw(vm):
     files = []
     try:
         _paint_tiles(vm, files)
+        # Both two-frame loops are packed together. While the SD file is
+        # open, warm only the alternate frames of visible default sprites.
+        if files and _tile_view and len(_recent_frames)<=2 and mem_free()>65536:
+            for sprite, spans in tuple(_recent_frames):
+                if 2<=sprite<4 or (sprite<2 and _motion["state"] not in _motion):
+                    _sprite_spans(sprite^1,files)
     finally:
         if files:
             files[0].close()
 
 
+_tile_view = None
+
+
+def _cell(draw,files,x,y,sx,sy,ox,oy,cell,bg,fg,pose):
+    rows = GAME["rows"]
+    plain = GAME.get("plain")
+    tile = rows[y][x]
+    px, py = ox+(x-sx)*cell, oy+(y-sy)*cell
+    color = 0 if plain or _levels else (0x2348 if (x+y)%2 else 0x29e8)
+    draw.fill_rectangle(Vector(px,py), Vector(cell,cell), color)
+    if bg and bg[y][x]!=".":
+        _draw_sprite(draw,files,px,py,cell,9+int(bg[y][x]))
+    if tile == "#":
+        draw.fill_rectangle(Vector(px+1,py+1),Vector(cell-2,cell-2),0xffff if _mono else 0xad55 if _levels else 0x432d)
+        draw.fill_rectangle(Vector(px+1,py+1),Vector(cell-2,max(1,cell//8)),0xffff if _levels else 0x74b3)
+    elif (x,y) in _gems:
+        _draw_sprite(draw,files,px,py,cell,2+_frame)
+    if (x,y)==_player:
+        _draw_sprite(draw,files,px,py,cell,pose)
+    if fg and fg[y][x]!=".":
+        _draw_sprite(draw,files,px,py,cell,9+int(fg[y][x]))
+
+
 def _paint_tiles(vm, files):
+    global _tile_view
+    previous, _tile_view = _tile_view, None
     draw = _DisplayInk(vm.draw) if _levels else vm.draw
     left,top,width,height = _safe
     mid = top+height//2-(4 if height<100 else 7)
     gap = min(28,height//4)
     score_height = 12 if height<100 else 20
     plain = GAME.get("plain")
-    draw.fill_screen(0 if plain else 0x1146)
     if _mode != "walking":
+        draw.fill_screen(0 if plain else 0x1146)
         if _mode == "title":
             _center(draw, GAME["title"], mid-gap, 0xffff)
             _center(draw, _goal_text(), mid, 0xff99)
@@ -251,28 +285,35 @@ def _paint_tiles(vm, files):
         cell = min((width-8)//w, (height-score_height-8)//h)
         ox = left+(width-cell*w)//2
         oy = top+(height+score_height-cell*h)//2
-        if _message and ticks_diff(ticks_ms(),_deadline)<0:
-            _center(draw,_message,top+2,0xffff)
-        else:
-            _center(draw,_score_text(True),top+2,0xffff)
+        label = _message if _message and ticks_diff(ticks_ms(),_deadline)<0 else _score_text(True)
         bg,fg = GAME.get("layer0"),GAME.get("layer1")
+        pose = _player_frame(ticks_ms())
+        # Only reuse a stable view with no overlays. A change to the score
+        # can remove a gem, so repaint the entire board on a pickup.
+        if not (_hud or _actors or _dialogue or _tile_cut):
+            layout = (sx,sy,w,h,cell,label,_score)
+            _tile_view = (layout,_player,pose,_frame)
+            if previous and previous[0] == layout:
+                if previous == _tile_view:
+                    return
+                if previous[1] != _player:
+                    x,y = previous[1]
+                    if sx<=x<sx+w and sy<=y<sy+h:
+                        _cell(draw,files,x,y,sx,sy,ox,oy,cell,bg,fg,pose)
+                if previous[3] != _frame:
+                    for x,y in _gems:
+                        if sx<=x<sx+w and sy<=y<sy+h and (x,y)!=_player:
+                            _cell(draw,files,x,y,sx,sy,ox,oy,cell,bg,fg,pose)
+                x,y = _player
+                if sx<=x<sx+w and sy<=y<sy+h:
+                    _cell(draw,files,x,y,sx,sy,ox,oy,cell,bg,fg,pose)
+                draw.swap()
+                return
+        draw.fill_screen(0 if plain else 0x1146)
+        _center(draw,label,top+2,0xffff)
         for y in range(sy,sy+h):
             for x in range(sx,sx+w):
-                tile = rows[y][x]
-                px, py = ox+(x-sx)*cell, oy+(y-sy)*cell
-                color = 0 if plain or _levels else (0x2348 if (x+y)%2 else 0x29e8)
-                draw.fill_rectangle(Vector(px,py), Vector(cell,cell), color)
-                if bg and bg[y][x]!=".":
-                    _draw_sprite(draw,files,px,py,cell,9+int(bg[y][x]))
-                if tile == "#":
-                    draw.fill_rectangle(Vector(px+1,py+1),Vector(cell-2,cell-2),0xffff if _mono else 0xad55 if _levels else 0x432d)
-                    draw.fill_rectangle(Vector(px+1,py+1),Vector(cell-2,max(1,cell//8)),0xffff if _levels else 0x74b3)
-                elif (x,y) in _gems:
-                    _draw_sprite(draw,files,px,py,cell,2+_frame)
-                if (x,y)==_player:
-                    _draw_sprite(draw,files,px,py,cell,_player_frame(ticks_ms()))
-                if fg and fg[y][x]!=".":
-                    _draw_sprite(draw,files,px,py,cell,9+int(fg[y][x]))
+                _cell(draw,files,x,y,sx,sy,ox,oy,cell,bg,fg,pose)
         for i,a in enumerate(_actors):
             x,y = a[0],a[1]
             if sx<=x<sx+w and sy<=y<sy+h and (x,y)!=_player:
@@ -377,6 +418,8 @@ def run(vm, key=None):
 
 
 def stop(vm):
+    global _tile_view
+    _tile_view = None
     _quiet(vm)
     global _sprites, _gems
     _timers.clear()

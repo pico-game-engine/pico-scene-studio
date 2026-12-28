@@ -861,6 +861,16 @@ with TemporaryDirectory() as work:
         drawn.clear()
         storage["_render_room"](draw)
         assert drawn==["mesh%d"%i for i in range(17) if i not in (7,8)]
+    # Mesh-only actors need no per-frame SD open. A single paged shape
+    # among them must still supply an open stream to the renderer.
+    sources=[]
+    with patch.dict(storage, _sd_stream=True, _batches=[], _models={0:0,1:1},
+                    _buffers={0:("mesh",None),1:("other",None)},
+                    _draw_scene=lambda draw,source=None:sources.append(source is not None and not source.closed)):
+        storage["_render_room"](draw)
+        storage["_buffers"][1]=(None,None)
+        storage["_render_room"](draw)
+        assert sources==[False,True]
     # The first chunk misses. Only the second intersects the player's radius.
     data.write_bytes(batches)
     faces={"first":pack("<9fH",4,0,4,5,1,4,4,1,5,0),"second":pack("<9fH",0,0,0,1,1,0,0,1,1,0)}

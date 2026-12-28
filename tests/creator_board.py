@@ -22,6 +22,48 @@ def require(ok, message):
         raise RuntimeError(message)
 
 
+def measure_budget(args, app, run):
+    with zipfile.ZipFile(args.packages/"Beacon-PicoCalc.zip") as archive:
+        clips = {}
+        for line in archive.read("picoware/apps/games/Beacon.dat").splitlines():
+            if not line.startswith(b"#@clip "):
+                break
+            clip = json.loads(line[7:])[0]
+            clips[clip.split("|")[0]] = clip
+    run("""assert vm.add(View('desktop_view', desktop.run, desktop.start, desktop.stop), True)
+assert vm.current_view.active
+app, fixture, music, effect = %r, %r, %r, %r
+gc.collect()
+start_us = ticks_us()
+game = vm.app_loader.load_app(app, 'games')
+assert game and vm.create_view("picoware/apps/games/"+app)
+assert vm.current_view.active and vm.current_view.name == app and not alerts
+elapsed = ticks_diff(ticks_us(), start_us)
+gc.collect()
+print('Loaded us', elapsed, machine.freq(), vm.draw.get_mode(), gc.mem_free())
+""" % (app, args.budget, clips["HomePort"], clips["Key"]))
+    run(Path(__file__).with_name("runtime_budget.py").read_text())
+    run("budget()")
+    run("""from picoware.system.buttons import BUTTON_BACK
+def check_back():
+    vm._button = BUTTON_BACK
+    vm.current_view.run(vm)
+    vm._button = -1
+    for i in range(30):
+        assert vm.current_view.name == 'desktop_view' and vm.current_view.active
+        vm.current_view.run(vm)
+        sleep_ms(100)
+    assert not alerts
+    print("Back and 30 desktop updates passed")
+game = None
+check_back()
+gc.collect()
+assert vm.create_view("picoware/apps/games/"+app)
+assert vm.current_view.active and vm.current_view.name == app and not alerts
+check_back()
+""")
+
+
 def test(args, name):
     app = "StTest"+secrets.token_hex(5)
     base = "/sd/picoware/apps/games/"+app
@@ -37,6 +79,8 @@ def test(args, name):
     require(any(Path(p.device).resolve() == port and p.serial_number == args.uid for p in comports()),
             "USB device does not match the requested serial")
     t = SerialTransport(str(port), timeout=5)
+    if args.budget:
+        t.serial.write_timeout = 4
 
     def run(code, timeout=60):
         _, error = t.exec_raw(code, timeout=timeout, data_consumer=lambda b: print(
@@ -68,8 +112,28 @@ from picoware.system.boards import BOARD_ID, BOARD_PICOCALC_PICO_2W
 assert BOARD_ID == BOARD_PICOCALC_PICO_2W
 print('PicoCalc', BOARD_ID, os.uname(), sys.implementation)
 from picoware.system.view_manager import ViewManager
-vm = ViewManager()
-assert vm.storage.mount_vfs()
+""")
+        if args.budget:
+            run("""from picoware.applications import desktop
+from picoware.system.view import View
+alerts = []
+class Offline(ViewManager):
+    # Measure scheduling independently of the physical audio driver.
+    @property
+    def audio(self):
+        return None
+    @property
+    def has_wifi(self):
+        return False
+    def alert(self, message, back=False):
+        print('ALERT', message)
+        alerts.append(message)
+        return False
+vm = Offline()
+""")
+        else:
+            run("vm = ViewManager()")
+        run("""assert vm.storage.mount_vfs()
 sd = os.statvfs('/sd')
 gc.collect()
 print('Before', machine.freq(), vm.draw.size.x, vm.draw.size.y, vm.draw.get_mode(), gc.mem_free())
@@ -84,6 +148,9 @@ print('Before', machine.freq(), vm.draw.size.x, vm.draw.size.y, vm.draw.get_mode
             digest = hashlib.sha256(data)
             require(t.fs_hashfile(path, "sha256", 1024) == digest.digest(), "SD verification failed")
             print("Verified", path, len(data), digest.hexdigest(), flush=True)
+        if args.budget:
+            measure_budget(args, app, run)
+            return
         run("""gc.collect()
 print('Before load', gc.mem_free())
 start_us = ticks_us()
@@ -128,7 +195,7 @@ print('Loaded us', elapsed, machine.freq(), vm.draw.get_mode(), gc.mem_free())
                     t.exit_raw_repl()
                     time.sleep(.15)
                     t.serial.write(b"\x04")
-                    time.sleep(12)
+                    time.sleep(15 if args.budget else 12)
                     lines = t.serial.read(t.serial.in_waiting).decode("utf-8", "replace").splitlines()
                     print("Restart", [line[:148] for line in lines if any(s in line.lower() for s in
                           ("reboot", "picoware", "desktop", "launcher", "traceback", "error", "viewmanager"))][-8:])
@@ -146,8 +213,11 @@ if __name__ == "__main__":
     parser.add_argument("--log-backup", type=Path, help="Copy available Picoware logs before starting")
     parser.add_argument("--king-timing", action="store_true", help="Only run King controls, frame timing and Continue")
     parser.add_argument("--only", choices=["KingRebuilt", "MoonVault", "Village"])
+    parser.add_argument("--budget", choices=["GemTrail","Beacon","LoadProbe","Sensors","RoadProbe"])
     args = parser.parse_args()
+    if args.budget and (args.only or args.full or args.king_timing or not args.log_backup):
+        parser.error("--budget requires --log-backup and is a standalone workload")
     if args.king_timing and (args.only != "KingRebuilt" or args.full):
         parser.error("--king-timing requires --only KingRebuilt and excludes --full")
-    for name in ([args.only] if args.only else ("KingRebuilt", "MoonVault")):
+    for name in ([args.budget or args.only] if args.budget or args.only else ("KingRebuilt", "MoonVault")):
         test(args, name)

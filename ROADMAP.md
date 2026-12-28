@@ -904,13 +904,83 @@ Run [creator_board.py](tests/creator_board.py) on a fresh [release](tests/creato
 
 **Remaining delay** · A trial with seven cached frames per eight-frame candle loop needed 139 reads in 16 warm cycles. Reserving short loops during play reduced that to 50. Reads into buffers took 1.229 s of 2.795 s, with another 1.5 ms in seeks. Reserving larger clips on the title screen had prevented audio initialization, so only visible loops of up to eight frames and 8 KiB qualify for reservation after the title. The slowest frames and some presses still exceed 120 ms. These are game calls with scripted input. The wider budget and restart checks remain open.
 
-#### Remaining workload matrix
+#### Scripted workload matrix
 
-1. Establish a quiet baseline on the same board, firmware, display mode and packaged build. For Gem Trail, Beacon Run and LoadProbe, publish a target frame rate, maximum frame and input polling gaps in milliseconds, and minimum free heap in bytes before judging a candidate build.
-2. Repeat a fixed route with silence, music and music plus rapid effects. In the 3D test vary active props, trigger subscriptions and concurrent rules separately. Record the counts, simultaneous contacts and any missing or duplicate events. The [SD player](scene/prop_triggers.py) decodes subscriptions on room entry and [caches instances](scene/actors.py). Include spawning, removal and room changes.
-3. Record median, 95th percentile and worst frame times, longest input polling gap, missed taps, lowest free heap and heap after each of ten restart cycles. Measure loading and distant jumps separately from continuous gameplay. Label scripted input separately from [physical key and speaker checks](#physical-audio).
+**Initial engineering targets, 28 December 2026** · Set before the first compiled workload run. These are goals for continuous input on the 240 MHz PicoCalc. Use the same game and route for each audio mode. Record cold launch, room changes and distant jumps separately. A scripted run can test the interval between game input calls. Physical polling and display latency need separate evidence.
 
-**Pass when** all supported workloads meet the published limits, each expected event fires exactly once per qualifying transition and repeated restarts show no sustained heap loss. Report the first failing load and retain the baseline for comparison. Earlier [arrangement and playback runs](#arrangements) measured gameplay calls. They do not establish frame or physical input budgets.
+| Workload | Minimum active frames/s | Maximum frame | Maximum input gap | Minimum free heap after collection |
+| --- | ---: | ---: | ---: | ---: |
+| Gem Trail | 15 | 100 ms | 100 ms | 32,768 bytes |
+| Beacon Run · Harbor | 8 | 200 ms | 200 ms | 24,576 bytes |
+| LoadProbe and sensor variations | 10 | 150 ms | 150 ms | 24,576 bytes |
+
+Require zero incorrect steps and zero missing or duplicate events. Report the lowest uncollected sample separately. Compare the first and last three post-restart medians over ten cycles, flagging losses above 1 KiB for investigation.
+
+**Reproduce** · Use the Studio build with `mpy-cross` available. Set `ROOT` to the Picoware checkout and run from the Studio repository. The simulator writes to the isolated package directory.
+
+```sh
+studio="$PWD"
+games="$(mktemp -d)"
+QT_QPA_PLATFORM=offscreen build/world-tests --budgets "$games"
+(
+    set -e
+    cd "$games"
+    for package in *.zip; do unzip -q "$package" 'picoware/*'; done
+    for game in GemTrail Beacon LoadProbe Sensors RoadProbe; do
+        "$ROOT/builds/MicroPython/desktop/micropython" -X heapsize=768k \
+            "$studio/tests/budget_sim.py" "$ROOT" "$game"
+    done
+)
+```
+
+For an authorized, dedicated PicoCalc connection, run `python tests/creator_board.py "$games" --budget GemTrail --temporary-sd --port PORT --uid SERIAL --log-backup DIRECTORY` with mpremote installed. Substitute one fixture name at a time. This interrupts Picoware, copies the available logs, verifies a temporary SD package, checks Back, 30 desktop updates, relaunch and Back again, removes the temporary files and restarts Picoware. Keep the printed temporary name and hashes until removal is verified.
+
+**Method** · The [workload](tests/runtime_budget.py) times 24 press/release pairs. Rate counts one active step per pair including release time. Frame times cover the press and any injected effect. Gaps cover intervals between scripted input calls. The sensor test uses 12 pairs and reports both calls in the frame distribution. The music and effects columns measure scheduling with the speaker disabled. The effects run also starts 12 effects over music. Cold load, pickups, level changes and distant jumps are separate checks. The [simulator](tests/budget_sim.py) excludes its text assertion history from restart measurements and checks Gem Trail against 62 full redraws.
+
+**28 December 2026** · Same PicoCalc and firmware as the Throne Room test. The first Gem Trail build (`0da0d79f7b30`) managed 3.0 steps/s, with 160.6 / 178.0 / 221.5 ms median / p95 / maximum press time. The board stopped responding as the next run began with speaker output enabled. After a power cycle the temporary files matched their hashes and were removed. The cause remains open. All comparisons below use a silent audio device.
+
+The [tile player](scene/tile_app.py) redraws changed cells on a stable board. It repaints the board when the camera or score changes or overlays are present. The first revision reached 21.5 steps/s but still had a 110.6 ms input gap. The next revision reads the alternate frames of visible default animations while the SD file is open when heap permits.
+
+The [3D player](scene/picocalc_app.py) used to open the SD file even when all actors already had their meshes in RAM. The first eight-prop, eight-subscription test took 1.506 s for 12 pairs, below the 10 steps/s goal. Paged meshes still read the SD file.
+
+| Run | Steps/s | Median / p95 / max (ms) | Max gap (ms) | Low / collected (bytes) |
+| --- | ---: | ---: | ---: | ---: |
+| Gem Trail silent | 24.0 | 27.6 / 31.2 / 39.3 | 74.3 | 128,032 / 165,312 |
+| Gem Trail music | 22.5 | 27.5 / 31.8 / 35.8 | 83.9 | 129,184 / 165,120 |
+| Gem Trail music + FX | 25.5 | 26.6 / 37.9 / 94.7 | 94.7 | 128,032 / 165,040 |
+| Beacon silent | 10.2 | 84.9 / 87.4 / 88.2 | 100.5 | 61,568 / 114,624 |
+| Beacon music | 9.8 | 85.1 / 97.8 / 99.9 | 103.1 | 58,880 / 114,464 |
+| Beacon music + FX | 9.8 | 85.9 / 98.8 / 99.4 | 103.8 | 50,800 / 114,448 |
+| LoadProbe silent · 0 timers | 37.1 | 22.6 / 23.1 / 25.2 | 25.2 | 102,576 / 128,640 |
+| LoadProbe silent · 4 timers | 31.3 | 22.7 / 42.8 / 53.4 | 53.4 | 106,352 / 128,480 |
+| LoadProbe silent · 12 timers | 23.8 | 23.0 / 88.8 / 89.2 | 89.2 | 104,272 / 128,112 |
+| LoadProbe music · 12 timers | 23.0 | 23.0 / 89.7 / 90.1 | 90.1 | 103,680 / 127,920 |
+| LoadProbe music + FX · 12 timers | 22.7 | 23.8 / 90.9 / 91.1 | 90.0 | 104,048 / 127,840 |
+
+LoadProbe exercised 136 rules, forcing ten increments per due timer every fourth press. All movement and counter checks passed. The sensor test ran six entries and six exits per row, checked counts after each pair and tested destruction and reuse. All 384 actions in the largest case arrived as expected.
+
+| Props / subscriptions / rules per event | Steps/s | Median / p95 / max (ms) | Max gap (ms) | Low / collected (bytes) |
+| --- | ---: | ---: | ---: | ---: |
+| 1 / 1 / 1 | 34.4 | 12.2 / 25.5 / 26.8 | 26.8 | 124,816 / 143,024 |
+| 4 / 1 / 1 | 30.2 | 18.2 / 29.1 / 31.7 | 31.7 | 107,456 / 142,512 |
+| 8 / 1 / 1 | 27.0 | 14.5 / 37.2 / 44.7 | 44.7 | 104,368 / 141,792 |
+| 1 / 4 / 1 | 32.4 | 12.7 / 27.2 / 30.6 | 30.6 | 114,208 / 141,920 |
+| 1 / 8 / 1 | 29.0 | 17.6 / 30.6 / 33.8 | 33.8 | 113,744 / 140,400 |
+| 1 / 1 / 4 | 33.5 | 12.2 / 26.1 / 27.4 | 27.4 | 122,288 / 142,608 |
+| 1 / 1 / 8 | 32.2 | 12.3 / 27.6 / 30.6 | 30.6 | 118,960 / 142,096 |
+| 8 / 8 / 1 | 11.8 | 31.1 / 100.5 / 106.6 | 106.6 | 95,968 / 135,552 |
+
+| Hardware sample | Player SHA-256 prefix | Cold load (s) | Free bytes after each of 10 restarts |
+| --- | --- | ---: | ---: |
+| Gem Trail | `7a4a907d6d2e` | 1.188 | 165,568 |
+| Beacon | `7d0cc7eab3e3` | 2.225 | 114,656 |
+| LoadProbe | `f14d29be7672` | 2.006 | 128,784 |
+| Sensors | `25176027ed86` | 1.966 | 143,264 |
+| RoadProbe | `4704d315924b` | 2.669 | 121,872 |
+
+Beacon reached Lookout in 529 ms and collected the key. RoadProbe jumped between slots 3, 993 and 3 of 1,003 placements in 131.0, 131.3 and 130.2 ms, with one active placement and 120,592 bytes free after collection each time. Collision and eviction checks passed.
+
+**Status** · The scripted matrix met the published limits with the speaker disabled. Beacon, LoadProbe and RoadProbe were measured before the resident-mesh change. Gem Trail and Sensors were retested on hardware after optimization. All five final packages passed the simulator. The USB stall with native audio, [physical key and speaker checks](#physical-audio) and the longest King frames remain open. Earlier [arrangement and playback runs](#arrangements) measured gameplay calls only.
 
 </details>
 

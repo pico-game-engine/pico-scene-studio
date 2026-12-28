@@ -1015,7 +1015,10 @@ def _draw(draw):
 
 
 def _render_room(draw):
-    if _sd_stream and (_ground or _batches or _terrain or _models):
+    # A resident model already owns its native mesh. Only paged shapes
+    # need the SD file when drawing a room made entirely of actors.
+    if _sd_stream and (_ground or _batches or _terrain or
+                       (_models and any(pair[0] is None for pair in _buffers.values()))):
         with open(_DATA_FILE, "rb") as source:
             _draw_scene(draw, source)
     else:
