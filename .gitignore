@@ -4,3 +4,9 @@ __pycache__/
 dist/
 build/
 studio_config.json
+*.md
+!AGENTS.md
+!CHANGELOG.md
+!CONTRIBUTING.md
+!README.md
+!THIRD_PARTY.md
