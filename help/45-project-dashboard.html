@@ -8,12 +8,17 @@
 <ol>
 <li>Choose <b>Project → New Game…</b>. Select a <a href="21-new-game.html">preset</a>, choose the folder and <b>Target board</b>, then click <b>Create Project</b>. If you already built a single scene, choose <b>Create Project from Current Scene…</b> instead.</li>
 <li>Open <b>Project Dashboard</b>. Under <b>Overview</b>, select <b>Target screen</b> to review the project settings. Open the dashboard again to see updated counts.</li>
-<li>Choose <b>World → Duplicate level…</b>. Enter <b>Cave</b>. Studio opens the copy in <b>scenes/Cave.picoscene</b>. For a new level, choose <b>New level…</b>, enter a name and select <b>2D Adventure room</b>, <b>2D Tile map</b> or <b>3D Scene</b> under <b>Scene type</b>. Click <b>Create</b>. Connect the new level in <a href="34-game-flow.html">Game Flow</a> or use a door between 3D rooms. Until connected, a saved level can appear outside the game path.</li>
+<li>Choose <b>World → Duplicate level…</b>. Enter <b>Cave</b>. Studio opens the copy in <b>scenes/Cave.picoscene</b>. For a new level, choose <b>New level…</b>, enter a name and select <b>2D Adventure room</b>, <b>2D Tile map</b>, <b>Rhythm game</b> or <b>3D Scene</b> under <b>Scene type</b>. Click <b>Create</b>. Connect the new level in <a href="34-game-flow.html">Game Flow</a> or use a door between 3D rooms. Until connected, a saved level can appear outside the game path.</li>
 <li>Choose <b>Test → Play Scene</b> (<b>F5</b>) to try individual edits. Stop, then use <b>Play Game</b> (<b>F9</b>) to check the route from the start of the game.</li>
 <li>Save or apply any open tool drafts. Choose <b>Publish → Save, check and package…</b>. Studio saves the scene and Game Flow, checks compatibility and asks where to write the ZIP if the check passes. If it fails, review <b>Build Output</b> and fix the reported issue first.</li>
 </ol>
 <p>Return to <b>Overview</b>. After a successful export, <b>Compatibility check</b> shows a pass and <b>Player package</b> shows the ZIP name. These results belong to the current editing session. After edits, run the check and package again. For an editable backup, use <b>Archive Project…</b>.</p>
 <p><img src="images/project-dashboard.png" width="680" alt="Project Dashboard for Beacon Run with two connected levels, project progress and scene memory estimate"></p>
+<h2>Find an unconnected level</h2>
+<ol>
+<li>In a Moon Vault copy, add a rhythm level and open <b>Project Dashboard</b>. <b>Levels and player start</b> needs attention and reports three of four saved levels connected.</li>
+<li>Choose that task to open <b>Game Flow</b>. Connect the new level, <b>Save Flow</b> and reopen Overview. The count should now show four of four. See the <a href="62-mixed-gameplay.html">Relay example</a>.</li>
+</ol>
 <h2>Inspect a rhythm stage</h2>
 <ol>
 <li>Open <a href="66-beat-foundry.html">Beat Foundry</a> and choose <b>Project Dashboard</b>. Ignition shows seven lanes, 42 notes, a 166 ms step and a 50% target.</li>

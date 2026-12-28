@@ -1,7 +1,7 @@
 """Opt-in PicoCalc Pico 2 W test using a dedicated USB connection and temporary SD games.
 
 Use Python with mpremote installed. Run creator_release.py first, or
-rebuild_village.py for --only Village. Set --uid to the USB serial and --port
+rebuild_village.py for --only Village or check_relay.py for --only Relay. Set --uid to the USB serial and --port
 to the corresponding device. Each test interrupts and restarts Picoware. Use
 only trusted packages produced locally. No installation or existing save is used.
 """
@@ -187,6 +187,10 @@ print('Loaded us', elapsed, machine.freq(), vm.draw.get_mode(), gc.mem_free())
                 keys = bytes(json.loads((args.packages/(ending+".json")).read_text()))
                 require(keys and max(keys) < 8, "Unexpected input")
                 run("route(%r, %r, %r)" % (ending, keys, args.full), 240)
+        elif name == "Relay":
+            run(Path(__file__).with_name("relay_route.py").read_text())
+            run("relay(game, vm)")
+            run("game.stop(vm)")
         elif name == "Village":
             suite = Path(__file__).with_name("village_sim.py").read_text().split("assert game.start(vm)", 1)[1]
             run(suite.replace("vm.button =", "vm._button ="), 120)
@@ -227,15 +231,17 @@ if __name__ == "__main__":
     parser.add_argument("--full", action="store_true", help="Draw every key and release in the extended replay")
     parser.add_argument("--log-backup", type=Path, help="Copy available Picoware logs before starting")
     parser.add_argument("--king-timing", action="store_true", help="Only run King controls, frame timing and Continue")
-    parser.add_argument("--silent", action="store_true", help="Disable the speaker during King timing")
+    parser.add_argument("--silent", action="store_true", help="Disable the speaker for King timing or the Relay route")
     parser.add_argument("--speaker", action="store_true", help="Enable native audio for a Gem Trail or Beat Foundry budget run")
-    parser.add_argument("--only", choices=["KingRebuilt", "MoonVault", "Village"])
+    parser.add_argument("--only", choices=["KingRebuilt", "MoonVault", "Village", "Relay"])
     parser.add_argument("--budget", choices=["BeatFoundry","GemTrail","Beacon","LoadProbe","Sensors","RoadProbe"])
     args = parser.parse_args()
     if args.speaker and args.budget not in ("GemTrail", "BeatFoundry"):
         parser.error("--speaker requires --budget GemTrail or BeatFoundry")
-    if args.silent and not args.king_timing:
-        parser.error("--silent requires --king-timing")
+    if args.only=="Relay" and (not args.silent or not args.log_backup):
+        parser.error("Relay requires --silent and --log-backup")
+    if args.silent and not args.king_timing and args.only!="Relay":
+        parser.error("--silent requires --king-timing or --only Relay")
     if args.budget and (args.only or args.full or args.king_timing or not args.log_backup):
         parser.error("--budget requires --log-backup and is a standalone workload")
     if args.king_timing and (args.only != "KingRebuilt" or args.full):

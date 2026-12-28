@@ -18,8 +18,14 @@
 <li>Tick <b>Save checkpoint on entry</b> on each Level you want to resume. On <b>Main Menu</b> set <b>Continue from checkpoint</b> to the Continue button. Connect that button to a safe starting level as a fallback.</li>
 <li>Choose <b>Check</b>, then <b>Save Flow</b>. Test with F9. The Play Game title shows checkpoint status. Use Ctrl+Z and Ctrl+Shift+Z in Game Flow to undo and redo draft changes. Save the flow again to keep a revision.</li>
 </ol>
+<h2>Put a rhythm checkpoint between Lumen and Dungeon</h2>
+<ol>
+<li>In a Moon Vault copy, create a <b>Rhythm game</b> level named Relay. Open <a href="66-beat-foundry.html">Beatmap…</a>. In bar 1, tap the seventh cell on Left and drag from the twelfth through the fifteenth on O. Set the target to 90%, click <b>Apply</b> and save.</li>
+<li>In <b>Game Flow</b>, route Lumen’s <b>Completed</b> wire through Relay to Dungeon. Connect Relay’s <b>Failed</b> back to Relay. Import <b>Item · Key</b> on Relay as well as Dungeon. Enable <b>Save checkpoint on entry</b> on Relay and <b>Save Flow</b>.</li>
+<li>Play from Lumen, take the key and miss both notes. Retry, then use Continue after a restart. The key stays with you. Hit the tap and hold to reach Dungeon and unlock the door.</li>
+</ol>
 <h2>What survives a trip?</h2>
-<p>Use the same spelling and case in both levels. Select up to 32 entries from the last different, completed level. Imports arrive before start rules. Failures and same-level retries skip the transfer. Ordinary 3D doors still share inventory. Within an adventure, room exits and later visits remember story flags and items for the run. Returning to Main Menu or Game Over clears that memory for a fresh run.</p>
+<p>Use the same spelling and case in both levels. Select up to 32 entries from the last different, completed level. Imports arrive before start rules. A failure transfers no new progress. A direct retry of a level with <b>Save checkpoint on entry</b> restores its original imports. Ordinary 3D doors still share inventory. Within an adventure, room exits and later visits remember story flags and items for the run. Returning to Main Menu or Game Over clears that memory for a fresh run.</p>
 <p>Adventure imports accept story flags such as <code>flag:flag_lit</code> and items with inventory sprites, such as <code>item:Key</code>. An adventure item is either present or absent. Tile and 3D levels can also carry quantities, counters, quest stages, objective text and the tracked quest. See <a href="34-game-flow.html#carry">Carry a key and quest progress</a>.</p>
 <p>Each level starts at its saved start with its own actors, dialogue, animations, cutscenes, timers, audio, HUD and signals. Project controls still apply. The checkpoint stores the entrance, story memory and selected progress. Mid-level movement and scene save slots are separate.</p>
 <p>Each new checkpoint replaces the previous one for this project or device package. New game starts fresh and writes at the first marked entrance. Continue follows its normal wire when no compatible checkpoint exists. Moving nodes preserves compatibility. Changing routes, rules or item definitions can invalidate a save.</p>

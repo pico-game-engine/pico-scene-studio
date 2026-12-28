@@ -79,7 +79,7 @@ class GameWindow final : public QDialog {
     PlayState audio;
     QElapsedTimer elapsed;
     QString previousLevel;
-    QJsonObject screen,backdrop,outcome,lastBranch;
+    QJsonObject screen,backdrop,outcome,lastBranch,entrySeed;
     QJsonArray adventureFlags;
     QImage backdropArt;
     int backdropChoice=0;
@@ -136,11 +136,13 @@ class GameWindow final : public QDialog {
         auto next=destination(node,failed ? 1 : 0);
         if (next.isEmpty()) next=levelId(world.flow,node["scene"].toString());
         // Retire the current view after its key event has returned.
-        QTimer::singleShot(0,this,[this,next]{visit(next);});
+        const bool retry=failed && next==screenId && screen["checkpoint"].toBool();
+        QTimer::singleShot(0,this,[this,next,retry]{visit(next,retry);});
     }
-    void visit(const QString &id) {
+    void visit(const QString &id,bool retry=false) {
         advancing=false;
-        if(kind=="level")checkpointStatus.clear();
+        if(kind=="level" && !retry)checkpointStatus.clear();
+        if(!retry)entrySeed={};
         clock.stop();
         if(level) {
             auto *view=dynamic_cast<Preview*>(level);
@@ -189,12 +191,14 @@ class GameWindow final : public QDialog {
         if (kind=="exit") { accept(); return; }
         if (kind=="level") {
             const auto path=screen["scene"].toString();
-            QJsonObject seed;
-            if(!previousLevel.isEmpty() && previousLevel!=path && !screen["carry"].toString().isEmpty()) {
+            // Retry from the original entrance, never the failed attempt's loot.
+            QJsonObject seed=entrySeed;
+            if(!retry && !previousLevel.isEmpty() && previousLevel!=path && !screen["carry"].toString().isEmpty()) {
                 seed=outcome;
                 seed["carry"]=screen["carry"];
             }
-            if(screen["checkpoint"].toBool() && checkpointStatus!="Resumed") {
+            if(screen["checkpoint"].toBool() && !retry)entrySeed=seed;
+            if(screen["checkpoint"].toBool() && !retry && checkpointStatus!="Resumed") {
                 // Serialize only the selected handoff, never timers or render state.
                 PlayState incoming;
                 QSet<QString> bag;

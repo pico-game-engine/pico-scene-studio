@@ -6,6 +6,7 @@ _screen = None
 _adventure_flags = []
 _engines = globals().get("_engines")
 _flow_status = ""
+_entry_carry = None
 
 
 def _select_engine(tile):
@@ -25,7 +26,7 @@ def _flow_path():
 
 
 def _save_entry():
-    global _flow_status
+    global _flow_status, _entry_carry
     try:
         # Keep the save small even if the previous renderer had hundreds of
         # local variables. Only named imports can affect the next level.
@@ -48,6 +49,8 @@ def _save_entry():
                         journal[name] = _journal[0][name]
                         if name == _journal[1]:
                             tracked = name
+            # Keep only the selected imports for a direct checkpoint retry.
+            _entry_carry = (_carry_next[0], (counts, flags, bag), journal, tracked)
         _write_save(_flow_path(), [FLOW_ID, LEVELS[_screen["scene"]], _previous_level,
                                   _adventure_flags, counts, flags, bag, journal, tracked])
         _flow_status = "Saved"
@@ -228,11 +231,15 @@ _journal = ({}, "")
 
 
 def _visit(vm, target, key=None):
-    global _previous_level, _carry_next, _journal
+    global _previous_level, _carry_next, _journal, _entry_carry
     global _choice, _since, _frame_time, _previous, _failed, _mode, _center_held, _held, ENTRY, GAME
     global _outcome, _flow_status, _screen
-    if _screen and _screen["kind"]=="level":
-        _flow_status = ""
+    retry = (_screen and _screen["kind"]=="level" and _failed and
+             _screen.get("checkpoint") and target==LEVELS[_screen["scene"]])
+    if not retry:
+        _entry_carry = None
+        if _screen and _screen["kind"]=="level":
+            _flow_status = ""
     if _screen and _screen["kind"]=="sound":
         _audio_action(vm,"stopSound","")
     global _adventure_flags
@@ -281,11 +288,14 @@ def _visit(vm, target, key=None):
         _previous_level = ""
         _adventure_flags = []
     if kind=="level":
-        _carry_next = None
+        _carry_next = _entry_carry
         if _previous_level and _previous_level!=_screen["scene"] and _screen.get("carry"):
             _carry_next = (_screen["carry"],_outcome,_journal[0],_journal[1])
-        if _screen.get("checkpoint") and _flow_status!="Resumed":
-            _save_entry()
+        if _screen.get("checkpoint") and not retry:
+            if _flow_status=="Resumed":
+                _entry_carry = _carry_next
+            else:
+                _save_entry()
         if _engines and "adventure" not in _screen:
             _select_engine("map" in _screen)
         _journal = ({},"")
@@ -376,7 +386,8 @@ def run(vm, key=None):
 
 def stop(vm):
     _quiet(vm)
-    global _screen, GAME, _outcome, _journal, _adventure_flags, _carry_next
+    global _screen, GAME, _outcome, _journal, _adventure_flags, _carry_next, _entry_carry
+    _entry_carry = None
     _journal, _adventure_flags, _carry_next = ({}, ""), [], None
     _outcome = None
     if _screen and "adventure" in _screen:

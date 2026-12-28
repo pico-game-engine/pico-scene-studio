@@ -2,6 +2,16 @@
 
 28 December 2026 · [Roadmap](ROADMAP.md) · [Creator review](CREATOR_AUDIT.md)
 
+## Relay mixed route
+
+[Relay](help/62-mixed-gameplay.html) inserts a seven-lane rhythm stage into a Moon Vault copy. Run `python3 tests/check_relay.py build/pico-scene-studio OUTPUT` with a fresh output directory and mpy-cross on PATH. It writes the editable project, an archive and Relay-PicoCalc.zip. The CTest case uses a temporary folder. New example copies have new IDs, so packages from separate runs can differ.
+
+In the offscreen editor, the first misleading cue was a completed dashboard task with only three of four levels connected. That task now opens Game Flow and shows Attention until connected. The scripted check used both the default layout and a compact ribbon with Project Explorer hidden and Beatmap moved onto the canvas. Shift+F10 opened Beatmap. A tap and a three-step hold generated music. After unlinking, moving the tap to another lane preserved the score through Apply, Undo, Redo and save. These were scripted checks. First-time participant observations and audible sync are still open.
+
+A failed direct retry used to discard the key and replace the entrance save. The desktop game test now checks the key at entry, after a miss and retry, and on arrival at Dungeon. The [shared replay](tests/relay_route.py) also restarts the player, chooses Continue, scores 100% on Left and O, opens the dungeon door, solves Maze and checks Report back in Lumen. Both the [Picoware simulator](tests/relay_sim.py) and the silent temporary PicoCalc slot completed that route.
+
+The Pico 2 W run used the 320 × 320 screen at 240 MHz. The compiled player was 101,068 bytes and its data file was 273,434 bytes. Startup took 3.32 seconds. Free heap was 83,408 bytes after launch, 79,760 on Continue, 69,264 at Dungeon, 78,000 at Maze and 31,056 back in Lumen. These are samples, not a continuous low-water measurement. The test used decoded input with the speaker disabled. The two logs were backed up, temporary files and save removed, and Picoware restarted. The update prompt was left untouched. Physical MIDI remains the final check.
+
 ## Rhythm authoring follow-up
 
 The [editor test](tests/studio_tests.cpp) exercises the integrated Beatmap dock, dashboard shortcut, Audio Studio cancellation, hidden playback, changed target and linked Apply at 920 × 680. The [MCP test](tests/check_foundry.py) checks score generation in both directions, unlinking, manual edits, replacement confirmation, Undo, save and reopen, and Problems in every stage. The [simulator replay](tests/foundry_sim.py) checks missing and obsolete saves, Continue into the second machine after restart, a fresh start and all 364 hits against 352 speaker attacks. The 12 simultaneous pairs share one voice.

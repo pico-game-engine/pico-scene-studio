@@ -22,8 +22,11 @@ Phase numbers give the delivery order. Each milestone has one permanent ID. When
 
 [Beat Foundry validation](FOUNDRY_VALIDATION.md) combines milestones 28, 35 and 19. The earlier PicoCalc runs covered all 364 scripted hits. The [authoring follow-up](help/66-beat-foundry.html) connects notes and music, corrects the dashboard and Problems, and adds Continue to fresh example copies. The follow-up has editor and simulator evidence only.
 
-1. Repeat the [first-time walkthrough](tests/creator_walkthrough.md) with a rhythm stage between two other game types. Record the first wrong turn in each layout and verify export and checkpoint recovery.
-2. Check physical controls, audible sync and hardware MIDI. Keep the [earlier USB stall](#runtime-budgets) open until its cause is understood.
+The [Relay mixed route](FOUNDRY_VALIDATION.md#relay-mixed-route) passed scripted authoring checks in two layouts, export, simulator playback and a silent PicoCalc replay including failure, direct retry and Continue.
+
+1. Run the [first-time walkthrough](tests/creator_walkthrough.md) with a new participant. Record the first wrong turn in each layout.
+2. Check physical controls and audible sync. Keep the [earlier USB stall](#runtime-budgets) open until its cause is understood.
+3. Test the physical MIDI board last, including reconnect and clock changes.
 
 **Supporting work and existing commitments** · Keep the silent baseline for [physical audio checks](#physical-audio). The [archive portability check](#arrangements) can proceed independently on a second computer without MIDI devices.
 

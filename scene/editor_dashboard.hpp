@@ -173,7 +173,8 @@ dashboard::Model Editor::dashboardModel(bool capture) {
             {"Target screen",target.display.label()+(target.automatic ? " preview" : ""),setup,Done},
             {"Levels and player start",!error.isEmpty() ? "Review the issue above." :
                 QString("%1 of %2 saved levels connected").arg(connected).arg(all.size()),
-                error.isEmpty() ? browser : route(cmd.check),error.isEmpty() ? Done : Attention},
+                !error.isEmpty() ? route(cmd.check) : omitted>0 ? Run(flow) : browser,
+                !error.isEmpty() || omitted>0 ? Attention : Done},
             {"Victory condition",!goalIssue.isEmpty() ? goalIssue : emptyBeat ? "Draw notes to make this stage playable." :
                 beat ? scene.tiles->goalText()+"." : end ? "Finish action or built-in goal found." : "Choose how the player wins.",
                 beat ? chart : Run(rules),!goalIssue.isEmpty() ? Attention : emptyBeat ? Pending : end ? Done : Pending},
@@ -185,7 +186,7 @@ dashboard::Model Editor::dashboardModel(bool capture) {
         }};
         if(adventure) {
             home.tasks.removeAt(5); // No scene audio controls in the adventure player.
-            home.tasks[2].run=[this]{kingWorkspace->tool("Walk Area");};
+            if(omitted<=0 && error.isEmpty())home.tasks[2].run=[this]{kingWorkspace->tool("Walk Area");};
             if(!goal.isEmpty())home.tasks[3].run=[this,goal]{
                 auto path=goal["path"].toString();
                 if(relativeProjectScene(project,file)!=path)openRoom(path);
