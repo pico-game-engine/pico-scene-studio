@@ -7803,10 +7803,18 @@ fi
             recipe[g.fields.first().key] = 100000;
             CHECK(!generatorFor(recipe));
         }
-        QTimer::singleShot(90, [&]
-                           {
-            auto *w = static_cast<Workspace *>(host.findChild<QWidget *>("AssetWorkspace"));
-            CHECK(w && w->state.generating() && w->state.doc.mesh.isEmpty());
+        // openAsset queues startGenerator after constructing the workspace.
+        // On slower runners a timer started before construction can fire first.
+        auto runGenerator = [&host](auto exercise) {
+            QTimer::singleShot(0, &host, [&host, exercise] {
+                auto *w = static_cast<Workspace *>(host.findChild<QWidget *>("AssetWorkspace"));
+                CHECK(w && QTest::qWaitFor([&] { return w->state.generating(); }, 2000));
+                exercise(w);
+            });
+            host.openAsset({}, -1, Editor::AssetTool::Generate);
+        };
+        runGenerator([&](Workspace *w) {
+            CHECK(w->state.doc.mesh.isEmpty());
             auto *kind = w->findChild<QListWidget *>("GeneratorKind");
             auto choose = [kind](const QString &type) {
                 kind->itemClicked(kind->findItems(type, Qt::MatchStartsWith).first());
@@ -7958,34 +7966,30 @@ fi
             CHECK(w->state.doc.generator.isEmpty());
             w->history(false);
             CHECK(w->state.doc.generator["floors"] == 4 && kind->isVisible());
-            w->saveAsset(); });
-        host.openAsset({}, -1, Editor::AssetTool::Generate);
+            w->saveAsset();
+        });
         auto key = host.assets->currentKey();
         CHECK(host.assets->currentName() == "Town hall" && host.assets->categories.get(key) == "Buildings");
         const auto stored = readLibrary().value(key);
         CHECK(Document::fromAsset(stored).generator["seed"] == 17);
         const auto initialCount = host.scene.objects.size();
         QJsonObject sample;
-        QTimer::singleShot(90, [&]
-                           {
-            auto *w = static_cast<Workspace *>(host.findChild<QWidget *>("AssetWorkspace"));
+        runGenerator([&](Workspace *w) {
             w->findChild<QAction *>("GenerateBatch")->trigger();
             auto *list = w->findChild<QListWidget *>("VariationList");
             list->itemClicked(list->item(3));
             sample = w->state.doc.generator;
             CHECK(!sample.isEmpty() && w->placeGenerated);
-            w->findChild<QAction *>("PlaceGenerated")->trigger(); });
-        host.openAsset({}, -1, Editor::AssetTool::Generate);
+            w->findChild<QAction *>("PlaceGenerated")->trigger();
+        });
         CHECK(host.scene.objects.size() == initialCount + 1);
         CHECK(Document::fromAsset(host.library.value(host.scene.objects.last().asset)).generator == sample);
         host.history.undo();
         CHECK(host.scene.objects.size() == initialCount);
-        QTimer::singleShot(90, [&]
-                           {
-            auto *w = static_cast<Workspace *>(host.findChild<QWidget *>("AssetWorkspace"));
+        runGenerator([&](Workspace *w) {
             CHECK(w->state.doc.generator == sample && w->findChild<QListWidget *>("VariationList")->count()==7);
-            w->leave(); });
-        host.openAsset({}, -1, Editor::AssetTool::Generate);
+            w->leave();
+        });
         // The offscreen Qt platform has no native drag loop. Deliver the actual
         // generated MIME payload to the visible scene while the editor is hidden.
         if (QGuiApplication::platformName() == "offscreen")
@@ -8025,16 +8029,14 @@ fi
                     delivered = finish.isAccepted();
                 }
             };
-            QTimer::singleShot(90, [&]
-                               {
-                auto *w = static_cast<Workspace *>(host.findChild<QWidget *>("AssetWorkspace"));
+            runGenerator([&](Workspace *w) {
                 auto card = w->findChild<QListWidget *>("VariationList")->item(1)->data(Qt::UserRole).toJsonObject();
                 auto before = host.library.keys();
                 w->placeRecipe(card,true);
                 CHECK(w->isVisible() && host.scene.objects.size()==initialCount && host.library.keys()==before);
                 cancel = false;
-                w->placeRecipe(card,true); });
-            host.openAsset({}, -1, Editor::AssetTool::Generate);
+                w->placeRecipe(card,true);
+            });
             host.assets->previewDrag = preview;
             CHECK(delivered && host.scene.objects.size() == initialCount + 1);
             host.history.undo();
