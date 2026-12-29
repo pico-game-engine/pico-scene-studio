@@ -66,8 +66,10 @@ static void exportHeaders(const QDir &output, const QString &models) {
     mixed.rules={QJsonArray{"start","always","","stream","12"},
                  QJsonArray{"start","always","","show",mixed.objects[2].id.toString(QUuid::WithoutBraces)}};
     Scene restored;
-    CHECK(deserialize(serialize(mixed,assets),assets,restored,error));
-    fprintf(stderr, "exportHeaders: serialization round trip done\n");
+    auto bytes=serialize(mixed,assets);
+    fprintf(stderr, "exportHeaders: serialize done %d bytes\n", bytes.size());
+    CHECK(deserialize(bytes,assets,restored,error));
+    fprintf(stderr, "exportHeaders: deserialize done\n");
     CHECK(restored.objects.first().id==mixed.objects.first().id);
     CHECK(write("Blocks",restored).active==4);
     restored.rules={};
