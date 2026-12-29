@@ -149,7 +149,7 @@ QByteArray serialize(const Scene &s, const Library &library) {
         if (asset != library.cend() && asset->imported() && !imports.contains(obj.asset))
             imports.insert(obj.asset, asset->pack());
     }
-    fprintf(stderr, "serialize: objects done %d\n", objects.size());
+    fprintf(stderr, "serialize: objects done %lld\n", static_cast<long long>(objects.size()));
     QJsonObject root{{"version", s.hasTerrain() ? 10 : gameplay ? 7 : hasCity ? 6 : axisScale ? 5 : (imports.isEmpty() ? 3 : 4)},
                      {"spawn", pose(s.spawn, s.heading)},
                      {"objects", objects}};

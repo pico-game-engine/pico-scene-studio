@@ -558,7 +558,9 @@ bool usesAction(const QJsonArray &rule,const QString &action) {
 }
 
 QString validateRules(const QJsonArray &rules, GameKind kind) {
+    fprintf(stderr, "validateRules: entry %d\n", rules.size());
     const RuleVocabulary v(kind);
+    fprintf(stderr, "validateRules: vocabulary done\n");
     QHash<QString,QString> signatures;
     QSet<QString> returns;
     QSet<QUuid> parents,children;
@@ -590,9 +592,12 @@ QString validateRules(const QJsonArray &rules, GameKind kind) {
                 return "Connect Return value to a typed Function entry.";
             if(row[1]=="always" || (row[3]=="return" && row[5]=="return")) returns.insert(spec);
         }
+        fprintf(stderr, "validateRules: row %d done\n", i);
     }
+    fprintf(stderr, "validateRules: first loop done\n");
     for(auto spec:signatures) if(spec.contains('|') && !returns.contains(spec))
         return "Add an unconditional Return value to "+spec.section('|',0,0);
+    fprintf(stderr, "validateRules: signatures done\n");
     validatedChain={};
     QString validatedEvent;
     for(auto v:rules) {
@@ -617,6 +622,7 @@ QString validateRules(const QJsonArray &rules, GameKind kind) {
             validatedEvent=event;
             validatedChain=tests;
         }
+        fprintf(stderr, "validateRules: second loop row %d\n", row.size());
         for(int i=3;i<row.size();i+=2) {
             const auto op=row[i].toString(),value=row[i+1].toString();
             if(op=="grant" && value.contains("=arg.") &&
@@ -653,6 +659,7 @@ QString validateRules(const QJsonArray &rules, GameKind kind) {
             }
         }
     }
+    fprintf(stderr, "validateRules: returning\n");
     return {};
 }
 

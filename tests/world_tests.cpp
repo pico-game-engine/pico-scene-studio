@@ -43,7 +43,7 @@ static void exportHeaders(const QDir &output, const QString &models) {
     fprintf(stderr, "exportHeaders: start\n");
     auto assets=readLibrary();
     QString error;
-    fprintf(stderr, "exportHeaders: library loaded %d\n", assets.size());
+    fprintf(stderr, "exportHeaders: library loaded %lld\n", static_cast<long long>(assets.size()));
     auto write=[&](const QString &name,const Scene &room) {
         fprintf(stderr, "exportHeaders: writing %s\n", qPrintable(name));
         HeaderStats stats;
@@ -67,7 +67,7 @@ static void exportHeaders(const QDir &output, const QString &models) {
                  QJsonArray{"start","always","","show",mixed.objects[2].id.toString(QUuid::WithoutBraces)}};
     Scene restored;
     auto bytes=serialize(mixed,assets);
-    fprintf(stderr, "exportHeaders: serialize done %d bytes\n", bytes.size());
+    fprintf(stderr, "exportHeaders: serialize done %lld bytes\n", static_cast<long long>(bytes.size()));
     CHECK(deserialize(bytes,assets,restored,error));
     fprintf(stderr, "exportHeaders: deserialize done\n");
     CHECK(restored.objects.first().id==mixed.objects.first().id);
