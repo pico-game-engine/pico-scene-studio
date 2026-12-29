@@ -137,7 +137,7 @@ inline void editRoute(QWidget *parent,const Scene &room,const QString &arg,bool 
                 QString::number(speed.value()),seen.text(),lost.text(),QString::number(search.value())}.join(',');
         }
         for(auto point:map.path) value+=";"+QString::number(point.x())+","+QString::number(point.y());
-        auto error=validateRules(QJsonArray{QJsonArray{"start","always","",guard ? "guard" : "route",value}},GameKind::Room);
+        auto error=validateRules(QJsonArray{QJsonValue(QJsonArray{"start","always","",guard ? "guard" : "route",value})},GameKind::Room);
         buttons.button(QDialogButtonBox::Ok)->setEnabled(error.isEmpty());
         hint.setText(error.isEmpty() ? (map.path.isEmpty() ? QString("After losing sight, return home.") : QString(guard ? "%1 stops · Resume patrol after investigation." : "%1 stops · Loop through the waypoints.").arg(map.path.size())) : error);
         map.update();

@@ -142,7 +142,7 @@ inline void lobDialog(QWidget *parent,QString arg,std::function<void(QString)> a
         QStringList values;
         for(auto *field:fields) values<<field->text().trimmed();
         const auto value=arg.section('|',0,0)+"|"+values.join(',');
-        const auto issue=validateRules(QJsonArray{QJsonArray{"start","always","","lob",value}},GameKind::Room);
+        const auto issue=validateRules(QJsonArray{QJsonValue(QJsonArray{"start","always","","lob",value})},GameKind::Room);
         if(!issue.isEmpty()) {error->setText(issue);return;}
         d.accept();
         apply(value);
@@ -207,7 +207,7 @@ inline void timelineDialog(QWidget *parent,QString op,QString arg, std::function
     auto &value=d.keep<QString>();
     QObject::connect(&buttons,&QDialogButtonBox::accepted,&d,[&,prop,arg,rows,op]{
         value=(prop?arg.section('|',0,0)+"|":QString())+rows();
-        auto issue=validateRules(QJsonArray{QJsonArray{"start","always","",op,value}},GameKind::Room);
+        auto issue=validateRules(QJsonArray{QJsonValue(QJsonArray{"start","always","",op,value})},GameKind::Room);
         if(issue.isEmpty()) d.accept();else error.setText(issue);
     });
     QObject::connect(&buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);

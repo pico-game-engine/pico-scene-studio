@@ -558,9 +558,7 @@ bool usesAction(const QJsonArray &rule,const QString &action) {
 }
 
 QString validateRules(const QJsonArray &rules, GameKind kind) {
-    fprintf(stderr, "validateRules: entry %d\n", rules.size());
     const RuleVocabulary v(kind);
-    fprintf(stderr, "validateRules: vocabulary done\n");
     QHash<QString,QString> signatures;
     QSet<QString> returns;
     QSet<QUuid> parents,children;
@@ -592,20 +590,15 @@ QString validateRules(const QJsonArray &rules, GameKind kind) {
                 return "Connect Return value to a typed Function entry.";
             if(row[1]=="always" || (row[3]=="return" && row[5]=="return")) returns.insert(spec);
         }
-        fprintf(stderr, "validateRules: row %d done\n", i);
     }
-    fprintf(stderr, "validateRules: first loop done\n");
+
     for(auto spec:signatures) if(spec.contains('|') && !returns.contains(spec))
         return "Add an unconditional Return value to "+spec.section('|',0,0);
-    fprintf(stderr, "validateRules: signatures done\n");
     validatedChain={};
     QString validatedEvent;
-    fprintf(stderr, "validateRules: second loop entry\n");
     for(auto v:rules) {
         auto row=v.toArray();
-        fprintf(stderr, "validateRules: row read %d\n", row.size());
         const auto event=row[0].toString();
-        fprintf(stderr, "validateRules: event read\n");
         const auto params=event.startsWith("function:") ? event.section('|',1,1).split(',') : QStringList{};
         auto checkArgs=[&](const QString &expression)->QString {
             static const QRegularExpression arg(R"(\barg\.([A-Za-z_][A-Za-z_0-9]*))");
@@ -616,8 +609,7 @@ QString validateRules(const QJsonArray &rules, GameKind kind) {
             }
             return {};
         };
-        auto tests=row[1]=="chain" ? row[2].toArray() : QJsonArray{QJsonArray{"AND",row[1],row[2]}};
-        fprintf(stderr, "validateRules: tests built %d\n", tests.size());
+        auto tests=row[1]=="chain" ? row[2].toArray() : QJsonArray{QJsonValue(QJsonArray{"AND",row[1],row[2]})};
         if(event!=validatedEvent || tests!=validatedChain) {
             for(auto test:tests) if(test.toArray()[1]=="compare") {
                 auto error=checkArgs(test.toArray()[2].toString());
@@ -626,8 +618,7 @@ QString validateRules(const QJsonArray &rules, GameKind kind) {
             validatedEvent=event;
             validatedChain=tests;
         }
-        fprintf(stderr, "validateRules: if block done\n");
-        fprintf(stderr, "validateRules: second loop row %d\n", row.size());
+
         for(int i=3;i<row.size();i+=2) {
             const auto op=row[i].toString(),value=row[i+1].toString();
             if(op=="grant" && value.contains("=arg.") &&
@@ -664,7 +655,6 @@ QString validateRules(const QJsonArray &rules, GameKind kind) {
             }
         }
     }
-    fprintf(stderr, "validateRules: returning\n");
     return {};
 }
 
@@ -781,7 +771,7 @@ void PlayState::advance(int ms,const std::function<void(const QString &)> &fire,
 
 QString PlayState::setDebugCounter(const QString &name,int value) {
     const auto arg=name+"="+QString::number(value);
-    if(!validateRules(QJsonArray{QJsonArray{"start","always","","set",arg}},GameKind::Tiles).isEmpty())
+    if(!validateRules(QJsonArray{QJsonValue(QJsonArray{"start","always","","set",arg})},GameKind::Tiles).isEmpty())
         return "Enter a valid counter name and value.";
     counters[name]=value;
     record("Debugger   "+arg);

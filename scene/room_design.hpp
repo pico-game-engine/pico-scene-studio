@@ -89,7 +89,7 @@ inline void machineDialog(QWidget *parent,QString arg, std::function<void(QStrin
     QObject::connect(&buttons,&QDialogButtonBox::accepted,&d,[arg,refresh,&d,&value,&initial,&chart,&hint]{
         refresh();
         value=arg.section('|',0,0)+"|"+initial.text().trimmed()+";"+chart.rows.join(';');
-        auto error=validateRules(QJsonArray{QJsonArray{"start","always","","machine",value}},GameKind::Room);
+        auto error=validateRules(QJsonArray{QJsonValue(QJsonArray{"start","always","","machine",value})},GameKind::Room);
         if(error.isEmpty()) d.accept();else hint.setText(error);
     });
     QObject::connect(&buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);

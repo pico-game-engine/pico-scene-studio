@@ -54,7 +54,7 @@ const QString theme="Firefly|125|262,0,330,392,440,392,330,0,294,330,392,0,330,2
 const QString chime="Crystal|60|392,494,659,784,1047,1319,1568,0,1047,1319,1568,2093";
 
 bool valid(const QString &s) {
-    return validateRules(QJsonArray{QJsonArray{"start","always","","musicOnce",s}},GameKind::Room).isEmpty();
+    return validateRules(QJsonArray{QJsonValue(QJsonArray{"start","always","","musicOnce",s})},GameKind::Room).isEmpty();
 }
 int midi(int hz) {return hz ? qRound(69+12*std::log2(hz/440.0)) : -1;}
 int frequency(int key) {return qBound(40,qRound(440*std::exp2((key-69)/12.0)),5000);}

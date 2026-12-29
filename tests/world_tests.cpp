@@ -19,539 +19,603 @@
 #include <QDir>
 #include <QJsonDocument>
 
-#define CHECK(condition) do { if(!(condition)) {fprintf(stderr,"Line %d: %s\n",__LINE__,#condition);std::exit(1);} } while(false)
+#define CHECK(condition)                                            \
+    do                                                              \
+    {                                                               \
+        if (!(condition))                                           \
+        {                                                           \
+            fprintf(stderr, "Line %d: %s\n", __LINE__, #condition); \
+            std::exit(1);                                           \
+        }                                                           \
+    } while (false)
 
 #include "gameplay_replay.hpp"
 
-static void exportTest(const PlayWorld &world,const Library &library,QString output,QString name) {
+static void exportTest(const PlayWorld &world, const Library &library, QString output, QString name)
+{
     QString error;
-    auto bytes=buildPicoCalcApp(world,library,error);
-    if(bytes.isEmpty()) qFatal("%s",qPrintable(error));
+    auto bytes = buildPicoCalcApp(world, library, error);
+    if (bytes.isEmpty())
+        qFatal("%s", qPrintable(error));
     // Plain rooms with no optional tools need bounded imports too.
-    if(name=="LoadProbe") {
-        CHECK(bytes.count("exec(_unpack(b'")>2);
+    if (name == "LoadProbe")
+    {
+        CHECK(bytes.count("exec(_unpack(b'") > 2);
         CHECK(!bytes.contains("def _dispatch(") && !bytes.contains("def _advance_actors("));
     }
-    if(!output.isEmpty()) {
-        QFile f(QDir(output).filePath(name+".py"));
-        CHECK(f.open(QIODevice::WriteOnly) && f.write(bytes)==bytes.size());
+    if (!output.isEmpty())
+    {
+        QFile f(QDir(output).filePath(name + ".py"));
+        CHECK(f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size());
     }
 }
 
 // The next build target compiles these exports as a host game would.
-static void exportHeaders(const QDir &output, const QString &models) {
-    fprintf(stderr, "exportHeaders: start\n");
-    auto assets=readLibrary();
+static void exportHeaders(const QDir &output, const QString &models)
+{
+    auto assets = readLibrary();
     QString error;
-    fprintf(stderr, "exportHeaders: library loaded %lld\n", static_cast<long long>(assets.size()));
-    auto write=[&](const QString &name,const Scene &room) {
-        fprintf(stderr, "exportHeaders: writing %s\n", qPrintable(name));
+    auto write = [&](const QString &name, const Scene &room)
+    {
         HeaderStats stats;
-        auto bytes=generateHeader(room,assets,name,&stats);
-        QFile file(output.filePath(name+".hpp"));
-        CHECK(!bytes.isEmpty() && file.open(QIODevice::WriteOnly) && file.write(bytes)==bytes.size());
-        CHECK(writeMaterials(output.path(),room,assets,error));
-        fprintf(stderr,"%s: %s\n",qPrintable(name),qPrintable(stats.summary()));
+        auto bytes = generateHeader(room, assets, name, &stats);
+        QFile file(output.filePath(name + ".hpp"));
+        CHECK(!bytes.isEmpty() && file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size());
+        CHECK(writeMaterials(output.path(), room, assets, error));
+        fprintf(stderr, "%s: %s\n", qPrintable(name), qPrintable(stats.summary()));
         return stats;
     };
     Scene mixed;
-    mixed.spawn={0,0};
-    mixed.objects={{"crate",{84,0}},{"crate",{3,0}},{"crate",{200,0}},
-                   {exitBeaconAsset().key(),{300,0}},{"terrain",{320,320}}};
-    auto surface=std::make_shared<Terrain>();
+    mixed.spawn = {0, 0};
+    mixed.objects = {{"crate", {84, 0}}, {"crate", {3, 0}}, {"crate", {200, 0}}, {exitBeaconAsset().key(), {300, 0}}, {"terrain", {320, 320}}};
+    auto surface = std::make_shared<Terrain>();
     surface->generate();
-    fprintf(stderr, "exportHeaders: terrain generated\n");
-    mixed.objects.last().terrain=surface;
-    mixed.objects[0].id=QUuid("11111111-2222-3333-4444-555555555555");
-    mixed.rules={QJsonArray{"start","always","","stream","12"},
-                 QJsonArray{"start","always","","show",mixed.objects[2].id.toString(QUuid::WithoutBraces)}};
+    mixed.objects.last().terrain = surface;
+    mixed.objects[0].id = QUuid("11111111-2222-3333-4444-555555555555");
+    mixed.rules = {QJsonArray{"start", "always", "", "stream", "12"},
+                   QJsonArray{"start", "always", "", "show", mixed.objects[2].id.toString(QUuid::WithoutBraces)}};
     Scene restored;
-    auto bytes=serialize(mixed,assets);
-    fprintf(stderr, "exportHeaders: serialize done %lld bytes\n", static_cast<long long>(bytes.size()));
-    CHECK(deserialize(bytes,assets,restored,error));
-    fprintf(stderr, "exportHeaders: deserialize done\n");
-    CHECK(restored.objects.first().id==mixed.objects.first().id);
-    CHECK(write("Blocks",restored).active==4);
-    restored.rules={};
-    CHECK(write("Eager",restored).active==5);
+    CHECK(deserialize(serialize(mixed, assets), assets, restored, error));
+    CHECK(restored.objects.first().id == mixed.objects.first().id);
+    CHECK(write("Blocks", restored).active == 4);
+    restored.rules = {};
+    CHECK(write("Eager", restored).active == 5);
 
-    QStringList names={"house","shop","office","warehouse","garage","road-flat-straight","road-flat-bend","road-flat-hill"};
-    if (models.isEmpty()) {
+    QStringList names = {"house", "shop", "office", "warehouse", "garage", "road-flat-straight", "road-flat-bend", "road-flat-hill"};
+    if (models.isEmpty())
+    {
         // Use the real city layout without requiring an external model library.
-        for (const auto &name : names) {
-            Asset asset=assets.value("crate");
-            asset.name=name;
-            asset.mesh="fixture";
+        for (const auto &name : names)
+        {
+            Asset asset = assets.value("crate");
+            asset.name = name;
+            asset.mesh = "fixture";
             if (asset.roadSurface())
-                asset.faces={{{-3,0,-42, 3,0,-42, 3,4,42},0x7888},{{-3,0,-42, 3,4,42, -3,4,42},0x7888}};
-            assets.insert("fixture-"+name,asset);
+                asset.faces = {{{-3, 0, -42, 3, 0, -42, 3, 4, 42}, 0x7888}, {{-3, 0, -42, 3, 4, 42, -3, 4, 42}, 0x7888}};
+            assets.insert("fixture-" + name, asset);
         }
-    } else {
+    }
+    else
+    {
         QStringList paths, errors;
         for (auto name : names)
-            paths<<QDir(models).filePath(name+(name=="road-flat-hill"?"-0":"")+".sprite3d");
-        importAssets(paths,assets,errors,nullptr,false);
+            paths << QDir(models).filePath(name + (name == "road-flat-hill" ? "-0" : "") + ".sprite3d");
+        importAssets(paths, assets, errors, nullptr, false);
         CHECK(errors.isEmpty());
     }
     Scene city;
-    CHECK(generateCityWorld(city,assets).isEmpty());
-    city.rules.append(QJsonArray{"start","always","","stream","24"});
-    const auto stats=write("City",city);
+    CHECK(generateCityWorld(city, assets).isEmpty());
+    city.rules.append(QJsonArray{"start", "always", "", "stream", "24"});
+    const auto stats = write("City", city);
     ActorRoom desktop;
-    CHECK(desktop.start(city,assets) && desktop.stream(city.spawn));
-    CHECK(stats.placed==1939 && stats.active==desktop.level.objects.size() && stats.active<30);
+    CHECK(desktop.start(city, assets) && desktop.stream(city.spawn));
+    CHECK(stats.placed == 1939 && stats.active == desktop.level.objects.size() && stats.active < 30);
 }
 
-int main(int argc,char **argv) {
+int main(int argc, char **argv)
+{
     QTemporaryDir tmp;
     CHECK(tmp.isValid());
-    qputenv("XDG_DATA_HOME",tmp.path().toUtf8());
-    qputenv("XDG_CONFIG_HOME",tmp.path().toUtf8());
-    if (argc>=3 && QByteArray(argv[1])=="--headers") {
-        QCoreApplication app(argc,argv);
-        exportHeaders(app.arguments()[2],app.arguments().value(3));
+    qputenv("XDG_DATA_HOME", tmp.path().toUtf8());
+    qputenv("XDG_CONFIG_HOME", tmp.path().toUtf8());
+    if (argc >= 3 && QByteArray(argv[1]) == "--headers")
+    {
+        QCoreApplication app(argc, argv);
+        exportHeaders(app.arguments()[2], app.arguments().value(3));
         return 0;
     }
-    QApplication app(argc,argv);loadEditorAppearance();
-    if(argc==3 && app.arguments()[1]=="--replay") {
+    QApplication app(argc, argv);
+    loadEditorAppearance();
+    if (argc == 3 && app.arguments()[1] == "--replay")
+    {
         GameplayReplay::run(QDir(app.arguments()[2]));
         return 0;
     }
     // A ground shadow used to request 989 contiguous bytes during inflate.
     // Check actual exported payloads, including a partial final batch.
     QVector<PlayFace> faces;
-    for(int i=0;i<26;++i)
-        faces.append({{QVector3D(i,1,0),QVector3D(i,1,1),QVector3D(i+1,1,0)},0xffff,0});
+    for (int i = 0; i < 26; ++i)
+        faces.append({{QVector3D(i, 1, 0), QVector3D(i, 1, 1), QVector3D(i + 1, 1, 0)}, 0xffff, 0});
     QByteArray records;
-    QTextStream packed(&records,QIODevice::WriteOnly);
-    writePlayGeometry(packed,faces,true);
+    QTextStream packed(&records, QIODevice::WriteOnly);
+    writePlayGeometry(packed, faces, true);
     packed.flush();
-    int shadows=0,visible=0,batches=0;
-    for(const auto &line:records.split('\n')) if(line.startsWith("#@batch ")) {
-        const auto batch=QJsonDocument::fromJson(line.mid(8)).array();
-        const auto data=qUncompress(QByteArray::fromBase64(batch[2].toString().toLatin1()));
-        CHECK(!data.isEmpty() && data.size()<=456 && data.size()%38==0);
-        (batch[1].toInt()==0?shadows:visible)+=data.size()/38;
-        ++batches;
-    }
-    CHECK(shadows==26 && visible==26 && batches==6);
-    CHECK(playGeometryCost(faces,true).batches==batches);
-    const bool budgets=argc==3 && QByteArray(argv[1])=="--budgets";
-    QString output=argc==2?QString::fromLocal8Bit(argv[1]):QString();
-    auto assets=readLibrary();
-    QString project=QFINDTESTDATA("../examples/Beacon Run - Harbor/Beacon Run - Harbor.picoproject");
-    QString file,error;
-    CHECK(projectOpeningScene(project,file).isEmpty());
+    int shadows = 0, visible = 0, batches = 0;
+    for (const auto &line : records.split('\n'))
+        if (line.startsWith("#@batch "))
+        {
+            const auto batch = QJsonDocument::fromJson(line.mid(8)).array();
+            const auto data = qUncompress(QByteArray::fromBase64(batch[2].toString().toLatin1()));
+            CHECK(!data.isEmpty() && data.size() <= 456 && data.size() % 38 == 0);
+            (batch[1].toInt() == 0 ? shadows : visible) += data.size() / 38;
+            ++batches;
+        }
+    CHECK(shadows == 26 && visible == 26 && batches == 6);
+    CHECK(playGeometryCost(faces, true).batches == batches);
+    const bool budgets = argc == 3 && QByteArray(argv[1]) == "--budgets";
+    QString output = argc == 2 ? QString::fromLocal8Bit(argv[1]) : QString();
+    auto assets = readLibrary();
+    QString project = QFINDTESTDATA("../examples/Beacon Run - Harbor/Beacon Run - Harbor.picoproject");
+    QString file, error;
+    CHECK(projectOpeningScene(project, file).isEmpty());
     Scene harbor;
-    CHECK(readSceneFile(file,assets,harbor).isEmpty());
+    CHECK(readSceneFile(file, assets, harbor).isEmpty());
     PlayWorld world;
-    error=loadPlayWorld(project,file,harbor,file,harbor,assets,world);
-    if(!error.isEmpty()) qFatal("%s",qPrintable(error));
-    CHECK(world.rooms.size()==3);
-    for(const auto &room:world.rooms) {
+    error = loadPlayWorld(project, file, harbor, file, harbor, assets, world);
+    if (!error.isEmpty())
+        qFatal("%s", qPrintable(error));
+    CHECK(world.rooms.size() == 3);
+    for (const auto &room : world.rooms)
+    {
         QJsonArray rows;
-        CHECK(logic::compile(logic::decode(logic::encode(logic::fromRules(room.rules))),GameKind::Room,rows).isEmpty());
-        CHECK(rows==room.rules);
-        CHECK(!resourceBudget(room,assets).isEmpty());
+        CHECK(logic::compile(logic::decode(logic::encode(logic::fromRules(room.rules))), GameKind::Room, rows).isEmpty());
+        CHECK(rows == room.rules);
+        CHECK(!resourceBudget(room, assets).isEmpty());
     }
-    exportTest(world,assets,output,"Beacon");
-    auto patch=world;
-    patch.rooms[world.entry].objects[0].event.prompt="Depart";
-    CHECK(saveSchema(patch,assets)==saveSchema(world,assets));
-    exportTest(patch,assets,output,"BeaconPatch");
-    patch.rooms[world.entry].objects.swapItemsAt(0,1);
-    CHECK(saveSchema(patch,assets)!=saveSchema(world,assets));
+    exportTest(world, assets, output, "Beacon");
+    auto patch = world;
+    patch.rooms[world.entry].objects[0].event.prompt = "Depart";
+    CHECK(saveSchema(patch, assets) == saveSchema(world, assets));
+    exportTest(patch, assets, output, "BeaconPatch");
+    patch.rooms[world.entry].objects.swapItemsAt(0, 1);
+    CHECK(saveSchema(patch, assets) != saveSchema(world, assets));
 
     Scene stress;
-    for(int i=0;i<12;++i) {
-        auto timer="tick"+QString::number(i);
-        stress.rules.append(QJsonArray{"start","always","","every",timer+"=500"});
-        for(int j=0;j<10;++j)
-            stress.rules.append(QJsonArray{"timer:"+timer,"always","","add",timer+"=1"});
+    for (int i = 0; i < 12; ++i)
+    {
+        auto timer = "tick" + QString::number(i);
+        stress.rules.append(QJsonArray{"start", "always", "", "every", timer + "=500"});
+        for (int j = 0; j < 10; ++j)
+            stress.rules.append(QJsonArray{"timer:" + timer, "always", "", "add", timer + "=1"});
     }
-    stress.rules.append(QJsonArray{"start","always","","bind","store=Down"});
-    stress.rules.append(QJsonArray{"pressed:store","always","","save","probe"});
-    stress.rules.append(QJsonArray{"start","always","","bind","recall=Left"});
-    stress.rules.append(QJsonArray{"pressed:recall","always","","load","probe"});
-    CHECK(validateRules(stress.rules,GameKind::Room).isEmpty());
-    exportTest({"main",{{"main",stress}}},assets,output,"LoadProbe");
+    stress.rules.append(QJsonArray{"start", "always", "", "bind", "store=Down"});
+    stress.rules.append(QJsonArray{"pressed:store", "always", "", "save", "probe"});
+    stress.rules.append(QJsonArray{"start", "always", "", "bind", "recall=Left"});
+    stress.rules.append(QJsonArray{"pressed:recall", "always", "", "load", "probe"});
+    CHECK(validateRules(stress.rules, GameKind::Room).isEmpty());
+    exportTest({"main", {{"main", stress}}}, assets, output, "LoadProbe");
 
     QJsonArray typed{
-        QJsonArray{"start","always","","call","reward|5,2|points"},
-        QJsonArray{"function:reward|amount:int,bonus:bool|int","always","","return","arg.amount*(1+arg.bonus)"},
-        QJsonArray{"start","always","","call","hasPoints|points|rich"},
-        QJsonArray{"function:hasPoints|n:int|bool","always","","return","arg.n"}};
-    CHECK(validateRules(typed,GameKind::Room).isEmpty());
-    auto malformed=typed;
-    malformed[0]=QJsonArray{"start","always","","call","reward|1|points"};
-    CHECK(!validateRules(malformed,GameKind::Room).isEmpty());
-    malformed=typed;
-    malformed[1]=QJsonArray{"function:reward|amount:int,bonus:bool|int","always","","return","arg.unknown"};
-    CHECK(!validateRules(malformed,GameKind::Room).isEmpty());
+        QJsonArray{"start", "always", "", "call", "reward|5,2|points"},
+        QJsonArray{"function:reward|amount:int,bonus:bool|int", "always", "", "return", "arg.amount*(1+arg.bonus)"},
+        QJsonArray{"start", "always", "", "call", "hasPoints|points|rich"},
+        QJsonArray{"function:hasPoints|n:int|bool", "always", "", "return", "arg.n"}};
+    CHECK(validateRules(typed, GameKind::Room).isEmpty());
+    auto malformed = typed;
+    malformed[0] = QJsonArray{"start", "always", "", "call", "reward|1|points"};
+    CHECK(!validateRules(malformed, GameKind::Room).isEmpty());
+    malformed = typed;
+    malformed[1] = QJsonArray{"function:reward|amount:int,bonus:bool|int", "always", "", "return", "arg.unknown"};
+    CHECK(!validateRules(malformed, GameKind::Room).isEmpty());
     PlayState calc;
     QSet<QString> bag;
-    QString notice,ending;
-    RuleContext ctx{bag,notice,ending};
-    CHECK(ctx.run(typed,"start",calc) && calc.counters.value("points")==10 && calc.counters.value("rich")==1);
-    CHECK(logic::inspectGraph(typed,harbor).isEmpty());
+    QString notice, ending;
+    RuleContext ctx{bag, notice, ending};
+    CHECK(ctx.run(typed, "start", calc) && calc.counters.value("points") == 10 && calc.counters.value("rich") == 1);
+    CHECK(logic::inspectGraph(typed, harbor).isEmpty());
     const QJsonArray audioCalls{
-        QJsonArray{"pickup","always","","call","rewardAudio|music@Loop@125@262.0.330.392,fx@Coin@80@784.1047|local.played"},
-        QJsonArray{"function:rewardAudio|theme:music,jingle:fx|bool","always","","music","arg.theme"},
-        QJsonArray{"function:rewardAudio|theme:music,jingle:fx|bool","always","","call","ring|arg.jingle|local.rang"},
-        QJsonArray{"function:rewardAudio|theme:music,jingle:fx|bool","always","","return","1"},
-        QJsonArray{"function:ring|cue:fx|int","always","","sound","arg.cue"},
-        QJsonArray{"function:ring|cue:fx|int","always","","return","2"}};
-    CHECK(validateRules(audioCalls,GameKind::Room).isEmpty());
+        QJsonArray{"pickup", "always", "", "call", "rewardAudio|music@Loop@125@262.0.330.392,fx@Coin@80@784.1047|local.played"},
+        QJsonArray{"function:rewardAudio|theme:music,jingle:fx|bool", "always", "", "music", "arg.theme"},
+        QJsonArray{"function:rewardAudio|theme:music,jingle:fx|bool", "always", "", "call", "ring|arg.jingle|local.rang"},
+        QJsonArray{"function:rewardAudio|theme:music,jingle:fx|bool", "always", "", "return", "1"},
+        QJsonArray{"function:ring|cue:fx|int", "always", "", "sound", "arg.cue"},
+        QJsonArray{"function:ring|cue:fx|int", "always", "", "return", "2"}};
+    CHECK(validateRules(audioCalls, GameKind::Room).isEmpty());
     PlayState sounds;
-    CHECK(ctx.run(audioCalls,"pickup",sounds));
-    CHECK(sounds.music=="Loop|125|262,0,330,392" && sounds.effect=="Coin|80|784,1047");
-    CHECK(sounds.counters.value("local.rang")==2 && sounds.counters.value("local.played")==1);
-    auto wrong=audioCalls;
-    wrong[1]=QJsonArray{"function:rewardAudio|theme:music,jingle:fx|bool","always","","music","arg.jingle"};
-    CHECK(!validateRules(wrong,GameKind::Room).isEmpty());
-    wrong=audioCalls;
-    wrong[2]=QJsonArray{"function:rewardAudio|theme:music,jingle:fx|bool","always","","call","ring|arg.theme|local.rang"};
-    CHECK(!validateRules(wrong,GameKind::Room).isEmpty());
+    CHECK(ctx.run(audioCalls, "pickup", sounds));
+    CHECK(sounds.music == "Loop|125|262,0,330,392" && sounds.effect == "Coin|80|784,1047");
+    CHECK(sounds.counters.value("local.rang") == 2 && sounds.counters.value("local.played") == 1);
+    auto wrong = audioCalls;
+    wrong[1] = QJsonArray{"function:rewardAudio|theme:music,jingle:fx|bool", "always", "", "music", "arg.jingle"};
+    CHECK(!validateRules(wrong, GameKind::Room).isEmpty());
+    wrong = audioCalls;
+    wrong[2] = QJsonArray{"function:rewardAudio|theme:music,jingle:fx|bool", "always", "", "call", "ring|arg.theme|local.rang"};
+    CHECK(!validateRules(wrong, GameKind::Room).isEmpty());
     const QJsonArray bad{
-        QJsonArray{"start","always","","call","absent"},
-        QJsonArray{"function:loop","always","","call","loop"},
-        QJsonArray{"start","always","","set","n=1"},
-        QJsonArray{"start","always","","set","n=2"},
-        QJsonArray{"start","always","","finish","Done"},
-        QJsonArray{"start","always","","message","Too late"}};
-    CHECK(logic::inspectGraph(bad,harbor).size()==5);
+        QJsonArray{"start", "always", "", "call", "absent"},
+        QJsonArray{"function:loop", "always", "", "call", "loop"},
+        QJsonArray{"start", "always", "", "set", "n=1"},
+        QJsonArray{"start", "always", "", "set", "n=2"},
+        QJsonArray{"start", "always", "", "finish", "Done"},
+        QJsonArray{"start", "always", "", "message", "Too late"}};
+    CHECK(logic::inspectGraph(bad, harbor).size() == 5);
 
     // Test road extents at an intersection with a small synthetic ramp.
-    auto streetAssets=assets;
+    auto streetAssets = assets;
     Asset ramp;
-    ramp.name="road-flat-hill";
-    ramp.faces={{{-3,0,-42, 3,0,-42, 3,4,42},0x7888},{{-3,0,-42, 3,4,42, -3,4,42},0x7888}};
-    streetAssets.insert(ramp.name,ramp);
+    ramp.name = "road-flat-hill";
+    ramp.faces = {{{-3, 0, -42, 3, 0, -42, 3, 4, 42}, 0x7888}, {{-3, 0, -42, 3, 4, 42, -3, 4, 42}, 0x7888}};
+    streetAssets.insert(ramp.name, ramp);
     Scene street;
-    street.rules=typed;
-    street.rules.append(QJsonArray{"start","always","","stream","12"});
-    for(int z=0;z<3;++z) {
+    street.rules = typed;
+    street.rules.append(QJsonArray{"start", "always", "", "stream", "12"});
+    for (int z = 0; z < 3; ++z)
+    {
         Object segment;
-        segment.asset=ramp.name;
-        applyCityPlacement(segment,{pico_studio::GridKind::Road,0,z,0,4});
-        street.objects<<segment;
+        segment.asset = ramp.name;
+        applyCityPlacement(segment, {pico_studio::GridKind::Road, 0, z, 0, 4});
+        street.objects << segment;
     }
-    qint64 peak=0;
-    CHECK(resourceBudget(street,streetAssets,&peak).join(" ").contains("1 of 3 pages active") && peak>0);
+    qint64 peak = 0;
+    CHECK(resourceBudget(street, streetAssets, &peak).join(" ").contains("1 of 3 pages active") && peak > 0);
     ActorRoom roads;
-    CHECK(roads.start(street,streetAssets) && roads.stream({0,0}) && roads.level.objects.size()==1);
-    CHECK(roads.stream({0,84}) && roads.level.objects.size()==2);
-    CHECK(roads.stream({0,210}) && roads.level.objects.size()==1);
+    CHECK(roads.start(street, streetAssets) && roads.stream({0, 0}) && roads.level.objects.size() == 1);
+    CHECK(roads.stream({0, 84}) && roads.level.objects.size() == 2);
+    CHECK(roads.stream({0, 210}) && roads.level.objects.size() == 1);
     // Add ten lots in each of 100 blocks. The centers stay clear of the
     // road tests. Only the local lot and shared geometry should be resident.
-    for(int col=-5;col<5;++col) for(int row=-5;row<5;++row) for(int slot=0;slot<10;++slot) {
-        Object lot;
-        lot.asset="crate";
-        applyCityPlacement(lot,{pico_studio::GridKind::Lot,col,row,slot,1});
-        street.objects.append(lot);
-    }
+    for (int col = -5; col < 5; ++col)
+        for (int row = -5; row < 5; ++row)
+            for (int slot = 0; slot < 10; ++slot)
+            {
+                Object lot;
+                lot.asset = "crate";
+                applyCityPlacement(lot, {pico_studio::GridKind::Lot, col, row, slot, 1});
+                street.objects.append(lot);
+            }
     ActorRoom blocks;
-    CHECK(blocks.start(street,streetAssets) && blocks.stream({0,0}) && blocks.level.objects.size()==1);
-    CHECK(blocks.stream(street.objects[3].position) && blocks.level.objectIndex(street.objects[3].id)>=0);
-    CHECK(blocks.stream({0,0}) && blocks.level.objectIndex(street.objects[3].id)<0);
-    exportTest({"main",{{"main",street}}},streetAssets,output,"RoadProbe");
+    CHECK(blocks.start(street, streetAssets) && blocks.stream({0, 0}) && blocks.level.objects.size() == 1);
+    CHECK(blocks.stream(street.objects[3].position) && blocks.level.objectIndex(street.objects[3].id) >= 0);
+    CHECK(blocks.stream({0, 0}) && blocks.level.objectIndex(street.objects[3].id) < 0);
+    exportTest({"main", {{"main", street}}}, streetAssets, output, "RoadProbe");
 
-    if(budgets) {
+    if (budgets)
+    {
         QDir folder(app.arguments()[2]);
         CHECK(folder.exists() && folder.isEmpty());
-        auto package=[&](QString name,const PlayWorld &w,const Library &lib) {
+        auto package = [&](QString name, const PlayWorld &w, const Library &lib)
+        {
             QString issue;
-            auto game=buildGame(w,lib,issue);
-            if(!issue.isEmpty()) qFatal("%s",qPrintable(issue));
-            CHECK(game.extension==".mpy");
-            auto path=folder.filePath(name+"-PicoCalc.zip");
-            CHECK(GamePackage::write(path,name,game,w.rooms[w.entry].tiles.has_value()).isEmpty());
-            fprintf(stderr,"%s %lld bytes\n",qPrintable(name),static_cast<long long>(game.size()));
+            auto game = buildGame(w, lib, issue);
+            if (!issue.isEmpty())
+                qFatal("%s", qPrintable(issue));
+            CHECK(game.extension == ".mpy");
+            auto path = folder.filePath(name + "-PicoCalc.zip");
+            CHECK(GamePackage::write(path, name, game, w.rooms[w.entry].tiles.has_value()).isEmpty());
+            fprintf(stderr, "%s %lld bytes\n", qPrintable(name), static_cast<long long>(game.size()));
         };
-        auto gem=starterWorld(Starter::Tiles);
-        gem.rooms[gem.entry].tiles->sound=false;
-        package("GemTrail",gem,assets);
-        package("Beacon",world,assets);
-        package("LoadProbe",{"main",{{"main",stress}}},assets);
+        auto gem = starterWorld(Starter::Tiles);
+        gem.rooms[gem.entry].tiles->sound = false;
+        package("GemTrail", gem, assets);
+        package("Beacon", world, assets);
+        package("LoadProbe", {"main", {{"main", stress}}}, assets);
         Scene sensors;
-        sensors.objects={{"crate",{0,0}}};
-        const auto id=sensors.objects[0].id.toString(QUuid::WithoutBraces);
-        sensors.rules.append(QJsonArray{"start","always","","rotate",id+"|0"});
-        sensors.rules.append(QJsonArray{"watch:"+id+"|enter||200|0|0|0|0","always","","add","hit0=1"});
-        CHECK(validateRules(sensors.rules,GameKind::Room).isEmpty() && sensors.checkTargets().isEmpty());
-        package("Sensors",{"main",{{"main",sensors}}},assets);
-        package("RoadProbe",{"main",{{"main",street}}},streetAssets);
+        sensors.objects = {{"crate", {0, 0}}};
+        const auto id = sensors.objects[0].id.toString(QUuid::WithoutBraces);
+        sensors.rules.append(QJsonArray{"start", "always", "", "rotate", id + "|0"});
+        sensors.rules.append(QJsonArray{"watch:" + id + "|enter||200|0|0|0|0", "always", "", "add", "hit0=1"});
+        CHECK(validateRules(sensors.rules, GameKind::Room).isEmpty() && sensors.checkTargets().isEmpty());
+        package("Sensors", {"main", {{"main", sensors}}}, assets);
+        package("RoadProbe", {"main", {{"main", street}}}, streetAssets);
         return 0;
     }
 
     // Live slot zero is authored object one. Pick it, edit it and reopen.
     {
         Scene room;
-        room.spawn={0,0};
-        room.objects={{"crate",{84,0}},{"crate",{3,0}}};
-        room.objects[1].height=.9;
-        room.rules.append(QJsonArray{"start","always","","stream","12"});
-        Preview view(room,assets);
-        view.resize(320,320);
+        room.spawn = {0, 0};
+        room.objects = {{"crate", {84, 0}}, {"crate", {3, 0}}};
+        room.objects[1].height = .9;
+        room.rules.append(QJsonArray{"start", "always", "", "stream", "12"});
+        Preview view(room, assets);
+        view.resize(320, 320);
         view.show();
         view.resetScene();
-        view.world={"main",{{"main",room}}};
+        view.world = {"main", {{"main", room}}};
         CHECK(!view.setMode(Preview::Playing));
-        int hit=-1;
-        view.select=[&](int i){hit=i;};
-        QTest::mouseClick(&view,Qt::LeftButton,Qt::NoModifier,QPoint(160,160));
-        CHECK(hit==1);
+        int hit = -1;
+        view.select = [&](int i)
+        { hit = i; };
+        QTest::mouseClick(&view, Qt::LeftButton, Qt::NoModifier, QPoint(160, 160));
+        CHECK(hit == 1);
         room.objects[hit].position.setX(4);
         view.updateObjects({hit});
-        CHECK(view.liveActors()->level.objects.first().position.x()==4);
+        CHECK(view.liveActors()->level.objects.first().position.x() == 4);
         view.setMode(Preview::Editing);
         Scene reopened;
-        CHECK(deserialize(serialize(room,assets),assets,reopened,error));
+        CHECK(deserialize(serialize(room, assets), assets, reopened, error));
         ActorRoom trip;
-        CHECK(trip.start(reopened,assets) && trip.stream({0,0}) && trip.stream({84,0}));
-        CHECK(trip.level.objects.first().id==room.objects.first().id);
-        CHECK(trip.stream({0,0}) && trip.level.objects.first().id==room.objects[hit].id);
-        CHECK(trip.level.objects.first().position.x()==4);
+        CHECK(trip.start(reopened, assets) && trip.stream({0, 0}) && trip.stream({84, 0}));
+        CHECK(trip.level.objects.first().id == room.objects.first().id);
+        CHECK(trip.stream({0, 0}) && trip.level.objects.first().id == room.objects[hit].id);
+        CHECK(trip.level.objects.first().position.x() == 4);
 
         // A scenery edit must not rewind a moving actor or lose its spawned copy.
-        auto id=room.objects.first().id.toString(QUuid::WithoutBraces);
-        room.rules.append(QJsonArray{"start","always","","patrol",id+"|0,4,1"});
+        auto id = room.objects.first().id.toString(QUuid::WithoutBraces);
+        room.rules.append(QJsonArray{"start", "always", "", "patrol", id + "|0,4,1"});
         ActorRoom live;
         PlayState state;
-        CHECK(live.start(room,assets) && live.stream(room.spawn));
-        live.command("patrol",id+"|0,4,1",state);
-        live.advance(1,room.spawn);
-        CHECK(live.command("duplicate",id+"|2,0",state));
-        const auto copy=live.level.objects.at(1).id;
+        CHECK(live.start(room, assets) && live.stream(room.spawn));
+        live.command("patrol", id + "|0,4,1", state);
+        live.advance(1, room.spawn);
+        CHECK(live.command("duplicate", id + "|2,0", state));
+        const auto copy = live.level.objects.at(1).id;
         room.objects[1].position.setX(50);
-        live.rebuildObjects(room,assets,room.spawn);
-        CHECK(live.level.objects.size()==2 && live.level.objects.first().position==QPointF(84,1));
-        CHECK(live.level.objects.at(1).id==copy && live.level.objects.at(1).position==QPointF(86,1));
+        live.rebuildObjects(room, assets, room.spawn);
+        CHECK(live.level.objects.size() == 2 && live.level.objects.first().position == QPointF(84, 1));
+        CHECK(live.level.objects.at(1).id == copy && live.level.objects.at(1).position == QPointF(86, 1));
     }
 
-    auto copy=harbor;
-    copy.objects[3].scale[0]=1.7;
-    copy.objects[4].angle=75;
-    CHECK(updateLinked(copy,3,false)==2);
-    CHECK(copy.objects[4].scale[0]==1.7 && copy.objects[4].angle==75);
-    if(!deserialize(serialize(copy,assets),assets,copy,error)) {fprintf(stderr,"%s\n",qPrintable(error));return 1;}
-    CHECK(updateLinked(copy,4,true)==1 && copy.objects[4].angle==0);
-    CHECK(copy.objects[4].scale[0]==1.7 && copy.objects[4].position==harbor.objects[4].position);
-    CHECK(copy.objects[0].prefab.isEmpty());
-    const auto lookout=world.rooms.value("scenes/Lookout.picoscene");
-    const auto tower=world.rooms.value("scenes/Tower.picoscene");
-    Scene templateRoom,instances;
-    CHECK(makePrefab(tower,{1},templateRoom).isEmpty());
-    QSet<int> added;
-    for(int repeat=0;repeat<2;++repeat)
-        CHECK(insertPrefab(instances,templateRoom,{double(repeat)*3,0},added,true).isEmpty());
-    CHECK(validateRules(instances.rules,GameKind::Room).isEmpty());
-    QSet<QString> cues;
-    for(auto r:instances.rules) if(r.toArray()[3]=="timeline") {
-        auto name=r.toArray()[4].toString().section(';',1,1).section(',',6,6);
-        CHECK(name!="lit" && !cues.contains(name));
-        cues.insert(name);
-        CHECK(std::any_of(instances.rules.cbegin(),instances.rules.cend(),[&](auto v){
-            return v.toArray()[0]=="signal:"+name && v.toArray()[3]=="sound";
-        }));
+    auto copy = harbor;
+    copy.objects[3].scale[0] = 1.7;
+    copy.objects[4].angle = 75;
+    CHECK(updateLinked(copy, 3, false) == 2);
+    CHECK(copy.objects[4].scale[0] == 1.7 && copy.objects[4].angle == 75);
+    if (!deserialize(serialize(copy, assets), assets, copy, error))
+    {
+        fprintf(stderr, "%s\n", qPrintable(error));
+        return 1;
     }
-    CHECK(cues.size()==2);
+    CHECK(updateLinked(copy, 4, true) == 1 && copy.objects[4].angle == 0);
+    CHECK(copy.objects[4].scale[0] == 1.7 && copy.objects[4].position == harbor.objects[4].position);
+    CHECK(copy.objects[0].prefab.isEmpty());
+    const auto lookout = world.rooms.value("scenes/Lookout.picoscene");
+    const auto tower = world.rooms.value("scenes/Tower.picoscene");
+    Scene templateRoom, instances;
+    CHECK(makePrefab(tower, {1}, templateRoom).isEmpty());
+    QSet<int> added;
+    for (int repeat = 0; repeat < 2; ++repeat)
+        CHECK(insertPrefab(instances, templateRoom, {double(repeat) * 3, 0}, added, true).isEmpty());
+    CHECK(validateRules(instances.rules, GameKind::Room).isEmpty());
+    QSet<QString> cues;
+    for (auto r : instances.rules)
+        if (r.toArray()[3] == "timeline")
+        {
+            auto name = r.toArray()[4].toString().section(';', 1, 1).section(',', 6, 6);
+            CHECK(name != "lit" && !cues.contains(name));
+            cues.insert(name);
+            CHECK(std::any_of(instances.rules.cbegin(), instances.rules.cend(), [&](auto v)
+                              { return v.toArray()[0] == "signal:" + name && v.toArray()[3] == "sound"; }));
+        }
+    CHECK(cues.size() == 2);
     PlayState state;
     ActorRoom actors;
-    CHECK(actors.start(lookout,assets));
-    const auto id=lookout.objects[2].id.toString(QUuid::WithoutBraces);
-    actors.command("guard",id+"|5,90,90,1,seen,lost",state);
-    actors.advance(.2,{3,-6});CHECK(actors.cues.isEmpty());
-    actors.obstacles={{2,-2,2,1}};
-    actors.advance(.2,{3,0});CHECK(actors.cues.isEmpty());
+    CHECK(actors.start(lookout, assets));
+    const auto id = lookout.objects[2].id.toString(QUuid::WithoutBraces);
+    actors.command("guard", id + "|5,90,90,1,seen,lost", state);
+    actors.advance(.2, {3, -6});
+    CHECK(actors.cues.isEmpty());
+    actors.obstacles = {{2, -2, 2, 1}};
+    actors.advance(.2, {3, 0});
+    CHECK(actors.cues.isEmpty());
     actors.obstacles.clear();
-    actors.advance(.2,{3,0});CHECK(actors.cues==QStringList{"seen"});
-    actors.advance(.25,{3,-7});CHECK(actors.cues.last()=="lost" && actors.level.objects[2].position==lookout.objects[2].position);
-    const auto config=id+"|5,90,90,1,seen,lost,1;3,-3;4,-3";
-    actors.command("guard",config,state);
-    actors.advance(.2,{3,0});
-    auto beforeLoss=actors.level.objects[2].position;
-    actors.advance(.2,{3,-7});
-    CHECK(actors.level.objects[2].position.y()>beforeLoss.y());
+    actors.advance(.2, {3, 0});
+    CHECK(actors.cues == QStringList{"seen"});
+    actors.advance(.25, {3, -7});
+    CHECK(actors.cues.last() == "lost" && actors.level.objects[2].position == lookout.objects[2].position);
+    const auto config = id + "|5,90,90,1,seen,lost,1;3,-3;4,-3";
+    actors.command("guard", config, state);
+    actors.advance(.2, {3, 0});
+    auto beforeLoss = actors.level.objects[2].position;
+    actors.advance(.2, {3, -7});
+    CHECK(actors.level.objects[2].position.y() > beforeLoss.y());
     ActorRoom patrol;
-    CHECK(patrol.start(lookout,assets) && patrol.restore(actors.save()));
-    CHECK(patrol.motion.value(QUuid(id)).route.size()==2);
+    CHECK(patrol.start(lookout, assets) && patrol.restore(actors.save()));
+    CHECK(patrol.motion.value(QUuid(id)).route.size() == 2);
     patrol.obstacles.clear();
-    for(int j=0;j<20;++j) patrol.advance(.25,{3,-20});
-    CHECK(patrol.motion.value(QUuid(id)).phase==0 && patrol.level.objects[2].position.y()<=-2.9);
+    for (int j = 0; j < 20; ++j)
+        patrol.advance(.25, {3, -20});
+    CHECK(patrol.motion.value(QUuid(id)).phase == 0 && patrol.level.objects[2].position.y() <= -2.9);
     ActorRoom animated;
-    CHECK(animated.start(tower,assets));
-    const auto track=tower.rules[6].toArray()[4].toString();
-    animated.command("timeline",track,state);
-    animated.advance(.75,{});
-    CHECK(animated.cues==QStringList{"lit"} && animated.level.objects[1].scale[0]==1.6);
+    CHECK(animated.start(tower, assets));
+    const auto track = tower.rules[6].toArray()[4].toString();
+    animated.command("timeline", track, state);
+    animated.advance(.75, {});
+    CHECK(animated.cues == QStringList{"lit"} && animated.level.objects[1].scale[0] == 1.6);
     ActorRoom resumed;
-    CHECK(resumed.start(tower,assets) && resumed.restore(animated.save()));
-    resumed.advance(.75,{});
-    CHECK(resumed.cues.isEmpty() && resumed.level.objects[1].angle==360);
-    CHECK(!validateRules(QJsonArray{QJsonArray{"start","always","","guard",id+"|1,361,0,1,a,b"}},GameKind::Room).isEmpty());
-    CHECK(!validateRules(QJsonArray{QJsonArray{"start","always","","cameraPath","0,0,0,0,0,1,-;0,1,0,0,0,1,-"}},GameKind::Room).isEmpty());
-    CHECK(!validateRules(QJsonArray{QJsonArray{"start","always","","quest","q|1|1|Loop|Coin"}},GameKind::Room).isEmpty());
+    CHECK(resumed.start(tower, assets) && resumed.restore(animated.save()));
+    resumed.advance(.75, {});
+    CHECK(resumed.cues.isEmpty() && resumed.level.objects[1].angle == 360);
+    CHECK(!validateRules(QJsonArray{QJsonValue(QJsonArray{"start", "always", "", "guard", id + "|1,361,0,1,a,b"})}, GameKind::Room).isEmpty());
+    CHECK(!validateRules(QJsonArray{QJsonValue(QJsonArray{"start", "always", "", "cameraPath", "0,0,0,0,0,1,-;0,1,0,0,0,1,-"})}, GameKind::Room).isEmpty());
+    CHECK(!validateRules(QJsonArray{QJsonValue(QJsonArray{"start", "always", "", "quest", "q|1|1|Loop|Coin"})}, GameKind::Room).isEmpty());
 
     QMainWindow tools;
-    auto *shelf=new ToolShelf(&tools);
-    tools.resize(1000,620);tools.show();
-    auto capture=[&](QString name) {
+    auto *shelf = new ToolShelf(&tools);
+    tools.resize(1000, 620);
+    tools.show();
+    auto capture = [&](QString name)
+    {
         QTest::qWait(50);
-        CHECK(!QApplication::activeModalWidget() && shelf->count()==1);
-        auto d=shelf->form(0);
-        CHECK(d->isVisible() && d->window()==&tools);
-        if(!output.isEmpty()) CHECK(shelf->panel->grab().save(QDir(output).filePath(name+".png")));
-        if(name=="world-map") {
-            auto map=d->findChild<QScrollArea*>()->widget();
-            auto destinations=d->findChildren<QComboBox*>().last();
-            QTest::mouseClick(map,Qt::LeftButton,Qt::NoModifier,QPoint(575,65));
-            CHECK(destinations->currentData()=="scenes/Tower.picoscene");
-            QTest::mouseClick(map,Qt::LeftButton,Qt::NoModifier,QPoint(338,65));
-            CHECK(destinations->currentData()=="scenes/Lookout.picoscene");
+        CHECK(!QApplication::activeModalWidget() && shelf->count() == 1);
+        auto d = shelf->form(0);
+        CHECK(d->isVisible() && d->window() == &tools);
+        if (!output.isEmpty())
+            CHECK(shelf->panel->grab().save(QDir(output).filePath(name + ".png")));
+        if (name == "world-map")
+        {
+            auto map = d->findChild<QScrollArea *>()->widget();
+            auto destinations = d->findChildren<QComboBox *>().last();
+            QTest::mouseClick(map, Qt::LeftButton, Qt::NoModifier, QPoint(575, 65));
+            CHECK(destinations->currentData() == "scenes/Tower.picoscene");
+            QTest::mouseClick(map, Qt::LeftButton, Qt::NoModifier, QPoint(338, 65));
+            CHECK(destinations->currentData() == "scenes/Lookout.picoscene");
         }
-        if(name=="keyframes") {
-            auto scrub=d->findChild<QSlider*>();
+        if (name == "keyframes")
+        {
+            auto scrub = d->findChild<QSlider *>();
             scrub->setValue(750);
-            bool hit=false;
-            for(auto label:d->findChildren<QLabel*>()) hit|=label->text().contains("Scale 1.60");
+            bool hit = false;
+            for (auto label : d->findChildren<QLabel *>())
+                hit |= label->text().contains("Scale 1.60");
             CHECK(hit);
         }
-        auto buttons=d->findChild<QDialogButtonBox*>();
+        auto buttons = d->findChild<QDialogButtonBox *>();
         CHECK(buttons);
         buttons->button(QDialogButtonBox::Ok)->click();
         CHECK(!shelf->count());
     };
-    auto reward=logic::fromRules(typed);
+    auto reward = logic::fromRules(typed);
     QString value;
-    auto readValue=[&](QString text){value=text;};
-    studio_nodes::functionDialog(&tools,reward,3,readValue);
+    auto readValue = [&](QString text)
+    { value = text; };
+    studio_nodes::functionDialog(&tools, reward, 3, readValue);
     capture("parameters");
-    CHECK(value==reward[3].value);
-    studio_nodes::functionDialog(&tools,reward,2,readValue);
+    CHECK(value == reward[3].value);
+    studio_nodes::functionDialog(&tools, reward, 2, readValue);
     capture("arguments");
-    CHECK(value==reward[2].value);
-    const auto audioGraph=logic::fromRules(audioCalls);
-    studio_nodes::functionDialog(&tools,audioGraph,3,readValue);
+    CHECK(value == reward[2].value);
+    const auto audioGraph = logic::fromRules(audioCalls);
+    studio_nodes::functionDialog(&tools, audioGraph, 3, readValue);
     capture("audio-parameters");
-    CHECK(value==audioGraph[3].value);
-    studio_nodes::functionDialog(&tools,audioGraph,2,readValue);
-    auto *theme=shelf->form(0)->findChild<QComboBox*>("ArgumentType1");
-    auto *effect=shelf->form(0)->findChild<QComboBox*>("ArgumentType2");
-    CHECK(theme && effect && theme->currentText()=="Loop" && effect->currentText()=="Coin");
-    CHECK(theme->currentData()=="music@Loop@125@262.0.330.392" && effect->currentData()=="fx@Coin@80@784.1047");
-    for(int i=0;i<effect->count();++i) CHECK(effect->itemData(i).toString().startsWith("fx@"));
-    const int jump=effect->findData("fx@Jump@45@196.247.330.440.587.784.1047.1319");
-    CHECK(jump>=0);
+    CHECK(value == audioGraph[3].value);
+    studio_nodes::functionDialog(&tools, audioGraph, 2, readValue);
+    auto *theme = shelf->form(0)->findChild<QComboBox *>("ArgumentType1");
+    auto *effect = shelf->form(0)->findChild<QComboBox *>("ArgumentType2");
+    CHECK(theme && effect && theme->currentText() == "Loop" && effect->currentText() == "Coin");
+    CHECK(theme->currentData() == "music@Loop@125@262.0.330.392" && effect->currentData() == "fx@Coin@80@784.1047");
+    for (int i = 0; i < effect->count(); ++i)
+        CHECK(effect->itemData(i).toString().startsWith("fx@"));
+    const int jump = effect->findData("fx@Jump@45@196.247.330.440.587.784.1047.1319");
+    CHECK(jump >= 0);
     effect->setCurrentIndex(jump);
     capture("audio-arguments");
     CHECK(value.startsWith("rewardAudio|music@Loop@125@262.0.330.392,fx@Jump@45@"));
     {
         logic::Graph graph;
-        for(const auto &preset:studio_nodes::scenePresets(GameKind::Tiles))
-            if(preset.name=="Item reward") graph=logic::decode(preset.data.toArray());
-        CHECK(graph.size()>5);
-        studio_nodes::functionDialog(&tools,graph,2,readValue);
-        auto *item=shelf->form(0)->findChild<QComboBox*>("ArgumentType1");
-        CHECK(item && item->isEditable() && item->currentText()=="Coin");
+        for (const auto &preset : studio_nodes::scenePresets(GameKind::Tiles))
+            if (preset.name == "Item reward")
+                graph = logic::decode(preset.data.toArray());
+        CHECK(graph.size() > 5);
+        studio_nodes::functionDialog(&tools, graph, 2, readValue);
+        auto *item = shelf->form(0)->findChild<QComboBox *>("ArgumentType1");
+        CHECK(item && item->isEditable() && item->currentText() == "Coin");
         item->setEditText("Gold token");
         capture("item-arguments");
-        CHECK(value=="pickupReward|item@Gold token,2,fx@Coin@80@784.1047|local.reward");
-        studio_nodes::functionDialog(&tools,graph,5,readValue);
-        item=shelf->form(0)->findChild<QComboBox*>("ArgumentType1");
-        CHECK(item && item->currentData()=="arg.item");
+        CHECK(value == "pickupReward|item@Gold token,2,fx@Coin@80@784.1047|local.reward");
+        studio_nodes::functionDialog(&tools, graph, 5, readValue);
+        item = shelf->form(0)->findChild<QComboBox *>("ArgumentType1");
+        CHECK(item && item->currentData() == "arg.item");
         capture("item-forwarding");
-        CHECK(value==graph.at(5).value);
+        CHECK(value == graph.at(5).value);
     }
-    studio_nodes::editRoute(&tools,lookout,config,true,readValue);
+    studio_nodes::editRoute(&tools, lookout, config, true, readValue);
     capture("guard-patrol");
-    CHECK(value==config);
-    auto layers=logic::fromRules(QJsonArray{
-        QJsonArray{"start","always","","hud","life|bar|HP|8|8"},
-        QJsonArray{"start","always","","hud","score|counter|points|216|8"},
-        QJsonArray{"interact","always","","panel","menu|Harbor|28|51|-|Return to the pier=-|Show cargo=bag"},
-        QJsonArray{"signal:bag","always","","panel","inventory|Cargo|28|51|-"}});
-    int selected=8;
+    CHECK(value == config);
+    auto layers = logic::fromRules(QJsonArray{
+        QJsonArray{"start", "always", "", "hud", "life|bar|HP|8|8"},
+        QJsonArray{"start", "always", "", "hud", "score|counter|points|216|8"},
+        QJsonArray{"interact", "always", "", "panel", "menu|Harbor|28|51|-|Return to the pier=-|Show cargo=bag"},
+        QJsonArray{"signal:bag", "always", "", "panel", "inventory|Cargo|28|51|-"}});
+    int selected = 8;
     studio_nodes::Canvas layerCanvas;
-    layerCanvas.changed=[]{};
-    layerCanvas.report=[](QString){};
-    layerCanvas.graph=layers;
-    layerCanvas.selected={selected};
-    studio_nodes::InterfaceDesigner designer(layerCanvas,nullptr);
-    bool finished=false;
-    designer.done=[&]{finished=true;};
+    layerCanvas.changed = [] {};
+    layerCanvas.report = [](QString) {};
+    layerCanvas.graph = layers;
+    layerCanvas.selected = {selected};
+    studio_nodes::InterfaceDesigner designer(layerCanvas, nullptr);
+    bool finished = false;
+    designer.done = [&]
+    { finished = true; };
     designer.begin(GameKind::Room);
-    designer.findChild<QSpinBox*>("LayerX")->setValue(24);
-    designer.findChild<QPushButton*>("Main")->click();
+    designer.findChild<QSpinBox *>("LayerX")->setValue(24);
+    designer.findChild<QPushButton *>("Main")->click();
     CHECK(finished);
-    layers=layerCanvas.graph;
+    layers = layerCanvas.graph;
     CHECK(layers[selected].value.startsWith("menu|Harbor|24|51"));
     QJsonArray layoutRows;
-    CHECK(logic::compile(layers,GameKind::Room,layoutRows).isEmpty());
-    CHECK(logic::inspectGraph(layoutRows,harbor).isEmpty());
+    CHECK(logic::compile(layers, GameKind::Room, layoutRows).isEmpty());
+    CHECK(logic::inspectGraph(layoutRows, harbor).isEmpty());
     Scene demo;
-    demo.rules=typed;
-    std::unique_ptr<NodeEditor> editor(NodeEditor::create(demo,assets));
-    editor->resize(1040,480);editor->reload();editor->showSceneRules();editor->show();
+    demo.rules = typed;
+    std::unique_ptr<NodeEditor> editor(NodeEditor::create(demo, assets));
+    editor->resize(1040, 480);
+    editor->reload();
+    editor->showSceneRules();
+    editor->show();
     QTest::qWait(70);
-    int paused=0;
-    editor->setBreakpoint=[&](int row){paused=row;};
-    auto actionCanvas=static_cast<studio_nodes::Canvas*>(nullptr);
-    for(auto *child:editor->findChildren<QWidget*>())
-        if(auto *c=dynamic_cast<studio_nodes::Canvas*>(child);c && c->toggleBreakpoint) actionCanvas=c;
+    int paused = 0;
+    editor->setBreakpoint = [&](int row)
+    { paused = row; };
+    auto actionCanvas = static_cast<studio_nodes::Canvas *>(nullptr);
+    for (auto *child : editor->findChildren<QWidget *>())
+        if (auto *c = dynamic_cast<studio_nodes::Canvas *>(child); c && c->toggleBreakpoint)
+            actionCanvas = c;
     CHECK(actionCanvas);
     actionCanvas->frame();
-    CHECK(actionCanvas->graph.size()==12);
-    auto hit=actionCanvas->graph[2].pos+QPointF(105,14);
-    auto origin=actionCanvas->world({});
-    auto point=((hit-origin)/(actionCanvas->world({1,0}).x()-origin.x())).toPoint();
-    QTest::mouseClick(actionCanvas,Qt::LeftButton,Qt::NoModifier,point);
-    CHECK(paused==1);
-    editor->trace(1,&calc,paused);
+    CHECK(actionCanvas->graph.size() == 12);
+    auto hit = actionCanvas->graph[2].pos + QPointF(105, 14);
+    auto origin = actionCanvas->world({});
+    auto point = ((hit - origin) / (actionCanvas->world({1, 0}).x() - origin.x())).toPoint();
+    QTest::mouseClick(actionCanvas, Qt::LeftButton, Qt::NoModifier, point);
+    CHECK(paused == 1);
+    editor->trace(1, &calc, paused);
     CHECK(actionCanvas->executing.contains(2) && actionCanvas->live[2].contains("10"));
-    if(!output.isEmpty()) CHECK(editor->grab().save(QDir(output).filePath("typed-reward.png")));
-    QTest::mouseClick(actionCanvas,Qt::LeftButton,Qt::NoModifier,point);
+    if (!output.isEmpty())
+        CHECK(editor->grab().save(QDir(output).filePath("typed-reward.png")));
+    QTest::mouseClick(actionCanvas, Qt::LeftButton, Qt::NoModifier, point);
     CHECK(!paused);
     editor->hide();
-    bool saved=false;
-    editWorld(&tools,project,file,harbor,assets,0,[&](Scene result){harbor=std::move(result);saved=true;});
+    bool saved = false;
+    editWorld(&tools, project, file, harbor, assets, 0, [&](Scene result)
+              {harbor=std::move(result);saved=true; });
     capture("world-map");
     CHECK(saved);
-    auto box=lookout.rules[5].toArray()[4].toString();
-    studio_nodes::boxDialog(&tools,lookout,assets,box,readValue);
+    auto box = lookout.rules[5].toArray()[4].toString();
+    studio_nodes::boxDialog(&tools, lookout, assets, box, readValue);
     capture("box-view");
-    CHECK(value==box);
-    studio_nodes::timelineDialog(&tools,"timeline",track,readValue);
+    CHECK(value == box);
+    studio_nodes::timelineDialog(&tools, "timeline", track, readValue);
     capture("keyframes");
-    CHECK(value==track);
+    CHECK(value == track);
     tools.hide();
 
-    Preview preview(harbor,assets);
-    preview.resize(560,480);preview.show();preview.resetScene();preview.world=world;
+    Preview preview(harbor, assets);
+    preview.resize(560, 480);
+    preview.show();
+    preview.resetScene();
+    preview.world = world;
     CHECK(!preview.setMode(Preview::Playing));
-    auto key=[&](Qt::Key k){QTest::keyClick(&preview,k);};
-    auto stage=[&]{return preview.liveState()->counters.value("$beacon");};
-    CHECK(stage()==1);
+    auto key = [&](Qt::Key k)
+    { QTest::keyClick(&preview, k); };
+    auto stage = [&]
+    { return preview.liveState()->counters.value("$beacon"); };
+    CHECK(stage() == 1);
     key(Qt::Key_E);
     CHECK(preview.currentRoom.endsWith("Lookout.picoscene"));
-    QTest::keyPress(&preview,Qt::Key_Up);
-    CHECK(QTest::qWaitFor([&]{return preview.view().eye.x()>3.25;},5000));
-    QTest::keyRelease(&preview,Qt::Key_Up);
-    CHECK(stage()==2 && preview.liveState()->hidden.contains(lookout.objects[1].id));
-    key(Qt::Key_Down);key(Qt::Key_Return);
+    QTest::keyPress(&preview, Qt::Key_Up);
+    CHECK(QTest::qWaitFor([&]
+                          { return preview.view().eye.x() > 3.25; }, 5000));
+    QTest::keyRelease(&preview, Qt::Key_Up);
+    CHECK(stage() == 2 && preview.liveState()->hidden.contains(lookout.objects[1].id));
+    key(Qt::Key_Down);
+    key(Qt::Key_Return);
     CHECK(preview.inspectPlay().contains("Game saved"));
     preview.setMode(Preview::Editing);
-    harbor.objects[0].event.prompt="Depart";
-    preview.world=world;
-    preview.world.rooms[world.entry]=harbor;
+    harbor.objects[0].event.prompt = "Depart";
+    preview.world = world;
+    preview.world.rooms[world.entry] = harbor;
     CHECK(!preview.setMode(Preview::Playing));
-    key(Qt::Key_Down);key(Qt::Key_Down);key(Qt::Key_Return);
-    CHECK(stage()==2 && preview.liveState()->hidden.contains(lookout.objects[1].id));
+    key(Qt::Key_Down);
+    key(Qt::Key_Down);
+    key(Qt::Key_Return);
+    CHECK(stage() == 2 && preview.liveState()->hidden.contains(lookout.objects[1].id));
     key(Qt::Key_E);
-    CHECK(stage()==3);
-    CHECK(QTest::qWaitFor([&]{return preview.liveState()->room.cameraKeys.isEmpty();},3500));
+    CHECK(stage() == 3);
+    CHECK(QTest::qWaitFor([&]
+                          { return preview.liveState()->room.cameraKeys.isEmpty(); }, 3500));
     key(Qt::Key_E);
-    CHECK(stage()==4 && preview.currentRoom==world.entry);
+    CHECK(stage() == 4 && preview.currentRoom == world.entry);
     key(Qt::Key_E);
     CHECK(preview.inspectPlay().contains("You restored the light"));
     preview.setMode(Preview::Editing);

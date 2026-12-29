@@ -425,7 +425,7 @@ struct StudioTest {
         for (auto *button:browser->findChildren<QPushButton*>()) if (button->text()=="Add source…") button->click();
         CHECK(read(dir.filePath("assets/fonts/Display.ttf"))==read(font));
         browser->reject();
-        const auto group=logic::encode(logic::fromRules(QJsonArray{QJsonArray{"start","always","","music",track}}));
+        const auto group=logic::encode(logic::fromRules(QJsonArray{QJsonValue(QJsonArray{"start","always","","music",track})}));
         CHECK(project_assets::Store(dir).save("group","Harbor music",group).isEmpty());
         CHECK(!project_assets::Store(dir).save("group","harbor MUSIC",{}).isEmpty());
         host.nodePanel->open();
@@ -918,7 +918,7 @@ struct StudioTest {
         }
         // Expand each outcome without re-evaluating the condition.
         auto savedGraph=g;
-        g=fromRules(QJsonArray{QJsonArray{"pickup","chance","50","chime","","message","Miss"}});
+        g=fromRules(QJsonArray{QJsonValue(QJsonArray{"pickup","chance","50","chime","","message","Miss"})});
         CHECK(g.size()==4 && g[3].type==Else);
         canvas->selected={1};canvas->refresh();
         menu->aboutToShow();
@@ -980,14 +980,14 @@ struct StudioTest {
         PlayState gated;
         QSet<QString> bag;
         QString notice,ending;
-        auto gate=QJsonArray{QJsonArray{"pickup","chain",QJsonArray{QJsonArray{"AND","count","Coin=3"},
-             QJsonArray{"AND","once","local.paid"}},"give","Key"}};
+        auto gate=QJsonArray{QJsonValue(QJsonArray{"pickup","chain",QJsonArray{QJsonArray{"AND","count","Coin=3"},
+             QJsonArray{"AND","once","local.paid"}},"give","Key"})};
         auto pickup=[&]{RuleContext ctx{bag,notice,ending};CHECK(ctx.run(gate,"pickup",gated));};
         pickup();
         CHECK(!gated.counters.contains("local.paid"));
         gated.give(bag,"Coin",3);pickup();pickup();
         CHECK(gated.quantity(bag,"Key")==1);
-        Graph sequence=fromRules(QJsonArray{QJsonArray{"start","always","","set","score=4"}});
+        Graph sequence=fromRules(QJsonArray{QJsonValue(QJsonArray{"start","always","","set","score=4"})});
         sequence.append(Node{Action,"add","score=3",{444,130},1});
         CHECK(subgraphs::extractionIssue(sequence,{2,3}).isEmpty());
         int at=-1;
@@ -2477,7 +2477,7 @@ struct StudioTest {
         CHECK(canvas->isVisible() && canvas->current()>=0 && canvas->graph[canvas->current()].op=="route");
         const auto first=host.scene.objects[0].id.toString(QUuid::WithoutBraces);
         const auto second=host.scene.objects[1].id.toString(QUuid::WithoutBraces);
-        canvas->append(logic::fromRules(QJsonArray{QJsonArray{"collision:"+first+"|"+second,"always","","message","Hit"}}));
+        canvas->append(logic::fromRules(QJsonArray{QJsonValue(QJsonArray{"collision:"+first+"|"+second,"always","","message","Hit"})}));
         const auto draft=logic::encode(canvas->graph);
         nodes->setChecked(false);
         host.layoutView->select(1);
@@ -2861,7 +2861,7 @@ struct StudioTest {
         host.nodePanel->open();
         host.newProject(false,Starter::Exploration,root.filePath("Branch sample"));
         host.nodeEditor->showSceneRules();
-        auto branch=logic::fromRules(QJsonArray{QJsonArray{"pickup","lacks","Coin","message","Ready!"}});
+        auto branch=logic::fromRules(QJsonArray{QJsonValue(QJsonArray{"pickup","lacks","Coin","message","Ready!"})});
         branch.append({logic::Action,"chime",{},QPointF(444,115),1});
         canvas->append(branch);
         host.nodeEditor->locateNode(1);
@@ -2880,8 +2880,8 @@ struct StudioTest {
         CHECK(canvas->visibleNodes.size()==4);
         capture("score-preset",host.nodeEditor);
         host.nodeEditor->reload();
-        canvas->append(logic::fromRules(QJsonArray{QJsonArray{"start","always","","message","Welcome back!"}}),"Welcome");
-        canvas->append(logic::fromRules(QJsonArray{QJsonArray{"pickup","score","2","finish","Two gems found"}}),"Two gems");
+        canvas->append(logic::fromRules(QJsonArray{QJsonValue(QJsonArray{"start","always","","message","Welcome back!"})}),"Welcome");
+        canvas->append(logic::fromRules(QJsonArray{QJsonValue(QJsonArray{"pickup","score","2","finish","Two gems found"})}),"Two gems");
         host.nodeEditor->locateNode(4);
         capture("node-editor",host.nodeEditor);
         host.nodeEditor->reload();
@@ -4104,7 +4104,7 @@ struct StudioTest {
         for(auto *w:host.nodeEditor->findChildren<QWidget*>())
             if(auto *c=dynamic_cast<studio_nodes::Canvas*>(w);c && !c->eventTools)canvas=c;
         CHECK(canvas);
-        canvas->graph=logic::fromRules(QJsonArray{QJsonArray{"pressed:Jump","always","","message","Jump!"}});
+        canvas->graph=logic::fromRules(QJsonArray{QJsonValue(QJsonArray{"pressed:Jump","always","","message","Jump!"})});
         canvas->selected={0};
         canvas->refresh();
         auto *choices=host.nodeEditor->findChild<QComboBox*>("NodeValueChoices");
@@ -4772,7 +4772,7 @@ fi
         Scene patrol;
         CHECK(readSceneFile(QFINDTESTDATA("../examples/Gem Patrol.picoscene"),w.library,patrol).isEmpty());
         CHECK(patrol.tiles && !patrol.tiles->actors.isEmpty());
-        auto rows=QJsonArray{QJsonArray{"signal:Scout","always","","message","Hello"}};
+        auto rows=QJsonArray{QJsonValue(QJsonArray{"signal:Scout","always","","message","Hello"})};
         CHECK(logic::inspectGraph(rows,patrol).isEmpty());
         patrol.tiles->actors.clear();
         CHECK(logic::inspectGraph(rows,patrol).size()==1);
@@ -4842,7 +4842,7 @@ fi
             for(auto *child:w.nodeEditor->findChildren<QWidget*>()) {
                 auto *canvas=dynamic_cast<studio_nodes::Canvas*>(child);
                 if(!canvas || canvas->eventTools) continue;
-                canvas->append(studio_nodes::fromRules(QJsonArray{QJsonArray{"start","always","","message","Look for the key"}}),"Welcome");
+                canvas->append(studio_nodes::fromRules(QJsonArray{QJsonValue(QJsonArray{"start","always","","message","Look for the key"})}),"Welcome");
                 w.nodeEditor->locateNode(canvas->graph.size()-1);
                 canvas->frame();
                 break;
@@ -6286,7 +6286,7 @@ fi
         QSet<QString> items;
         QString message,ending;
         RuleContext ctx{items,message,ending};
-        ctx.run(QJsonArray{QJsonArray{"start","count","Key=2","finish","done"}},"start",state);
+        ctx.run(QJsonArray{QJsonValue(QJsonArray{"start","count","Key=2","finish","done"})},"start",state);
         CHECK(ending.isEmpty() && state.executionLog.first().contains("Key=2 · actual 0"));
         for(int i=0;i<130;++i)state.record(QString::number(i));
         CHECK(state.executionLog.size()==120 && state.executionLog.first()=="129");
@@ -7896,7 +7896,7 @@ fi
         for(int i=0;i<9;++i) {event("held:east");tick(100);}
         CHECK(pos.x()>10 && pos.y()==7);
         for(auto arg:QStringList{"x=(1+","x=run()","x=a.b","x=3 3","x=1.5","x=1234567"}) {
-            QJsonArray invalid{QJsonArray{"start","always","","calc",arg}};
+            QJsonArray invalid{QJsonValue(QJsonArray{"start","always","","calc",arg})};
             CHECK(!validateRules(invalid,GameKind::Tiles).isEmpty());
         }
         rows=QJsonArray{QJsonArray{"start","always","","call","total"},
@@ -8044,9 +8044,9 @@ fi
         CHECK(!state.flags.contains("local.market") && state.flags.contains("paid") && state.timers.isEmpty());
         CHECK(state.restore(snapshot,items) && state.timers.value("bell").remaining==200);
         CHECK(state.zoneEvents(rows,{2,1}).isEmpty() && state.flags.contains("local.market"));
-        CHECK(!ctx.run(QJsonArray{QJsonArray{"step","always","","trade","Coin=2|Pass=2"}},"step",state));
+        CHECK(!ctx.run(QJsonArray{QJsonValue(QJsonArray{"step","always","","trade","Coin=2|Pass=2"})},"step",state));
         CHECK(state.quantity(items,"Pass")==1 && state.quantity(items,"Coin")==1);
-        CHECK(!ctx.run(QJsonArray{QJsonArray{"signal:loop","always","","emit","loop"}},"signal:loop",state));
+        CHECK(!ctx.run(QJsonArray{QJsonValue(QJsonArray{"signal:loop","always","","emit","loop"})},"signal:loop",state));
         for (auto bad:QJsonArray{QJsonArray{"enter:1,2,-1,1","always","","checkpoint",""},
                                  QJsonArray{"start","chance","101","loot","Coin|Pass"},
                                  QJsonArray{"start","always","","ask","shop|Buy?|Yes"},
@@ -8096,7 +8096,7 @@ fi
         CHECK(!logic::compile(graph,GameKind::Room,compiled).isEmpty());
         for (const auto &bad:QJsonArray{QJsonArray{"AND","score","1"},QJsonArray{"AND","always",""},
                                         QJsonArray{"AND","running","2x"},QJsonArray{"BAD","has","Key"}}) {
-            QJsonArray invalid{QJsonArray{"start","chain",QJsonArray{bad},"give","Key"}};
+            QJsonArray invalid{QJsonValue(QJsonArray{"start","chain",QJsonArray{bad},"give","Key"})};
             CHECK(!validateRules(invalid,GameKind::Room).isEmpty());
         }
         for (auto bad:{"a=0","a=-1","3=5","a=3600001","a=1=1"}) {

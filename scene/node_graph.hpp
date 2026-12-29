@@ -373,7 +373,7 @@ inline Graph fromRules(const QJsonArray &rows) {
         const int start = graph.size();
         const auto when=r[0].toString();
         graph << Node{Trigger, when.section(':',0,0), when.section(':',1), QPointF(0,y)};
-        const auto chain=r[1]=="chain" ? r[2].toArray() : QJsonArray{QJsonArray{"AND",r[1],r[2]}};
+        const auto chain=r[1]=="chain" ? r[2].toArray() : QJsonArray{QJsonValue(QJsonArray{"AND",r[1],r[2]})};
         int parent=start, x=222;
         for (const auto &part:chain) {
             const auto test=part.toArray();
@@ -596,7 +596,7 @@ inline bool rebindRows(Graph &graph,const QJsonArray &rows,GameKind kind) {
             if(!alternatives.contains(action.input))return false;
             graph[alternatives.value(action.input)].value=row[6].toString();
         }
-        auto tests=row[1]=="chain" ? row[2].toArray() : QJsonArray{QJsonArray{"AND",row[1],row[2]}};
+        auto tests=row[1]=="chain" ? row[2].toArray() : QJsonArray{QJsonValue(QJsonArray{"AND",row[1],row[2]})};
         int root=action.input;
         while(graph[root].type==Condition) {
             if(tests.isEmpty())return false;

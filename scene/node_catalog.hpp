@@ -108,6 +108,6 @@ inline QString stepValue(const QString &op,QUuid prop,const QString &provided={}
 }
 
 inline Graph starterRule() {
-    return fromRules(QJsonArray{QJsonArray{"start","always","","message",defaultValue("message")}});
+    return fromRules(QJsonArray{QJsonValue(QJsonArray{"start","always","","message",defaultValue("message")})});
 }
 }

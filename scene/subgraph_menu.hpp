@@ -42,7 +42,7 @@ class SubgraphMenu final : public QMenu {
         prompt(extract?"Extract subgraph":"New subgraph",subgraphs::unique("mechanic",subgraphs::reserved(graph)),
             [this,extract](QString fn) {
                 if(!extract) {
-                    canvas.append(fromRules(QJsonArray{QJsonArray{"function:"+fn,"always","","chime",""}}));
+                    canvas.append(fromRules(QJsonArray{QJsonValue(QJsonArray{"function:"+fn,"always","","chime",""})}));
                     explorer.locate(subgraphs::entry(graph,fn),{},true);
                     return;
                 }
@@ -71,7 +71,7 @@ class SubgraphMenu final : public QMenu {
             arg+="|"+defaults.join(',')+"|local.result";
         }
         if(source<0) {
-            canvas.append(fromRules(QJsonArray{QJsonArray{"start","always","","call",arg}}));
+            canvas.append(fromRules(QJsonArray{QJsonValue(QJsonArray{"start","always","","call",arg})}));
             explorer.locate(graph.size()-1);
         } else {
             canvas.checkpoint();

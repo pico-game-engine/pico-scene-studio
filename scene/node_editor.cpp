@@ -1436,7 +1436,7 @@ class NodeWorkspace final : public NodeEditor {
                 ++trigger;
             }
             if (trigger==canvas->graph.size())
-                canvas->append(fromRules(QJsonArray{QJsonArray{"object:"+id,"always","","allow",""}}));
+                canvas->append(fromRules(QJsonArray{QJsonValue(QJsonArray{"object:"+id,"always","","allow",""})}));
             locateNode(trigger,scene.objects[i].id);
             status->setText("Set conditions before Allow event. Connect Else for a failed check.");
         };
@@ -2476,7 +2476,7 @@ class NodeWorkspace final : public NodeEditor {
                 frames[j]=key;
             }
             sequence["frames"]=frames;
-            appendGroup(draft,fromRules(QJsonArray{QJsonArray{"start","always","","cutscene",cutscene::write(sequence)}}));
+            appendGroup(draft,fromRules(QJsonArray{QJsonValue(QJsonArray{"start","always","","cutscene",cutscene::write(sequence)})}));
             i=draft.size()-1;
         }
         cuts->edit(scene,assets,draft,i,[this](const QString &id){return propName(id);},

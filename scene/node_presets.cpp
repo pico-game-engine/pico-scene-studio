@@ -261,7 +261,7 @@ QList<Preset> scenePresets(GameKind kind) {
         {QJsonArray{event,"always","","after","delay=500"},
          QJsonArray{"timer:delay","always","","message","Ready!"}});
     mechanic("Wait Then · Ignore repeats","Wait 500 ms from the first event. Ignore new events until this timer expires.",
-        {QJsonArray{event,"chain",QJsonArray{QJsonArray{"AND NOT","running","delay"}},"after","delay=500"},
+        {QJsonArray{event,"chain",QJsonArray{QJsonValue(QJsonArray{"AND NOT","running","delay"})},"after","delay=500"},
          QJsonArray{"timer:delay","always","","message","Ready!"}});
     mechanic("Branch","Roll once on pickup or hit. Open either call to edit its sequence of actions.",
         {QJsonArray{event,"chance","50","call","winRoll","call","loseRoll"},

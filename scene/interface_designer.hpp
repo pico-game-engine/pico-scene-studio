@@ -176,7 +176,7 @@ class InterfaceDesigner final : public QWidget {
         for(int i=0;i<draft.size();++i) {
             const auto &n=draft[i];
             if(n.op!="panel" && n.op!="hud") continue;
-            const auto issue=validateRules(QJsonArray{QJsonArray{"start","always","",n.op,n.value}},kind);
+            const auto issue=validateRules(QJsonArray{QJsonValue(QJsonArray{"start","always","",n.op,n.value})},kind);
             if(!issue.isEmpty()) {
                 for(int j=0;j<layers.count();++j)
                     if(layers.item(j)->data(Qt::UserRole).toInt()==i) layers.setCurrentRow(j);

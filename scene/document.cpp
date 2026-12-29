@@ -149,7 +149,6 @@ QByteArray serialize(const Scene &s, const Library &library) {
         if (asset != library.cend() && asset->imported() && !imports.contains(obj.asset))
             imports.insert(obj.asset, asset->pack());
     }
-    fprintf(stderr, "serialize: objects done %lld\n", static_cast<long long>(objects.size()));
     QJsonObject root{{"version", s.hasTerrain() ? 10 : gameplay ? 7 : hasCity ? 6 : axisScale ? 5 : (imports.isEmpty() ? 3 : 4)},
                      {"spawn", pose(s.spawn, s.heading)},
                      {"objects", objects}};
@@ -236,11 +235,9 @@ bool deserialize(const QByteArray &bytes, Library &library, Scene &scene, QStrin
         }
         result.arena = rules;
     }
-    fprintf(stderr, "deserialize: rules section %d\n", root.contains("rules") ? 1 : 0);
     if (root.contains("rules")) {
         result.rules=root["rules"].toArray();
         error=validateRules(result.rules,result.arena ? GameKind::Arena : GameKind::Room);
-        fprintf(stderr, "deserialize: validateRules done\n");
         if (!root["rules"].isArray()) error="Expected gameplay rules.";
         if (!error.isEmpty()) return false;
     }

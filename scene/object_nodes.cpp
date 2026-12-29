@@ -75,7 +75,7 @@ QString itemWarning(const Scene &scene,const QJsonArray &rules,bool standalone) 
     }
     for (int i=0;i<rules.size();++i) {
         const auto r=rules.at(i).toArray();
-        auto tests=r[1]=="chain"?r[2].toArray():QJsonArray{QJsonArray{"AND",r[1],r[2]}};
+        auto tests=r[1]=="chain"?r[2].toArray():QJsonArray{QJsonValue(QJsonArray{"AND",r[1],r[2]})};
         for(auto v:tests) {
             const auto t=v.toArray();
             if(t[1]=="has" && !t[0].toString().endsWith("NOT") && !sources.contains(t[2].toString()))

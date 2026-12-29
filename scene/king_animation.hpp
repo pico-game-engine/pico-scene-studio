@@ -448,7 +448,7 @@ inline QList<Track> tracks(const QJsonObject &story,int stage) {
     if(normal && graphics) layers+=graphics->loops.value(room);
     auto cast=story["rooms"].toArray()[room].toObject()["cast"].toArray();
     if(stage==8 || stage==9) cast=QJsonArray{QJsonArray{stage==8 ? 6 : 7,160,169},QJsonArray{8,246,184}};
-    if(stage==12) cast=QJsonArray{QJsonArray{8,246,184}};
+    if(stage==12) cast=QJsonArray{QJsonValue(QJsonArray{8,246,184})};
     if(stage==10) cast=QJsonArray{QJsonArray{6,161,182},QJsonArray{12,252,179}};
     if(stage==11) cast.append(QJsonArray{13,101,190});
     int placement=0;

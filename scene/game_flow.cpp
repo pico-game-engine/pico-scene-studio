@@ -92,7 +92,7 @@ bool branchResult(const QJsonObject &node,const QJsonObject &state) {
 QString branchIssue(const QJsonObject &node) {
     const auto test=node["test"].toString(),value=node["value"].toString();
     if(!branchTests().contains(test) || value.startsWith("self.") ||
-       !validateRules(QJsonArray{QJsonArray{"start",test,value,"chime",""}},GameKind::Room).isEmpty())
+       !validateRules(QJsonArray{QJsonValue(QJsonArray{"start",test,value,"chime",""})},GameKind::Room).isEmpty())
         return "Branch needs a valid test and value such as equals and score=1 or has and Key.";
     return {};
 }
@@ -166,7 +166,7 @@ QString validate(const QJsonObject &graph) {
             return "Use a separate Music or Sound FX node with a clip.";
         if(kind=="music" || kind=="sound") {
             const auto clip=n["clip"].toString();
-            const auto issue=validateRules(QJsonArray{QJsonArray{"start","always","",kind,clip}},GameKind::Room);
+            const auto issue=validateRules(QJsonArray{QJsonValue(QJsonArray{"start","always","",kind,clip})},GameKind::Room);
             if(!issue.isEmpty() || clip.startsWith("arg.")) return label+" needs a valid clip. "+issue;
         }
         if (kind=="level") {
