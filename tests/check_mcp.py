@@ -1940,10 +1940,8 @@ with tempfile.TemporaryDirectory() as work:
             return call(command, revision=call("studio.status")["revision"], **fields)
 
         # The editor returns canonical paths, so resolve the test path too.
-        assert (
-            str(Path(folder / "edited.picoscene").resolve())
-            in call("studio.welcome")["recent"]
-        )
+        recent = call("studio.welcome")["recent"]
+        assert (folder / "edited.picoscene").resolve() in [Path(p) for p in recent], recent
         assert not call("studio.problems")["lastFailure"]
         call("studio.problems", True, dismissFailure="stale failure")
         assert edit("studio.repeat", confirm=True)["tool"] == "studio.problems"

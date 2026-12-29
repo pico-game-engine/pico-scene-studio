@@ -804,7 +804,7 @@ struct StudioTest
         QString error;
         int peak = 0;
         CHECK(inspectGraph(rows, w.scene, &peak).isEmpty() && peak == 6);
-        QJsonArray heavy{QJsonArray{"function:f", "always", "", "message", "Test"}};
+        QJsonArray heavy{QJsonValue(QJsonArray{"function:f", "always", "", "message", "Test"})};
         for (int i = 0; i < 31; ++i)
             heavy.append(QJsonArray{"start", "chance", "50", "call", "f", "call", "f"});
         CHECK(inspectGraph(heavy, w.scene, &peak).isEmpty() && peak == 32);
@@ -7123,7 +7123,7 @@ fi
             if (auto *c = dynamic_cast<studio_nodes::Canvas *>(widget); c && !c->eventTools)
                 canvas = c;
         CHECK(canvas && feedback && live && !live->isChecked());
-        const QJsonArray rows{QJsonArray{"signal:ping", "always", "", "add", "coins=1"}};
+        const QJsonArray rows{QJsonValue(QJsonArray{"signal:ping", "always", "", "add", "coins=1"})};
         canvas->append(studio_nodes::fromRules(rows));
         CHECK(host.nodeEditor->pending() && host.scene.rules.isEmpty());
         live->trigger();
@@ -8457,7 +8457,7 @@ fi
         QSet<QString> items;
         QString message, ending;
         RuleContext ctx{items, message, ending};
-        QJsonArray rows{QJsonArray{"step", "always", "", "fail", "Try again"}};
+        QJsonArray rows{QJsonValue(QJsonArray{"step", "always", "", "fail", "Try again"})};
         CHECK(validateRules(rows, GameKind::Tiles).isEmpty());
         PlayState state;
         ctx.run(rows, "step", state);
@@ -8883,7 +8883,7 @@ fi
         state.advance(300, event);
         play("sound", "Coin|200|880");
         CHECK(state.effectLeft == 200 && !state.effectPriority);
-        CHECK(!validateRules({QJsonArray{"start", "always", "", "fxPriority", "256"}}, GameKind::Room).isEmpty());
+        CHECK(!validateRules({QJsonValue(QJsonArray{"start", "always", "", "fxPriority", "256"})}, GameKind::Room).isEmpty());
 
         Scene room;
         QString error;
@@ -8961,7 +8961,7 @@ fi
         auto invalid = [&](QString action, QString value)
         {
             const QJsonArray rule{"start", "always", "", action, value};
-            return !validateRules(QJsonArray{rule}, GameKind::Room).isEmpty();
+            return !validateRules(QJsonArray{QJsonValue(rule)}, GameKind::Room).isEmpty();
         };
         CHECK(invalid("attach", id(key) + "|" + id(key)));
         CHECK(!invalid("attach", id(key) + "|" + id(post)));
@@ -9066,7 +9066,7 @@ fi
         const auto returned = map.actorState();
         CHECK(map.restoreActors(contact) && map.actors.first().returning);
         CHECK(map.restoreActors(returned) && map.actors.first().waypoint == 1);
-        CHECK(!map.restoreActors({QJsonArray{4, 1, 1, 0, 9, false}}) && map.actorState() == returned);
+        CHECK(!map.restoreActors({QJsonValue(QJsonArray{4, 1, 1, 0, 9, false})}) && map.actorState() == returned);
         Scene cloud, trip;
         QString error;
         CHECK(readSceneFile(QFINDTESTDATA("../examples/Cloud Run.picoscene"), host.library, cloud).isEmpty());
@@ -9352,7 +9352,7 @@ fi
         }
         for (auto bad : {"a=0", "a=-1", "3=5", "a=3600001", "a=1=1"})
         {
-            QJsonArray invalid{QJsonArray{"start", "always", "", "after", bad}};
+            QJsonArray invalid{QJsonValue(QJsonArray{"start", "always", "", "after", bad})};
             CHECK(!validateRules(invalid, GameKind::Tiles).isEmpty());
         }
         QSet<QString> items{"Lock", "Key"};
@@ -9402,7 +9402,7 @@ fi
         CHECK(ending == "Done" && state.counters.value("coins") == 1);
         for (auto bad : {"coins", "coins=3.5", "2coins=1", "coins=1000000", "coins=1=3"})
         {
-            QJsonArray invalid{QJsonArray{"start", "always", "", "add", bad}};
+            QJsonArray invalid{QJsonValue(QJsonArray{"start", "always", "", "add", bad})};
             CHECK(!validateRules(invalid, GameKind::Room).isEmpty());
         }
     }
@@ -9708,7 +9708,8 @@ int main(int argc, char **argv)
     // The cancel test launches this binary as a disposable Blender stand-in.
     if (argc > 1 && QByteArray(argv[1]) == "--factory-startup")
         return 0;
-    QTemporaryDir tmp;
+    // Match the canonical project paths returned by the editor even when TMPDIR is a symlink.
+    QTemporaryDir tmp(QDir(QDir::temp().canonicalPath()).filePath("studio-tests-XXXXXX"));
     CHECK(tmp.isValid());
     qputenv("XDG_CONFIG_HOME", tmp.path().toUtf8());
     qputenv("XDG_DATA_HOME", tmp.path().toUtf8());

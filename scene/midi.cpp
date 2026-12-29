@@ -578,7 +578,7 @@ Obj Song::reduce(QString name,int step,int track,int channel,QString mode,int st
     if(lost) warnings<<"Instruments and controller data are not stored in tone clips.";
     if(changes || timing>.01) warnings<<"The grid may miss short notes or shift their starts.";
     auto clip=name+"|"+QString::number(step)+"|"+pitches.join(',');
-    auto issue=validateRules(Arr{Arr{"start","always","","music",clip}},GameKind::Tiles);
+    auto issue=validateRules(Arr{QJsonValue(Arr{"start","always","","music",clip})},GameKind::Tiles);
     if(!issue.isEmpty()) return studio_mcp::error(issue);
     return {{"clip",clip},{"audible",any},{"omitted",omitted},{"peakVoices",peak},{"mutedSteps",clipped},
             {"trimmedMs",trimmed>1e-6?trimmed:0.},{"warnings",Arr::fromStringList(warnings)},{"maxOnsetDelayMs",timing},{"steps",count},{"bytes",clip.toUtf8().size()}};
@@ -713,7 +713,7 @@ Obj tool(const QString &name,const Obj &args,const QString &target) {
         issue=song.read(f.readAll(),args["includeOriginal"].toBool());
     } else if(name=="midi.from_clip") {
         auto clip=args["clip"].toString();
-        issue=validateRules(Arr{Arr{"start","always","","musicOnce",clip}},GameKind::Tiles);
+        issue=validateRules(Arr{QJsonValue(Arr{"start","always","","musicOnce",clip})},GameKind::Tiles);
         if(issue.isEmpty() && !clip.startsWith("arg.")) {
             song=Song::fromClip(clip);
             return {{"song",song.json()},{"tuning","Nearest MIDI key plus pitch bend assuming ±2 semitones. Game Hz remain unchanged."}};

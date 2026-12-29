@@ -177,7 +177,7 @@ inline void functionDialog(QWidget *parent,const logic::Graph &graph,int index,s
         }
         value=signature;
         const bool typed=signature.contains('|');
-        QJsonArray rows{QJsonArray{"function:"+signature,"always","",typed?"return":"chime",typed?"0":""}};
+        QJsonArray rows{QJsonValue(QJsonArray{"function:"+signature,"always","",typed?"return":"chime",typed?"0":""})};
         if(!entry) {
             value=signature.section('|',0,0);
             if(typed) {
