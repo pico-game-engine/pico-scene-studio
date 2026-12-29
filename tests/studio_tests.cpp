@@ -3,6 +3,7 @@
 #include "play_collision.hpp"
 #include "midi.hpp"
 #include "editor_themes.hpp"
+#include "offscreen.hpp"
 #include "midi_editor.hpp"
 #include "score.hpp"
 #include "midi_ports.hpp"
@@ -1082,6 +1083,10 @@ struct StudioTest
         canvas->redo.clear();
         canvas->refresh();
 
+        // The temporary demo window owned focus. Return to the original canvas.
+        w.activateWindow();
+        canvas->setFocus();
+        CHECK(QTest::qWaitFor([&]{return w.isActiveWindow() && canvas->hasFocus();}, 1000));
         w.nodeEditor->locateNode(2);
         enter(2);
         CHECK(breadcrumb->isVisible() && breadcrumb->text().contains("takeDamage"));
@@ -4600,7 +4605,7 @@ struct StudioTest
                 tabs->setCurrentIndex(i);
                 QTest::qWait(25);
                 capture(&host, theme + (i ? "-fx" : "-music"));
-                if (host.height() != 720 || d->width() > 1100)
+                if (!QTest::qWaitFor([&]{return host.height() == 720 && d->width() <= 1100;}, 1000))
                     qFatal("Audio layout at 1100x720: host %dx%d, audio %dx%d, minimum %dx%d",
                            host.width(),host.height(),d->width(),d->height(),host.minimumWidth(),host.minimumHeight());
                 CHECK(d->visibleRegion().contains(use->mapTo(d, use->rect().bottomRight())));
@@ -9729,15 +9734,9 @@ int main(int argc, char **argv)
     qputenv("XDG_CONFIG_HOME", tmp.path().toUtf8());
     qputenv("XDG_DATA_HOME", tmp.path().toUtf8());
     QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
-    qputenv("QT_FORCE_STDERR_LOGGING", "1");
+    prepareWidgetTests();
     QApplication app(argc, argv);
-    if (app.platformName() == "offscreen" && app.arguments().contains("--audio"))
-    {
-        // Use the same font metrics for the fixed 1100 x 720 layout fixture.
-        auto font = app.font();
-        font.setPixelSize(12);
-        app.setFont(font);
-    }
+    setTestFont(app);
     app.setApplicationName("SceneStudioTest-" + QFileInfo(tmp.path()).fileName());
     QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, tmp.path());
     QSettings::setDefaultFormat(QSettings::IniFormat);

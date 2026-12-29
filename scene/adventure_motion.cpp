@@ -16,6 +16,7 @@
 #include <QTimer>
 #include <QShortcut>
 #include <QSettings>
+#include <QCoreApplication>
 #include <QJsonDocument>
 #include <QFileInfo>
 #include <QCryptographicHash>
@@ -258,6 +259,12 @@ struct MotionPanel::Data {
     std::function<void()> leave;
     Obj base,draft,backup;
     QString settingsKey;
+#ifdef Q_OS_WIN
+    // The Windows registry backend needs an organization for draft persistence.
+    QSettings settings{QSettings::defaultFormat(),QSettings::UserScope,"PicoGameEngine",QCoreApplication::applicationName()};
+#else
+    QSettings settings{};
+#endif
     QComboBox *mode,*actor,*facing,*state,*clip,*path,*selection,*area;
     QLineEdit *title;
     QLabel *message,*hint;
@@ -301,8 +308,8 @@ struct MotionPanel::Data {
     }
     void save() {
         if(!settingsKey.isEmpty()) {
-            if(draft==base.value("motion").toObject())QSettings().remove(settingsKey);
-            else QSettings().setValue(settingsKey,QJsonDocument(Obj{{"source",base},{"draft",draft}}).toJson(QJsonDocument::Compact));
+            if(draft==base.value("motion").toObject())settings.remove(settingsKey);
+            else settings.setValue(settingsKey,QJsonDocument(Obj{{"source",base},{"draft",draft}}).toJson(QJsonDocument::Compact));
         }
         message->setText(base!=target()?"Room changed. Restore the original or Cancel this draft.":
             draft!=base.value("motion").toObject()?"Draft · Apply before Play":"");
@@ -538,7 +545,7 @@ MotionPanel::MotionPanel(const Obj &room,QWidget *canvas,std::function<QString(O
         d->base=d->target();d->save();d->leave();
     }),button("Cancel",[this]{
         d->cancelDrag();d->ready=false;
-        if(!d->settingsKey.isEmpty())QSettings().remove(d->settingsKey);
+        if(!d->settingsKey.isEmpty())d->settings.remove(d->settingsKey);
         d->leave();
     })));
     connect(d->mode,&QComboBox::currentIndexChanged,this,[this,stack](int n){
@@ -575,7 +582,7 @@ void MotionPanel::open(int slot) {
             auto path=QFileInfo(file).absoluteFilePath()+"#"+number(d->room["id"].toInt());
             d->settingsKey="motion/"+QCryptographicHash::hash(path.toUtf8(),QCryptographicHash::Sha256).toHex();
         }
-        auto record=d->settingsKey.isEmpty()?Obj{}:QJsonDocument::fromJson(QSettings().value(d->settingsKey).toByteArray()).object();
+        auto record=d->settingsKey.isEmpty()?Obj{}:QJsonDocument::fromJson(d->settings.value(d->settingsKey).toByteArray()).object();
         d->base=record.value("source").toObject(d->target());
         d->draft=record.value("draft").toObject(d->base.value("motion").toObject());
         d->ready=true;

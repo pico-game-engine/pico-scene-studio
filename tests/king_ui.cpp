@@ -1,4 +1,6 @@
 #include "king.hpp"
+#include "offscreen.hpp"
+#include <QSettings>
 #include "adventure_debug.hpp"
 #include "cutscene_editor.hpp"
 #include "sprite_studio.hpp"
@@ -1050,8 +1052,12 @@ int main(int argc,char **argv) {
     QTemporaryDir home;
     if(!home.isValid())qFatal("Missing temporary home for draft recovery");
     qputenv("HOME",home.path().toUtf8());
-    qputenv("QT_FORCE_STDERR_LOGGING","1");
+    prepareWidgetTests();
     QApplication app(argc,argv);
+    setTestFont(app);
+    QCoreApplication::setOrganizationName("PicoGameEngine");
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,home.path());
     QStandardPaths::setTestModeEnabled(true);
     checkSingleFrameClips();
     checkSpriteAnimator();
