@@ -1000,7 +1000,7 @@ void Workspace::addEntry(QPoint point,bool action) {
                     break;
                 }
             }
-            list.append(QJsonObject{{"x",point.x()},{"name",exit?"Door":""},{"rules",Array{rule}}});
+            list.append(QJsonObject{{"x",point.x()},{"name",exit?"Door":""},{"rules",Array{QJsonValue(rule)}}});
             title=exit?"Place exit":"Add interaction";
         }
     } else if(mode==Props) {
@@ -1827,7 +1827,7 @@ void Workspace::interaction() {
         const bool blank=map->blank;
         const auto speaker=mode==Cast ? (blank?name:speakers.value(row[0].toInt()-6)) : QString(blank?"Player":"Pip");
         Array rule{mode==Cast?"Talk":"Examine","","",speaker+": "};
-        spots.append(QJsonObject{{"name",name},{"x",qBound(12,row[1].toInt(),308)},{"owner",owner},{"rules",Array{rule}}});
+        spots.append(QJsonObject{{"name",name},{"x",qBound(12,row[1].toInt(),308)},{"owner",owner},{"rules",Array{QJsonValue(rule)}}});
         draft["spots"]=spots;
         form(draft,Interactions,s,-1,"Add interaction");
         return;

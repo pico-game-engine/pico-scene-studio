@@ -1,4 +1,6 @@
 #include "king.hpp"
+#include "offscreen.hpp"
+#include <QSettings>
 #include "adventure_debug.hpp"
 #include "cutscene_editor.hpp"
 #include "sprite_studio.hpp"
@@ -141,9 +143,10 @@ static void checkSpriteAnimator() {
                 qFatal("Search return focus=%d active=%d window=%s frame=%d",grid->hasFocus(),QApplication::activeWindow()==d,
                        QApplication::activeWindow()?qPrintable(QApplication::activeWindow()->windowTitle()):"none",list->currentRow());
             checkPopup(__LINE__);key(Qt::Key_Menu);
-            QTest::qWait(25);
+            d->activateWindow();
             list->setFocus();
-            if(!list->hasFocus())qFatal("Frame list lost focus after Menu");
+            if(!QTest::qWaitFor([list]{return !QApplication::activePopupWidget() && list->hasFocus();},1000))
+                qFatal("Frame list lost focus after Menu");
             checkPopup(__LINE__);QTest::keyClick(list,Qt::Key_F10,Qt::ShiftModifier);
             QTest::qWait(25);
             checkPopup(__LINE__);
@@ -152,14 +155,16 @@ static void checkSpriteAnimator() {
             QContextMenuEvent context(QContextMenuEvent::Mouse,pt,view->mapToGlobal(pt));
             QApplication::sendEvent(view,&context);
             if(list->currentRow()!=0)qFatal("Wrong frame context");
+            d->activateWindow();
             grid->setFocus();
+            if(!QTest::qWaitFor([grid]{return grid->hasFocus() && !QApplication::activePopupWidget();},1000))
+                qFatal("Pixel grid did not receive focus after frame menu");
             key(Qt::Key_N);
             key(Qt::Key_N,Qt::ControlModifier|Qt::ShiftModifier);
             key(Qt::Key_R,Qt::ControlModifier);
             if(QApplication::activeModalWidget())qFatal("Range editor is modal");
             click(d,"Set range");
-            QTest::qWait(25);
-            if(!grid->hasFocus())qFatal("Editor lost focus after range selection");
+            if(!QTest::qWaitFor([grid]{return grid->hasFocus();},1000))qFatal("Editor lost focus after range selection");
             QTest::mouseClick(grid,Qt::LeftButton,{},grid->rect().center());
             key(Qt::Key_R,Qt::ControlModifier|Qt::ShiftModifier);
             key(Qt::Key_Z,Qt::ControlModifier);
@@ -371,6 +376,22 @@ static void checkArt(const QString &manifest,QJsonObject room) {
         if(commit && !room["lettering"].toObject()["glyphs"].toObject().contains("~"))qFatal("Missing custom symbol");
     }
 }
+static void checkSingleFrameClips() {
+    // Load real JSON so the fixture itself cannot flatten the single frame.
+    const auto legacy=QJsonDocument::fromJson(R"({"duration":2000,"frames":[[250,"message","Welcome"]]})").object();
+    cutscene::Timeline timeline, reopened;
+    if(!timeline.load(legacy).isEmpty() || timeline.clips.size()!=1 || timeline.clips.first().start!=250 ||
+       timeline.frames(0).size()!=1 || timeline.frames(0).first().toArray()!=QJsonArray{0,"message","Welcome"})
+        qFatal("Legacy cue did not produce one local frame");
+    int clip=-1,key=-1;
+    if(!timeline.insertKey(Scene{},0,2000,"camera",clip,key).isEmpty() || clip!=1 || key!=0 ||
+       timeline.frames(clip).size()!=1 || timeline.frames(clip).first().toArray().at(1)!="camera")
+        qFatal("First camera key did not produce one motion frame");
+    if(!reopened.load(timeline.save("Greeting",2000)).isEmpty() ||
+       reopened.frames(0)!=timeline.frames(0) || reopened.frames(clip)!=timeline.frames(clip))
+        qFatal("Single-frame clips changed on reload");
+}
+
 static void checkCinema(const QString &manifest,const QJsonObject &room) {
     studio_nodes::CutscenePane pane(nullptr);
     pane.resize(1120,380);
@@ -1031,8 +1052,14 @@ int main(int argc,char **argv) {
     QTemporaryDir home;
     if(!home.isValid())qFatal("Missing temporary home for draft recovery");
     qputenv("HOME",home.path().toUtf8());
+    prepareWidgetTests();
     QApplication app(argc,argv);
+    setTestFont(app);
+    QCoreApplication::setOrganizationName("PicoGameEngine");
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,home.path());
     QStandardPaths::setTestModeEnabled(true);
+    checkSingleFrameClips();
     checkSpriteAnimator();
     checkBlankAdventure();
     checkProject();

@@ -120,7 +120,7 @@ QString Timeline::load(const Data &d) {
             int start=r.at(0).toInt();
             int len=qBound(1,duration-start,k=="message"?2500:500);
             r[0]=0;
-            clips.append({add(r.at(2).toString().section('|',0,0),len,{r}),start,len,0,len});
+            clips.append({add(r.at(2).toString().section('|',0,0),len,{QJsonValue(r)}),start,len,0,len});
         }
         for(auto it=paths.begin();it!=paths.end();++it) {
             int len=1;
@@ -154,7 +154,7 @@ QString Timeline::load(const Data &d) {
             if(t<0 || t>len) return "Place every key inside its source.";
             if(cue(k)) {
                 if(r.size()!=3 || !r[2].isString() || r[2].toString().startsWith("arg.")) return "Choose a literal cue.";
-                auto issue=validateRules(Row{Row{"start","always","",k,r[2]}},GameKind::Room);
+                auto issue=validateRules(Row{QJsonValue(Row{"start","always","",k,r[2]})},GameKind::Room);
                 if(!issue.isEmpty())return issue;
                 continue;
             }
@@ -264,7 +264,7 @@ QString Timeline::insertKey(const Scene &scene,int at,int duration,QString track
             if(f[1]==track)path[f[0].toInt()]=f;
         }
         if(!path.isEmpty()){pose=sample(path,at);pose[0]=0;}
-        auto source=add("Camera",end-at,{pose});
+        auto source=add("Camera",end-at,{QJsonValue(pose)});
         clip=clips.size();key=0;
         clips.append({source,at,end-at,0,end-at});
         return {};
@@ -418,7 +418,7 @@ QString prepare(const Scene &scene,Data &sequence) {
         error=timeline.bake(scene,sequence);
         if(!error.isEmpty())return error;
     }
-    Row rules{Row{"start","always","","cutscene",write(sequence)}};
+    Row rules{QJsonValue(Row{"start","always","","cutscene",write(sequence)})};
     auto error=validateRules(rules,scene.tiles?GameKind::Tiles:GameKind::Room);
     return error.isEmpty()?scene.checkTargets(rules):error;
 }

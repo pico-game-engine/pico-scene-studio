@@ -298,7 +298,7 @@ Obj command(const Obj &args) {
         }
     } else if(!clip.isEmpty()) {
         if(clip.startsWith("arg."))return error("Choose a literal clip.");
-        issue=validateRules(Arr{Arr{"start","always","","musicOnce",clip}},GameKind::Tiles);
+        issue=validateRules(Arr{QJsonValue(Arr{"start","always","","musicOnce",clip})},GameKind::Tiles);
         if(issue.isEmpty() && timed(clip)) issue=s.parse(clip);
         else if(issue.isEmpty()) {
             s.tempo=clip.section('|',1,1).toInt()*4000;

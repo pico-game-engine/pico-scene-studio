@@ -1468,8 +1468,9 @@ def modules():
 
 
 with tempfile.TemporaryDirectory() as work:
-    # The editor reports canonical paths, so resolve the test base too.
+    # Use one workspace spelling even when Windows supplies an 8.3 TEMP alias.
     folder = Path(work).resolve()
+    work = str(folder)
     shutil.copy(root / "examples/Gem Audio.picoscene", folder)
     env = dict(
         os.environ,
@@ -1940,10 +1941,8 @@ with tempfile.TemporaryDirectory() as work:
             return call(command, revision=call("studio.status")["revision"], **fields)
 
         # The editor returns canonical paths, so resolve the test path too.
-        assert (
-            str(Path(folder / "edited.picoscene").resolve())
-            in call("studio.welcome")["recent"]
-        )
+        recent = call("studio.welcome")["recent"]
+        assert folder / "edited.picoscene" in [Path(p).resolve() for p in recent], recent
         assert not call("studio.problems")["lastFailure"]
         call("studio.problems", True, dismissFailure="stale failure")
         assert edit("studio.repeat", confirm=True)["tool"] == "studio.problems"
@@ -3167,7 +3166,7 @@ with tempfile.TemporaryDirectory() as work:
             assert not (folder / "bad-catalog").exists()
         for kind in ("room", "tiles", "adventure"):
             path = "empty-" + kind
-            project = Path(call("project.create", path=path, preset=kind)["project"])
+            project = Path(call("project.create", path=path, preset=kind)["project"]).resolve()
             scenes = list(project.parent.rglob("*.picoscene"))
             assert len(scenes) == 1
             assert not list(project.parent.rglob("*.picoasset"))
@@ -3421,10 +3420,10 @@ with tempfile.TemporaryDirectory() as work:
         out = folder / "packages"
         out.mkdir()
         profile = call("build.profile", name="Local", path="packages", confirm=True)
-        assert profile["active"] == "Local" and profile["profiles"]["Local"] == str(out)
+        assert profile["active"] == "Local" and Path(profile["profiles"]["Local"]).resolve() == out
         call("build.profile", True, name="Local", path="packages", confirm=True)
         package = Path(call("build.package", profile="Local")["path"])
-        assert package.parent == out and package.is_file()
+        assert package.parent.resolve() == out and package.is_file()
         call("build.package", True, profile="Local")
         call("build.package", True, path="confused.zip", profile="Local")
         assert (
@@ -3588,7 +3587,7 @@ with tempfile.TemporaryDirectory() as work:
             call("city.inspect")["placements"]
         )
         assert not edit("scene.save", path="city.picoscene")["modified"]
-        assert call("studio.status")["scene"] == str(folder / "city.picoscene")
+        assert Path(call("studio.status")["scene"]).resolve() == folder / "city.picoscene"
         city_header = dict(name="City", path="city-header")
         eager = edit("build.header", preview=True, **city_header)
         assert eager["active"] == eager["placed"] == 1939 and eager["streamRadius"] == 0
@@ -4997,7 +4996,7 @@ with tempfile.TemporaryDirectory() as work:
         ] == [copied["currentRoom"], second]
         call(
             "project.open",
-            path=str(Path(call("studio.status")["project"]).relative_to(folder)),
+            path=Path(call("studio.status")["project"]).resolve().relative_to(folder).as_posix(),
         )
         reopened = call("project.inspect")
         assert reopened["explorer"]["levels"][second] == dict(
@@ -5611,7 +5610,7 @@ with tempfile.TemporaryDirectory() as work:
             assert call("build.check")["bytes"] > 0
             call("build.app", path=starter + ".py")
             call("build.package", path=starter + ".zip")
-            assert Path(call("build.output")["path"]) == folder / (starter + ".zip")
+            assert Path(call("build.output")["path"]).resolve() == folder / (starter + ".zip")
             call("project.archive", path=starter + "-source.zip")
             print(starter, "built and archived", flush=True)
         integer_routes(folder, edit)
@@ -5634,7 +5633,7 @@ with tempfile.TemporaryDirectory() as work:
         def snapshot(original=room, nodes=layout):
             data = json.dumps(dict(graph=nodes)).encode()
             header = dict(
-                file=str(original), project=str(project), draftBytes=len(data)
+                file=original.as_posix(), project=project.as_posix(), draftBytes=len(data)
             )
             record.write_bytes(
                 json.dumps(header).encode() + b"\n" + data + json.dumps(sample).encode()
@@ -5656,7 +5655,10 @@ with tempfile.TemporaryDirectory() as work:
         call("studio.recovery", True, path=str(record))
         call("studio.recovery", True, path="../check.snapshot")
         snapshot()
-        assert str(record) in call("studio.recovery")["snapshots"]
+        def snapshots():
+            return [Path(p).resolve() for p in call("studio.recovery")["snapshots"]]
+
+        assert record in snapshots()
         info = call("studio.recovery", path=str(record))
         assert (
             info["drafts"]["graph"] == layout and not call("studio.status")["modified"]
@@ -5679,7 +5681,7 @@ with tempfile.TemporaryDirectory() as work:
         edit("studio.undo")
         call("studio.recovery", True, **ticket)
         assert restore()["recovered"] and record.exists()
-        assert str(record) not in call("studio.recovery")["snapshots"]
+        assert record not in snapshots()
         plan = call("graph.draft", operation="apply")
         assert plan["rules"] == expected and plan["pending"]
         apply = dict(

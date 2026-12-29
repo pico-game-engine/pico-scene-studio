@@ -45,7 +45,7 @@ class CutscenePane::Workspace final : public QWidget {
     QComboBox *location=nullptr;
     QString manifest,currentRoom,previewRoom,locationError;
     QString loadSet(QMap<QString,Scene> &sets) {
-        const QJsonArray rows{QJsonArray{"start","always","","cutscene",write(d.data())}};
+        const QJsonArray rows{QJsonValue(QJsonArray{"start","always","","cutscene",write(d.data())})};
         return loadCutsceneSets(manifest,currentRoom,rows,previewAssets,sets);
     }
     bool fromNode;
@@ -809,7 +809,7 @@ void CutscenePane::Workspace::addKey(QString k,bool record,QString value) {
     if(at+len>60000){status->setText("Move the playhead before 60 seconds.");return;}
     begin();
     auto label=cue(k)?r.at(2).toString().section('|',0,0):title(k);
-    auto id=d.add(label,len,{r});
+    auto id=d.add(label,len,{QJsonValue(r)});
     d.duration=qMax(d.duration,at+len);
     d.clips.append({id,at,len,0,len});d.select({int(d.clips.size())-1,0});
     if(!cue(k) && !record)properties(d.current.clip,id,0,true);

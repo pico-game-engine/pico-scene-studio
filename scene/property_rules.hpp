@@ -108,7 +108,7 @@ inline QString patch(const Scene &scene,const Binding &old,const QJsonArray &rep
         qreal y=0;
         for(const auto &n:std::as_const(graph)) y=qMax(y,n.pos.y()+144);
         const int offset=graph.size();
-        for(auto n:fromRules(QJsonArray{replacement})) {
+        for(auto n:fromRules(QJsonArray{QJsonValue(replacement)})) {
             n.pos.ry()+=y;
             if(n.input>=0) n.input+=offset;
             graph<<n;

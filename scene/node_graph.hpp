@@ -674,7 +674,7 @@ namespace logic
             return targetIssue;
         if (trigger.isNull())
             trigger = fx ? (kind == GameKind::Arena ? "hit" : "pickup") : "start";
-        const QJsonArray rows{QJsonArray{trigger, "always", "", op, value}};
+        const QJsonArray rows{QJsonValue(QJsonArray{trigger, "always", "", op, value})};
         auto issue = validateRules(rows, kind);
         if (!issue.isEmpty())
             return issue;

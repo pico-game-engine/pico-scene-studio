@@ -453,7 +453,7 @@ class Timeline final : public QWidget {
             const auto c=raw.toObject();
             auto k=c["track"].toString(),v=c["value"].toString();
             if(k=="effect" && v=="flash")k="flash";
-            auto id=draft.add(pretty(v),c["length"].toInt(),Array{Array{0,k}});
+            auto id=draft.add(pretty(v),c["length"].toInt(),Array{QJsonValue(Array{0,k})});
             cutscene::Clip clip;
             clip.source=id;clip.start=c["at"].toInt();clip.length=clip.out=c["length"].toInt();
             draft.clips.append(clip);

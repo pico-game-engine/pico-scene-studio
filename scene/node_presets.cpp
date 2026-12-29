@@ -97,7 +97,7 @@ namespace studio_nodes
         objective.once = objective.sound = true;
         add("Objective complete", "Objectives & Scoring", "Show a message and play a chime once when the player reports with Clue.", objective);
         const QString guard = "00000000-0000-4000-8000-000000000001";
-        QJsonArray rows{QJsonArray{"contact:" + guard, "always", "", "strike", guard + "|" + actorDefault("strike")}};
+        QJsonArray rows{QJsonValue(QJsonArray{"contact:" + guard, "always", "", "strike", guard + "|" + actorDefault("strike")})};
         result.append({"Contact enemy", "Combat", "Touch to deal damage. Configure health, damage, drop and defeat signal.",
                        QJsonObject{{"source", guard}, {"rules", rows}}});
         return result;
@@ -265,7 +265,7 @@ namespace studio_nodes
         QList<Preset> result;
         auto add = [&](QString name, QString category, QString description, QJsonArray row, bool chime = false)
         {
-            auto graph = fromRules(QJsonArray{row});
+            auto graph = fromRules(QJsonArray{QJsonValue(row)});
             if (chime)
             {
                 graph[0].pos.setY(60);
@@ -313,7 +313,7 @@ namespace studio_nodes
                   QJsonArray{"function:onReady", "always", "", "sound", "Ready|75|523,659,784"},
                   QJsonArray{"timer:delay", "always", "", "message", "Time expired"}});
         mechanic("Do Once", "Play a chime only on the first pickup or hit. Set local.first to 0 to reset the gate.",
-                 {QJsonArray{event, "once", "local.first", "chime", ""}});
+                 {QJsonValue(QJsonArray{event, "once", "local.first", "chime", ""})});
         mechanic("Wait Then", "Wait 500 ms after the last pickup or hit. Each new event restarts the countdown.",
                  {QJsonArray{event, "always", "", "after", "delay=500"},
                   QJsonArray{"timer:delay", "always", "", "message", "Ready!"}});

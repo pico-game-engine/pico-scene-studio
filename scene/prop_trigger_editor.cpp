@@ -63,7 +63,7 @@ QString setTrigger(Graph &graph,const Scene &scene,int index,QUuid owner,
     if(index<0 && !Catalog(GameKind::Room).actionsFor("watch").contains(action))return "Choose an action for this trigger.";
     const auto row=QJsonArray{"watch:"+value,"always","",index<0?action:QString("chime"),
                               index<0?stepValue(action,owner,argument):QString()};
-    const QJsonArray rows{row};
+    const QJsonArray rows{QJsonValue(row)};
     issue=validateRules(rows,GameKind::Room);
     if(issue.isEmpty())issue=scene.checkTargets(rows);
     if(!issue.isEmpty())return issue;

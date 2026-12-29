@@ -2,6 +2,8 @@
 #include "main.cpp"
 #include "play_collision.hpp"
 #include "midi.hpp"
+#include "editor_themes.hpp"
+#include "offscreen.hpp"
 #include "midi_editor.hpp"
 #include "score.hpp"
 #include "midi_ports.hpp"
@@ -804,7 +806,7 @@ struct StudioTest
         QString error;
         int peak = 0;
         CHECK(inspectGraph(rows, w.scene, &peak).isEmpty() && peak == 6);
-        QJsonArray heavy{QJsonArray{"function:f", "always", "", "message", "Test"}};
+        QJsonArray heavy{QJsonValue(QJsonArray{"function:f", "always", "", "message", "Test"})};
         for (int i = 0; i < 31; ++i)
             heavy.append(QJsonArray{"start", "chance", "50", "call", "f", "call", "f"});
         CHECK(inspectGraph(heavy, w.scene, &peak).isEmpty() && peak == 32);
@@ -1081,6 +1083,10 @@ struct StudioTest
         canvas->redo.clear();
         canvas->refresh();
 
+        // The temporary demo window owned focus. Return to the original canvas.
+        w.activateWindow();
+        canvas->setFocus();
+        CHECK(QTest::qWaitFor([&]{return w.isActiveWindow() && canvas->hasFocus();}, 1000));
         w.nodeEditor->locateNode(2);
         enter(2);
         CHECK(breadcrumb->isVisible() && breadcrumb->text().contains("takeDamage"));
@@ -1630,7 +1636,16 @@ struct StudioTest
         w.preview->zoomBy(1.3);
         auto frame = w.preview->framing();
         tree->setCurrentItem(level(second));
+        tree->setFocus();
+#ifdef Q_OS_MACOS
+        // macOS item views use Return for editing. Exercise the documented double-click.
+        tree->scrollToItem(level(second));
+        const auto destination = tree->visualItemRect(level(second)).center();
+        QTest::mouseClick(tree->viewport(), Qt::LeftButton, {}, destination);
+        QTest::mouseDClick(tree->viewport(), Qt::LeftButton, {}, destination);
+#else
         QTest::keyClick(tree, Qt::Key_Return);
+#endif
         QTest::qWait(70);
         CHECK(relativeProjectScene(w.project, w.file) == second && tabs->count() == 2);
         CHECK(w.scene.objectIndex(original) < 0);
@@ -2894,7 +2909,7 @@ struct StudioTest
             QTimer::singleShot(0, &host, [accept]
                                {
                 auto *ask=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-                CHECK(ask && ask->windowTitle()=="Replace behavior");
+                CHECK(ask && ask->text().startsWith("Replace this prop’s event and its linked rules?"));
                 ask->button(accept?QMessageBox::Ok:QMessageBox::Cancel)->click(); });
             CHECK(host.nodeEditor->applyObjectPreset(preset) == accept);
             if (!accept)
@@ -4581,8 +4596,7 @@ struct StudioTest
         host.resize(1100, 720);
         for (QString theme : {"Graphite", "Forest", "Parchment", "Mist"})
         {
-            QSettings("PicoGameEngine", "SceneStudio").setValue("appearance/theme", theme);
-            loadEditorAppearance();
+            editor_themes::preview(theme);
             CHECK(d->styleSheet().isEmpty());
             auto *grid = d->findChild<QWidget *>("PianoRoll");
             CHECK(grid && grid->palette().highlight() == qApp->palette().highlight());
@@ -4591,11 +4605,14 @@ struct StudioTest
                 tabs->setCurrentIndex(i);
                 QTest::qWait(25);
                 capture(&host, theme + (i ? "-fx" : "-music"));
-                CHECK(host.height() == 720 && d->width() <= 1100);
+                if (!QTest::qWaitFor([&]{return host.height() == 720 && d->width() <= 1100;}, 1000))
+                    qFatal("Audio layout at 1100x720: host %dx%d, audio %dx%d, minimum %dx%d",
+                           host.width(),host.height(),d->width(),d->height(),host.minimumWidth(),host.minimumHeight());
                 CHECK(d->visibleRegion().contains(use->mapTo(d, use->rect().bottomRight())));
                 CHECK(grid->width() > d->width() / 2);
             }
         }
+        loadEditorAppearance();
         host.resize(1320, 880);
         host.setDocument(starterWorld(Starter::Arena).rooms.first(), {}, {});
         QTest::qWait(70);
@@ -5039,7 +5056,8 @@ fi
             auto *ports=d->findChild<QPushButton*>("RefreshMidiPorts");
             ports->click();
             auto report=d->findChild<QLabel*>("MidiDiagnostics")->text();
-            CHECK(report.contains("Inputs") && report.contains("Outputs") && !apply->isEnabled());
+            CHECK(report.contains("Inputs") && report.contains("Outputs"));
+            CHECK(!apply->isEnabled());
             nav->setCurrentRow(0);themes->setFocus();
             QTest::keyClick(themes,Qt::Key_End);
             QTest::qWait(80);
@@ -5578,6 +5596,8 @@ fi
                 CHECK(menu && menu->actions().first()->text()=="Tile Map");
                 QTest::mouseClick(menu,Qt::LeftButton,{},menu->actionGeometry(menu->actions().first()).center()); });
             QTest::keyClick(&w, Qt::Key_T);
+            w.activateWindow();
+            CHECK(QTest::qWaitFor([&]{return w.isActiveWindow() && !QApplication::activePopupWidget();}, 1000));
             settle();
             QTest::keyClick(&w, Qt::Key_B);
             settle();
@@ -6649,7 +6669,7 @@ fi
             QTimer::singleShot(30, &w, [apply]
                                {
                 auto *box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-                CHECK(box && box->windowTitle()=="Shared sound");
+                CHECK(box && box->text().startsWith("Also update these linked sounds?"));
                 box->button(apply?QMessageBox::Yes:QMessageBox::Cancel)->click(); });
             use->click();
             QTest::qWait(80);
@@ -6822,7 +6842,7 @@ fi
 
     static void otherDocks()
     {
-        QSettings prefs("PicoGameEngine", "SceneStudio");
+        auto prefs = workspaceSettings();
         for (auto tool : {&Editor::audioPanel, &Editor::designerPanel, &Editor::helpPanel, &Editor::playInspector})
         {
             {
@@ -6877,7 +6897,9 @@ fi
 
     static void dockRestart()
     {
-        QSettings prefs("PicoGameEngine", "SceneStudio");
+        auto prefs = workspaceSettings();
+        CHECK(QFileInfo(prefs.fileName()).dir().absolutePath() ==
+              QDir(qEnvironmentVariable("XDG_CONFIG_HOME")).filePath("PicoGameEngine"));
         // Tests run with an isolated settings directory. Exercise real closeEvent
         // and constructor serialization, including the native Qt splitter state.
         const QSize desktop(2110, 1398);
@@ -6919,6 +6941,8 @@ fi
             w.resizeDocks({objects, library}, {299, 509}, Qt::Vertical);
             QTest::qWait(250);
             saved = layout(w);
+            if (saved.size() != 5 || library->width() <= 300 || nodes->height() <= 390)
+                qWarning() << "Initial dock layout" << w.size() << saved;
             CHECK(saved.size() == 5 && library->width() > 300 && nodes->height() > 390);
             CHECK(w.close());
         }
@@ -6926,6 +6950,8 @@ fi
             Editor w;
             w.show();
             QTest::qWait(80);
+            if (w.size() != desktop || layout(w) != saved)
+                qWarning() << "Restarted dock layout" << w.size() << layout(w) << "expected" << saved;
             CHECK(w.size() == desktop && layout(w) == saved);
             dragDivider(w, w.nodePanel, -90, true);
             dragDivider(w, w.nodePanel, 90);
@@ -7072,7 +7098,7 @@ fi
             QTimer::singleShot(0, &host, [accept]
                                {
                 auto *box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-                CHECK(box && box->windowTitle()=="Preview Duplicate");
+                CHECK(box && box->text().contains("Existing props and rules stay in place."));
                 CHECK(box->detailedText().contains("(copy)") && box->detailedText().contains("hits=1"));
                 box->button(accept?QMessageBox::Ok:QMessageBox::Cancel)->click(); });
             preview->trigger();
@@ -7123,7 +7149,7 @@ fi
             if (auto *c = dynamic_cast<studio_nodes::Canvas *>(widget); c && !c->eventTools)
                 canvas = c;
         CHECK(canvas && feedback && live && !live->isChecked());
-        const QJsonArray rows{QJsonArray{"signal:ping", "always", "", "add", "coins=1"}};
+        const QJsonArray rows{QJsonValue(QJsonArray{"signal:ping", "always", "", "add", "coins=1"})};
         canvas->append(studio_nodes::fromRules(rows));
         CHECK(host.nodeEditor->pending() && host.scene.rules.isEmpty());
         live->trigger();
@@ -7351,7 +7377,7 @@ fi
         QTimer::singleShot(50, &host, []
                            {
             auto *ask=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-            CHECK(ask && ask->windowTitle()=="Copy prop behavior");
+            CHECK(ask && ask->text().startsWith("Replace the behavior on "));
             ask->button(QMessageBox::Ok)->click(); });
         host.batchProps();
         CHECK(host.scene.objects[1].event.give == "Coin" && host.scene.objects[2].event.give == "Coin");
@@ -7777,10 +7803,18 @@ fi
             recipe[g.fields.first().key] = 100000;
             CHECK(!generatorFor(recipe));
         }
-        QTimer::singleShot(90, [&]
-                           {
-            auto *w = static_cast<Workspace *>(host.findChild<QWidget *>("AssetWorkspace"));
-            CHECK(w && w->state.generating() && w->state.doc.mesh.isEmpty());
+        // openAsset queues startGenerator after constructing the workspace.
+        // On slower runners a timer started before construction can fire first.
+        auto runGenerator = [&host](auto exercise) {
+            QTimer::singleShot(0, &host, [&host, exercise] {
+                auto *w = static_cast<Workspace *>(host.findChild<QWidget *>("AssetWorkspace"));
+                CHECK(w && QTest::qWaitFor([&] { return w->state.generating(); }, 2000));
+                exercise(w);
+            });
+            host.openAsset({}, -1, Editor::AssetTool::Generate);
+        };
+        runGenerator([&](Workspace *w) {
+            CHECK(w->state.doc.mesh.isEmpty());
             auto *kind = w->findChild<QListWidget *>("GeneratorKind");
             auto choose = [kind](const QString &type) {
                 kind->itemClicked(kind->findItems(type, Qt::MatchStartsWith).first());
@@ -7932,34 +7966,30 @@ fi
             CHECK(w->state.doc.generator.isEmpty());
             w->history(false);
             CHECK(w->state.doc.generator["floors"] == 4 && kind->isVisible());
-            w->saveAsset(); });
-        host.openAsset({}, -1, Editor::AssetTool::Generate);
+            w->saveAsset();
+        });
         auto key = host.assets->currentKey();
         CHECK(host.assets->currentName() == "Town hall" && host.assets->categories.get(key) == "Buildings");
         const auto stored = readLibrary().value(key);
         CHECK(Document::fromAsset(stored).generator["seed"] == 17);
         const auto initialCount = host.scene.objects.size();
         QJsonObject sample;
-        QTimer::singleShot(90, [&]
-                           {
-            auto *w = static_cast<Workspace *>(host.findChild<QWidget *>("AssetWorkspace"));
+        runGenerator([&](Workspace *w) {
             w->findChild<QAction *>("GenerateBatch")->trigger();
             auto *list = w->findChild<QListWidget *>("VariationList");
             list->itemClicked(list->item(3));
             sample = w->state.doc.generator;
             CHECK(!sample.isEmpty() && w->placeGenerated);
-            w->findChild<QAction *>("PlaceGenerated")->trigger(); });
-        host.openAsset({}, -1, Editor::AssetTool::Generate);
+            w->findChild<QAction *>("PlaceGenerated")->trigger();
+        });
         CHECK(host.scene.objects.size() == initialCount + 1);
         CHECK(Document::fromAsset(host.library.value(host.scene.objects.last().asset)).generator == sample);
         host.history.undo();
         CHECK(host.scene.objects.size() == initialCount);
-        QTimer::singleShot(90, [&]
-                           {
-            auto *w = static_cast<Workspace *>(host.findChild<QWidget *>("AssetWorkspace"));
+        runGenerator([&](Workspace *w) {
             CHECK(w->state.doc.generator == sample && w->findChild<QListWidget *>("VariationList")->count()==7);
-            w->leave(); });
-        host.openAsset({}, -1, Editor::AssetTool::Generate);
+            w->leave();
+        });
         // The offscreen Qt platform has no native drag loop. Deliver the actual
         // generated MIME payload to the visible scene while the editor is hidden.
         if (QGuiApplication::platformName() == "offscreen")
@@ -7999,16 +8029,14 @@ fi
                     delivered = finish.isAccepted();
                 }
             };
-            QTimer::singleShot(90, [&]
-                               {
-                auto *w = static_cast<Workspace *>(host.findChild<QWidget *>("AssetWorkspace"));
+            runGenerator([&](Workspace *w) {
                 auto card = w->findChild<QListWidget *>("VariationList")->item(1)->data(Qt::UserRole).toJsonObject();
                 auto before = host.library.keys();
                 w->placeRecipe(card,true);
                 CHECK(w->isVisible() && host.scene.objects.size()==initialCount && host.library.keys()==before);
                 cancel = false;
-                w->placeRecipe(card,true); });
-            host.openAsset({}, -1, Editor::AssetTool::Generate);
+                w->placeRecipe(card,true);
+            });
             host.assets->previewDrag = preview;
             CHECK(delivered && host.scene.objects.size() == initialCount + 1);
             host.history.undo();
@@ -8457,7 +8485,7 @@ fi
         QSet<QString> items;
         QString message, ending;
         RuleContext ctx{items, message, ending};
-        QJsonArray rows{QJsonArray{"step", "always", "", "fail", "Try again"}};
+        QJsonArray rows{QJsonValue(QJsonArray{"step", "always", "", "fail", "Try again"})};
         CHECK(validateRules(rows, GameKind::Tiles).isEmpty());
         PlayState state;
         ctx.run(rows, "step", state);
@@ -8883,7 +8911,7 @@ fi
         state.advance(300, event);
         play("sound", "Coin|200|880");
         CHECK(state.effectLeft == 200 && !state.effectPriority);
-        CHECK(!validateRules({QJsonArray{"start", "always", "", "fxPriority", "256"}}, GameKind::Room).isEmpty());
+        CHECK(!validateRules({QJsonValue(QJsonArray{"start", "always", "", "fxPriority", "256"})}, GameKind::Room).isEmpty());
 
         Scene room;
         QString error;
@@ -8961,7 +8989,7 @@ fi
         auto invalid = [&](QString action, QString value)
         {
             const QJsonArray rule{"start", "always", "", action, value};
-            return !validateRules(QJsonArray{rule}, GameKind::Room).isEmpty();
+            return !validateRules(QJsonArray{QJsonValue(rule)}, GameKind::Room).isEmpty();
         };
         CHECK(invalid("attach", id(key) + "|" + id(key)));
         CHECK(!invalid("attach", id(key) + "|" + id(post)));
@@ -9066,7 +9094,7 @@ fi
         const auto returned = map.actorState();
         CHECK(map.restoreActors(contact) && map.actors.first().returning);
         CHECK(map.restoreActors(returned) && map.actors.first().waypoint == 1);
-        CHECK(!map.restoreActors({QJsonArray{4, 1, 1, 0, 9, false}}) && map.actorState() == returned);
+        CHECK(!map.restoreActors({QJsonValue(QJsonArray{4, 1, 1, 0, 9, false})}) && map.actorState() == returned);
         Scene cloud, trip;
         QString error;
         CHECK(readSceneFile(QFINDTESTDATA("../examples/Cloud Run.picoscene"), host.library, cloud).isEmpty());
@@ -9352,7 +9380,7 @@ fi
         }
         for (auto bad : {"a=0", "a=-1", "3=5", "a=3600001", "a=1=1"})
         {
-            QJsonArray invalid{QJsonArray{"start", "always", "", "after", bad}};
+            QJsonArray invalid{QJsonValue(QJsonArray{"start", "always", "", "after", bad})};
             CHECK(!validateRules(invalid, GameKind::Tiles).isEmpty());
         }
         QSet<QString> items{"Lock", "Key"};
@@ -9402,7 +9430,7 @@ fi
         CHECK(ending == "Done" && state.counters.value("coins") == 1);
         for (auto bad : {"coins", "coins=3.5", "2coins=1", "coins=1000000", "coins=1=3"})
         {
-            QJsonArray invalid{QJsonArray{"start", "always", "", "add", bad}};
+            QJsonArray invalid{QJsonValue(QJsonArray{"start", "always", "", "add", bad})};
             CHECK(!validateRules(invalid, GameKind::Room).isEmpty());
         }
     }
@@ -9708,12 +9736,15 @@ int main(int argc, char **argv)
     // The cancel test launches this binary as a disposable Blender stand-in.
     if (argc > 1 && QByteArray(argv[1]) == "--factory-startup")
         return 0;
-    QTemporaryDir tmp;
+    // Match the canonical project paths returned by the editor even when TMPDIR is a symlink.
+    QTemporaryDir tmp(QDir(QDir::temp().canonicalPath()).filePath("studio-tests-XXXXXX"));
     CHECK(tmp.isValid());
     qputenv("XDG_CONFIG_HOME", tmp.path().toUtf8());
     qputenv("XDG_DATA_HOME", tmp.path().toUtf8());
     QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+    prepareWidgetTests();
     QApplication app(argc, argv);
+    setTestFont(app);
     app.setApplicationName("SceneStudioTest-" + QFileInfo(tmp.path()).fileName());
     QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, tmp.path());
     QSettings::setDefaultFormat(QSettings::IniFormat);
