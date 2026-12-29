@@ -36,7 +36,7 @@ tile = [2, 8, 8, 1, 1, pack("<9H", *samples), []]
 env = dict(_levels=0, _terrain=[[0, 0, 0, 1, 0, tile]],
            engine=SimpleNamespace(Sprite3D=Mesh), unpack_from=unpack_from,
            _objects=[], _events={}, _hidden=set(), _arena=None, _x=-3, _z=0,
-           _heading=0, _held=False, _rt=None, _profile=None, _bindings={}, _down=None, _ending="", _eye_offset=1.4, _billboards={},
+           _heading=0, _held=False, _rt=None, _profile=None, _project_keys={}, _bindings={}, _down=None, _ending="", _eye_offset=1.4, _billboards={},
            _dialogue=[], _solid={}, _motions={}, _cues=[], _scale={}, _pages={}, _yaw={}, _tick_audio=lambda vm: None, _tick_timers=lambda vm: False, _feedback=lambda *args: False, _draw=lambda draw: None,
            BUTTON_UP=1, BUTTON_DOWN=2, BUTTON_LEFT=3, BUTTON_RIGHT=4, BUTTON_CENTER=5, BUTTON_BACK=6)
 env.update(vars(math))
@@ -99,3 +99,43 @@ env["_terrain"].append([0, 0, 1, 1, 0, [2, 4, 12, 1, 2, pack("<9H", *samples), [
 for _ in range(2):
     assert height(0, 0) == 9 and height(.75, 0) == 16 and height(0, 3) == 5
     env["_terrain"].reverse()
+
+# Compare every draw call when the grid holds only SD offsets. Two terrain
+# instances share the same samples and must retain their own camera transforms.
+from io import BytesIO
+import json
+records = BytesIO()
+expected = [(m.faces, eye, aim, h) for m, eye, aim, h in calls]
+env.update(json=json, _unpack=lambda data: pack("<HH", 11, 12)*64)
+env["_terrain"] = env["_terrain"][:2]
+tile[6].clear()
+for i in range(16):
+    env["_terrain_chunk"](tile, records.tell())
+    records.write(b'#@land ["colors"]\n')
+calls.clear()
+env["_draw_terrain"](SimpleNamespace(x=0, y=1), records)
+assert [(m.faces, eye, aim, h) for m, eye, aim, h in calls] == expected
+assert all(type(item[2]) is int for item in tile[6])
+
+# Force a fragmented heap. The fallback covers every cell with its original
+# pair of face colors and draws the most distant row first in both directions.
+class SmallMesh(Mesh):
+    def reserve_triangles(self, count):
+        assert count in (128, 16)
+        return count == 16 and super().reserve_triangles(count)
+
+colors = pack("<128H", *range(128))
+reference = [env["_terrain_chunk"](tile, colors, i).faces for i in range(16)]
+env.update(engine=SimpleNamespace(Sprite3D=SmallMesh), collect=lambda: None,
+           Vector=lambda x,z: SimpleNamespace(x=x,y=z), _unpack=lambda data: colors,
+           _terrain=[[0,0,0,1,0,tile]], _x=-3)
+for sign in (1,-1):
+    env["_z"] = -5*sign
+    calls.clear()
+    env["_draw_terrain"](SimpleNamespace(x=0,y=sign), records)
+    assert len(calls) == 16*8
+    chunks = []
+    for start in range(0, len(calls), 8):
+        strips = [m.faces for m, _, _, _ in calls[start:start + 8]]
+        chunks.append(sum(strips[::-sign], []))
+    assert sorted(chunks) == sorted(reference)

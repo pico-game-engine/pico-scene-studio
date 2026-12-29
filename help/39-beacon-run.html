@@ -3,7 +3,7 @@
 <title>Beacon Run – Harbor — World Map, linked prefabs, quest stages, room memory, perception and 3D timelines</title></head>
 <body>
 <h1>Guide a keeper through Beacon Run – Harbor</h1>
-<p>Open <code>examples/Beacon Run - Harbor/Beacon Run - Harbor.picoproject</code> from the Studio source folder. The New Game starter has a separate two-room story. In this example the three rooms form a loop. Use <b>Play Scene</b> from Harbor.</p>
+<p>Open <code>examples/Beacon Run - Harbor/Beacon Run - Harbor.picoproject</code> from the Studio source folder. The Beacon Run example in Project → Examples… has a separate two-room story. In this example the three rooms form a loop. Use <b>Play Scene</b> from Harbor.</p>
 <ol>
 <li>Press <b>E</b> at the crate to sail to Lookout. On PicoCalc use <b>Center</b> for interactions.</li>
 <li>Walk straight ahead with <b>Up</b> until the key disappears and the objective changes to <b>Enter the tower</b>. Stop at the crate.</li>
@@ -14,7 +14,7 @@
 <h2 id="map">Connect rooms in World Map</h2>
 <ol>
 <li>Open Harbor. Choose <b>Project → World Map…</b>. In the <a href="15-workspace.html#tools">Tools dock</a>, select the first crate in the door list.</li>
-<li>Click the Lookout card. You can also select its path and click <b>Set destination</b>. The arrow now points to Lookout. <b>Stay here</b> removes the travel link and keeps the prop event.</li>
+<li>Left-click the Lookout card to link it, or right-click it and choose <b>Set destination</b> with the Lookout path. Press Esc to close the menu without linking. You can also select its path and click <b>Set destination</b>. The arrow now points to Lookout. <b>Stay here</b> removes the travel link and keeps the prop event.</li>
 <li>Set <b>Player start X</b>, <b>Z</b> and <b>Heading</b> for the current room. Click <b>OK</b> and save. To change the arrival point in Lookout, open it in <a href="29-project-browser.html">Project Browser</a> and edit its start.</li>
 </ol>
 <p><img src="images/world-map.png" width="650" alt="Harbor connects to Lookout, Tower and back to Harbor"></p>
@@ -49,8 +49,8 @@
 <h2>Refresh one linked property</h2>
 <ol>
 <li>Insert two linked copies of the same file. Change the rotation of the first copy. In <b>Object Properties → Prefab</b> the rotation appears under <b>Overrides</b>.</li>
-<li>Choose <b>Project → Linked Properties…</b>, then <b>Refresh from Prefab</b>. Choose <b>yaw</b> and the original file. The unchanged instance follows the source. Your local rotation stays in place. Choose <b>Revert Linked Prop</b> and <b>yaw</b> in the same dialog to discard that override.</li>
-<li>Choose <b>Make unique</b> to detach only the selected prop. <b>Undo</b> restores its link.</li>
+<li>Choose <b>Project → Linked Properties…</b> or <b>Linked Properties…</b> in Object Properties. In Tools set <b>Operation</b> to <b>Refresh from Prefab</b>, choose <b>yaw</b> under <b>Property</b> and use <b>Browse…</b> to locate the original file. Click <b>Apply</b> and review the affected props. The unchanged instance follows the source. Your local rotation stays in place. To discard that override, reopen <b>Linked Properties…</b> and apply <b>Revert Linked Prop</b> for <b>yaw</b>.</li>
+<li>Choose <b>Make unique</b> and click <b>Apply</b> to detach only the named prop. <b>Cancel</b> leaves it linked. If you change selection, reselect the named prop before applying. <b>Undo</b> restores its link.</li>
 </ol>
 <p>New links use the source path and part ID. Two files saved from the same prop stay independent. Keep the original filename and location. Inside a project the path is relative, so the project can move as a unit. Older links still work together within a room. They have no file identity for a source refresh.</p>
 <h2 id="timeline">Animate a prop, a camera and a sound cue</h2>

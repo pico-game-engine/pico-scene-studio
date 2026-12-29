@@ -14,6 +14,9 @@ inline QVector<QRectF> obstacles(const Scene &room,const Library &library) {
     bool needed=false;
     for(auto value:room.rules) {
         const auto row=value.toArray();
+        const auto event=row[0].toString();
+        if(event.startsWith("watch:") && QStringList{"look","seen","lost"}.contains(event.section('|',1,1)))
+            needed=true;
         for(int i=3;i<row.size();i+=2) {
             auto op=row[i].toString();
             needed|=op=="guard" || op=="route" || op=="navigate";
@@ -47,9 +50,10 @@ inline QVector<QRectF> obstacles(const Scene &room,const Library &library) {
     return boxes;
 }
 
-inline bool clear(QPointF a,QPointF b,const QVector<QRectF> &boxes) {
+inline bool clear(QPointF a,QPointF b,const QVector<QRectF> &boxes,bool sight=false) {
     const auto d=b-a;
     for(auto &box:boxes) {
+        if(sight && (box.contains(a) || box.contains(b)))continue;
         double lo=0,hi=1;
         auto slab=[&](double x,double dx,double left,double right){
             if(std::abs(dx)<1e-8) return x>=left && x<=right;

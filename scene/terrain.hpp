@@ -17,8 +17,8 @@ struct Terrain {
     int seed = 42, preset = 0;
     QVector<quint16> heights; // centimetres, (cells + 1) squared
     QVector<quint8> paint; // one override per cell, zero for automatic coloring
-    QVector<QVector<pico_studio::v3::Face>> chunks;
-    QVector<pico_studio::v3::Face> faces() const;
+    QVector<QVector<pico_studio::v4::Face>> chunks;
+    QVector<pico_studio::v4::Face> faces() const;
     bool active() const { return !heights.isEmpty(); }
     int index(int x, int z) const { return z * (cells + 1) + x; }
     float y(int x, int z) const { return heights[index(x,z)] * .01f; }

@@ -557,6 +557,13 @@ void decimate(Mesh &m, QSet<int> ids, float percent) {
     require(m.size() < old, "No safe edge collapse. Select more faces.");
 }
 } // namespace
+bool flatRegion(const Mesh &mesh, const QSet<int> &faces) {
+    if (faces.isEmpty()) return false;
+    const V normal = mesh[*faces.begin()].normal();
+    for (int face : faces)
+        if (!(V::dotProduct(normal, mesh[face].normal()) > .9999)) return false;
+    return true;
+}
 void modelTool(Document &doc, Pick &pick, const QString &op, double amount, int axis, quint16 color) {
     Mesh &m = doc.mesh;
     auto ids = pick.faces(m);
@@ -670,8 +677,12 @@ void modelTool(Document &doc, Pick &pick, const QString &op, double amount, int 
         require(amount != 0, "Enter an amount.");
         auto links = adjacency(m, ids);
         V n = m[*ids.begin()].normal(), p = pick.center(m);
-        for (int i : ids)
-            require(V::dotProduct(n, m[i].normal()) > .9999, "Select a flat region with consistent winding.");
+        require(flatRegion(m, ids), "Select a flat region with consistent winding.");
+        // The bounding-box center of a right triangle can lie on its hypotenuse.
+        if (op == "Inset" && ids.size() == 1) {
+            const auto &face = m[*ids.begin()];
+            p = (face.v[0].p + face.v[1].p + face.v[2].p) / 3.f;
+        }
         float radius = 1e20;
         for (auto &[e, list] : links)
             if (list.size() == 1) radius = qMin(radius, p.distanceToLine(e.a, (e.b - e.a).normalized()));

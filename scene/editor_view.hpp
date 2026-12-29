@@ -24,7 +24,7 @@ struct EditorCamera {
     QVector3D offsetAt(QPointF pixel, float depth) const;
 };
 
-class EditorView : public pico_studio::ShadowLevel {
+class EditorView : public pico_studio::v4::ShadowLevel {
   public:
     using ShadowLevel::ShadowLevel;
     void update(Game *game) override;
@@ -42,6 +42,7 @@ class EditorView : public pico_studio::ShadowLevel {
                    quint16 color, const QImage &texture, bool selected);
     void layoutMesh(int index, const Object &object, const Asset &asset, bool selected);
     void finishWireframe(const QColor &ink = QColor("#b1c9cd"));
+    void paintSelection(QPainter &p,const QRect &target,const QSet<int> &items,bool merge=false) const;
     int pick(QPoint pixel) const;
     float depthAt(QPoint pixel) const;
 

@@ -7,7 +7,16 @@
 #include <functional>
 
 struct Controls {
-    QMap<QString,QString> bindings, held;
+    QMap<QString,QString> bindings;
+    QMap<int,QString> project,held;
+    QStringList active() const;
+    // Clear first so a release rule that moves focus cannot release the same action twice.
+    QStringList releaseAll() {
+        const auto names=active();
+        held.clear();
+        return names;
+    }
+    bool mapped(int key) const;
     void bind(const QString &arg);
     QString press(int key);
     QString release(int key);

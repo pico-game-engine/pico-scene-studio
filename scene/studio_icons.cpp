@@ -220,7 +220,23 @@ QIcon commandIcon(QString text) {
         mark("Play Inspector",M::Inspector);
         mark("Stop",M::Stop);
         mark("Audio Studio|Test FX|Sound FX",M::Audio);
+        mark("Expand Graph",M::Expand);
+        mark("Minimap",M::Map);
+        // Keep the cutscene shortcut distinct from the adjacent Presets stack.
+        QPixmap slate(72,72);
+        slate.fill(Qt::transparent);
+        QPainter pen(&slate);
+        pen.scale(3,3);
+        pen.setRenderHint(QPainter::Antialiasing);
+        pen.setPen(QPen(Qt::white,1.7,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+        pen.drawRoundedRect(QRectF(3,9,18,12),1.5,1.5);
+        pen.drawPolygon(QPolygonF{{3,9},{2,5},{20,1.5},{21,5.5}});
+        for(int x:{6,12,18})pen.drawLine(QPointF(x,4.2-(x-6)*.19),QPointF(x-2,8.7-(x-6)*.19));
+        pen.drawPolygon(QPolygonF{{10,12.5},{15,15},{10,17.5}});
+        pen.end();
+        bind("Cutscene Editor",editorToolIcon(slate));
         mark("Music",M::Music);
+        mark("Arrange",M::List);
         mark("MIDI",M::Midi);
         mark("Tracker|Tracker Import",M::Tracker);
         mark("Subgraphs",M::Link);
@@ -255,7 +271,7 @@ QIcon commandIcon(QString text) {
         mark("Arrange Nodes",M::Arrange);
         mark("Cancel|Close|Clear|Clear search|Clear route|None|Clear face tint|Clear parts and poses",M::Close);
         mark("Getting started|Set as opening scene",M::Home);
-        mark("Contents|Article|First steps|Rooms",M::List);
+        mark("Contents|Article|First steps|Rooms|Project Explorer",M::List);
         mark("Floor",M::Floor);mark("Wall",M::Wall);mark("Gem",M::Gem);mark("Player start",M::Flag);
         for(int i=0;i<3;++i) {
             const QString axis=QString("XYZ").mid(i,1);

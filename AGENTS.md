@@ -1,3 +1,15 @@
+# Check the editor design before implementation
+
+Before adding or changing any UI, read the relevant workspace and ribbon help, inspect the closest existing tool in code and in the running editor, and identify which shared components, actions, gestures and draft lifecycle to reuse. Include this comparison in the implementation plan and review. Check every entry point, including secondary tools and shortcuts.
+
+Keep creative work inside the main editor. Use integrated workspaces for dedicated editors, resizable and detachable docks for supporting tools, and inline controls or the inspector for properties. Reuse an existing workspace or dock where it fits. Do not introduce modal editors, stacked dialogs or blocking prompts for routine input, search, validation or navigation. Reserve modal confirmation for decisions that must block an action, such as discarding unsaved work or destructive changes.
+
+Hiding a panel or switching tools must preserve drafts. Pause hidden playback, restore focus on return, and validate the original target before Apply. Test switching, hiding, reopening, cancelling and applying in the running editor, including a changed target, keyboard access, narrow layouts and display scaling. Check that the canvas and other tools stay usable throughout.
+
+# Game presets and examples
+
+Keep New Game presets and new levels empty. Include only the settings and start coordinates the engine needs. Put authored artwork, maps, characters, rules and demonstration content in Examples. Verify both the saved project and first frame of Play, including levels added to another game type.
+
 # Direct access to editors
 
 When an item has a dedicated editor, offer a clearly named right-click shortcut on the item wherever it appears. Open the exact item, clip, layer or rule the user clicked, even if a different item was selected. Reuse the same action, validation, Undo, Apply and Cancel behavior as the normal editor entry point. Keep existing menu commands available. Support the Menu key or Shift+F10 for keyboard access.

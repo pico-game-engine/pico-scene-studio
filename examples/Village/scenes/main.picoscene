@@ -1,0 +1,280 @@
+{
+    "assetProject": "db200feb-3ee7-4b70-ac15-6015390ca20d",
+    "imports": {
+        "import-0119bd1a3fa1467e4df7232bd3537443aa6390e76da6bb70f18de820665541a9": {
+            "$asset": "8f10b4c1550817e6a633112c83b3f6d04a3b202ef69bc344da59ffd9a3a6109e"
+        },
+        "import-12807c42e41458f14aa4c66434e3b999c7a9c65156f4ebdf76197184aff84243": {
+            "$asset": "a9a7b4621a62e671c2ed56a5135b26de72567c632dc56a4a5dfa9b6ce0dd07c0"
+        },
+        "import-17fd80ffc002ac0b42c7b656c14b2fc51db3dfbbad321417a743ae9a8d27aaf9": {
+            "$asset": "0d180d6c3c4f94df467a7265f65d4a4a80063f3d371bf72c49398fd11aa039a0"
+        },
+        "import-30221f02904ffb8619a163dff81a2eecac5e33b73219b420e8ee43d49a3009a4": {
+            "$asset": "fe159d0438f98d05d982342230491841bf173125cd62eefd2040e221f8020b52"
+        },
+        "import-838181e013c4da20534c95b2ffdee98aaa63167f4fbab5e067bc54e768e176a2": {
+            "$asset": "d1cb27d808bcf5f7a5a0e20f6df29f697566e559b80fc9145dde7f7811dea75e"
+        },
+        "import-92b0fa81ac22c6756cca316f0a14a87c827c5f89aeaa3cf2104f1717662eaf7a": {
+            "$asset": "a6c513e9ce5e7c86d82049493aa8a8402ea349dda0a82df3e681860dd2c41d14"
+        },
+        "import-9423842691b3433b0db315ae18292eec535d297df1192869a09a1fe96a1636df": {
+            "$asset": "90e8f1e14000aa5839a86230a2feeb22de128acb24215b38351dcf7e3253d190"
+        },
+        "import-a394e36884151c6bcb3c172d442643cdfbbdfc0c2fac9e81e30f056bc01d64c3": {
+            "$asset": "a245d51107f6ff2d20ef99c04e9d861a380f2206ef4a1ee486822e9ccaf3fd4a"
+        },
+        "import-d6c6c864f476c4f94d1d45723683dba2d4e1b284145258c159cacd25b61e2a75": {
+            "$asset": "2e279b5e73d9684369a91d0452097a7a2f7d8716a6795b388355761a8f3e3079"
+        },
+        "import-e48f1fa30d59ccf9abcde33d33fc455658f6c2f3e74569f89df4ebb68e0c2265": {
+            "$asset": "53c5602610bd9b5b751ef1f8a76fddac3ae6b6c5ad853b4023877394e09848f8"
+        }
+    },
+    "nodeLayout": {
+        "$asset": "4d4d2ccbf4d75cd663348abfcdde7ab817958d5fa5f3d6088f915638895517f7"
+    },
+    "objects": [
+        {
+            "angle": 90,
+            "asset": "import-30221f02904ffb8619a163dff81a2eecac5e33b73219b420e8ee43d49a3009a4",
+            "event": {
+                "destination": "",
+                "finish": false,
+                "give": "Pass",
+                "id": "15e723aa-6dcf-4f16-9f0b-15765fcab2e6",
+                "message": "Royal notice: take one pass. Two would be treason.",
+                "once": true,
+                "otherwise": "",
+                "prompt": "Read notice",
+                "remove": false,
+                "required": "",
+                "sound": false,
+                "trigger": "interact"
+            },
+            "objectId": "033f5a18-65a1-45d0-b83e-1a4a85dd61d5",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                1,
+                1,
+                1
+            ],
+            "x": -4.599999904632568,
+            "y": 0,
+            "z": -1.2200000286102295
+        },
+        {
+            "angle": 0,
+            "asset": "import-17fd80ffc002ac0b42c7b656c14b2fc51db3dfbbad321417a743ae9a8d27aaf9",
+            "objectId": "b2f0edf5-af19-4486-b8db-f7ede5fc7936",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                1,
+                1,
+                1
+            ],
+            "x": 1,
+            "y": 0,
+            "z": -5
+        },
+        {
+            "angle": 180,
+            "asset": "import-9423842691b3433b0db315ae18292eec535d297df1192869a09a1fe96a1636df",
+            "objectId": "237a409a-d521-42bb-b0a7-8b7ae71a7310",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                1,
+                1,
+                1
+            ],
+            "x": 6,
+            "y": 0,
+            "z": 5
+        },
+        {
+            "angle": 180,
+            "asset": "import-a394e36884151c6bcb3c172d442643cdfbbdfc0c2fac9e81e30f056bc01d64c3",
+            "objectId": "eb82f374-970e-43b4-ab51-56fb5d03929a",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                1,
+                1,
+                1
+            ],
+            "x": -1,
+            "y": 0,
+            "z": 4
+        },
+        {
+            "angle": 90,
+            "asset": "import-e48f1fa30d59ccf9abcde33d33fc455658f6c2f3e74569f89df4ebb68e0c2265",
+            "objectId": "fd05024c-bf3d-4c0b-8984-0df3e231f34b",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                1,
+                1,
+                1
+            ],
+            "x": 10,
+            "y": 0,
+            "z": 0
+        },
+        {
+            "angle": 90,
+            "asset": "import-92b0fa81ac22c6756cca316f0a14a87c827c5f89aeaa3cf2104f1717662eaf7a",
+            "objectId": "e1703638-8fed-4fff-bd52-4fd32442983d",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                1,
+                1,
+                1
+            ],
+            "x": 10,
+            "y": 0,
+            "z": -3.5
+        },
+        {
+            "angle": 90,
+            "asset": "import-92b0fa81ac22c6756cca316f0a14a87c827c5f89aeaa3cf2104f1717662eaf7a",
+            "objectId": "385f049f-ce31-41ca-a0ad-70b884435a35",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                1,
+                1,
+                1
+            ],
+            "x": 10,
+            "y": 0,
+            "z": 3.5
+        },
+        {
+            "angle": 90,
+            "asset": "import-d6c6c864f476c4f94d1d45723683dba2d4e1b284145258c159cacd25b61e2a75",
+            "objectId": "9e56e577-ffba-4951-9d32-1e06a6d47d5c",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                1,
+                1,
+                1
+            ],
+            "x": 5,
+            "y": 0,
+            "z": -2
+        },
+        {
+            "angle": 0,
+            "asset": "import-838181e013c4da20534c95b2ffdee98aaa63167f4fbab5e067bc54e768e176a2",
+            "objectId": "927c978c-3573-4023-aacc-b2306618c0f8",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                1,
+                1,
+                1
+            ],
+            "x": 1,
+            "y": 0,
+            "z": 2
+        },
+        {
+            "angle": 0,
+            "asset": "import-0119bd1a3fa1467e4df7232bd3537443aa6390e76da6bb70f18de820665541a9",
+            "objectId": "4651a20c-5936-4834-ac47-3188bef5688e",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                1,
+                1,
+                1
+            ],
+            "x": -4,
+            "y": 0,
+            "z": -4
+        },
+        {
+            "angle": 0,
+            "asset": "import-0119bd1a3fa1467e4df7232bd3537443aa6390e76da6bb70f18de820665541a9",
+            "objectId": "a039b82d-5694-4d2a-8b69-95dca632bab2",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                1,
+                1,
+                1
+            ],
+            "x": 7,
+            "y": 0,
+            "z": -6
+        },
+        {
+            "angle": 0,
+            "asset": "import-0119bd1a3fa1467e4df7232bd3537443aa6390e76da6bb70f18de820665541a9",
+            "objectId": "4f104634-daba-44f1-93b3-fdb1777c55ba",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                1,
+                1,
+                1
+            ],
+            "x": -5,
+            "y": 0,
+            "z": 5
+        },
+        {
+            "angle": 90,
+            "asset": "import-12807c42e41458f14aa4c66434e3b999c7a9c65156f4ebdf76197184aff84243",
+            "event": {
+                "destination": "",
+                "finish": false,
+                "give": "Seal",
+                "id": "3510c614-9917-4a18-8f15-366a45414b29",
+                "message": "Stamped. Now you may legally stand here.",
+                "once": false,
+                "otherwise": "Read the notice first.",
+                "prompt": "Show pass",
+                "remove": false,
+                "required": "Pass",
+                "sound": false,
+                "trigger": "interact"
+            },
+            "objectId": "dfe9c9c4-d7d6-4cb9-a07e-ff8ed99c1e24",
+            "rotationX": 0,
+            "rotationZ": 0,
+            "scale": [
+                1,
+                1,
+                1
+            ],
+            "x": -2,
+            "y": 0,
+            "z": 0
+        }
+    ],
+    "rules": [
+        [
+            "start",
+            "always",
+            "",
+            "stream",
+            "24"
+        ]
+    ],
+    "sceneVersion": 7,
+    "shadows": true,
+    "spawn": {
+        "angle": 0,
+        "x": -6,
+        "z": 0
+    },
+    "version": 11
+}

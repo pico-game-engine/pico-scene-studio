@@ -35,11 +35,31 @@ def wait_for(studio, predicate):
 
 
 def debug(s):
-    s.call("project.create", path="debug", starter="tiles")
+    s.call("project.create", path="debug", example="tiles")
     steps = [("trigger", "start", ""), ("condition", "always", ""),
              ("action", "add", "count=1"), ("action", "add", "count=2")]
     s.edit("graph.apply", nodes=[dict(type=t, op=o, value=v, input=min(i-1, 1), x=222*i, y=100)
                                  for i, (t, o, v) in enumerate(steps)])
+    original = s.call("graph.list")["nodes"]
+    assert s.call("graph.open_editor", index=2, direction="upstream", preview=True)["indices"] == [0,1,2]
+    assert s.call("graph.open_editor", index=1, direction="downstream")["indices"] == [1,2,3]
+    assert s.call("graph.list", project=True, search="count=2")["results"][0]["index"] == 3
+    reject(s.call, "graph.open_editor", index=1, direction="both")
+    reject(s.call, "studio.panels", nodeGrid=0)
+    grid = s.call("studio.panels", nodeGrid=24, snapNodes=True)
+    assert grid["nodeGrid"] == 24 and grid["snapNodes"]
+    move = dict(index=1, indices=[2,3], x=251, y=130, grid=24)
+    reject(s.edit,"graph.update_node", **dict(move, grid=-1))
+    reject(s.edit,"graph.update_node", **dict(move, indices=[2,8]))
+    planned = s.edit("graph.update_node", preview=True, **move)["nodes"]
+    assert planned[1]["x"] == 240 and planned[1]["y"] == 120
+    assert planned[3]["x"] == 684 and planned[0] == original[0]
+    assert s.call("graph.list")["nodes"] == original
+    s.edit("graph.update_node", **move)
+    assert s.call("graph.list")["nodes"] == planned
+    s.edit("studio.undo")
+    assert s.call("graph.list")["nodes"] == original
+    s.call("studio.panels", snapNodes=False)
     reject(s.edit, "play.breakpoint", row=3)
     reject(s.call, "play.breakpoint", operation="resume")
     assert s.edit("play.breakpoint", row=1, preview=True)["breakpoint"] == 0
@@ -82,6 +102,7 @@ def clips(s):
         assert s.call("graph.list")["nodes"] == before
         s.edit(add, trigger=trigger, clip=original)
         nodes = s.call("graph.list")["nodes"]
+        assert len(nodes)-1 in s.call("graph.list", search="Draft")["matches"]
         target = nodes[-1]["nodeId"]
         reject(s.edit, edit, nodeId=nodes[0]["nodeId"], clip=clip)
         reject(s.edit, edit, nodeId=target, clip="invalid")
@@ -117,17 +138,27 @@ def deliver(s, folder, name, play):
     assert play("reopened") == trace
     assert s.call("build.check")["bytes"] > 0
     archive = folder / (name + ".zip")
-    assert s.call("build.package", path=archive.name)["bytes"] == archive.stat().st_size
+    result = s.call("build.package", path=archive.name)
+    assert result["bytes"] == archive.stat().st_size
+    preview = s.edit("build.install")
+    assert result["digest"] == preview["digest"] and not preview["installed"]
     with zipfile.ZipFile(archive) as package:
         assert package.testzip() is None
-        assert f"picoware/apps/games/Game_{name}.py" in package.namelist()
+        base = f"picoware/apps/games/Game_{name}"
+        ext = ".mpy" if result["compiled"] else ".py"
+        assert set(package.namelist()) == {base+ext, base+".dat", "README.txt"}
+        assert result["dataBytes"] == len(package.read(base+".dat")) > 0
+        assert result["moduleBytes"] == len(package.read(base+ext)) > 0
+        assert b"#@start " not in package.read(base+ext)
+        if result["compiled"]:
+            assert package.read(base+ext).startswith(b"M\x06")
     if len(sys.argv) > 2:
         with (Path(sys.argv[2]) / archive.name).open("xb") as out:
             out.write(archive.read_bytes())
 
 
 def tiles(s, folder):
-    s.call("project.create", path="tiles", starter="tiles")
+    s.call("project.create", path="tiles", example="tiles")
     s.edit("tiles.edit", sound=False)
     music, fx = clips(s)
     finish = [("trigger", "pickup", ""), ("condition", "score", "4"), ("action", "stopMusic", "")]
@@ -162,7 +193,7 @@ def tiles(s, folder):
 
 
 def door(s, folder, fx):
-    s.call("project.create", path="keydoor", starter="keydoor")
+    s.call("project.create", path="keydoor", example="keydoor")
     props = {o["event"]["id"]: o["objectId"] for o in s.call("scene.inspect")["document"]["objects"] if "event" in o}
     s.edit("object.update", id=props["key"], properties=dict(x=.15, z=0))
     for outcome in ("denied", "success"):

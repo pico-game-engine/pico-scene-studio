@@ -8,18 +8,19 @@
 class TrackPlayer {
     struct Channel {
         QBuffer pcm;
+        std::unique_ptr<QIODevice> timeline;
         std::unique_ptr<QAudioSink> output;
         QTimer repeat;
         int serial=0;
         QString track;
-        void play(QString value,int version,bool loop,QString chip="studio");
+        void play(QString value,int version,bool loop,QString chip="studio",int startTick=0);
     };
     Channel music, effect;
   public:
     static QString status();
-    static QByteArray render(const QString &value,int rate,int channels);
+    static QByteArray render(const QString &value,int rate,int channels,int startTick=0);
     void sync(const PlayState &state);
-    void preview(const QString &value,QString chip="studio");
+    void preview(const QString &value,QString chip="studio",int startTick=0);
     void stop();
 };
 // One device stream for all held MIDI keys.

@@ -2,6 +2,11 @@
 <html lang="en"><head><meta charset="utf-8"><title>Animate model parts and poses in the Asset Editor</title></head>
 <body>
 <h1>Animate a tree</h1>
+<h2>Render a pose sequence for a 2D game</h2>
+<ol>
+<li>Under <b>Animation</b>, click <b>Create 2D animation…</b>. Choose <b>Animation poses</b> or a <b>Turntable</b> for a single pose.</li>
+<li>Click <b>Edit frames</b>. The <a href="57-sprite-animator.html">Sprite Animator</a> shows the rendered frames in order. Paint corrections, then choose <b>Export sheet…</b> to keep a PNG copy or <b>Save sprite…</b> for editable layers. The mesh remains editable.</li>
+</ol>
 <h2>Remove one animation part</h2>
 <ol>
 <li>Select the part under <b>Animation</b> and click <b>Remove Part…</b>. The root Model must stay.</li>
@@ -11,7 +16,7 @@
 <ol>
 <li>Choose <b>Design → Asset Editor</b> and <b>File → New</b>. Pick brown, choose <b>Cylinder</b>, set <b>Size</b> to 0.38 and click <b>Replace</b>. Choose <b>Scale</b>, set Y to 3 and click <b>Apply transform</b>.</li>
 <li>Choose <b>Select</b> on the <b>Model</b> toolbar. Pick green, choose <b>Cone</b>, enter <b>Size</b> 1.65 and Y 0.8, then click <b>Add</b>. The new crown is selected.</li>
-<li>Open <b>Animation</b> and click <b>Create from selection</b>. Name the part <b>Crown</b> and click <b>Update part</b>.</li>
+<li>Open <b>Animation</b> and click <b>Create from selection</b>. Name the part <b>Crown</b> and click <b>Update part</b>. The selected part has an amber outline along its visible edges.</li>
 <li>In <b>Tools</b>, scroll down to <b>Motion preset</b>. Choose <b>Sway</b>, axis Z and strength 12. Click <b>Apply motion</b> on the toolbar and <b>Play</b> below the canvas. The crown sways around its lower pivot while the trunk stays still. A single pose expands to eight.</li>
 <li>While the crown sways, type <b>Canopy</b> in the part name field. The new name stays in the field as poses change. Click <b>Update part</b> to apply the name and pause playback. The parts list now shows Canopy.</li>
 <li>With playback paused, use the arrows to step through poses. <b>Play</b> and <b>Pause</b> control the preview. <b>File → Save Project…</b> keeps the rest mesh, part assignments and poses. In the <b>Create</b> group on the <b>Animation</b> toolbar, choose <a href="27-billboards.html">Bake in Studio</a> or <a href="27-billboards.html#blender">Bake in Blender…</a> to use the motion in a game.</li>

@@ -1,14 +1,27 @@
+#include "king.hpp"
+#include "adventure_debug.hpp"
+#include "sprite_studio.hpp"
+#include "king_workspace.hpp"
+#include "adventure_motion.hpp"
+#include "adventure_cinema.hpp"
+#include "adventure_dialogue.hpp"
+#include <QToolBar>
 #include "editor_settings.hpp"
+#include "play_collision.hpp"
+#include "input_map.hpp"
 #include "midi.hpp"
 #include "tracker.hpp"
 #include "item_shortcuts.hpp"
 #include "project_assets.hpp"
+#include "project_explorer.hpp"
+#include "shared_audio.hpp"
 #include "project_dashboard.hpp"
 #include <QRegularExpression>
 #include "tool_form.hpp"
 #include "studio_icons.hpp"
 #include <QScopedValueRollback>
 #include "game_flow.hpp"
+#include "flow_progress.hpp"
 #include "play_media.hpp"
 #include "project_checks.hpp"
 #include "node_presets.hpp"
@@ -38,6 +51,7 @@
 #include "save_path.hpp"
 #include "gameplay.hpp"
 #include "node_editor.hpp"
+#include "cutscene_editor.hpp"
 #include "prefabs.hpp"
 #include "gpu_raster.hpp"
 #include "viewport.hpp"
@@ -60,6 +74,7 @@
 #include <QDesktopServices>
 #include <QUrl>
 #include "tile_workspace.hpp"
+#include "rhythm.hpp"
 #include "asset_workspace.hpp"
 #include "blender.hpp"
 #include "asset_catalog.hpp"
@@ -105,6 +120,7 @@
 #include <QVBoxLayout>
 #include <QUndoStack>
 #include <QMimeData>
+#include <QDrag>
 #include <cmath>
 
 // The caller applies the first edit. Undo and subsequent redo swap the saved state.
@@ -121,6 +137,12 @@ class SceneEdit : public QUndoCommand {
     std::function<void()> swapState;
     bool first = true;
 };
+
+// Honor the test profile's INI format and path. The two-name constructor
+// always uses native storage, including the shared Windows registry.
+static QSettings workspaceSettings() {
+    return QSettings(QSettings::defaultFormat(), QSettings::UserScope, "PicoGameEngine", "SceneStudio");
+}
 
 class ObjectInspector;
 class Editor : public QMainWindow {
@@ -150,6 +172,7 @@ class Editor : public QMainWindow {
     void openDocument(const QString &path);
     void importFiles(const QStringList &paths);
     void welcome(bool startup = false);
+    QString reviewRecovery(const QString &target,const QString &root,const QJsonObject &ticket,QJsonObject &report);
     void recoverScene(SceneRecovery copy,Scene incoming,const QString &original,const QString &manifest,const QJsonObject &draft);
 
   protected:
@@ -158,11 +181,11 @@ class Editor : public QMainWindow {
             recovery.clear();
             releasePlayWindow();
             if (editLayout) changeMode(Preview::Editing);
-            QSettings settings("PicoGameEngine", "SceneStudio");
+            auto settings = workspaceSettings();
             for (auto *panel : panels)
                 settings.setValue("panels/" + panel->objectName(), panel->state());
-            settings.setValue("canvas/docks", tileWorkspace ? meshLayout : saveState(1));
-            settings.setValue("canvas/size", tileWorkspace ? meshSize : size());
+            settings.setValue("canvas/docks", (tileWorkspace || kingWorkspace) ? meshLayout : saveState(1));
+            settings.setValue("canvas/size", (tileWorkspace || kingWorkspace) ? meshSize : size());
             settings.setValue("canvas/quad", quad->isChecked());
             settings.setValue("canvas/restoreMap", restoreMapAfterQuad);
             event->accept();
@@ -172,7 +195,7 @@ class Editor : public QMainWindow {
 
   private:
     Library library = readLibrary();
-    Scene scene = starterScene();
+    Scene scene;
     QString file, project;
     void newProject(bool useCurrent, Starter starter = Starter::Room, QString folder = {},
                     const QJsonObject &metadata = {{"board","auto"}});
@@ -182,6 +205,10 @@ class Editor : public QMainWindow {
     QString breakDescription;
     std::function<void(const QString &)> breakCommand;
     TileWorkspace *tileWorkspace = nullptr;
+    king::Workspace *kingWorkspace = nullptr;
+    QList<QAction*> adventureCommands;
+    QAction *newLevelAction=nullptr,*backgroundAction=nullptr,*playRoomAction=nullptr;
+    QString editAdventure(const QJsonObject &draft,bool preview=false);
     QByteArray meshLayout;
     QSize meshSize;
     QByteArray startupLayout;
@@ -203,19 +230,24 @@ class Editor : public QMainWindow {
                            bool preview,QJsonObject &report);
     QString copyBehavior(int source,bool preview,QJsonObject *plan=nullptr);
     QString pasteBehavior(const QSet<int> &targets,ObjectEvent event,QUuid source,const QJsonArray &rules,bool preview,const QJsonArray &layout={},QJsonObject *plan=nullptr);
+    author::Workspace::GeneratorSession generatorSession;
     void openAsset(QString key = {}, int instance = -1, AssetTool tool = AssetTool::Edit);
     int objectTextEdit=-1;
     QVector<int> itemConsumers;
     QString originalItem;
+    QString updateStart(const Scene &draft,bool previewOnly);
+    QString assetIssue(const Object &o,const QString &asset) const;
+    QString removeComponent(int index,const QString &key,bool previewOnly);
     void changeObjectEvent(int index,const ObjectEvent &next,bool continuing,bool rename);
     QString writeManifest(const QString &manifest,const QString &key,QJsonValue value);
+    void editInputs(const QString &action);
     bool updateManifest(const QString &manifest, const QString &key, QJsonValue value);
     QPushButton *objectNodes;
     enum class BuildTarget { AppFile, Package, Device, Test, Check };
     QDockWidget *problems=nullptr,*roomsDock=nullptr;
     QTreeWidget *problemList=nullptr;
     QLabel *problemSummary=nullptr;
-    QPushButton *health=nullptr,*retryButton=nullptr;
+    QPushButton *health=nullptr,*retryButton=nullptr,*dismissButton=nullptr;
     QTimer reviewDelay;
     int revision=0;
     QString retryLabel;
@@ -223,6 +255,7 @@ class Editor : public QMainWindow {
     QList<studio_checks::Issue> issues;
     QString lastFailure;
     void setupProblems(QMenu *viewMenu);
+    void dismissFailure();
     void scanProblems();
     void locateIssue(studio_checks::Issue issue);
     void refreshHealth();
@@ -243,10 +276,10 @@ class Editor : public QMainWindow {
     QUuid prefabKey(const QString &path,QUuid part) const;
     QString prepareLinked(Scene &draft,const QString &operation,int &count,const QString &property={},const QString &path={});
     void applyLinked(Scene draft);
-    void createLevel(bool duplicate);
+    void createLevel(bool duplicate,QString source={},QString group={});
     QString removeLevel(const QString &relative,bool preview,QJsonObject &result);
     QString removeProps(bool preview);
-    QString writeLevel(QString name,bool duplicate,QString &relative,bool preview);
+    QString writeLevel(QString name,bool duplicate,QString &relative,bool preview,QString source={},QString group={},QString kind={});
     QString currentWorld(PlayWorld &source,Library &assets) const;
     QString applyHud(const ItemIndicator &hud);
     void applyWorldMap(Scene draft);
@@ -258,7 +291,23 @@ class Editor : public QMainWindow {
     int checkRevision = -1, packageRevision = -1;
     QString packagePath;
     void setupDebug(QWidget *inspector,QVBoxLayout *layout);
-    QListWidget *roomList=nullptr;
+    ProjectExplorer *explorer=nullptr;
+    struct LevelView {
+        LayoutView::Framing map;
+        QList<Preview::Framing> views;
+        QList<QUuid> selected;
+        QUuid active;
+        bool player=false;
+    };
+    QMap<QString,LevelView> levelViews;
+    void rememberView();
+    void restoreView();
+    void projectAction(QString action,QJsonObject item);
+    QJsonObject explorerFlow() const;
+    bool event(QEvent *event) override {
+        if(event->type()==QEvent::ModifiedChange && explorer)explorer->setDirty(isWindowModified());
+        return QMainWindow::event(event);
+    }
     QSet<QDockWidget*> folded;
     QList<QAction*> foldedPanels;
     QAction *focusGame=nullptr;
@@ -273,12 +322,13 @@ class Editor : public QMainWindow {
     bool quickPackage=false;
     SceneRecovery recovery;
     bool recovered = false;
-    QAction *startGame, *openFile, *firstSteps, *walkthroughAction;
+    QAction *startGame, *exampleGames, *openFile, *firstSteps, *walkthroughAction;
     QVector<TourStep> walkthrough;
     QPointer<FirstGame> currentTour;
     QList<QAction *> projectActions;
     void archiveProject();
-    void showProjectAssets(const QString &source);
+    QString writeProjectArchive(const QString &path,const QStringList &files,bool includeRecovery,bool preview=false);
+    void showProjectAssets(const QString &source,QString preferred={});
     QString shareGraph(const QJsonObject &request,QJsonObject &result);
     void shareGraphDialog();
     QString manageAsset(const QString &source,const QJsonObject &request,QJsonObject &result);
@@ -287,6 +337,7 @@ class Editor : public QMainWindow {
     QAction *projectAssetsAction,*upgradeAction;
     void buildApp(BuildTarget target = BuildTarget::AppFile);
     void showBuildOutput();
+    void adventureBuildResult(const QJsonObject &result,bool check,const QString &path);
     QString buildLog, lastOutput;
     QDialog *buildWindow = nullptr;
     QPlainTextEdit *buildText = nullptr;
@@ -299,7 +350,7 @@ class Editor : public QMainWindow {
     QUndoStack history;
     SelectionView *gestureView = nullptr;
     bool graphAfterGesture = false;
-    bool gestureRecorded = false;
+    std::unique_ptr<SceneEdit> gestureEdit;
     void beforeEdit(const QString &label, bool gesture = false);
     bool placeAsset(const QString &key, QVector3D point);
     int duplicateSelection(bool dragging,QJsonObject *preview=nullptr);
@@ -307,6 +358,10 @@ class Editor : public QMainWindow {
     double snapStep = 0;
     double snapped(double value) const {
         return snapStep ? std::round(value / snapStep) * snapStep : value;
+    }
+    QPointF placementXZ(QPointF p) const {
+        return {std::clamp(snapped(p.x()),-double(worldRadius),double(worldRadius)),
+                std::clamp(snapped(p.y()),-double(worldRadius),double(worldRadius))};
     }
     QLabel *objectHeading, *positionScope, *activeTransform;
     QAction *quad;
@@ -316,14 +371,26 @@ class Editor : public QMainWindow {
     void setupTerrain();
     void resnap(const Scene &previous, const QSet<int> &skip={});
     void showTerrain();
-    CanvasPanel *libraryPanel, *inspectorPanel, *nodePanel, *audioPanel, *designerPanel, *helpPanel = nullptr;
+    CanvasPanel *libraryPanel, *inspectorPanel, *nodePanel, *audioPanel, *cutscenePanel, *designerPanel, *helpPanel = nullptr;
     audio_studio::Workspace *audio;
-    ToolShelf *toolShelf;
+    project_assets::ClipUndo clipUndo;
+    QString currentClipId;
+    QString clipCommand(const QJsonObject &request,QJsonObject &reply);
+    void showSharedClips(audio_studio::Clip clip,QJsonObject source={});
+    void bindAudio();
+    ToolShelf *toolShelf,*spriteShelf;
+    void newSprite();
     CanvasPanel *playInspector;
+    QStackedWidget *inspectionPages=nullptr;
+    QWidget *sceneInspectorPage=nullptr;
     QList<CanvasPanel*> sharedPanels;
     NodeEditor *nodeEditor = nullptr;
     bool openingFlowLevel=false;
     bool applyNodes(bool includeFlow=true,QString task={});
+    QString graphDraftIssue() const;
+    void setTileRules(const QJsonArray &rules);
+    QString changeBeat(TileGame &draft,const QJsonObject &options,bool commit);
+    QString openBeatAudio(QString event);
     void commitGameplay(const QJsonArray &rules, const QJsonArray &layout,
                         const std::optional<ArenaRules> &arena);
     QList<CanvasPanel *> panels;
@@ -443,6 +510,7 @@ class Editor : public QMainWindow {
     void edit(bool objectsChanged = false);
     void resetScene();
     void changeMode(Preview::Mode next);
+    QDialog *pendingRoomTool() const;
     bool canReplace();
     void finishSave(const QString &path);
     bool save(bool choose);
@@ -520,13 +588,7 @@ Editor::Editor() {
     files->addAction("&New", QKeySequence::New, this, [this] {
         if (!canReplace())
             return;
-        scene = Scene{};
-        layoutView->frameContents();
-        project.clear();
-        file.clear();
-        resetScene();
-        setWindowModified(false);
-        title();
+        setDocument(Scene{},{},{});
     });
     openFile = files->addAction("&Open…", QKeySequence::Open, this, [this] {
         const auto path =
@@ -539,6 +601,10 @@ Editor::Editor() {
     files->addAction("Save &as…", QKeySequence::SaveAs, this, [this] { save(true); });
     auto *generateAsset = files->addAction(author::icon(author::Icon::Mesh), "Generate Asset…", this,
                                           [this] { openAsset({}, -1, AssetTool::Generate); });
+    auto *spriteAction=files->addAction(author::icon(author::Icon::Pencil),"Sprite Animator…");
+    spriteAction->setObjectName("SpriteAnimator");
+    spriteAction->setShortcut(QKeySequence("Ctrl+Shift+A"));
+    spriteAction->setToolTip("Draw an animation, import a PNG sheet or render a 3D model into editable frames");
     meshCommands << generateAsset;
     auto *exportAction = new QAction("Export C++ header…", this);
     connect(exportAction,&QAction::triggered,this,&Editor::exportHeader);
@@ -551,44 +617,63 @@ Editor::Editor() {
     dashboardAction=projects->addAction("Project Dashboard",this,&Editor::openDashboard);
     dashboardAction->setObjectName("DashboardAction");
     dashboardAction->setShortcut(QKeySequence("Ctrl+Shift+Home"));
-    startGame = projects->addAction("New Game…", this, [this] {
-        if (const auto game = chooseNewGame(this)) {
-            const auto prior=project;
-            newProject(false,game->starter,game->folder,game->metadata);
-            if(game->play && !project.isEmpty() && project!=prior) togglePlayAction->trigger();
-        }
-    });
+    auto chooseProject=[this](ProjectCatalog catalog,QString initial={}) {
+        chooseNewGame(this,catalog,initial,[this](const NewGame &game)->QString {
+            if(!canReplace())return "The current project is still open.";
+            QString manifest;
+            auto issue=createGame(game,library,manifest);
+            if(!issue.isEmpty())return issue;
+            openDocument(manifest);
+            if(game.play && project==manifest) {
+                if(game.packagedExample())
+                    toolsForRibbon.game->trigger();
+                else togglePlayAction->trigger();
+            }
+            return {};
+        });
+    };
+    startGame=projects->addAction("New Game…",this,[chooseProject]{chooseProject(ProjectCatalog::Presets);});
+    exampleGames=projects->addAction("Examples…",this,[chooseProject]{chooseProject(ProjectCatalog::Examples);});
     projects->addSeparator();
     projects->addAction("Share Scene Rules…",this,[this]{shareGraphDialog();});
-    projects->addAction("PicoTennis Example…",this,[this] {
-        const auto folder=QFileDialog::getSaveFileName(this,"Name the new tennis project folder","PicoTennis");
-        if(folder.isEmpty() || !canReplace()) return;
-        QString manifest;
-        const auto issue=createTennisExample(folder,manifest);
-        if(!issue.isEmpty()) QMessageBox::warning(this,"PicoTennis",issue);
-        else openDocument(manifest);
-    });
-    projects->addAction("New One-Room Project…", this, [this] { newProject(false); });
-    projects->addAction("New Key and Door Project…", this, [this] { newProject(false, Starter::KeyDoor); });
-    projects->addAction("New 2D Collection Game…", this, [this] { newProject(false, Starter::Tiles); });
-    projects->addAction("New 3D Exploration Game…", this, [this] { newProject(false, Starter::Exploration); });
-    projects->addSeparator();
+    projects->addSection("Examples");
+    projects->addAction("A Slightly Dead King…", this, [this] { king::open(this); });
+    auto example=[this,projects,chooseProject](QString name,QString id) {
+        projects->addAction(name,this,[chooseProject,id]{chooseProject(ProjectCatalog::Examples,id);});
+    };
+    example("A Slightly Dead King Project…","king");
+    example("PicoTennis Example…","picoTennis");
+    example("One Room Example…","room");
+    example("Key and Door Example…","keydoor");
+    example("Gem Trail Example…","tiles");
+    example("Beacon Run Example…","exploration");
+    projects->addSection("Project");
     projects->addAction("Create Project from Current Scene…", this, [this] { newProject(true); });
     actions.world=projects->addAction("World Map…");
     actions.browser=projects->addAction("Project Browser…");
-    projectActions << actions.world << actions.browser;
-    projectActions << projects->addAction("New level…",this,[this]{createLevel(false);});
+    projectActions << actions.world;
+    newLevelAction=projects->addAction("New level…",this,[this]{projectAction("new",{});});
+    backgroundAction=projects->addAction("Background…",this,[this]{
+        if(kingWorkspace) kingWorkspace->editBackground();
+    });
+    backgroundAction->setToolTip("Choose, import or detach this adventure room’s background");
+    backgroundAction->setVisible(false);
     projectActions << projects->addAction("Duplicate level…",this,[this]{createLevel(true);});
     projectAssetsAction=projects->addAction("Project Assets…",this,[this]{showProjectAssets(project);});
     upgradeAction=projects->addAction("Upgrade Project…",this,&Editor::upgradeProject);
     projectActions << projectAssetsAction << upgradeAction;
-    projectSettings=projects->addAction("Project Settings…",this,[this] {
+    auto *inputs=projects->addAction("Input Manager…",this,[this]{editInputs({});});
+    projectActions << inputs;
+    projectSettings=projects->addAction("Project Settings…",this,[this,inputs] {
         editProjectInfo(this,projectInfo(project),[this,path=project](QJsonObject info){
-            if(path==project && updateManifest(project,"game",info)) {
+            if(path!=project) return;
+            // The Input Manager can save separately while this form is open.
+            info["inputs"]=projectInfo(path).value("inputs");
+            if(updateManifest(project,"game",info)) {
                 const auto target=GameTarget::read(info);
                 statusBar()->showMessage("Game screen · "+target.display.label()+" · Applies on next Play",5000);
             }
-        });
+        },inputs);
     });
     projectActions << projectSettings;
     projectActions << projects->addAction("Archive Project…",this,&Editor::archiveProject);
@@ -629,14 +714,17 @@ Editor::Editor() {
     };
     actions.prefabs << projects->addAction("Insert Prop Prefab…",this,[=]{insertPart(false);});
     actions.prefabs << projects->addAction("Insert Linked Prefab…",this,[=]{insertPart(true);});
-    auto updatePart=[this](QString operation,QString property=QString(),QString path=QString()){
+    auto updatePart=[this](QString operation,QString property=QString(),QString path=QString(),QLabel *error=nullptr){
         const bool revert=operation=="revert" || operation=="unlink";
-        if(!applyNodes()) return;
+        if(!applyNodes())return false;
         Scene draft=scene;
         int count=0;
         const auto issue=prepareLinked(draft,operation,count,property,path);
-        if(!count) {statusBar()->showMessage(issue,4500);return;}
-        if(!issue.isEmpty()) {QMessageBox::warning(this,"Linked prefab",issue);return;}
+        if(!issue.isEmpty() || !count) {
+            if(error)error->setText(issue);
+            else statusBar()->showMessage(issue,4500);
+            return false;
+        }
         if(stop->isEnabled()) stop->click();
         if(QSettings("PicoGameEngine","SceneStudio").value("checks/confirm",true).toBool()) {
             QStringList affected;
@@ -645,10 +733,11 @@ Editor::Editor() {
                     affected<<list->item(i+1)->text();
             QMessageBox ask(QMessageBox::Question,"Linked props",QString("Update %1 props in this room? Undo restores the previous values.").arg(count),QMessageBox::Ok|QMessageBox::Cancel,this);
             ask.setDetailedText(affected.join('\n'));ask.setDefaultButton(QMessageBox::Cancel);
-            if(ask.exec()!=QMessageBox::Ok)return;
+            if(ask.exec()!=QMessageBox::Ok)return false;
         }
         applyLinked(std::move(draft));
         statusBar()->showMessage(QString("Updated %1 linked props in this room").arg(count),4000);
+        return true;
     };
     actions.prefabs << projects->addAction("Apply to Linked Props",this,[=]{updatePart("apply");});
     actions.prefabs << projects->addAction("Revert Linked Prop",this,[=]{updatePart("revert");});
@@ -657,22 +746,85 @@ Editor::Editor() {
             statusBar()->showMessage("Select a linked prop.",3500);return;
         }
         const auto &o=scene.objects[selected];
-        const auto overrides=prefabOverrides(o);
-        QStringList actions{"Apply to Linked Props","Revert Linked Prop","Refresh from Prefab","Make unique"};
-        bool ok=false;
-        auto choice=QInputDialog::getItem(this,"Linked Properties","Overrides · "+(overrides.isEmpty()?QString("None"):overrides.keys().join(", ")),actions,0,false,&ok);
-        if(!ok)return;
-        if(choice==actions[3]){updatePart("unlink");return;}
-        auto keys=inheritedProps(o,{}).keys();
-        keys.removeAll("source");keys.prepend("All properties");
-        auto key=QInputDialog::getItem(this,choice,"Property",keys,0,false,&ok);
-        if(!ok)return;
-        QString path;
-        if(choice==actions[2]) {
-            path=QFileDialog::getOpenFileName(this,choice,project_assets::directory(project,"prefabs"),"Prop prefabs (*.picoprefab)");
-            if(path.isEmpty())return;
+        const auto id=o.id;
+        for(int i=0;i<toolShelf->count();++i) {
+            auto *tab=toolShelf->form(i);
+            if(tab->property("linkedProp").toUuid()==id) {
+                toolShelf->showForm(tab);
+                tab->findChild<QComboBox*>("LinkedOperation")->setFocus();
+                return;
+            }
         }
-        updatePart(choice==actions[0]?"apply":choice==actions[1]?"revert":"refresh",key==keys.first()?QString():key,path);
+        const auto overrides=prefabOverrides(o),original=o.prefab;
+        const auto label=list->item(selected+1)->text();
+        auto *tool=new ToolForm(this);
+        tool->setProperty("linkedProp",id);
+        tool->setWindowTitle("Linked Properties · "+label);
+        auto *form=new QFormLayout(tool);
+        form->setRowWrapPolicy(QFormLayout::WrapLongRows);
+        auto *info=new QLabel(label+"\nOverrides · "+(overrides.isEmpty()?QString("None"):overrides.keys().join(", ")));
+        info->setWordWrap(true);
+        info->setTextFormat(Qt::PlainText);
+        form->addRow(info);
+        auto *choice=new QComboBox;
+        choice->setObjectName("LinkedOperation");
+        choice->setAccessibleName("Operation");
+        choice->addItem("Apply to Linked Props","apply");
+        choice->addItem("Revert Linked Prop","revert");
+        choice->addItem("Refresh from Prefab","refresh");
+        choice->addItem("Make unique","unlink");
+        form->addRow("Operation",choice);
+        auto *key=new QComboBox;
+        key->setObjectName("LinkedProperty");
+        key->setAccessibleName("Property");
+        key->addItem("All properties",QString());
+        for(const auto &name:inheritedProps(o,{}).keys())if(name!="source")key->addItem(name,name);
+        form->addRow("Property",key);
+        auto *file=new QLineEdit;
+        file->setAccessibleName("Original prefab");
+        file->setPlaceholderText("Original .picoprefab file");
+        auto *browse=new QPushButton("Browse…");
+        form->addRow(file,browse);
+        auto *issue=new QLabel;
+        issue->setTextFormat(Qt::PlainText);
+        issue->setWordWrap(true);
+        form->addRow(issue);
+        auto *buttons=new QDialogButtonBox(QDialogButtonBox::Apply|QDialogButtonBox::Cancel);
+        form->addRow(buttons);
+        auto update=[=]{
+            const auto op=choice->currentData().toString();
+            form->setRowVisible(key,op!="unlink");
+            form->setRowVisible(file,op=="refresh");
+            issue->clear();
+        };
+        auto changed=[=]{
+            tool->setProperty("roomDraft",choice->currentIndex()!=0 || key->currentIndex()!=0 || !file->text().isEmpty());
+        };
+        connect(choice,&QComboBox::currentIndexChanged,tool,changed);
+        connect(key,&QComboBox::currentIndexChanged,tool,changed);
+        connect(file,&QLineEdit::textChanged,tool,changed);
+        connect(choice,&QComboBox::currentIndexChanged,tool,update);
+        update();
+        connect(browse,&QPushButton::clicked,tool,[this,file]{
+            auto path=QFileDialog::getOpenFileName(this,"Refresh from Prefab",project_assets::directory(project,"prefabs"),"Prop prefabs (*.picoprefab)");
+            if(!path.isEmpty())file->setText(path);
+        });
+        connect(buttons,&QDialogButtonBox::rejected,tool,&QDialog::reject);
+        connect(buttons->button(QDialogButtonBox::Apply),&QPushButton::clicked,tool,[=]{
+            if(selected<0 || selected>=scene.objects.size() || scene.objects[selected].id!=id) {
+                issue->setText("Select "+label+" again before applying.");
+                return;
+            }
+            if(scene.objects[selected].prefab!=original || prefabOverrides(scene.objects[selected])!=overrides) {
+                issue->setText("This prop changed. Cancel and reopen Linked Properties.");
+                return;
+            }
+            const auto op=choice->currentData().toString();
+            if(updatePart(op,op=="unlink"?QString():key->currentData().toString(),
+                          op=="refresh"?file->text():QString(),issue))tool->accept();
+        });
+        tool->present();
+        choice->setFocus();
     });
     meshCommands.append(actions.prefabs);
     auto *buildMenu = new QMenu("Build",this);
@@ -724,7 +876,7 @@ Editor::Editor() {
     meshCommands<<previewCopy;
     deleteAction = editMenu->addAction("Delete", QKeySequence::Delete, this, [this] { remove->click(); });
     deleteAction->setShortcutContext(Qt::WidgetShortcut);
-    connect(&history, &QUndoStack::cleanChanged, this, [this](bool clean) { setWindowModified(!clean || (nodeEditor && (nodeEditor->pending() || nodeEditor->designerPending()))); });
+    connect(&history, &QUndoStack::cleanChanged, this, [this](bool clean) { setWindowModified(!clean || (nodeEditor && (nodeEditor->pending() || nodeEditor->designerPending() || nodeEditor->cuts->pending()))); });
 
     auto *terrainMenu = menuBar()->addMenu("&Terrain");
     meshCommands << terrainMenu->menuAction();
@@ -861,7 +1013,7 @@ Editor::Editor() {
     connect(windowPlayAction, &QAction::triggered, this, &Editor::openPlayWindow);
     auto *playMenu = new QMenu(play);
     playMenu->addAction(playGameAction);
-    playMenu->addAction("Play Scene",this,[this]{if (!stop->isEnabled()) play->click();});
+    playRoomAction=playMenu->addAction("Play Scene",this,[this]{if (!stop->isEnabled()) play->click();});
     playMenu->addAction(windowPlayAction);
     play->setMenu(playMenu); play->setPopupMode(QToolButton::MenuButtonPopup);
     bar->addWidget(stop);
@@ -873,7 +1025,14 @@ Editor::Editor() {
     auto *commands = addToolBar("Scene tools");
     commands->setObjectName("SceneTools");
     commands->setMovable(false);
-    commands->addWidget(ribbon);
+    auto *workspaceBar=new QWidget;
+    auto *bands=new QVBoxLayout(workspaceBar);
+    bands->setContentsMargins(0,0,0,0);bands->setSpacing(0);
+    bands->addWidget(ribbon);
+    explorer=new ProjectExplorer(this);
+    bands->addWidget(explorer->strip);
+    workspaceBar->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);
+    commands->addWidget(workspaceBar);
     setDockNestingEnabled(true);
     auto makeDock = [this](const QString &title, const QString &id, QWidget *content, Qt::DockWidgetArea area) {
         auto *panel = new QDockWidget(title, this);
@@ -947,6 +1106,8 @@ Editor::Editor() {
         menu.setDefaultAction(menuButtonAction(menu, addToScene));
         menuButtonAction(menu, editAsset);
         menuButtonAction(menu, blender);
+        if(!library.value(key).terrain && library.value(key).billboard.isEmpty())
+            menu.addAction("Create 2D animation…",this,[this,key]{sprites::start(this,library,{},key);});
         QSet<int> matches;
         for (int i = 0; i < scene.objects.size(); ++i)
             if (scene.objects[i].asset == key && scene.objects[i].selectable()) matches.insert(i);
@@ -965,8 +1126,15 @@ Editor::Editor() {
     auto *viewMenu = menuBar()->addMenu("&View");
     viewMenu->addAction(windowPlayAction);
     toolShelf=new ToolShelf(this);
-    auto *inspector=new QWidget;
-    auto *inspection=new QStackedWidget;
+    spriteShelf=new ToolShelf(this,"Sprite Animator","SpritePanel");
+    auto *newSpriteTab=new QToolButton(spriteShelf);
+    newSpriteTab->setText("+ New");
+    newSpriteTab->setAccessibleName("New sprite");
+    newSpriteTab->setToolTip("Create a sprite in a new tab");
+    spriteShelf->setCornerWidget(newSpriteTab);
+    connect(newSpriteTab,&QToolButton::clicked,this,&Editor::newSprite);
+    auto *inspector=sceneInspectorPage=new QWidget;
+    auto *inspection=inspectionPages=new QStackedWidget;
     inspection->addWidget(inspector);
     playInspector=new CanvasPanel(this,"Play Inspector","PlayInspector",inspection,CanvasPanel::Position::Help);
     inspector->setWindowTitle("Play Inspector");
@@ -1079,6 +1247,7 @@ Editor::Editor() {
     setupDebug(inspector,inspectLayout);
     auto *watch=new QTimer(inspector);
     auto refreshState=[this,report,filter] {
+        if(kingWorkspace)return;
         auto text=tileWorkspace ? tileWorkspace->inspectPlay() : playView()->inspectPlay();
         if (text.isEmpty()) text="Start Play Scene with F5 or F6 to inspect counters, inventory and recent events.";
         if (!filter->text().isEmpty()) text=text.split('\n').filter(filter->text(),Qt::CaseInsensitive).join('\n');
@@ -1136,7 +1305,7 @@ Editor::Editor() {
         reader->setFocus();
     });
     walkthrough={
-            {"Start a project","Choose 3D Exploration Game. Click Next, choose a parent folder and create the project. Already in a 3D game? Skip ahead.","New Game…",[this]{startGame->trigger();}},
+            {"Open an example","Choose Beacon Run in Examples, choose a parent folder and create a copy. Already in a 3D game? Skip ahead.","Examples…",[this]{exampleGames->trigger();}},
             {"Place a prop","Search for crate. Drag one into a clear spot near the player. Select it to see its transform controls. Ctrl+Z undoes placement.","Add Asset",[this]{openLibrary();}},
             {"Check the placement","Find your crate from above and from the side. Use the same command again to return to a single view.","Toggle Quad View",[this]{quad->trigger();}},
             {"Make a pickup","Search for Collectible. Click Use on prop… and choose the new crate. Check its Touch and Give item nodes.","Node Library",[this]{nodePanel->open();nodeEditor->showLibrary();}},
@@ -1264,6 +1433,20 @@ Editor::Editor() {
     propertiesPanel=new ObjectInspector(*this,side);
     inspectorPanel = new CanvasPanel(this, "Object Properties", "TransformInspector", propertiesPanel, CanvasPanel::Position::Inspector);
     nodeEditor = NodeEditor::create(scene,library);
+    editMenu->addAction(nodeEditor->findProjectNodes);
+    nodeEditor->revealPanel=[this]{
+        nodePanel->open();
+        if(nodeEditor->codePending())statusBar()->showMessage("Apply Code or Cancel before searching the project.",5000);
+    };
+    nodeEditor->currentRoom=[this]{return relativeProjectScene(project,file);};
+    nodeEditor->revealRoom=[this](const QString &room){
+        if(room!=relativeProjectScene(project,file)) {
+            openRoom(room);
+        }
+        if(room!=relativeProjectScene(project,file))return false;
+        nodePanel->open();
+        return true;
+    };
     auto *liveNodes=options->addAction("Live node updates");
     liveNodes->setCheckable(true);
     liveNodes->setProperty("preferencePath","gameplay/liveNodes");
@@ -1281,11 +1464,27 @@ Editor::Editor() {
     audio=audio_studio::Workspace::create();
     audioPanel=new CanvasPanel(this,"Audio Studio","AudioPanel",audio,CanvasPanel::Position::Studio);
     designerPanel=new CanvasPanel(this,"UI Designer","InterfacePanel",nodeEditor->interfaceDesigner(),CanvasPanel::Position::Studio);
+    auto *cuts=nodeEditor->cuts;
+    cutscenePanel=new CanvasPanel(this,"Cutscene Editor","CutscenePanel",cuts,CanvasPanel::Position::Studio);
+    cuts->show();
+    cuts->projectLocation=[this]{return qMakePair(project,relativeProjectScene(project,file));};
+    cuts->showPanel=[this]{cutscenePanel->open();};
+    cuts->hidePanel=[this]{cutscenePanel->toggleAction()->setChecked(false);};
+    cuts->modified=[this]{
+        setWindowModified(recovered || !history.isClean() || nodeEditor->pending() ||
+                          nodeEditor->designerPending() || nodeEditor->cuts->pending());
+    };
+    // Load the selected node before switching away from Scene rules.
+    connect(cutscenePanel->toggleAction(),&QAction::toggled,this,[this](bool on){
+        if(!on)return;
+        if(kingWorkspace)kingWorkspace->openCutscene(-1,-1);
+        else nodeEditor->editCutscene();
+    });
     // Keep each workspace alive while another one occupies the bottom dock.
-    for (auto *panel:{nodePanel,audioPanel,designerPanel}) {
+    for (auto *panel:{nodePanel,audioPanel,cutscenePanel,designerPanel}) {
         connect(panel->toggleAction(),&QAction::toggled,this,[this,panel](bool on) {
             if(!on) return; // Hiding a dock pauses editing. Only Apply or Cancel ends a node draft.
-            for(auto *other:{nodePanel,audioPanel,designerPanel})
+            for(auto *other:{nodePanel,audioPanel,cutscenePanel,designerPanel})
                 if(other!=panel) other->toggleAction()->setChecked(false);
             if(panel==audioPanel) audio->setFocus();
             if(panel==designerPanel) nodeEditor->prepareDesigner();
@@ -1297,6 +1496,7 @@ Editor::Editor() {
         nodePanel->open();
         nodeEditor->setFocus();
     };
+    audio->shared=[this](auto clip,auto source){showSharedClips(clip,source);};
     audio->dismiss=[this]{audioPanel->toggleAction()->setChecked(false);};
     audio->back=[this]{nodePanel->open();nodeEditor->setFocus();};
     audio->add=[this](audio_studio::Clip clip) {
@@ -1330,8 +1530,10 @@ Editor::Editor() {
         if(issue.isEmpty() && graph.size()>4096) issue="Too many nodes.";
         if(issue.isEmpty()) issue=logic::compile(graph,kind,rows);
         if(issue.isEmpty()) issue=scene.checkTargets(rows);
-        if(issue.isEmpty()) issue=project_assets::storeAudioSource(project,clip.value,clip.effect,source);
+        if(issue.isEmpty()) issue=audio->storeSource(project,clip.value,clip.effect,source);
         if(!issue.isEmpty()) return issue;
+        issue=project_assets::retainClipLinks(project,file,logic::encode(graph));
+        if(!issue.isEmpty())return issue;
         commitGameplay(rows,logic::encode(graph),scene.arena);
         if(!source.isEmpty() && project_assets::projectId(project).isEmpty())
             scene.audioSources[project_assets::audioKey(clip.value,clip.effect)]=source;
@@ -1339,7 +1541,12 @@ Editor::Editor() {
         if(!save(false)) return "Applied but unsaved. Retry Save or Undo.";
         return {};
     };
+    nodeEditor->editInput=[this](const QString &name){editInputs(name);};
     nodeEditor->editAudio=[this](audio_studio::Clip clip,audio_studio::ApplyTrack apply) {
+        if(!project.isEmpty() && !clip.target.isEmpty() && !project_assets::linkedClip(file,clip.target).isEmpty()) {
+            showSharedClips(clip);
+            return;
+        }
         if(apply) audio->editNode(clip,std::move(apply));
         else audio->openTrack(clip);
         audioPanel->open();
@@ -1347,7 +1554,7 @@ Editor::Editor() {
     };
     auto *traceTimer=new QTimer(nodeEditor);
     connect(traceTimer,&QTimer::timeout,nodeEditor,[this] {
-        if (nodeEditor->isVisible()) nodeEditor->trace(tileWorkspace ? tileWorkspace->traceRow() : playView()->traceRow(),
+        if (!kingWorkspace && nodeEditor->isVisible()) nodeEditor->trace(tileWorkspace ? tileWorkspace->traceRow() : playView()->traceRow(),
             tileWorkspace ? tileWorkspace->liveState() : playView()->liveState(),debugger.breakpoint);
     });
     traceTimer->start(80);
@@ -1389,8 +1596,8 @@ Editor::Editor() {
         if (save && !updateManifest(project,"flow",graph)) return "Could not save Game Flow.";
         return {};
     };
-    flowPanel->doors=[this](const QStringList &paths){
-        QMap<QString,QStringList> result;
+    flowPanel->describeLevels=[this](const QStringList &paths){
+        QJsonObject result;
         for (const auto &path:paths) {
             const auto full=QFileInfo(project).absoluteDir().filePath(path);
             if (path.isEmpty() || relativeProjectScene(project,full)!=path) continue;
@@ -1400,8 +1607,7 @@ Editor::Editor() {
                 Library assets=library;
                 if (!readSceneFile(full,assets,room).isEmpty()) continue;
             }
-            for (const auto &obj:std::as_const(room.objects))
-                if (!obj.event.destination.isEmpty()) result[path]<<obj.event.destination;
+            result[path]=flow::describe(room);
         }
         return result;
     };
@@ -1417,15 +1623,15 @@ Editor::Editor() {
         if (tileWorkspace ? tileWorkspace->paused() : playView()->isPaused() && sameArena) {
             beforeEdit("edit gameplay");
             scene.nodeLayout=layout;
-            if (scene.tiles) scene.tiles->rules=rules;
-            else scene.rules=rules;
+            if (scene.tiles) setTileRules(rules);
+            else {scene.rules=rules;playView()->updateRules();}
         } else commitGameplay(rules,layout,arena);
     };
     nodeEditor->publishRules = [this](const QJsonArray &rules,const QJsonArray &layout) {
         beforeEdit("edit gameplay");
         scene.nodeLayout=layout;
         if (scene.tiles) {
-            scene.tiles->rules=rules;
+            setTileRules(rules);
             if (tileWorkspace) tileWorkspace->updateRules();
         } else {
             scene.rules=rules;
@@ -1438,6 +1644,28 @@ Editor::Editor() {
         select(i);
         list->scrollToItem(list->item(i+1));
     };
+    nodeEditor->inspectObjects=[this](QList<QUuid> ids) {
+        auto open=[this,rev=revision](const QUuid &id) {
+            const int i=scene.objectIndex(id);
+            if(rev!=revision || i<0 || !scene.objects.at(i).selectable()) {
+                statusBar()->showMessage("Object changed, hidden or locked. Reopen its menu.",5000);
+                return;
+            }
+            nodeEditor->selectObject(i);
+            propertiesPanel->openFromPie();
+        };
+        if(ids.size()==1){open(ids.first());return;}
+        auto *menu=new QMenu(this);
+        menu->setAttribute(Qt::WA_DeleteOnClose);
+        for(const auto &id:ids) {
+            const int i=scene.objectIndex(id);
+            if(i<0)continue;
+            menu->addAction("Properties · "+list->item(i+1)->text().replace("&","&&"),
+                this,[open,id]{open(id);})->setEnabled(scene.objects.at(i).selectable());
+        }
+        if(menu->isEmpty()){delete menu;return;}
+        menu->popup(QCursor::pos());
+    };
     nodeEditor->frameTarget = [this] {
         if (layoutView->isVisible()) layoutView->frameSelection();
         for (auto *view:sceneViews) if (view->isVisible()) view->frameSelection();
@@ -1449,11 +1677,12 @@ Editor::Editor() {
     nodeEditor->commitObject = [this](int index,const ObjectEvent &event,bool continuing,bool rename) {
         if (index==selected && objectNodes->isEnabled()) changeObjectEvent(index,event,continuing,rename);
     };
+    nodeEditor->projectGroupSaved = [this] { ++revision; };
     nodeEditor->pendingChanged = [this] {
-        setWindowModified(recovered || !history.isClean() || nodeEditor->pending() || nodeEditor->designerPending());
+        nodeEditor->cuts->modified();
         if (nodeEditor->graphChanged) nodeEditor->graphChanged();
     };
-    sharedPanels={nodePanel,audioPanel,designerPanel,playInspector,toolShelf->panel,helpPanel};
+    sharedPanels={nodePanel,audioPanel,cutscenePanel,designerPanel,playInspector,toolShelf->panel,spriteShelf->panel,helpPanel};
     panels = {browser, libraryPanel, inspectorPanel};
     panels.append(sharedPanels);
     libraryPanel->installEventFilter(this);
@@ -1501,6 +1730,9 @@ Editor::Editor() {
     viewMenu->insertAction(quad, browser->toggleAction());
     viewMenu->insertAction(quad, inspectorPanel->toggleAction());
     viewMenu->insertAction(quad, nodePanel->toggleAction());
+    // Keep the original command name for existing pins and shortcuts.
+    indexCommand(cutscenePanel->toggleAction(),"Gameplay › Cutscene Editor");
+    viewMenu->insertAction(quad,cutscenePanel->toggleAction());
     viewMenu->insertAction(quad, audioPanel->toggleAction());
     viewMenu->insertAction(quad, designerPanel->toggleAction());
     viewMenu->insertAction(quad, helpPanel->toggleAction());
@@ -1772,6 +2004,11 @@ Editor::Editor() {
         else
             applyTransform(index, updated);
     };
+    assets->previewDrag=[this,flowPanel](const QString &key) {
+        layoutView->previewAsset(key);
+        for(auto *view:sceneViews)view->previewAsset(key);
+        flowPanel->previewAsset(key);
+    };
     setupSelection(layoutView);
     auto *frameMap = new QShortcut(QKeySequence(Qt::Key_F), layoutView);
     frameMap->setContext(Qt::WidgetShortcut);
@@ -1784,10 +2021,10 @@ Editor::Editor() {
             if (field == x) target.setX(value);
             if (field == z) target.setY(value);
             if (selected == -1) {
-                beforeEdit("move player start");
-                scene.spawn = target;
-                if (field == y) scene.eyeHeight = value;
-                edit();
+                auto draft=scene;
+                draft.spawn=target;
+                if(field==y)draft.eyeHeight=value;
+                propertiesPanel->setPlayerStart(draft);
             } else {
                 const double height = field == y ? value : scene.objects.at(selected).height;
                 moveSelection(selected, target, height, false);
@@ -1808,9 +2045,13 @@ Editor::Editor() {
         edit();
     });
     connect(angle, &QDoubleSpinBox::valueChanged, this, [this](double v) {
+        if(selected<0) {
+            if(selected==-1) {auto draft=scene;draft.heading=v;propertiesPanel->setPlayerStart(draft);}
+            return;
+        }
         beforeEdit("edit transform");
         const Scene old=scene;
-        (selected < 0 ? scene.heading : scene.objects[selected].angle) = v;
+        scene.objects[selected].angle=v;
         const bool terrain=selected>=0 && scene.objects.at(selected).terrain;
         if (terrain) resnap(old);
         edit(terrain);
@@ -1834,6 +2075,7 @@ Editor::Editor() {
             edit(terrain);
         });
     auto toggle = [this] {
+        if (kingWorkspace) { king::playProject(this,project,scene.adventure,true); return; }
         audio->stop();
         if (tileWorkspace) {tileWorkspace->togglePlay();return;}
         if (!playView()->isPlaying() && !applyNodes(false,"Play Scene")) return;
@@ -1871,7 +2113,7 @@ Editor::Editor() {
     title();
     // Both scene views are docks. Qt redistributes a resize across tool
     // panels too, so restore at the size where the splitters were saved.
-    QSettings settings("PicoGameEngine", "SceneStudio");
+    auto settings = workspaceSettings();
     const auto savedSize = settings.value("canvas/size").toSize();
     resize(savedSize.isEmpty() ? QSize(1320, 700) : savedSize);
     mapDock->hide();
@@ -1935,6 +2177,7 @@ Editor::Editor() {
     }
     for(auto *panel:sharedPanels) panel->syncDock();
     toolShelf->panel->toggleAction()->setChecked(false);
+    spriteShelf->panel->toggleAction()->setChecked(false);
     syncViewChoice();
     arrangePanels();
 }
@@ -1965,6 +2208,18 @@ void Editor::showEvent(QShowEvent *event) {
 }
 
 bool Editor::eventFilter(QObject *watched, QEvent *event) {
+    if(watched==gestureView && gestureEdit &&
+       (event->type()==QEvent::ShortcutOverride || event->type()==QEvent::KeyPress) &&
+       static_cast<QKeyEvent*>(event)->key()==Qt::Key_Escape) {
+        event->accept();
+        if(event->type()==QEvent::KeyPress) {
+            graphAfterGesture=false;
+            auto cancelled=std::move(gestureEdit);
+            cancelled->undo();
+            statusBar()->showMessage("Edit cancelled",2500);
+        }
+        return true;
+    }
     // Button style metrics and the window manager can both change the available
     // dock area during show(). Replay the original split once, before painting.
     if (event->type() == QEvent::Expose && watched == windowHandle() && windowHandle()->isExposed()) {
@@ -2147,9 +2402,11 @@ void Editor::setVisibility(Visibility command) {
         view->refreshFrame();
     }
     refreshList(selection);
+    if(explorer->isVisible())explorer->refreshLevel(scene,library);
 }
 
 void Editor::setupSelection(SelectionView *view) {
+    view->installEventFilter(this);
     view->editingScene=[this]{return !stop->isEnabled();};
     view->selectionHint=[this](int index)->QString{
         if(index < -1 || index>=scene.objects.size())return {};
@@ -2158,7 +2415,9 @@ void Editor::setupSelection(SelectionView *view) {
     };
     view->addAction(deleteAction);
     view->setAcceptDrops(true);
+    view->snapPlacement=[this](QPointF p){return placementXZ(p);};
     view->placementIssue=[this](const QString &key)->QString {
+        if(stop->isEnabled() || projectPlayer || scene.tiles)return "Place assets in a 3D level in Edit mode";
         if(!library.contains(key) || key=="terrain" || assets->removed.contains(key))return "Choose an available library asset";
         if(scene.objects.size()>=objectLimit)return "Scene object limit reached";
         if(library.constFind(key)->terrain && (scene.arena || scene.tiles))return "Place terrain in a 3D room";
@@ -2171,7 +2430,7 @@ void Editor::setupSelection(SelectionView *view) {
     view->editingGesture = [this, view](bool active) {
         if (active || gestureView == view) {
             gestureView = active ? view : nullptr;
-            gestureRecorded = false;
+            if(gestureEdit)history.push(gestureEdit.release());
             // Opening a dock during mouse-down changes the projection used by the drag.
             if (active) graphAfterGesture = false;
             else if (std::exchange(graphAfterGesture,false)) revealSelectionGraph();
@@ -2195,6 +2454,7 @@ void Editor::setupPreview(Preview *view) {
 }
 
 void Editor::openPlayWindow() {
+    if (kingWorkspace) { king::playProject(this,project,scene.adventure,true); return; }
     if (!stop->isEnabled() && !applyNodes(false,"Play in Separate Window")) return;
     if (tileWorkspace) { tileWorkspace->separatePlay(); return; }
     if (playWindow) {
@@ -2299,6 +2559,38 @@ void Editor::openAsset(QString key, int instance, AssetTool tool) {
         return;
     }
     author::Workspace workspace(this, library, key, instance);
+    workspace.session = &generatorSession;
+    if (!kingWorkspace && !scene.tiles && scene.adventure.isEmpty()) {
+        workspace.placeGenerated = [this, &workspace, original=project, stamp=revision](const Asset &asset, bool drag) {
+            if (project != original || stamp != revision || tileWorkspace || kingWorkspace ||
+                scene.objects.size() >= objectLimit || assets->removed.contains(asset.key())) return false;
+            const auto key = asset.key();
+            const bool added = !library.contains(key);
+            if (added) library.insert(key, asset);
+            bool placed = false;
+            if (drag) {
+                auto *operation = new QDrag(this);
+                auto *data = new QMimeData;
+                data->setData(sceneAssetMime, key.toUtf8());
+                data->setImageData(AssetList::render(asset));
+                operation->setMimeData(data);
+                const auto before = scene.objects.size();
+                workspace.hide();
+                assets->previewDrag(key);
+                operation->exec(Qt::CopyAction);
+                assets->previewDrag({});
+                placed = scene.objects.size() > before && scene.objects.last().asset == key;
+                if (!placed) {
+                    workspace.show();
+                    workspace.raise();
+                }
+            } else {
+                placed = placeAsset(key, libraryTarget.value_or(QVector3D()));
+            }
+            if (!placed && added) library.remove(key);
+            return placed;
+        };
+    }
     if (tool == AssetTool::Generate) QTimer::singleShot(0, &workspace, &author::Workspace::startGenerator);
     if (tool == AssetTool::Blender) QTimer::singleShot(0, &workspace, &author::Workspace::editInBlender);
     const auto saved = workspace.run(library);
@@ -2307,7 +2599,7 @@ void Editor::openAsset(QString key, int instance, AssetTool tool) {
         refreshAssets();
         return;
     }
-    storeModels({saved});
+    storeModels(workspace.companionKey.isEmpty()?QStringList{saved}:QStringList{saved,workspace.companionKey});
     refreshAssets(saved);
     if (workspace.scope == author::LibraryOnly || instance < 0 || saved == key) {
         if (libraryPanel->isHidden()) openLibrary();
@@ -2577,6 +2869,8 @@ void Editor::showAssetMenu(int index, QPoint global) {
     auto *transform = menu.addAction("Edit transform…");
     const bool terrain=bool(scene.objects[index].terrain);
     menu.addAction(terrain ? "Terrain Editor…" : "Edit Asset…",this,[this,index]{openAsset(scene.objects[index].asset,index);});
+    if(!terrain && library.value(scene.objects[index].asset).billboard.isEmpty())
+        menu.addAction("Create 2D animation…",this,[this,key=scene.objects[index].asset]{sprites::start(this,library,{},key);});
     if (terrain) menu.addAction("Save Terrain to Library…",terrainPanel,&TerrainPanel::promptSave);
     menu.addAction("Nodes",this,&Editor::openNodes)->setEnabled(objectNodes->isEnabled());
     menu.addMenu(resetMenu);
@@ -2873,10 +3167,17 @@ QString Editor::scatterTerrain(int index,const QString &key,bool category,int se
 }
 
 void Editor::beforeEdit(const QString &label, bool gesture) {
-    if (gesture && gestureView && gestureRecorded) return;
-    gestureRecorded = gesture && gestureView;
-    history.push(new SceneEdit(label, [this, saved = scene, active = selected, items = selection]() mutable {
+    // Keep an in-progress transformation out of Undo until release. Escape
+    // restores its snapshot without destroying a previously available Redo.
+    if(gesture && gestureView && gestureEdit)return;
+    if(gestureEdit)history.push(gestureEdit.release());
+    auto command=std::make_unique<SceneEdit>(label, [this, saved = scene, active = selected, items = selection]() mutable {
         std::swap(scene, saved);
+        if (kingWorkspace) {
+            kingWorkspace->refresh();
+            if(explorer->isVisible()) explorer->refreshLevel(scene,library);
+            return;
+        }
         if (scene.tiles) scene.tiles->saveFile=file;
         terrainPanel->sync();
         nodeEditor->sync();
@@ -2885,12 +3186,14 @@ void Editor::beforeEdit(const QString &label, bool gesture) {
         std::swap(selected, active);
         std::swap(selection, items);
         gestureView = nullptr;
-        gestureRecorded = false;
+        gestureEdit.reset();
         layoutView->cancelDrag();
         groundShadows->setChecked(scene.shadows);
         if (tileWorkspace) tileWorkspace->refresh();
         else { edit(true); refreshList(selection); }
-    }));
+    });
+    if(gesture && gestureView)gestureEdit=std::move(command);
+    else history.push(command.release());
 }
 
 bool Editor::canAddRivals(int count) {
@@ -2917,8 +3220,7 @@ bool Editor::placeAsset(const QString &key, QVector3D point) {
     setLibraryTarget();
     const Scene previous=scene;
     beforeEdit("place asset");
-    Object object{key, {std::clamp(snapped(point.x()), -double(worldRadius), double(worldRadius)),
-                        std::clamp(snapped(point.z()), -double(worldRadius), double(worldRadius))}};
+    Object object{key,placementXZ({point.x(),point.z()})};
     object.height = std::clamp(snapped(point.y()), -double(heightLimit), double(heightLimit));
     if (land) {
         object.terrain=land;
@@ -3436,22 +3738,87 @@ void Editor::edit(bool objectsChanged) {
         else view->update();
     }
 }
+QString Editor::editAdventure(const QJsonObject &draft,bool preview) {
+    if(!kingWorkspace || draft["id"]!=scene.adventure["id"]) return "Choose the current adventure room.";
+    if(draft.contains("story") || scene.adventure.contains("story") ||
+       draft.contains("intro")!=scene.adventure.contains("intro")) {
+        const bool original=projectInfo(project)["king"].toBool();
+        if(original || draft.contains("intro")!=draft.contains("story"))
+            return "Keep the opening story in its original room.";
+        if(draft.contains("story")) {
+            auto checked=king::projectCommand(project,draft,{{"operation","check"}},{});
+            if(checked.contains("error"))return checked["error"].toString();
+        }
+    }
+    auto issue=king::validateRoom(draft);
+    if(issue.isEmpty()) issue=king::checkClips(project,draft);
+    if(issue.isEmpty()) {
+        auto rooms=king::roomList(project,issue);
+        if(issue.isEmpty()) issue=king::checkExits(draft,rooms);
+        if(issue.isEmpty()) king::background(project,draft,issue);
+        for(auto raw:draft["props"].toArray()) {
+            if(!issue.isEmpty()) break;
+            king::propImage(project,raw.toArray().at(0).toString(),issue);
+        }
+    }
+    if(!issue.isEmpty() || preview || draft==scene.adventure) return issue;
+    beforeEdit("Edit adventure room");
+    scene.adventure=draft;
+    kingWorkspace->refresh();
+    if(explorer->isVisible()) explorer->refreshLevel(scene,library);
+    return {};
+}
+
+void Editor::newSprite() {
+    if(kingWorkspace)kingWorkspace->createSprite();
+    else if(selection.size()==1 && selected>=0 && selected<scene.objects.size() &&
+            !scene.objects[selected].placement && !scene.objects[selected].terrain &&
+            library.value(scene.objects[selected].asset).billboard.isEmpty())
+        sprites::start(this,library,{},scene.objects[selected].asset);
+    else sprites::start(this,library);
+}
+
 void Editor::setUpWorkspace() {
     // Switching documents also discards any play session and its snapshot.
-    const bool wasTiles = tileWorkspace != nullptr;
+    const bool wasTiles = tileWorkspace || kingWorkspace;
+    const bool adventure = !scene.adventure.isEmpty();
+    backgroundAction->setVisible(adventure);
+    for(auto *action:adventureCommands)action->setVisible(adventure);
+    auto *plus=explorer->strip->findChild<QToolButton*>("NewLevel");
+    plus->setText(adventure?"New Room":"");
+    plus->setToolButtonStyle(adventure?Qt::ToolButtonTextBesideIcon:Qt::ToolButtonIconOnly);
+    plus->setAccessibleName(adventure?"New Room":"New level");
+    plus->setToolTip(adventure?"New Room…":"New level…");
+    play->setText(adventure?"Play Room":"Play Scene");
+    playRoomAction->setText(play->text());
+    play->setToolTip(adventure?"Play this room with empty pockets (F5). Play Game starts at the opening (F9).":
+                              "Play Scene · F5 starts or pauses this room. Use the arrow for other playback options.");
     QList<QPair<CanvasPanel *, QSize>> dockSizes;
     if (scene.tiles) {
         for (auto *panel : sharedPanels)
             if (panel->toggleAction()->isChecked()) dockSizes.append({panel, panel->size()});
     }
+    if(kingWorkspace) {
+        delete kingWorkspace->debugger;
+        kingWorkspace->debugger=nullptr;
+        inspectionPages->addWidget(sceneInspectorPage);
+        nodeEditor->setAdventure(nullptr);
+    }
     if (wasTiles) {
-        tileWorkspace->stop();
+        if(tileWorkspace) tileWorkspace->stop();
         delete takeCentralWidget();
+        kingWorkspace = nullptr;
         tileWorkspace = nullptr;
     }
-    const bool tiles = scene.tiles.has_value();
-    if (wasTiles != tiles) ribbon->setTiles(tiles);
-    if (!scene.tiles) {
+    const bool tiles = adventure || scene.tiles.has_value();
+    if (wasTiles || tiles) {
+        ribbon->setTiles(tiles,adventure);
+        ribbon->tabs->setTabVisible(SceneRibbon::Gameplay,!adventure);
+        for(auto *panel:sharedPanels)
+            panel->setWorkspaceActive(!adventure || panel==helpPanel || panel==playInspector || panel==nodePanel || panel==cutscenePanel || panel==spriteShelf->panel || panel==toolShelf->panel);
+        if(adventure) nodePanel->toggleAction()->setChecked(false);
+    }
+    if (!tiles) {
         // Both 3D views live in right-area docks. Qt needs a center that
         // can grow vertically to give space back when a top or bottom dock
         // shrinks. Keep its width zero so the views still fill the canvas.
@@ -3466,7 +3833,9 @@ void Editor::setUpWorkspace() {
             hiddenCommands.clear();
             ribbon->updatePins();
             for (auto *panel : panels) panel->setWorkspaceActive(true);
+            const bool showExplorer=!roomsDock->isHidden();
             restoreState(meshLayout, 1);
+            roomsDock->setVisible(showExplorer);
             for(auto *panel:sharedPanels) panel->syncDock();
             syncViewChoice();
             statusBar()->showMessage("Editing");
@@ -3478,15 +3847,92 @@ void Editor::setUpWorkspace() {
         meshSize = size();
         for (auto *panel : panels) if (!sharedPanels.contains(panel)) panel->setWorkspaceActive(false);
         for (auto *dock : findChildren<QDockWidget *>(QString(), Qt::FindDirectChildrenOnly))
-            if (std::none_of(sharedPanels.cbegin(),sharedPanels.cend(),[dock](auto *panel){return panel->ownsDock(dock);})) dock->hide();
+            if (dock!=roomsDock && std::none_of(sharedPanels.cbegin(),sharedPanels.cend(),[dock](auto *panel){return panel->ownsDock(dock);})) dock->hide();
         for (auto *action : meshCommands) {
             if (action->isVisible()) { action->setVisible(false); hiddenCommands.append(action); }
         }
     }
     ribbon->updatePins();
+    if(adventure) {
+        kingWorkspace=new king::Workspace(scene.adventure,project,[this](const auto &draft){
+            return editAdventure(draft);
+        },this);
+        kingWorkspace->spriteModels=&library;
+        auto *debug=kingWorkspace->debugger=king::Debugger::create(project,scene.adventure,kingWorkspace->stage);
+        // Keep the taller scene inspector from forcing a scroll in the adventure dock.
+        inspectionPages->removeWidget(sceneInspectorPage);
+        inspectionPages->addWidget(debug);
+        inspectionPages->setCurrentWidget(debug);
+        debug->reveal=[this]{
+            if(nodeEditor->expandGraph->isChecked())nodeEditor->expandGraph->setChecked(false);
+            openNodes();
+            playInspector->open();
+        };
+        debug->locate=[this](int index){
+            if(!nodePanel->toggleAction()->isChecked())openNodes();
+            nodeEditor->locateNode(index);
+        };
+        debug->edit=[this](int index){
+            openNodes();
+            nodeEditor->openNodeEditor(index);
+        };
+        debug->trace=[this](int last,int stop,QString text){
+            nodeEditor->trace(last+1,nullptr,stop+1);
+            if(!text.isEmpty())statusBar()->showMessage(text,6000);
+            else statusBar()->clearMessage();
+        };
+        kingWorkspace->roomChanged=[debug]{debug->refreshRoom();};
+        kingWorkspace->debugAction=[this,debug](int spot,int rule){
+            for(auto raw:king::graph(scene.adventure,kingWorkspace->rooms())["nodes"].toArray()) {
+                auto row=raw.toObject();
+                if(row["spot"]==spot && row["rule"]==rule && row["field"]==0) {
+                    debug->start(row["index"].toInt());
+                    return;
+                }
+            }
+        };
+        nodeEditor->setAdventure(kingWorkspace);
+        kingWorkspace->openNodes=[this]{openNodes();};
+        kingWorkspace->openCutscene=[this](int s,int r){
+            if(!cutscenePanel->toggleAction()->isChecked()) {
+                cutscenePanel->open();
+                if(s<0)return;
+            }
+            nodeEditor->cuts->editAdventure(project,scene.adventure,[this,base=scene.adventure,path=file](const auto &draft){
+                if(file!=path || scene.adventure!=base)return QString("The original room changed. Undo the change or cancel this draft.");
+                return editAdventure(draft);
+            },s,r);
+        };
+        setCentralWidget(kingWorkspace);
+        auto fitGraph=[this]{
+            bool open=nodePanel->toggleAction()->isChecked();
+            kingWorkspace->graphVisible(open,nodeEditor->expandGraph->isChecked());
+            if(open)QTimer::singleShot(0,kingWorkspace,[this]{
+                auto dock=findChild<QDockWidget*>("Dock_NodeEditor");
+                if(!dock || dock->isFloating() || dock->isHidden())return;
+                auto edge=dockWidgetArea(dock);
+                if(edge!=Qt::TopDockWidgetArea && edge!=Qt::BottomDockWidgetArea)return;
+                int extent=nodeEditor->expandGraph->isChecked()?height():qBound(268,height()*2/5,344);
+                if(dock->height()<extent)nodePanel->restoreDockExtent({dock->width(),extent});
+            });
+        };
+        connect(nodePanel->toggleAction(),&QAction::toggled,kingWorkspace,fitGraph);
+        connect(nodeEditor->expandGraph,&QAction::toggled,kingWorkspace,fitGraph);
+        kingWorkspace->toolChanged=[this](const QString &name){
+            if(kingWorkspace->debugger->active())playInspector->toggleAction()->setChecked(false);
+            for(auto *action:adventureCommands)
+                if(action->isCheckable())action->setChecked(action->text()==name);
+        };
+        kingWorkspace->toolChanged("Select");
+        ribbon->updateLayout();
+        statusBar()->showMessage("Adventure  ·  F5 plays this room  ·  F7 debugs  ·  F9 plays from the opening");
+        return;
+    }
     tileWorkspace = new TileWorkspace(*scene.tiles, [this]{ beforeEdit("edit tile game"); }, this, ribbon->tiles);
     tileWorkspace->debugWith(&debugger);
-    tileWorkspace->screen=[this]{return GameTarget::read(projectInfo(project)).display;};
+    tileWorkspace->screen=[this]{return GameTarget::read(projectInfo(project));};
+    tileWorkspace->changeBeat=[this](TileGame &game,const QJsonObject &options,bool commit){return changeBeat(game,options,commit);};
+    tileWorkspace->openBeatAudio=[this](QString event){return openBeatAudio(event);};
     tileWorkspace->applyNodes=[this]{return applyNodes(false,"Play Scene");};
     setCentralWidget(tileWorkspace);
     // Removing the view docks can stretch a shared panel to the tile map's
@@ -3495,6 +3941,7 @@ void Editor::setUpWorkspace() {
         for (const auto &[panel, size] : dockSizes) panel->restoreDockExtent(size);
     });
     tileWorkspace->controlsChanged = [this](const QString &label, bool active, bool allowWindow, const QString &hint) {
+        if(scene.tiles)ribbon->tabs->setTabText(SceneRibbon::Design,scene.tiles->beatmap.isEmpty()?"Tile Map":"Rhythm");
         statusBar()->showMessage(hint);
         ribbon->setPlayingTiles(!allowWindow);
         play->setText(active?label:QString("Play Scene")); stop->setVisible(active);
@@ -3506,16 +3953,26 @@ void Editor::setUpWorkspace() {
             tileWorkspace, &TileWorkspace::stop);
 }
 
+void Editor::bindAudio() {
+    audio->setProject(project,file);
+    nodeEditor->checkLinkedAudio={};
+    if(!project.isEmpty() && project_assets::hasClipLinks(file))
+        nodeEditor->checkLinkedAudio=[this](const QJsonArray &layout) {
+            return project_assets::retainClipLinks(project,file,layout);
+        };
+}
+
 void Editor::resetScene() {
+    cutscenePanel->toggleAction()->setChecked(false);
+    nodeEditor->cuts->clear();
     toolShelf->clearTools();
     audio->stop();
     audio->finishNode();
     audio->setArena(scene.arena.has_value());
-    audio->setProject(project,file);
+    bindAudio();
     preview->markBlocker(-1);layoutView->markBlocker(-1);
     lastFailure.clear();externalFailure=false;retryCommand={};issues.clear();
     if (retryButton) retryButton->hide();
-    updateRooms();
     ++revision;
     recovery.clear();
     recovered = false;
@@ -3528,7 +3985,7 @@ void Editor::resetScene() {
     releasePlayWindow();
     history.clear();
     gestureView = nullptr;
-    gestureRecorded = false;
+    gestureEdit.reset();
     groundShadows->setChecked(scene.shadows);
     selected = -2;
     for (auto *view : sceneViews)
@@ -3539,6 +3996,7 @@ void Editor::resetScene() {
     if (!openingFlowLevel) nodeEditor->flowEditor->reset(project);
     nodeEditor->reload();
     nodeEditor->prepareDesigner(true);
+    updateRooms();
     if(syncRibbon)syncRibbon();
     refreshHealth();
     if (problems && (problems->isVisible() || QSettings("PicoGameEngine","SceneStudio").value("checks/auto",true).toBool())) reviewDelay.start();
@@ -3566,6 +4024,10 @@ void Editor::changeMode(Preview::Mode next) {
         view->world=std::move(world);
     }
     if (const auto blocker = view->setMode(next)) {
+        if (*blocker<0) {
+            warnBlocked("The paused player overlaps a spawned object. Stop and reposition Player start.");
+            return;
+        }
         if (view->isPaused() && view->currentRoom!=view->world.entry) {
             const auto &room = view->world.rooms.constFind(view->currentRoom).value();
             warnBlocked(QString("The paused player overlaps %1 in the destination room. Stop and edit that room.")
@@ -3646,7 +4108,17 @@ void Editor::title() {
                    (file.isEmpty() ? QString("Untitled") : QFileInfo(file).fileName()) +
                    "[*] — Pico Scene Studio");
 }
+QString Editor::graphDraftIssue() const {
+    return nodeEditor->pending() ? QStringLiteral("Apply or revert the graph draft first.") : QString();
+}
+
 bool Editor::applyNodes(bool includeFlow,QString task) {
+    if(nodeEditor->cuts->pending()) {
+        cutscenePanel->open();
+        statusBar()->showMessage("Apply or Cancel the cutscene draft first.",6000);
+        return false;
+    }
+    if(task.startsWith("Play"))cutscenePanel->toggleAction()->setChecked(false);
     if (nodeEditor->apply()) {
         if (!includeFlow || nodeEditor->flowEditor->apply()) return true;
         nodeEditor->showFlow();
@@ -3667,13 +4139,137 @@ bool Editor::applyNodes(bool includeFlow,QString task) {
     return false;
 }
 
+// A manual music edit from the graph or Audio Studio must survive the
+// next chart edit. Layout-only edits and unrelated actions retain the link.
+void Editor::setTileRules(const QJsonArray &rules) {
+    auto &game=*scene.tiles;
+    if(game.beatmap.value("linked").toBool()) {
+        for(QString event:{"start","signal:Shift"})
+            if(rhythm::clip(game.rules,event)!=rhythm::clip(rules,event))game.beatmap["linked"]=false;
+    }
+    game.rules=rules;
+}
+
+QString Editor::openBeatAudio(QString event) {
+    if(!scene.tiles || nodeEditor->pending() || nodeEditor->designerPending())return "Apply or revert the graph draft first.";
+    const auto graph=logic::sceneGraph(scene.nodeLayout,scene.tiles->rules,GameKind::Tiles);
+    int dest=-1;
+    auto issue=logic::clipDestination(graph,event,false,dest);
+    if(!issue.isEmpty())return issue;
+    if(dest<0) {
+        audioPanel->open();audio->setFocus();
+        return {};
+    }
+    const auto &node=graph[dest];
+    nodeEditor->editAudio({node.value,false,node.id.toString(),node.op=="musicOnce"},
+        [this,event,rev=revision,path=file](const QString &value){
+            if(path!=file || revision!=rev || !scene.tiles)return false;
+            auto draft=*scene.tiles;
+            auto error=changeBeat(draft,{{event=="start"?"startClip":"shiftClip",value}},true);
+            if(error.isEmpty() && project.isEmpty()) {
+                const auto key=project_assets::audioKey(value,false);
+                if(audio->stagedSources.contains(key))scene.audioSources[key]=audio->stagedSources.take(key);
+            }
+            if(!error.isEmpty())statusBar()->showMessage(error,5000);
+            return error.isEmpty();
+        });
+    return {};
+}
+
+// Work on copies until the chart, both music destinations and the compiled
+// graph pass validation. The editor, loop preview and MCP share this path.
+QString Editor::changeBeat(TileGame &draft,const QJsonObject &options,bool commit) {
+    if(!scene.tiles || stop->isEnabled() || projectPlayer)return "Stop Play before editing.";
+    const auto &original=*scene.tiles;
+    auto &chart=draft.beatmap;
+    if(!chart.isEmpty()) {
+        auto issue=rhythm::validate(chart);
+        if(!issue.isEmpty())return issue;
+    }
+    const bool manual=options.contains("startClip") || options.contains("shiftClip");
+    const bool derive=options["fromMusic"].toBool();
+    if((manual || derive) && chart.isEmpty())return "Choose a beatmap first.";
+    if(derive && options.contains("song"))return "Choose music or a MIDI song, not both.";
+    if(manual || derive)chart["linked"]=false;
+    else if(!chart.isEmpty() && !chart.contains("linked") && rhythm::linked(original))chart["linked"]=true;
+    const bool sync=chart.value("linked").toBool();
+    const bool remove=chart.isEmpty() && original.beatmap["linked"].toBool();
+    auto layout=scene.nodeLayout;
+    if(sync || remove || manual) {
+        auto graph=logic::sceneGraph(layout,original.rules,GameKind::Tiles);
+        bool modified=false;
+        for(bool late:{false,true}) {
+            const QString event=late?"signal:Shift":"start",field=late?"shiftClip":"startClip";
+            if(manual && !options.contains(field))continue;
+            const auto prior=rhythm::clip(original.rules,event);
+            const auto name=prior.isEmpty()?QString(late?"Shift":"Beat"):prior.section('|',0,0);
+            QString value=options[field].toString();
+            if(manual) {
+                if(!audio_studio::audible(value))return "Choose an audible music clip.";
+                if(late && !chart.value("shift").toInt())return "Set a Shift step first.";
+            } else {
+                auto issue=rhythm::generate(chart,late,name,value);
+                if(!issue.isEmpty())return issue+" Shorten the score or unlink music.";
+                if(!prior.isEmpty() && prior!=value && !options["replaceMusic"].toBool()) {
+                    QString expected;
+                    if(!original.beatmap["linked"].toBool() ||
+                       !rhythm::generate(original.beatmap,late,name,expected).isEmpty() || prior!=expected)
+                        return "Music differs from the chart. Unlink it or confirm Replace existing music.";
+                }
+            }
+            if(value==prior && value.isEmpty())continue;
+            int dest=-1;
+            auto issue=logic::clipDestination(graph,event,false,dest);
+            if(!issue.isEmpty())return issue;
+            if((dest<0)!=prior.isEmpty() || (dest>=0 && graph[dest].value!=prior))
+                return "Open the music branch in the Node Editor first.";
+            if(dest>=0 && !project.isEmpty() && !project_assets::linkedClip(file,graph[dest].id.toString()).isEmpty())
+                return "Detach shared music in Project Assets before changing this track.";
+            if(value==prior)continue;
+            if(value.isEmpty()) {
+                QSet<int> drop{dest};
+                issue=studio_nodes::removalPlan(graph,drop);
+                if(issue.isEmpty())studio_nodes::removeNodes(graph,drop);
+            } else {
+                const bool once=dest>=0 && graph[dest].op=="musicOnce";
+                issue=logic::setClip(graph,GameKind::Tiles,value,false,event,once,true,dest);
+            }
+            if(!issue.isEmpty())return issue;
+            modified=true;
+        }
+        if(modified) {
+            if(nodeEditor->pending() || nodeEditor->designerPending())return "Apply or revert the graph draft first.";
+            if(graph.size()>4096)return "Too many nodes.";
+            auto issue=logic::compile(graph,GameKind::Tiles,draft.rules);
+            if(issue.isEmpty())issue=scene.checkTargets(draft.rules);
+            if(!issue.isEmpty())return issue;
+            layout=logic::encode(graph);
+        }
+    }
+    if(derive) {
+        auto issue=rhythm::fromMusic(draft.rules,chart);
+        if(!issue.isEmpty())return issue;
+    }
+    TileGame checked;
+    if(!TileGame::read(draft.json(),checked))return "Check the chart, title, sprites and music.";
+    if(commit && draft.json()!=original.json()) {
+        const bool reload=layout!=scene.nodeLayout;
+        beforeEdit("edit beatmap");
+        *scene.tiles=draft;
+        scene.nodeLayout=layout;
+        if(reload)nodeEditor->reload();
+        tileWorkspace->refresh();
+    }
+    return {};
+}
+
 void Editor::commitGameplay(const QJsonArray &rules, const QJsonArray &layout,
                             const std::optional<ArenaRules> &arena) {
     if (tileWorkspace) tileWorkspace->stop();
     else if (playView()->isPlaying() || playView()->isPaused()) changeMode(Preview::Editing);
     beforeEdit("edit gameplay");
     scene.nodeLayout=layout;
-    if (scene.tiles) scene.tiles->rules=rules;
+    if (scene.tiles) setTileRules(rules);
     else { scene.rules=rules; scene.arena=arena; }
     if(!audio->stagedSources.isEmpty()) {
         for(auto item:rules) {
@@ -3689,8 +4285,24 @@ void Editor::commitGameplay(const QJsonArray &rules, const QJsonArray &layout,
     statusBar()->showMessage("Gameplay updated. Press F5 to test.",4000);
 }
 
+QDialog *Editor::pendingRoomTool() const {
+    for(int i=0;i<toolShelf->count();++i) {
+        auto *tab=toolShelf->form(i);
+        if(tab->property("workspaceTool").toBool())continue;
+        if(tab->property("roomDraft").toBool())return tab;
+        for(auto *field:tab->findChildren<QPlainTextEdit*>())
+            if(!field->isReadOnly() && field->document()->isModified())return tab;
+    }
+    return nullptr;
+}
+
 bool Editor::canReplace() {
-    if (!isWindowModified() || (openingFlowLevel && history.isClean() && !recovered))
+    if(auto *tab=pendingRoomTool()) {
+        toolShelf->showForm(tab);
+        statusBar()->showMessage("Apply or cancel "+tab->windowTitle()+" before switching rooms.",6000);
+        return false;
+    }
+    if (!isWindowModified() || (openingFlowLevel && history.isClean() && !recovered && !nodeEditor->cuts->pending()))
         return true;
     const auto answer = QMessageBox::question(
         this, "Save scene", "Save your changes?",
@@ -3698,6 +4310,7 @@ bool Editor::canReplace() {
     return answer == QMessageBox::Discard || (answer == QMessageBox::Save && save(false));
 }
 void Editor::playGame() {
+    if (kingWorkspace && !king::usesFlow(project) && !nodeEditor->flowEditor->draft()) { king::playProject(this,project,scene.adventure,false); return; }
     if (project.isEmpty() || !applyNodes(false,"Play Game")) return;
     if (stop->isEnabled()) stop->click();
     PlayWorld world;
@@ -3715,10 +4328,72 @@ void Editor::playGame() {
 }
 
 void Editor::openNodes() {
+    if(kingWorkspace) {
+        nodeEditor->showSceneRules();
+        nodeEditor->sync();
+        nodePanel->open();
+        nodeEditor->setFocus();
+        return;
+    }
     nodeEditor->target(objectNodes->isEnabled() ? selected : -1,
                        selected>=0 ? list->item(selected+1)->text() : QString(),project,true);
     nodePanel->open();
     nodeEditor->setFocus();
+}
+
+QString Editor::updateStart(const Scene &draft,bool previewOnly) {
+    if(qAbs(draft.spawn.x())>worldRadius || qAbs(draft.spawn.y())>worldRadius || qAbs(draft.heading)>360 ||
+       draft.eyeHeight<.3 || draft.eyeHeight>3)return "Invalid player transform.";
+    if(draft.spawn==scene.spawn && draft.heading==scene.heading && draft.eyeHeight==scene.eyeHeight)return {};
+    const auto issue=playerStartError(draft,library);
+    if(!issue.isEmpty() || previewOnly)return issue;
+    beforeEdit("move player start");
+    scene.spawn=draft.spawn;scene.heading=draft.heading;scene.eyeHeight=draft.eyeHeight;
+    showSelection(selected);edit();
+    return {};
+}
+
+QString Editor::assetIssue(const Object &o,const QString &asset) const {
+    if(!o.selectable() || o.terrain || o.placement || asset=="terrain" || !library.contains(asset) ||
+        library.constFind(asset)->terrain || assets->removed.contains(asset))return "Choose an available model for a free prop.";
+    if(scene.arena && (o.asset=="humanoid" || asset=="humanoid"))return "Arena rivals cannot be swapped.";
+    if(!library.constFind(asset)->billboard.isEmpty() && (o.rotationX || o.rotationZ))
+        return "Reset pitch and roll before switching to a billboard.";
+    return {};
+}
+
+QString Editor::removeComponent(int index,const QString &key,bool previewOnly) {
+    if(index<0 || index>=scene.objects.size() || scene.tiles)return "Select a free prop.";
+    const auto &o=scene.objects.at(index);
+    if(!o.selectable() || o.placement || o.terrain || (scene.arena && o.asset=="humanoid"))return "Select a free prop.";
+    if(nodeEditor->pending() || nodeEditor->cuts->pending())return "Finish pending node or cutscene edits first.";
+    for(const auto &c:properties::components) {
+        if(c.key!=key)continue;
+        const auto old=properties::componentBinding(scene,o,c);
+        if(old.op.isEmpty())return "This component is not present.";
+        if(c.ops.isEmpty()) {
+            auto draft=scene;
+            auto &event=draft.objects[index].event;
+            if(key=="chime")event.sound=false;
+            else {
+                if(!properties::consumers(scene,index).isEmpty())return "Other props require this item. Change their requirements first.";
+                event={};
+            }
+            auto issue=draft.checkTargets();
+            if(!issue.isEmpty() || previewOnly)return issue;
+            select(index);
+            changeObjectEvent(index,event,false,false);
+            return {};
+        }
+        QJsonArray rows,layout;
+        auto issue=properties::patch(scene,old,{},rows,layout);
+        if(issue.isEmpty() && nodeEditor->checkLinkedAudio)issue=nodeEditor->checkLinkedAudio(layout);
+        if(!issue.isEmpty() || previewOnly)return issue;
+        commitGameplay(rows,layout,scene.arena);
+        nodeEditor->sync();playView()->updateRules();
+        return {};
+    }
+    return "Unknown component. See object.inspect for available components.";
 }
 
 void Editor::changeObjectEvent(int index,const ObjectEvent &next,bool continuing,bool rename) {
@@ -3732,19 +4407,7 @@ void Editor::changeObjectEvent(int index,const ObjectEvent &next,bool continuing
         originalItem=previous.give;
         // Capture references once. Intermediate keystrokes may be empty or
         // coincide with another pickup name and must never capture its doors.
-        if (rename && !previous.give.isEmpty() && previous.give!=next.give) {
-            for (int i=0;i<scene.objects.size();++i) {
-                const auto &ev=scene.objects.at(i).event;
-                if (i==index || ev.trigger.isEmpty()) continue;
-                if (ev.give==previous.give) {itemConsumers.clear();break;}
-                if (ev.required==previous.give) itemConsumers.append(i);
-            }
-            for (const auto &row:scene.rules) {
-                const auto rule=row.toArray();
-                for (int i=3;i<rule.size();i+=2)
-                    if (rule.at(i)=="give" && rule.at(i+1)==previous.give) itemConsumers.clear();
-            }
-        }
+        if(rename && previous.give!=next.give)itemConsumers=properties::consumers(scene,index);
     }
     const bool membershipChanged=previous.trigger.isEmpty()!=next.trigger.isEmpty();
     if (rename && !next.trigger.isEmpty() && QSettings("PicoGameEngine","SceneStudio").value("checks/relink",true).toBool()) {
@@ -3769,6 +4432,19 @@ static QString writeBytesToFile(const QString &path, const QByteArray &bytes) {
     return {};
 }
 
+void Editor::editInputs(const QString &action) {
+    if(project.isEmpty()) {
+        statusBar()->showMessage("Create or open a project to define game keys.",5000);
+        return;
+    }
+    game_input::edit(this,project,action,[this,path=project](QJsonObject settings)->QString {
+        if(project!=path) return "The active project changed. Reopen Input Manager.";
+        auto issue=writeManifest(path,"game",settings);
+        if(issue.isEmpty()) statusBar()->showMessage("Game controls saved · Applies on next Play",5000);
+        return issue;
+    });
+}
+
 QString Editor::writeManifest(const QString &manifest, const QString &key, QJsonValue value) {
     QFile f(manifest);
     if (!f.open(QIODevice::ReadOnly)) return f.errorString();
@@ -3787,6 +4463,7 @@ QString Editor::writeManifest(const QString &manifest, const QString &key, QJson
     auto issue=writeBytesToFile(manifest,bytes);
     if(!issue.isEmpty()) return issue;
     ++revision;
+    if(key=="game" && nodeEditor && nodeEditor->refreshInputs) nodeEditor->refreshInputs();
     return {};
 }
 
@@ -3797,9 +4474,21 @@ bool Editor::updateManifest(const QString &manifest,const QString &key,QJsonValu
 }
 
 void Editor::newProject(bool useCurrent, Starter starter, QString folder, const QJsonObject &metadata) {
-    if (folder.isEmpty()) folder = QFileDialog::getSaveFileName(this, "Name the new project folder");
+    if(useCurrent && nodeEditor->designerPending()) {
+        designerPanel->open();
+        statusBar()->showMessage("Use layers or Cancel in UI Designer before creating the project.",6000);
+        return;
+    }
+    if (folder.isEmpty()) folder = QFileDialog::getSaveFileName(this,
+        useCurrent ? "Create project from current level — name a new folder" : "Name the new project folder");
     if (folder.isEmpty() || !(useCurrent ? applyNodes() : canReplace())) return;
     QString manifest, error;
+    if(!useCurrent && starter==Starter::Adventure) {
+        error=createAdventure(folder,manifest,metadata);
+        if(error.isEmpty()) openDocument(manifest);
+        else QMessageBox::warning(this,"Create adventure",error);
+        return;
+    }
     PlayWorld source;
     if (!useCurrent) source = starterWorld(starter);
     else error=currentWorld(source,library);
@@ -3933,33 +4622,99 @@ void Editor::recoverScene(SceneRecovery copy,Scene incoming,const QString &origi
     }
     recovered = true;
     history.resetClean();
-    statusBar()->showMessage("Recovered unsaved scene. Save to choose where to keep it.");
+    statusBar()->showMessage(!scene.adventure.isEmpty() && !project.isEmpty()
+        ? "Recovered room. Use Project → Archive Project… to keep a playable copy with its artwork."
+        : "Recovered unsaved scene. Save to choose where to keep it.");
+}
+
+QString Editor::reviewRecovery(const QString &target,const QString &root,const QJsonObject &ticket,QJsonObject &report) {
+    SceneRecovery copy;
+    auto assets=library;
+    Scene incoming;
+    QString original,manifest,issue,digest;
+    QJsonObject draft;
+    if(!copy.claim(target,original,manifest,assets,incoming,issue,&draft,root,&digest)) return issue;
+    auto readable=[](const QJsonValue &layout) {
+        return layout.isArray() && logic::decode(layout.toArray(),true).size()==layout.toArray().size();
+    };
+    if(draft.contains("graph") && !readable(draft["graph"])) return "Damaged graph draft.";
+    if(draft.contains("designer")) {
+        const auto designer=draft["designer"].toObject();
+        if(!readable(designer["nodes"]) || !readable(designer["base"])) return "Damaged layer draft.";
+    }
+    if(draft.contains("flow") && (manifest.isEmpty() || !draft["flow"].toObject().contains("start")))
+        return "Cannot recover this Game Flow without its project.";
+    if(draft.contains("settings") && (incoming.tiles || !draft["settings"].isObject()))
+        return "Cannot recover Game Settings for this scene.";
+    if(ticket.isEmpty()) {
+        const auto doc=QJsonDocument::fromJson(serialize(incoming,assets)).object();
+        auto diskLibrary=library;
+        Scene saved;
+        const bool found=!original.isEmpty() && readSceneFile(original,diskLibrary,saved).isEmpty();
+        QStringList changes;
+        QJsonObject details;
+        if(found) {
+            const auto base=QJsonDocument::fromJson(serialize(saved,diskLibrary)).object();
+            auto note=[&](QString key,QJsonValue oldValue,QJsonValue newValue) {
+                changes<<key;
+                if(oldValue.isArray() && newValue.isArray() && oldValue.toArray().size()!=newValue.toArray().size())
+                    details[key]=QString("%1 → %2").arg(oldValue.toArray().size()).arg(newValue.toArray().size());
+                else if(key=="spawn") {
+                    auto point=[](QJsonObject pos) {
+                        return QString("(%1, %2)").arg(pos["x"].toDouble()).arg(pos["z"].toDouble());
+                    };
+                    if(point(oldValue.toObject())!=point(newValue.toObject()))
+                        details[key]=point(oldValue.toObject())+" → "+point(newValue.toObject());
+                } else if((oldValue.isString() && newValue.isString() && oldValue.toString().size()<=60 &&
+                           newValue.toString().size()<=60) || (oldValue.isDouble() && newValue.isDouble()))
+                    details[key]=oldValue.toVariant().toString()+" → "+newValue.toVariant().toString();
+            };
+            auto keys=base.keys()+doc.keys();
+            keys.removeDuplicates();
+            for(const auto &key:keys) {
+                if(base[key]==doc[key])continue;
+                if(key=="tiles" || key=="adventure") {
+                    const auto a=base[key].toObject(),b=doc[key].toObject();
+                    auto fields=a.keys()+b.keys();
+                    fields.removeDuplicates();
+                    for(const auto &field:fields)if(a[field]!=b[field])note(field,a[field],b[field]);
+                } else note(key,base[key],doc[key]);
+            }
+        }
+        report={{"revision",revision},{"path",target},{"digest",digest},{"scene",original},
+            {"project",manifest},{"drafts",draft},{"document",doc},{"savedSceneAvailable",found},
+            {"changes",QJsonArray::fromStringList(changes)},{"details",details}};
+        return {};
+    }
+    if(ticket["revision"].toInt(-1)!=revision || ticket["digest"].toString()!=digest)
+        return "The snapshot or scene changed. Preview again.";
+    if(isWindowModified() || !history.isClean() || nodeEditor->pending() || nodeEditor->designerPending() ||
+       pendingRoomTool() || stop->isEnabled() || projectPlayer)
+        return "Stop Play and finish active edits before recovery.";
+    library=std::move(assets);
+    recoverScene(std::move(copy),std::move(incoming),original,manifest,draft);
+    return {};
 }
 
 void Editor::welcome(bool startup) {
     const auto copies = SceneRecovery::available();
-    if (startup && copies.isEmpty() && !QSettings("PicoGameEngine","SceneStudio").value("files/welcome",true).toBool()) return;
-    const auto choice = welcomeScreen(this,copies);
-    switch (choice.action) {
-    case StartAction::NewGame: startGame->trigger(); break;
-    case StartAction::Open: openFile->trigger(); break;
-    case StartAction::Recent: openDocument(choice.path); break;
-    case StartAction::Guide: firstSteps->trigger(); break;
-    case StartAction::Recover: {
-        if (!canReplace()) return;
-        SceneRecovery copy;
-        QString original, manifest, error;
-        Scene incoming;
-        QJsonObject draft;
-        if (!copy.claim(choice.path,original,manifest,library,incoming,error,&draft)) {
-            QMessageBox::warning(this,"Recover scene",error);
-            return;
+    if (startup && copies.isEmpty() && !QSettings("PicoGameEngine","SceneStudio").value("files/welcome",false).toBool()) return;
+    auto review=[this](const QString &path,const QString &destination,const QJsonObject &ticket,QJsonObject &report) -> QString {
+        if(destination.isEmpty())return reviewRecovery(path,{},ticket,report);
+        if(!ticket.isEmpty() && (isWindowModified() || pendingRoomTool() || stop->isEnabled() || projectPlayer))
+            return "Stop Play and finish active edits before opening a copy.";
+        return project_assets::restoreArchive(path,destination,library,ticket["digest"].toString(),!ticket.isEmpty(),report);
+    };
+    welcomeScreen(this,copies,review,[this](StartChoice choice){
+        switch (choice.action) {
+        case StartAction::NewGame: startGame->trigger(); break;
+        case StartAction::Examples: exampleGames->trigger(); break;
+        case StartAction::Open: openFile->trigger(); break;
+        case StartAction::Recent: openDocument(choice.path); break;
+        case StartAction::Guide: firstSteps->trigger(); break;
+        case StartAction::Close: break;
         }
-        recoverScene(std::move(copy),std::move(incoming),original,manifest,draft);
-        break;
-    }
-    case StartAction::Close: break;
-    }
+    });
 }
 
 QString Editor::shareGraph(const QJsonObject &request,QJsonObject &result) {
@@ -3976,16 +4731,16 @@ void Editor::shareGraphDialog() {
     auto rooms=projectScenes(project);
     rooms.removeAll(current);
     if(current.isEmpty() || rooms.isEmpty()) {
-        QMessageBox::information(this,"Share Scene Rules","Open a shared project with two or more 3D rooms.");
+        statusBar()->showMessage("Open a shared project with two or more 3D rooms.",6000);
         return;
     }
     QFile manifest(project);
     if(!manifest.open(QIODevice::ReadOnly)) return;
     const auto previous=QJsonDocument::fromJson(manifest.readAll()).object()["sharedGraph"].toObject();
     const auto saved=previous["source"]==current?previous["targets"].toObject():QJsonObject();
-    QDialog d(this);
+    auto &d=*new ToolForm(this);
     d.setWindowTitle("Share Scene Rules");
-    QVBoxLayout layout(&d);
+    auto &layout=*new QVBoxLayout(&d);
     auto *hint=new QLabel("Publish the saved graph from "+current+". Choose rooms and optional Start counters (Speed=3, Height=50). Each publish replaces the selected graphs. The original files go to recovery.");
     hint->setWordWrap(true);
     layout.addWidget(hint);
@@ -4004,10 +4759,11 @@ void Editor::shareGraphDialog() {
     }
     list->resizeColumnToContents(0);
     layout.addWidget(list);
-    QDialogButtonBox buttons(QDialogButtonBox::Cancel);
+    auto &buttons=d.control<QDialogButtonBox>(QDialogButtonBox::Cancel);
     layout.addWidget(&buttons);
     connect(&buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);
-    connect(buttons.addButton("Preview…",QDialogButtonBox::ActionRole),&QPushButton::clicked,&d,[&]{
+    connect(buttons.addButton("Preview…",QDialogButtonBox::ActionRole),&QPushButton::clicked,&d,[this,&d,list,hint,original=project,path=file]{
+        if(project!=original || file!=path){hint->setText("Return to the original project and source level first.");return;}
         QJsonObject targets,result;
         for(int i=0;i<list->topLevelItemCount();++i) {
             auto *row=list->topLevelItem(i);
@@ -4018,7 +4774,7 @@ void Editor::shareGraphDialog() {
                 int value=pair.section('=',1).toInt(&ok);
                 auto key=pair.section('=',0,0).trimmed();
                 if(!ok || key.isEmpty() || params.contains(key)) {
-                    QMessageBox::warning(&d,"Start counters","Use each counter once, for example Speed=3.");return;
+                    hint->setText("Use each counter once, for example Speed=3.");return;
                 }
                 params[key]=value;
             }
@@ -4026,7 +4782,7 @@ void Editor::shareGraphDialog() {
         }
         QJsonObject request{{"targets",targets},{"preview",true}};
         auto issue=shareGraph(request,result);
-        if(!issue.isEmpty()) {QMessageBox::warning(&d,"Share Scene Rules",issue);return;}
+        if(!issue.isEmpty()) {hint->setText(issue);return;}
         QStringList rows;
         for(auto v:result["rooms"].toArray()) {
             auto row=v.toObject();
@@ -4040,11 +4796,12 @@ void Editor::shareGraphDialog() {
         request["confirm"]=true;
         request["digest"]=result["digest"];
         issue=shareGraph(request,result);
-        if(!issue.isEmpty()) {QMessageBox::warning(&d,"Share Scene Rules",issue);return;}
+        if(!issue.isEmpty()) {hint->setText(issue);return;}
         statusBar()->showMessage("Original scenes saved in "+result["backup"].toString());
         d.accept();
     });
-    d.exec();
+    d.present();
+    list->setFocus();
 }
 
 QString Editor::manageAsset(const QString &source,const QJsonObject &request,QJsonObject &result) {
@@ -4071,7 +4828,7 @@ QString Editor::manageAsset(const QString &source,const QJsonObject &request,QJs
     return {};
 }
 
-void Editor::showProjectAssets(const QString &source) {
+void Editor::showProjectAssets(const QString &source,QString preferred) {
     project_assets::browse(this,source,[this,source](const project_assets::Entry &entry,const QJsonValue &data) {
         if (source!=project) return;
         if (studio_tracker::isSequence(entry.path)) {
@@ -4092,14 +4849,25 @@ void Editor::showProjectAssets(const QString &source) {
             openLibrary();
             assetBrowser->findAsset(asset.name);
         }
-    },[this,source](const QJsonObject &request,QJsonObject &result){return manageAsset(source,request,result);});
+    },[this,source](const QJsonObject &request,QJsonObject &result)->QString {
+        if(request["operation"]=="sharedClips") {
+            if(source!=project)return "Open this project first.";
+            QJsonValue data;
+            auto issue=project_assets::Store(QFileInfo(source).absoluteDir()).read(request["id"].toString(),data);
+            if(!issue.isEmpty())return issue;
+            currentClipId.clear();
+            showSharedClips({data.toString(),request["kind"]=="sound"});
+            return {};
+        }
+        return manageAsset(source,request,result);
+    },preferred);
 }
 
 void Editor::upgradeProject() {
     if (project.isEmpty() || !project_assets::projectId(project).isEmpty()) return;
-    if (isWindowModified() || nodeEditor->pending()) {
-        if (QMessageBox::question(this,"Upgrade Project","Save current edits before creating the upgraded copy?",
-                QMessageBox::Save|QMessageBox::Cancel)!=QMessageBox::Save || !save(false) || project.isEmpty()) return;
+    if (isWindowModified() || nodeEditor->pending() || pendingRoomTool() || stop->isEnabled()) {
+        statusBar()->showMessage("Stop Play and finish current edits before upgrading the saved project.",6000);
+        return;
     }
     const auto source=QFileInfo(project).absoluteDir();
     const auto folder=QFileDialog::getSaveFileName(this,"Upgrade Project · Name a new project folder",
@@ -4112,24 +4880,55 @@ void Editor::upgradeProject() {
     if (project==manifest) statusBar()->showMessage("Opened the upgraded copy. The original project is still available.",6000);
 }
 
+QString Editor::writeProjectArchive(const QString &path,const QStringList &files,bool includeRecovery,bool preview) {
+    if(project.isEmpty() || !path.endsWith(".zip",Qt::CaseInsensitive))return "Choose a project and a ZIP file.";
+    if(!includeRecovery) {
+        if(recovered || isWindowModified())return "Save the project or include the recovered room first.";
+        return GamePackage::archiveProject(path,project,files,{},{},preview);
+    }
+    if(!recovered || scene.adventure.isEmpty())return "Recover an adventure room first.";
+    if(QFileInfo::exists(path) || QFileInfo(path).isSymLink())return "Choose a new ZIP for the recovered game.";
+    if(!nodeEditor->draftData().isEmpty() || nodeEditor->cuts->pending())
+        return "Apply or discard pending editor drafts before archiving the recovered room.";
+    const auto owner=project_assets::projectId(project);
+    const auto room=relativeProjectScene(project,file);
+    if(owner.isEmpty() || owner!=recovery.projectId() || !files.contains(room))
+        return "The original project or room has changed. Check the recovery source.";
+    QFile source(file);
+    if(!source.open(QIODevice::ReadOnly) || source.size()>32*1024*1024)return "Cannot read the original room.";
+    const auto saved=QJsonDocument::fromJson(source.readAll()).object();
+    if(saved["assetProject"]!=owner || saved["sceneVersion"]!=12 ||
+       saved["adventure"].toObject()["id"]!=scene.adventure["id"])
+        return "The original room has been replaced.";
+    // Adventure scenes store their graph inline. Encode only the room in memory.
+    // The archive streams the other rooms and artwork from their original paths.
+    auto bytes=serialize(scene,library);
+    const auto error=project_assets::Store(QFileInfo(project).absoluteDir()).encodeScene(bytes,owner,QFileInfo(file).completeBaseName());
+    if(!error.isEmpty())return error;
+    return GamePackage::archiveProject(path,project,files,room,bytes,preview);
+}
+
 void Editor::archiveProject() {
-    if (isWindowModified()) {
+    const bool includeRecovery=recovered && !scene.adventure.isEmpty();
+    if (!includeRecovery && isWindowModified()) {
         if (QMessageBox::question(this,"Archive Project","Save the current scene before archiving the project?",
             QMessageBox::Save|QMessageBox::Cancel)!=QMessageBox::Save || !save(false) || project.isEmpty()) return;
     }
     const auto files = projectScenes(project);
     const QFileInfo source(project);
-    const auto extras=project_assets::projectId(project).isEmpty() ? QStringList{} : project_assets::sources(source.absoluteDir());
-    QMessageBox confirm(QMessageBox::Question,"Archive Project",
-        QString("Include %1, %2 saved scenes and %3 source files?").arg(source.fileName()).arg(files.size()).arg(extras.size()),
-        QMessageBox::Save|QMessageBox::Cancel,this);
-    confirm.setTextFormat(Qt::PlainText);
-    confirm.setDetailedText((files+extras).join('\n'));
-    if (confirm.exec()!=QMessageBox::Save) return;
+    if(!includeRecovery) {
+        const auto extras=project_assets::projectId(project).isEmpty() ? QStringList{} : project_assets::sources(source.absoluteDir());
+        QMessageBox confirm(QMessageBox::Question,"Archive Project",
+            QString("Include %1, %2 saved scenes and %3 source files?").arg(source.fileName()).arg(files.size()).arg(extras.size()),
+            QMessageBox::Save|QMessageBox::Cancel,this);
+        confirm.setTextFormat(Qt::PlainText);
+        confirm.setDetailedText((files+extras).join('\n'));
+        if (confirm.exec()!=QMessageBox::Save) return;
+    }
     const auto path = chooseSavePath(this,"Archive Project",
-        source.absoluteDir().filePath(source.completeBaseName()+"-project.zip"),"Editable project (*.zip)");
+        source.absoluteDir().filePath(source.completeBaseName()+(includeRecovery?"-recovered.zip":"-project.zip")),"Editable project (*.zip)");
     if (path.isEmpty()) return;
-    const auto error = GamePackage::archiveProject(path,project,files);
+    const auto error = writeProjectArchive(path,files,includeRecovery);
     lastOutput = error.isEmpty() ? path : QString();
     buildLog = error.isEmpty() ? "Editable project archived\n"+path+"\n"+files.join('\n') :
                                  "Archive failed\n"+error;
@@ -4174,33 +4973,25 @@ QString Editor::removeProps(bool preview) {
 }
 
 QString Editor::removeLevel(const QString &relative,bool preview,QJsonObject &result) {
+    auto protectedRoom=king::removeIssue(project,relative);
+    if(!protectedRoom.isEmpty() && !project_assets::projectId(project).isEmpty()) return protectedRoom;
     if(project.isEmpty() || stop->isEnabled() || projectPlayer || isWindowModified() || nodeEditor->pending() ||
-       nodeEditor->designerPending() || nodeEditor->flowEditor->pending())return "Stop Play and save the project first.";
+       nodeEditor->cuts->pending() || nodeEditor->designerPending() || nodeEditor->flowEditor->pending())return "Stop Play and save the project first.";
     if(relative==relativeProjectScene(project,file))return "Open a different level before removing this one.";
     auto issue=project_assets::moveUnused(project,relative,true,preview,result);
     if(issue.isEmpty() && !preview) {
         ++revision;
+        levelViews.remove(relative);
         nodeEditor->flowEditor->reset(project);
+        updateRooms();
     }
     return issue;
 }
 
 void Editor::openProjectBrowser() {
-    browseScenes(this,project,file,[this,manifest=project](SceneChoice choice){
-        if(project!=manifest)return;
-        if(choice.remove) {
-            const auto room=relativeProjectScene(project,choice.path);
-            QJsonObject result;
-            auto issue=removeLevel(room,true,result);
-            if(issue.isEmpty() && QMessageBox::question(this,"Remove Level","Move "+room+" to .studio/recovery?",
-                QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)==QMessageBox::Yes && project==manifest)
-                issue=removeLevel(room,false,result);
-            if(!issue.isEmpty())QMessageBox::information(this,"Remove Level",issue);
-            else if(result.contains("backup"))statusBar()->showMessage("Moved to "+result["backup"].toString(),8000);
-            return;
-        }
-        if (!choice.path.isEmpty()) openScene(choice.path,project,choice.opening);
-    });
+    roomsDock->show();
+    roomsDock->raise();
+    explorer->setFocus();
 }
 
 void Editor::showBuildOutput() {
@@ -4261,7 +5052,7 @@ static QStringList buildRooms(const PlayWorld &world,const Library &assets) {
     report << "Opening scene   " + world.entry;
     for (auto room=world.rooms.cbegin(); room!=world.rooms.cend(); ++room) {
         const auto &level = room.value();
-        const QString content = level.tiles
+        const QString content = level.tiles && !level.tiles->beatmap.isEmpty() ? rhythm::summary(*level.tiles) : level.tiles
             ? QString("%1 × %2 tiles, %3 gems").arg(level.tiles->rows.first().size()).arg(level.tiles->rows.size()).arg(level.tiles->gemCount())
             : QString("%1 objects").arg(level.objects.size());
         report << QString("  %1   (%2)").arg(room.key(), content);
@@ -4273,7 +5064,68 @@ static QStringList buildRooms(const PlayWorld &world,const Library &assets) {
     return report;
 }
 
+// Include the controls of the reachable levels, even when the opening
+// scene belongs to a different engine.
+static QJsonObject packageInfo(const QString &project,const PlayWorld &world) {
+    auto info=projectInfo(project);
+    bool adventure=false,tiles=false,rooms=false;
+    int lanes=0;
+    for(const auto &level:world.rooms) {
+        if(!level.adventure.isEmpty())adventure=true;
+        else if(level.tiles) {
+            if(level.tiles->beatmap.isEmpty())tiles=true;
+            else lanes=qMax(lanes,rhythm::laneCount(level.tiles->beatmap));
+        } else rooms=true;
+    }
+    if(lanes)info["rhythmLanes"]=lanes;
+    if(!world.flow.isEmpty()) {
+        info["adventure"]=adventure;
+        info["hasTileLevels"]=tiles;
+        info["has3DLevels"]=rooms;
+    }
+    return info;
+}
+
+void Editor::adventureBuildResult(const QJsonObject &result,bool check,const QString &path) {
+    lastOutput.clear();
+    if(result.contains("error")) {
+        checkRevision=-1;
+        buildLog="Build failed\n"+result.value("error").toString();
+    } else if(check) {
+        checkRevision=revision;
+        buildLog=QString("Build check passed\nAdventure rooms   %1\nImages   %2\nPlayer .mpy   %3 bytes")
+            .arg(result["rooms"].toInt()).arg(result["images"].toInt()).arg(result["moduleBytes"].toInt());
+    } else {
+        lastOutput=packagePath=path;
+        packageRevision=revision;
+        buildLog="Package ready\n"+path;
+    }
+}
+
 void Editor::buildApp(BuildTarget targetKind) {
+    if(kingWorkspace && !king::usesFlow(project) && !nodeEditor->flowEditor->draft()) {
+        bool check=targetKind==BuildTarget::Check;
+        if(!check && targetKind!=BuildTarget::Package) {
+            lastOutput.clear();
+            buildLog="Use Package Game to build this PicoCalc adventure.";
+            showBuildOutput();
+            return;
+        }
+        QString path;
+        if(!check) {
+            path=QFileDialog::getSaveFileName(this,"New PicoCalc package",QFileInfo(project).completeBaseName()+".zip","ZIP (*.zip)");
+            if(path.isEmpty()) return;
+        }
+        recordBuild(check ? "Check" : "Package");
+        auto result=king::projectCommand(project,scene.adventure,{{"operation",check?"check":"build"},{"confirm",true}},path);
+        adventureBuildResult(result,check,path);
+        if(result.contains("error")) {
+            blocked("Build",result["error"].toString(),[this,targetKind]{buildApp(targetKind);});
+        }
+        statusBar()->showMessage(buildLog.section('\n',0,0)+" · See Build Output",6000);
+        showBuildOutput();
+        return;
+    }
     if(targetKind==BuildTarget::Check) checkRevision=-1;
     recordBuild(targetKind==BuildTarget::Test ? "Device Play" : targetKind==BuildTarget::Check ? "Check" : targetKind==BuildTarget::Device ? "Install" :
         targetKind==BuildTarget::Package ? "Package" : "App");
@@ -4331,18 +5183,18 @@ void Editor::buildApp(BuildTarget targetKind) {
             QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes) return;
     }
     QStringList bakedAssets;
-    const auto bytes = buildPicoCalcApp(world, assets, error, &bakedAssets);
+    const auto game = buildGame(world,assets,error,&bakedAssets,targetKind==BuildTarget::AppFile);
     if (!error.isEmpty()) { fail(error); return; }
-    report<<runtimeBudget(bytes);
+    report<<game.budget;
     if (!bakedAssets.isEmpty()) {
         report << "" << "Textures baked to face colors" << bakedAssets;
         qInfo().noquote() << "PicoCalc textures baked to face colors:" << bakedAssets.join(", ");
     }
-    qInfo() << "Picoware app generated," << bytes.size() << "bytes";
+    qInfo() << "Picoware app generated," << game.size() << "bytes";
     if (targetKind == BuildTarget::Check) {
         lastOutput.clear();
         checkRevision=revision;
-        report << "" << "Build check passed" << QString("SD app size   %1 bytes").arg(bytes.size())
+        report << "" << "Build check passed" << QString("SD app size   %1 bytes").arg(game.size())
                << "Device heap and frame time require testing on hardware.";
         buildLog = report.join('\n');
         showBuildOutput();
@@ -4358,7 +5210,8 @@ void Editor::buildApp(BuildTarget targetKind) {
             if(QCoreApplication::arguments().contains("--mcp") || QCoreApplication::arguments().contains("--mcp-ui")) { fail("Device access is disabled.");return; }
             bool ok=false;
             const auto keys=QInputDialog::getText(this,"Test Installed Game",
-                "Keys separated by spaces (center, left, right, up, down, wait). Add :ms to hold.\n"
+                "Enter device keys separated by spaces, e.g. enter j right:500 wait:250. Type colon for the colon key.\n"
+                "End with back to test desktop return and relaunch with desktop network checks off.\n"
                 "Studio verifies the SD copy, runs it, captures the screen and restarts Picoware.\n"
                 "Playing can change game saves.",QLineEdit::Normal,"wait:250",&ok);
             if(!ok) return;
@@ -4367,9 +5220,9 @@ void Editor::buildApp(BuildTarget targetKind) {
             if(!issue.isEmpty()) { fail(issue);return; }
             const auto port=QInputDialog::getItem(this,"Test Installed Game","Run "+app+" and restart this PicoCalc?",ports,0,false,&ok);
             if(!ok) return;
-            const auto digest=QString::fromLatin1(QCryptographicHash::hash(bytes,QCryptographicHash::Sha256).toHex());
+            const auto digest=game.digest();
             QJsonObject result;
-            issue=testInstalledGame(this,app,digest,{{"keys",keys},{"port",port},{"digest",digest},{"confirm",true},{"capture",true}},result);
+            issue=testInstalledGame(this,app,game,{{"keys",keys},{"port",port},{"digest",digest},{"confirm",true},{"capture",true}},result);
             if(!issue.isEmpty()) {fail(issue);return;}
             report<<"Device Play · "+port<<QString::fromUtf8(QJsonDocument(result["stats"].toObject()).toJson());
             buildLog=report.join('\n');
@@ -4382,12 +5235,12 @@ void Editor::buildApp(BuildTarget targetKind) {
             box.exec();
             return;
         }
-        const auto install = installOnPicoCalc(this,app,bytes);
+        const auto install = installOnPicoCalc(this,app,game);
         if (install.cancelled) {attempt.clear();return;}
         if (!install.device.isEmpty()) report << "Device   " + install.device;
         lastOutput.clear();
         if (install.error.isEmpty()) {
-            report << "" << "Installed and verified" << "SD checksum matched. Use Build → Test Installed Game… for a separate launch check." << "SD game   " + QString::fromLatin1(GamePackage::gamesDir) + app + ".py"
+            report << "" << "Installed and verified" << "Both SD checksums matched. Use Build → Test Installed Game… for a separate launch check." << "SD game   " + QString::fromLatin1(GamePackage::gamesDir) + app + game.extension + " and " + app + ".dat"
                    << "Open " + app + " under Applications → Games.";
             statusBar()->showMessage("Installed. Open " + app + " under Applications → Games.");
         } else {
@@ -4418,11 +5271,11 @@ void Editor::buildApp(BuildTarget targetKind) {
     if (output.isEmpty()) {attempt.clear();return;}
     const QFileInfo target(output);
     const QString app = package ? GamePackage::appName(name) : target.completeBaseName();
-    error = package ? GamePackage::write(output,app,bytes,opening.tiles.has_value(),opening.arena.has_value(),projectInfo(project),!world.flow.isEmpty()) : writeBytesToFile(output,bytes);
+    error = package ? GamePackage::write(output,app,game,opening.tiles.has_value(),opening.arena.has_value(),packageInfo(project,world),!world.flow.isEmpty()) : writeBytesToFile(output,game.module);
     if (!error.isEmpty()) { fail("Cannot write "+output + ": " + error); return; }
     report << "" << (package ? "Package ready" : "App built")
-           << QString("SD game   %1%2.py (%3 bytes)").arg(GamePackage::gamesDir,app).arg(bytes.size());
-    if (package) report << "Install instructions   README.txt";
+           << QString("SD game   %1%2%3 (%4 bytes)").arg(GamePackage::gamesDir,app,game.extension).arg(game.module.size());
+    if (package) report << "SD data   "+app+".dat" << "Install instructions   README.txt";
     report << "Saved to   " + QDir::toNativeSeparators(output);
     lastOutput = output;
     if(package) {packageRevision=revision;packagePath=output;}
@@ -4434,6 +5287,10 @@ void Editor::buildApp(BuildTarget targetKind) {
 }
 
 void Editor::openScene(const QString &path, const QString &manifest, bool changeOpening) {
+    if(changeOpening) {
+        auto issue=king::openingIssue(manifest,relativeProjectScene(manifest,path));
+        if(!issue.isEmpty()) {QMessageBox::information(this,"Opening scene",issue);return;}
+    }
     if (changeOpening && QFileInfo(file) == QFileInfo(path)) {
         if (applyNodes() && updateManifest(manifest, "openingScene", relativeProjectScene(manifest, path)))
             nodeEditor->flowEditor->reset(project);
@@ -4469,6 +5326,8 @@ void Editor::openScene(const QString &path, const QString &manifest, bool change
     qInfo().noquote() << "Scene opened:" << QFileInfo(path).fileName();
 }
 void Editor::setDocument(Scene incoming, const QString &path, const QString &manifest) {
+    if(!manifest.isEmpty() && manifest==project)rememberView();
+    else levelViews.clear();
     audio->stagedSources={};
     scene = std::move(incoming);
     layoutView->frameContents();
@@ -4477,6 +5336,7 @@ void Editor::setDocument(Scene incoming, const QString &path, const QString &man
     project = manifest;
     rememberDocument(project.isEmpty() ? file : project);
     resetScene();
+    restoreView();
     setWindowModified(nodeEditor->pending() || nodeEditor->designerPending());
     title();
 }
@@ -4496,10 +5356,18 @@ bool Editor::save(bool choose) {
     }
     if (!applyNodes(!openingFlowLevel,choose?"Save as":"Save")) return false;
     QString path = file;
+    if(recovered && !path.isEmpty()) {
+        const QFileInfo original(path);
+        path=original.absoluteDir().filePath(original.completeBaseName()+"-recovered.picoscene");
+    }
     if (choose || recovered || path.isEmpty())
         path = chooseSavePath(this, "Save scene", path, "Pico scenes (*.picoscene)");
     if (path.isEmpty())
         return false;
+    if(recovered && (QFileInfo::exists(path) || QFileInfo(path).isSymLink() || QFileInfo(path)==QFileInfo(file))) {
+        statusBar()->showMessage("Choose a new file for the recovered scene.",6000);
+        return false;
+    }
     auto bytes = serialize(scene, library);
     const auto id=project_assets::projectId(project);
     if (!id.isEmpty()) {
@@ -4507,7 +5375,8 @@ bool Editor::save(bool choose) {
         const auto directory=QFileInfo(path).absoluteDir().canonicalPath();
         const auto relative=QDir(root.canonicalPath()).relativeFilePath(directory);
         if (!directory.isEmpty() && relative!=".." && !relative.startsWith("../") && !QDir::isAbsolutePath(relative)) {
-            const auto error=project_assets::Store(root).encodeScene(bytes,id,QFileInfo(path).completeBaseName());
+            auto error=project_assets::Store(root).encodeScene(bytes,id,QFileInfo(path).completeBaseName());
+            if(error.isEmpty() && path==file)error=project_assets::retainClipLinks(project,file,scene.nodeLayout,&bytes);
             if (!error.isEmpty()) {QMessageBox::warning(this,"Save scene",error);return false;}
         }
     }
@@ -4534,12 +5403,12 @@ void Editor::finishSave(const QString &path) {
     }
     file = path;
     if (scene.tiles) scene.tiles->saveFile=file;
-    audio->setProject(project,file);
+    bindAudio();
     recovered = false;
     recovery.clear();
     rememberDocument(project.isEmpty() ? file : project);
+    if(gestureEdit)history.push(gestureEdit.release());
     history.setClean();
-    gestureRecorded = false;
     setWindowModified(false);
     title();
     refreshHealth();
@@ -4550,17 +5419,29 @@ void Editor::finishSave(const QString &path) {
     statusBar()->showMessage("Scene saved", 2000);
 }
 void Editor::exportHeader() {
+    const QString task="Export C++ header";
+    if (const auto issue=graphDraftIssue(); !issue.isEmpty()) {
+        nodePanel->open();
+        blocked(task,issue,[this]{exportHeader();});
+        return;
+    }
+    if (retryLabel==task && retryCommand) {
+        lastFailure.clear();retryCommand={};externalFailure=false;retryButton->hide();scanProblems();
+    }
     QString path =
-        chooseSavePath(this, "Export C++ header", "level.hpp", "C++ header (*.hpp)");
+        chooseSavePath(this, task, "level.hpp", "C++ header (*.hpp)");
     if (path.isEmpty())
         return;
     const QFileInfo target(path);
     QString error;
-    if (writeMaterials(target.absolutePath(), scene, library, error))
-        error = writeBytesToFile(path, generateHeader(scene, library, target.completeBaseName()));
+    HeaderStats stats;
+    const auto bytes=generateHeader(scene,library,target.completeBaseName(),&stats);
+    if (bytes.isEmpty()) error="Could not generate the 3D scene header.";
+    else if (writeMaterials(target.absolutePath(), scene, library, error))
+        error = writeBytesToFile(path, bytes);
     if (error.isEmpty()) {
         lastOutput = path;
-        buildLog = "C++ header exported\nSaved to   " + QDir::toNativeSeparators(path);
+        buildLog = "C++ header exported\n" + stats.summary() + "\nSaved to   " + QDir::toNativeSeparators(path);
         qInfo().noquote() << "C++ header exported:" << target.fileName();
         statusBar()->showMessage("Exported " + target.fileName(), 3000);
     } else {
@@ -4571,6 +5452,7 @@ void Editor::exportHeader() {
     }
     showBuildOutput();
 }
+#include "editor_shared_audio.hpp"
 #ifndef STUDIO_TESTS
 #include "editor_mcp.hpp"
 int main(int argc, char **argv) {
@@ -4584,6 +5466,10 @@ int main(int argc, char **argv) {
         return 0;
     }
     StudioLog::start(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation));
+    if (paths == QStringList{"--king"}) {
+        king::open(nullptr);
+        return 0;
+    }
     Editor editor;
     if (paths.value(0)=="--mcp" || paths.value(0)=="--mcp-ui" || paths.value(0)=="--mcp-device") {
         const auto root=QDir(paths.value(1)).canonicalPath();
@@ -4603,6 +5489,8 @@ int main(int argc, char **argv) {
         },interactive);
         return app.exec();
     }
+    if (paths == QStringList{"--check-rtmidi"})
+        return studio_midi::rtMidiReady(studio_midi::ports()) ? 0 : 1;
     if (paths == QStringList{"--check-install"}) {
         QString error;
         const auto game = buildPicoCalcApp(starterWorld(Starter::Exploration),readLibrary(),error);

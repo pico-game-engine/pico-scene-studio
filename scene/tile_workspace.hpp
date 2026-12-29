@@ -1,10 +1,12 @@
 #pragma once
-#include "tile_game.hpp"
+#include "rhythm.hpp"
 #include "board.hpp"
 #include <QDialog>
 #include <QWidget>
 #include <functional>
 class TileBoard;
+QWidget *tileCutPreview(TileGame &game,QWidget *parent);
+void scrubTileCut(QWidget *view,const QJsonObject &sequence,int at);
 struct PlayState;
 struct PlayDebugger;
 class QLabel;
@@ -24,12 +26,15 @@ class TileWorkspace : public QWidget {
     QJsonObject flowState() const;
     QString inspectPlay() const;
     int traceRow() const;
+    rhythm::Change changeBeat;
+    rhythm::OpenAudio openBeatAudio;
     std::function<bool()> applyNodes;
-    std::function<GameDisplay()> screen;
+    std::function<GameTarget()> screen;
     void separatePlay();
     void stop();
     std::function<void(const QString &, bool, bool, const QString &)> controlsChanged;
     void settings();
+    void beatmap();
     void actors(int index=-1);
     void populateActors(QMenu *menu);
     QJsonArray actorPositions() const;
@@ -45,4 +50,4 @@ class TileWorkspace : public QWidget {
 
 QJsonObject tileFlowState(QWidget *level);
 QString tileLevelReport(QWidget *level);
-QWidget *playTileLevel(TileGame &game, QWidget *parent, GameDisplay display, std::function<void(bool)> done, const QJsonObject &carry={});
+QWidget *playTileLevel(TileGame &game, QWidget *parent, const GameTarget &target, std::function<void(bool)> done, const QJsonObject &carry={});

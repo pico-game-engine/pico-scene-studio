@@ -1,8 +1,25 @@
 #include "gameplay.hpp"
 #include "tile_game.hpp"
+#include "rhythm.hpp"
+#include "cutscene.hpp"
 #include <QJsonArray>
 #include <QSet>
 #include <QRegularExpression>
+
+TileGame TileGame::blank(const QString &name) {
+    TileGame game;
+    game.plain=true;
+    game.title=name.trimmed().left(28);
+    if(game.title.isEmpty())game.title="Untitled";
+    game.rows=QStringList(10,QString(12,'.'));
+    game.rows[5][6]='P'; // Required start coordinate, even without artwork.
+    const QString clear(64,'0');
+    game.frames.fill(clear);
+    game.art=QStringList(14,clear);
+    game.rulesGoal=true;
+    game.sound=false;
+    return game;
+}
 
 TileGame TileGame::starter() {
     TileGame game;
@@ -18,8 +35,9 @@ TileGame TileGame::starter() {
 }
 
 QString TileGame::goalText() const {
+    if(!beatmap.isEmpty())return QString("Hit at least %1% of the notes").arg(beatmap["goal"].toInt(60));
     if (!rulesGoal) return "Collect every gem";
-    return objective.isEmpty() ? QString("Reach the goal") : objective;
+    return objective.isEmpty() && !plain ? QString("Reach the goal") : objective;
 }
 
 QString TileGame::setGoal(const QString &mode, const QString &text) {
@@ -35,6 +53,8 @@ QJsonObject TileGame::json() const {
     QJsonArray sprites;
     for (const auto &frame : frames) sprites.append(frame);
     QJsonObject data{{"title", title}, {"rows", QJsonArray::fromStringList(rows)}, {"frames", sprites}, {"sound", sound}};
+    if(!beatmap.isEmpty()) data["beatmap"]=beatmap;
+    if (plain) data["plain"]=true;
     if (rulesGoal) data["goal"]=goal();
     if (!objective.isEmpty()) data["objective"]=objective;
     if(!actors.isEmpty()) {
@@ -64,6 +84,12 @@ int TileGame::gemCount() const {
 
 bool TileGame::read(const QJsonObject &j, TileGame &game) {
     TileGame result;
+    if(j.contains("plain") && !j["plain"].isBool())return false;
+    if(j.contains("beatmap")) {
+        result.beatmap=j["beatmap"].toObject();
+        if(!rhythm::validate(result.beatmap).isEmpty())return false;
+    }
+    result.plain=j["plain"].toBool();
     if ((j.contains("goal") && !j["goal"].isString()) ||
         (j.contains("objective") && !j["objective"].isString()) ||
         !result.setGoal(j["goal"].toString("collectAll"),j["objective"].toString()).isEmpty()) return false;
@@ -328,7 +354,27 @@ QJsonObject TileGame::saveSchema() const {
     return data;
 }
 
+QString TileGame::cutsceneError(const QJsonArray &actions) const {
+    for(auto rule:actions) {
+        const auto row=rule.toArray();
+        for(int i=3;i<row.size();i+=2) if(row[i]=="cutscene") {
+            if(cutscene::read(row[i+1].toString()).contains("setRoom"))return "Separate sets require a 3D level.";
+            const cutscene::Plan plan(row[i+1].toString());
+            for(auto key:plan.tracks.keys()) if(key!="player" && key!="camera")
+                return "Choose Camera or Player for a tile cutscene.";
+            if(plan.tracks.contains("player")) {
+                QStringList ignored;
+                auto end=KeyPose::sample(plan.tracks["player"],plan.duration,plan.duration,ignored);
+                if(blocked(end.point.toPoint())) return "End the player track on a walkable tile.";
+            }
+        }
+    }
+    return {};
+}
+
 TileGame::Check TileGame::check(const QJsonArray &actions) const {
+    if(!beatmap.isEmpty())return {rhythm::validate(beatmap)};
+    if(auto error=cutsceneError(actions);!error.isEmpty()) return {error};
     if(blocked(start())) return {"Clear the collision layer at Player start."};
     const int gems=gemCount();
     if (!rulesGoal && !gems) return {"Paint at least one Gem before playing."};

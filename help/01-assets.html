@@ -21,13 +21,14 @@
 <p>Choose <b>Terrain</b> to see walkable landscapes saved with <a href="33-terrain.html">Save Terrain to Library…</a>. Drag one into a 3D room or choose <b>Place and Edit…</b> to add a copy and open the Terrain panel. Each copy keeps its own sculpting and paint. The Asset Editor lists regular models and billboards. Use <b>Bake Chunk to Library…</b> for a mesh you can send to Blender.</p>
 <p>Choose <b>Textured models</b> for meshes with a skin or <b>Billboards</b> for sprites. <b>Custom</b> includes imports and assets saved from the Asset Editor. Hover over a preview for texture size or billboard details. Saving or importing selects the new entry and clears filters.</p>
 <h2 id="menu">Right-click an asset</h2>
+<p>Choose <b>Create 2D animation…</b> on a mesh to open <a href="57-sprite-animator.html">Sprite Animator</a> with that model. Try <b>Turntable</b> and click <b>Edit frames</b>. The strip shows evenly spaced angles. You can also use <b>Insert → Sprite Animator</b>, or right-click a mesh in Gallery. Terrain and baked billboards need a source mesh for this operation.</p>
 <ol>
-<li>Choose <b>Design → Add Asset</b>, search for <b>crate</b> and right-click its preview. Choose <b>Duplicate…</b>, enter <b>Garden crate</b> and click <b>Duplicate</b>. The new copy is selected and inherits the original category.</li>
+<li>Choose <b>Design → Add Asset</b>, search for <b>crate</b> and right-click its preview. Choose <b>Duplicate…</b>, enter <b>Garden crate</b> and click <b>Apply</b> in <b>Tools</b>. The new copy is selected and inherits the original category.</li>
 <li>Right-click <b>Garden crate</b> and choose <b>Add to scene</b>. Right-click it again and choose <b>Select in Scene (1)</b>. The view frames the crate. The number counts unlocked, visible copies in this scene.</li>
 <li>Choose <b>Rename in Library…</b> to change the local label. Placed objects and source files keep their names. Search by either name. <b>Copy Name</b> copies the library label and <b>Asset Details…</b> opens a tab in the <a href="15-workspace.html#tools">Tools dock</a>. It shows the preview, original name and category. Click <b>Close</b> to dismiss the tab.</li>
 </ol>
-<p><img src="images/library-menu.png" width="502" alt="Garden crate context menu with scene, edit, duplicate, rename, favorite, category and delete commands"></p>
-<p>Right-click an entry or empty space and choose <a href="32-generator.html">Generate Asset…</a> to create a tree, rock or building. Right-click empty list space for <b>New Asset…</b> and <b>Import assets…</b>. In <b>File → Open Library Asset…</b> inside the Asset Editor, right-click a result to <b>Open</b> it or manage the same library. Library changes take effect even if you cancel the Open dialog.</p>
+<p><img src="images/library-menu.png" width="250" alt="Asset menu with Create 2D animation, scene, edit and library commands"></p>
+<p>Right-click an entry or empty space and choose <a href="32-generator.html">Generate Asset…</a> to browse procedural models by category, open your own generators and build new ones with nodes. Right-click empty list space for <b>New Asset…</b> and <b>Import assets…</b>. In <b>File → Open Library Asset…</b> inside the Asset Editor, right-click a result to <b>Open</b> it or manage the same library. Library changes take effect even if you cancel the Open dialog.</p>
 <h2 id="delete">Delete from Library</h2>
 <ol>
 <li>Right-click a custom copy and choose <b>Delete from Library…</b>, or focus the list and press <b>Delete</b>. Check the name in the confirmation. <b>Cancel</b> is the default. Press <b>Esc</b> to keep the asset.</li>
@@ -38,7 +39,7 @@
 <h2 id="categories">Organize assets into categories</h2>
 <ol>
 <li>Choose <b>All assets</b>, clear the search and change <b>All categories</b> to <b>Buildings</b>. Select <b>house</b>. You can combine categories with <b>Favorites</b> and the type filters.</li>
-<li>Click <b>Set category…</b> (the tag icon beside the category filter), type <b>Village</b> and click <b>OK</b>. The filter follows the house into Village. Choose <b>All categories</b> and search for <b>village house</b> to find it by both words.</li>
+<li>Click <b>Set category…</b> (the tag icon beside the category filter), type <b>Village</b> and click <b>Apply</b>. The filter follows the house into Village. Choose <b>All categories</b> and search for <b>village house</b> to find it by both words.</li>
 <li>Clear the search. Select the house again and choose <b>Set category…</b>. Select <b>Buildings</b> to move it back, or <b>Uncategorized</b> to remove its category. Empty categories disappear from the list.</li>
 </ol>
 <p>Each asset has one local category across projects. New imports start in <b>Uncategorized</b>. Saved copies inherit their source category. Your choices also appear in <b>File → Open Library Asset…</b> in the Asset Editor. Scene files and exported games keep the same asset data.</p>
@@ -49,17 +50,18 @@
 </ol>
 <h2>Create a prop in the scene editor</h2>
 <ol>
-<li>Click <b>New Asset…</b> in <b>Asset Library</b>. The Asset Editor opens with a box.</li>
-<li>Enter <b>Garden pot</b> in the name field, choose a color and select <b>Cylinder</b>. Click <b>Replace</b>.</li>
+<li>Click <b>New Asset…</b> in <b>Asset Library</b>. The Asset Editor opens with an empty canvas.</li>
+<li>Enter <b>Garden pot</b> in the name field, choose a color and select <b>Cylinder</b>. Click <b>Add Cylinder</b> on the empty grid or <b>Add</b> on the ribbon. The cylinder appears selected.</li>
 <li>Click <b>Save to Library</b>. Garden pot appears selected in the library. Drag it onto the ground.</li>
 </ol>
 <p>Choose <a href="31-blender.html">Edit in Blender…</a> for a model. Choose <b>Edit Asset…</b> for a library item or <b>Design → Asset Editor</b> for a selected prop. See <a href="24-asset-editor.html">Edit one or several copies</a>.</p>
 <h2>Place a prop where you want it</h2>
 <ol>
 <li>Click <b>Add Asset</b> to open the floating library. Drag it by its name if it covers your drop location. Enter a name such as <b>house</b>. If the library says <b>No assets match your search</b>, click <b>Clear search</b>. This clears the text, type and category filters.</li>
-<li>Drag a result onto the layout to place its origin at ground height. In 3D, drop over a visible surface to place its origin there. Front and side views use the view’s editing plane over empty space.</li>
-<li>Choose <b>Move</b> to adjust it. With the toolbar library, double-click an item or click <b>Add to scene</b> to place it at the world origin. To place it at a specific ground position, use <a href="17-pie-menus.html">Add Asset from the pie menu</a>.</li>
+<li>Hover over the result to read its details. Start dragging it. A dashed mint border and dots mark available placement areas. The border turns solid over a valid destination. Move the pointer to preview the exact position with snapping. A red marker means you cannot drop there. Press <b>Esc</b> to cancel, or drop onto the layout to place its origin at ground height. In 3D, drop over a visible surface to place its origin there. Front and side views use the view’s editing plane over empty space.</li>
+<li>Look for an amber border around the selected asset. In <b>2D Layout</b> it surrounds the footprint. In <b>3D View</b> it follows the visible edges. Choose <b>Move</b> to adjust it. With the toolbar library, double-click an item or click <b>Add to scene</b> to place it at the world origin. To place it at a specific ground position, use <a href="17-pie-menus.html">Add Asset from the pie menu</a>.</li>
 </ol>
+<p><img src="images/drag-targets.png" width="650" alt="Dragging a crate with mint placement guides on both the 2D Layout and 3D View"></p>
 <p><img src="images/library.png" width="640" alt="Design ribbon and Asset Library filtered to house with Set category and Edit in Blender"></p>
 <p><small>The highlighted star marks the house as a favorite. Drag its preview into the view to choose its position.</small></p>
 <h2>Import a textured mesh</h2>

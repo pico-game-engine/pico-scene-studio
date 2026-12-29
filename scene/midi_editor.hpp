@@ -9,6 +9,8 @@ public:
     using QWidget::QWidget;
     std::function<void(QString,bool)> done;
     std::function<QString(QString,QJsonObject)> publish;
+    std::function<void(QJsonObject)> arrange;
+    virtual void arrangeTake()=0;
     virtual QJsonObject source() const=0;
     virtual bool hasEdits() const=0;
     virtual void restoreSource(const QJsonObject &source)=0;

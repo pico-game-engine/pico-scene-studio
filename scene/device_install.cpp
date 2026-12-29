@@ -4,8 +4,8 @@
 #include <QJsonDocument>
 #include <QJsonArray>
 #include "game_package.hpp"
+#include "input_map.hpp"
 #include "device_install.hpp"
-#include <QCryptographicHash>
 #include <QDialog>
 #include <QDir>
 #include <QFile>
@@ -16,7 +16,6 @@
 #include <QProcess>
 #include <QProgressBar>
 #include <QRegularExpression>
-#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -113,11 +112,14 @@ QString commandError(const CommandResult &cmd) {
 }
 
 static QString findPicoCalcs(QWidget *parent,QString &tool,QStringList &ports,QStringList &devices,QStringList &serials) {
-    tool = QStandardPaths::findExecutable("mpremote");
-    if (tool.isEmpty())
-        tool = QStandardPaths::findExecutable("mpremote",{QDir::home().filePath(".local/bin")});
-    if (tool.isEmpty()) return "Install mpremote with 'uv tool install mpremote' or 'pipx install mpremote', "
-                               "then make it available on PATH and retry.";
+    tool = GamePackage::findTool("mpremote");
+    if (tool.isEmpty()) return
+#ifdef Q_OS_MACOS
+        "On macOS, run 'brew install mpremote'. Alternatively, use 'uv tool install mpremote'. "
+#else
+        "Install mpremote with 'uv tool install mpremote' or 'pipx install mpremote'. "
+#endif
+        "Make it available on PATH and retry.";
     const auto list = run(parent,tool,{"connect","list"},"Looking for a connected PicoCalc…");
     if (!list.error.isEmpty()) return commandError(list);
     // Raspberry Pi MicroPython CDC interface. The on-device script checks the
@@ -143,7 +145,12 @@ QStringList picoCalcPorts(QString &error) {
     return ports;
 }
 
-InstallResult installOnPicoCalc(QWidget *parent,const QString &name,const QByteArray &app,const InstallRequest *request) {
+static QByteArray buildIdentity(const GamePackage::Build &game) {
+    return "EXT = '"+game.extension.toLatin1()+"'\nMODULE_HASH = '"+game.moduleDigest().toLatin1()+
+           "'\nDATA_HASH = '"+game.dataDigest().toLatin1()+"'\n";
+}
+
+InstallResult installOnPicoCalc(QWidget *parent,const QString &name,const GamePackage::Build &game,const InstallRequest *request) {
     QString tool;
     QStringList ports,devices,serials;
     const auto issue=findPicoCalcs(parent,tool,ports,devices,serials);
@@ -165,14 +172,15 @@ InstallResult installOnPicoCalc(QWidget *parent,const QString &name,const QByteA
     const QString device = ports[index];
     const QString serial = serials[index];
     const QString selector = serial != "None" && serials.count(serial)==1 ? "id:"+serial : "port:"+device;
-    const QByteArray digest = QCryptographicHash::hash(app,QCryptographicHash::Sha256).toHex();
+    const auto digest=game.digest().toLatin1();
     QTemporaryDir tmp;
     QFile script(":/scene/install_app.py");
     if (!tmp.isValid() || !QDir(tmp.path()).mkdir("upload") || !script.open(QIODevice::ReadOnly) ||
-        !store(tmp.filePath("upload/game.bin"),app))
+        !store(tmp.filePath("upload/game.bin"),game.module) ||
+        !store(tmp.filePath("upload/data.bin"),game.data))
         return {device,"Could not prepare the temporary install files."};
 
-    const auto installer = "APP_NAME = '"+name.toLatin1()+"'\nEXPECTED = '"+digest+"'\n";
+    const auto installer = buildIdentity(game)+"APP_NAME = '"+name.toLatin1()+"'\nEXPECTED = '"+digest+"'\n";
     const auto source = script.readAll();
     const QString path = tmp.filePath("install.py");
     QByteArray approved, legacyApproved;
@@ -217,11 +225,11 @@ InstallResult installOnPicoCalc(QWidget *parent,const QString &name,const QByteA
             (legacy?result.legacy:result.conflict)=QString::fromLatin1(conflict);
             return result;
         }
-        const auto dest = QString::fromLatin1(GamePackage::gamesDir)+name+".py";
+        const auto dest = QString::fromLatin1(GamePackage::gamesDir)+name+game.extension+" and "+name+".dat";
         const auto message = legacy
             ? "Picoware may load picoware/apps/"+name+".py before the game. Install and verify "+dest+
               ", then rename the Apps copy to "+name+".py.studio-previous?"
-            : "The SD card already contains a different file at "+dest+". Replace it with this build?";
+            : "Replace the existing Games copy of "+name+" (including its .py or .mpy player and any .dat file) with "+dest+"?";
         QMessageBox prompt(QMessageBox::Warning, legacy ? "Move game to Games?" : "Replace installed game?",
                            message, QMessageBox::Cancel, parent);
         auto *replace = prompt.addButton(legacy ? "Back Up and Install" : "Replace", QMessageBox::AcceptRole);
@@ -236,22 +244,37 @@ InstallResult installOnPicoCalc(QWidget *parent,const QString &name,const QByteA
     }
 }
 
-QString testInstalledGame(QWidget *parent,const QString &app,const QString &digest,
+QString testInstalledGame(QWidget *parent,const QString &app,const GamePackage::Build &game,
                           const QJsonObject &request,QJsonObject &result) {
+    const auto digest=game.digest();
     if(!QRegularExpression("^Game_[A-Za-z0-9_]+\\z").match(app).hasMatch() ||
        !QRegularExpression("^[a-f0-9]{64}\\z").match(digest).hasMatch()) return "Invalid game identity.";
-    QJsonArray steps;
+    QJsonArray steps,codes;
+    QMap<QString,int> buttons{{"WAIT",-1},{"CENTER",4},{"COLON",63}};
+    const auto &device=game_input::keys(false);
+    for(auto i=device.begin();i!=device.end();++i) buttons.insert(i.key().toUpper(),i.value());
+    bool back=false;
     int total=0;
     for(const auto &part:request["keys"].toString().simplified().toUpper().split(' ',Qt::SkipEmptyParts)) {
         const auto key=part.section(':',0,0);
+        if(back || (key=="BACK" && (part!=key || steps.size()>=64)))
+            return "Use back once at the end without a hold.";
+        if(key=="BACK") {
+            back=true;
+            steps.append(QJsonArray{key,0});
+            continue;
+        }
+        if(key=="BACKSPACE") return "Backspace exits the game on PicoCalc. Use Delete for device button 73.";
         bool ok=true;
         const int ms=part.contains(':')?part.section(':',1).toInt(&ok):0;
-        if(!QStringList{"LEFT","RIGHT","UP","DOWN","CENTER","WAIT"}.contains(key) ||
+        if(!buttons.contains(key) ||
            !ok || ms<0 || ms>5000 || (total+=ms)>20000 || steps.size()>=64)
             return "Use up to 64 keys, optional holds of 0–5000 ms and 20 s total. Example: center right:500 wait:250";
         steps.append(QJsonArray{key,ms});
+        codes.append(QJsonArray{buttons.value(key),ms});
     }
     result["steps"]=steps;
+    result["checkBack"]=back;
     result["launched"]=false;
     if(!request["confirm"].toBool()) return {};
     if(request["digest"].toString()!=digest) return "Review this build first.";
@@ -268,8 +291,8 @@ QString testInstalledGame(QWidget *parent,const QString &app,const QString &dige
     if(!tmp.isValid() || !source.open(QIODevice::ReadOnly)) return "Cannot read the device test.";
     const auto script=tmp.filePath("play.py");
     const QByteArray shot=request["capture"].toBool()?("Studio"+QUuid::createUuid().toByteArray(QUuid::Id128).left(12)+".bmp"):QByteArray();
-    const auto prefix="APP='"+app.toLatin1()+"'\nEXPECTED='"+digest.toLatin1()+"'\nSHOT='"+shot+
-        "'\nSTEPS="+QJsonDocument(steps).toJson(QJsonDocument::Compact)+"\n";
+    const auto prefix=buildIdentity(game)+"APP='"+app.toLatin1()+"'\nEXPECTED='"+digest.toLatin1()+"'\nSHOT='"+shot+
+        "'\nCHECK_BACK="+QByteArray(back?"True":"False")+"\nSTEPS="+QJsonDocument(codes).toJson(QJsonDocument::Compact)+"\n";
     if(!store(script,prefix+source.readAll())) return "Cannot prepare the device test.";
     auto cmd=run(parent,tool,{"connect",selector,"soft-reset","run",script},"Testing "+app+" on "+port);
     const auto reset=run(parent,tool,{"connect",selector,"resume","reset"},"Restarting Picoware…");

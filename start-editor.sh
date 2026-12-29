@@ -18,8 +18,13 @@ build_editor() {
             cmake -S "$studio_dir" -B "$build_dir" -DCMAKE_BUILD_TYPE=Release
         fi
     fi
+    jobs="${CMAKE_BUILD_PARALLEL_LEVEL:-}"
+    if [ -z "$jobs" ]; then
+        jobs=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || sysctl -n hw.logicalcpu 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
+        case "$jobs" in ''|*[!0-9]*|0) jobs=4;; esac
+    fi
     echo "Building Pico Scene Studio"
-    cmake --build "$build_dir" --config Release --target pico-scene-studio --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-4}"
+    cmake --build "$build_dir" --config Release --target pico-scene-studio --parallel "$jobs"
 }
 
 # The progress window runs just the build in a child shell. Keep the final

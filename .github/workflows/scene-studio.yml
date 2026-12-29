@@ -6,6 +6,9 @@ on:
       - '.github/workflows/scene-studio.yml'
       - 'scene/**'
       - 'library/**'
+      - 'examples/**'
+      - 'CHANGELOG.md'
+      - 'THIRD_PARTY.md'
       - 'packaging/**'
       - 'help/**'
       - 'tests/**'
@@ -14,45 +17,67 @@ on:
 permissions:
   contents: read
 
+env:
+  PYTHONUTF8: '1'
+  MPY_CROSS_VERSION: '1.29.0.post2'
+
 jobs:
   desktop:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2022]
+        include:
+          - os: ubuntu-24.04
+            qt: '6.12.1'
+          - os: macos-15
+            qt: '6.12.1'
+          # Qt 6.11/6.12 Windows builds are not published via aqt; 6.10.3 is
+          # the newest Windows kit aqt can install.
+          - os: windows-2022
+            qt: '6.10.3'
     runs-on: ${{ matrix.os }}
     env:
       STUDIO_DIR: .
       QT_QPA_PLATFORM: offscreen
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        id: python
+        with:
+          python-version: '3.11'
+      - name: Install release tools
+        run: |
+          python -m pip install --only-binary=:all: "mpy-cross==${{ env.MPY_CROSS_VERSION }}"
+          mpy-cross --version
       - name: Linux dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libarchive-dev zlib1g-dev libgl-dev libegl-dev squashfs-tools libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-image0 libxcb-render-util0 libxcb-xinerama0
+          sudo apt-get install -y libarchive-dev zlib1g-dev libgl-dev libegl-dev squashfs-tools libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-image0 libxcb-render-util0 libxcb-xinerama0 libva2 libva-drm2
       - name: macOS dependencies
         if: runner.os == 'macOS'
         run: |
-          brew install libarchive
+          brew install libarchive rtmidi
           echo "LibArchive_ROOT=$(brew --prefix libarchive)" >> "$GITHUB_ENV"
       - name: Windows dependencies
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          vcpkg install libarchive:x64-windows zlib:x64-windows
+          vcpkg install libarchive:x64-windows zlib:x64-windows rtmidi:x64-windows
           "CMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" >> $env:GITHUB_ENV
       - uses: jurplel/install-qt-action@v4
         with:
-          version: '6.8.3'
+          version: ${{ matrix.qt }}
           modules: 'qtmultimedia'
           cache: true
       - name: Configure
-        run: cmake -S "${{ env.STUDIO_DIR }}" -B out -DCMAKE_BUILD_TYPE=Release -DSTUDIO_DEPLOY_QT=ON -DBUILD_TESTING=ON
+        run: cmake -S "${{ env.STUDIO_DIR }}" -B out -DCMAKE_BUILD_TYPE=Release -DSTUDIO_DEPLOY_QT=ON -DBUILD_TESTING=ON -DCMAKE_REQUIRE_FIND_PACKAGE_Python3=ON "-DPython3_EXECUTABLE=${{ steps.python.outputs.python-path }}" -DSTUDIO_USE_RTMIDI=${{ runner.os == 'Linux' && 'OFF' || 'ON' }}
       - name: Build
         run: cmake --build out --config Release --parallel 3
+      - name: Require working release tools
+        run: ctest --test-dir out -C Release --no-tests=error --output-on-failure -R "^release-tools$"
       - name: Test editor and help
-        run: ctest --test-dir out -C Release --output-on-failure
+        run: ctest --test-dir out -C Release --no-tests=error --output-on-failure -E "^(release-tools|gameplay-parity)$"
       - name: Linux AppImage
         if: runner.os == 'Linux'
         run: |
@@ -60,6 +85,7 @@ jobs:
           curl -fsSL --retry 3 https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64 -o runtime
           QMAKE="$QT_ROOT_DIR/bin/qmake" sh "$STUDIO_DIR/packaging/appimage.sh" out packages/PicoSceneStudio-x86_64.AppImage runtime
           APPIMAGE_EXTRACT_AND_RUN=1 packages/PicoSceneStudio-x86_64.AppImage --check-install
+          APPIMAGE_EXTRACT_AND_RUN=1 python tests/check_release_tools.py "$PWD/packages/PicoSceneStudio-x86_64.AppImage" --packaged
       - name: macOS app
         if: runner.os == 'macOS'
         run: |
@@ -68,6 +94,8 @@ jobs:
           codesign --force --deep --sign - "$bundle"
           QT_QPA_PLATFORM=cocoa "$bundle/Contents/MacOS/pico-scene-studio" --check-install
           mkdir packages
+          QT_QPA_PLATFORM=cocoa "$bundle/Contents/MacOS/pico-scene-studio" --check-rtmidi
+          python tests/check_release_tools.py "$PWD/$bundle/Contents/MacOS/pico-scene-studio" --packaged
           ditto -c -k --keepParent "$bundle" packages/PicoSceneStudio-macOS.zip
           shasum -a 256 packages/*.zip > packages/PicoSceneStudio-macOS.zip.sha256
       - name: Windows portable app
@@ -77,10 +105,16 @@ jobs:
           cmake --install out --config Release --prefix "$PWD/stage"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $exe = Resolve-Path stage/bin/pico-scene-studio.exe
+          $toolsPath = $env:PATH
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
           $env:QT_QPA_PLATFORM = "windows"
           $check = Start-Process -FilePath $exe -ArgumentList '--check-install' -Wait -PassThru
           if ($check.ExitCode) { exit $check.ExitCode }
+          $check = Start-Process -FilePath $exe -ArgumentList '--check-rtmidi' -Wait -PassThru
+          if ($check.ExitCode) { exit $check.ExitCode }
+          $env:PATH = $toolsPath
+          python tests/check_release_tools.py $exe --packaged
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           New-Item -ItemType Directory packages
           $zip = "packages/PicoSceneStudio-Windows-x64.zip"
           Compress-Archive -Path stage/* -DestinationPath $zip
@@ -90,3 +124,48 @@ jobs:
           name: PicoSceneStudio-${{ matrix.os }}
           path: packages/
           if-no-files-found: error
+
+  gameplay-parity:
+    runs-on: ubuntu-24.04
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: studio
+      - uses: actions/checkout@v4
+        with:
+          repository: jblanked/Picoware
+          ref: 309ded38ea40c81e68d1189946767f9a8378899b
+          path: Picoware
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: micropython/micropython
+          ref: 68993f3eebc6661b4866f4ad62bf3f119bf97d39
+          path: micropython
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Build pinned desktop simulator
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libffi-dev pkg-config libarchive-dev zlib1g-dev libgl-dev libegl-dev libva2 libva-drm2
+          python -m pip install --only-binary=:all: "mpy-cross==${{ env.MPY_CROSS_VERSION }}"
+          mpy-cross --version
+          git -C micropython submodule update --init --depth 1 lib/mbedtls
+          MICROPYTHON_DIR="$PWD/micropython" sh Picoware/tools/micropython-desktop.sh
+          test -x Picoware/builds/MicroPython/desktop/micropython
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.12.1'
+          modules: 'qtmultimedia'
+          cache: true
+      - name: Build replay drivers
+        run: |
+          cmake -S studio -B out -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DCMAKE_REQUIRE_FIND_PACKAGE_Python3=ON
+          cmake --build out --parallel 3 --target pico-scene-studio world-tests
+      - name: Require desktop and compiled player agreement
+        # Direct invocation makes the local CTest skip code (77) a job failure.
+        run: python studio/tests/check_parity.py "$PWD/out/pico-scene-studio" "$PWD/out/world-tests" "$PWD/Picoware"

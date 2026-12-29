@@ -1,0 +1,651 @@
+{
+    "adventure": {
+        "background": "assets/graphics/room0-8fef8d3260a8b7c6.png",
+        "cast": [
+            [
+                7,
+                160,
+                169
+            ],
+            [
+                14,
+                58,
+                184
+            ]
+        ],
+        "cinematics": [
+            {
+                "cues": [
+                    {
+                        "actor": 0,
+                        "at": 240,
+                        "length": 960,
+                        "track": "actor",
+                        "value": "hop"
+                    },
+                    {
+                        "actor": 8,
+                        "at": 0,
+                        "length": 600,
+                        "track": "animation",
+                        "value": "talk"
+                    },
+                    {
+                        "actor": 8,
+                        "at": 600,
+                        "length": 1440,
+                        "track": "expression",
+                        "value": "shock"
+                    },
+                    {
+                        "actor": 0,
+                        "at": 120,
+                        "length": 600,
+                        "track": "dialogue",
+                        "value": "Oh, crumbs."
+                    },
+                    {
+                        "at": 1080,
+                        "length": 120,
+                        "track": "event",
+                        "value": "swap"
+                    },
+                    {
+                        "actor": 7,
+                        "at": 1080,
+                        "length": 960,
+                        "track": "effect",
+                        "value": "particles"
+                    },
+                    {
+                        "at": 1080,
+                        "length": 120,
+                        "track": "effect",
+                        "value": "flash"
+                    },
+                    {
+                        "at": 1080,
+                        "length": 480,
+                        "track": "camera",
+                        "value": "shake"
+                    },
+                    {
+                        "at": 1080,
+                        "length": 120,
+                        "track": "sound",
+                        "value": "chime"
+                    }
+                ],
+                "duration": 2040,
+                "id": "royal_spell",
+                "name": "A slightly fatal spell",
+                "opening": true
+            },
+            {
+                "cues": [
+                    {
+                        "actor": 0,
+                        "at": 0,
+                        "length": 840,
+                        "track": "animation",
+                        "value": "pickup"
+                    },
+                    {
+                        "actor": 0,
+                        "at": 600,
+                        "length": 960,
+                        "track": "actor",
+                        "value": "hop"
+                    },
+                    {
+                        "actor": 0,
+                        "at": 600,
+                        "length": 1200,
+                        "track": "effect",
+                        "value": "particles"
+                    },
+                    {
+                        "at": 600,
+                        "length": 120,
+                        "track": "event",
+                        "value": "marker"
+                    },
+                    {
+                        "at": 600,
+                        "length": 120,
+                        "track": "sound",
+                        "value": "chime"
+                    },
+                    {
+                        "at": 600,
+                        "length": 360,
+                        "track": "camera",
+                        "value": "shake"
+                    },
+                    {
+                        "actor": 0,
+                        "at": 840,
+                        "length": 1080,
+                        "track": "expression",
+                        "value": "happy"
+                    },
+                    {
+                        "actor": 0,
+                        "at": 840,
+                        "length": 1080,
+                        "track": "dialogue",
+                        "value": "Mine. Provisionally."
+                    },
+                    {
+                        "at": 600,
+                        "length": 120,
+                        "track": "effect",
+                        "value": "flash"
+                    }
+                ],
+                "duration": 1920,
+                "id": "pocket",
+                "name": "Into the royal pockets"
+            }
+        ],
+        "endings": [
+            "Pip: The ambassadors have put their maps away.|King: Good. Come here, Pip. Arise, Royal Wizard.|Pip: Does that come with a pay rise?|King: Three potatoes a week.|Pip: And the accommodation?|King: You'll have to share with Keith.|Keith: Cluck.",
+            "Pip: They're asking if they can have the coast.|King: Tell them they can have the bit below the tide. At high tide.|Pip: You ought to have thought of that years ago.|King: I couldn't. My back hurt. Now be a good Chief Minister of Bones and find me a cushion.|Pip: The pain's back?|King: No. It's the maracas every time I sit down.",
+            "Pip: Keith's signed the treaty. There's a little wet footprint where the coast used to be.|King: Have we lost it?|Pip: No, he's got us their beach as well.|King: Lovely. I'll open a little bed and breakfast.|Pip: And me?|Keith: Cluck.|Pip: Minister of the Interior. My first duty is to get him out of the tureen."
+        ],
+        "hints": [
+            [
+                "!note",
+                "My master's handover might help.",
+                "Enter the tower from the throne room. Read the writing desk."
+            ],
+            [
+                "!hand",
+                "A royal signature needs a hand.",
+                "Take the sausages from the kitchen. Use the plain sausage on the garden dog."
+            ],
+            [
+                "!permit",
+                "His Majesty needs his signing hand.",
+                "Use the hand on the king in the throne room."
+            ],
+            [
+                "!admitted",
+                "A guard controls access to the armoury.",
+                "Use the warrant on Sir Render in the courtyard."
+            ],
+            [
+                "!rock",
+                "Only the sword must stay put.",
+                "Pull the sword in the armoury. Then take the stone."
+            ],
+            [
+                "!crate",
+                "A royal blade can cut an enchanted rope.",
+                "Use the sword and stone on the armoury crate."
+            ],
+            [
+                "!sleep",
+                "Ask Fumbleworth in the tower mirror about his bottles.",
+                "Test the middle bottle in the tower."
+            ],
+            [
+                "!cert !asleep",
+                "The doctor needs a quiet patient.",
+                "Use the sleeping draught on Reginald, then have Dr Mortis examine him."
+            ],
+            [
+                "!cert",
+                "You need a medical opinion.",
+                "Ask Dr Mortis to examine the patient."
+            ],
+            [
+                "!ticket",
+                "Find a ticket dispenser with a beak.",
+                "Pull the golden griffin's beak in the throne room."
+            ],
+            [
+                "!rang",
+                "The Death Office ledger explains the bell.",
+                "Three minus one. Ring twice."
+            ],
+            [
+                "!licensed",
+                "Nigel can help with the paperwork.",
+                "Use the death certificate on Nigel."
+            ],
+            [
+                "!tear",
+                "The Lady of the Lake knows her onions.",
+                "Pull up an onion in the garden and try the gold bulb."
+            ],
+            [
+                "!glass",
+                "Catch a sneeze in something empty.",
+                "Take an ink bottle from the writing desk in the tower."
+            ],
+            [
+                "!wax",
+                "The sweets need a coating.",
+                "Take wax from the throne room candles."
+            ],
+            [
+                "!sweet",
+                "A medical book in the tower has a recipe.",
+                "Use the wax on the kitchen chopping block."
+            ],
+            [
+                "!breath",
+                "A dragon with a sore throat needs a sweet.",
+                "Give the lozenge to Bernard with the bottle in your bag."
+            ],
+            [
+                "!ready",
+                "Read the recipe in the kitchen.",
+                "Use the empty kit on the chopping block."
+            ],
+            [
+                "!feast",
+                "Report to His Majesty.",
+                "Use the restoration kit on Reginald in the throne room."
+            ],
+            [
+                "",
+                "The final toast is yours.",
+                "Use the kit or trousers on the king, or a gold feather on Keith."
+            ]
+        ],
+        "id": 0,
+        "intro": "Fumbleworth: Pip! The Essence of Eternal Youth!|Pip: The green bottle, master?|Fumbleworth: Obviously. Now, Your Majesty, think young thoughts.|King: I should like a pony.|Pip: One green bottle. The label's come off.|Fumbleworth: Lovely. By the power vested in me by a very expensive correspondence course...|Fumbleworth: BE YOUNG!|King: ...|King: I appear to have misplaced my skin.|Fumbleworth: PIP! What did you give me?!|Pip: The green bottle.|Fumbleworth: THE OTHER GREEN BOTTLE!|Pip: You said to go by the smell. They both smell like my eyebrows did last Tuesday.|Fumbleworth: We'll discuss your attitude when I get back from my emergency conference on... sand.|Pip: He's gone. He had his swimming trunks on under that robe.|King: The ambassadors arrive at supper. Last time I sneezed, they divided up the coast.|Pip: Right. Put the king back together. Keep the coast. First day on my own.|Pip: There goes his dog with a hand in its mouth. I think it's waving me goodbye.",
+        "lettering": {
+            "baseline": 7,
+            "glyphs": {
+            },
+            "name": "Dialogue",
+            "spacing": 0,
+            "style": "outline",
+            "weight": 2
+        },
+        "look": [
+            [
+                19,
+                103,
+                "Candles",
+                "Pip: The left one's burning at both ends.|King: That's my Minister of Finance."
+            ],
+            [
+                37,
+                49,
+                "Lion banner",
+                "Pip: Mum embroidered that lion. She put a little pocket in the back for its bus fare."
+            ],
+            [
+                58,
+                133,
+                "Dr Mortis",
+                "Pip: He's got a little bag marked 'Before' and a much smaller one marked 'After'."
+            ],
+            [
+                78,
+                88,
+                "Marble column",
+                "Pip: See that nick? That's how tall I was when I started here.|Pip: I have to stand on a book to reach it now."
+            ],
+            [
+                94,
+                118,
+                "Left griffin",
+                "Pip: The sculptor used his own nose. His wife asked him to put it back."
+            ],
+            [
+                94,
+                71,
+                "Pink window",
+                "Pip: Two unicorns, both rearing up. Someone put the stable fees through as a religious expense."
+            ],
+            [
+                136,
+                176,
+                "Royal carpet",
+                "Pip: Visitors are meant to follow the red carpet. It ends just short of kissing his boots."
+            ],
+            [
+                159,
+                39,
+                "Glass castle",
+                "Pip: Every morning the sun puts a little castle on the floor.|Pip: For about ten minutes the cleaner has an estate of her own."
+            ],
+            [
+                161,
+                77,
+                "Throne cushion",
+                "Pip: Years ago I hid a pea under that cushion to see if he was really royal.",
+                "Pip: He had it out, buttered and on a fork before I'd got down the steps."
+            ],
+            [
+                161,
+                124,
+                "King Reginald",
+                "Pip: He still turns his head when somebody opens a biscuit tin. I find that rather cheering."
+            ],
+            [
+                184,
+                123,
+                "Armrest",
+                "Pip: Those little dents are teeth marks.|Pip: He was thirty when they crowned him. It was a long speech."
+            ],
+            [
+                217,
+                118,
+                "Golden griffin",
+                "Pip: There's a little brass plaque. 'Do not feed.' Someone has scratched in 'after midnight'."
+            ],
+            [
+                246,
+                109,
+                "Right candelabrum",
+                "Pip: They used to let me light this one. Then I did the curtains as well."
+            ],
+            [
+                259,
+                64,
+                "Wizard's tower",
+                "Pip: Ninety-three steps to the tower. Ninety-two on the way down. One of them ducks."
+            ],
+            [
+                295,
+                130,
+                "Courtyard",
+                "Pip: The king ordered a door that opened onto a happier world. We got as far as the courtyard."
+            ]
+        ],
+        "name": "Throne Room",
+        "spots": [
+            {
+                "name": "Candles",
+                "rules": [
+                    [
+                        "Count the candles",
+                        "",
+                        "",
+                        "Pip: One candle for every year of the king's reign.|Pip: Half of them have melted into each other. Much like the years."
+                    ],
+                    [
+                        "Take some wax",
+                        "!wax",
+                        "wax Wax",
+                        "Pip: Drips. Warm, soft and eminently pinchable.|King: If you steal the light, put it back before dark.",
+                        {
+                            "cinematic": "pocket",
+                            "id": "pinch_wax",
+                            "pages": [
+                                {
+                                    "key": "pinch_wax_1"
+                                },
+                                {
+                                    "key": "pinch_wax_2"
+                                }
+                            ],
+                            "verb": "Take"
+                        }
+                    ]
+                ],
+                "x": 24
+            },
+            {
+                "name": "Dr Mortis",
+                "rules": [
+                    [
+                        "Request a death certificate",
+                        "!asleep !cert",
+                        "doctor",
+                        "Mortis: Does he answer to his name?|Pip: Only if you precede it with Your Magnificence.|Mortis: I need him silent and still. Get the sleeping draught from the tower.|Mortis: The moment a patient says 'I'm dead', I have to start the form again."
+                    ],
+                    [
+                        "Examine the patient",
+                        "asleep !cert",
+                        "cert Death_certificate -asleep",
+                        "Mortis: No pulse. No breathing. No skin. I pronounce you legally dead.|King: I object to the adverb.|Pip: He's awake!|Mortis: I got the signature in before the snore finished. Perfectly binding.|Mortis: Here's the certificate. Take it to Nigel before His Majesty gets any better."
+                    ],
+                    [
+                        "Ask about the beak",
+                        "",
+                        "",
+                        "Mortis: It keeps disease at a distance.|Pip: Does it work?|Mortis: Most people cross the street."
+                    ],
+                    [
+                        "Check the diagnosis",
+                        "cert",
+                        "",
+                        "Mortis: Death is a perfectly normal part of life. Just have Nigel stamp it."
+                    ]
+                ],
+                "x": 69
+            },
+            {
+                "name": "Royal carpet",
+                "rules": [
+                    [
+                        "Examine suspicious lump",
+                        "",
+                        "",
+                        "Pip: A tiny brass key!|Pip: Embroidered into the carpet. That's just malicious."
+                    ],
+                    [
+                        "Read the motto",
+                        "",
+                        "",
+                        "Pip: 'We stand on the shoulders of giants.'|Pip: The previous carpet was very hard to vacuum."
+                    ]
+                ],
+                "x": 114
+            },
+            {
+                "name": "King Reginald",
+                "rules": [
+                    [
+                        "Ask about the dog",
+                        "!hand !asleep",
+                        "dog",
+                        "King: Barksley ran off with my right hand. Try offering him something meatier.|Pip: Permission to raid the kitchen?|King: Granted. You'll have to take my word for it."
+                    ],
+                    [
+                        "*Hand",
+                        "!permit !asleep",
+                        "-Hand permit Warrant",
+                        "King: Ah! My signing hand! I missed its little ways.|Pip: Can you sign this order for the armoury?|King: Certainly. What did I just sign?|Pip: Written permission to enter, and a modest pay rise on the reverse.|King: Your first forgery. I'm quite moved."
+                    ],
+                    [
+                        "Ask about the banquet",
+                        "!silk !asleep",
+                        "trousers",
+                        "King: Our guests must see me in my ceremonial trousers.|Pip: Sire, there's precious little left to hold them up.|King: That's why we have a Lord Privy Belt. Fetch them from the armoury."
+                    ],
+                    [
+                        "*Sleeping_draught",
+                        "!cert !asleep",
+                        "-Sleeping_draught asleep",
+                        "Pip: Nightcap, sire?|King: Is it the good stuff?|Pip: Guaranteed to put hairs on your... never mind.|King: Zzzzzz.|Pip: I can hear the snores coming out of both sleeves. Doctor!"
+                    ],
+                    [
+                        "Discuss mortality",
+                        "!asleep",
+                        "consent",
+                        "King: You know, my back hasn't hurt once since breakfast.|Pip: Is that because it's on the floor?|King: Promise you'll ask before you put it back."
+                    ],
+                    [
+                        "Listen",
+                        "asleep",
+                        "",
+                        "King: Zzz... annex the pudding... zzz...|Pip: I'd better fetch Dr Mortis before he wakes up and finds out we've lost the custard."
+                    ],
+                    [
+                        "*Restoration_kit",
+                        "!feast !asleep",
+                        "feast @7",
+                        "Pip: I've got the kit. It says 'Serve one monarch at room temperature.'|King: Let's do it at the banquet. I want to see their faces when they see mine.|Pip: Shall I bring the trousers?|King: And the chicken. He has a better grasp of foreign policy than most of my cabinet."
+                    ]
+                ],
+                "x": 160
+            },
+            {
+                "name": "Golden griffin",
+                "rules": [
+                    [
+                        "Examine",
+                        "",
+                        "",
+                        "Pip: A lion with the head of an eagle. The taxidermist ran out of lion."
+                    ],
+                    [
+                        "Pull its beak",
+                        "!ticket",
+                        "ticket Queue_ticket",
+                        "Griffin: Please take a number.|Pip: I preferred you as furniture.",
+                        {
+                            "cinematic": "pocket",
+                            "id": "beak_ticket",
+                            "pages": [
+                                {
+                                    "key": "beak_ticket_1"
+                                },
+                                {
+                                    "key": "beak_ticket_2"
+                                }
+                            ],
+                            "verb": "Take"
+                        }
+                    ]
+                ],
+                "x": 214
+            },
+            {
+                "name": "Wizard's tower",
+                "rules": [
+                    [
+                        "Climb the spiral stairs",
+                        "",
+                        "@2",
+                        ""
+                    ]
+                ],
+                "x": 258
+            },
+            {
+                "name": "Courtyard",
+                "rules": [
+                    [
+                        "Go to Courtyard",
+                        "",
+                        "@1",
+                        ""
+                    ]
+                ],
+                "x": 300
+            }
+        ],
+        "story": {
+            "bonus": "Pip: The wizard now answers complaints. The echo down there is wonderful.",
+            "bonusIf": "trial",
+            "classic": true,
+            "credits": "The End: A Slightly Dead King. No monarchs were permanently inconvenienced.",
+            "faces": [
+                [
+                    "neutral",
+                    "happy",
+                    "neutral"
+                ],
+                [
+                    "neutral",
+                    "happy",
+                    "neutral"
+                ],
+                [
+                    "worried",
+                    "happy",
+                    "angry"
+                ],
+                [
+                    "happy",
+                    "happy",
+                    "neutral"
+                ],
+                [
+                    "worried",
+                    "neutral",
+                    "neutral"
+                ],
+                [
+                    "worried",
+                    "happy",
+                    "happy"
+                ],
+                [
+                    "worried",
+                    "happy",
+                    "angry"
+                ],
+                [
+                    "shock",
+                    "shock",
+                    "angry"
+                ],
+                [
+                    "shock",
+                    "shock",
+                    "worried"
+                ],
+                [
+                    "worried",
+                    "shock",
+                    "angry"
+                ],
+                [
+                    "worried",
+                    "angry",
+                    "angry"
+                ],
+                [
+                    "shock",
+                    "angry",
+                    "angry"
+                ],
+                [
+                    "happy",
+                    "angry",
+                    "worried"
+                ],
+                [
+                    "angry",
+                    "angry",
+                    "worried"
+                ],
+                [
+                    "angry",
+                    "angry",
+                    "worried"
+                ],
+                [
+                    "worried",
+                    "angry",
+                    "neutral"
+                ],
+                [
+                    "worried",
+                    "shock",
+                    "neutral"
+                ],
+                [
+                    "shock",
+                    "worried",
+                    "neutral"
+                ]
+            ],
+            "first": "human",
+            "second": "bones"
+        }
+    },
+    "assetProject": "8ec69eb7-ff91-4d30-a967-9a8954633613",
+    "sceneVersion": 12,
+    "version": 11
+}

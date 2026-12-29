@@ -1,8 +1,11 @@
 #pragma once
+#include "interaction_fields.hpp"
 #include "studio_hints.hpp"
 #include "clip_drag.hpp"
-#include "node_commands.hpp"
+#include "node_wires.hpp"
+#include "node_navigation.hpp"
 #include "node_presets.hpp"
+#include "prop_trigger_editor.hpp"
 #include "node_choices.hpp"
 #include "pie_menu.hpp"
 #include <QContextMenuEvent>
@@ -10,7 +13,6 @@
 #include <QDragEnterEvent>
 #include <QKeyEvent>
 #include <QLineEdit>
-#include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
 #include <QWidgetAction>
@@ -50,8 +52,14 @@ inline void showNodePicker(QMenu *menu,QPoint pos,QString hint) {
     menu->popup(pos);search->setFocus();
 }
 
+struct WireChoice {
+    QString title,detail,hint;
+    std::function<void()> run;
+};
+void showWirePicker(QMenu *menu,QPoint pos,QString hint,QList<WireChoice> rows);
+
 inline const QRectF valueBox(12,59,widthNode-24,25);
-class Canvas final : public QWidget {
+class Canvas final : public QWidget, public audio_studio::ClipTarget {
   public:
     std::function<QString(const QString &)> propName;
     QSet<int> executing;
@@ -64,6 +72,9 @@ class Canvas final : public QWidget {
     // An empty filter shows the whole graph. Indices always refer to the
     // complete draft, including for breakpoints, history and compilation.
     QSet<int> visibleNodes;
+    int snapStep=0;
+    int dragAnchor=-1;
+    QPointF anchorStart;
     bool minimap=false;
     QRectF mapArea;
     QTransform mapTransform;
@@ -88,8 +99,9 @@ class Canvas final : public QWidget {
         positionEdit();
         update();
     }
+    std::function<void(TriggerRequest,std::optional<Preset>)> configureTrigger;
     std::function<void()> changed;
-    std::function<void(int)> designer;
+    std::function<void(int)> designer,editCode;
     std::function<ValueChoices(int)> choices;
     std::function<void(int)> newName;
     void selectValue(int i,const QString &value) {
@@ -108,12 +120,26 @@ class Canvas final : public QWidget {
         std::function<void()> remove;
         std::function<bool(int)> projected;
         std::function<void(int,audio_studio::Clip)> dropClip;
+        std::function<bool(int)> clipPort;
     };
     std::optional<EventTools> eventTools;
+    // Ordered interaction chains use this canvas for hit testing, navigation
+    // and wiring. Their commands own validation, layout and Undo.
+    struct ChainTools {
+        std::function<void(int)> edit,add,remove,debug;
+        std::function<void(int,QPoint)> menu;
+        std::function<void()> moved;
+        std::function<bool(int,int)> accepts;
+        std::function<void(int,int)> connect;
+        std::function<void(int,QString)> insert;
+    };
+    std::optional<ChainTools> chain;
+    bool generatorGraph=false;
+    QPoint fieldCenter(int i) const {return (offset+(graph[i].pos+valueBox.center())*zoom).toPoint();}
     bool outcome(int i) const {
-        return eventTools && graph[i].type<Action && graph[i].op!="collision" && eventTools->projected && eventTools->projected(i);
+        return eventTools && graph[i].type<Action && graph[i].op!="collision" && graph[i].op!="watch" && eventTools->projected && eventTools->projected(i);
     }
-    bool hasField(int i) const {return graph[i].takesValue() || outcome(i);}
+    bool hasField(int i) const {return chain || graph[i].takesValue() || outcome(i);}
     QRectF operationBox(int i) const {
         return hasField(i) ? QRectF(12,31,widthNode-24,25) : QRectF(12,41,widthNode-24,32);
     }
@@ -168,7 +194,12 @@ class Canvas final : public QWidget {
         update();
     }
     void changeOperation(int i,const QString &op) {
-        if (i<0 || graph[i].op==op) return;
+        if(i<0 || i>=graph.size())return;
+        if(op=="watch" && configureTrigger) {
+            configureTrigger({{},i},{});
+            return;
+        }
+        if(graph[i].op==op)return;
         checkpoint();
         auto &n=graph[i];
         const bool sameTarget=propReference(n.op) && propReference(op);
@@ -177,12 +208,13 @@ class Canvas final : public QWidget {
         if(valueType(n.op)!=valueType(op)) n.sharedValue={};
         n.op=op;
         if (!n.takesValue()) n.value.clear();
+        else if(sameTarget && op=="watch")n.value=id+defaultValue(op);
         else if (sameTarget) n.value=id+((op=="collision" || op=="attach") ? "|" : actorDefault(op).isEmpty() ? QString() : "|"+actorDefault(op));
         else if (!keep && n.sharedValue.isNull()) n.value=defaultValue(op);
         refresh();
     }
     int current() const { return selected.size()==1 ? *selected.begin() : -1; }
-    void checkpoint() { if (!eventTools) checkpoint(graph); }
+    void checkpoint() { if (!eventTools && !chain) checkpoint(graph); }
     void checkpoint(const Graph &before) {
         if (undo.size()>=60) undo.removeFirst();
         undo << before;
@@ -258,6 +290,10 @@ class Canvas final : public QWidget {
         addNode(type,op,freePosition(pos),source);
     }
     void addNode(Type type, QString op, QPointF pos, int source, bool upstream=false) {
+        if(op=="watch" && configureTrigger) {
+            configureTrigger({{},-1,upstream?source:-1,pos},{});
+            return;
+        }
         checkpoint();
         Node n{type,op,{},pos};
         if (n.takesValue()) n.value = defaultValue(op);
@@ -277,6 +313,7 @@ class Canvas final : public QWidget {
         setFocus();
     }
     void erase() {
+        if(chain){chain->remove(current());return;}
         if (selected.isEmpty()) return;
         if (eventTools) {eventTools->remove();return;}
         removeSelection(selected);
@@ -299,7 +336,7 @@ class Canvas final : public QWidget {
             QStringList names;
             for(int i=0;i<source.size();++i)if(drop.contains(i)) {
                 const auto &n=source[i];
-                auto label=caption(n.op);
+                auto label=n.op=="watch"?prop_trigger::Spec::read(n.value).label():caption(n.op);
                 if(audioValue(n.op))label+=" · "+clipName(n.value);
                 names<<label;
             }
@@ -364,6 +401,7 @@ class Canvas final : public QWidget {
                           std::clamp(int(center.y())-h/2,0,height()-h),w,h);
     }
     void editValue(int i) {
+        if(chain){chain->edit(i);return;}
         if(!eventTools && choices && namedValue(graph[i].op)) {
             if(current()!=i) {selected={i};refresh();}
             const auto node=graph[i];
@@ -382,17 +420,18 @@ class Canvas final : public QWidget {
                 action->setToolTip(choice.source+" · "+choice.label);
             }
             picker->addSeparator();
-            if(audioValue(node.op)) {
+            if(audioValue(node.op) || choiceType(node.op)=="Input") {
                 picker->addAction(designerLabel(node),this,[this,i,valid]{if(valid() && designer) designer(i);});
-            } else picker->addAction("New "+choiceType(node.op).toLower()+"…",this,[this,i,valid]{
+            }
+            if(!audioValue(node.op)) picker->addAction("New "+choiceType(node.op).toLower()+"…",this,[this,i,valid]{
                 if(valid() && newName) newName(i);
             });
             const auto position=mapToGlobal((offset+(node.pos+valueBox.bottomLeft())*zoom).toPoint());
             showNodePicker(picker,position,"Find "+choiceType(node.op).toLower()+"…");
             return;
         }
-        if(!eventTools && designer && (graph[i].op=="function" || graph[i].op=="call" ||
-           graph[i].op=="cameraPath" || graph[i].op=="hud" || graph[i].op=="panel")) {
+        if(!eventTools && designer && (graph[i].op=="watch" || graph[i].op=="function" || graph[i].op=="call" ||
+           graph[i].op=="cutscene" || graph[i].op=="cameraPath" || graph[i].op=="hud" || graph[i].op=="panel")) {
             selected={i};refresh();designer(i);return;
         }
         if (propName && propReference(graph[i].op)) {
@@ -404,8 +443,7 @@ class Canvas final : public QWidget {
             eventTools->menu(i,mapToGlobal(last.toPoint()));
             return;
         }
-        if (eventTools) edit->setMaxLength(graph[i].op=="prompt" ? 24 :
-            graph[i].op=="has" || graph[i].op=="give" ? 28 : 80);
+        if (eventTools) edit->setMaxLength(interaction_fields::capacity(graph[i].op,graph[i].value));
         else beforeEdit=graph;
         editing=i;
         edit->setText(graph[i].value);
@@ -421,7 +459,7 @@ class Canvas final : public QWidget {
     bool panning=false, moving=false, boxing=false, wiring=false, fromInput=false, pressedNode=false;
     int wire=-1,valueWire=-1;
     int valuePort(QPointF p) const {
-        if(eventTools || miniature()) return -1;
+        if(chain || eventTools || miniature()) return -1;
         for(int i=graph.size()-1;i>=0;--i) {
             if(!shown(i) || valueType(graph[i].op).isEmpty()) continue;
             const auto d=p-valueSocket(i);
@@ -429,32 +467,81 @@ class Canvas final : public QWidget {
         }
         return -1;
     }
-    int valueTarget(QPointF p) const {
-        const int socket=valuePort(p);
-        return socket<0?hit(p):socket;
+    WireOptions targets;
+    bool available(int i) const {
+        if(chain)return wiring && i>=0 && chain->accepts(fromInput?i:wire,fromInput?wire:i);
+        return valueWire>=0 ? targets.values.contains(i) :
+            wiring && !eventTools && (fromInput ? targets.inputs : targets.outputs).contains(i);
     }
-    void finishValueWire() {
-        const int from=valueWire,to=valueTarget(world(last));
-        valueWire=-1;
-        update();
-        if(to<0 || from==to || from>=graph.size()) {report({});return;}
+    int valueTarget(QPointF pt) const {
+        const int socket=valuePort(pt);
+        return socket<0?hit(pt):socket;
+    }
+    // Keep an explicit drop on a different socket distinct from empty canvas.
+    static constexpr int wrongSocket=-2;
+    int wireTarget(QPointF pt) const {
+        if(valueWire>=0) {
+            if(port(pt,true)>=0 || port(pt,false)>=0)return wrongSocket;
+            return valueTarget(pt);
+        }
+        const int socketIndex=port(pt,!fromInput);
+        if(socketIndex>=0)return socketIndex;
+        if(!eventTools && (port(pt,fromInput)>=0 || valuePort(pt)>=0))return wrongSocket;
+        return hit(pt);
+    }
+    void shareWith(int from,int to) {
         auto next=graph;
         auto issue=shareValue(next,to,from);
         if(!issue.isEmpty()) {report(issue);return;}
+        if(next[to].sharedValue==graph[to].sharedValue){report("Already shared.");return;}
         checkpoint();
         graph=std::move(next);selected={to};
         refresh();
         report(valueType(graph[to].op)+" input shared. Right-click the diamond to make it unique.");
     }
-    bool compatible(Type type) const {
-        if (eventTools) return false;
-        return fromInput ? accepts(type,graph[wire].type) : accepts(graph[wire].type,type);
-    }
-    int target(QPointF pt) const {
-        const int socketIndex=port(pt,!fromInput);
-        return socketIndex>=0 ? socketIndex : hit(pt);
+    void finishValueWire() {
+        const int from=valueWire,to=wireTarget(world(last));
+        valueWire=-1;
+        update();report({});
+        if(from>=graph.size() || from==to || !rect().contains(last.toPoint()))return;
+        if(to==wrongSocket){report("Choose a highlighted diamond.");return;}
+        if(to>=0){shareWith(from,to);return;}
+        if((last-press).manhattanLength()<QApplication::startDragDistance())return;
+        QList<WireChoice> rows;
+        const auto type=valueType(graph[from].op);
+        int order=0;
+        for(int i=0;i<graph.size();++i) {
+            const auto &n=graph[i];
+            if(n.type==Action)++order;
+            if(!shown(i) || !targets.values.contains(i))continue;
+            if(!n.sharedValue.isNull() && n.sharedValue==graph[from].sharedValue)continue;
+            const auto label=propName && propReference(n.op)?propName(n.value):displayValue(n);
+            const auto id=n.type==Action ? QString("#%1").arg(order) : QString("%1 %2").arg(titles[n.type]).arg(i+1);
+            rows.append({"Share with "+caption(n.op)+" "+id,label,"Replace "+label+" with this "+type+" value.",
+                         [this,from,i]{shareWith(from,i);}});
+        }
+        if(!targets.linkedActions.isEmpty()) {
+            const auto pos=freePosition(world(last)-QPointF(widthNode/2,0));
+            for(const auto &op:targets.linkedActions) {
+                rows.append({"Add "+caption(op),"Same branch",studio_hints::operation(op),[this,from,op,pos]{
+                    auto next=graph;
+                    int added=-1;
+                    const auto issue=addLinkedAction(next,from,catalog,op,added);
+                    if(!issue.isEmpty()){report(issue);return;}
+                    next[added].pos=pos;
+                    checkpoint();graph=std::move(next);selected={added};
+                    if(!visibleNodes.isEmpty())visibleNodes.insert(added);
+                    refresh();
+                    if(!rect().contains(QRectF(offset+pos*zoom,QSizeF(widthNode,heightNode)*zoom).toAlignedRect()))frame();
+                    setFocus();
+                }});
+            }
+        }
+        if(rows.isEmpty()){report("No other compatible "+type+" inputs.");return;}
+        showWirePicker(picker,mapToGlobal(last.toPoint()),"Find "+type+" connections",std::move(rows));
     }
     void pickOperation(int i) {
+        if(chain){chain->edit(i);return;}
         if (eventTools) {eventTools->menu(i,mapToGlobal(last.toPoint()));return;}
         picker->clear();
         const auto &n=graph[i];
@@ -464,48 +551,67 @@ class Canvas final : public QWidget {
             action->setCheckable(true);
             action->setChecked(n.op==op);
         }
+        if(n.type==Trigger && catalog.kind==GameKind::Room && configureTrigger)
+            triggerMenu(picker->addMenu("Object triggers"),[this,i](QString key){configureTrigger({key,i},{});});
         picker->popup(mapToGlobal((offset+(n.pos+operationBox(i).bottomLeft())*zoom).toPoint()));
     }
     void extendWire(bool clicked,bool actionsOnly=false) {
-        picker->clear();
+        QList<WireChoice> rows;
         const int source=wire;
         const bool upstream=fromInput;
         const auto pos=freePosition(clicked ? graph[wire].pos+QPointF(upstream ? -222 : 222,0) :
                                     world(last)-QPointF(upstream ? widthNode : 0,54));
-        if(!upstream && compatible(Action)) {
+        const WireOptions options(graph,source,catalog);
+        QStringList suggestions;
+        if(!upstream && options.add.contains(Action)) {
             const auto &n=graph[source];
-            const bool object=interactionTrigger(n.op) || n.op=="contact" || n.op=="has";
-            QStringList suggestions=object ? QStringList{"sound","message","give","particles","rotate"} :
+            const bool object=interactionTrigger(n.op) || n.op=="watch" || n.op=="contact" || n.op=="has";
+            suggestions=object ? QStringList{"sound","message","give","particles","rotate"} :
                 n.op=="start" ? QStringList{"music","message","after"} : QStringList{"message","sound","add","after"};
             if(n.op=="musicEnd")suggestions.prepend("music");
-            picker->addSection("Suggested for "+caption(n.op));
-            for(const auto &op:suggestions) if(catalog.operations(Action).contains(op))
-                picker->addAction(caption(op),this,[=]{addNode(Action,op,pos,source);})->setToolTip(studio_hints::operation(op));
+            for(const auto &op:suggestions) if(options.addOperations.value(Action).contains(op))
+                rows.append({caption(op),"Suggested",studio_hints::operation(op),[=]{addNode(Action,op,pos,source);}});
         }
         for (Type type : {Trigger,Condition,Action,Else}) {
-            if (!compatible(type) || (actionsOnly && type!=Action)) continue;
+            const auto operations=(upstream?options.inputOperations:options.addOperations).value(type);
+            if (operations.isEmpty() || (actionsOnly && type!=Action)) continue;
             const bool replace=upstream && graph[source].input>=0 &&
                                !accepts(graph[graph[source].input].type,type);
-            picker->addSection((replace ? "Replace input with " : "Add ")+titles[type]);
-            for (const auto &op:catalog.operations(type))
-                picker->addAction(caption(op),this,[=]{addNode(type,op,pos,source,upstream);})->setToolTip(studio_hints::operation(op));
+            const auto detail=(replace ? "Replace input with " : "Add ")+titles[type];
+            if(type==Trigger && operations.contains("watch") && configureTrigger)
+                for(const auto &d:prop_trigger::catalog())
+                    rows.append({d.label,detail+" · Object · "+d.group,"Configure a prop trigger",
+                        [=]{configureTrigger({d.key,-1,source,pos},{});}});
+            for (const auto &op:operations)if(type!=Action || !suggestions.contains(op))
+                rows.append({caption(op),detail,studio_hints::operation(op),[=]{addNode(type,op,pos,source,upstream);}});
         }
-        showNodePicker(picker,mapToGlobal(last.toPoint()),"Find compatible nodes");
+        if(rows.isEmpty()){report("Select the Action or Else to extend that outcome.");return;}
+        showWirePicker(picker,mapToGlobal(last.toPoint()),"Find compatible nodes",std::move(rows));
     }
     void finishWire() {
+        if(!rect().contains(last.toPoint())){refresh();return;}
         const auto pt=world(last);
-        const int dest=target(pt);
+        const int dest=wireTarget(pt);
         const bool clicked=(last-press).manhattanLength()<QApplication::startDragDistance();
+        if(chain) {
+            bool valid=available(dest);
+            refresh();
+            if(clicked || dest==-1) chain->add(wire);
+            else if(valid)chain->connect(fromInput?dest:wire,fromInput?wire:dest);
+            else if(generatorGraph)report("Connect a parent to a component. Loops are not allowed.");
+            else report("Connect a requirement after a trigger or requirement, or an effect after dialogue or another effect.");
+            return;
+        }
         if (eventTools) {
             refresh();
             if (clicked || dest<0) eventTools->menu(fromInput || (eventTools->projected && eventTools->projected(wire)) ? wire : -1,mapToGlobal(last.toPoint()));
             else report("All actions on this object share the same condition.");
             return;
         }
-        if (clicked || (dest<0 && port(pt,fromInput)<0)) {
+        if (clicked || dest==-1) {
             refresh();
             extendWire(clicked);
-        } else if (dest>=0 && compatible(graph[dest].type)) {
+        } else if (dest>=0 && available(dest)) {
             const int from=fromInput ? dest : wire, to=fromInput ? wire : dest;
             if (graph[to].input!=from) {checkpoint();graph[to].input=from;}
             selected={to};
@@ -515,16 +621,111 @@ class Canvas final : public QWidget {
             report("Use a highlighted node or drop on empty space to add one.");
         }
     }
-    void dragEnterEvent(QDragEnterEvent *e) override {
-        if((!eventTools || eventTools->dropClip) && dynamic_cast<const audio_studio::ClipDrag*>(e->mimeData())) {
-            e->setDropAction(Qt::CopyAction);e->accept();return;
+    struct DropGuide {
+        QString label,clip,op;
+        int block=-1;
+        bool fromLibrary=false;
+        std::optional<QPointF> cursor;
+    };
+    std::optional<DropGuide> guide;
+
+    void clearDrop() {guide.reset();update();}
+    int dropTarget(const DropGuide &g,QPointF pixel) const {
+        return !g.clip.isEmpty() && !eventTools?valueTarget(world(pixel)):hit(world(pixel));
+    }
+    QString dropIssue(const DropGuide &g,int i) const {
+        if(chain) {
+            if(g.op!="hotspot" && i<0 && current()<0)return "Choose an action or drop on a step";
+        } else if(eventTools) {
+            if(!eventTools->clipPort || !eventTools->clipPort(-1))return "No available object outcome";
+        } else if(!g.clip.isEmpty())return clipTargetIssue(graph,i,g.clip);
+        else if(i>=0 && g.block>=0 && !accepts(graph[i].type,Type(g.block)))
+            return "Drop on a compatible output or empty space";
+        return {};
+    }
+    void paintDrop(QPainter &p) const {
+        if(!guide)return;
+        const auto &g=*guide;
+        p.save();p.resetTransform();
+        const int over=g.cursor?dropTarget(g,*g.cursor):-1;
+        const bool valid=dropIssue(g,over).isEmpty();
+        const bool blank=dropIssue(g,-1).isEmpty();
+        if(blank)canvas_feedback::destination(p,rect().adjusted(3,3,-3,-3),g.cursor && over<0);
+        const bool specific=chain?g.op!="hotspot":eventTools || g.block>=0 || !g.clip.isEmpty();
+        for(int i=0;specific && i<graph.size();++i)if(shown(i)) {
+            const bool focus=i==over || (g.cursor && chain && over<0 && i==current());
+            const bool ok=dropIssue(g,i).isEmpty();
+            if(!focus && (!ok || (eventTools && !eventTools->clipPort(i))))continue;
+            QRectF box(offset+graph[i].pos*zoom,QSizeF(widthNode*zoom,heightNode*zoom));
+            canvas_feedback::destination(p,box.adjusted(-2,-2,2,2),focus,ok);
         }
-        if (library && e->source()==library->list && library->current() && library->current()->available && !library->current()->object())
-            e->acceptProposedAction();
+        if(g.cursor) {
+            QString hint=g.label;
+            if(!valid)hint=dropIssue(g,over);
+            else if(chain && specific)hint+=" · "+graph[over<0?current():over].name;
+            else if(eventTools)hint=over>=0 && eventTools->clipPort(over)?"Add to outcome":"Choose outcome…";
+            else if(!g.clip.isEmpty() && over>=0 && graph[over].type>=Action)hint="Replace "+caption(graph[over].op);
+            else if(specific && over>=0)hint+=" after "+caption(graph[over].op);
+            else if(!chain && g.block>=0) {
+                const auto pos=freePosition(world(*g.cursor));
+                canvas_feedback::destination(p,QRectF(offset+pos*zoom,QSizeF(widthNode*zoom,heightNode*zoom)),true);
+            }
+            canvas_feedback::hint(p,rect(),g.cursor->toPoint(),hint,valid);
+        } else if(!blank)canvas_feedback::hint(p,rect(),{0,0},dropIssue(g,-1),false);
+        p.restore();
+    }
+public:
+    void previewClip(const audio_studio::Clip *clip) override {
+        clearDrop();
+        if(!clip || chain || (eventTools && !eventTools->dropClip))return;
+        guide=DropGuide{clip->effect?"Add sound":"Add music",clip->effect?"sound":"music",{},-1,true,{}};
+    }
+    void previewPreset(const Preset *preset) {
+        clearDrop();
+        if(!preset || !preset->available || preset->object())return;
+        guide=DropGuide{preset->name,{},preset->op,preset->block,true,{}};
+        if(preset->clip())guide->clip=preset->category=="Sound FX clips"?"sound":"music";
+    }
+private:
+    void dragEnterEvent(QDragEnterEvent *e) override {
+        if(library && e->source()==library->list)previewPreset(library->current());
+        else if(!chain && (!eventTools || eventTools->dropClip)) {
+            auto *data=dynamic_cast<const audio_studio::ClipDrag*>(e->mimeData());
+            if(!data)return;
+            const bool local=guide && guide->fromLibrary;
+            previewClip(&data->clip);
+            guide->fromLibrary=local;
+        } else return;
+        if(!guide)return;
+        guide->cursor=e->position();update();
+        e->setDropAction(Qt::CopyAction);e->accept();
+    }
+    void dragMoveEvent(QDragMoveEvent *e) override {
+        if(!guide)return;
+        guide->cursor=e->position();update();
+        if(!dropIssue(*guide,dropTarget(*guide,e->position())).isEmpty()){e->ignore();return;}
+        e->setDropAction(Qt::CopyAction);e->accept();
+    }
+    void dragLeaveEvent(QDragLeaveEvent *) override {
+        if(guide && guide->fromLibrary){guide->cursor.reset();update();}
+        else clearDrop();
     }
     void dropEvent(QDropEvent *e) override {
+        if(guide) {
+            const auto issue=dropIssue(*guide,dropTarget(*guide,e->position()));
+            clearDrop();
+            if(!issue.isEmpty()){report(issue);e->ignore();return;}
+        }
         auto *data=dynamic_cast<const audio_studio::ClipDrag*>(e->mimeData());
         const auto *preset=library && e->source()==library->list?library->current():nullptr;
+        if(chain) {
+            if(!preset || !preset->available)return;
+            int target=hit(world(e->position()));
+            const auto op=preset->op;
+            e->acceptProposedAction();
+            chain->insert(target<0?current():target,op);
+            return;
+        }
         if(eventTools && data && eventTools->dropClip) {
             eventTools->dropClip(hit(world(e->position())),data->clip);
             e->setDropAction(Qt::CopyAction);e->accept();return;
@@ -549,6 +750,11 @@ class Canvas final : public QWidget {
         if(copy.block>=0) {
             const int i=hit(pt);
             if(i>=0 && !accepts(graph[i].type,Type(copy.block))) {report("Drop on a compatible output or empty space.");return;}
+            if(copy.op=="watch" && configureTrigger) {
+                configureTrigger({copy.triggerKind,-1,-1,freePosition(pt)},copy);
+                e->acceptProposedAction();
+                return;
+            }
             addNode(Type(copy.block),copy.op,freePosition(i<0 ? pt : graph[i].pos+QPointF(222,0)),i);
         } else append(decode(copy.data.toArray()),copy.name,pt);
         library->used(copy);
@@ -570,7 +776,7 @@ class Canvas final : public QWidget {
         if (miniature()) return -1;
         for (int i=graph.size()-1;i>=0;--i) {
             if (!shown(i)) continue;
-            if (input ? graph[i].type==Trigger : graph[i].type>=Action) continue;
+            if (input ? graph[i].type==Trigger : !chain && graph[i].type>=Action) continue;
             if (QLineF(p,socket(i,input)).length()<=std::max(11.,6./zoom)) return i;
         }
         return -1;
@@ -584,7 +790,7 @@ class Canvas final : public QWidget {
         QPainter p(this);
         p.fillRect(rect(),QColor("#151c23"));
         p.setPen(QPen(QColor("#32404b"),1.7,Qt::SolidLine,Qt::RoundCap));
-        double gap=20*zoom;
+        double gap=(snapStep?snapStep:20)*zoom;
         while (gap<12) gap*=2;
         for (double x=std::fmod(offset.x(),gap);x<width();x+=gap)
             for (double y=std::fmod(offset.y(),gap);y<height();y+=gap) p.drawPoint(QPointF(x,y));
@@ -593,6 +799,7 @@ class Canvas final : public QWidget {
             p.setPen(QColor("#e4eef0"));
             QFont f=font(); f.setBold(true); f.setPixelSize(18); p.setFont(f);
             p.drawText(rect().translated(0,-20),Qt::AlignCenter,eventTools ? "Add object logic" : width()<250 ? "First rule" : "Create your first rule");
+            paintDrop(p);
             return;
         }
         p.setRenderHint(QPainter::Antialiasing);
@@ -620,9 +827,12 @@ class Canvas final : public QWidget {
         };
         const auto pt=world(last);
         const bool sharing=valueWire>=0 && valueWire<graph.size();
-        const int dest=sharing?valueTarget(pt):wiring ? target(pt) : -1;
-        const bool snap=dest>=0 && (sharing ? dest!=valueWire && compatibleValue(graph[valueWire],graph[dest]) : compatible(graph[dest].type));
-        const int hover=underMouse() && !wiring && !moving && !boxing ? hit(pt) : -1;
+        const int dest=sharing || wiring ? wireTarget(pt) : -1;
+        const bool drag=sharing || (wiring && !eventTools);
+        const int origin=sharing?valueWire:wire;
+        const bool snap=drag && available(dest);
+        const bool rejected=drag && dest!=-1 && dest!=origin && !snap;
+        const int hover=underMouse() && !sharing && !wiring && !moving && !boxing ? hit(pt) : -1;
         QSet<int> connected;
         auto valueLink=[&](QPointF a,QPointF b,QColor color){
             // Run down the outside of vertically stacked nodes.
@@ -644,20 +854,20 @@ class Canvas final : public QWidget {
             sources.insert(id,i);
         }
         if(sharing) valueLink(valueSocket(valueWire),snap?valueSocket(dest):pt,
-            QColor(snap?"#83f3c1":dest>=0?"#ff8e86":"#73dcd0"));
+            QColor(snap?"#83f3c1":rejected?"#ff8e86":"#73dcd0"));
         for (int i=0;i<graph.size();++i) {
             int from=graph[i].input;
             if (from<0 || !shown(i) || !shown(from)) continue;
             connected.insert(from);
             auto color=colors[graph[i].type==Else ? Else : graph[from].type];
-            if (wiring && (fromInput ? wire : dest)==i) color.setAlpha(70);
+            if (drag) color.setAlpha(90);
             link(socket(from,false),socket(i,true),color,executing.contains(from) && executing.contains(i));
         }
         if (wiring) {
             const auto startPoint=socket(wire,fromInput);
             const auto end=snap ? socket(dest,!fromInput) : pt;
             link(fromInput ? end : startPoint,fromInput ? startPoint : end,
-                 snap ? QColor("#83f3c1") : dest>=0 ? QColor("#ff8e86") : Qt::white);
+                 snap ? QColor("#83f3c1") : rejected ? QColor("#ff8e86") : Qt::white);
         }
         int order=0;
         for (int i=0;i<graph.size();++i) {
@@ -670,41 +880,51 @@ class Canvas final : public QWidget {
             if (miniature()) {
                 p.fillRect(box,executing.contains(i) ? QColor("#49f7b2") : color);
                 if (selected.contains(i)) {
-                    p.setPen(QPen(Qt::white,0));
-                    p.setBrush(Qt::NoBrush);
-                    p.drawRect(box);
+                    canvas_feedback::border(p,box);
                 }
                 continue;
             }
-            const bool available=sharing ? i!=valueWire && compatibleValue(graph[valueWire],n) : wiring && compatible(n.type);
-            const bool active=(wiring || sharing) && dest==i;
+            const bool available=drag && this->available(i);
+            p.save();
+            if(drag && !available && origin!=i && dest!=i)p.setOpacity(.38);
+            const bool active=drag && dest==i;
             QColor outline=selected.contains(i) ? QColor("#ffcf83") : QColor("#4b5969");
             if (available) outline=QColor("#83f3c1");
-            else if (active && i!=wire) outline=QColor("#ff8e86");
+            else if (active && rejected) outline=QColor("#ff8e86");
+            else if (drag && i==origin) outline=QColor("#c1defa");
             p.setBrush(active && snap ? QColor("#25453f") : QColor("#252f3a"));
             if (executing.contains(i)) outline=QColor("#49f7b2");
             p.setPen(QPen(outline,executing.contains(i) ? 4. : active ? 3. : available || selected.contains(i) ? 2. : 1.));
             p.drawRoundedRect(box,7,7);
+            if(selected.contains(i) && !executing.contains(i))canvas_feedback::border(p,box,canvas_feedback::selected,false,7);
+            if(available || (active && rejected)) {
+                const double pad=3/zoom;
+                canvas_feedback::destination(p,box.adjusted(-pad,-pad,pad,pad),active,available);
+            }
             p.save();p.translate(n.pos);
             p.setPen(Qt::NoPen);p.setBrush(QColor(color.red(),color.green(),color.blue(),38));
             p.drawRoundedRect(QRectF(1,1,widthNode-2,27),6,6);
             QFont f=font();f.setPixelSize(12);f.setBold(true);p.setFont(f);
             auto heading=(family.isEmpty()?titles[n.type]:family).toUpper();
             if(outcome(i))heading="OUTCOME";
+            if(generatorGraph)heading=i?"COMPONENT":"ROOT";
             if (!eventTools && n.type==Condition) {
                 if (n.input>=0 && graph[n.input].type==Condition) heading=n.join+" "+heading;
                 else if (n.join.endsWith("NOT")) heading="NOT "+heading;
             }
-            p.setPen(color);p.drawText(13,19,heading);
-            if (n.type==Action && !eventTools) {
+            if(!eventTools && (!graph.source(n).isEmpty() || n.op=="code")) {
+                p.setPen(QColor("#83f3c1"));p.drawText(9,19,"</>");
+                p.setPen(color);p.drawText(39,19,p.fontMetrics().elidedText(heading,Qt::ElideRight,n.type==Action?58:119));
+            } else {p.setPen(color);p.drawText(13,19,heading);}
+            if (chain || (n.type==Action && !eventTools)) {
                 if(toggleBreakpoint) {
-                    const bool armed=order==breakpoint;
+                    const bool armed=(chain?i+1:order)==breakpoint;
                     p.setPen(QPen(armed ? QColor("#ff7066") : QColor("#91a3b4"),1.4));
                     p.setBrush(armed ? QColor("#ff7066") : QColor(Qt::transparent));
                     p.drawEllipse(QPointF(105,14),5,5);
                     p.setPen(color);
                 }
-                p.drawText(QRect(116,0,38,28),Qt::AlignRight|Qt::AlignVCenter,QString("#%1").arg(order));
+                p.drawText(QRect(116,0,38,28),Qt::AlignRight|Qt::AlignVCenter,QString("#%1").arg(generatorGraph?i:chain?i+1:order));
             }
             if(!n.note.isEmpty() && !live.contains(i)) {
                 p.setPen(QColor("#ffcf83"));
@@ -719,7 +939,11 @@ class Canvas final : public QWidget {
                 p.setPen(hot ? color : QColor("#3c4b5a"));
                 p.setBrush(hot ? QColor("#334557") : QColor("#18222c"));
                 p.drawRoundedRect(r,4,4);
-                f.setBold(dropdown);f.setPixelSize(13);p.setFont(f);
+                f.setBold(dropdown);f.setPixelSize(13);
+                if(n.op=="watch" && dropdown)
+                    while(f.pixelSize()>11 && QFontMetrics(f).horizontalAdvance(text)>r.width()-29)
+                        f.setPixelSize(f.pixelSize()-1);
+                p.setFont(f);
                 p.setPen(dropdown ? QColor("#f0f5ff") : QColor("#c6d9ec"));
                 const auto label=r.adjusted(7,0,-22,0);
                 p.drawText(label,Qt::AlignVCenter,p.fontMetrics().elidedText(text,Qt::ElideRight,int(label.width())));
@@ -732,25 +956,30 @@ class Canvas final : public QWidget {
                     p.drawLine(icon+QPointF(3,-5),icon+QPointF(5,-3));
                 }
             };
-            field(operationBox(i),caption(n.op),true);
-            if(!eventTools && !valueType(n.op).isEmpty()) {
+            const bool watch=n.op=="watch";
+            const auto operation=chain ? n.op : watch ? (eventTools?n.value.section(" · ",0,0):
+                prop_trigger::definition(n.value.section('|',1,1)).label) : caption(n.op);
+            field(operationBox(i),operation,true);
+            if(!chain && !eventTools && !valueType(n.op).isEmpty()) {
                 const auto c=QPointF(widthNode/2,heightNode);
                 const QColor stroke(sharing && available?"#83f3c1":"#73dcd0");
                 p.setPen(QPen(stroke,2));
                 p.setBrush(n.sharedValue.isNull()?QColor("#151c23"):stroke);
                 p.drawPolygon(QPolygonF{c+QPointF(0,-5),c+QPointF(6,0),c+QPointF(0,6),c+QPointF(-6,0)});
             }
-            if(outcome(i))
+            if(chain)field(valueBox,n.value,false);
+            else if(outcome(i))
                 field(valueBox,"Add action…",true);
+            else if(watch && eventTools)field(valueBox,n.value.contains(" · ")?n.value.section(" · ",1):"Edit trigger…",false);
+            else if(watch && propName)field(valueBox,propName(n.value.section('|',0,0)),false);
             else if (n.takesValue()) field(valueBox,n.value.isEmpty() ? valueHint(n) :
                 propName && propReference(n.op) ? propName(n.value) : displayValue(n),!eventTools && namedValue(n.op));
             p.restore();
             auto drawSocket=[&](bool input,QColor fill,bool loose) {
                 const auto center=socket(i,input);
-                const bool hot=wiring && available && input!=fromInput;
-                if (hot || (underMouse() && QLineF(pt,center).length()<11)) {
+                if (!drag && underMouse() && QLineF(pt,center).length()<11) {
                     p.setBrush(Qt::NoBrush);
-                    p.setPen(QPen(hot ? QColor("#83f3c1") : fill,2));
+                    p.setPen(QPen(fill,2));
                     p.drawEllipse(center,11,11);
                 }
                 p.setPen(QPen(QColor("#101820"),1.8));
@@ -762,10 +991,33 @@ class Canvas final : public QWidget {
                 }
             };
             if (n.type!=Trigger) drawSocket(true,n.input<0 ? color : colors[graph[n.input].type],n.input<0);
-            if (n.type<Action) drawSocket(false,color,!connected.contains(i));
+            if (chain || n.type<Action) drawSocket(false,color,!connected.contains(i));
             else if(eventTools && connected.contains(i)) {
                 p.setPen(Qt::NoPen);p.setBrush(color);p.drawEllipse(socket(i,false),4,4);
             }
+            p.restore();
+        }
+        if(drag) {
+            // Paint above the cards at screen scale, including when zoomed out.
+            p.save();p.resetTransform();
+            const auto ink=QColor("#10212b"),mint=QColor("#83f3c1");
+            for(int i=0;i<graph.size();++i)if(shown(i) && available(i)) {
+                const auto center=offset+zoom*(sharing?valueSocket(i):socket(i,!fromInput));
+                const double r=qBound(6.,zoom*9.,12.)+(i==dest?2:0);
+                p.save();p.translate(center);
+                p.setPen(QPen(mint,2));p.setBrush(QColor(48,224,164,58));
+                p.drawEllipse(QPointF(),r+3,r+3);
+                p.setPen(QPen(ink,1.5));p.setBrush(mint);
+                if(sharing)p.drawPolygon(QPolygonF{{0,-r},{r,0},{0,r},{-r,0}});
+                else p.drawEllipse(QPointF(),r,r);
+                p.setPen(QPen(ink,2,Qt::SolidLine,Qt::RoundCap));
+                if(i==dest)p.drawPolyline(QPolygonF{{-4,0},{-1,3},{4,-3}});
+                else {
+                    p.drawLine(-3,0,3,0);p.drawLine(0,-3,0,3);
+                }
+                p.restore();
+            }
+            p.restore();
         }
         if(minimap && width()>=340 && height()>=150) {
             QRectF extent;
@@ -788,6 +1040,37 @@ class Canvas final : public QWidget {
                 p.restore();
             }
         }
+        if(drag && rect().contains(last.toPoint()) && (last-press).manhattanLength()>=QApplication::startDragDistance()) {
+            QString hint;
+            if(rejected)hint=sharing ? "Needs "+valueType(graph[origin].op) : "Cannot connect";
+            else if(snap && sharing) {
+                const auto id=graph[origin].sharedValue;
+                hint=!id.isNull() && id==graph[dest].sharedValue?"Already shared":"Share "+valueType(graph[origin].op);
+            } else if(snap) {
+                const int existing=graph[fromInput?origin:dest].input;
+                hint=existing<0?"Connect":existing==(fromInput?dest:origin)?"Already connected":"Replace input";
+            } else if(dest<0)hint=sharing?"Find "+valueType(graph[origin].op)+" connections":"Add node";
+            if(!hint.isEmpty()) {
+                p.save();p.resetTransform();
+                const QColor stroke(rejected?"#ff8e86":snap?"#83f3c1":"#d4e6fb");
+                const int w=qMin(width()-8,p.fontMetrics().horizontalAdvance(hint)+20);
+                const int h=p.fontMetrics().height()+10;
+                const auto pos=last.toPoint();
+                QRect badge(qBound(4,pos.x()+14,width()-w-4),pos.y()>h+18?pos.y()-h-14:pos.y()+14,w,h);
+                if(dest>=0) {
+                    const auto top=(offset+zoom*graph[dest].pos).toPoint();
+                    const int above=top.y()-h-8,below=top.y()+qRound(heightNode*zoom)+16;
+                    if(above>=4 || below+h<=height()-4) {
+                        badge.moveLeft(qBound(4,top.x()+(qRound(widthNode*zoom)-w)/2,width()-w-4));
+                        badge.moveTop(above>=4?above:below);
+                    }
+                }
+                p.setBrush(QColor("#12202c"));p.setPen(QPen(stroke,1.3));p.drawRoundedRect(badge,6,6);
+                p.drawText(badge,Qt::AlignCenter,p.fontMetrics().elidedText(hint,Qt::ElideRight,w-10));
+                p.restore();
+            }
+        }
+        paintDrop(p);
         if (boxing) {
             p.setBrush(QColor(120,196,255,36));p.setPen(QPen(QColor("#91c8ff"),1,Qt::DashLine));
             p.drawRect(QRectF(world(press),world(last)).normalized());
@@ -811,9 +1094,11 @@ class Canvas final : public QWidget {
   public:
     void editNode(int i) {
         if(i<0 || i>=graph.size())return;
-        if(graph[i].takesValue())editValue(i);else pickOperation(i);
+        if(editCode && graph[i].op=="code")editCode(i);
+        else if(graph[i].takesValue())editValue(i);else pickOperation(i);
     }
     void connectNode(int i,bool fromRibbon=false) {
+        if(chain){chain->add(i);return;}
         if(i<0 || i>=graph.size() || eventTools)return;
         if(fromRibbon)last=rect().center();
         // An action has no output. Branch from its source or fill a missing input.
@@ -852,8 +1137,10 @@ class Canvas final : public QWidget {
             placed.insert(i);
         }
         checkpoint();graph=std::move(next);refresh();frame();
+        if(chain)chain->moved();
     }
     void duplicateNodes() {
+        if(chain)return;
         if (selected.isEmpty()) return;
         checkpoint();
         selected=studio_nodes::duplicateNodes(graph,selected);
@@ -867,6 +1154,9 @@ class Canvas final : public QWidget {
         const auto pos=freePosition(world(point)-QPointF(widthNode/2,heightNode/2));
         for (const auto &op:catalog.operations(type))
             picker->addAction(caption(op),this,[=]{addNode(type,op,pos,-1);})->setToolTip(studio_hints::operation(op));
+        if(type==Trigger && catalog.kind==GameKind::Room && configureTrigger)
+            for(const auto &d:prop_trigger::catalog())
+                picker->addAction("Object · "+d.group+" · "+d.label,this,[=]{configureTrigger({d.key,-1,-1,pos},{});});
         showNodePicker(picker,mapToGlobal(point.toPoint()),"Find nodes");
     }
     void addRuleAt(QPointF point) {
@@ -882,6 +1172,7 @@ class Canvas final : public QWidget {
         if (!rect().contains(QRectF(offset+box.topLeft()*zoom,box.size()*zoom).toAlignedRect())) frame();
     }
     void openPie(int i,QPointF point) {
+        if(chain){chain->menu(i,mapToGlobal(point.toPoint()));return;}
         if (wiring || panning || moving || boxing) return;
         last=point;
         if (i<0) selected.clear();
@@ -949,8 +1240,8 @@ class Canvas final : public QWidget {
         if(value>=0 && !wiring && valueWire<0) {
             if(e->button()==Qt::LeftButton) {
                 if(graph[value].value.isEmpty()) {report("Set a value before dragging it.");return;}
-                valueWire=value;
-                report("Drag this "+valueType(graph[value].op)+" value to a highlighted node. Esc cancels.");
+                valueWire=value;targets=WireOptions(graph,value,catalog);
+                report("Drag this "+valueType(graph[value].op)+" value to a matching diamond or empty space. Esc cancels.");
                 update();return;
             }
             if(e->button()==Qt::RightButton && !graph[value].sharedValue.isNull()) {
@@ -961,6 +1252,7 @@ class Canvas final : public QWidget {
         const int in=port(pt,true),out=port(pt,false);
         if (e->button()==Qt::RightButton) {
             if (wiring || valueWire>=0) {refresh();return;}
+            if(chain && (in>=0 || out>=0)){chain->menu(in>=0?in:out,mapToGlobal(last.toPoint()));return;}
             if (in<0 && out<0) {openPie(hit(pt),last);return;}
             if (eventTools) {
                 if (in>=0) eventTools->menu(in,mapToGlobal(last.toPoint()));
@@ -976,15 +1268,16 @@ class Canvas final : public QWidget {
             wiring=true;
             fromInput=in>=0;
             wire=fromInput ? in : out;
+            if(!chain && !eventTools)targets=WireOptions(graph,wire,catalog);
             if (eventTools) report("Drop on empty space to add an action. Esc cancels.");
             else report("Drop on a highlighted node or empty space to add one. Esc cancels.");
             update();return;
         }
         const int index=hit(pt);
-        if(index>=0 && toggleBreakpoint && graph[index].type==Action &&
+        if(index>=0 && toggleBreakpoint && (chain || graph[index].type==Action) &&
            QRectF(93,1,71,26).contains(pt-graph[index].pos)) {
-            int row=0;
-            for(int j=0;j<=index;++j) if(graph[j].type==Action) ++row;
+            int row=chain?index+1:0;
+            if(!chain)for(int j=0;j<=index;++j)if(graph[j].type==Action)++row;
             toggleBreakpoint(row==breakpoint ? 0 : row);
             return;
         }
@@ -1003,6 +1296,10 @@ class Canvas final : public QWidget {
             else selected.insert(index);
         } else if (!selected.contains(index)) selected={index};
         pressedNode=!selected.isEmpty();
+        if(pressedNode) {
+            dragAnchor=selected.contains(index)?index:*std::min_element(selected.begin(),selected.end());
+            anchorStart=graph[dragAnchor].pos;
+        }
         refresh();
     }
     void mouseMoveEvent(QMouseEvent *e) override {
@@ -1017,8 +1314,11 @@ class Canvas final : public QWidget {
                 moving=true;
                 setCursor(Qt::ClosedHandCursor);
             }
-            for (int i:selected) graph[i].pos+=delta/zoom;
-        } else if (!wiring && !boxing) {
+            // Measure from the press, so sub-grid mouse movements accumulate.
+            const auto target=gridPoint(anchorStart+(last-press)/zoom,snapStep);
+            const auto translation=target-graph[dragAnchor].pos;
+            for (int i:selected) graph[i].pos+=translation;
+        } else if (!wiring && valueWire<0 && !boxing) {
             const auto pt=world(last);
             const int i=hit(pt);
             const bool field=i>=0 && (operationBox(i).contains(pt-graph[i].pos) ||
@@ -1062,7 +1362,7 @@ class Canvas final : public QWidget {
                 else if (hasField(i) && valueBox.contains(pt)) editValue(i);
             }
         }
-        if (moving) {moving=false;unsetCursor();refresh();}
+        if (moving) {moving=false;unsetCursor();refresh();if(chain)chain->moved();}
         pressedNode=false;
         update();
     }
@@ -1072,26 +1372,31 @@ class Canvas final : public QWidget {
             const auto pt=world(help->pos());
             const int value=valuePort(pt);
             if(value>=0) return studio_hints::show(this,help,valueType(graph[value].op)+" value",
-                "Drag to a matching node to share its value. Editing either changes both. Right-click to make this input unique.");
+                "Drag to a matching diamond or empty space to choose a connection. Editing a shared value changes both. Right-click to make this input unique.");
             const int in=port(pt,true),out=port(pt,false);
             const int i=in>=0?in:out>=0?out:hit(pt);
+            if(generatorGraph)return studio_hints::show(this,help,i<0?"Generator nodes":graph[i].op,
+                "Drag headers to arrange. Select to edit, click a socket to add a child or drag a wire to change parent. Right-click or Shift+F10 for commands.");
+            if(chain)return studio_hints::show(this,help,i<0?"Action nodes":graph[i].op,
+                (i<0?QString():graph[i].value+"\n")+"Drag headers to arrange. Click a field to edit or a socket to add a step. Drag a wire to reorder compatible steps. Right-click or Shift+F10 for commands.");
             if(i<0) return studio_hints::show(this,help,eventTools?"Object Nodes":"Scene rules",
-                eventTools?"Right-click to choose an interaction or add an action.":"Use Add Node to create a rule. Drag a connection to empty space for compatible nodes.");
+                eventTools?"Right-click or press Shift+F10 to add a trigger or action.":"Use Add Node to create a rule. Drag a connection to empty space for compatible nodes.");
             const auto &n=graph[i];
             QString detail=studio_hints::operation(n.op);
             if(in>=0) detail=eventTools?"Right-click this input for object event options.":"Input · Drag from a compatible output to connect this node. Right-click to disconnect.";
             else if(out>=0) detail=eventTools?"Click or drag this output to add another action.":
                 "Output · Drag to another node or drop on empty space to add a compatible step.";
             else if(miniature())detail+="\nClick to focus this node.";
-            else if(toggleBreakpoint && n.type==Action && QRectF(93,1,71,26).contains(pt-n.pos))
+            else if(toggleBreakpoint && (chain || n.type==Action) && QRectF(93,1,71,26).contains(pt-n.pos))
                 detail="Click to set or clear a breakpoint on this rule for Debug Scene.";
             else if(outcome(i) && valueBox.contains(pt-n.pos))detail="Choose an action for this outcome.";
             else if(n.takesValue() && valueBox.contains(pt-n.pos)) {
-                if(!n.value.isEmpty())detail+="\nCurrent value · "+displayValue(n).left(150);
+                if(!n.value.isEmpty())detail+="\nCurrent value · "+(propName && propReference(n.op)?propName(n.value):displayValue(n)).left(150);
                 detail+=!eventTools && namedValue(n.op) ? "\nClick to choose by name." : "\nClick to edit this value.";
             } else if(operationBox(i).contains(pt-n.pos))detail+="\nClick to change the operation.";
             if((n.op=="call" || n.op=="invoke") && in<0 && out<0 && !detail.contains("breakpoint"))
                 detail+="\nDouble-click the left side of the header to open this subgraph.";
+            if(editCode)detail+="\nRight-click → Edit Code for this node or its level definition.";
             if(!n.note.isEmpty())detail+="\nNote · "+n.note;
             if(n.type==Else)detail.prepend("Runs if the condition fails. ");
             return studio_hints::show(this,help,titles.at(n.type)+" · "+caption(n.op),detail);
@@ -1114,6 +1419,8 @@ class Canvas final : public QWidget {
             return;
         }
         if ((wiring || valueWire>=0) && e->key()==Qt::Key_Escape) {refresh();return;}
+        if(chain && (e->key()==Qt::Key_Return || e->key()==Qt::Key_Enter)){chain->edit(current());return;}
+        if(chain && (e->matches(QKeySequence::Undo) || e->matches(QKeySequence::Redo))){e->ignore();return;}
         if (e->matches(QKeySequence::Undo)) {history(true);return;}
         if (e->matches(QKeySequence::Redo)) {history(false);return;}
         if (e->matches(QKeySequence::SelectAll)) {

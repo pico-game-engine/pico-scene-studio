@@ -16,7 +16,8 @@ void itemShortcuts(View *view, Populate populate) {
         auto *menu=new QMenu(view);
         menu->setAttribute(Qt::WA_DeleteOnClose);
         auto add=[menu,view,index](QString label,std::function<void()> run) {
-            menu->addAction(label,view,[view,index,run] {
+            if(label.isEmpty())return menu->addSeparator();
+            return menu->addAction(label,view,[view,index,run] {
                 if(index.isValid() && index==view->currentIndex()) run();
             });
         };
@@ -32,7 +33,10 @@ void itemShortcuts(View *view, Populate populate) {
         auto *shortcut=new QShortcut(key,view);
         shortcut->setContext(Qt::WidgetShortcut);
         QObject::connect(shortcut,&QShortcut::activated,view,[view,show] {
-            if(auto *item=view->currentItem()) show(view->visualItemRect(item).center());
+            if(auto *item=view->currentItem()) {
+                view->scrollToItem(item);
+                show(view->visualItemRect(item).intersected(view->viewport()->rect()).center());
+            }
         });
     }
 }

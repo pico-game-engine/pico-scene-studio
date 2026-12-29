@@ -20,6 +20,9 @@
 class LayoutView : public SelectionView {
   public:
     LayoutView(const Scene &scene, const Library &library);
+    struct Framing {QPointF center;double zoom;};
+    Framing framing() const {return {center,zoom};}
+    void restoreFraming(Framing state){center=state.center;zoom=state.zoom;invalidateSurface();}
     void fit();
     void cancelDrag();
     void frameContents();
@@ -106,6 +109,7 @@ class Preview : public SelectionView {
     TransformGizmo gizmo;
     void rebuild(const Scene &scene);
     void resetScene();
+    void scrubCut(Scene &copy,const Scene &source,const QJsonObject &data,int at);
     PlayWorld world;
     QString currentRoom;
     std::function<void(QString,bool)> levelEnded;
@@ -146,6 +150,12 @@ class Preview : public SelectionView {
     int traceRow() const { return mode==Editing || currentRoom!=world.entry ? 0 : (state.traceElse?-1:1)*state.traceRow; }
     bool isPaused() const { return mode == Paused; }
     bool isPlaying() const { return mode == Playing; }
+    struct Framing {ViewPose pose;double distance;bool parallel;};
+    Framing framing() const {return {camera,orbitDistance,orthographic};}
+    void restoreFraming(Framing state) {
+        camera=state.pose;orbitDistance=state.distance;orthographic=state.parallel;
+        needsFrame=false;cameraChanged();
+    }
     const ViewPose &view() const { return camera; }
     void setSelected(int index, const QSet<int> &objects);
     std::function<void(int)> select;
@@ -163,11 +173,13 @@ class Preview : public SelectionView {
     void mouseReleaseEvent(QMouseEvent *) override;
     void contextMenuEvent(QContextMenuEvent *) override;
     void wheelEvent(QWheelEvent *) override;
+    bool event(QEvent *) override;
     void keyPressEvent(QKeyEvent *) override;
     void keyReleaseEvent(QKeyEvent *) override;
     void focusOutEvent(QFocusEvent *) override;
 
   private:
+    void releaseInputs();
     struct Drag {
         int index, previousSelection;
         QSet<int> previousObjects;
@@ -177,7 +189,11 @@ class Preview : public SelectionView {
         bool copy = false, moving = false;
     };
     std::optional<Drag> drag;
+  protected:
     EditorCamera viewCamera() const;
+    void fitCameraPath(QVector3D low,QVector3D high) { frameBounds(low,high,4.); }
+    bool cleanPreview=false;
+  private:
     QPoint framePixel(QPointF pixel) const;
     EditorView *editorLevel() const;
     QVector3D orbitPivot() const;
@@ -218,7 +234,11 @@ class Preview : public SelectionView {
     QSet<int> objectsInRegion(const QPainterPath &path) const override;
     std::optional<int> blockerAt(QPointF p, const Scene *candidate=nullptr) const;
     bool walkable(QPointF p) const;
-    void step();
+    friend struct GameplayReplay;
+    void step(qint64 frameMs = -1);
+    void stepCut(int ms,bool skip);
+    std::unique_ptr<Preview> setView;
+    QMap<QUuid,Object> cutOrigins;
     void render();
     const Scene &visibleScene() const;
     void buildLevel(const Scene &s);
@@ -233,6 +253,7 @@ class Preview : public SelectionView {
     void startActors();
     void stepActors(double dt);
     void collisions();
+    int sensorDelta=0;
     QUuid instance;
     void advanceTargets(int ms);
     QMap<QString,QSet<QString>> completed;

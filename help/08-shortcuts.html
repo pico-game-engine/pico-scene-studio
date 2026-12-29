@@ -9,6 +9,11 @@
 <li>Press <b>F10</b> to see hints on the <a href="42-ribbon.html">ribbon</a>. In a wide scene window, press <b>5</b> to open Gameplay.</li>
 <li>Press the letter on <b>Node Editor</b>. The panel opens for your current selection. Press <b>Esc</b> instead to cancel the hints.</li>
 </ol>
+<h2>Draw and animate</h2>
+<ol>
+<li>Press <b>Ctrl+Shift+A</b> for <a href="57-sprite-animator.html#keys">Sprite Animator</a>. Choose <b>Edit frames</b>. Repeat Ctrl+Shift+A to hide or resume the dock. For a separate drawing choose <b>+ New</b>.</li>
+<li>Draw with <b>B</b>, duplicate with <b>Ctrl+D</b> and toggle onion skin with <b>N</b>. Use Left or Right to switch frames. Press <b>F1</b> to customize the tool and frame shortcuts. Select a command, record a key and click <b>Apply</b>. Use <b>Reset selected</b> to restore defaults.</li>
+</ol>
 <h2>Choose and edit</h2>
 <ul>
 <li><b>B</b> switches between your last region selection tool and your last transform tool.</li>
@@ -26,7 +31,12 @@
 <h2>Work inside the Asset Editor</h2>
 <ol>
 <li>Choose <b>Design → Asset Editor</b> and click the model. Right-drag or hold <b>Shift</b> and middle-drag to <a href="24-asset-editor.html#orbit">orbit</a>. Press <b>F</b> to frame the selection or fit the whole model when nothing is selected. Press <b>Ctrl+A</b> to select all components in the current selection mode.</li>
+<li>In the Model canvas press <b>0</b> for Model, <b>1</b> for Vertices, <b>2</b> for Edges, <b>3</b> for Quads or <b>4</b> for Triangles. Press <b>Shift+F10</b> or <b>Menu</b> for that selection mode’s wheel.</li>
+<li>Select a flat face and press <b>E</b> for Extrude or <b>I</b> for Inset. On a shared edge press <b>Ctrl+B</b> for Bevel. <a href="24-asset-editor.html#shape">Drag to adjust</a> and release to apply, or use Enter to accept the preview. Esc cancels it. <b>Ctrl+D</b> and <b>Shift+D</b> duplicate the selection.</li>
+<li>In Generate, <b>Ctrl+F</b> opens the generator search. <b>Ctrl+Shift+P</b> searches commands on the active Generate or Mesh ribbon.</li>
 <li>Pick a color and click <b>Paint faces</b>. <b>Ctrl+Z</b> restores the previous color. The scene’s Undo history stays separate.</li>
+<li>Press <b>Ctrl+Shift+F</b> to <a href="23-node-editor.html#project-search">find nodes across a project</a> in the Node Editor. F3 and Shift+F3 cycle matches. Enter shows the selected node. Esc in the results returns to local search.</li>
+<li>In the <a href="23-node-editor.html#explorer">Rule Explorer</a>, use <b>Ctrl+F</b> to search, <b>F3</b> for the next match and <b>Shift+F3</b> for the previous one.</li>
 <li><b>F1</b> opens the Asset Editor Guide. <b>Esc</b> closes the guide, cancels a stroke or gizmo drag, leaves <b>Orbit</b> or <b>Pan</b>, pauses animation or returns to the scene. In a text or number field, <b>Ctrl+Z</b> edits the field’s own history.</li>
 <li>In Model, Texture or Animation, <b>Ctrl+S</b> opens <b>Save Project…</b> and keeps the editor open. Check the <a href="24-asset-editor.html">apply choice</a> before using <b>Ctrl+Shift+S</b> for <b>Save to Library</b> or <b>Save Billboard</b>. The corresponding <b>File</b> commands are <b>Save to Library and Return to Scene</b> and <b>Save Billboard and Return to Scene</b>. Check <b>Edit → Undo</b> and <b>Edit → Redo</b> for the shortcuts on your system.</li>
 </ol>
@@ -53,4 +63,7 @@
 <li>Press Ctrl+Shift+P and search for <b>Debug Scene</b>. Choose <b>Pin</b>.</li>
 <li>Try Ctrl+Shift+L for <b>Favorite assets</b>. Record an unused key and click <b>Assign</b>. The new key appears beside the command. See <a href='41-problems.html#commands'>Command palette</a>.</li>
 </ol>
+<p>Press F7 to <a href="63-adventure-debug.html">debug the current adventure room</a>. Use Shift+F10 on an interaction node for <b>Debug from this node</b>.</p>
+<h2>Write and review adventure dialogue</h2>
+<ol><li>In Interactions, select an action and press Shift+F10. Choose <b>Edit dialogue…</b>.</li><li>Edit a page and press Tab to reach Speaker. Press Ctrl+Enter to apply. The Tools tab closes and the <a href="60-dialogue.html">updated dialogue</a> appears on the node.</li><li>During Play press Ctrl+F for History. Search for the changed words after the line plays. Press Escape to return.</li></ol>
 </body></html>

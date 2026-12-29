@@ -9,6 +9,7 @@
 #include <QPointer>
 
 class CanvasPanel;
+class SceneRibbon;
 class QButtonGroup;
 class QActionGroup;
 class QToolButton;
@@ -28,8 +29,12 @@ namespace author {
 enum Mode { ModelMode, TextureMode, AnimationMode, BillboardMode };
 enum Apply { LibraryOnly, One, All };
 struct State {
+    bool blankGenerator = false;
+    bool generating() const { return blankGenerator || !doc.generator.isEmpty(); }
     QString suggestedName = "New asset";
     Document doc;
+    QMap<QString, QJsonObject> recipes;
+    QMap<QString, QVector<QJsonObject>> batches;
     bool baked = false, modelEdited = false, staleBake = false;
     QSet<int> isolation;
     Pick pick;
@@ -43,6 +48,18 @@ class Workspace : public QMainWindow {
     QString run(Library &target);
     void editInBlender();
     void startGenerator();
+    std::function<void(QJsonObject)> useRecipe;
+    QString companionKey;
+    QString detailProfile="Standard";
+    SceneRibbon *generatorRibbon = nullptr, *meshRibbon = nullptr;
+    QToolBar *meshBar = nullptr;
+    QMap<QString, QAction *> meshActions;
+    struct GeneratorSession {
+        State state;
+        QString name;
+    };
+    GeneratorSession *session = nullptr;
+    std::function<bool(const Asset &, bool)> placeGenerated;
     Apply scope = LibraryOnly;
 
   private:
@@ -54,6 +71,28 @@ class Workspace : public QMainWindow {
     int instance;
     State state;
     QVector<State> past, future;
+    struct ShapePreview {
+        QString tool;
+        int revision;
+        Pick target;
+        double originalAmount;
+        Mesh mesh;
+        Pick result;
+        QString error;
+    };
+    std::optional<ShapePreview> shape;
+    QWidget *shapeBar, *emptyBar;
+    QLabel *shapeName;
+    QPushButton *applyShape, *addPrimitive;
+    QDoubleSpinBox *shapeAmount;
+    bool shapeTargetValid() const;
+    bool showingShape() const;
+    void beginShape(const QString &tool);
+    void previewShape();
+    void finishShape(bool apply);
+    void syncShape();
+    void shapeControls(QAction *generate);
+    void focusGenerators();
     int revision = 0, clean = -1;
     QString savedName;
     QEventLoop loop;
@@ -92,8 +131,9 @@ class Workspace : public QMainWindow {
     QLineEdit *partName;
     QRgb ink = qRgb(255, 255, 255);
     QImage clipboard;
-    QWidget *colors, *generatorPanel;
+    QWidget *colors;
     bool syncing = false, hasTarget = false;
+    bool continuingGeneratorDrag = false;
     int lastScope = 1, conversionScope = 0;
     Pick &currentPick();
     void limitSelection();
@@ -105,9 +145,13 @@ class Workspace : public QMainWindow {
     void resetNavigation();
     void message(const QString &s);
     void record(State before, bool generated = false);
-    void generatorUi(QVBoxLayout *layout);
+    void generatorUi();
+    void placeRecipe(const QJsonObject &, bool drag);
     void regenerate(QJsonObject recipe);
-    std::function<void()> syncGenerator;
+    std::function<void(bool)> syncGenerator;
+    std::function<void()> searchGenerator, searchMesh;
+    std::function<void()> commandSearch(SceneRibbon *, QVBoxLayout *, const QList<QPointer<QAction>> &, QString);
+    void clearGenerated();
     void change(const std::function<void()> &fn);
     void history(bool forward);
     void chooseColor(QRgb color);
@@ -161,9 +205,12 @@ class Canvas : public QWidget {
     QRectF pixels;
     QRect imageArea;
     int activePane = 0;
-    enum Gesture { Idle, PendingOrbit, Orbit, Pan, Zoom, Paint, PanImage, Handle } gesture = Idle;
+    enum Gesture { Idle, PendingOrbit, Orbit, Pan, Zoom, Paint, PanImage, Handle, Shape } gesture = Idle;
     Qt::MouseButton dragButton = Qt::NoButton;
     int snapAxis = 0;
+    double initialAmount = 0, dragScale = 0;
+    bool shapeMoved = false;
+    void dragShape(QMouseEvent *event);
     QPointF lastPosition;
     V zoomAnchor;
     QPointF viewAngles(int kind) const;

@@ -1,5 +1,6 @@
 #pragma once
 #include "events.hpp"
+#include "canvas_feedback.hpp"
 #include "gameplay.hpp"
 #include <QJsonArray>
 #include <QJsonObject>
@@ -21,10 +22,14 @@ struct Preset {
     bool destination=false;
     int block=-1;
     QString op;
+    QString legacyGroupId;
+    QString triggerKind;
     bool clip() const { return category=="Music clips" || category=="Sound FX clips"; }
     bool object() const { return data.isObject(); }
     bool saved() const { return category=="My Presets"; }
     QString key() const {
+        if(!legacyGroupId.isEmpty())return "scene/project-id/"+legacyGroupId;
+        if(!triggerKind.isEmpty())return "block/watch/"+triggerKind;
         if(block>=0)return "block/"+category+"/"+op;
         if(clip()) return "clip/"+category+"/"+data.toArray().last().toArray()[2].toString();
         return QString(object() ? "object/" : "scene/")+(saved() ? "saved/" : category=="Project groups" ? "project/" : "builtin/")+name;
@@ -41,9 +46,9 @@ QList<Preset> scenePresets(GameKind kind);
 QList<Preset> clipPresets(GameKind kind,const QString &manifest);
 bool builtinName(const QString &name,bool object);
 QString configureEnemy(QJsonArray &rows,QJsonObject &inputs);
-bool chooseEvent(QWidget *parent,Preset &preset,const QString &manifest,ObjectEvent &next);
+bool chooseEvent(QWidget *parent,const Preset &preset,const QString &manifest,std::function<bool(const ObjectEvent &,const QJsonObject &)> commit);
 
-class GroupLibrary final : public QTreeWidget {
+class GroupLibrary final : public canvas_feedback::Source<QTreeWidget> {
   public:
     Qt::DropActions supportedDropActions() const override { return Qt::CopyAction; }
 };

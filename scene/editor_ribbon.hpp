@@ -29,6 +29,10 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
         sync();
         return sync;
     };
+    bindPanel("sprite",findChild<QAction*>("SpriteAnimator"),spriteShelf->panel->toggleAction(),[this] {
+        if(spriteShelf->currentIndex()<0)newSprite();
+        else spriteShelf->panel->open();
+    });
     bindPanel("addAsset",cmd.add,libraryPanel->toggleAction(),[this]{openLibrary();});
     auto syncFavorites=bindPanel("favorites",cmd.favorites,libraryPanel->toggleAction(),
         [this]{openLibrary();assetBrowser->favoriteAssets();},
@@ -53,14 +57,16 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
     };
     bindTool("output",cmd.output,&Editor::showBuildOutput);
     bindTool("budget",cmd.budget,&Editor::showBudget);
-    bindTool("projectBrowser",cmd.browser,&Editor::openProjectBrowser);
+    bindPanel("projectBrowser",cmd.browser,roomsDock->toggleViewAction(),[this]{openProjectBrowser();});
+    panelShortcuts.insert("explorer",roomsDock->toggleViewAction());
     bindTool("worldMap",cmd.world,&Editor::openWorldMap);
     panelShortcuts.insert("problems",problems->toggleViewAction());
     panelShortcuts.insert("rooms",roomsDock->toggleViewAction());
 
     auto *nodeToggle=nodePanel->toggleAction();
     using Page=NodeEditor::Page;
-    bindPanel("nodeEditor",cmd.nodes,nodeToggle,[this]{openNodes();});
+    auto syncNodes=bindPanel("nodeEditor",cmd.nodes,nodeToggle,[this]{openNodes();},
+        [this]{return nodeEditor->page()==Page::Rules || nodeEditor->page()==Page::Object;});
     auto syncFlow=bindPanel("flow",cmd.flow,nodeToggle,
         [this]{nodePanel->open();nodeEditor->showFlow();nodeEditor->setFocus();},
         [this]{return nodeEditor->page()==Page::Flow;});
@@ -213,6 +219,11 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
                     gallery->close();
                     if(library.contains(key)) openAsset(key);
                 });
+                if(library.contains(key) && library.value(key).billboard.isEmpty())
+                    add("Create 2D animation…",[this,gallery,key]{
+                        gallery->close();
+                        if(library.contains(key))sprites::start(this,library,{},key);
+                    });
                 return;
             }
             // Terrain editing needs a placed instance. Never create one on right-click.
@@ -232,6 +243,7 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
         connect(items,&QListWidget::itemActivated,items,place);
     });
     assetsGroup->action(cmd.favorites);
+    assetsGroup->action(findChild<QAction*>("SpriteAnimator"),"Sprite Animator",icon(I::Frames));
     auto *prefabs=ribbon->group(R::Insert,"Prefabs");
     for(auto *a:cmd.prefabs)prefabs->action(a);
 
@@ -275,6 +287,9 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
     };
     auto *nodes=ribbon->group(R::Gameplay,"Logic");
     nodes->action(cmd.nodes,{},viewportIcon(ViewportIcon::Nodes),true);
+    auto *cutscene=cutscenePanel->toggleAction();
+    cutscene->setToolTip("Show or hide the cutscene timeline. Hiding pauses the preview and keeps edits.");
+    nodes->action(cutscene,{},{},true);
     nodes->action(cmd.library,{},viewportIcon(ViewportIcon::Library));
     auto *sound=ribbon->group(R::Gameplay,"Audio");
     auto *compose=audioPanel->toggleAction();
@@ -285,12 +300,15 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
         auto *action=gameplay(fx?"Sound FX":"Music",fx?"Open Sound FX in Audio Studio.":"Open Music in Audio Studio.",
             nullptr);
         syncAudio<<bindPanel(fx?"fx":"music",action,compose,
-            [this,fx]{audioPanel->open();audio->selectTab(fx);},[this,fx]{return !audio->midiActive() && audio->effectTab()==fx;});
+            [this,fx]{audioPanel->open();audio->selectTab(fx);},[this,fx]{return !audio->midiActive() && !audio->arrangementActive() && audio->effectTab()==fx;});
         sound->action(action);
     }
     auto *midi=gameplay("MIDI…","Open the MIDI recorder in Audio Studio for the current draft.",nullptr);
     syncAudio<<bindPanel("midi",midi,compose,[this]{audioPanel->open();audio->editSequence(false);},
                         [this]{return audio->midiActive();});
+    auto *arranger=gameplay("Arrange…","Arrange the current draft or full MIDI take on a song timeline.",nullptr);
+    syncAudio<<bindPanel("arrange",arranger,compose,[this]{audioPanel->open();audio->editArrangement();},
+                        [this]{return audio->arrangementActive();});
     audio->tabChanged=[this,syncAudio]{
         for(auto &sync:syncAudio) sync();
         if(audio->midiActive()) QTimer::singleShot(0,audio,[this]{
@@ -303,7 +321,7 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
         [this]{audioPanel->open();audio->editSequence(true);});
     tracker->setEnabled(studio_tracker::available());
     tracker->setStatusTip("Requires libopenmpt.");
-    sound->action(midi);sound->action(tracker);
+    sound->action(midi);sound->action(arranger);sound->action(tracker);
     auto *ui=ribbon->group(R::Gameplay,"Interface");
     auto *designer=designerPanel->toggleAction();
     designer->setToolTip("Arrange HUD elements and panels for this scene");
@@ -348,6 +366,9 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
     auto *sprites=gameplay("Game and sprites…","Edit the win condition, objective and sprites.",
         [this]{if(tileWorkspace)tileWorkspace->settings();});
     game->action(sprites);
+    auto *beatmap=gameplay("Beatmap…","Draw four or seven lanes, import MIDI or practice a bar.",
+        [this]{if(tileWorkspace)tileWorkspace->beatmap();});
+    game->action(beatmap,{},studio_icons::commandIcon("Music"));
     auto *actorMenu=new QMenu("Actors",ribbon);
     connect(actorMenu,&QMenu::aboutToShow,this,[this,actorMenu]{
         if(tileWorkspace)tileWorkspace->populateActors(actorMenu);
@@ -397,7 +418,7 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
     test->action(cmd.debug);
     test->action(cmd.inspector);
     auto *graphView=ribbon->group(R::Gameplay,"Graph view");
-    for(auto *action:{nodeEditor->expandGraph,nodeEditor->minimap}) {
+    for(auto *action:{nodeEditor->expandGraph,nodeEditor->minimap,nodeEditor->snapNodes,nodeEditor->gridSpacing}) {
         indexCommand(action,"Gameplay › "+action->text());
         graphView->action(action);
     }
@@ -410,7 +431,6 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
     workspace->action(cmd.saveLayout);
     workspace->action(cmd.restoreLayout);
     auto *windows=ribbon->group(R::View,"Project");
-    windows->action(cmd.browser);
     windows->action(roomsDock->toggleViewAction());
     windows->action(cmd.inspector);
     windows->action(problems->toggleViewAction());
@@ -432,7 +452,7 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
         bool tiles=scene.tiles.has_value();
         bool room=!tiles && !scene.arena;
         if(sprites->isVisible()!=tiles || panelsAction->isVisible()!=room) {
-            sprites->setVisible(tiles);
+            sprites->setVisible(tiles);beatmap->setVisible(tiles);
             actors->setVisible(tiles);
             panelsAction->setVisible(room);
             ribbon->updatePins();
@@ -462,11 +482,14 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
         }
     };
     syncRibbonHealth=[=] {
-        syncFlow();syncLibrary();syncSettings();syncLogic();syncRules();
+        syncNodes();syncFlow();syncLibrary();syncSettings();syncLogic();syncRules();
         graph->showWhen(nodeEditor->sceneRulesVisible());
         rules->showWhen(nodeEditor->sceneRulesVisible());
         graphView->showWhen(nodeEditor->sceneRulesVisible());
-        actors->setEnabled(!stop->isEnabled());
+        cutscene->setEnabled(!scene.arena && !stop->isEnabled());
+        cutscene->setStatusTip(scene.arena?"Cutscenes are available in rooms and tile games.":stop->isEnabled()?"Stop Play to edit cutscenes.":"");
+        beatmap->setEnabled(!stop->isEnabled());
+        actors->setEnabled(!stop->isEnabled() && (!scene.tiles || scene.tiles->beatmap.isEmpty()));
         sprites->setEnabled(!stop->isEnabled());
         const auto issue=nodeEditor->blockingIssue();
         const int count=issues.size();
@@ -486,5 +509,64 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
     connect(nodePanel->toggleAction(),&QAction::toggled,this,[this]{QTimer::singleShot(0,this,syncRibbonHealth);});
     connect(live,&QAction::toggled,this,syncRibbonHealth);
     syncRibbon();syncRibbonHealth();
+    // Adventure shares the header, level strip, Build tab and command index.
+    using M=studio_icons::Mark;
+    auto roomTool=[this](R::Group *group,QString name,QString hint,QIcon icon,bool primary=false,
+                         std::function<void(king::Workspace*)> run={}) {
+        auto *a=new QAction(icon,name,this);
+        a->setToolTip(hint);
+        a->setCheckable(!run);
+        a->setVisible(false);
+        addAction(a);
+        adventureCommands<<a;
+        indexCommand(a,"Adventure › "+name);
+        connect(a,&QAction::triggered,this,[this,name,run]{
+            if(!kingWorkspace)return;
+            if(run)run(kingWorkspace);
+            else kingWorkspace->tool(name);
+        });
+        group->action(a,{},icon,primary);
+    };
+    auto *room=ribbon->group(R::Adventure,"Room");
+    roomTool(room,"Select","Select or drag a sprite or marker. Right-click for editing. Escape cancels a drag.",viewportIcon(ViewportIcon::Box),true);
+    room->action(backgroundAction,"Background",icon(I::Texture));
+    roomTool(room,"Paint background","Paint this room in Sprite Animator.",icon(I::ImageSave),false,
+             [](auto *work){work->paintBackground();});
+    roomTool(room,"Motion","Bind character clips, set speed and facing, draw paths and extend walkable ground.",icon(I::Motion));
+    roomTool(room,"Walk Area","Drag the top or bottom edge, or drag Start.",studio_icons::glyph(M::Floor));
+    auto *place=ribbon->group(R::Adventure,"Place");
+    roomTool(place,"Character","Choose a character and drag it into the room.",icon(I::Motion));
+    roomTool(place,"Object","Choose an object or import a PNG and place it in the room.",studio_icons::glyph(M::Gem));
+    auto *interact=ribbon->group(R::Adventure,"Interactions");
+    roomTool(interact,"Hotspot","Click in the room to add an interaction.",studio_icons::glyph(M::Flag),true);
+    roomTool(interact,"Look","Click to add scenery the player can examine.",studio_icons::glyph(M::Eye));
+    roomTool(interact,"Exit","Click to add a door to another room or complete this level.",studio_icons::glyph(M::Return));
+    auto *spritesGroup=ribbon->group(R::Adventure,"Sprites");
+    spritesGroup->action(findChild<QAction*>("SpriteAnimator"),"Sprite Animator",icon(I::Frames),true);
+    roomTool(spritesGroup,"Player animation","Draw or edit this room’s player poses.",icon(I::Billboard),false,
+             [](auto *work){work->editSprite(true);});
+    QPixmap letter(24,24);
+    letter.fill(Qt::transparent);
+    {
+        QPainter ink(&letter);
+        int y=2;
+        for(int bits:{14,17,17,31,17,17,17}) {
+            for(int x=0;x<5;++x)if(bits&(16>>x))ink.fillRect(4+x*3,y,3,3,Qt::white);
+            y+=3;
+        }
+    }
+    roomTool(spritesGroup,"Bitmap Font Designer","Design project dialogue letters and preview them over this room.",editorToolIcon(letter),false,
+             [](auto *work){work->designFont();});
+    roomTool(spritesGroup,"Shared sprites","Create, place and edit reusable animations across rooms.",studio_icons::glyph(M::Group),false,
+             [](auto *work){work->sharedSprites();});
+    auto *roomLogic=ribbon->group(R::Adventure,"Logic");
+    roomLogic->action(cmd.nodes,"Node Editor",{},true);
+    roomLogic->action(cmd.library,"Node Library");
+    roomLogic->action(cmd.flow,"Game Flow");
+    roomLogic->action(cutscene,"Cutscene Editor");
+    auto *testGame=ribbon->group(R::Adventure,"Test");
+    testGame->action(cmd.game,"Play Game",icon(I::Play),true);
+    testGame->action(cmd.debug);
+    testGame->action(cmd.inspector);
     ribbon->finish(commandsIndex);
 }

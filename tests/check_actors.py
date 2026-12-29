@@ -195,6 +195,74 @@ runs=[]
 screen=SimpleNamespace(image_bytearray=lambda p,size,data:runs.append((p.x,p.y,bytes(data))))
 env["_blit_mask"](screen,(0,0,4,4,2,bytes([1,2,3,4,0x90])),0,0,4,4)
 assert runs==[(0,0,b'\1\1'),(0,1,b'\1\1'),(2,2,b'\4\4'),(2,3,b'\4\4')]
+# Enlarged billboards can use native solid rectangles. Compare fractional
+# scales, crop edges and holes against the original per-pixel mask sampling.
+for left,top,w,h in [(-2.2,-1.7,11.3,9.2),(0,0,9,10),(-1.5,0,13,12)]:
+    pixels={}
+    def fill_rect(p,size,rgb):
+        for y in range(p.y,p.y+size.y):
+            for x in range(p.x,p.x+size.x):
+                assert (x,y) not in pixels
+                pixels[x,y]=rgb
+    screen.fill_rectangle=fill_rect
+    env["_blit_mask"](screen,(left,top,w,h,2,bytes([0xe0,0,0,3,0x90])),1,1,8,7)
+    assert pixels=={(x,y):0xf800 if x+.5<left+w/2 else 31
+                    for y in range(1,7) for x in range(1,8)
+                    if (x+.5<left+w/2)==(y+.5<top+h/2)}
 profile.render(1,now*1000-13)
 profile.render(1,now*1000-10)
 assert profile.draws=={1:23}
+
+# A cutscene holds its own elapsed time. Skipping seeks the final pose
+# without replaying past cues or firing pending cues.
+for skip_at,expected in [(0,0),(900,1),(None,1)]:
+    now=0
+    env["_clear_actors"]()
+    env["_rt"]=env["_RoomTools"]()
+    objects[0]=(2,0,(-.5,0,-.5),(.5,1,.5),0,None)
+    env.update(_objects=objects,_models={0:0},_buffers={0:(None,objects[0])},_counters={},_audio_clock={},_timers={})
+    events=[]
+    env["_trigger"]=lambda vm,event:events.append(event)
+    env["_audio_action"]=lambda vm,op,arg:events.append(op)
+    path="0,0,0,0,0,1,-;1500,0,0,1,0,1,-"
+    env["_start_cut"](["Tower",1500,[[0,path],[-1,path]],[[750,"sound","Bell|120|880"]]])
+    if skip_at!=0:
+        now=900
+        env["_step_cut"](None,False)
+        assert math.isclose(objects[0][4],.6)
+    now=skip_at if skip_at is not None else 1800
+    env["_step_cut"](None,skip_at is not None)
+    assert events==["sound"]*expected+["signal:TowerDone"]
+    assert objects[0][4]==1 and env["_rt"].cut is None
+    assert env["_counters"]["TowerSkipped"]==int(skip_at is not None)
+
+# A cutaway must never run the set's logic, replace caller objects, or
+# leak visibility changes. Exercise the regular SD reader with a tiny set.
+import ast
+import io
+import json
+runtime = root/"picocalc_app.py"
+source = ast.parse(runtime.read_text())
+source.body = [f for f in source.body if isinstance(f,ast.FunctionDef)
+               and f.name in ("_read_room","_draw","_swap_scenery","_draw_set")]
+exec(compile(source,str(runtime),"exec"),env)
+records = (b'#@start [17,22,45,2,1]\n#@rules [["start","always","","add","wrong=1"]]\n'
+           b'#@sprite [0,16,1,1,0,false,0]\n#@billboard [0,1,0,0,0,1,1,1]\n#@end\n')
+def render_set(draw):
+    assert env["_billboards"][0][1]==1 and not env["_hidden"]
+    assert not env["_models"] and not env["_invisible"]
+    assert env["_rt"] is None and env["_x"]==0
+
+env.update(_DATA_FILE="data",ROOMS={"@set/room":0},open=lambda *_:io.BytesIO(records),
+           _mesh_cache={},_batches=[],_sprites={},_frames={},_terrain=[],_ground=None,
+           _hidden={0},_invisible={0},_eye_height=2,_heading=.2,_render_room=render_set,json=json)
+caller = {k:env[k] for k in ("_rt","_objects","_logic","_models","_sprites","_hidden","_invisible","_x","_z","_heading")}
+for skip in (False,True):
+    events.clear()
+    env["_start_cut"](["Set",1500,[[-1,path]],[],"@set/room"])
+    env["_draw"](None)
+    env["_draw"](None)
+    now+=100 if skip else 1501
+    env["_step_cut"](None,skip)
+    assert events==["signal:SetDone"] and env["_counters"]["SetSkipped"]==int(skip)
+    assert all(env[k] is value for k,value in caller.items())

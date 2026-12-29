@@ -19,7 +19,7 @@
 </ol>
 <p><img src="images/flow-nodes.png" width="640" alt="Game Flow in Beacon Run showing a splash, main menu, credits, exit and two rooms linked by dashed doors"></p>
 <p><img src="images/flow-menu.png" width="320" alt="BeaconRun main menu with New Game selected above Credits and Quit"></p>
-<p>You can also drop an image file on the splash or menu. From <b>Asset Library</b>, drop a billboard to use its first frame or a textured model to use its texture. Studio fits the image to 320 × 320, fills the margins with black and stores a copy in 256 colors. The editor keeps that square artwork when the <a href="29-project-browser.html#board">target board</a> changes. The game centers it without stretching. Automatic resizes it at launch and fixed exports resize it during the build. Each image takes about 134 KiB of project space. The project manifest holds up to 4 MiB.</p>
+<p>You can also drop an image file on the splash or menu. Drag a billboard or textured model from <b>Asset Library</b>. Dashed mint borders mark compatible screens. A solid border and <b>Set screen artwork</b> identify the screen under the pointer. Hover over <b>Splash Screen</b>, <b>Main Menu</b> or <b>Game Over</b> to highlight the destination. Press <b>Esc</b> to cancel. Drop a billboard to use its first frame or a textured model to use its texture. Studio fits the image to 320 × 320, fills the margins with black and stores a copy in 256 colors. The editor keeps that square artwork when the <a href="29-project-browser.html#board">target board</a> changes. The game centers it without stretching. Automatic resizes it at launch and fixed exports resize it during the build. Each image takes about 134 KiB of project space. The project manifest holds up to 4 MiB.</p>
 <h2 id="pie">Open a node’s editor from its pie menu</h2>
 <p>Choose <b>Edit Menu</b> on <b>Main Menu</b> and <b>Edit Game Over</b> on <b>Game Over</b>. On <b>Game Start</b> and <b>Exit</b>, choose <b>Inspector</b> to see the selected node in Game Flow. With the canvas focused, press <b>Shift+F10</b> or the <b>Menu</b> key to open the selected node’s wheel even when two nodes overlap.</p>
 <ol>
@@ -34,12 +34,12 @@
 <p>Double-click a screen or level to open the corresponding editor directly. <b>Edit Credits</b> and <b>Edit Transition</b> include a <b>Preview</b> slider. Right-click empty space for the canvas pie. You can <a href="17-pie-menus.html#flow">customize both pies</a>.</p>
 <h2 id="levels">Connect two levels</h2>
 <ol>
-<li>Start a <a href="11-tile-games.html">2D Collection Game</a>. Choose <b>File → Save as…</b> and save a second map as <b>scenes/cave.picoscene</b> inside the project. Change the map and save it.</li>
+<li>Start a <a href="11-tile-games.html">Gem Trail example</a>. Choose <b>File → Save as…</b> and save a second map as <b>scenes/cave.picoscene</b> inside the project. Change the map and save it.</li>
 <li>In <b>Game Flow → Scenes</b>, drag <b>scenes/cave.picoscene</b> onto the graph. Double-clicking its list entry also adds it. A scene has one Level node. Double-click the node to open the scene.</li>
-<li>Drag the first level’s <b>Completed</b> pin to <b>cave</b>. To show a title between levels, add <b>Transition</b>, connect <b>Completed</b> to it and connect <b>Next</b> to <b>cave</b>. Set its text to “The cave”.</li>
+<li>Drag the first level’s <b>Completed</b> pin. The possible destinations have dashed mint borders. Release over <b>cave</b> when its border turns solid and the label reads <b>Connect</b>. To show a title between levels, add <b>Transition</b>, connect <b>Completed</b> to it and connect <b>Next</b> to <b>cave</b>. Set its text to “The cave”.</li>
 <li>Click <b>Save Flow</b> and <b>Play Game</b>. Collect the gems and press Enter. The title fades in and out, then the second map opens with a fresh score.</li>
 </ol>
-<p>Use tile maps together or 3D levels together in a project. A level starts at its saved player start. <b>Completed</b> follows collecting all gems, winning an arena, an <b>End game</b> rule or a finishing object event. An unconnected outcome restarts that level when you confirm.</p>
+<p>You can mix <a href="56-adventure.html">adventure rooms</a> with tile maps and 3D levels in one game. Use <b>Complete level / End game</b> on an interaction to follow its level’s <b>Completed</b> wire. The adventure remembers items and flags between visits during the same run. See <a href="62-mixed-gameplay.html">Moon Vault</a> to carry an item through all three and set up Continue. A level starts at its saved player start. <b>Completed</b> follows collecting all gems, winning an arena, an <b>End game</b> rule or a finishing object event. An unconnected outcome restarts that level when you confirm.</p>
 <p>Blue dashed links show existing <a href="10-events.html">Go to scene</a> doors. Edit those destinations on the object. Doors keep inventory and collected objects across rooms. Game Flow level changes start a fresh session. Use level outcomes for arena transitions.</p>
 <h2>Offer Retry after a failure</h2>
 <ol>
@@ -53,7 +53,7 @@
 <h2 id="audio">Add screen music and choice sounds</h2>
 <ol>
 <li>Open <a href="52-example-games.html#chest">Locked Chest</a> and choose <b>Project → Game Flow</b>. Follow <b>Game Start → Music → Main Menu</b>. Right-click Music and choose <b>Open Audio Studio</b> to edit Firefly. Menu or Shift+F10 works on the selected node.</li>
-<li>For a new choice sound, choose <b>Add Node → Sound FX</b>. Select a clip in Audio Studio and click <b>Use track</b>. Returning without using the track adds nothing. You can also drop a clip on the canvas to create a new node.</li>
+<li>For a new choice sound, choose <b>Add Node → Sound FX</b>. The new node appears with Coin selected in the <b>Inspector</b>. Pick a different effect there. <b>Add Node → Music</b> starts with Meadow. Press <b>Esc</b> to dismiss the list or <b>Undo</b> to reverse the last change. Dropping a clip on the canvas uses that clip immediately.</li>
 <li>Wire the menu choice to Sound FX and its <b>Next</b> to the level. Click <b>Check</b>, then <b>Save Flow</b> and <b>Play Game</b>. The effect finishes before the next screen or level opens.</li>
 </ol>
 <h3>Reuse a track in Game Flow</h3>
@@ -63,10 +63,10 @@
 <h2 id="carry">Carry a key and quest progress into another level</h2>
 <ol>
 <li>Open <b>Key Delivery/Key Delivery.picoproject</b>. Choose <b>Project → Game Flow</b>. Select the Branch between the two levels. <b>Quest stage is</b> checks <code>delivery=2</code>.</li>
-<li>Select the Level for <b>grove.picoscene</b>. Its <b>Carry into level</b> field contains <code>item:Key, flag:ready, counter:gold, quest:delivery, quest:watch</code>. In your own project enter the names you want on the destination Level, click <b>Check</b>, then <b>Save Flow</b>.</li>
+<li>Select the Level for <b>grove.picoscene</b>. Under <b>Carry into level</b>, open <b>Choose progress…</b> to see the selected entries. <b>Advanced</b> shows <code>item:Key, flag:ready, counter:gold, quest:delivery, quest:watch</code>. In your own project tick the entries you want on the destination Level, click <b>Check</b>, then <b>Save Flow</b>.</li>
 <li>Choose <b>Play Game</b>. Press E, then Enter. In the grove, check <b>Play Inspector</b> for Key, ready, three gold and both quests. The local switch is gone. Press E to receive a Medal. Press Enter and choose <b>Play again</b> to start without the key.</li>
 </ol>
-<p>Up to 32 entries can carry over from a different completed level. Item quantities, quest stages and active objective text arrive before <b>Game starts</b>. Use exact names and omit local and per-object variables. A blank list, failure, same-level retry, Main Menu or Game Over resets the transfer. Room doors still share inventory. See <a href="39-beacon-run.html#tracking">Track quest</a> to choose the displayed objective.</p>
+<p>Up to 32 entries can carry over from a different completed level. Item quantities, quest stages and active objective text arrive before <b>Game starts</b>. Use exact names and omit local and per-object variables. A failed attempt passes on no new progress. Wiring Failed directly to the same checkpoint level restores its original entry items and counters without replacing the save. An unmarked retry, Main Menu or Game Over clears the transfer. A menu button assigned to <b>Continue from checkpoint</b> can restore a saved transfer. Room doors still share inventory. See <a href="39-beacon-run.html#tracking">Track quest</a> to choose the displayed objective.</p>
 <h2 id="branch">Route a level result with Branch</h2>
 <ol>
 <li>Open <a href="52-example-games.html#chest">Locked Chest</a> and choose <b>Gameplay → Game Flow</b>. Follow <b>Completed</b> from the Level to <b>Branch</b>. Double-click it or use the node menu’s <b>Edit Branch</b>.</li>
@@ -78,7 +78,7 @@
 <p>Right-click the node or use <b>Shift+F10</b> for its menu. Right-clicking an output pin disconnects that wire.</p>
 <h2 id="groups">Reuse a group of screens</h2>
 <ol>
-<li>In a <a href="44-project-assets.html">shared asset project</a>, select a menu and choose <b>Edit → Save Screen Group…</b>. Give the group a unique name. It includes the selected screen and connected screens up to each Level.</li>
+<li>In a <a href="44-project-assets.html">shared asset project</a>, select a menu and choose <b>Edit → Save Screen Group…</b>. Give the group a unique name in <b>Tools</b> and click <b>Apply</b>. It includes the selected screen and connected screens up to each Level.</li>
 <li>Choose <b>Add Node → Screen Groups</b> and the saved name. Each screen gets a new ID. Internal links remain connected. Reconnect open outputs to Levels, connect the incoming link, then choose <b>Check</b> and <b>Save Flow</b>.</li>
 </ol>
 <h2 id="preview">Preview a draft Game Flow</h2>

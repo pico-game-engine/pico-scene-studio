@@ -1,0 +1,52 @@
+{
+  "assetProject": "70cb0fbb-4a2d-475a-b914-9592f77377f3",
+  "sceneVersion": 8,
+  "tiles": {
+    "frames": [
+      {
+        "$asset": "9f44e212142ddc7a3859a18195a37839178b6ff3cdd5613c3a2c2aab91984e9f"
+      },
+      {
+        "$asset": "769ae3620ad1492ed083fd00a66d02abe4502891908aadf6d44dd60f2e191bee"
+      },
+      {
+        "$asset": "599790d953070a5e7f66286d48017300d64ad91b021a3ad3137bd43c2685d1bd"
+      },
+      {
+        "$asset": "9dde47010747d2eadba64075f0d7bb91c3df450b7272fd3b757c8326d1ec4fde"
+      }
+    ],
+    "rows": [
+      "############",
+      "#P..*#....##",
+      "###.##.##..#",
+      "#...##..##.#",
+      "#.#####.##.#",
+      "#...#...#..#",
+      "###.#.###.##",
+      "#...#...#..#",
+      "#.#####...*#",
+      "#..........#",
+      "############"
+    ],
+    "sound": false,
+    "title": "Find both stars",
+    "rules": [
+      [
+        "start",
+        "flag",
+        "flag_open",
+        "message",
+        "Find both stars"
+      ],
+      [
+        "pickup",
+        "score",
+        "2",
+        "setFlag",
+        "flag_lit"
+      ]
+    ]
+  },
+  "version": 11
+}

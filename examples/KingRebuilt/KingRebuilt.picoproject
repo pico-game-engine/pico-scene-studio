@@ -1,0 +1,25 @@
+{
+    "assetProject": "8ec69eb7-ff91-4d30-a967-9a8954633613",
+    "explorer": {
+        "groups": [
+        ],
+        "levels": {
+            "scenes/Start.picoscene": {
+                "name": "Throne Room"
+            }
+        }
+    },
+    "game": {
+        "adventure": true,
+        "blankAdventure": true,
+        "board": 3,
+        "preview332": true,
+        "title": "A Slightly Dead King"
+    },
+    "hud": {
+        "corner": "Top left",
+        "item": ""
+    },
+    "openingScene": "scenes/Start.picoscene",
+    "version": 1
+}

@@ -279,7 +279,7 @@ Workspace::Workspace(QWidget *host,const Model &m) : QWidget(host),priorFocus(QA
         side->addWidget(note);
     } else {
         side->addWidget(label(m.mapSize,"amount"));
-        auto *note=label("Check compatibility for tile maps.");
+        auto *note=label("Run Check for compatibility.");
         note->setWordWrap(true);
         side->addWidget(note);
     }

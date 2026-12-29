@@ -3,6 +3,12 @@
 <title>MIDI in Audio Studio — import, play, record a keyboard and export Music or Sound FX</title></head>
 <body>
 <h1>Use MIDI in Music and Sound FX</h1>
+<h2>Keep MIDI edits open beside the song</h2>
+<ol>
+<li>Right-click a piano roll note and choose <b>Edit note end…</b>. In <b>Tools</b>, change <b>Tick</b>. Hide the dock and reopen it with <b>View → Tools</b>. Your value is still there.</li>
+<li>Choose <b>Apply</b> to move the release or <b>Cancel</b> to leave the note alone. If the song changed in the meantime, reopen the edit on the current note.</li>
+</ol>
+<p><b>Transpose…</b>, <b>Note range…</b>, <b>Drum grid…</b> and <b>Controller lane</b> also use Tools. Review the track and channel before applying.</p>
 <h2>Delete a note, track or saved take</h2>
 <ol>
 <li>In the piano roll, right-click a note and choose <b>Delete Note</b>, or click the note and press Delete. Both note events disappear. In <b>Events</b>, selecting either end and clicking <b>Delete Note</b> does the same. <b>Delete event</b> removes only one event.</li>
@@ -35,6 +41,28 @@
 <li>In Sound FX import <code>examples/Audio/Crystal.mid</code> with <b>Step ms</b> set to 60. The twelve steps match the pickup in <b>Gem Audio</b>.</li>
 <li>With tracker support, use <b>Files → Tracker…</b> to open <code>examples/Audio/Skyline.xm</code>. Choose <b>Track 1</b>, <b>Start ms</b> 0 and <b>Step ms</b> 120. The sixteen steps match <a href="37-game-mechanics.html#platform">Cloud Run</a>. Switch to <b>Track 2</b> to hear the bass.</li>
 </ol>
+<h2 id="full">Arrange a full MIDI take</h2>
+<ol>
+<li>In <b>Music → MIDI…</b> choose <b>Files → Import MIDI…</b>. Select one track and channel with a single voice. Check the notes under <b>Events</b>.</li>
+<li>Choose <b>Conversion → Arrange full take…</b>. This uses the entire selection, including rests. The timeline opens at 480 ticks per beat. The fixed grid’s <b>Step ms</b> and <b>Start ms</b> do not trim this conversion. If two notes overlap, the message identifies the track, key and tick. Isolate a channel or edit the overlap first.</li>
+<li>Use <b>Play here</b> and <a href="43-audio-studio.html#timeline">arrange the patterns</a>. <b>Open source MIDI</b> returns to the MIDI material. After saving, the MIDI source stays with the arrangement in the editable project.</li>
+</ol>
+<p>Conversion maps the source times onto one tempo, using the initial tempo when available. It rounds pitches to whole Hz and reads pitch bend at note onset assuming a two-semitone range. Instruments, changing controllers and the original tempo map stay in the source. When starting from a tone clip, MIDI represents Hz with the nearest key and pitch bend. <b>Arrange…</b> on the tone grid preserves exact Hz.</p>
+<h3>Convert an existing timeline node to a short clip</h3>
+<ol>
+<li>Right-click the node and choose <b>Open Audio Studio</b>. Choose <b>Gameplay → MIDI…</b>.</li>
+<li>Check <b>Conversion</b> and choose <b>Use tones</b>. The fixed grid appears with up to 32 steps. Check the notes before applying the conversion.</li>
+<li>Choose <b>Update node &amp; save</b> to replace that node with the grid clip. <b>Cancel</b> keeps the original node.</li>
+</ol>
+<h2 id="original">Export the original MIDI after editing</h2>
+<ol>
+<li>Open <b>Gameplay → Music → MIDI…</b>. In <b>Files</b>, choose <b>Import MIDI…</b> and open <code>examples/Audio/Firefly.mid</code>. Move a note in <b>Piano roll</b>. Try <b>Undo</b> and <b>Redo</b>.</li>
+<li>Choose <b>Set music &amp; save</b>. For Sound FX in a tile game, use <b>Set pickup &amp; save</b>. For an existing node, use <b>Update node &amp; save</b>. A project archive now carries the imported file, edited events and conversion settings together. A standalone scene embeds them.</li>
+<li>Reopen the saved scene. Right-click the music or sound node, choose <b>Open Audio Studio</b>, then <b>MIDI… → Files</b>. Use <b>Export Original MIDI…</b> to save a byte-for-byte copy of the import. Use <b>Export MIDI…</b> under another name to hear the moved note. Both exports leave the arrangement open.</li>
+</ol>
+<p><img src="images/midi-original.png" width="680" alt="The Files tab offers Export MIDI and Export Original MIDI side by side"></p>
+<p>The original stays available even if you move the input file. <b>Export Original MIDI…</b> is disabled for older arrangements without an original, tone conversions, tracker imports and recovered takes. You can still export their current events. Projects and standalone scenes protect the first source if another import produces the same named game clip. If Studio asks you to rename it, change the clip name beside <b>Music</b> or <b>Sound FX</b> in <b>Conversion</b> or <b>Song</b> on the timeline and save again. Both originals will then be available.</p>
+<p>See <a href="51-mcp.html#save-music">MCP import and export</a> for the same workflow using structured calls.</p>
 <h2>Turn a song into a pickup sound</h2>
 <ol>
 <li>Open <b>Gem Audio.picoscene</b>. In <b>Gameplay → Node Editor → Scene rules</b>, right-click <b>Loop music</b> and choose <b>Open Audio Studio</b>. Click <b>MIDI…</b>. Check Firefly in <b>Events</b>. Choose <b>Files → Export MIDI…</b>, save as <code>Firefly.mid</code>, then return to Music and cancel the node edit.</li>
@@ -44,10 +72,18 @@
 </ol>
 <p><img src="images/midi-studio.png" width="680" alt="Audio Studio dock with the Firefly MIDI piano roll, keyboard and recorder below the scene"></p>
 <p>The grid initially shows 32 steps in ticks. Set <b>Grid</b>, <b>Length</b>, <b>Velocity</b> and <b>Base</b>, then click to add notes. Choose a track and channel to limit playback, transpose and quantization. New notes go to the first track or channel when all are selected. The event table shows the first 5,000 events. The full MIDI export includes all tracks. Use one sequence at a time for format 2. MIDI files are limited to 8 MiB, 256 tracks and 100,000 events.</p>
+<h2 id="pattern">Edit a range or drum pattern</h2>
+<ol>
+<li>Open Firefly in MIDI. Select Track 1, set <b>Play from tick</b> to 0 and <b>Grid</b> to 125. Choose <b>Events → Drum grid…</b>.</li>
+<li>Check Kick on step 1 with Space and click <b>Apply</b>. A channel 10 strike and release appear in Events. Uncheck to remove. Other notes keep their timing. Use the event menu or Shift+F10 to open a grid starting at a particular drum note.</li>
+<li>Choose <b>Note range…</b>. Set <b>End tick</b> to 1000, <b>Quantize strength</b> to 50 and <b>Swing</b> to 40. Click <b>Apply</b>. Odd subdivisions now aim 40% of a step late. Each note moves halfway to its target and keeps its length. Undo reverses the range. With all tracks shown the buttons use Track 1. Right-click a note event to use its track, channel and start instead.</li>
+</ol>
+<p><img src="images/drum-grid.png" width="560" alt="Sixteen steps with a kick on the first beat"></p>
+<p>The Studio synth uses 16 built-in instrument families and generated percussion. A program change affects new notes. Each family approximates the timbre of its instruments. Hover over the conversion report to check peak voices, muted steps, trimmed time, onset delay and the exact game tones. Conversion keeps the original MIDI source.</p>
 <h2 id="controllers">Draw a controller or pitch bend ramp</h2>
 <ol>
 <li>In the Firefly MIDI editor, choose <b>Events → Controller lane…</b>. Choose <b>Track</b> 1, <b>Channel</b> 1 and <b>CC 11 · Expression</b>.</li>
-<li>Set <b>Start tick</b> to 0, <b>End tick</b> to 1000 and <b>Spacing</b> to 125. Set <b>From</b> to 12 and <b>To</b> to 120, or drag the ends of the teal line. Gray shows existing points. The preview should show nine replacement points.</li>
+<li>Set <b>Start tick</b> to 0, <b>End tick</b> to 1000 and <b>Spacing</b> to 125. Set <b>From</b> to 12 and <b>To</b> to 120, or drag the ends of the teal line. Select <b>Smooth ramp</b> to ease both ends. Gray shows existing points. The preview should show nine replacement points.</li>
 <li>Click <b>Apply ramp</b> and <b>Play</b> through <b>Desktop synth</b>. The opening notes get louder. Right-click a CC event and choose <b>Open controller lane…</b> to reopen its track, channel and controller. You can also select a row and press <b>Shift+F10</b>.</li>
 <li>Use <b>Clear range</b> to delete events in that lane between the two ticks, including both endpoints. <b>Undo</b> reverses a whole edit. Choose <b>Export MIDI…</b> to keep the controller data.</li>
 </ol>
@@ -69,7 +105,7 @@
 <h2 id="record">Record a keyboard</h2>
 <p>Agents can <a href="51-mcp.html#live-midi">record a take through MIDI tools</a> with an explicitly selected input.</p>
 <ol>
-<li>On Linux with ALSA MIDI support, choose <b>Devices → Refresh ports</b> and select your keyboard under <b>Input</b>. Studio remembers it across sessions for both Music and Sound FX. If it is unavailable, the on-screen keys work until the keyboard returns. Choosing <b>On-screen keys</b> yourself clears the preference.</li>
+<li>With Linux ALSA or a build using RtMidi, choose <b>Devices → Refresh ports</b> and select your keyboard under <b>Input</b>. Studio remembers it across sessions for both Music and Sound FX. If it is unavailable, the on-screen keys work until the keyboard returns. Choosing <b>On-screen keys</b> yourself clears the preference.</li>
 <li>Switch to <b>Piano roll</b> and hold a key. Its pitch row lights up in amber. The buttons from C4 to B4 also light up for those pitches. Check the channel, note and velocity beside <b>Record</b>. To hear incoming notes, enable <b>Monitor keys</b> in <a href="16-appearance.html#midi">Editor Settings…</a> and select <b>Desktop synth</b> as output. The preview follows key presses, releases and velocity for up to eight simultaneous pitches. Recording keeps all incoming notes even when monitoring is muted.</li>
 <li>Press <b>Record</b>. The red REC display counts time and notes. The red line shows the current tick. Held notes grow in amber and turn pink on release. The roll follows the take. If you see <b>Waiting for clock</b> with a regular keyboard, end the take and turn off <b>Devices → Record clock</b>.</li>
 <li>Press <b>End take</b>. Studio closes any held notes, selects the new track and shows the note and event counts. Choose <b>Play</b> to hear it or <b>Undo</b> to remove the take. An empty take leaves the track list unchanged. Recording uses the tempo map of a format 0 or 1 song with musical ticks.</li>
@@ -79,6 +115,15 @@
 <p>The velocity meter responds to key presses. <b>Pedal</b> appears while sustain is down. The saved input is local to this computer. Studio first looks for the same port, then a unique matching name if Linux renumbers it. If the input disappears during a take, Studio ends the recording and saves any captured events. It looks for the keyboard again when idle, including when you have chosen an external output. An external output must be selected explicitly.</p>
 <p>To assign a pad, choose <b>MIDI Learn → Learn Record</b> and press a key, pad or CC button. When the assignment appears, press it again to begin a take. Press it once more to finish. Mappings follow a uniquely named input when Linux renumbers it. If two devices share a name, check their mappings after reconnecting. Choose <b>Clear mappings</b> to release the keys. <b>Record clock</b> follows incoming Start, Stop and timing pulses for a take. With no clock pulses, new notes wait for timing. <b>Clock lost</b> appears after 750 ms without a pulse. Leave it off for an ordinary keyboard without a clock source.</p>
 <p>Choose an output for an external instrument. <b>Thru</b> forwards live input to that output. Avoid routing it back to the input. <b>Send clock</b> sends transport and timing to the selected output. <b>Panic</b> stops playback and sends note releases. Use <b>Refresh ports</b> to rescan manually and reset the output to <b>Desktop synth</b>. Other builds can still edit MIDI files and record the on-screen keys.</p>
+<h2>Resume a synchronized take</h2>
+<ol>
+<li>In Devices select the input, enable <b>Record clock</b> and press <b>Record</b>. Start resets the position. Incoming clock pulses advance the take.</li>
+<li>Stop the external controller. The recorder closes held notes and waits. Send a Song Position Pointer in sixteenth notes, then Continue. The next notes land at the resumed position. Choose <b>End take</b> to commit.</li>
+<li>For output, select an instrument and enable <b>Send clock</b>. Start at zero for Start, or at a sixteenth-note boundary for position and Continue. Stop ends the clock.</li>
+</ol>
+<p><b>MIDI Learn</b> also offers Panic, Rewind and Metronome. <b>Thru</b> rejects a direct return to the same port and filters short echoes. Keep longer feedback paths disconnected.</p>
+<p><b>Receive SysEx</b> displays a single complete system-exclusive message in the monitor. To send, select the intended physical output, enter a complete hexadecimal message from F0 through F7, up to 256 bytes, and click <b>Send SysEx once</b>. Check the device manual first. File playback and Thru skip SysEx. Port changes clear the transfer controls.</p>
+<p><a href="66-beat-foundry.html">Turn a MIDI take into an editable rhythm game</a>.</p>
 <h2 id="takes">Record another pass and recover a take</h2>
 <ol>
 <li>Open <b>Recording</b>. Choose <b>New track</b> and enable <b>First note</b>. Press <b>Record</b>. The timer waits for your first key press. On-screen keys work in <b>Piano roll</b>.</li>
@@ -90,5 +135,9 @@
 <p><img src="images/midi-options.png" width="680" alt="Recording tab with the take mode, first note trigger, loop length, count-in and track controls"></p>
 <p><b>Count-in beats</b> delays recording by up to 16 beats. <b>Metronome</b> uses the system bell, which can be muted by the desktop. Positive <b>Latency ms</b> moves captured events earlier, up to 500 ms. External <b>Record clock</b> controls its own timing and switches off count-in, latency adjustment and the first-note trigger.</p>
 <p>For a new or replacement take, conversion starts at the first note. Short strikes can fill otherwise empty steps. Coral notes on the piano roll indicate a missing or changed pitch in the conversion. Check <b>Conversion</b> and adjust <b>Start ms</b> or <b>Step ms</b>. <b>Use tones</b> is disabled for a silent result.</p>
-<p>A game clip holds one pitch per step, up to 32 steps. Controllers, instrument changes and the full source remain in the MIDI export. Keep the source in <a href="44-project-assets.html">Project Assets</a> for your editable archive. See <a href="43-audio-studio.html">Audio Studio</a> for tone playback limits.</p>
+<p>The fixed grid holds one pitch per step, up to 32 steps. Use <a href="#full">Arrange full take…</a> for longer clips. Controllers and instrument changes remain in the edited MIDI. <a href="44-project-assets.html">Project archives</a> keep the saved arrangement and any imported original. Game packages contain only the converted playback data.</p>
+<h2 id="clock-loss">Check a clock interruption</h2>
+<ol><li>Select the intended live input and enable external MIDI clock recording. Record over a loop.</li>
+<li>Pause the incoming clock for longer than 750 ms. The recorder shows <b>Clock lost</b> and closes held notes. Resume clock pulses to continue from the last tick.</li>
+<li>Hover over the recording status for clock losses and the longest polling gap on this computer. This interval excludes the keyboard and speakers. A disconnected input ends the editor take. Refresh ports and check the input before recording again.</li></ol>
 </body></html>

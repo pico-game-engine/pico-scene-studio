@@ -1,0 +1,12 @@
+{
+    "assetProject": "db200feb-3ee7-4b70-ac15-6015390ca20d",
+    "game": {
+        "blankAdventure": true
+    },
+    "hud": {
+        "corner": "Top left",
+        "item": ""
+    },
+    "openingScene": "scenes/main.picoscene",
+    "version": 1
+}

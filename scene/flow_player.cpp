@@ -1,4 +1,7 @@
+#include "score.hpp"
+#include "king.hpp"
 #include "game_flow.hpp"
+#include "flow_progress.hpp"
 #include "viewport.hpp"
 #include "play_media.hpp"
 #include "tile_workspace.hpp"
@@ -76,13 +79,53 @@ class GameWindow final : public QDialog {
     PlayState audio;
     QElapsedTimer elapsed;
     QString previousLevel;
-    QJsonObject screen,backdrop,outcome,lastBranch;
+    QJsonObject screen,backdrop,outcome,lastBranch,entrySeed;
+    QJsonArray adventureFlags;
     QImage backdropArt;
     int backdropChoice=0;
     QString kind;
     QImage art;
     int choice=0;
     bool advancing=false;
+
+    QByteArray identity;
+    PlayState progress;
+    QString checkpointStatus;
+
+    QString resume(QString fallback) {
+        const auto record=progress.readSlot(identity);
+        const auto id=record["id"].toString();
+        const auto seed=record["seed"].toObject();
+        const auto node=world.flow[id].toObject();
+        bool valid=node["checkpoint"].toBool() && record["version"]==1 && record["adventure"].isArray()
+            && record["seed"].isObject() && seed["bag"].isObject() && seed["flags"].isArray()
+            && seed["counters"].isObject() && seed["objectives"].isObject() && seed["tracked"].isString();
+        for(auto v:record["adventure"].toArray())valid&=v.isString() && !v.toString().isEmpty();
+        for(auto v:seed["flags"].toArray())valid&=v.isString() && !v.toString().isEmpty();
+        for(auto v:seed["bag"].toObject())valid&=v.toInt()>0 && v.toInt()<=999999;
+        for(auto v:seed["counters"].toObject())valid&=v.isDouble();
+        for(auto v:seed["objectives"].toObject())valid&=v.isString();
+        if(!valid) {
+            checkpointStatus="No compatible checkpoint";
+            return fallback;
+        }
+        adventureFlags=record["adventure"].toArray();
+        outcome=seed;
+        previousLevel=record["from"].toString();
+        checkpointStatus="Resumed";
+        return id;
+    }
+    void enterAdventure(const QJsonObject &seed) {
+        for(auto field:seed["carry"].toString().split(',',Qt::SkipEmptyParts)) {
+            const auto part=field.trimmed(),name=part.section(':',1);
+            const bool item=part.startsWith("item:");
+            if(!item && !part.startsWith("flag:"))continue;
+            const bool has=item?seed["bag"].toObject()[name].toInt()>0:seed["flags"].toArray().contains(name);
+            const auto index=adventureFlags.toVariantList().indexOf(name);
+            if(has && index<0)adventureFlags.append(name);
+            if(!has && index>=0)adventureFlags.removeAt(index);
+        }
+    }
 
     void completed(const QString &room,bool failed) {
         if (advancing) return;
@@ -93,14 +136,19 @@ class GameWindow final : public QDialog {
         auto next=destination(node,failed ? 1 : 0);
         if (next.isEmpty()) next=levelId(world.flow,node["scene"].toString());
         // Retire the current view after its key event has returned.
-        QTimer::singleShot(0,this,[this,next]{visit(next);});
+        const bool retry=failed && next==screenId && screen["checkpoint"].toBool();
+        QTimer::singleShot(0,this,[this,next,retry]{visit(next,retry);});
     }
-    void visit(const QString &id) {
+    void visit(const QString &id,bool retry=false) {
         advancing=false;
+        if(kind=="level" && !retry)checkpointStatus.clear();
+        if(!retry)entrySeed={};
         clock.stop();
         if(level) {
             auto *view=dynamic_cast<Preview*>(level);
-            const auto data=view ? view->flowState() : tileFlowState(level);
+            auto state=level->property("adventureState");
+            const auto data=state.isValid()?state.toJsonObject():view ? view->flowState() : tileFlowState(level);
+            if(state.isValid()) adventureFlags=data["flags"].toArray();
             outcome={{"bag",data["bag"]},{"flags",data["flags"]},{"counters",data["counters"]},
                      {"objectives",data["objectives"]},{"tracked",data["tracked"]}};
         }
@@ -130,27 +178,47 @@ class GameWindow final : public QDialog {
             screen=world.flow[screenId].toObject();
             kind=screen["kind"].toString();
         }
-        if(kind=="over" || kind=="start" || kind=="menu") previousLevel.clear();
+        if(kind=="over" || kind=="start" || kind=="menu") {previousLevel.clear();adventureFlags={};}
         if(kind=="level" || kind=="exit") {player.stop();audio=PlayState{};}
         if(kind=="sound") {
             audio.effect=screen["clip"].toString();
             ++audio.effectSerial;
             player.sync(audio);
-            screen["ms"]=int(audio.effect.section('|',1,1).toInt()*(audio.effect.count(',')+1));
+            screen["ms"]=score::duration(audio.effect);
             screen["skip"]=false;
         }
         art=picture(screen);
         if (kind=="exit") { accept(); return; }
         if (kind=="level") {
             const auto path=screen["scene"].toString();
-            QJsonObject seed;
-            if(!previousLevel.isEmpty() && previousLevel!=path && !screen["carry"].toString().isEmpty()) {
+            // Retry from the original entrance, never the failed attempt's loot.
+            QJsonObject seed=entrySeed;
+            if(!retry && !previousLevel.isEmpty() && previousLevel!=path && !screen["carry"].toString().isEmpty()) {
                 seed=outcome;
                 seed["carry"]=screen["carry"];
             }
+            if(screen["checkpoint"].toBool() && !retry)entrySeed=seed;
+            if(screen["checkpoint"].toBool() && !retry && checkpointStatus!="Resumed") {
+                // Serialize only the selected handoff, never timers or render state.
+                PlayState incoming;
+                QSet<QString> bag;
+                incoming.inherit(seed,bag);
+                const auto data=incoming.snapshot(bag);
+                QJsonObject snapshot;
+                for(auto key:{"bag","flags","counters","objectives","tracked"})snapshot[key]=data[key];
+                bool ok=progress.writeSlot(identity,{{"version",1},{"id",screenId},{"seed",snapshot},
+                                                     {"from",previousLevel},{"adventure",adventureFlags}});
+                checkpointStatus=ok?"Saved":progress.slotError;
+            }
+            setWindowTitle(checkpointStatus.isEmpty()?QString("Play Game"):"Play Game · Checkpoint · "+checkpointStatus);
             auto &room=world.rooms[path];
-            if (room.tiles) {
-                level=playTileLevel(*room.tiles,this,world.target.display,[this,path](bool failed){completed(path,failed);},seed);
+            if(!room.adventure.isEmpty()) {
+                enterAdventure(seed);
+                level=king::flowLevel(this,world.adventureManifest,world.liveAdventure,
+                                      room.adventure["id"].toInt(),adventureFlags,[this,path]{completed(path,false);});
+                if(!level){reject();return;}
+            } else if (room.tiles) {
+                level=playTileLevel(*room.tiles,this,world.target,[this,path](bool failed){completed(path,failed);},seed);
             } else {
                 auto *view=new Preview(room,library);
                 level=view;
@@ -166,6 +234,7 @@ class GameWindow final : public QDialog {
             level->show();
             level->setFocus();
         } else {
+            setWindowTitle("Play Game");
             setFocus();
             elapsed.start();
             if (kind=="sound" || kind=="fade" || kind=="splash" || kind=="credits") clock.start();
@@ -177,7 +246,11 @@ class GameWindow final : public QDialog {
         if (event->isAutoRepeat()) return;
         const auto key=event->key();
         if (key==Qt::Key_Return || key==Qt::Key_Enter || key==Qt::Key_Space) {
-            if (kind=="menu" || kind=="over" || screen["skip"].toBool(true)) visit(destination(screen,choice));
+            if (kind=="menu" || kind=="over" || screen["skip"].toBool(true)) {
+                auto to=destination(screen,choice);
+                if(kind=="menu" && screen["resume"].toInt()==choice+1)to=resume(to);
+                visit(to);
+            }
         } else if (kind=="menu" || kind=="over") {
             const auto count=outputs(screen).size();
             if (key==Qt::Key_Up || key==Qt::Key_Down) {
@@ -201,17 +274,22 @@ class GameWindow final : public QDialog {
     QJsonObject inspect() const {
         QJsonObject data{{"screen",screenId},{"kind",kind},{"title",screen["title"].toString()},
                          {"choice",choice},{"outputs",QJsonArray::fromStringList(outputs(screen))}};
+        if(!checkpointStatus.isEmpty())data["checkpoint"]=checkpointStatus;
         if(!lastBranch.isEmpty())data["lastBranch"]=lastBranch;
         if(!audio.music.isEmpty())data["music"]=audio.music.section('|',0,0);
         if(kind=="sound")data["sound"]=audio.effect.section('|',0,0);
         if(level) {
             data["room"]=screen["scene"];
+            data["engine"]=dynamic_cast<Preview*>(level)?"room":level->property("adventureState").isValid()?"adventure":"tiles";
             if(auto *view=dynamic_cast<Preview*>(level)) {
                 data["state"]=view->flowState();
                 data["report"]=view->inspectPlay();
                 data["room"]=view->currentRoom;
             }
-            else {
+            else if(level->property("adventureState").isValid()) {
+                data["state"]=level->property("adventureState").toJsonObject();
+                data["adventure"]=true;
+            } else {
                 data["state"]=tileFlowState(level);
                 data["report"]=tileLevelReport(level);
             }
@@ -220,6 +298,8 @@ class GameWindow final : public QDialog {
     }
     GameWindow(QWidget *parent,PlayWorld source,Library assets)
         : QDialog(parent), world(std::move(source)), library(std::move(assets)), stack(new QVBoxLayout(this)) {
+        progress.slot="flow";
+        identity=progressId(world);
         setWindowTitle("Play Game");
         setObjectName("GameFlowPlayer");
         resize(560,560);

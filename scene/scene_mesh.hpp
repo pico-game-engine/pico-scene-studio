@@ -1,11 +1,11 @@
 // Shared by the desktop preview and exported scene headers.
-#ifndef PICO_STUDIO_SCENE_MESH_V3_HPP
-#define PICO_STUDIO_SCENE_MESH_V3_HPP
+#ifndef PICO_STUDIO_SCENE_MESH_V4_HPP
+#define PICO_STUDIO_SCENE_MESH_V4_HPP
 #include "engine/game.hpp"
 #include "engine/entity.hpp"
 
 namespace pico_studio {
-namespace v3 {
+namespace v4 {
 struct Face {
     float v[9];
     uint16_t color;
@@ -36,7 +36,8 @@ inline void setTransform(Entity &entity, float x, float z, float degrees, float 
 
 inline bool addMesh(Level &level, const char *name, const Face *faces, unsigned count, float x,
                     float z, float degrees, float scale, float height, float pitch, float roll,
-                    CallbackEntityDrawGame render = {}, Vector axisScale = Vector(1,1,1)) {
+                    CallbackEntityDrawGame render = {}, Vector axisScale = Vector(1,1,1),
+                    bool allowPsram = ENGINE_SPRITE3D_PSRAM_DEFAULT) {
     if (!count || count > ENGINE_MAX_TRIANGLES_PER_SPRITE)
         return false;
     auto *entity = ENGINE_MEM_NEW Entity(name, ENTITY_3D_SPRITE, Vector(x, z), Vector(), nullptr,
@@ -44,7 +45,7 @@ inline bool addMesh(Level &level, const char *name, const Face *faces, unsigned 
     if (!entity)
         return false;
     entity->sprite_3d_type = SPRITE_3D_CUSTOM;
-    entity->sprite_3d = ENGINE_MEM_NEW Sprite3D();
+    entity->sprite_3d = ENGINE_MEM_NEW Sprite3D(allowPsram);
     // Reserve once so adding faces doesn't repeatedly allocate and copy the mesh in PSRAM.
     if (!entity->sprite_3d || !entity->sprite_3d->reserveTriangles(count)) {
         ENGINE_MEM_DELETE entity;
@@ -79,6 +80,6 @@ inline void setView(Camera &camera, float x, float z, float heading, float eyeHe
     camera.direction = Vector(cosf(a), sinf(a));
     camera.height = eyeHeight;
 }
-} // namespace v3
+} // namespace v4
 } // namespace pico_studio
 #endif

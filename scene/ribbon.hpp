@@ -14,7 +14,7 @@ class QHBoxLayout;
 // share the editor's enabled state, checkmarks, shortcuts and handlers.
 class SceneRibbon final : public QWidget {
   public:
-    enum Tab { Design, Insert, Terrain, City, Gameplay, View, Build };
+    enum Tab { Design, Insert, Terrain, City, Gameplay, View, Build, Adventure };
     enum Mode { Expanded, Compact, Collapsed };
     struct Group {
         SceneRibbon *ribbon;
@@ -29,7 +29,7 @@ class SceneRibbon final : public QWidget {
         void add(QAbstractButton *button,bool primary=false);
         void showWhen(bool enabled);
     };
-    explicit SceneRibbon(QWidget *parent);
+    explicit SceneRibbon(QWidget *parent,QStringList labels={},QString settingsPrefix={});
     Group *group(int tab,QString title);
     QTabBar *tabs;
     QComboBox *view;
@@ -37,7 +37,7 @@ class SceneRibbon final : public QWidget {
     QHBoxLayout *quick;
     QToolButton *problems,*search,*modeButton;
     void finish(const QList<QPointer<QAction>> &commands);
-    void setTiles(bool enabled);
+    void setTiles(bool enabled,bool adventure=false);
     void setPlayingTiles(bool playing);
     void setMode(Mode mode);
     void updatePins();
@@ -45,6 +45,7 @@ class SceneRibbon final : public QWidget {
     QVariantMap state() const;
     QStringList groupNames() const;
     QStringList commandNames() const;
+    QString settingsCommand(const QJsonObject &args,QJsonObject &result);
     QString configure(const QVariantMap &settings,bool preview);
     void restore(const QVariantMap &state);
     void pinMenu(QAbstractButton *button,QAction *action);
@@ -54,6 +55,7 @@ class SceneRibbon final : public QWidget {
     QSize minimumSizeHint() const override;
     ~SceneRibbon() override;
   private:
+    const QString prefix;
     QWidget *header,*body,*pins;
     QHBoxLayout *pinRow;
     QToolButton *more,*favorites,*tabMenu;
@@ -63,6 +65,8 @@ class SceneRibbon final : public QWidget {
     QStringList order,hidden;
     Mode mode=Expanded;
     bool unfolded=false,tileMode=false,playingTiles=false,ready=false,scheduled=false;
+    bool adventureMode=false;
+    int activeTab() const { return adventureMode && tabs->currentIndex()==Design ? Adventure : tabs->currentIndex(); }
     void layoutRibbon();
     void fillMore();
     QList<Group *> ordered(int tab) const;

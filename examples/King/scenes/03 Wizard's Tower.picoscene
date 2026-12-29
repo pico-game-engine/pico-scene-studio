@@ -1,0 +1,238 @@
+{
+  "version": 11,
+  "assetProject": "c11674e2-9d98-439f-b9e9-457bbb0cded7",
+  "sceneVersion": 12,
+  "adventure": {
+    "id": 2,
+    "name": "Wizard's Tower",
+    "cast": [
+      [
+        8,
+        48,
+        162
+      ]
+    ],
+    "spots": [
+      {
+        "x": 21,
+        "name": "Throne Room",
+        "rules": [
+          [
+            "Go to Throne Room",
+            "",
+            "@0",
+            ""
+          ]
+        ]
+      },
+      {
+        "x": 63,
+        "name": "Enchanted mirror",
+        "rules": [
+          [
+            "Call Fumbleworth",
+            "!called !exposed",
+            "called",
+            "Pip: Master? Are those palm trees?|Fumbleworth: Research, boy. Coastal erosion. It's happening right under my deckchair.|Pip: The king is still a skeleton.|Fumbleworth: Get the emergency kit from the armoury. I left instructions on my desk.|Pip: When did you have time to write instructions?|Fumbleworth: Terrible connection. I can barely see you."
+          ],
+          [
+            "Ask about the bottles",
+            "called",
+            "",
+            "Fumbleworth: The sleeping draught is between the poison and the antidote. The antidote is on the right.|Pip: Were labels really that expensive?|Fumbleworth: The little strings add up."
+          ],
+          [
+            "*Holiday_ticket",
+            "!exposed",
+            "exposed called",
+            "Pip: There's a note on the back of your ticket. 'Switch bottles. Blame Pip.'|Fumbleworth: I crossed out 'blame Pip'.|Pip: You underlined it.|Fumbleworth: Thirty years, boy. Every time I book a holiday he wants to be twenty again.|Pip: So you took him right back to the assembly stage?|Fumbleworth: I thought he'd be busy finding his toes until Thursday."
+          ]
+        ]
+      },
+      {
+        "x": 111,
+        "name": "Three green bottles",
+        "rules": [
+          [
+            "Test the left bottle",
+            "!sleep",
+            "",
+            "Pip: The silver spoon just dissolved. Excellent. Saved me washing it."
+          ],
+          [
+            "Test the middle bottle",
+            "!sleep",
+            "sleep Sleeping_draught",
+            "Pip: A fly sniffed the cork and fell asleep in mid-air.|Pip: Definitely the sleeping draught."
+          ],
+          [
+            "Test the right bottle",
+            "!sleep",
+            "",
+            "Pip: My teaspoon's sprouted a little fork. I'll put them somewhere quiet."
+          ],
+          [
+            "Inspect empty space",
+            "sleep",
+            "",
+            "Pip: Three bottles minus one. I've learnt more today than in two years here."
+          ]
+        ]
+      },
+      {
+        "x": 160,
+        "name": "Window",
+        "rules": [
+          [
+            "Admire the view",
+            "",
+            "",
+            "Pip: From here the peasants look like ants.|Pip: Oh. Ants on the windowsill."
+          ]
+        ]
+      },
+      {
+        "x": 207,
+        "name": "Spell books",
+        "rules": [
+          [
+            "Read Practical Immortality",
+            "",
+            "",
+            "Pip: 'Volume one of an infinite series.'|Pip: I might wait for the abridged edition."
+          ],
+          [
+            "Read Lesser Enchantments",
+            "",
+            "read",
+            "Pip: 'An enchanted rope can only be cut by a royal blade.'|Pip: 'The blade need not be removed from its original packaging.'"
+          ],
+          [
+            "Read Dragon Medicine",
+            "",
+            "recipe",
+            "Pip: 'Chilli sausages provoke violent sneezes. Disguise in wax and present as a lozenge.'|Pip: 'Hold an empty bottle at arm's length. Preferably somebody else's.'"
+          ]
+        ]
+      },
+      {
+        "x": 274,
+        "name": "Writing desk",
+        "rules": [
+          [
+            "Read the handover",
+            "",
+            "note",
+            "Pip: 'In case of accidental monarchy, obtain a licence from Death, a dragon's breath and a Virgin's Tear.'|Pip: 'Combine at the kitchen block with the kit in the armoury. Keep upright. Especially the king.'|Pip: 'P.S. Do the cat.'|Pip: We haven't got a cat."
+          ],
+          [
+            "Search the drawers",
+            "!found",
+            "found Holiday_ticket",
+            "Pip: A ticket to the Isle of Perpetual Lunch. Booked three weeks ago.|Pip: That's odd for an emergency. And that's my name on the back.|Pip: Let's see what he has to say for himself in the mirror."
+          ],
+          [
+            "Take an ink bottle",
+            "!glass",
+            "glass Bottle",
+            "Pip: I'll empty this ink down the drain.|Drain: Thank you.|Pip: The plumbing is learning manners."
+          ]
+        ]
+      }
+    ],
+    "look": [
+      [
+        21,
+        154,
+        "Throne Room",
+        "Pip: I once tried sliding down the banister. It took offence and slid up me."
+      ],
+      [
+        51,
+        76,
+        "Enchanted mirror",
+        "Pip: My reflection's been growing a moustache. I'd rather it had asked.",
+        "Pip: It's shaved it off. Now I feel awful."
+      ],
+      [
+        55,
+        23,
+        "Golden star",
+        "Pip: Top of the class. He awarded it to himself. I had to stay behind and clap."
+      ],
+      [
+        102,
+        64,
+        "Purple banner",
+        "Pip: The first thing he taught me was how to sew stars onto things.|Pip: Still waiting for the second thing."
+      ],
+      [
+        131,
+        61,
+        "Three green bottles",
+        "Pip: It's his system. Green for danger, green for safe, and green for away matches."
+      ],
+      [
+        131,
+        106,
+        "Telescope",
+        "Pip: Set permanently on the baker's window. We can predict an eclipse of the fruit loaf to the minute."
+      ],
+      [
+        162,
+        24,
+        "Brass planets",
+        "Pip: I dust the universe on Thursdays. Last week I dropped a moon down the back of the desk."
+      ],
+      [
+        182,
+        97,
+        "Window",
+        "Pip: I used to sit here and imagine I'd be spotted by a great wizard.|Pip: I should have been more specific."
+      ],
+      [
+        234,
+        79,
+        "Skull",
+        "Pip: My predecessor. He left me a note in his own hand.|Pip: 'Don't let him use you as a bookmark.'"
+      ],
+      [
+        222,
+        125,
+        "Clockwork",
+        "Pip: There's a little wheel that does absolutely nothing. It's the only bit I'm allowed to touch."
+      ],
+      [
+        257,
+        118,
+        "Crystal ball",
+        "Pip: I can see myself looking into a crystal ball.|Pip: It's running about a second behind.",
+        "Pip: Hang on. That one waved first."
+      ],
+      [
+        275,
+        43,
+        "Spell books",
+        "Pip: They're in alphabetical order. Each book starts with A and works its way through to Z."
+      ],
+      [
+        268,
+        143,
+        "Writing desk",
+        "Pip: The little drawer's for unanswered letters. The big drawer's for people who come in person."
+      ],
+      [
+        287,
+        101,
+        "Quill",
+        "Pip: It writes down everything I say. Turn that bit over. And that bit. Stop it."
+      ],
+      [
+        298,
+        105,
+        "Oil lamp",
+        "Pip: I rubbed it for three hours once. Got a blister and a very nice lamp."
+      ]
+    ]
+  }
+}

@@ -61,10 +61,12 @@ QString clean(QString s) {
 QString hint(const QString &key) {
     static const QHash<QString,QString> tips{
 #include "command_hints.inc"
+        {"Input Manager","Map game actions to desktop keys and Picoware buttons for Input pressed, held and released."},
         {"Project Settings","Edit the game title, version, author, display and target board."},
         {"Project Browser","Browse saved scenes and choose the opening scene."},
         {"Project Assets","Inspect project files, dependencies and unused assets."},
-        {"New Game","Choose a starter, board and folder for an editable game."},
+        {"New Game","Create an empty 3D scene, tile map or point and click adventure."},
+        {"Examples","Browse sample games and create an independent, editable copy."},
         {"Project Dashboard","Review progress, connected levels and the hardware budget. Open a workflow stage to continue."},
         {"New level","Create a scene in this project. Connect it in Game Flow to include it in the game."},
         {"Duplicate level","Save a separate copy of the active level in the project’s scenes folder."},
@@ -399,8 +401,6 @@ public:
         if(event->type()!=QEvent::ToolTip)return false;
         auto *w=qobject_cast<QWidget*>(obj);
         if(!w || w->property("customHoverHelp").toBool())return false;
-        // Asset cards already provide formatted Qt tooltips.
-        if(w->toolTip().startsWith("<qt>"))return false;
         auto *help=static_cast<QHelpEvent*>(event);
         return show(w,help,{},describe(w,help->pos()));
     }

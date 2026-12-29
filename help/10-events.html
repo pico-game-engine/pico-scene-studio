@@ -4,7 +4,7 @@
 <h1>Author events and player feedback</h1>
 <h2>Play the key and door example</h2>
 <ol>
-<li>Choose <b>Project → New Key and Door Project…</b> and name a new folder. It contains two editable scenes and a HUD indicator for the Brass Key.</li>
+<li>Choose <b>Project → Examples… → Key and Door</b> and name a new folder. Click <b>Create Copy</b>. It contains two editable scenes and a HUD indicator for the Brass Key.</li>
 <li>Press <b>F6</b>. At the wooden door press <b>E</b> when <b>E: Open</b> appears. The message “Find the brass key.” explains what to do next. Walk away and the prompt disappears.</li>
 <li>Turn left and walk into the brass key. The key disappears from the room and a pickup message appears briefly. The inventory indicator stays in the corner. Return to the door and press <b>E</b> to enter the second room. Its door leads back. The collected key stays with you until you stop the game.</li>
 <li>Press <b>Esc</b> to finish. Play again to start with an empty inventory. On the PicoCalc use <b>Left/Right</b> to turn, <b>Up/Down</b> to walk, <b>Center</b> to interact and <b>Back</b> to exit. See <a href="09-projects.html">Build a PicoCalc app</a> for installation.</li>
@@ -25,7 +25,7 @@
 <p>Use <b>Play chime</b> for audible feedback when a rule succeeds. Choose the <b>Level exit</b> preset for a finish trigger and a replay prompt. See <a href="12-exploration.html">Build a first-person 3D exploration game</a> for a playable example.</p>
 <h2 id="switch">Open a timed gate with a switch</h2>
 <ol>
-<li>Choose <b>Project → New Key and Door Project…</b>. Select <b>brass-key #7</b> in <b>Scene Objects</b>. Change <b>Trigger</b> to <b>Interact</b> and set <b>Prompt</b> to Open gate. Clear <b>Give item</b> and <b>Message</b>, then clear <b>Remove object</b> and <b>Run once</b>.</li>
+<li>Choose <b>Project → Examples… → Key and Door</b> and click <b>Create Copy</b>. Select <b>brass-key #7</b> in <b>Scene Objects</b>. Change <b>Trigger</b> to <b>Interact</b> and set <b>Prompt</b> to Open gate. Clear <b>Give item</b> and <b>Message</b>, then clear <b>Remove object</b> and <b>Run once</b>.</li>
 <li>Click the gold <b>+</b> on the condition. Choose <b>Open target…</b>. In the <a href="15-workspace.html#tools">Tools dock</a>, select <b>wooden-door #8</b> under <b>Target prop</b>, leave <b>Open for</b> at <b>5 s</b> and click <b>OK</b>. An <b>Open target</b> node shows the link.</li>
 <li>Press <b>F5</b>. Approach the key to your left. At the Open gate prompt press <b>E</b> (<b>Center</b> on PicoCalc). The door disappears. You can walk through its space. It returns after five seconds, or when you step clear if you are still in the doorway.</li>
 </ol>
@@ -55,7 +55,7 @@
 <p><img src="images/hud-nodes.png" width="620" alt="Has item set to Brass Key and HUD item indicator set to Top left"></p>
 <h2>Make a pickup from Scene Objects</h2>
 <ol>
-<li>Right-click a crate in <b>Scene Objects</b> and choose <b>Collectible</b> or a favorite prop preset. Confirm before replacing an existing behavior.</li>
+<li>Right-click a crate in <b>Scene Objects</b> and choose <b>Apply behavior · Collectible</b> or a favorite prop preset. Confirm before replacing an existing behavior.</li>
 <li>The prop opens in the Node Editor. Hover over the item field to review links before a rename. Check the item name and press F5 to test. <b>Options → Update item references on rename</b> controls automatic updates to matching requirements in this room when the source is unique.</li>
 </ol>
 </body></html>

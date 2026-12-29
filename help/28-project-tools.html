@@ -1,21 +1,38 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Welcome, recent projects, autosave and Recover scene</title></head>
+<html lang="en"><head><meta charset="utf-8"><title>Welcome, autosave, Recover scene and Restore project ZIP</title></head>
 <body>
 <h1>Start a game or recover an edit</h1>
 <ol>
-<li>Choose <b>File → Welcome…</b>. Click <b>New Game…</b> and select <b>3D Exploration Game</b>.</li>
-<li>Click <b>Next</b>, enter <b>BeaconRun</b> in an unused location and click <b>Create Project</b>. Press <b>F5</b> to play, then <b>Stop</b>.</li>
+<li>Choose <b>File → Welcome…</b>. In <b>Tools</b>, click <b>Examples…</b> and select <b>Beacon Run</b>.</li>
+<li>Enter <b>BeaconRun</b> in an unused location and click <b>Create Copy</b>. Press <b>F5</b> to play, then <b>Stop</b>.</li>
 <li>Choose <b>File → Welcome…</b> again. Your project appears under <b>Recent projects and scenes</b>. Select it and click <b>Open selected</b> to return to its opening room.</li>
 </ol>
-<p><img src="images/welcome.png" width="520" alt="Welcome with a recent BeaconRun project"></p>
-<p><b>First steps</b> opens this guide. Uncheck <b>Show on startup</b> to go straight to the editor. Opening a scene or project from the command line skips Welcome.</p>
+<p><img src="images/welcome.png" width="520" alt="Welcome with unsaved scenes and recent files"></p>
+<p><b>First steps</b> opens this guide. Studio starts directly in an empty level by default. Check <b>Show on startup</b> if you prefer the Welcome screen. Studio remembers your choice. Opening a scene or project from the command line skips Welcome.</p>
 <h2>Recover a scene after an interrupted session</h2>
 <p>Once a minute, Studio writes a separate recovery copy of a modified scene. The original file stays unchanged. Review <a href="41-problems.html#recover">recovered rules, Game Flow, Game Settings and UI Designer layers</a> before applying them. Save Asset Editor drafts separately. Edits since the last snapshot may be lost.</p>
 <ol>
 <li>After an unexpected exit, start Studio. <b>Unsaved scenes</b> appears even if <b>Show on startup</b> is off.</li>
-<li>Select the time and file you want and click <b>Recover scene</b>. Inspect the recovered scene in the editor.</li>
+<li>Select a file and time under <b>Unsaved scenes</b>. Choose <b>Preview recovery</b> or press Enter on the selected row. Check what changed since the saved scene and which drafts are pending. If the saved file is missing, Studio can still show the snapshot.</li>
+<li>Choose <b>Cancel</b> to leave both versions alone. To continue, choose <b>Recover scene</b>. If the snapshot, source or active scene changed, preview again. The recovered scene opens as an unsaved copy.</li>
 <li>Choose <b>File → Save</b> and give the copy a new name. The recovered file is saved there. Saving or deliberately discarding changes removes the recovery copy.</li>
 </ol>
+<p><img src="images/recovery-preview.png" width="430" alt="Preview recovery shows a moved player start before opening the copy"></p>
+<h2 id="restore">Restore a project ZIP</h2>
+<ol>
+<li>Choose <b>File → Welcome… → Restore project ZIP…</b>. Use <b>Browse…</b> to pick the editable ZIP made by <a href="29-project-browser.html">Archive Project…</a>. A player package cannot be edited.</li>
+<li>Check <b>New project folder</b>. Use a new name outside existing projects. Choose <b>Preview archive</b> to see the file and room counts. <b>Cancel</b> leaves the destination empty.</li>
+<li>Choose <b>Restore and open</b>. Studio checks the files again and opens the copy at its starting level. Press F5 to test the room.</li>
+</ol>
+<p>New archives include a SHA-256 checksum for every project file. Older ZIPs lack that list. Studio can check ZIP integrity, room references and required assets, but cannot detect every missing unused file. The importer accepts Studio project ZIPs up to 1 GiB unpacked and 20,000 entries. Keep the original ZIP if a check fails.</p>
+<h2 id="adventure">Keep a recovered adventure playable</h2>
+<ol>
+<li>Choose <b>Preview recovery</b>, then <b>Recover scene</b> for the adventure room. Keep its original project and artwork in place. Review the room and finish any pending edits.</li>
+<li>Before saving the room separately, choose <b>Project → Archive Project…</b>. Select a new ZIP name. Studio puts the recovered room at its original path inside the ZIP alongside the other saved levels and artwork. Your source and recovery copy stay in place.</li>
+<li>In another Studio window, <a href="#restore">restore the ZIP into a new folder</a> and press F9 to check your change. Once satisfied, close the recovered session. A standalone scene file alone lacks the project links needed for adventure Play.</li>
+</ol>
+<p><img src="images/adventure-recovered.png" width="420" alt="The extracted King Rebuilt project shows the changed hint in Play"></p>
+<p>If the project or room identity changed, or an older snapshot lacks the project ID, keep a separate scene file and check the original project before restoring the changes.</p>
 <p>See <a href="29-project-browser.html">Project Browser and editable archives</a> or <a href="30-compatibility.html">Check Game Compatibility</a>.</p>
 <p>An agent can <a href="51-mcp.html#recovery">preview and recover workspace snapshots</a>.</p>
 <p>Use <a href="51-mcp.html#session">MCP tools to list recent workspace files and change Show on startup</a>.</p>

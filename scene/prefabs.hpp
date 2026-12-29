@@ -1,49 +1,12 @@
 #pragma once
 #include "document.hpp"
+#include "prop_trigger.hpp"
 #include "gameplay.hpp"
 #include "subgraphs.hpp"
 #include "project_assets.hpp"
 #include "node_presets.hpp"
 
-// Keep each copy's guard and keyframe signals local to that instance.
-template<typename F>
-inline QString mapCues(const QString &op,QString value,F map) {
-    if(op!="timeline" && op!="cameraPath" && op!="guard") return value;
-    auto keys=value.section('|',-1).split(';');
-    for(auto &key:keys) {
-        auto parts=key.split(',');
-        for(int i=op=="guard"?4:6;i<parts.size() && (op!="guard" || i<6);++i)
-            if(parts[i]!="-") parts[i]=map(parts[i]);
-        key=parts.join(',');
-    }
-    return (op=="cameraPath" ? QString() : value.section('|',0,0)+"|")+keys.join(';');
-}
-
-// Both the scene explorer and prefab extraction follow these callbacks.
-inline void collectRuleCallbacks(const QString &op,const QString &arg,QSet<QString> &callbacks) {
-    mapCues(op,arg,[&](QString cue){callbacks.insert("signal:"+cue);return cue;});
-    if(op=="invoke") callbacks.insert("function:"+arg.section('|',1));
-    if(op=="call") callbacks.insert("function:"+arg.section('|',0,0));
-    if(op=="machine")
-        for(auto edge:arg.section('|',1).split(';').mid(1)) {
-            const auto fn=edge.section(',',3,3);
-            if(fn!="-")callbacks.insert("function:"+fn);
-        }
-    if(op=="strike" && arg.section(',',-1)!="-") callbacks.insert("signal:"+arg.section(',',-1));
-    if (op=="emit") callbacks.insert("signal:"+arg);
-    if (op=="panel") for(const auto &button:arg.split('|').mid(5)) {
-        const auto signal=button.section('=',1);
-        if(signal!="-") callbacks.insert("signal:"+signal);
-    }
-    if (op=="after" || op=="every") callbacks.insert("timer:"+arg.section('=',0,0));
-    if (op=="ask") callbacks.insert("choice:"+arg.section('|',0,0));
-}
-
-// Track rows by ordinal. Identical actions are distinct, and a single
-// condition can own several actions. Only follow outbound callback edges.
-inline QString callbackKey(const QString &trigger) {
-    return trigger.section('|',0,0).section('=',0,0);
-}
+// Follow outbound callbacks by row so identical actions remain distinct.
 inline QSet<int> linkedRows(const QJsonArray &rows,QSet<int> roots) {
     QMultiHash<QString,int> handlers;
     for(int i=0;i<rows.size();++i)handlers.insert(callbackKey(rows[i].toArray()[0].toString()),i);
@@ -66,7 +29,7 @@ inline QSet<int> propRows(const QJsonArray &rows,const QSet<QUuid> &members,bool
     for(int i=0;i<rows.size();++i) {
         const auto row=rows[i].toArray();
         const auto trigger=row[0].toString();
-        if(interactionTrigger(trigger.section(':',0,0)) || trigger.startsWith("contact:") || trigger.startsWith("collision:"))
+        if(interactionTrigger(trigger.section(':',0,0)) || trigger.startsWith("watch:") || trigger.startsWith("contact:") || trigger.startsWith("collision:"))
             for(const auto &id:trigger.section(':',1).split('|')) if(members.contains(QUuid(id)))result.insert(i);
         if(startup && trigger=="start")
             for(int k=3;k<row.size();k+=2)
@@ -92,7 +55,7 @@ inline QSet<QUuid> physicalRuleTargets(const QJsonArray &rows) {
     QSet<QUuid> targets;
     for(const auto &row:rows) {
         const auto trigger=row.toArray().at(0).toString();
-        if(trigger.startsWith("contact:") || trigger.startsWith("collision:"))
+        if(trigger.startsWith("watch:") || trigger.startsWith("contact:") || trigger.startsWith("collision:"))
             for(const auto &id:trigger.section(':',1).split('|'))targets.insert(QUuid(id));
     }
     targets.remove(QUuid());
@@ -131,7 +94,7 @@ inline QJsonArray instanceRules(const QJsonArray &rules,const QMap<QUuid,QUuid> 
     reserved.unite(callbackNames(rules));
     auto localize=[&](const QString &key) {
         if(key.isEmpty() || names.contains(key))return;
-        const auto alias=logic::subgraphs::unique(key,reserved);
+        const auto alias=logic::subgraphs::uniqueCallback(key,reserved);
         names.insert(key,alias);
         reserved.insert(alias);
     };
@@ -160,7 +123,14 @@ inline QJsonArray instanceRules(const QJsonArray &rules,const QMap<QUuid,QUuid> 
     for (auto v:rules) {
         auto row=v.toArray();
         const auto trigger=row[0].toString(),event=trigger.section(':',0,0),arg=trigger.section(':',1);
-        if (interactionTrigger(event) || event=="contact" || event=="collision") row[0]=event+":"+link(arg);
+        if (event=="watch" || interactionTrigger(event) || event=="contact" || event=="collision") row[0]=event+":"+link(arg);
+        if(event=="watch" && (arg.section('|',1,1)=="signal" || arg.section('|',1,1)=="timer")){
+            auto parts=link(arg).split('|');
+            if(parts.size()==8) {
+                parts[2]=names.value(parts[2],parts[2]);
+                row[0]="watch:"+parts.join('|');
+            }
+        }
         if (event=="signal" || event=="timer" || event=="choice" || event=="function") {
             auto key=arg.section('=',0,0).section('|',0,0);
             row[0]=event+":"+names.value(key,key)+arg.mid(key.size());
@@ -178,19 +148,11 @@ inline QJsonArray instanceRules(const QJsonArray &rules,const QMap<QUuid,QUuid> 
         for (int i=3;i<row.size();i+=2) {
             auto op=row[i].toString(),value=row[i+1].toString();
             if (objectAction(op)) row[i+1]=link(value);
-            if(op=="guard" || op=="timeline" || op=="cameraPath")
-                row[i+1]=mapCues(op,row[i+1].toString(),[&](QString cue){return names.value(cue,cue);});
+            if (op=="cutscene") row[i+1]=cutscene::remapTargets(value,ids);
+            row[i+1]=mapRuleSignals(op,row[i+1].toString(),[&](const QString &cue){return names.value(cue,cue);});
             if(op=="call") {
                 const auto fn=value.section('|',0,0);
                 row[i+1]=names.value(fn,fn)+value.mid(fn.size());
-            }
-            if(op=="panel") {
-                auto fields=value.split('|');
-                for(int j=5;j<fields.size();++j) {
-                    const auto signal=fields[j].section('=',1);
-                    fields[j]=fields[j].section('=',0,0)+"="+names.value(signal,signal);
-                }
-                row[i+1]=fields.join('|');
             }
             if(op=="invoke") {
                 auto fn=value.section('|',1);
@@ -205,11 +167,7 @@ inline QJsonArray instanceRules(const QJsonArray &rules,const QMap<QUuid,QUuid> 
                 }
                 row[i+1]=rows.join(';');
             }
-            if(op=="strike") {
-                const auto signal=value.section(',',-1);
-                row[i+1]=link(value).section(',',0,2)+","+names.value(signal,signal);
-            }
-            if (op=="emit" || op=="after" || op=="every" || op=="ask" || op=="cancel") {
+            if (op=="after" || op=="every" || op=="ask" || op=="cancel") {
                 auto key=value.section(op=="ask" ? '|' : '=',0,0);
                 row[i+1]=names.value(key,key)+value.mid(key.size());
             }
@@ -228,7 +186,9 @@ inline QString appendInstance(logic::Graph &graph,const QJsonArray &rules,const 
     auto issue=validateRules(extra,kind);
     if(!issue.isEmpty())return issue;
     auto part=logic::sceneGraph(layout,rules,kind);
+    const auto before=part;
     if(!logic::rebindRows(part,extra,kind))return "Could not remap behavior connections.";
+    logic::subgraphs::relinkSkipped(before,part);
     logic::isolateValues(part);
     double top=0,first=part.first().pos.y();
     int group=0;
@@ -253,16 +213,16 @@ inline QString prepareBehavior(Scene &draft,const QSet<QUuid> &targets,QUuid sou
     QSet<QString> pairs;
     for(const auto &v:rules) {
         const auto trigger=v.toArray()[0].toString();
-        if(!trigger.startsWith("collision:"))continue;
+        if(!trigger.startsWith("collision:") && !(trigger.startsWith("watch:") && !QUuid(trigger.section('|',2,2)).isNull()))continue;
         for(auto id:targets) {
             auto parts=trigger.section(':',1).split('|');
             for(auto &p:parts)if(QUuid(p)==source)p=id.toString(QUuid::WithoutBraces);
-            pairs.insert("collision:"+parts.join('|'));
+            pairs.insert(trigger.section(':',0,0)+":"+parts.join('|'));
         }
     }
     roots.removeIf([&](int i) {
         const auto t=draft.rules[i].toArray()[0].toString();
-        return t.startsWith("collision:") && !pairs.contains(t);
+        return (t.startsWith("collision:") || (t.startsWith("watch:") && !QUuid(t.section('|',2,2)).isNull())) && !pairs.contains(t);
     });
     const auto candidates=linkedRows(draft.rules,roots);
     QSet<int> retained;
@@ -321,9 +281,10 @@ inline QString behaviorDetails(const Scene &scene,const QJsonObject &plan) {
             auto text=logic::caption(op);
             if(trigger.contains(':')) {
                 auto args=trigger.section(':',1).split('|');
-                if(op=="collision" || op=="contact" || interactionTrigger(op))
+                if(op=="watch")text+=" "+label(args.first())+" · "+prop_trigger::Spec::read(trigger.mid(6)).label();
+                else if(op=="collision" || op=="contact" || interactionTrigger(op))
                     for(auto &id:args)id=label(id);
-                text+=" "+args.join(" / ");
+                if(op!="watch")text+=" "+args.join(" / ");
             }
             if(row[1]=="chain") {
                 for(const auto &test:row[2].toArray()) {

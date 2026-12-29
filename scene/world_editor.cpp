@@ -4,6 +4,8 @@
 #include "studio_tools.hpp"
 #include "gameplay.hpp"
 #include "play_collision.hpp"
+#include "play_budget.hpp"
+#include "prop_references.hpp"
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -12,6 +14,9 @@
 #include <QLabel>
 #include <QPainter>
 #include <QMouseEvent>
+#include <QContextMenuEvent>
+#include <QMenu>
+#include <QShortcut>
 #include <QScrollArea>
 #include <QPushButton>
 #include <QFileInfo>
@@ -20,9 +25,9 @@
 #include <QFile>
 #include <QMessageBox>
 
-QStringList resourceBudget(const Scene &room,const Library &assets,qint64 *peak) {
-    // Triangle records are nine floats and one RGB565 color. Static copies
-    // also enter the render batches. Count shared actor buffers only once.
+QStringList resourceBudget(const Scene &room,const Library &assets,qint64 *peak,QJsonObject *metrics) {
+    QVector<PlayFace> geometry;
+    qint64 staticFaces=0;
     QSet<QUuid> pinned,moving;
     QSet<QByteArray> shapes,grids;
     QSet<QString> sprites,timers;
@@ -32,20 +37,17 @@ QStringList resourceBudget(const Scene &room,const Library &assets,qint64 *peak)
     for(auto v:room.rules) {
         auto r=v.toArray();
         triggers.insert(r[0].toString());
-        for(auto id:r[0].toString().section(':',1).split('|')) pinned.insert(QUuid(id));
+        const auto event=r[0].toString();
+        for(auto id:prop_refs::targets(event.section(':',0,0),event.section(':',1))) pinned.insert(id);
         for(int i=3;i<r.size();i+=2) {
             auto op=r[i].toString(),arg=r[i+1].toString();
             if(op=="set" || op=="add" || op=="calc") counts.insert(arg.section('=',0,0));
             if(op=="call" && arg.contains('|')) counts.insert(arg.section('|',2));
             if(op=="stream") radius=arg.toInt();
             if(op=="after" || op=="every") timers.insert(arg.section('=',0,0));
-            QUuid id(arg.section('|',0,0));
-            if(objectAction(op)) pinned.insert(id);
-            if(actorAction(op)) moving.insert(id);
-            if(op=="attach") {
-                const QUuid parent(arg.section('|',1));
-                moving.insert(parent);
-                pinned.insert(parent);
+            for(auto id:prop_refs::targets(op,arg)) {
+                pinned.insert(id);
+                if(actorAction(op) || op=="cutscene") moving.insert(id);
             }
         }
     }
@@ -57,7 +59,10 @@ QStringList resourceBudget(const Scene &room,const Library &assets,qint64 *peak)
     QHash<QString,int> directions;
     QSet<QPair<int,int>> columns;
     QSet<QPair<int,QPair<int,int>>> cells;
-    for(const auto &o:room.objects) {
+    constexpr int liveLimit=256;
+    for(int index=0;index<room.objects.size();++index) {
+        const auto &o=room.objects[index];
+        if(room.arena && o.asset=="humanoid") continue;
         const auto asset=assets.constFind(o.asset);
         if(o.terrain) {
             auto key=o.terrainGridKey();
@@ -92,17 +97,42 @@ QStringList resourceBudget(const Scene &room,const Library &assets,qint64 *peak)
                 if(QLineF(o.position,room.spawn).length()>radius+(road?46:0)) continue;
                 ++active;
             }
+            const qint64 bytes=asset->faces.size()*38;
             if(page || moving.contains(o.id)) {
                 auto k=QJsonDocument(QJsonArray{o.asset,o.angle,o.rotationX,o.rotationZ,o.scale[0],o.scale[1],o.scale[2]}).toJson();
                 if(shapes.contains(k)) continue;
                 shapes.insert(k);
+                costs[asset->name]+=bytes*2;
+                scratch=qMax(scratch,bytes*2);
+                continue;
             }
-            const qint64 bytes=asset->faces.size()*38;
-            // Colliders and native render triangles coexist even for shared pages.
-            costs[asset->name]+=bytes*2;
-            scratch=qMax(scratch,bytes*2);
+            // Static collision data stays on SD. Include it in the source
+            // asset breakdown, but count only the live directory and cache.
+            costs[asset->name]+=bytes;
+            staticFaces+=asset->faces.size();
+            if(staticFaces<=liveLimit) {
+                const auto rotation=o.orientation();
+                const QVector3D origin(o.position.x(),o.height,o.position.y());
+                const int owner=o.event.remove || pinned.contains(o.id) ? index : -1;
+                for(const auto &face:asset->faces) {
+                    PlayFace world{{},face.color,owner};
+                    for(int i=0;i<3;++i)
+                        world.points[i]=playVertex(rotation,o.scale,face.v+3*i)+origin;
+                    geometry.append(world);
+                }
+            }
         }
     }
+    PlayGeometryCost render;
+    if(staticFaces<=liveLimit) render=playGeometryCost(geometry,room.shadows);
+    if(staticFaces>liveLimit || render.approximate) {
+        // Keep the live meter responsive. F8 parses the actual exported
+        // directory. Here allow extra partitions for clipping and shadows.
+        render.approximate=true;
+        render.nodes=staticFaces*(room.shadows?3:2);
+        render.cache=65536;
+    }
+    if(staticFaces) scratch=qMax<qint64>(scratch,8192);
     qint64 size=0;
     QStringList names=costs.keys();
     for(auto n:names) size+=costs[n];
@@ -116,14 +146,40 @@ QStringList resourceBudget(const Scene &room,const Library &assets,qint64 *peak)
     const qint64 objects=room.objects.size()*4+paged*16+(room.objects.size()-paged+active)*112+
                          shapes.size()*24+columns.size()*80+cells.size()*48;
     scratch=qMax<qint64>(scratch,rules*2);
-    const auto estimate=size+logic+objects+scratch;
+    const qint64 activeAssets=size-staticFaces*38+render.directory()+render.cache;
+    const auto estimate=activeAssets+logic+objects+scratch;
+    constexpr qint64 player=80*1024;
     if(peak) *peak=estimate;
-    QStringList lines{QString("    Estimated at start · assets %1 · %2 streamed props · %3 actions · %4 timer names")
-        .arg(kib(size)).arg(paged).arg(room.rules.size()).arg(timers.size()),
-        "    Logic JSON before ID packing "+kib(rules)+" · 64 KiB per save",
-        "    Node execution "+kib(logic)+" · object records "+kib(objects)+" · loading workspace "+kib(scratch),
-        QString("    Estimated startup peak %1 · %2 of %3 pages active · %4 road segments").arg(kib(estimate)).arg(active).arg(paged).arg(roads),
-        "    Planning estimate only. Excludes VM, dynamic spawns and save snapshots. Verify with Device budget."};
+    if(metrics) {
+        metrics->insert("peakBytes",estimate);
+        metrics->insert("playerAllowanceBytes",player);
+        metrics->insert("beforeImportBytes",estimate+player);
+        metrics->insert("staticGeometry",QJsonObject{{"sourceTriangles",staticFaces},{"partitions",render.nodes},
+            {"approximate",render.approximate},{"directoryBytes",render.directory()},{"cacheLimitBytes",render.cache}});
+    }
+    // Keep individual figures visible in the default Resource budget dock.
+    // The 176 KiB reference is measured after importing the player.
+    QStringList lines{
+        "    Estimated startup peak "+kib(estimate),
+        "    Before import · allow "+kib(estimate+player),
+        "    Includes "+kib(player)+" for the .mpy player",
+        "    Estimated at start · assets "+kib(activeAssets),
+        "    Loading workspace "+kib(scratch),
+        "    Node execution "+kib(logic)+" · objects "+kib(objects),
+        QString("    %1 actions · %2 timer names").arg(room.rules.size()).arg(timers.size()),
+        "    Logic JSON before ID packing "+kib(rules),
+        QString("    %1 streamed props · %2 road segments").arg(paged).arg(roads),
+        QString("    %1 of %2 pages active").arg(active).arg(paged)
+    };
+    if(staticFaces) {
+        lines<<QString("    Static geometry · %1 source triangles").arg(staticFaces)
+             <<QString("    %1%2 partitions · %3 directory").arg(render.approximate?"~":"").arg(render.nodes).arg(kib(render.directory()))
+             <<"    Render cache up to "+kib(render.cache)
+             <<"    SD collision data in asset list "+kib(staticFaces*38);
+        if(render.approximate) lines<<"    See Build Output for exported counts.";
+    }
+    lines<<"    Peak excludes spawns and save snapshots."
+         <<"    Up to 64 KiB per save. Verify with Device budget.";
     int collisions=0;
     for(auto i=palette.cbegin();i!=palette.cend();++i) if(i->size()>1 && ++collisions<=5) {
         QStringList colors;
@@ -139,15 +195,24 @@ QStringList resourceBudget(const Scene &room,const Library &assets,qint64 *peak)
 namespace {
 class DoorMap : public QWidget {
 public:
-    DoorMap(){setToolTip("Click a room to inspect its doors. Arrows show travel between scenes.");}
+    DoorMap(){setToolTip("Select a door, then left-click a destination room to link it. Right-click for Set destination. Arrows show travel between scenes.");}
     QMap<QString,QStringList> links;
     QSet<QString> reachable,entries;
     QString source;
     std::function<void(QString)> choose;
+    std::function<void(QString,QPoint)> menu;
     QRect card(int i) const {return {24+i%3*244,40+i/3*126,192,60};}
     void mousePressEvent(QMouseEvent *e) override {
+        if(e->button()!=Qt::LeftButton)return;
         int i=0;
         for(auto path:links.keys()) if(card(i++).contains(e->pos())) {choose(path);return;}
+    }
+    void contextMenuEvent(QContextMenuEvent *e) override {
+        int i=0;
+        for(auto path:links.keys()) if(card(i++).contains(e->pos())) {
+            if(path!=source)menu(path,e->globalPos());
+            return;
+        }
     }
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);
@@ -243,7 +308,9 @@ void editWorld(QWidget *parent,const QString &manifest,const QString &file,const
         if(worldDoor(current,i))
             door.addItem(QString("%1 · %2").arg(i+1).arg(o.asset),i);
     }
-    link.setEnabled(door.count()>0);
+    door.setPlaceholderText("Select a door");
+    door.setAccessibleName("Door prop");
+    dest.setAccessibleName("Destination room");
     auto field=[&](QString label,double n,double limit){
         auto spin=new QDoubleSpinBox;
         spin->setRange(-limit,limit);spin->setDecimals(3);spin->setValue(n);
@@ -273,17 +340,40 @@ void editWorld(QWidget *parent,const QString &manifest,const QString &file,const
         map->update();
     };
     auto chooseDoor=[&]{
-        if(door.count()) dest.setCurrentIndex(dest.findData(current.objects[door.currentData().toInt()].event.destination));
+        bool selected=door.currentIndex()>=0;
+        link.setEnabled(selected);
+        dest.setEnabled(selected);
+        dest.setCurrentIndex(selected?dest.findData(current.objects[door.currentData().toInt()].event.destination):-1);
     };
     QObject::connect(&door,&QComboBox::currentIndexChanged,&d,chooseDoor);
-    door.setCurrentIndex(qMax(0,door.findData(selected)));chooseDoor();
+    door.setCurrentIndex(door.findData(selected));chooseDoor();
     auto connectDoor=[&door,&dest,&current,refresh]{
-        if(!door.count() || dest.currentIndex()<0) return;
+        if(door.currentIndex()<0 || dest.currentIndex()<0) return;
         auto &e=current.objects[door.currentData().toInt()].event;
         setDoorDestination(e,dest.currentData().toString());
         refresh();
     };
-    map->choose=[map,&dest,connectDoor](QString path){if(path!=map->source) {dest.setCurrentIndex(dest.findData(path));connectDoor();}};
+    map->choose=[map,&door,&dest,connectDoor](QString path){
+        if(path==map->source || door.currentIndex()<0)return;
+        dest.setCurrentIndex(dest.findData(path));connectDoor();
+    };
+    map->menu=[map,&door,&dest](QString path,QPoint pos){
+        auto *m=new QMenu(map);
+        m->setAttribute(Qt::WA_DeleteOnClose);
+        const auto label=dest.itemText(dest.findData(path));
+        if(door.currentIndex()<0)m->addAction("Select a door first")->setEnabled(false);
+        else m->addAction("Set destination · "+label,[map,&door,index=door.currentIndex(),path]{
+            if(door.currentIndex()==index)map->choose(path);
+        });
+        m->popup(pos);
+    };
+    for(auto key:{QKeySequence(Qt::Key_Menu),QKeySequence(Qt::SHIFT|Qt::Key_F10)}) {
+        auto *shortcut=new QShortcut(key,&dest);
+        shortcut->setContext(Qt::WidgetShortcut);
+        QObject::connect(shortcut,&QShortcut::activated,&dest,[map,&dest]{
+            if(dest.currentIndex()>=0)map->menu(dest.currentData().toString(),dest.mapToGlobal(dest.rect().center()));
+        });
+    }
     QObject::connect(&link,&QPushButton::clicked,&d,connectDoor);
     refresh();
     auto &buttons=d.control<QDialogButtonBox>(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);

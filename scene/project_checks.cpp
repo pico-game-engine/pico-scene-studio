@@ -1,4 +1,5 @@
 #include "project_assets.hpp"
+#include "adventure_items.hpp"
 #include "project_checks.hpp"
 #include "graph_checks.hpp"
 #include "play_collision.hpp"
@@ -171,6 +172,26 @@ QList<Issue> projectIssues(const QString &project,const QString &file,const Scen
                 continue;
             }
         }
+        // A 3D lock can use a key made in a tile level or an adventure.
+        for(auto spot:room.adventure.value("spots").toArray())
+            for(auto rule:spot.toObject()["rules"].toArray()) {
+                auto row=rule.toArray();
+                for(auto token:row.at(2).toString().split(' ',Qt::SkipEmptyParts))
+                    if(king::itemToken(token))items.insert(token);
+                auto result=row.at(4).toObject()["result"].toString();
+                if(king::itemToken(result))items.insert(result);
+            }
+        for(auto value:room.tiles?room.tiles->rules:room.rules) {
+            const auto row=value.toArray();
+            for(int i=3;i+1<row.size();i+=2) {
+                auto op=row[i].toString(),arg=row[i+1].toString();
+                if(op=="give") items.insert(arg);
+                if((op=="grant" && !arg.contains("=arg.")) || op=="trade") items.insert(arg.section('|',-1).section('=',0,0));
+                if(op=="call") for(auto value:arg.section('|',1,1).split(','))
+                    if(value.startsWith("item@")) items.insert(value.mid(5));
+                if(op=="loot") for(const auto &item:arg.split('|')) items.insert(item);
+            }
+        }
         if(room.tiles) {
             // The open scene is already checked against its live graph draft.
             if(path!=here) {
@@ -207,15 +228,6 @@ QList<Issue> projectIssues(const QString &project,const QString &file,const Scen
                 finding.location=path+" · "+finding.location;
                 finding.path=path;
                 out<<finding;
-            }
-        }
-        for(auto value:room.rules) {
-            const auto row=value.toArray();
-            for(int i=3;i+1<row.size();i+=2) {
-                auto op=row[i].toString(),arg=row[i+1].toString();
-                if(op=="give") items.insert(arg);
-                if(op=="grant" || op=="trade") items.insert(arg.section('|',-1).section('=',0,0));
-                if(op=="loot") for(const auto &item:arg.split('|')) items.insert(item);
             }
         }
         PlayWorld single;

@@ -3,7 +3,7 @@
 
 namespace logic {
 inline QString appendLayer(Graph &draft,GameKind kind,const QString &trigger,const QString &op,const QString &value) {
-    QJsonArray rows{QJsonArray{trigger,"always","",op,value}};
+    QJsonArray rows{QJsonValue(QJsonArray{trigger,"always","",op,value})};
     auto issue=validateRules(rows,kind);
     if(!issue.isEmpty()) return issue;
     QPointF origin;

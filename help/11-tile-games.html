@@ -3,15 +3,29 @@
 <head><meta charset="utf-8"><title>Paint a 2D tile map and build a collection game</title></head>
 <body>
 <h1>Paint a 2D tile map and build a collection game</h1>
+<p><a href="66-beat-foundry.html">Play Beat Foundry, draw a rhythm chart and record MIDI taps</a>.</p>
+<h2>Preview and cancel a brush stroke</h2>
+<ol>
+<li>Open <b>Project → Examples… → Gem Trail</b>. Move the brush across the map. Mint marks an available cell. Red explains a protected start or patrol route.</li>
+<li>Drag with the left button to paint, or the right button to erase. Press <b>Esc</b> before releasing to discard the entire preview. <b>Shift+right-click</b> still opens the brush menu.</li>
+<li>Repeat the stroke and release. An amber border marks the last cell. One <b>Undo</b> restores the previous map. <b>Redo</b> puts the stroke back.</li>
+</ol>
 <p><a href="43-audio-studio.html">Compose music and sound effects in Audio Studio</a> and add them to the scene.</p>
+<p>To start empty, choose <b>Project → New Game… → 2D Tile Map</b>, enter a name and click <b>Create Project</b>. The grid has one player start and no artwork. Until you draw the sprites in <b>Game and sprites…</b>, the editor marks the player with P, gems with * and painted tiles with their number on the active layer. These guides disappear in Play. For a working example, follow the steps below.</p>
 <p>In Gem Trail you move one tile at a time and win by collecting every gem. The starter gives you a complete 12 × 10 map with four gems. Try the opening move before changing the layout.</p>
 <h2>Start a project and collect the first gem</h2>
 <ol>
-<li>Choose <b>Project → New 2D Collection Game…</b>. Give the project a fresh folder such as <b>GemTrail</b>. The <b>Tile Map</b> tab shows the brushes and the player starts near the upper-left corner.</li>
+<li>Choose <b>Project → Examples… → Gem Trail</b>. Give the project a fresh folder such as <b>GemTrail</b>. Click <b>Create Copy</b>. The <b>Tile Map</b> tab shows the brushes and the player starts near the upper-left corner.</li>
 <li>Click <b>Play Scene</b> or press <b>F5</b>. At the title screen, the status bar says <b>Enter to start</b>. Press <b>Enter</b> to see the movement controls. Walk three tiles to the right using the arrow keys or <b>D</b>. The gem disappears and the score reads <b>1 / 4</b>.</li>
 <li>Press <b>F5</b> to pause or resume. Click <b>Stop</b> to return to the map. The brush instructions return and all four gems are ready for the next run.</li>
 </ol>
 <p><img src="images/gem-trail-editor.png" width="600" alt="Gem Trail in the editor with Tile Map and Gameplay tabs, tile brushes, player start, walls and four gems"></p>
+<h2 id="generated">Generate a tile</h2>
+<ol>
+<li>Open <b>Tile Map → Game and sprites…</b>. Choose <b>Tile 8</b> under <b>Sprite</b> and click <b>Generate tile…</b>. Shift+F10 on the frame selector or pixel grid also offers the command. Right-drag still erases.</li>
+<li>Find <b>Lantern</b> and press Enter. Click <b>Generate → Use Model</b>. Studio renders the model from the front and fits it to the 8 × 8 palette. Adjust individual pixels in Sprite Animator.</li>
+<li>Press <b>Apply</b> to return to the tile draft. Press <b>OK</b> to commit or <b>Cancel</b> to leave the game untouched. Undo restores the previous tile.</li>
+</ol>
 <h2 id="goal">Win by reaching an exit</h2>
 <ol>
 <li>In Gem Trail, choose <b>Tile Map → Game and sprites…</b>. Set <b>Win condition</b> to <b>Rules</b>. Enter <b>Reach the exit</b> in <b>Objective</b> and click <b>OK</b>.</li>
@@ -73,6 +87,12 @@
 <li>Choose <b>Gem</b> and click an empty tile beside the player. The gem count increases. Choose <b>Player start</b> and click a different floor tile to move the spawn. The old start becomes floor.</li>
 <li>Leave a path from the start to each gem. Press <b>F5</b>. If a gem is unreachable, the editor tells you how many are cut off. Right-drag through the barrier to open a passage and try again. Players can walk up, down, left and right.</li>
 </ol>
+<h2>Animate a gem on the frame strip</h2>
+<ol>
+<li>Open <b>Game and sprites…</b> and select <b>Gem · frame 2</b>. Click <a href="57-sprite-animator.html">Sprite Animator…</a> or right-click the Sprite selector. The pixel grid keeps right-drag to erase. Use Menu or Shift+F10 there for the editor command.</li>
+<li>The painter opens in a dock beside the map. When both panels share an edge, the game form temporarily hides. Press <b>N</b> to see the previous frame, draw a highlight and watch the two frames alternate. Click <b>Apply</b> to return to the form, then <b>OK</b> to keep the change. The player, gem and tile slots stay fixed.</li>
+</ol>
+<p><img src="images/sprite-gem.png" width="680" alt="The second gem frame selected in Sprite Animator, with the tile palette and playback preview"></p>
 <h2>Draw a two-frame sprite and change the title</h2>
 <p>Keep one <b>Game and sprites</b> form open while drawing. If another edit changes the sprite frames, settings or map size, reopen the form to load those changes. Painting on the map while the form is open keeps your brush strokes.</p>
 <ol>

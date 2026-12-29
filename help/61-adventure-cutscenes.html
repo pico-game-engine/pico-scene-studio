@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Adventure cutscenes — time the King’s transformation, particles, sound and puzzle rewards</title></head>
+<body>
+<h1>Time the royal spell</h1>
+<ol>
+<li>Choose <b>Project → A Slightly Dead King Project…</b>. In <b>01 Throne Room</b> choose <b>Adventure → Cutscene Editor</b>. On a narrow ribbon look under <b>More…</b> or search for <b>Cutscene Editor</b> with Ctrl+Shift+P.</li>
+<li>Select <b>A slightly fatal spell</b>. Drag the slider or type <b>1080</b> in the playhead field and press Enter. The King becomes a skeleton as the particles, flash and camera shake start. Scrubbing is silent. Step one frame to the right for the view below.</li>
+<li>Select <b>Swap</b> on the Event track. Move its <b>At</b> time to 960 ms. The transformation now happens one frame earlier. Drag the starts of Particles, Flash, Shake and Chime to the same time if you want them to move with it. Return to zero and choose <b>Play</b>.</li>
+<li>Choose <b>Cancel</b> to keep the original timing or <b>Apply</b> to commit the change. Press F9, start a new game and advance to the eighth page. Watch the spell or press Enter to move on. Esc skips the opening.</li>
+</ol>
+<p><img src="images/adventure-cutscene.png" width="880" alt="The shared Cutscene Editor under the Throne Room with a preview of the skeleton, spell rings and timed flash and sound tracks"></p>
+<p>The King’s opening has a dedicated painted stage. Keep one Swap event with at least one frame before it and two frames from the swap to the end. An older King project can use <b>Add spell</b> to start editing the original transformation. Removing the opening sequence restores the built-in timing.</p>
+<h2>Share a puzzle reward</h2>
+<ol>
+<li>In the room’s <b>Interactions</b> list right-click <b>Candles → Take some wax</b> and choose <b>Edit cutscene…</b>. Menu or Shift+F10 opens the same menu. You can also start from the interaction in the Node Editor or the hotspot’s <b>Edit cutscene</b> submenu in Project Explorer.</li>
+<li>Open <b>Play after</b> on <b>Into the royal pockets</b>. Both <b>Take some wax</b> and <b>Pull its beak</b> are checked. The action gives Pip the item once. The sequence shows him pocketing it and plays a brief flash and chime at 600 ms.</li>
+<li>Click the Dialogue cue and edit <b>Line</b>. Choose <b>Apply</b>, then F5. At the candles press Enter, Down, Enter and finish the conversation. Wait for the new line or skip with Enter or Esc. Press I to see one piece of wax. Movement also interrupts the reward.</li>
+</ol>
+<p>Uncheck an action to detach that use. Uncheck every use before choosing <b>Remove cutscene</b>. Use <b>Undo</b> or <b>Redo</b> in the dock while editing. After Apply use the editor’s Undo. Copying a room carries its rewards and their links with it.</p>
+<h2>Make a reward in your own room</h2>
+<ol>
+<li>In an <a href="56-adventure.html">adventure room</a> with a character and an action, choose <b>Add cutscene</b>, enter a name and set its duration. Each frame lasts 120 ms.</li>
+<li>Choose a track beside <b>Add cue</b>. Try <b>Actor</b> for a hop, <b>Expression</b> for a reaction and <b>Animation</b> for a pose or a <a href="59-character-motion.html">linked animation</a>. Choose the actor on the <b>Cue</b> tab. Add a <b>Dialogue</b> line above the scene. The preview uses the room’s starting positions.</li>
+<li>Use <b>Effect</b> for particles or a one-frame flash. Add <b>Camera</b> for shake, <b>Sound</b> for a chime or <b>Event</b> for a marker. Keep cues on the same track apart. Flash and particles can overlap. Markers report timing without changing inventory.</li>
+<li>Check an action in <b>Play after</b> and click <b>Apply</b>. Use actions that stay in this room. The sequence runs after the action and before any replies. Test with F5, then save.</li>
+</ol>
+<p>Drag the dock edge for more space or scroll inside it. Click the ruler to seek, drag a cue to move it or drag an edge to trim. Focus the timeline and use Left and Right to step, Up and Down to select, Space to play or pause, Insert to add, F2 to edit and Delete to remove a cue. Right-click or Shift+F10 opens the cue menu.</p>
+<p>Hiding the dock pauses playback and keeps edits. If the room changed, undo that change or cancel the draft and reopen it. See <a href="54-cutscenes.html">tile and 3D cutscenes</a> and <a href="51-mcp.html#cinematics">MCP operations</a>.</p>
+</body></html>

@@ -26,6 +26,85 @@ source.body = [f for f in source.body if isinstance(f, ast.FunctionDef)
 exec(compile(source, str(runtime), "exec"), env)
 exec((root / "scene/gameplay.py").read_text(), env)
 
+# Exercise the SD player's actual board selection, aliases and legacy fallback.
+import sys
+from unittest.mock import patch
+player=dict(_ending="",TARGET_BOARD=3,TARGET_SIZE=None,TARGET_GRAYS=0,
+            BUTTON_UP=0,BUTTON_DOWN=1,BUTTON_RIGHT=2,BUTTON_LEFT=3,BUTTON_CENTER=4)
+exec((root/"scene/gameplay.py").read_text(),player)
+events=[]
+player.update(_board_inputs=lambda board:{16:"Jump",43:"Jump"} if board==3 else {4:"Use"},
+              _trigger=lambda vm,event:events.append(event))
+draw=SimpleNamespace(size=SimpleNamespace(x=320,y=320))
+boards=SimpleNamespace(BOARD_ID=3,is_circular=lambda board:False)
+with patch.dict(sys.modules,{"picoware_boards":boards}):
+    player["_configure_display"](draw)
+    for code in (16,43,-1,-1):
+        assert player["_input"](None,code)==(code!=-1)
+    assert events==["pressed:Jump","held:Jump","held:Jump","released:Jump"],events
+    boards.BOARD_ID=9
+    player["_configure_display"](draw)
+    player["_bindings"].update(Center="Legacy",Up="Move")
+    for code in (4,0,-1):
+        player["_input"](None,code)
+    assert events[4:]==["pressed:Use","held:Use","released:Use","pressed:Move","held:Move","released:Move"]
+
+# The PicoCalc FIFO has explicit press/hold/release edges. Its usual
+# vm.button path discards key-up and returns -1 between driver polls.
+def check_keyboard():
+    events, polling, fifo, buttons = [], [], [], []
+    def frame(vm, button=None):
+        if button is None: button=vm.button
+        buttons.append(button)
+        game["_input"](vm,button)
+    game=dict(_ending="",BUTTON_BACK=5,BUTTON_CENTER=4,BUTTON_LEFT=3,BUTTON_RIGHT=2,
+              BUTTON_UP=0,BUTTON_DOWN=1,run=frame,stop=lambda vm:None)
+    exec((root/"scene/gameplay.py").read_text(),game)
+    exec((root/"scene/picocalc_keys.py").read_text(),game)
+    game.update(_project_keys={16:"Jump",43:"Jump",73:"Drop",107:"Menu"},
+                _trigger=lambda vm,event:events.append(event))
+    codes={ord("j"):16,32:43,0xd4:73,0x08:5,0xe7:107}
+    vm=SimpleNamespace(input_manager=SimpleNamespace(key_to_button=lambda code:codes.get(code,-1)),button=-1)
+    def play(*words):
+        fifo.extend(words)
+        for word in words:game["run"](vm)
+        assert not fifo
+    modules={"picoware_boards":SimpleNamespace(BOARD_ID=3),
+             "picoware_keyboard":SimpleNamespace(set_background_poll=polling.append),
+             "picoware_southbridge":SimpleNamespace(read_keyboard=lambda:fifo.pop(0))}
+    with patch.dict(sys.modules,modules):
+        play(0x16a,0,0x26a,0,0x36a)
+        assert events==["pressed:Jump"]+["held:Jump"]*4+["released:Jump"],events
+        events.clear()
+        play(0x16a,0x120,0x36a,0,0x320)
+        assert events==["pressed:Jump"]+["held:Jump"]*4+["released:Jump"],events
+        events.clear()
+        play(0x1d4,0x3d4,0x1a5,0x137,0x3a5,0x337)
+        assert events==["pressed:Drop","held:Drop","released:Drop","pressed:Menu","held:Menu","held:Menu","released:Menu"]
+        play(0x108)
+        assert buttons[-1]==5 and polling==[False,True]
+        game["stop"](vm)
+        events.clear()
+        for edge in ((1,16,16),(0,0,-1),(0,0,-1),(3,16,-1)):
+            game["run"](vm,edge)
+        assert events==["pressed:Jump"]+["held:Jump"]*3+["released:Jump"]
+        assert polling==[False,True]
+        play(0)
+        game["stop"](vm)
+        assert polling==[False,True,False,True]
+        try:
+            game["run"](vm)  # Simulate a driver exception on an empty test FIFO.
+        except IndexError:
+            pass
+        else:
+            raise AssertionError("Driver error was swallowed")
+        assert polling[-2:]==[False,True]
+        modules["picoware_boards"].BOARD_ID=9
+        vm.button=16
+        game["run"](vm)
+        assert buttons[-1]==16 and len(polling)==6
+check_keyboard()
+
 # Music and FX use independent clocks, even with no sound device.
 audio_rules = [
     ["start","always","","musicOnce","Intro|100|262,330,392,0"],
@@ -59,6 +138,124 @@ fire(None,"start")
 fire(None,"stop")
 assert "sound" not in env["_tracks"] and "music" in env["_tracks"]
 env["_reset_logic"]()
+# One beat of intro, four bars repeated ten times, then a one-pass cue.
+# Compare deadlines on either side of every fractional beat, including ties.
+timed = "Test|T1|500123:1:5|0,1,1,1,1,2|441:480;330:1920;660:480"
+env["_audio_action"](None,"music",timed)
+track = env["_tracks"]["music"]
+start = now
+assert env["_score_note"](track,0,True)==(441,501)
+for i in range(1,162):
+    due = (i*500123+999)//1000
+    now = start+due-1
+    env["_tick_timers"](None)
+    assert env["_counters"].get("beats",0)==i-1
+    now += 1
+    env["_tick_timers"](None)
+    env["_tick_audio"](None)
+    assert env["_counters"]["beats"]==i
+    assert env["_score_note"](track,due,True)[0]==330
+    if i%4==1:
+        assert track[2]==((i+4)*500123+999)//1000
+assert env["_score_note"](track,(17*500123+999)//1000,False)[0]==660
+hold=env["_track_data"]("Tie|T1|500123:0:2|0,1|441:1920;-441:480")
+assert env["_score_note"](hold,0,False)==env["_score_note"](hold,2001,False)==(441,2501)
+env["_audio_action"](None,"musicOnce","End|T1|500123:0:1|0|660:480")
+now+=500
+env["_tick_timers"](None)
+assert env["_music"]
+now+=1
+env["_tick_timers"](None)
+assert not env["_music"] and env["_counters"]["songs"]==1
+env["_reset_logic"]()
+# The tile game polls audio during dialogue without advancing rule timers.
+# A final fixed step owns the speaker until its deadline. A finished timeline
+# must release it even when the fxEnd rule cannot run yet.
+def mixed_audio():
+    from unittest.mock import patch
+    clock = 0
+    calls, events = [], []
+    vm = SimpleNamespace(audio=SimpleNamespace(play_note=lambda hz:calls.append((clock,hz))), button=0)
+    player = dict(ticks_ms=lambda:clock, ticks_diff=lambda a,b:a-b, ticks_add=lambda a,b:a+b)
+    exec((root/"scene/gameplay.py").read_text(),player)
+    tile = ast.parse((root/"scene/tile_app.py").read_text())
+    tile.body = [f for f in tile.body if isinstance(f,ast.FunctionDef) and f.name=="run"]
+    exec(compile(tile,"tile_app.py","exec"),player)
+    player.update(_pico_tones=True,_trigger=lambda vm,event:events.append(event),_mode="walking",_ending="",
+                  _dialogue=["talk"],_choose=lambda *args:False,_center_held=False,BUTTON_CENTER=1,BUTTON_BACK=2)
+    with patch.dict("sys.modules",{"picoware.system.audio":SimpleNamespace(AudioNote=lambda hz,*args:hz)}):
+        for fx in ("Hit|200|880","Hit|T1|500000:0:1|0|880:192"):
+            calls.clear()
+            events.clear()
+            player["_audio_action"](vm,"music","BG|T1|500000:0:1|0|441:480")
+            clock+=50
+            player["_audio_action"](vm,"sound",fx)
+            start=clock
+            for dt in (16,100,199):
+                clock=start+dt
+                player["run"](vm)
+                assert calls[-1]==(start,880)
+            clock=start+200
+            player["run"](vm)
+            assert calls[-1]==(clock,441) and "sound" not in player["_tracks"]
+            assert not events
+            player["_advance_audio_clock"](vm)
+            player["_advance_audio_clock"](vm)
+            assert events==["fxEnd"]
+            player["_audio_action"](vm,"stopMusic","")
+mixed_audio()
+
+def playback_controls(speaker):
+    clock=0
+    events=[]
+    game=dict(ticks_ms=lambda:clock,ticks_add=lambda a,b:a+b,ticks_diff=lambda a,b:a-b)
+    exec((root/"scene/gameplay.py").read_text(),game)
+    game.update(_ending="",_pico_tones=True,_trigger=lambda vm,key:events.append(key))
+    vm=SimpleNamespace(audio=SimpleNamespace(volume=80,play_note=lambda note:None) if speaker else None)
+    def advance(ms):
+        nonlocal clock
+        clock+=ms
+        game["_advance_audio_clock"](vm)
+        game["_tick_audio"](vm)
+    def play(op,arg=""):
+        return game["_audio_action"](vm,op,arg,"start")
+    with patch.dict(sys.modules,{"picoware.system.audio":SimpleNamespace(AudioNote=lambda hz,*args:hz)}):
+        play("music","A|100|440,330")
+        play("keepMusic","on");play("musicMarker","2");play("fadeIn","400")
+        play("queueMusic","B|100|220")
+        advance(200)
+        assert game["_mix"]["gain"]==50
+        if speaker: assert vm.audio.volume==40
+        play("pauseMusic");advance(1000)
+        if speaker: assert vm.audio.volume==80
+        game["_leave_room"]()
+        play("music","A|100|440,330")
+        assert game["_audio_clock"]["music"][1]==200
+        play("resumeMusic");advance(600)
+        assert events.count("musicCue")==1
+        advance(800)
+        assert game["_music"]=="B|100|220"
+        play("fadeOut","200");advance(100);advance(100)
+        assert not game["_music"] and events.count("musicCue")==1
+        if speaker: assert vm.audio.volume==80
+        play("musicOnce","A|100|440");play("queueMusic","B|100|220")
+        advance(100)
+        assert game["_music"]=="B|100|220" and events.count("musicEnd")==1
+        play("fxPriority","5");play("fxCooldown","500");play("sound","Coin|200|880")
+        assert play("sound","Step|100|110")=="fxSkipped"
+        play("fxPriority","6")
+        assert play("sound","Door|100|220")=="fxInterrupted"
+        play("fxPriority","6");play("fxRepeat","ignore")
+        assert play("sound","Door|100|220")=="fxSkipped"
+        advance(200)
+        assert play("sound","Coin|200|880")=="fxSkipped"
+        advance(300)
+        assert play("sound","Coin|200|880") is None
+        play("stopSound");play("stopMusic")
+        assert not game["_tracks"] and not game["_audio_clock"] and not game["_tone"]
+for speaker in (False,True):
+    playback_controls(speaker)
+
 audio_calls = [
     ["pickup","always","","call","rewardAudio|music@Loop@125@262.0.330.392,fx@Coin@80@784.1047|local.played"],
     ["function:rewardAudio|theme:music,jingle:fx|bool","always","","music","arg.theme"],
@@ -162,7 +359,7 @@ for tiles in (False,True):
                        _objectives={"watch":"Look out"},_tracked="watch",_quantities={"Key":2},
                        FLOW={"next":{"kind":"level","scene":destination,"carry":carry,"map":{}}},
                        _level_stop=lambda vm:inventory.clear(),_draw=lambda vm:None,_trigger=lambda *args:None)
-        def load_level(vm):
+        def load_level(vm, in_flow=False):
             session["_reset_logic"]()
             session["_inherit"](inventory)
         session["_level_start"]=load_level
@@ -190,7 +387,7 @@ for action, expected in [("finish", "Completed"), ("fail", "Failed"), (None, "Fa
                           due=0, shield=1)
     env.update(_arena=arena, _failed=False, _ending="", _previous=0,
                _logic=[["damage", "shield", "0", action, "Done"]] if action else [],
-               _visit=lambda vm, choice: result.append(choice))
+               _visit=lambda vm, choice, key: result.append(choice))
     vm = SimpleNamespace(button=2,audio=None)
     arena.update(False, vm)
     env["run"](vm)
@@ -269,6 +466,29 @@ assert rules(vm,"start",[["start","always","","toggleSolid",1],
                          ["start","always","","toggleEnabled",0]],0,items)
 assert blocked(3,0) and not env["_invisible"] and not env["_disabled"]
 assert not rules(vm,"signal:s",[["signal:s","always","","emit","s"]],0,items)
+# Count signals separately from their trigger, and drain accepted work on overflow.
+for burst in (31,32,33):
+    rows=[["start","always","","emit","ping"]]*burst+[["signal:ping","always","","add","seen=1"]]
+    env["_counters"]["seen"]=0
+    assert rules(vm,"start",rows,0,items)==(burst<=32)
+    assert env["_counters"]["seen"]==min(32,burst)
+# All outputs of one gate share its first admission. Neither nested calls nor
+# the next event may enter it again. A failed chain leaves the cooldown ready.
+branches=[["start","once","paid","call","nested"],
+          ["function:nested","once","paid","add","unexpected=1"],
+          ["start","once","paid","add","award=1"],
+          ["start","once","paid","add","bonus=1"]]
+for _ in range(2):
+    assert rules(vm,"start",branches,0,items)
+assert env["_counters"]["award"]==env["_counters"]["bonus"]==1 and "unexpected" not in env["_counters"]
+conditions=[["AND","flag","armed"],["AND","cooldown","delay=500"]]
+retry=[["start","chain",conditions,"add","success=1"]]
+assert rules(vm,"start",retry,0,items) and "delay" not in env["_timers"]
+env["_flags"].add("armed")
+assert rules(vm,"start",retry,0,items) and "delay" in env["_timers"]
+assert rules(vm,"start",retry,0,items) and env["_counters"]["success"]==1
+env["_flags"].remove("armed")
+del env["_timers"]["delay"]
 assert not rules(vm,"start",[["start","always","","trade","Key=2|Coin=3"]],0,items)
 assert items=={"Key"} and env["_message"]=="Need Key=2"
 
@@ -527,3 +747,135 @@ for question in ("step", "pickup", "enter:2,1,1,1"):
     play_button(2)
     assert env["_mode"]=="won" and env["_ending"]=="Through the gate"
     assert env["_score"]==1 and not env["_pending_tile"] and env["_items"]=={"Pass"}
+
+# Storage mode follows the running board and actual free heap. Exercise the
+# player's seek, eviction and collision paths without requiring native drawing.
+from binascii import a2b_base64, b2a_base64
+from io import BytesIO
+from struct import pack, unpack_from
+import gc
+
+with patch.dict(sys.modules, {"picoware_boards": boards}):
+    for capable,free,stream in [(False, 2000000, True),(True, 120000, True),(True, 2000000, False)]:
+        boards.BOARD_HAS_PSRAM=capable
+        with patch.object(gc,"mem_free",return_value=free,create=True):
+            player["_configure_display"](draw)
+            assert player["_sd_stream"] is stream
+
+storage=dict(json=json, _mono=False, _sd_stream=True, _recent_frames=[], _PALETTE=(0,1,2,3))
+for path in [tiles,runtime]:
+    functions=ast.parse(path.read_text())
+    functions.body=[f for f in functions.body if isinstance(f,ast.FunctionDef)]
+    exec(compile(functions,str(path),"exec"),storage)
+with TemporaryDirectory() as work:
+    data=Path(work)/"demo.dat"
+    frames=[str(i%3+1)*64 for i in range(18)]
+    data.write_bytes(b"".join(b"#@tile "+frame.encode()+b"\n" for frame in frames))
+    storage.update(_DATA_FILE=str(data),_sprites=[i*72 for i in range(len(frames))],mem_free=lambda:65536)
+    files=[]
+    for i in [0,1,2,3,4,0,5,1]:
+        assert storage["_sprite_spans"](i,files)==storage["_spans"](frames[i])
+        assert len(storage["_recent_frames"])<=4
+    storage["mem_free"]=lambda:100000
+    for i in range(18):
+        assert storage["_sprite_spans"](i,files)==storage["_spans"](frames[i])
+    assert [entry[0] for entry in storage["_recent_frames"]]==list(range(17,1,-1))
+    storage["mem_free"]=lambda:50000
+    storage["_sprite_spans"](0,files)
+    assert len(storage["_recent_frames"])==16 and storage["_recent_frames"][0][0]==0
+    assert len(files)==1
+    files[0].close()
+    batches=b'#@batch [0,-1,"first"]\n#@batch [1,-1,"second"]\n'
+    source=BytesIO(batches)
+    span=storage["_geometry"](source,len(batches))
+    assert span==(0,len(batches)) and source.tell()==len(batches)
+    storage.update(_mesh=lambda s:s, _hidden={0}, _invisible=set(), _mesh_cache={}, _cache_left=512,
+                   _unpack=lambda s:s, _mesh_from_data=lambda data:data, mem_free=lambda:100000)
+    assert list(storage["_stream_batches"](source,span))==[(1,-1,"second")]
+    # Only the visible batch is pinned. Revealing the first must still read it.
+    assert list(storage["_mesh_cache"])==[batches.index(b"\n")+1]
+    single=(0,batches.index(b"\n")+1)
+    storage["_hidden"].clear()
+    assert list(storage["_stream_batches"](source,single))==[(0,-1,"first")]
+    assert list(storage["_stream_batches"](BytesIO(),single))==[(0,-1,"first")]
+    assert list(storage["_stream_batches"](BytesIO(),span))==[(0,-1,"first"),(1,-1,"second")]
+    storage["_mesh_cache"].clear()
+    assert storage["_cache_left"]==0
+    assert len(list(storage["_stream_batches"](source,span)))==2 and not storage["_mesh_cache"]
+    storage.update(_cache_left=256,_unpack=lambda s:s*38)
+    assert len(list(storage["_stream_batches"](source,span)))==2 and not storage["_mesh_cache"]
+    # A fragmented heap can reject one decode even with space left in the
+    # room budget. Replay that batch once without losing or doubling faces.
+    recovered=[]
+    def tight_heap(encoded):
+        recovered.append(encoded)
+        if encoded=="second" and storage["_mesh_cache"]:
+            raise MemoryError("no contiguous block")
+        return encoded
+    storage.update(_cache_left=1024, _unpack=tight_heap, collect=gc.collect)
+    assert list(storage["_stream_batches"](source,span))==[(0,-1,"first"),(1,-1,"second")]
+    assert recovered==["first","second","second"]
+    assert not storage["_mesh_cache"] and storage["_cache_left"]==0
+    def exhausted(encoded):
+        recovered.append(encoded)
+        raise MemoryError("still full")
+    storage.update(_unpack=exhausted, _mesh_cache={999:None})
+    recovered.clear()
+    source.seek(0)
+    try:
+        list(storage["_stream_batches"](source,span,False))
+        raise AssertionError("an exhausted heap must fail")
+    except MemoryError:
+        assert recovered==["first","first"]
+    storage["_sd_stream"]=False
+    source.seek(0)
+    assert storage["_geometry"](source,len(batches))==[(0,-1,"first"),(1,-1,"second")]
+    # Two packed BSP blocks, a partial last block, one empty span and a
+    # nonzero room offset. Walk the actual player in both storage modes.
+    room = bytearray(b"other room\n#@nodes [17]\n")
+    for first in (0, 16):
+        block, payload = bytearray(), bytearray()
+        for i in range(first, min(first+16, 17)):
+            start = len(payload)
+            if i != 7:
+                payload.extend(('#@batch [%d,-1,"mesh%d"]\n' % (i, i)).encode())
+            block.extend(pack("<ffffiiII", 1, 0, 0, 0, i+1 if i<16 else -1, -1, start, len(payload)))
+        room.extend(b'#@tree ["'+b2a_base64(block).strip()+b'"]\n'+payload)
+    data.write_bytes(room+b"#@end\n")
+    drawn = []
+    noop = lambda *a: None
+    draw = SimpleNamespace(size=SimpleNamespace(x=320,y=320), fill_screen=noop,fill_rectangle=noop,swap=noop)
+    storage.update(ROOMS={"room":11}, a2b_base64=a2b_base64, unpack_from=unpack_from,
+                   _cache_left=0, _mesh_cache={}, _hidden={8}, _invisible=set(),
+                   _unpack=lambda s:s, _mesh_from_data=lambda s:s, _level=SimpleNamespace(
+                       render_3d_sprite=lambda mesh,*a:drawn.append(mesh)),
+                   _x=1, _z=0, _heading=0, _eye_height=1, _levels=False, _arena=None,
+                   _ground=None, _terrain=[], _models={}, _billboards={}, _inventory=set(),
+                   _budget=False, _profile=None, _rt=None, _draw_hud=noop, _draw_dialogue=noop,
+                   _overlay=noop, ticks_ms=lambda:0,ticks_diff=lambda a,b:a-b,cos=cos,sin=sin,
+                   Vector=lambda x,y:SimpleNamespace(x=x,y=y))
+    for streaming in (True,False):
+        storage["_sd_stream"]=streaming
+        storage["_read_room"]("room")
+        assert len(storage["_batches"])==(2 if streaming else 17)
+        drawn.clear()
+        storage["_render_room"](draw)
+        assert drawn==["mesh%d"%i for i in range(17) if i not in (7,8)]
+    # Mesh-only actors need no per-frame SD open. A single paged shape
+    # among them must still supply an open stream to the renderer.
+    sources=[]
+    with patch.dict(storage, _sd_stream=True, _batches=[], _models={0:0,1:1},
+                    _buffers={0:("mesh",None),1:("other",None)},
+                    _draw_scene=lambda draw,source=None:sources.append(source is not None and not source.closed)):
+        storage["_render_room"](draw)
+        storage["_buffers"][1]=(None,None)
+        storage["_render_room"](draw)
+        assert sources==[False,True]
+    # The first chunk misses. Only the second intersects the player's radius.
+    data.write_bytes(batches)
+    faces={"first":pack("<9fH",4,0,4,5,1,4,4,1,5,0),"second":pack("<9fH",0,0,0,1,1,0,0,1,1,0)}
+    storage.update(_unpack=faces.get,unpack_from=unpack_from,_hidden=set(),_arena=None,
+                   _rt=None,_pages={},_terrain=[],_solid={},_events={},_scale={},_yaw={})
+    for geometry in [span,b"".join(faces.values())]:
+        storage["_objects"]=[(0,0,(0,0,0),(5,1,5),0,geometry)]
+        assert storage["_blocked"](.3,.3) and not storage["_blocked"](2,2)

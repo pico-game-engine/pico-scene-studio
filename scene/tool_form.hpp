@@ -20,8 +20,8 @@
 class ToolShelf final : public QTabWidget {
 public:
     CanvasPanel *panel;
-    explicit ToolShelf(QMainWindow *host,QString title="Tools") {
-        setObjectName("StudioTools");
+    explicit ToolShelf(QMainWindow *host,QString title="Tools",QString id="ToolPanel") {
+        setObjectName(id=="ToolPanel"?"StudioTools":id+"Tabs");
         setDocumentMode(true);
         tabBar()->setObjectName("CommandTabs");
         setMovable(true);
@@ -30,7 +30,7 @@ public:
         setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Ignored);
         // The scene and its bottom graph dock share the remaining column.
         host->setCorner(Qt::BottomLeftCorner,Qt::LeftDockWidgetArea);
-        panel=new CanvasPanel(host,title,"ToolPanel",this,CanvasPanel::Position::Tools);
+        panel=new CanvasPanel(host,title,id,this,CanvasPanel::Position::Tools);
         panel->toggleAction()->setEnabled(false);
         connect(this,&QTabWidget::currentChanged,this,[this](int i){
             panel->toggleAction()->setEnabled(i>=0);
@@ -40,8 +40,14 @@ public:
     QDialog *form(int index) const {
         return static_cast<QDialog*>(static_cast<QScrollArea*>(widget(index))->widget());
     }
+    // Workspace preferences survive level changes. A shared file operation
+    // may also have to reload the current scene while its own tab is active.
     void clearTools() {
-        while(count()) form(count()-1)->reject();
+        for(int i=count()-1;i>=0;--i) {
+            if(i>=count())continue;
+            auto *tab=form(i);
+            if(!tab->property("workspaceTool").toBool() && !tab->property("reloadingScene").toBool())tab->reject();
+        }
     }
     void showForm(QDialog *tool) {
         for(int i=0;i<count();++i) if(form(i)==tool) {
@@ -59,6 +65,7 @@ public:
         close->setIcon(studio_icons::glyph(studio_icons::Mark::Close));
         close->setFixedSize(20,20);
         close->setToolTip("Close "+tool->windowTitle());
+        close->setAccessibleName(close->toolTip());
         connect(close,&QToolButton::clicked,tool,&QDialog::reject);
         const int index=addTab(page,tool->windowTitle());
         tabBar()->setTabButton(index,QTabBar::RightSide,close);
@@ -103,6 +110,22 @@ public:
         auto *item=new T(std::forward<Args>(args)...);
         item->setParent(this);
         return *item;
+    }
+    static bool resume(QWidget *owner,const QString &id) {
+        for(auto *w=owner;w;w=w->parentWidget()) {
+            auto *host=qobject_cast<QMainWindow*>(w);
+            if(!host)continue;
+            auto *tabs=static_cast<ToolShelf*>(host->findChild<QTabWidget*>("StudioTools"));
+            if(!tabs)continue;
+            for(int i=0;i<tabs->count();++i) {
+                auto *tab=tabs->form(i);
+                if(tab->objectName()!=id)continue;
+                tabs->showForm(tab);
+                if(auto *field=tab->focusWidget())field->setFocus();
+                return true;
+            }
+        }
+        return false;
     }
     void present() {
         for(auto *w=parentWidget();w;w=w->parentWidget()) {

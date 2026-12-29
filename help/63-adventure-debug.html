@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Debug an adventure — breakpoints, interaction ranges, test inventory and failed dialogue conditions</title></head>
+<body>
+<h1>Find out why a dialogue choice disappeared</h1>
+<p>Open a room and press <b>F7</b> for <b>Debug Scene</b>. Play the room on the canvas while <b>Play Inspector</b> shows the live game and <b>Node Editor → Interactions</b> highlights the last step. Use <b>Adventure → Test</b>, <b>View</b> or Ctrl+Shift+P to find the same commands.</p>
+<h2>Break and repair the candles</h2>
+<ol>
+<li>Make a copy with <b>Project → A Slightly Dead King Project…</b>. In <b>01 Throne Room</b> select <b>Candles → Take some wax</b>. Open <b>Node Editor</b> and select <b>#4 Flag off · wax</b> in the tree.</li>
+<li>Choose <b>Edit node…</b>. In Tools, switch <b>Operation</b> from <b>Require absent</b> to <b>Require</b>. Leave <b>Value</b> on <b>Flag · wax</b> and choose <b>Apply</b>. The action now requires the flag it would set.</li>
+<li>Press <b>F7</b>. Click the number on node <b>#4</b> to arm its red breakpoint. Click the room and press Enter. The green outline stops on <b>Flag on</b>. Look for <b>wax is off · FAIL</b>. Choose <b>Resume</b>. The menu omits Take some wax.</li>
+<li>Choose <b>Stop</b> in Play Inspector. Undo the operation change with Ctrl+Z or edit the condition back to <b>Require absent</b> and click <b>Apply</b>. Changing the room ends the old test and clears its breakpoint.</li>
+<li>Press F7, then Enter. Choose <b>Take some wax</b> and advance both lines. Look for <b>wax</b> under Flags and <b>Wax</b> under Inventory. The flag prevents a second pickup. The item is what Pip carries.</li>
+</ol>
+<p><img src="images/debug-candles.png" width="930" alt="The debugger stopped on the candle condition. Play Inspector shows that wax is off, the condition failed and Pip has no items."></p>
+<h2>Start closer to the problem</h2>
+<ol>
+<li>Open the desired room from Project Explorer or its level tab. Choose <b>Play Inspector</b>. Under <b>Test state…</b> check flags or inventory for the next run. Use <b>Clear test state</b> for a fresh test.</li>
+<li>Choose <b>Room entrance</b> or a step under <b>Start at</b>, then click <b>Start</b>. You can also right-click an action and choose <b>Debug action</b>, or right-click a node and choose <b>Debug from this node</b>. The Menu key and Shift+F10 open item menus.</li>
+<li>A node start moves the player to the interaction and runs its action up to the selected step. Earlier requirements still apply. If the step needs a reply, movement or dialogue to finish, advance it normally. Use <b>Break at</b> for a persistent stop or <b>Breakpoint off</b> to clear it.</li>
+<li>Try starting at <b>#6 Set flag</b> in the repaired puzzle. Advance both lines. Click <b>Step</b> once. The flag is now on and the item has yet to arrive. Choose <b>Resume</b> to give Pip the item.</li>
+</ol>
+<p><b>Step</b> advances to the next node or input boundary. At an input boundary it sends Enter or a 120 ms motion tick. To choose another direction or reply, use <b>Resume</b> and play on the canvas. Use the arrows, Enter, Esc, I, H and M as in Play Room.</p>
+<h2>Read the live state</h2>
+<p><b>Walk area and ranges</b> shades walkable floor green. The white dot marks the player's feet. Blue bars show the horizontal reach of visible interactions. Gold marks the closest usable one. Turn this overlay off to check the artwork.</p>
+<p><b>Live state</b> shows position, clock, flags, inventory, pending effects, actors, poses and current speech. <b>Node history</b> lists up to 64 events, newest first. Choose <b>Show node</b> for the latest event. Double-click a history row or press Enter to locate an earlier step in this room. Its menu also offers <b>Edit node…</b>. To inspect another room's graph, open that room and start a fresh test there.</p>
+<p>Hide Play Inspector to return to editing. Reopen it to continue the same session. <b>Stop</b> discards runtime changes. Debug Scene uses a separate desktop player without a save slot. Test flags, inventory and breakpoints stay out of the project and exported game. Applied node edits use normal project Undo and Save. F5 still plays the room and F9 runs the full game.</p>
+<p>See <a href="37-game-mechanics.html#debug">3D and tile breakpoints</a>, <a href="60-dialogue.html">dialogue conditions</a> and <a href="51-mcp.html#adventure-debug">MCP debugging</a>.</p>
+</body></html>

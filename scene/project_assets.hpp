@@ -23,6 +23,9 @@ QString storeAudioSource(const QString &manifest,const QString &clip,bool fx,con
 QString prepare(const QDir &root);
 QString directory(const QString &manifest,const QString &relative);
 QStringList sources(const QDir &root);
+QString validateCopy(const QString &manifest,Library library);
+QString restoreArchive(const QString &path,const QString &destination,Library library,
+                       const QString &digest,bool confirm,QJsonObject &report);
 QString upgrade(const QString &manifest,const QString &folder,Library library,QString &result);
 
 class Store {
@@ -45,6 +48,7 @@ public:
     QString encodeFlow(QJsonObject &flow);
     QString decodeFlow(QJsonObject &flow);
     QString addModel(const Asset &asset);
+    QString checkGroupName(const QString &name);
     QString save(const QString &kind,const QString &name,const QJsonValue &data);
     QString inspect(const QStringList &scenes,QList<Entry> &entries);
     QString read(const QString &id,QJsonValue &value);
@@ -53,5 +57,5 @@ public:
 using AssetCommand=std::function<QString(const QJsonObject &,QJsonObject &)>;
 QString shareRules(const QString &manifest,const QString &source,const QJsonObject &request,QJsonObject &result);
 QString manage(const QString &manifest,const QJsonObject &request,QJsonObject &result);
-void browse(QWidget *parent,const QString &manifest,std::function<void(const Entry &,const QJsonValue &)> use,AssetCommand command);
+void browse(QWidget *parent,const QString &manifest,std::function<void(const Entry &,const QJsonValue &)> use,AssetCommand command,QString preferred={});
 }

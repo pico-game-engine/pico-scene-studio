@@ -217,8 +217,8 @@ QByteArray Terrain::packed() const {
     return result;
 }
 
-QVector<pico_studio::v3::Face> Terrain::faces() const {
-    QVector<pico_studio::v3::Face> result;
+QVector<pico_studio::v4::Face> Terrain::faces() const {
+    QVector<pico_studio::v4::Face> result;
     result.reserve(2*cells*cells);
     for (const auto &chunk : chunks) result += chunk;
     return result;

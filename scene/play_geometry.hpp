@@ -17,5 +17,8 @@ struct ShadowPatch {
 };
 
 QString encodePlayMesh(const QByteArray &bytes);
+void writePageShape(QTextStream &out,const QVector3D &low,const QVector3D &high,const QByteArray &faces);
+void writeCollider(QTextStream &out,float x,float z,float height,const QVector3D &low,
+                   const QVector3D &high,const QByteArray &faces);
 QVector<ShadowPatch> meshShadows(const QVector<PlayFace> &faces);
 void writePlayGeometry(QTextStream &out, const QVector<PlayFace> &faces, bool shadows);

@@ -8,6 +8,8 @@
 - Optional [libopenmpt](https://lib.openmpt.org/) decodes tracker pattern data and playback timing.
 - Optional [Game Music Emu](https://github.com/libgme/game-music-emu) renders generated VGM register logs.
 - Optional [ALSA](https://www.alsa-project.org/) provides Linux MIDI sequencer ports.
+- [RtMidi](https://github.com/thestk/rtmidi) provides live MIDI for the Windows and macOS packages and optional Linux builds. See the [RtMidi notice](https://github.com/thestk/rtmidi/blob/6.0.0/LICENSE) included in `licenses/RtMidi.txt` in the installed package.
+- Adventure playback, debugging and dialogue previews use a separately installed Python 3 interpreter. The MicroPython compiler `mpy-cross` is a separate tool used for game exports.
 - The optional USB installer runs a separately installed mpremote executable.
 
 Bundled Sprite3D models come from the [Pico Game Engine Studio library](https://github.com/pico-game-engine/studio/tree/5434be5bce533734b5f3fdff8fd6479db2ecc507/library) and Studio starter projects. Imported models remain in the user's library and scenes.

@@ -3,6 +3,7 @@
 #include "gpu_raster.hpp"
 #include <QtMath>
 #include <QPainter>
+#include "canvas_feedback.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -349,7 +350,7 @@ void EditorView::layoutMesh(int index, const Object &object, const Asset &asset,
         surface.width = asset.textureWidth();
         surface.height = asset.textureHeight();
     }
-    const pico_studio::v3::Tilt tilt(object.rotationX, object.rotationZ, object.axisScale());
+    const pico_studio::v4::Tilt tilt(object.rotationX, object.rotationZ, object.axisScale());
     const float yaw = qDegreesToRadians(object.angle);
     const float cs = std::cos(yaw), sn = std::sin(yaw);
     auto world = [&](const float *v) -> QVector3D {
@@ -393,6 +394,40 @@ void EditorView::paint(Game *, Polygon &p) const {
     for (int i = 2; i < p.n; ++i)
         triangle({camera.toView(point(p.p[0])), {}}, {camera.toView(point(p.p[i - 1])), {}},
                  {camera.toView(point(p.p[i])), {}}, s);
+}
+// Trace visible pick IDs after depth testing. This also handles transparent
+// billboards, occlusion and either renderer without touching the game frame.
+void EditorView::paintSelection(QPainter &p,const QRect &target,const QSet<int> &items,bool merge) const {
+    const int w=color.width(),h=color.height();
+    if(items.isEmpty() || target.isEmpty() || !w || !h || ids.size()!=w*h)return;
+    const int last=*std::max_element(items.begin(),items.end());
+    if(last<0)return;
+    QBitArray chosen(last+1);
+    for(int id:items)if(id>=0)chosen.setBit(id);
+    QVector<QLine> edges;
+    QVector<int> above(w,-1);
+    for(int y=0;y<=h;++y) {
+        int left=-1;
+        for(int x=0;x<=w;++x) {
+            const int id=x<w && y<h?ids.at(y*w+x):-1;
+            const int here=id>=0 && id<=last && chosen.testBit(id)?(merge?0:id):-1;
+            if(here!=left)edges.append(QLine(x,y,x,y+1));
+            if(x<w && here!=above[x]) {
+                edges.append(QLine(x,y,x+1,y));
+                above[x]=here;
+            }
+            left=here;
+        }
+    }
+    p.save();
+    p.translate(target.topLeft());
+    p.scale(double(target.width())/w,double(target.height())/h);
+    for(bool shadow:{true,false}) {
+        QPen pen(shadow?QColor("#101b22"):canvas_feedback::selected,shadow?4:2);
+        pen.setCosmetic(true);
+        p.setPen(pen);p.drawLines(edges);
+    }
+    p.restore();
 }
 int EditorView::pick(QPoint p) const {
     return color.rect().contains(p) ? ids[p.y() * color.width() + p.x()] : -1;

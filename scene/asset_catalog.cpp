@@ -108,50 +108,46 @@ void AssetCatalog::manage(bool duplicate) {
     if (!target->contains(key) || (!duplicate && bundledAsset(key))) return;
     const auto original = target->value(key);
     const auto display = assets->currentName();
-    QInputDialog prompt(this);
-    prompt.setWindowTitle(duplicate ? "Duplicate Asset" : "Rename in Library");
-    prompt.setLabelText(duplicate ? "Name for the new library copy" :
-                        "Library name only. Scene objects and source files keep their names.");
-    prompt.setOkButtonText(duplicate ? "Duplicate" : "Rename");
-    prompt.setTextValue(duplicate ? display.left(250) + " copy" : display);
-    if (!prompt.exec()) return;
-    const auto name = prompt.textValue().trimmed();
-    if (name.isEmpty() || name.size() > 255) {
-        QMessageBox::warning(this, prompt.windowTitle(), "Enter a name between 1 and 255 characters.");
-        return;
-    }
-    for (int i = 0; i < assets->count(); ++i) {
-        const auto *item = assets->item(i);
-        if (!duplicate && item->data(Qt::UserRole).toString() == key) continue;
-        if (item->text().section('\n', 0, 0).compare(name, Qt::CaseInsensitive) == 0) {
-            QMessageBox::warning(this, prompt.windowTitle(), "That name is already in the library.");
-            return;
-        }
-    }
-    if (!duplicate) {
-        // Asset names are part of the content hash. A local label must never
-        // change references in a scene, project, undo record or grid placement.
-        QSettings settings("PicoGameEngine", "SceneStudio");
-        if (name == original.name) settings.remove("library/names/" + key);
-        else settings.setValue("library/names/" + key, name);
-        settings.sync();
-        refresh(*target, key);
-        return;
-    }
-    try {
-        // Bundled models have decoded faces but no serialized mesh bytes.
-        Asset copy = original.imported() ? original : author::Document::fromAsset(original).compile(name, false);
-        copy.name = name;
-        const auto id = copy.key();
-        if (bundledAsset(id) || (target->contains(id) && !assets->removed.contains(id)))
-            throw QString("This copy already exists. Choose a different name.");
-        QString error;
-        if (!storeAsset(copy, *target, error)) throw error;
-        assets->categories.assign(id, assets->categories.get(key));
-        refresh(*target, id);
-    } catch (const QString &error) {
-        QMessageBox::warning(this, prompt.windowTitle(), error);
-    }
+    draft_input::text(this,duplicate ? "Duplicate Asset" : "Rename in Library",
+        duplicate ? "Name for the new library copy" : "Library name only. Scene objects and source files keep their names.",
+        duplicate ? display.left(250) + " copy" : display,
+        [this,duplicate,key,display,original](QString name)->QString {
+            if (assets->currentKey()!=key || !target->contains(key) || assets->currentName()!=display)
+                return "The selected asset changed. Reselect it or cancel.";
+            if (name.size()>255) return "Enter a name between 1 and 255 characters.";
+            for (int i = 0; i < assets->count(); ++i) {
+                const auto *item = assets->item(i);
+                if (!duplicate && item->data(Qt::UserRole).toString() == key) continue;
+                if (item->text().section('\n', 0, 0).compare(name, Qt::CaseInsensitive) == 0) {
+                    return "That name is already in the library.";
+                }
+            }
+            if (!duplicate) {
+                // Asset names are part of the content hash. A local label must never
+                // change references in a scene, project, undo record or grid placement.
+                QSettings settings("PicoGameEngine", "SceneStudio");
+                if (name == original.name) settings.remove("library/names/" + key);
+                else settings.setValue("library/names/" + key, name);
+                settings.sync();
+                refresh(*target, key);
+                return {};
+            }
+            try {
+                // Bundled models have decoded faces but no serialized mesh bytes.
+                Asset copy = original.imported() ? original : author::Document::fromAsset(original).compile(name, false);
+                copy.name = name;
+                const auto id = copy.key();
+                if (bundledAsset(id) || (target->contains(id) && !assets->removed.contains(id)))
+                    throw QString("This copy already exists. Choose a different name.");
+                QString error;
+                if (!storeAsset(copy, *target, error)) throw error;
+                assets->categories.assign(id, assets->categories.get(key));
+                refresh(*target, id);
+            } catch (const QString &error) {
+                return error;
+            }
+            return {};
+    });
 }
 
 void AssetCatalog::confirmDelete() {

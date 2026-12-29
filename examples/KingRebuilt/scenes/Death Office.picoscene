@@ -1,0 +1,226 @@
+{
+    "adventure": {
+        "background": "assets/graphics/room4-b3bd60bcb2bf9925.png",
+        "cast": [
+            [
+                10,
+                148,
+                185
+            ]
+        ],
+        "id": 4,
+        "look": [
+            [
+                61,
+                115,
+                "Courtyard",
+                "Pip: That's the way back to the land of the living. You can hear somebody mowing the lawn."
+            ],
+            [
+                34,
+                90,
+                "Iron gate",
+                "Pip: The bars are six inches apart. A ghost could get through easily.|Nigel: They wait. There's a sign."
+            ],
+            [
+                102,
+                46,
+                "Stone column",
+                "Pip: Initials carved by sweethearts. Two dates under each. That's rather nice, actually."
+            ],
+            [
+                146,
+                102,
+                "Forms",
+                "Pip: I filled one of these in when I was eight. The reply came addressed to my estate."
+            ],
+            [
+                125,
+                75,
+                "Green flames",
+                "Pip: Those candles burn cold. They keep the milk beside them."
+            ],
+            [
+                142,
+                143,
+                "Nigel",
+                "Pip: There's a biscuit balanced on his knee. Every time he stamps a form it jumps a little.",
+                "Pip: He's watching me watch the biscuit.|Nigel: It's for half past three."
+            ],
+            [
+                163,
+                37,
+                "Hourglass",
+                "Pip: The sand goes up when Nigel's at lunch.|Nigel: I'm owed time."
+            ],
+            [
+                206,
+                139,
+                "Desk skull",
+                "Pip: He's got a little label under his chin.|Pip: 'If found, please return to the rest of Mr Finch.'"
+            ],
+            [
+                239,
+                95,
+                "Quill",
+                "Pip: It keeps trying to tick the box marked 'Other'. Even when there's no form."
+            ],
+            [
+                197,
+                110,
+                "Ledger",
+                "Pip: Somebody's put a pressed flower between the pages. The stem's still got a little wedding ring on it."
+            ],
+            [
+                239,
+                40,
+                "Skull shelf",
+                "Pip: The one on the left is smiling.|Nigel: His appeal came through this morning."
+            ],
+            [
+                228,
+                71,
+                "Files",
+                "Pip: Births. Deaths. Births again. That's a surprisingly fat folder."
+            ],
+            [
+                273,
+                85,
+                "Little candle",
+                "Pip: That one's been lit for a mouse. I think I like Nigel."
+            ],
+            [
+                296,
+                52,
+                "Bell",
+                "Pip: There's a strip of felt inside it for when somebody dies during the baby's nap."
+            ]
+        ],
+        "name": "Death Office",
+        "spots": [
+            {
+                "name": "Courtyard",
+                "rules": [
+                    [
+                        "Go to Courtyard",
+                        "",
+                        "@1",
+                        ""
+                    ]
+                ],
+                "x": 23
+            },
+            {
+                "name": "Forms",
+                "rules": [
+                    [
+                        "Read a form",
+                        "",
+                        "",
+                        "Pip: 'Are you at present dead? If YES, please explain how you are filling in this form.'|Pip: 'Use a separate sheet for hauntings.'"
+                    ],
+                    [
+                        "Find a queue ticket",
+                        "",
+                        "",
+                        "Pip: 'Ticket dispenser relocated to the golden griffin in the throne room.'|Pip: I wonder which end."
+                    ]
+                ],
+                "x": 77
+            },
+            {
+                "name": "Nigel",
+                "rules": [
+                    [
+                        "Apply for resurrection",
+                        "!licensed",
+                        "applied",
+                        "Nigel: Deceased's name?|Pip: King Reginald.|Nigel: And your relationship to the deceased?|Pip: I'm the reason we're having this conversation.|Nigel: Ah. Professional capacity. Death certificate and queue ticket, please.|Nigel: The dispenser's in the throne room. Mind the beak."
+                    ],
+                    [
+                        "*Death_certificate",
+                        "!ticket",
+                        "",
+                        "Nigel: Very impressive. But you must take a number. The throne room griffin. Pull the beak."
+                    ],
+                    [
+                        "*Death_certificate",
+                        "ticket !rang",
+                        "waiting",
+                        "Nigel: Ah, number forty-seven. We're serving forty-six.|Pip: Where's forty-six?|Nigel: Dead. Ring the bell with the correct signal to move the queue along. Consult the ledger."
+                    ],
+                    [
+                        "*Death_certificate",
+                        "ticket rang",
+                        "licensed -Queue_ticket -Death_certificate Licence",
+                        "Nigel: Cause of death?|Pip: Administrative convenience.|Nigel: Good. Our most popular package. Here's your licence.|Pip: Didn't I need a witness?|Nigel: Our files show the entire thing was witnessed by a chicken.|Pip: Of course they do."
+                    ],
+                    [
+                        "Why work here?",
+                        "",
+                        "",
+                        "Nigel: Job security. I used to be a necromancer. No repeat business.|Nigel: Or rather, far too much of it."
+                    ],
+                    [
+                        "Ask about the king",
+                        "licensed",
+                        "",
+                        "Nigel: Restoring the king is optional. His licence also covers a change of species or management."
+                    ]
+                ],
+                "x": 148
+            },
+            {
+                "name": "Ledger",
+                "rules": [
+                    [
+                        "Read bell regulations",
+                        "",
+                        "bells",
+                        "Pip: 'One ring for births. Two for marriages. Three for deaths.'|Pip: 'For a man who is dead on paper but alive in person, subtract his life from his death.'|Pip: At last. A use for arithmetic."
+                    ],
+                    [
+                        "Look up Pip Wickle",
+                        "",
+                        "",
+                        "Pip: 'Cause of death: looked at something he shouldn't.'|Pip: I'll just close this."
+                    ]
+                ],
+                "x": 212
+            },
+            {
+                "name": "Bell",
+                "rules": [
+                    [
+                        "Ring once",
+                        "!rang",
+                        "",
+                        "Nigel: Congratulations. It's a boy.|Pip: Where?|Nigel: You'll be notified in six to eight weeks."
+                    ],
+                    [
+                        "Ring twice",
+                        "!rang",
+                        "rang",
+                        "Bell: DING. DONG.|Nigel: Forty-seven! Have your documents ready."
+                    ],
+                    [
+                        "Ring three times",
+                        "!rang",
+                        "",
+                        "Nigel: You've just declared yourself dead.|Pip: Can you undo it?|Nigel: In pencil, fortunately."
+                    ],
+                    [
+                        "Ring again",
+                        "rang",
+                        "",
+                        "Nigel: Don't. We're already a fortnight ahead."
+                    ]
+                ],
+                "x": 288
+            }
+        ]
+    },
+    "assetProject": "8ec69eb7-ff91-4d30-a967-9a8954633613",
+    "sceneVersion": 12,
+    "version": 11
+}

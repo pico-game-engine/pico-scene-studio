@@ -5,6 +5,7 @@ root = sys.argv[1]
 sys.path.insert(0, root + "/src/MicroPython")
 sys.path.insert(0, root + "/simulator/hardware")
 sys.path.append(".")
+sys.path.append("picoware/apps/games")
 import sim_runtime
 sim_runtime.configure(root, ".", "", 1, "picocalc-pico2w", 0, True, False, False, False, "",
                       _network_mode="offline", _audio_mode="silent")
@@ -24,9 +25,9 @@ def play(game):
     events = []
     audio = game._audio_action
 
-    def trace(manager, action, arg):
+    def trace(manager, action, arg, trigger=""):
         events.append(action)
-        return audio(manager, action, arg)
+        return audio(manager, action, arg, trigger)
 
     def press(key):
         vm.button = key

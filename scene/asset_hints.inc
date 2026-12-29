@@ -1,5 +1,5 @@
 // Asset workspace overrides for commands that also occur in the scene editor.
-{"New","Start a new model with a box. Save the draft first to keep its geometry."},
+{"New","Start an empty model. Save the draft first to keep its geometry."},
 {"Select","Pick geometry in the current selection mode. Shift-click to add or remove components."},
 {"Move","Drag a handle to move selected geometry. Linked vertices keeps adjoining faces together."},
 {"Rotate","Turn the selected geometry around its pivot. Set the pivot in Inspector."},

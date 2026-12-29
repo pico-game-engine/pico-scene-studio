@@ -93,6 +93,7 @@ struct GameTarget {
     bool automatic=false;
     GameDisplay display=gameDisplays[0];
     int colors=0; // Zero follows the board, including when Automatic runs on a different device.
+    QJsonObject inputs;
     static GameTarget read(const QJsonObject &info) {
         const bool automatic=info.value("board")=="auto";
         const int id=info.value(automatic ? "previewBoard" : "board").toInt(3);
@@ -102,7 +103,7 @@ struct GameTarget {
         const int colors=levels==2 || levels==4 || levels==16 ? levels : 0;
         if (!display.monochrome()) display.levels=colors;
         display.preview332=info["preview332"].toBool();
-        return {automatic,display,colors};
+        return {automatic,display,colors,info["inputs"].toObject()};
     }
     QString label() const {
         auto name=automatic ? QString("Automatic (device screen)") : display.label();

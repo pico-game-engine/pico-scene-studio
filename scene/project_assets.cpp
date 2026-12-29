@@ -1,4 +1,7 @@
+#include "score.hpp"
 #include "project_assets.hpp"
+#include "shared_audio.hpp"
+#include "audio_studio.hpp"
 #include "node_graph.hpp"
 #include "game_flow.hpp"
 #include "studio_tools.hpp"
@@ -76,16 +79,22 @@ QJsonObject audioSource(const QString &manifest,const QString &clip,bool fx) {
 
 QString storeAudioSource(const QString &manifest,const QString &clip,bool fx,const QJsonObject &source,bool preview) {
     if(source.isEmpty()) return {};
-    for(const auto key:{"track","channel","startMs"})
-        if(source.contains(key) && source[key].toInt(-2)<(QString(key)=="startMs"?0:-1)) return "Check MIDI source options.";
-    if(source.contains("mode") && !source["mode"].isString()) return "Choose a MIDI voice mode.";
-    studio_midi::Song song;
-    const auto issue=song.fromJson(source["song"].toObject());
-    if(!issue.isEmpty()) return issue;
-    const auto converted=song.reduce(clip.section('|',0,0),clip.section('|',1,1).toInt(),
-        source["track"].toInt(-1),source["channel"].toInt(-1),source["mode"].toString("high"),source["startMs"].toInt());
-    if(!converted["audible"].toBool() || converted["clip"]!=clip)
-        return "The MIDI source and game clip differ. Convert the selected track again.";
+    if(score::timed(clip)) {
+        const auto result=score::command({{"name",clip.section('|',0,0)},{"source",source}});
+        if(result.contains("error")) return result["error"].toString();
+        if(result["clip"]!=clip || !result["audible"].toBool()) return "The arrangement and game clip differ.";
+    } else {
+        for(const auto key:{"track","channel","startMs"})
+            if(source.contains(key) && source[key].toInt(-2)<(QString(key)=="startMs"?0:-1)) return "Check MIDI source options.";
+        if(source.contains("mode") && !source["mode"].isString()) return "Choose a MIDI voice mode.";
+        studio_midi::Song song;
+        const auto issue=song.fromJson(source["song"].toObject());
+        if(!issue.isEmpty()) return issue;
+        const auto converted=song.reduce(clip.section('|',0,0),clip.section('|',1,1).toInt(),
+            source["track"].toInt(-1),source["channel"].toInt(-1),source["mode"].toString("high"),source["startMs"].toInt());
+        if(!converted["audible"].toBool() || converted["clip"]!=clip)
+            return "The MIDI source and game clip differ. Convert the selected track again.";
+    }
     if(projectId(manifest).isEmpty()) return {};
     const auto root=QFileInfo(manifest).absoluteDir();
     const QFileInfo path(root,arrangementPath(clip,fx));
@@ -216,8 +225,8 @@ QString Store::addModel(const Asset &asset) {
 
 QJsonValue Store::action(const QString &op,const QJsonValue &value) {
     const auto text=value.toString();
-    if (text.isEmpty() || (text.startsWith("arg.") && (op=="music" || op=="musicOnce" || op=="sound" || op=="soundIdle"))) return value;
-    if (op=="musicOnce" || op=="soundIdle") return put(op=="musicOnce"?"music":"sound",text.section('|',0,0),text);
+    if (text.isEmpty() || (text.startsWith("arg.") && (op=="music" || op=="queueMusic" || op=="musicOnce" || op=="sound" || op=="soundIdle"))) return value;
+    if (op=="musicOnce" || op=="queueMusic" || op=="soundIdle") return put(op=="soundIdle"?"sound":"music",text.section('|',0,0),text);
     if (op=="music" || op=="sound") return put(op,text.section('|',0,0),text);
     if (op=="panel" || op=="hud") return put("ui",op+"-"+text.section('|',0,0),text);
     if (op=="timeline" || op=="cameraPath" || op=="animation") return put("animation",op,text);
@@ -242,6 +251,15 @@ QJsonArray Store::encodeRules(QJsonArray rules) {
     return rules;
 }
 
+QString Store::checkGroupName(const QString &name) {
+    if(name.isEmpty() || name.trimmed()!=name || name.size()>48)
+        return "Choose a project group name of 1–48 characters.";
+    for(const auto &pair:values("group"))
+        if(!pair.first.compare(name,Qt::CaseInsensitive))
+            return "This project group already exists. Choose a new name.";
+    return {};
+}
+
 QString Store::save(const QString &kind,const QString &name,const QJsonValue &data) {
     if(kind=="screenGroup") {
         if(name.trimmed().isEmpty() || name.size()>48)return "Use a group name of 1–48 characters.";
@@ -253,7 +271,11 @@ QString Store::save(const QString &kind,const QString &name,const QJsonValue &da
         group["name"]=name;
         put(kind,name,group);
     }
-    else if (kind=="group") put(kind,name,QJsonObject{{"name",name},{"nodes",layout(data.toArray())}});
+    else if(kind=="group") {
+        const auto issue=checkGroupName(name);
+        if(!issue.isEmpty())return issue;
+        put(kind,name,QJsonObject{{"name",name},{"nodes",layout(data.toArray())}});
+    }
     else if(kind=="behavior") {
         auto event=data.toObject();
         if(event.contains("rules"))event["rules"]=encodeRules(event.value("rules").toArray());
@@ -276,7 +298,11 @@ QString Store::encodeScene(QByteArray &bytes,const QString &id,const QString &na
     auto body=doc.contains("tiles") ? doc.value("tiles").toObject() : doc;
     for (const auto &key:{"frames","art"}) {
         auto frames=body.value(key).toArray();
-        for (int i=0;i<frames.size();++i) frames[i]=put("sprite",name+"-"+key+"-"+QString::number(i+1),frames.at(i));
+        for (int i=0;i<frames.size();++i) {
+            // Keep unused tile slots inline. Only authored artwork belongs in Project Assets.
+            if (body.value("plain").toBool() && frames.at(i).toString()==QString(64,'0')) continue;
+            frames[i]=put("sprite",name+"-"+key+"-"+QString::number(i+1),frames.at(i));
+        }
         if (!frames.isEmpty()) body[key]=frames;
     }
     if(body.contains("rules"))body["rules"]=encodeRules(body.value("rules").toArray());
@@ -346,6 +372,7 @@ QString Store::decodeFlow(QJsonObject &flow) {
 }
 
 QString Store::decodeScene(QByteArray &bytes) {
+    error.clear();
     auto doc=QJsonDocument::fromJson(bytes).object();
     const auto version=doc.take("sceneVersion");
     doc["version"]=version;
@@ -497,7 +524,7 @@ QString moveUnused(const QString &manifest,const QString &relative,bool level,bo
     } else {
         const auto suffix=target.suffix().toLower();
         if(!studio_tracker::isSequence(relative) &&
-           !QStringList{"ttf","otf","ogg","mp3","wav","picoprefab","blend","obj","gltf","glb","png","jpg","jpeg","bmp","svg"}.contains(suffix))
+           !QStringList{"ttf","otf","ogg","mp3","wav","picoprefab","blend","obj","gltf","glb","gif","apng","picosprite","png","jpg","jpeg","bmp","svg"}.contains(suffix))
             return "Choose an imported source file. Internal records are managed with their assets.";
     }
     auto documents=scenes+root.entryList({"*.picoproject"},QDir::Files|QDir::NoSymLinks);
@@ -555,6 +582,8 @@ static QString publishFiles(const QDir &root,const QMap<QString,QByteArray> &ori
     return {};
 }
 
+#include "project_clips.inc"
+
 // Explicitly publish a saved source graph. The selected rooms stay independent
 // between publishes, so opening the project never changes another document.
 QString shareRules(const QString &manifest,const QString &source,const QJsonObject &request,QJsonObject &result) {
@@ -590,6 +619,7 @@ QString shareRules(const QString &manifest,const QString &source,const QJsonObje
         if(!issue.isEmpty()) return issue;
         original[path]=readBytes(file);
         auto saved=QJsonDocument::fromJson(original[path]).object();
+        if(!saved["clipLinks"].toObject().isEmpty())return path+" has linked audio. Make those uses unique before replacing all rules.";
         if(room.tiles || room.arena || saved["assetProject"]!=id) return path+" needs a shared 3D room.";
         review+=original[path];
         const auto params=targets[path].toObject();
@@ -606,11 +636,12 @@ QString shareRules(const QString &manifest,const QString &source,const QJsonObje
                     node.value=key+"="+QString::number(value);
                 }
             }
-            if(!objectAction(node.op) && !interactionTrigger(node.op) && node.op!="contact" && node.op!="collision") continue;
+            if(!objectAction(node.op) && !interactionTrigger(node.op) && node.op!="watch" && node.op!="contact" && node.op!="collision") continue;
             auto parts=node.value.split('|');
             const int count=(node.op=="collision" || node.op=="attach")?2:1;
             if(parts.size()<count) return "Choose the source props first.";
-            for(int i=0;i<count;++i) {
+            for(int i=0;i<(node.op=="watch"?3:count);++i) {
+                if(node.op=="watch" && i && (i==1 || QUuid(parts.value(i)).isNull()))continue;
                 const int old=level.objectIndex(QUuid(parts[i]));
                 if(old<0) return "Missing source prop.";
                 if(room.objectIndex(level.objects[old].id)>=0) continue;
@@ -744,7 +775,7 @@ QString manage(const QString &manifest,const QJsonObject &request,QJsonObject &r
         else if(suffix=="wav") folder="assets/audio/sfx";
         else if(suffix=="picoprefab") folder="prefabs";
         else if(QStringList{"blend","obj","gltf","glb"}.contains(suffix)) folder="assets/models";
-        else if(QStringList{"png","jpg","jpeg","bmp","svg"}.contains(suffix)) folder="assets/textures";
+        else if(QStringList{"gif","apng","picosprite","png","jpg","jpeg","bmp","svg"}.contains(suffix)) folder="assets/textures";
         else return "Unsupported source file.";
         bool repair=op=="restore" && !path.isEmpty();
         auto dest=repair ? path : folder+"/"+file.fileName();
@@ -790,6 +821,11 @@ QString manage(const QString &manifest,const QJsonObject &request,QJsonObject &r
         return {};
     }
     if(op!="replace")return "Choose import, restore, rename, delete or replace.";
+    for(const auto &file:root.entryList({"*.picoproject"},QDir::Files|QDir::NoSymLinks)) {
+        const auto header=QJsonDocument::fromJson(readBytes(root.filePath(file))).object();
+        if(references(header["sharedClips"]).contains(id))
+            return "This content belongs to a shared clip. Update it through Shared clips instead.";
+    }
     const auto replacement=request["replacement"].toString();
     const auto other=assets.value(replacement);
     if(other.path.isEmpty() || !other.issue.isEmpty() || replacement==id || duplicates.contains(replacement) ||
@@ -884,7 +920,7 @@ QString upgrade(const QString &manifest,const QString &folder,Library library,QS
     const auto source=QFileInfo(manifest).absoluteDir();
     const QFileInfo target(folder);
     const auto parent=target.absoluteDir().canonicalPath();
-    if (target.exists() || parent.isEmpty() || parent==source.canonicalPath() ||
+    if (target.exists() || target.isSymLink() || parent.isEmpty() || parent==source.canonicalPath() ||
         parent.startsWith(source.canonicalPath()+"/")) return "Choose a new folder outside the current project.";
     QTemporaryDir stage(target.dir().filePath(".studio-upgrade-XXXXXX"));
     if (!stage.isValid()) return "Cannot stage the project copy.";
@@ -917,15 +953,35 @@ QString upgrade(const QString &manifest,const QString &folder,Library library,QS
         Scene room;
         error=readSceneFile(source.filePath(path),library,room);
         if (!error.isEmpty()) return path+" · "+error;
+        // Persist the same stable IDs that the node editor assigns to older rows.
+        if(room.adventure.isEmpty()) {
+            const auto &rules=room.tiles ? room.tiles->rules : room.rules;
+            const auto kind=room.tiles ? GameKind::Tiles : room.arena ? GameKind::Arena : GameKind::Room;
+            if(room.nodeLayout.isEmpty()) room.nodeLayout=logic::encode(logic::sceneGraph({},rules,kind));
+            else {
+                const auto graph=logic::decode(room.nodeLayout);
+                if(graph.size()!=room.nodeLayout.size())return path+" · Invalid saved node layout.";
+                room.nodeLayout=logic::encode(graph);
+            }
+        }
         auto raw=serialize(room,library);
         const auto original=raw;
         error=store.encodeScene(raw,id,QFileInfo(path).completeBaseName());
+        // The inline codec deliberately omits project-only bindings.
+        const auto prior=QJsonDocument::fromJson(readBytes(source.filePath(path))).object();
+        if(error.isEmpty() && prior.contains("clipLinks")) {
+            auto doc=QJsonDocument::fromJson(raw).object();
+            doc["clipLinks"]=prior["clipLinks"];
+            raw=QJsonDocument(doc).toJson();
+        }
         if (error.isEmpty()) error=writeFile(root.filePath(path),raw);
         Scene check;
         if (error.isEmpty()) error=readSceneFile(root.filePath(path),library,check);
         if (!error.isEmpty()) return path+" · "+error;
         if (serialize(check,library)!=original) return "Could not verify the upgraded scene "+path;
     }
+    error=validateCopy(root.filePath(name),library);
+    if(!error.isEmpty())return error;
     if (!target.dir().rename(stage.path(),target.absoluteFilePath())) return "Cannot finish the upgraded project.";
     stage.setAutoRemove(false);
     result=QDir(folder).absoluteFilePath(name);

@@ -1,6 +1,6 @@
 // Ground and road shadow pass shared by Scene Studio and exported levels.
-#ifndef PICO_STUDIO_SCENE_SHADOWS_HPP
-#define PICO_STUDIO_SCENE_SHADOWS_HPP
+#ifndef PICO_STUDIO_SCENE_SHADOWS_V4_HPP
+#define PICO_STUDIO_SCENE_SHADOWS_V4_HPP
 #include "engine/game.hpp"
 #include "engine/entity.hpp"
 #include <math.h>
@@ -9,6 +9,7 @@
 #include <vector>
 
 namespace pico_studio {
+namespace v4 {
 struct ShadowBox {
     Vector low, high;
 };
@@ -20,6 +21,8 @@ class ShadowLevel : public Level {
     void markRoad(Entity *entity) {
         if (entity) roads.insert(entity);
     }
+    bool isRoad(const Entity *entity) const { return roads.count(entity) != 0; }
+    void unmarkRoad(Entity *entity) { roads.erase(entity); }
     using MaskFn = const uint8_t *(*)(const Entity &, float, unsigned &, float &);
     void markBillboard(Entity *entity, MaskFn provider) {
         if (entity) {
@@ -106,7 +109,6 @@ class ShadowLevel : public Level {
     std::vector<int> visibleRoads;
     mutable std::vector<int> candidates;
     MaskFn maskProvider = nullptr;
-    bool isRoad(const Entity *entity) const { return roads.count(entity) != 0; }
     static float depth(const Entity &e, const Camera &c) {
         return (e.position.x - c.position.x)*c.direction.x + (e.position.y - c.position.y)*c.direction.y;
     }
@@ -264,5 +266,6 @@ class ShadowLevel : public Level {
         }
     }
 };
-}
+} // namespace v4
+} // namespace pico_studio
 #endif

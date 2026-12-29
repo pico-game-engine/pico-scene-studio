@@ -82,11 +82,12 @@ struct Scene {
     std::optional<ArenaRules> arena;
     QJsonArray rules;
     QJsonObject audioSources; // Editor-only MIDI arrangements embedded in standalone scenes.
+    QJsonObject adventure; // King room, compiled with the other seven at play/export.
     QJsonArray nodeLayout; // Editor only. The ordered rules remain authoritative.
 };
 struct Asset {
     QString name;
-    QVector<pico_studio::v3::Face> faces;
+    QVector<pico_studio::v4::Face> faces;
     QByteArray mesh, uv, texture, billboard;
     QByteArray editor; // Optional Sprite3D project metadata, never sent to the game.
     quint8 directions = 0, poses = 0;
@@ -141,7 +142,14 @@ Library readLibrary();
 Scene starterScene();
 QByteArray serialize(const Scene &scene, const Library &library = {});
 bool deserialize(const QByteArray &bytes, Library &library, Scene &scene, QString &error);
-QByteArray generateHeader(const Scene &scene, const Library &library, const QString &name);
+struct HeaderStats {
+    int placed=0, active=0, radius=0;
+    QString summary() const {
+        return QString("Objects at start   %1 active · %2 placed · %3").arg(active).arg(placed)
+            .arg(radius ? QString("Stream scenery radius %1").arg(radius) : QString("All resident"));
+    }
+};
+QByteArray generateHeader(const Scene &scene, const Library &library, const QString &name, HeaderStats *stats=nullptr);
 
 QString cityAssetName(const pico_studio::CityPlacement &placement);
 QString cityLabel(const pico_studio::CityPlacement &placement);

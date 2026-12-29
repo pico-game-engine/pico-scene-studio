@@ -13,7 +13,12 @@ QJsonObject Editor::projectTool(const QString &name,const QJsonObject &args,cons
         Arr boards;
         for(const auto &b:gameDisplays) boards.append(Obj{{"id",b.id},{"name",QString::fromUtf8(b.name)},
             {"width",b.width},{"height",b.height},{"round",b.round},{"grayLevels",b.levels},{"previewOnly",b.id==22}});
-        return {{"boards",boards}};
+        return {{"boards",boards},{"desktopKeys",Arr::fromStringList(game_input::keys(true).keys())},
+                {"deviceKeys",Arr::fromStringList(game_input::keys(false).keys())}};
+    }
+    if(name=="project.inspect" && project.isEmpty()) {
+        return {{"revision",revision},{"standalone",true},{"rooms",Arr{}},{"currentRoom",""},
+                {"explorer",explorer->inspect(scene,library,{})}};
     }
     Obj header;
     if(!project.isEmpty()) {
@@ -23,16 +28,33 @@ QJsonObject Editor::projectTool(const QString &name,const QJsonObject &args,cons
         header=QJsonDocument::fromJson(manifest.readAll()).object();
         if(header["version"]!=1) return error("Invalid project manifest.");
     } else if(name!="build.budget" && name!="game.settings") return error("Open a workspace project first.");
+    if(name=="project.organize") {
+        Obj result;
+        if(args["operation"]=="closeTab") {
+            auto room=args["room"].toString();
+            if(room==current || !explorer->openTabs().contains(room))return error("Choose an inactive open tab.");
+            if(!preview && !args["confirm"].toBool())return error("Confirm closing this tab.");
+            if(!preview)explorer->closeTab(room);
+            return {{"tabs",Arr::fromStringList(explorer->openTabs())},{"preview",preview},{"revision",revision}};
+        }
+        auto issue=explorer->organize(args,result);
+        if(!issue.isEmpty())return error(issue);
+        result["revision"]=revision;
+        return result;
+    }
     if(name=="project.settings") {
-        auto settings=header["game"].toObject();
+        auto settings=game_input::readSettings(header["game"].toObject());
+        const auto before=settings.value("inputs").toObject();
         auto issue=mergeProjectSettings(settings,args["settings"].toObject());
         if(!issue.isEmpty()) return error(issue);
+        const auto review=game_input::review(project,before,settings.value("inputs").toObject());
         if(!preview) {
             if(!overwrite) return error("Saving Project Settings requires overwrite=true.");
             issue=writeManifest(project,"game",settings);
             if(!issue.isEmpty()) return error(issue);
         }
-        return {{"settings",settings},{"display",GameTarget::read(settings).display.label()},{"revision",revision}};
+        return {{"settings",settings},{"inputReview",Arr::fromStringList(review)},
+                {"display",GameTarget::read(settings).display.label()},{"revision",revision}};
     }
     if(name=="game.settings") {
         if(scene.tiles) return error("Open a 3D room for Game Settings.");
@@ -70,7 +92,15 @@ QJsonObject Editor::projectTool(const QString &name,const QJsonObject &args,cons
         QJsonValue value;
         auto issue=project_assets::Store(folder).read(args["id"].toString(),value);
         if(!issue.isEmpty()) return error(issue);
-        return {{"id",args["id"]},{"value",value},{"revision",revision}};
+        Obj result{{"id",args["id"]},{"value",value},{"revision",revision}};
+        if(value.toObject().contains("mesh")) {
+            Asset model;
+            if(unpackAsset(value.toObject(),model,issue) && model.picoCalcMesh()) {
+                result["asset"]=model.key();
+                result["recipe"]=author::Document::fromAsset(model).generator;
+            }
+        }
+        return result;
     }
     if(name=="play.project") {
         auto assets=library;
@@ -91,16 +121,32 @@ QJsonObject Editor::projectTool(const QString &name,const QJsonObject &args,cons
         Arr data;
         for(const auto &r:records) data.append(Obj{{"id",r.id},{"path",r.path},{"kind",r.kind},
             {"name",r.name},{"issue",r.issue},{"parents",Arr::fromStringList(r.parents)},{"duplicate",r.duplicate},{"uses",Arr::fromStringList(r.uses)}});
-        Obj result{{"rooms",Arr::fromStringList(rooms)},{"sharedGraph",header["sharedGraph"].toObject()},{"settings",header["game"].toObject()},{"assets",data},
+        Obj result{{"rooms",Arr::fromStringList(rooms)},{"sharedGraph",header["sharedGraph"].toObject()},{"settings",game_input::readSettings(header["game"].toObject())},{"assets",data},
             {"revision",revision},{"currentRoom",current},{"openingRoom",header["openingScene"]},
             {"flowConfigured",header.contains("flow")},{"sharedAssets",!project_assets::projectId(project).isEmpty()}};
+        result["explorer"]=explorer->inspect(scene,library,explorerFlow());
+        if(kingWorkspace && !king::usesFlow(project)) {
+            result["adventure"]=header["game"].toObject()["king"].toBool()?"king":"adventure";
+            result["entry"]=header["openingScene"];
+            auto stats=king::overview(project,scene.adventure,{header["openingScene"].toString()});
+            result["adventureStats"]=stats;
+            result["unreachable"]=stats["unreachable"];
+            return result;
+        }
         PlayWorld world;
         auto assets=library;
         issue=flow::load(project,file,scene,assets,world);
         if(issue.isEmpty()) {
             result["entry"]=world.entry;
             for(const auto &room:world.rooms.keys()) rooms.removeAll(room);
+            result["cutsceneSets"]=Arr::fromStringList(world.sets.keys());
+            for(const auto &room:world.sets.keys())rooms.removeAll(room);
             result["unreachable"]=Arr::fromStringList(rooms);
+            if(!world.adventureManifest.isEmpty()) {
+                auto stats=king::overview(project,scene.adventure,world.rooms.keys()+world.sets.keys());
+                result["adventureStats"]=stats;
+                result["unreachable"]=stats["unreachable"];
+            }
             issue=checkPlayerStarts(world,assets,true);
         }
         if(!issue.isEmpty()) result["playError"]=issue;
@@ -119,9 +165,7 @@ QJsonObject Editor::projectTool(const QString &name,const QJsonObject &args,cons
             if(!issue.isEmpty()) row["error"]=issue;
             else if(level.tiles) row["note"]="Use Check Game Compatibility for tile maps.";
             else {
-                qint64 peak=0;
-                row["details"]=Arr::fromStringList(resourceBudget(level,assets,&peak));
-                row["peakBytes"]=peak;
+                row["details"]=Arr::fromStringList(resourceBudget(level,assets,nullptr,&row));
             }
             report.append(row);
         }

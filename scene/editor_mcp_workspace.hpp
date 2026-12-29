@@ -23,7 +23,7 @@ QJsonObject Editor::workspaceTool(const QString &name,const QJsonObject &args,co
             const auto checked=path(root,file);
             if(!checked.isEmpty() && QFileInfo(checked).isFile()) recent.append(checked);
         }
-        return {{"recent",recent},{"showOnStartup",preview && args.contains("showOnStartup")?args["showOnStartup"].toBool():prefs.value("files/welcome",true).toBool()},
+        return {{"recent",recent},{"showOnStartup",preview && args.contains("showOnStartup")?args["showOnStartup"].toBool():prefs.value("files/welcome",false).toBool()},
                 {"actions",Arr{"project.create","project.open","scene.open","studio.help"}}};
     }
     if(name=="studio.walkthrough") {
@@ -64,11 +64,11 @@ QJsonObject Editor::workspaceTool(const QString &name,const QJsonObject &args,co
         return info;
     }
     if(name=="studio.quit") {
-        if(!confirm || isWindowModified() || nodeEditor->designerPending() || toolShelf->count())
+        if(!confirm || isWindowModified() || nodeEditor->designerPending() || toolShelf->count() || spriteShelf->count())
             return error("Finish any open forms and save edits before confirming Quit.");
         QTimer::singleShot(0,this,[this,expected=revision] {
             if(expected==revision && !isWindowModified() && !stop->isEnabled() && !projectPlayer &&
-               !nodeEditor->pending() && !nodeEditor->designerPending() && !toolShelf->count() &&
+               !nodeEditor->pending() && !nodeEditor->designerPending() && !toolShelf->count() && !spriteShelf->count() &&
                !QApplication::activeModalWidget()) close();
         });
         return {{"queued",true}};
@@ -96,9 +96,17 @@ QJsonObject Editor::workspaceTool(const QString &name,const QJsonObject &args,co
         return {{"articles",results}};
     }
     if(name=="studio.panels") {
+        if(args.contains("nodeGrid") && !studio_nodes::validGrid(args["nodeGrid"].toInt()))
+            return error("Choose a grid spacing of 4 to 128.");
         const QMap<QString,CanvasPanel*> available{{"tools",toolShelf->panel},{"audio",audioPanel},
-            {"designer",designerPanel},{"help",helpPanel},{"nodes",nodePanel},{"inspector",playInspector},
+            {"designer",designerPanel},{"cutscene",cutscenePanel},{"help",helpPanel},{"nodes",nodePanel},{"inspector",playInspector},
             {"properties",inspectorPanel},{"assets",libraryPanel},{"objects",panels.first()}};
+        if(args.contains("spriteTab")) {
+            int tab=args["spriteTab"].toInt(-1);
+            if(tab<0 || tab>=spriteShelf->count() || args.contains("panel") || args.contains("toggle") || args.contains("open"))
+                return error("Choose an existing spriteTab without a panel toggle.");
+            spriteShelf->showForm(spriteShelf->form(tab));
+        }
         if(args.contains("panel") || args.contains("open") || args.contains("toggle")) {
             const auto key=args["panel"].toString();
             auto *panel=available.value(key);
@@ -116,6 +124,8 @@ QJsonObject Editor::workspaceTool(const QString &name,const QJsonObject &args,co
             if(panel && show) panel->open();
             else if(action->isChecked()!=show) action->trigger();
         }
+        if(args.contains("nodeGrid"))nodeEditor->setNodeGrid(args["nodeGrid"].toInt());
+        if(args.contains("snapNodes"))nodeEditor->snapNodes->setChecked(args["snapNodes"].toBool());
         for(auto key:{"expanded","minimap"}) if(args.contains(key)) {
             auto *action=QString(key)=="expanded"?nodeEditor->expandGraph:nodeEditor->minimap;
             if(action->isChecked()!=args[key].toBool())action->trigger();
@@ -125,8 +135,10 @@ QJsonObject Editor::workspaceTool(const QString &name,const QJsonObject &args,co
         for(auto it=panelShortcuts.begin();it!=panelShortcuts.end();++it) state[it.key()]=it.value()->isChecked();
         Arr tabs;
         for(int i=0;i<toolShelf->count();++i) tabs.append(toolShelf->tabText(i));
-        return {{"panels",state},{"tools",tabs},{"expanded",nodeEditor->expandGraph->isChecked()},
-                {"minimap",nodeEditor->minimap->isChecked()}};
+        Arr spriteTabs;
+        for(int i=0;i<spriteShelf->count();++i)spriteTabs.append(spriteShelf->tabText(i));
+        return {{"panels",state},{"spriteTabs",spriteTabs},{"spriteTab",spriteShelf->currentIndex()},{"cutscene",nodeEditor->cuts->state()},{"tools",tabs},{"expanded",nodeEditor->expandGraph->isChecked()},
+                {"minimap",nodeEditor->minimap->isChecked()},{"snapNodes",nodeEditor->snapNodes->isChecked()},{"nodeGrid",nodeEditor->nodeGrid}};
     }
     if(name=="studio.pie") {
         const auto key=args["context"].toString();
@@ -168,7 +180,8 @@ QJsonObject Editor::workspaceTool(const QString &name,const QJsonObject &args,co
     if(name=="build.header") {
         if(scene.tiles || QFileInfo::exists(target) || !QRegularExpression("^[A-Za-z][A-Za-z0-9_]{0,79}\\z").match(label).hasMatch())
             return error("Use a new folder and a simple name for a 3D scene.");
-        const auto bytes=generateHeader(scene,library,label);
+        HeaderStats stats;
+        const auto bytes=generateHeader(scene,library,label,&stats);
         if(bytes.isEmpty()) return error("Could not generate the header.");
         const auto fileName=label+".hpp";
         if(!preview) {
@@ -181,9 +194,10 @@ QJsonObject Editor::workspaceTool(const QString &name,const QJsonObject &args,co
             if(!QDir().rename(stage.path(),target)) return error("Cannot publish the new header folder.");
             stage.setAutoRemove(false);
             lastOutput=QDir(target).filePath(fileName);
-            buildLog="C++ header exported\nSaved to   "+lastOutput;
+            buildLog="C++ header exported\n"+stats.summary()+"\nSaved to   "+lastOutput;
         }
-        return {{"path",QDir(target).filePath(fileName)},{"bytes",bytes.size()}};
+        return {{"path",QDir(target).filePath(fileName)},{"bytes",bytes.size()},
+                {"placed",stats.placed},{"active",stats.active},{"streamRadius",stats.radius}};
     }
     QSettings prefs("PicoGameEngine","SceneStudio");
     if(name=="build.profile") {
@@ -213,6 +227,18 @@ QJsonObject Editor::workspaceTool(const QString &name,const QJsonObject &args,co
         return {{"profiles",profiles},{"active",profiles.contains(active)?active:QString()}};
     }
     if(name!="studio.layout") return error("Unknown workspace operation.");
+    if(args.contains("workspace")) {
+        Obj result;
+        QString issue;
+        if(args["workspace"]=="generator" || args["workspace"]=="mesh") {
+            author::Workspace workspace(this,library,{},-1);
+            auto *ribbon=args["workspace"]=="mesh" ? workspace.meshRibbon : workspace.generatorRibbon;
+            issue=ribbon->settingsCommand(args,result);
+        } else if(args["workspace"]=="sprite") issue=sprites::ribbonSettings(args,result);
+        else return error("Choose workspace sprite, mesh or generator, or omit it for the scene.");
+        if(!issue.isEmpty())return error(issue);
+        return result;
+    }
     prefs.beginGroup("workspaces");
     const auto operation=args["operation"].toString("list");
     const auto names=prefs.value("names").toStringList();

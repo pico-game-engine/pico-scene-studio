@@ -1,4 +1,6 @@
 #include "tool_form.hpp"
+#include "canvas_feedback.hpp"
+#include <optional>
 #include "pie_layout.hpp"
 #include <QComboBox>
 #include <QDialog>
@@ -26,17 +28,15 @@ constexpr auto contexts = [] {
     return all;
 }();
 
-class CommandList final : public QListWidget {
-    void startDrag(Qt::DropActions) override {
-        if (!currentItem()) return;
-        auto *data = new QMimeData;
-        data->setData(commandMime, QByteArray::number(currentItem()->data(Qt::UserRole).toInt()));
-        auto *drag = new QDrag(this);
-        drag->setMimeData(data);
-        drag->exec(Qt::CopyAction);
+class CommandList final : public canvas_feedback::Source<QListWidget> {
+    QMimeData *mimeData(const QList<QListWidgetItem*> &items) const override {
+        if(items.isEmpty())return nullptr;
+        auto *data=new QMimeData;
+        data->setData(commandMime,QByteArray::number(items.first()->data(Qt::UserRole).toInt()));
+        return data;
     }
+    Qt::DropActions supportedDropActions() const override {return Qt::CopyAction;}
 };
-
 class EditorWheel final : public QWidget {
   public:
     EditorWheel() {
@@ -50,6 +50,15 @@ class EditorWheel final : public QWidget {
     PieContext context=PieContext::Object;
     QList<PieCommand> slices;
     int selected = 0, existing = -1;
+    bool fromList=false;
+    int commandSlice=-1;
+    bool readCommand(const QMimeData *data,PieCommand &command) const {
+        bool ok=false;
+        command=PieCommand(data->data(commandMime).toInt(&ok));
+        return ok && pieDefinition(context).available.contains(command);
+    }
+    std::optional<QPoint> cursor;
+    void clearDrop(){cursor.reset();update();}
     std::function<void()> changed;
     std::function<void(PieCommand)> assign;
     void select(int slice) {
@@ -61,13 +70,27 @@ class EditorWheel final : public QWidget {
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);
         paintPie(p,rect(),palette(),context,slices,selected,true,existing);
+        if(!fromList && !cursor)return;
+        const int over=cursor?pieSector(*cursor,rect(),slices.size()):-1;
+        for(int i=0;i<slices.size();++i)if(i!=pressed)
+            canvas_feedback::destination(p,pieLabelRect(rect(),i,slices.size()),over==i);
+        if(cursor) {
+            const bool valid=over>=0 && over!=pressed;
+            const QString label=pressed>=0?"Swap slices":commandSlice<0?"Assign command":
+                commandSlice==over?"Already assigned":"Swap slices";
+            canvas_feedback::hint(p,rect(),*cursor,valid?label:"Choose another slice",valid);
+        }
     }
     void mousePressEvent(QMouseEvent *e) override {
         if (e->button() != Qt::LeftButton) return;
         pressed = pieSector(e->position(), rect(), slices.size());
         if (pressed >= 0) select(pressed);
     }
+    void mouseMoveEvent(QMouseEvent *e) override {
+        if(pressed>=0){cursor=e->pos();update();}
+    }
     void mouseReleaseEvent(QMouseEvent *e) override {
+        clearDrop();
         const int to = pieSector(e->position(), rect(), slices.size());
         if (e->button() == Qt::LeftButton && pressed >= 0 && to >= 0 && pressed != to) {
             slices.swapItemsAt(pressed,to);
@@ -87,20 +110,24 @@ class EditorWheel final : public QWidget {
         select(to);
     }
     void dragEnterEvent(QDragEnterEvent *e) override {
-        if (e->mimeData()->hasFormat(commandMime)) e->acceptProposedAction();
+        PieCommand command;
+        if(!readCommand(e->mimeData(),command))return;
+        commandSlice=slices.indexOf(command);
+        cursor=e->position().toPoint();update();e->acceptProposedAction();
     }
     void dragMoveEvent(QDragMoveEvent *e) override {
         const int to = pieSector(e->position(),rect(),slices.size());
+        cursor=e->position().toPoint();update();
         if (to < 0) { e->ignore(); return; }
-        if (selected != to) select(to);
         e->acceptProposedAction();
     }
+    void dragLeaveEvent(QDragLeaveEvent *) override {clearDrop();}
     void dropEvent(QDropEvent *e) override {
+        clearDrop();
         const int to = pieSector(e->position(),rect(),slices.size());
-        if (to < 0 || !e->mimeData()->hasFormat(commandMime)) return;
-        bool ok = false;
-        const auto cmd = PieCommand(e->mimeData()->data(commandMime).toInt(&ok));
-        if (ok) { selected = to; assign(cmd); e->acceptProposedAction(); }
+        PieCommand command;
+        if(to<0 || !readCommand(e->mimeData(),command)){e->ignore();return;}
+        selected=to;assign(command);e->acceptProposedAction();
     }
   private:
     int pressed = -1;
@@ -108,7 +135,10 @@ class EditorWheel final : public QWidget {
 }
 
 void editPieMenus(QWidget *parent) {
+    if(ToolForm::resume(parent,"PieEditor"))return;
     auto &dialog=*new ToolForm(parent);
+    dialog.setObjectName("PieEditor");
+    dialog.setProperty("workspaceTool",true);
     dialog.setWindowTitle("Pie Menu Editor");
     auto *outer = new QVBoxLayout(&dialog);
     auto *contextRow = new QHBoxLayout;
@@ -130,6 +160,7 @@ void editPieMenus(QWidget *parent) {
     body->addWidget(wheel);
     auto *commands = new CommandList;
     commands->setAccessibleName("Available commands");
+    commands->previewDrag=[wheel](bool on){wheel->fromList=on;wheel->clearDrop();};
     commands->setDragEnabled(true);
     auto *catalog = new QVBoxLayout;
     auto *label = new QLabel("&Commands");
@@ -219,9 +250,6 @@ void editPieMenus(QWidget *parent) {
         for (auto ctx : contexts)
             if (draft[int(ctx)] != original[int(ctx)]) savePie(ctx,draft[int(ctx)]);
     });
-    // A modal settings window blocks the main tool shelf.
-    if(parent && parent->isModal()) {
-        dialog.exec();
-        dialog.deleteLater();
-    } else dialog.present();
+    dialog.present();
+    context->setFocus();
 }

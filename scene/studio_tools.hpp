@@ -4,11 +4,13 @@
 #include <memory>
 
 class QWidget;
+class QAction;
 
 class SceneRecovery {
-    QString path;
+    QString path,owner;
     std::unique_ptr<QLockFile> lock;
 public:
+    QString projectId() const { return owner; }
     bool snapshot(const QString &file, const QString &project, const QByteArray &scene,const QJsonObject &draft={});
     void clear();
     static QStringList available(const QString &workspace={},const QString &project={});
@@ -17,15 +19,15 @@ public:
 };
 
 void rememberDocument(const QString &path);
-enum class StartAction { Close, NewGame, Open, Recent, Guide, Recover };
+enum class StartAction { Close, NewGame, Examples, Open, Recent, Guide };
 struct StartChoice { StartAction action = StartAction::Close; QString path; };
-StartChoice welcomeScreen(QWidget *parent, const QStringList &recoveries);
+using CopyReview=std::function<QString(const QString &path,const QString &destination,
+                                       const QJsonObject &ticket,QJsonObject &report)>;
+void welcomeScreen(QWidget *parent,const QStringList &recoveries,CopyReview review,std::function<void(StartChoice)> choose);
 
-struct SceneChoice { QString path; bool opening = false, remove=false; };
 QStringList projectScenes(const QString &manifest);
-void browseScenes(QWidget *parent, const QString &manifest, const QString &current, std::function<void(SceneChoice)> open);
 QJsonObject projectInfo(const QString &manifest);
 QString mergeProjectSettings(QJsonObject &info,const QJsonObject &patch);
-void editProjectInfo(QWidget *parent, QJsonObject info, std::function<void(QJsonObject)> apply);
+void editProjectInfo(QWidget *parent, QJsonObject info, std::function<void(QJsonObject)> apply,QAction *inputs);
 QString largeRoomWarning(const PlayWorld &world, const Library &library);
 QStringList sceneStats(const Scene &scene, const Library &library, double renderMs);

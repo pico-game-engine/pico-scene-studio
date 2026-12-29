@@ -1,6 +1,12 @@
 #include "studio_icons.hpp"
+#include "canvas_feedback.hpp"
+#include <QDragMoveEvent>
+#include <optional>
 #include "studio_hints.hpp"
 #include "ribbon.hpp"
+#include <QJsonObject>
+#include <QJsonArray>
+#include "sprite_panel.hpp"
 #include "command_strip.hpp"
 #include <QApplication>
 #include <QComboBox>
@@ -16,6 +22,31 @@
 #include <algorithm>
 
 namespace {
+// Keep Qt's insertion line for the exact order, with the same feedback as other drags.
+class GroupOrder final : public QListWidget {
+    bool dragging=false,valid=false;
+    std::optional<QPoint> cursor;
+    void startDrag(Qt::DropActions actions) override {
+        dragging=true;viewport()->update();
+        QListWidget::startDrag(actions);
+        dragging=false;cursor.reset();viewport()->update();
+    }
+    void dragMoveEvent(QDragMoveEvent *e) override {
+        QListWidget::dragMoveEvent(e);
+        valid=e->isAccepted();cursor=e->position().toPoint();viewport()->update();
+    }
+    void dragLeaveEvent(QDragLeaveEvent *e) override {
+        cursor.reset();viewport()->update();QListWidget::dragLeaveEvent(e);
+    }
+    void paintEvent(QPaintEvent *e) override {
+        QListWidget::paintEvent(e);
+        if(!dragging)return;
+        QPainter p(viewport());
+        const auto area=viewport()->rect();
+        canvas_feedback::destination(p,area.adjusted(2,2,-3,-3),cursor.has_value(),!cursor || valid);
+        if(cursor)canvas_feedback::hint(p,area,*cursor,valid?"Move group":"Choose an insertion line",valid);
+    }
+};
 QString labelOf(QAbstractButton *b) {
     return b->text().isEmpty()?b->accessibleName():b->text().remove('&');
 }
@@ -37,7 +68,7 @@ void styleButton(QAbstractButton *b,bool large) {
     }
 }
 }
-SceneRibbon::SceneRibbon(QWidget *parent):QWidget(parent) {
+SceneRibbon::SceneRibbon(QWidget *parent,QStringList labels,QString settingsPrefix):QWidget(parent),prefix(settingsPrefix) {
     setObjectName("SceneRibbon");
     setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
     header=new QWidget(this);
@@ -51,7 +82,8 @@ SceneRibbon::SceneRibbon(QWidget *parent):QWidget(parent) {
     tabs->setExpanding(false);
     tabs->setUsesScrollButtons(false);
     tabs->setElideMode(Qt::ElideNone);
-    for(auto text:{"Design","Insert","Terrain","City","Gameplay","View","Build"}) tabs->addTab(text);
+    if(labels.isEmpty())labels={"Design","Insert","Terrain","City","Gameplay","View","Build"};
+    for(const auto &text:labels)tabs->addTab(text);
     quick->addWidget(tabs);
     tabMenu=popup(header,"Design ▾");
     tabMenu->setIcon(studio_icons::glyph(studio_icons::Mark::List));
@@ -97,6 +129,8 @@ SceneRibbon::SceneRibbon(QWidget *parent):QWidget(parent) {
     problems->setIcon(studio_icons::glyph(studio_icons::Mark::Issues));
     quick->addWidget(problems);
     modeButton=popup(header,"Ribbon");
+    modeButton->setAccessibleName("Ribbon");
+    modeButton->setIcon(studio_icons::glyph(studio_icons::Mark::Ribbon));
     modeButton->setToolTip("Ribbon display and groups · F10 shows keyboard hints");
     auto *choice=new QActionGroup(this);
     for(auto name:{"Expanded","Compact","Collapsed"}) {
@@ -177,6 +211,7 @@ QToolButton *SceneRibbon::Group::action(QAction *source,QString label,QIcon icon
     auto sync=[=] {
         b->setText(label.isEmpty()?source->text().remove('&'):label);
 
+        b->setAccessibleName(b->text());
         b->setToolTip(studio_hints::command(source));
         ribbon->updateLayout();
     };
@@ -191,13 +226,13 @@ void SceneRibbon::pinMenu(QAbstractButton *button,QAction *action) {
         auto name=action->property("commandName").toString();
         if(name.isEmpty() || !index.contains(name))return;
         QSettings prefs("PicoGameEngine","SceneStudio");
-        auto names=prefs.value("commands/pins").toStringList();
+        auto names=prefs.value(prefix+"commands/pins").toStringList();
         bool remove=names.contains(name);
         QMenu menu;
         auto *toggle=menu.addAction(remove?"Unpin":"Pin to ribbon");
         if(menu.exec(button->mapToGlobal(p))!=toggle)return;
         if(remove)names.removeAll(name);else names<<name;
-        prefs.setValue("commands/pins",names);
+        prefs.setValue(prefix+"commands/pins",names);
         updatePins();
     });
 }
@@ -206,7 +241,7 @@ void SceneRibbon::updatePins() {
         item->widget()->hide();item->widget()->deleteLater();delete item;
     }
     favorites->menu()->clear();
-    for(auto name:QSettings("PicoGameEngine","SceneStudio").value("commands/pins").toStringList()) {
+    for(auto name:QSettings("PicoGameEngine","SceneStudio").value(prefix+"commands/pins").toStringList()) {
         auto *a=index.value(name).data();
         if(!a || !a->isVisible())continue;
         favorites->menu()->addAction(a);
@@ -220,6 +255,8 @@ void SceneRibbon::updatePins() {
             auto icon=studio_icons::commandIcon(a->text());
             a->setIcon(icon.isNull()?studio_icons::glyph(studio_icons::Mark::Pin):icon);
         }
+        b->setAccessibleName(a->text().remove('&'));
+        b->setToolTip(studio_hints::command(a));
         b->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
         pinRow->addWidget(b);
         pinMenu(b,a);
@@ -230,14 +267,15 @@ void SceneRibbon::finish(const QList<QPointer<QAction>> &commands) {
     for(auto a:commands)if(a)index.insert(a->property("commandName").toString(),a);
     quick->addWidget(modeButton);
     ready=true;
-    restore(QSettings("PicoGameEngine","SceneStudio").value("ribbon/state").toMap());
+    restore(QSettings("PicoGameEngine","SceneStudio").value(prefix+"ribbon/state").toMap());
     layoutRibbon();
 }
-void SceneRibbon::setTiles(bool enabled) {
+void SceneRibbon::setTiles(bool enabled,bool adventure) {
+    adventureMode=adventure;
     tileMode=enabled;
     setPlayingTiles(false);
     tabs->setCurrentIndex(Design);
-    tabs->setTabText(Design,enabled?"Tile Map":"Design");
+    tabs->setTabText(Design,adventure?"Adventure":enabled?"Tile Map":"Design");
     for(int t:{Insert,Terrain,City,View})tabs->setTabVisible(t,!enabled);
     updateLayout();
 }
@@ -256,7 +294,7 @@ void SceneRibbon::setMode(Mode m) {
 }
 QVariantMap SceneRibbon::state() const {
     return {{"mode",int(mode)},{"order",order},{"hidden",hidden},
-            {"pins",QSettings("PicoGameEngine","SceneStudio").value("commands/pins").toStringList()}};
+            {"pins",QSettings("PicoGameEngine","SceneStudio").value(prefix+"commands/pins").toStringList()}};
 }
 QStringList SceneRibbon::groupNames() const {
     QStringList names;
@@ -264,6 +302,25 @@ QStringList SceneRibbon::groupNames() const {
     return names;
 }
 QStringList SceneRibbon::commandNames() const {return index.keys();}
+QString SceneRibbon::settingsCommand(const QJsonObject &args,QJsonObject &result) {
+    const auto op=args["operation"].toString("list");
+    const bool preview=args["preview"].toBool();
+    if(op!="list" && op!="ribbon")return "Use list or ribbon for a workspace ribbon.";
+    if(op=="list" && args.contains("ribbon"))return "Use operation ribbon to change this ribbon.";
+    auto changes=args["ribbon"].toObject();
+    if(op=="ribbon") {
+        if(!args["ribbon"].isObject())return "Supply ribbon settings.";
+        if(!preview && !args["confirm"].toBool())return "Changing the ribbon requires confirm=true.";
+        auto issue=configure(changes.toVariantMap(),preview);
+        if(!issue.isEmpty())return issue;
+    }
+    auto settings=QJsonObject::fromVariantMap(state());
+    if(preview)for(auto i=changes.begin();i!=changes.end();++i)settings[i.key()]=i.value();
+    result={{"ribbon",settings},{"preview",preview},{"groups",QJsonArray::fromStringList(groupNames())},
+            {"commands",QJsonArray::fromStringList(commandNames())}};
+    return {};
+}
+
 QString SceneRibbon::configure(const QVariantMap &settings,bool preview) {
     auto next=state();
     for(auto it=settings.begin();it!=settings.end();++it) {
@@ -292,14 +349,14 @@ QString SceneRibbon::configure(const QVariantMap &settings,bool preview) {
 void SceneRibbon::restore(const QVariantMap &s) {
     order=s.value("order").toStringList();
     hidden=s.value("hidden").toStringList();
-    if(s.contains("pins"))QSettings("PicoGameEngine","SceneStudio").setValue("commands/pins",s.value("pins"));
+    if(s.contains("pins"))QSettings("PicoGameEngine","SceneStudio").setValue(prefix+"commands/pins",s.value("pins"));
     setMode(Mode(qBound(0,s.value("mode").toInt(),2)));
     updatePins();
 }
 void SceneRibbon::persist() {
     auto settings=state();
     settings.remove("pins"); // Global favorites are shared with the command palette.
-    QSettings("PicoGameEngine","SceneStudio").setValue("ribbon/state",settings);
+    QSettings("PicoGameEngine","SceneStudio").setValue(prefix+"ribbon/state",settings);
 }
 QList<SceneRibbon::Group *> SceneRibbon::ordered(int tab) const {
     QList<Group *> result;
@@ -309,38 +366,50 @@ QList<SceneRibbon::Group *> SceneRibbon::ordered(int tab) const {
     return result;
 }
 void SceneRibbon::customize() {
-    QDialog d(this);
+    auto *owner=parentWidget();
+    const bool sprite=prefix=="sprite/";
+    if(sprite?sprites::SpritePage::resume(owner,"ribbon"):ToolForm::resume(owner,"CustomizeRibbon"))return;
+    auto &d=*new sprites::SpritePage(owner);
     d.setWindowTitle("Customize ribbon");
-    QVBoxLayout layout(&d);
-    QTabWidget pages;
+    auto &layout=*new QVBoxLayout(&d);
+    auto &pages=d.control<QTabWidget>();
     layout.addWidget(new QLabel("Drag groups to reorder them. Unchecked groups stay in More…"));
     layout.addWidget(&pages);
     QList<QListWidget*> lists;
-    for(int i=0;i<tabs->count();++i) {
-        auto *list=new QListWidget;
+    const int count=tabs->count()+int(!ordered(Adventure).isEmpty());
+    for(int i=0;i<count;++i) {
+        auto *list=new GroupOrder;
         list->setDragDropMode(QAbstractItemView::InternalMove);
         lists<<list;
-        pages.addTab(list,i==Design?"Design":tabs->tabText(i));
+        pages.addTab(list,i==Adventure?"Adventure":prefix.isEmpty() && i==Design?"Design":tabs->tabText(i));
         for(auto *g:ordered(i)) {
             auto *item=new QListWidgetItem(g->name,list);
             item->setCheckState(hidden.contains(groupKey(g))?Qt::Unchecked:Qt::Checked);
             item->setData(Qt::UserRole,groupKey(g));
         }
     }
-    pages.setCurrentIndex(tabs->currentIndex());
-    QDialogButtonBox buttons(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
+    pages.setCurrentIndex(activeTab());
+    auto &buttons=d.control<QDialogButtonBox>(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
     layout.addWidget(&buttons);
     connect(&buttons,&QDialogButtonBox::accepted,&d,&QDialog::accept);
     connect(&buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);
-    if(d.exec()!=QDialog::Accepted)return;
-    QStringList nextOrder,nextHidden;
-    for(auto *list:lists)for(int i=0;i<list->count();++i) {
-        auto *item=list->item(i);
-        auto id=item->data(Qt::UserRole).toString();
-        nextOrder<<id;
-        if(item->checkState()!=Qt::Checked)nextHidden<<id;
+    connect(&d,&QDialog::accepted,this,[this,lists]{
+        QStringList nextOrder,nextHidden;
+        for(auto *list:lists)for(int i=0;i<list->count();++i) {
+            auto *item=list->item(i);
+            auto id=item->data(Qt::UserRole).toString();
+            nextOrder<<id;
+            if(item->checkState()!=Qt::Checked)nextHidden<<id;
+        }
+        configure({{"order",nextOrder},{"hidden",nextHidden}},false);
+    });
+    d.setProperty("workspaceTool",true);
+    if(sprite)d.openTab("ribbon");
+    else {
+        d.setObjectName("CustomizeRibbon");
+        d.present();
     }
-    configure({{"order",nextOrder},{"hidden",nextHidden}},false);
+    pages.setFocus();
 }
 QSize SceneRibbon::sizeHint() const {
     const int row=qMax(30,fontMetrics().height()+14);
@@ -357,6 +426,8 @@ void SceneRibbon::updateLayout() {
 void SceneRibbon::layoutRibbon() {
     if(!ready)return;
     int w=width();
+    for(auto *button:{modeButton,tabMenu})
+        button->setToolButtonStyle(w<300?Qt::ToolButtonIconOnly:Qt::ToolButtonTextBesideIcon);
     // Prefer a complete tab strip. The star keeps all pins reachable when
     // individual shortcuts would force tabs off the edge.
     search->setText(w<1100?"Search":"Search commands…");
@@ -391,13 +462,13 @@ void SceneRibbon::layoutRibbon() {
     body->setGeometry(0,top,w,h);
     const bool expanded=mode==Expanded;
     int x=6;
-    view->setVisible(!tileMode);
-    if(!tileMode) {
+    view->setVisible(!tileMode && prefix.isEmpty());
+    if(view->isVisibleTo(this)) {
         auto size=view->sizeHint();
         view->setGeometry(x,(h-size.height())/2,size.width(),size.height());
         x+=size.width()+5;
     }
-    const int tab=tabs->currentIndex();
+    const int tab=activeTab();
     const bool brush=tileMode && tab==Design;
     tiles->setVisible(brush);
     tiles->setGeometry(5,0,w-10,h);
@@ -418,6 +489,9 @@ void SceneRibbon::layoutRibbon() {
     QList<QPair<Group*,int>> widths;
     int total=x;
     bool overflow=false;
+    const bool showRules=tab==Gameplay && std::any_of(groups.cbegin(),groups.cend(),[&](Group *g){
+        return g->tab==Gameplay && g->name=="Scene rules" && g->available && !hidden.contains(groupKey(g));
+    });
     for(auto *g:ordered(tab)) {
         if(!g->available)continue;
         if(hidden.contains(groupKey(g))){overflow=true;g->panel->hide();continue;}
@@ -430,14 +504,20 @@ void SceneRibbon::layoutRibbon() {
         }
         if(visible.isEmpty()){g->panel->hide();continue;}
         // Stack secondary commands in pairs. A primary action gets both rows.
+        // Leave room for the contextual rules group before moving it into More.
+        const bool compactGameplay=tab==Gameplay && (!expanded?w<1080:
+            w<1150 || (showRules && w<1700 && (g->name=="Audio" || g->name=="Logic" || g->name=="Interface")));
+        auto style=[&](QAbstractButton *button,bool large){
+            styleButton(button,large);
+            const bool keepLabel=g->large.contains(button) && w>=(expanded && tab==Adventure?670:expanded?760:960);
+            if(((prefix=="mesh/" && !expanded) || compactGameplay || (tab==Adventure && w<(expanded?(g->name=="Logic"?1050:1530):1550)) || (!prefix.isEmpty() && w<(expanded?690:910))) && !button->icon().isNull() && !keepLabel)
+                if(auto *tool=qobject_cast<QToolButton*>(button))tool->setToolButtonStyle(Qt::ToolButtonIconOnly);
+        };
         int col=6;
         for(int i=0;i<visible.size();++i) {
             auto *a=visible[i];
             bool big=expanded && g->large.contains(a);
-            styleButton(a,big);
-            const bool keepLabel=g->large.contains(a) && w>=(g->name=="Interface"?900:760);
-            if(!expanded && tab==Gameplay && w<1080 && !a->icon().isNull() && !keepLabel)
-                if(auto *tool=qobject_cast<QToolButton*>(a))tool->setToolButtonStyle(Qt::ToolButtonIconOnly);
+            style(a,big);
             int cw=a->sizeHint().width();
             // Keep the transform tools together on small screens. CompactCommand
             // drops its painted label but retains its tooltip and accessible text.
@@ -445,7 +525,7 @@ void SceneRibbon::layoutRibbon() {
                 cw=a->minimumSizeHint().width();
             auto *b=expanded && !big && !g->large.contains(visible.value(i+1))?visible.value(i+1):nullptr;
             if(b) {
-                styleButton(b,false);
+                style(b,false);
                 cw=qMax(cw,b->sizeHint().width());
                 b->setGeometry(col,row+3,cw,row-2);
                 ++i;
@@ -474,7 +554,7 @@ void SceneRibbon::layoutRibbon() {
 void SceneRibbon::fillMore() {
     auto *menu=more->menu();
     menu->clear();
-    for(auto *g:ordered(tabs->currentIndex())) {
+    for(auto *g:ordered(activeTab())) {
         if(!g->available || !g->panel->isHidden())continue;
         menu->addSection(g->name);
         for(auto *b:g->buttons) {
@@ -514,8 +594,8 @@ void SceneRibbon::keyTips(bool commands) {
                 tabMenu->setProperty("keyTips",false);
             });
             badge(modeButton,{modeButton->width()/2,0},'R',[this]{modeButton->showMenu();});
-            badge(search,{search->width()/2,0},'S',[this]{search->click();});
-            badge(problems,{problems->width()/2,0},'P',[this]{problems->click();});
+            if(search->isVisible())badge(search,{search->width()/2,0},'S',[this]{search->click();});
+            if(problems->isVisible())badge(problems,{problems->width()/2,0},'P',[this]{problems->click();});
             return;
         }
         for(int i=0;i<tabs->count();++i) if(tabs->isTabVisible(i)) {
@@ -534,7 +614,7 @@ void SceneRibbon::keyTips(bool commands) {
             });
         };
         if(tiles->isVisible()) {
-            if(auto *bar=tiles->findChild<QToolBar*>("TileBrushes")) {
+            if(auto *bar=tiles->findChild<QToolBar*>()) {
                 for(auto *a:bar->actions()) {
                     auto *widget=bar->widgetForAction(a);
                     if(auto *button=qobject_cast<QToolButton*>(widget))add(button);
@@ -544,7 +624,7 @@ void SceneRibbon::keyTips(bool commands) {
                 for(auto *b:bar->findChildren<QToolButton*>(QString(),Qt::FindDirectChildrenOnly))
                     if(!b->defaultAction() && b->menu())add(b);
             }
-        } else for(auto *g:ordered(tabs->currentIndex()))for(auto *b:g->buttons)add(b);
+        } else for(auto *g:ordered(activeTab()))for(auto *b:g->buttons)add(b);
         add(more);
         if(keys.isEmpty())tabs->setFocus();
     }
@@ -552,6 +632,12 @@ void SceneRibbon::keyTips(bool commands) {
 bool SceneRibbon::eventFilter(QObject *obj,QEvent *event) {
     if(!ready)return false;
     auto type=event->type();
+    if(type==QEvent::KeyPress || type==QEvent::ShortcutOverride) {
+        // F10 belongs to the ribbon of the focused workspace only.
+        auto *focus=QApplication::focusWidget();
+        while(focus && focus->objectName()!="SpriteAnimatorPage" && focus->objectName()!="AssetWorkspace")focus=focus->parentWidget();
+        if((focus && !focus->isAncestorOf(this)) || (!focus && prefix=="sprite/"))return false;
+    }
     if(type==QEvent::MouseButtonPress || type==QEvent::WindowDeactivate) {
         if(!keys.isEmpty())clearTips();
         auto *target=qobject_cast<QWidget*>(obj);

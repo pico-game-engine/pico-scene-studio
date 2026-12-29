@@ -68,6 +68,17 @@ constexpr CommandInfo commands[] = {
     {"flow-setup","Title Menu Setup","Set up a title menu and its links to the game."},
     {"flow-links","Connect","Choose an output, then its destination or Disconnect."},
     {"node-designer","Open editor","Open the dedicated editor for this node."},
+    {"route-integer","Route integer result…","Choose named exits and a fallback for this call."},
+    {"edit-code","Edit Code","Edit this node or its shared level definition."},
+    {"extrude","Extrude","Extend a flat region by Amount."},
+    {"inset","Inset","Inset a flat region by Amount."},
+    {"bevel","Bevel","Trim one shared edge by Amount."},
+    {"subdivide","Subdivide","Divide the selected triangles."},
+    {"mirror","Mirror","Reflect using the selected axis and Amount."},
+    {"bridge","Bridge","Connect two selected boundary loops."},
+    {"fill-hole","Fill hole","Close the selected boundary loop."},
+    {"merge-vertices","Merge","Merge selected vertices at their center."},
+    {"face-from-vertices","Make face","Create a face from the selected vertices."},
 };
 static_assert(std::size(commands)==int(C::Count));
 
@@ -91,12 +102,24 @@ const std::array<PieDefinition, int(PieContext::Count)> menus{{
                {C::Library,C::FrameAll,C::CheckRules}),
     definition("object-node", "Object node", {C::Edit,C::AddAction,C::CopyLogic,C::PasteLogic,C::SaveGroup,C::FrameObject,C::Presets,C::Delete},
                {C::FrameAll,C::CheckRules}),
-    definition("asset", "Asset model", {C::Move,C::Rotate,C::Scale,C::Duplicate,C::Frame,C::Quad,C::Select,C::Remove}, {}),
+    definition("asset", "Asset model", {C::Move,C::Rotate,C::Scale,C::Duplicate,C::Extrude,C::Inset,C::Bevel,C::Remove},
+               {C::Frame,C::Quad,C::Select,C::Subdivide,C::Mirror}),
     definition("flow-graph", "Game Flow canvas", {C::FlowAdd,C::FlowSetup,C::FlowScenes,C::FrameAll,C::FlowCheck,C::FlowPlay},
                {C::FlowSave}),
     definition("flow-node", "Game Flow node", {C::FlowEdit,C::FlowLinks,C::FlowAdd,C::Delete,C::FrameAll,C::FlowPlay},
-               {C::FlowScenes,C::FlowCheck,C::FlowSave,C::Frame})
+               {C::FlowScenes,C::FlowCheck,C::FlowSave,C::Frame}),
+    definition("asset-faces", "Asset faces", {C::Move,C::Rotate,C::Scale,C::Duplicate,C::Extrude,C::Inset,C::Subdivide,C::Remove},
+               {C::Frame,C::Quad,C::Select,C::Mirror,C::Bevel}),
+    definition("asset-edges", "Asset edges", {C::Move,C::Rotate,C::Scale,C::Duplicate,C::Bevel,C::Bridge,C::FillHole,C::Remove},
+               {C::Frame,C::Quad,C::Select,C::Mirror,C::Subdivide}),
+    definition("asset-vertices", "Asset vertices", {C::Move,C::Rotate,C::Scale,C::Duplicate,C::MergeVertices,C::MakeFace,C::Frame,C::Remove},
+               {C::Quad,C::Select,C::Mirror,C::Subdivide})
 }};
+
+bool modelMenu(PieContext context) {
+    return context==PieContext::Asset || context==PieContext::AssetFaces ||
+           context==PieContext::AssetEdges || context==PieContext::AssetVertices;
+}
 
 QString settingsKey(PieContext context) {
     return QStringLiteral("pieMenus/") + pieDefinition(context).key;
@@ -108,12 +131,14 @@ double wheelScale(QRect bounds) { return qMin(bounds.width(), bounds.height()) /
 
 const PieDefinition &pieDefinition(PieContext context) { return menus.at(int(context)); }
 QString pieLabel(PieContext context, PieCommand command) {
-    if (context==PieContext::Asset && command==C::Select) return "Select all";
+    if (modelMenu(context) && command==C::Remove)
+        return context==PieContext::AssetEdges || context==PieContext::AssetVertices ? "Delete faces" : "Delete";
+    if (modelMenu(context) && command==C::Select) return "Select all";
     return QString::fromUtf8(commands[int(command)].label);
 }
 
 QString pieHint(PieContext context, PieCommand command) {
-    if (context==PieContext::Asset) {
+    if (modelMenu(context)) {
         if (command==C::Select) return "Select all visible model geometry.";
         if (command==C::Remove) return "Delete the selected faces from the model.";
         if (command==C::Duplicate) return "Copy the selected faces using the current axis and amount.";

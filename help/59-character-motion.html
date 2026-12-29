@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Character motion — bind animation clips, draw paths and time a pickup or exit in dialogue</title></head>
+<body>
+<h1>Walk to a candle, pick up wax and fly away</h1>
+<ol>
+<li>Choose <b>Project → Examples… → Candlelight</b> and click <b>Create Copy</b>. Press F5, then Enter, Down and Enter to choose <b>Borrow some wax</b>.</li>
+<li>Watch the cat reach the middle candle. Press Enter to hear Lumen’s answer. Wait for the startled jump, then press Enter again. The cat reaches for wax and Lumen flies out to the right.</li>
+<li>Press I to see one Wax icon. Close the bag. At the middle candle, choose <b>Call Lumen back</b>. Lumen flies back to the original position before speaking.</li>
+</ol>
+<h2 id="path">Draw a path and set a standing point</h2>
+<p><img src="images/character-motion.png" width="880" alt="The Motion inspector shows Beside the candle. Three numbered points lead from the cat to a gold diamond at the candle."></p>
+<ol>
+<li>Close Play. Choose <b>Adventure → Room → Motion</b>. Switch the top selector to <b>Paths and standing points</b>. Choose <b>Beside the candle</b> to see the route.</li>
+<li>Drag the gold diamond to change where the cat stops. Click to append another point. The last point always becomes the standing point. For a single destination, click <b>Add path</b>, name it and place one point.</li>
+<li>Choose <b>Walkable areas</b> and drag out a rectangle that overlaps the green band. Drag a corner to resize it. Or choose <b>Add area</b>, then use the arrows to move the rectangle and Shift+arrows to resize it. The player can enter the extra area from the band. Use <b>Walk Area</b> on the ribbon to change the band and starting position.</li>
+<li>Choose <b>Apply</b> and press F5 to test the change. The player follows straight segments and stops if a segment crosses unwalkable ground. Place a bend at a corner to guide the player through a narrow passage. Other characters can cross the room freely.</li>
+</ol>
+<p>On the focused canvas, Insert adds a point at Start. Arrow keys move the selected point one pixel, or five with Shift. Delete removes a selected point or area. Escape cancels a drag. Use <b>Duplicate</b> to make an independent path. Reassign or remove dependent steps before removing a path.</p>
+<h2 id="states">Bind a clip to an action or expression</h2>
+<ol>
+<li>Choose <b>Character motion</b> in the inspector. Select the cat or Lumen on the canvas or in <b>Character</b>. From the normal room list or Project Explorer, right-click a character and choose <b>Character motion…</b>. The Menu key and Shift+F10 also open item menus.</li>
+<li>Choose <b>Edit sprite and animation…</b>. In <a href="57-sprite-animator.html#markers">Sprite Animator</a>, select a range, choose <b>Name clip…</b> and apply the artwork. Return to <b>Motion</b>.</li>
+<li>Choose <b>State</b> and <b>Clip</b>. The selected clip previews on the character. Click <b>Bind clip</b>. For example, the cat uses Stride for walk and Reach for pickup. Type a new state such as <code>wave</code> to make it available in the Node Editor after Apply.</li>
+<li>Set <b>Speed</b> in pixels per movement step. With <b>Facing</b> set to auto, a character turns with travel. Left mirrors right-facing artwork. Fixed facing also chooses the direction for an entrance or exit. Click <b>Apply</b>.</li>
+</ol>
+<p>Idle, walk, talk and pickup follow play automatically. A bound use clip plays when using an inventory item. Choose reaction, shock, angry, worried or happy in a step to change expressions. Entrance and exit are for room characters. They use the walk clip when no separate clip is bound.</p>
+<p><b>Unbind</b> releases one clip. <b>Reset character</b> clears that character’s settings. Both preserve the artwork. Switching tools keeps a local draft and pauses its preview. Return to the same room to resume. <b>Cancel</b> discards the draft. After Apply, use Undo or Redo on the room.</p>
+<h2 id="nodes">Time movement with dialogue</h2>
+<ol>
+<li>In the <b>Interactions</b> list select <b>Moonlight → Borrow some wax</b>. Open <a href="23-node-editor.html">Node Editor</a>. Select a step and choose <b>Properties → Add step… → Character motion</b>, or edit an existing motion step.</li>
+<li>For the approach, choose Player, <b>walk</b>, <b>Beside the candle</b> and <b>Before dialogue</b>. Set a second step to <b>shock</b> and <b>During page 2</b>. A duration of 6 ticks is 720 ms. Walking takes as long as the path requires.</li>
+<li>Use one <b>Give item</b> step for Wax. Giving a new item plays pickup automatically. To time it earlier, add a player <b>pickup</b> step. Its first reach transfers the first item when the animation finishes.</li>
+<li>Set Lumen’s <b>exit</b> to <b>After dialogue</b>. Within each timing group, steps follow graph order. A subsequent <b>Go to room</b> waits until the character leaves the screen. During a timed step, pressing Enter cannot advance the page.</li>
+</ol>
+<p>For automation, see <a href="51-mcp.html#character-motion">character motion with MCP</a>. For a blank project, start with <a href="56-adventure.html">Build a two-room adventure</a>.</p>
+<p><a href="60-dialogue.html">Preview a line with a named speaker and build a branching puzzle</a></p>
+</body></html>

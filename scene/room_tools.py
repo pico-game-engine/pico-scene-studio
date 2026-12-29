@@ -12,6 +12,7 @@ class _RoomTools:
         self.effect,self.panel = None,None
         self.age = 0
         self.keys,self.time = None,0
+        self.cut = None
 
     def snapshot(self):
         return [list(self.boxes.items()),[[i]+m for i,m in self.machines.items()],
@@ -47,6 +48,8 @@ class _RoomTools:
             self.boxes[i] = (int(f[0]),int(f[1]),float(f[2])/2,float(f[3]),float(f[4])/2,float(f[5]),f[6])
         elif op=="machine":
             self.machines[i] = [param,param.split(";")[0],0]
+            if _sensors:
+                _notify_prop("stateIn",i,self.machines[i][1])
         elif op=="avatar":
             self.avatar = i
             _solid[i] = False
@@ -62,6 +65,9 @@ class _RoomTools:
                 old,when,new,fn,pose = row.split(",")
                 if old==machine[1] and when==event:
                     machine[1],machine[2] = new,int(pose)
+                    if _sensors and old!=new:
+                        _notify_prop("stateOut",i,old)
+                        _notify_prop("stateIn",i,new)
                     return None if fn=="-" else fn
 
     def command(self,op,arg):
@@ -86,6 +92,9 @@ class _RoomTools:
         self.remaining = 0
 
     def view(self):
+        if self.cut and self.cut[4]:
+            x,z,y,yaw,_ = _sample(self.cut[4],0,max(0,self.cut[6]))
+            return x,z,y,radians(yaw)
         if self.keys:
             x,z,y,yaw,_ = _sample(self.keys,self.time,self.time)
             return x,z,y,radians(yaw)

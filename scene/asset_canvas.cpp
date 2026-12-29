@@ -1,4 +1,5 @@
 #include "asset_workspace.hpp"
+#include "mesh_operations.hpp"
 #include "editor_view.hpp"
 #include "pie_menu.hpp"
 #include "canvas_panel.hpp"
@@ -100,7 +101,8 @@ void Canvas::drawModel(QPainter &p, QRect area, int index, int kind, const Mesh 
     cam = {center - forward * size * 1.35, right,     up,          forward, area.size(),
            kind ? size : 1.f / 1.35f,      kind != 0, size * .001f};
     auto project = [&](V pt) { return cam.project(cam.toView(pt)); };
-    const auto &pick = w.currentPick();
+    const bool shaping = w.showingShape();
+    const auto &pick = shaping && w.shape->error.isEmpty() ? w.shape->result : w.currentPick();
     auto selected = pick.faces(m);
     p.save();
     p.setClipRect(area);
@@ -121,12 +123,20 @@ void Canvas::drawModel(QPainter &p, QRect area, int index, int kind, const Mesh 
         }
         visible.insert(i);
         bool mark = w.mode() == AnimationMode ? t.owner == s.part && s.part > 0
-                                              : selected.contains(i) && pick.mode != Model && w.mode() != TextureMode;
+                                              : selected.contains(i) && pick.mode != Model && pick.mode < Edges && w.mode() != TextureMode;
         r.assetFace(i, a, b, c, uv, t.color, tex, mark);
     }
     r.finishWireframe();
     p.drawImage(0, 0, r.image());
+    if(w.mode()==ModelMode && pick.mode<Edges)r.paintSelection(p,r.image().rect(),selected,true);
+    if(w.mode()==AnimationMode && s.part>0) {
+        QSet<int> faces;
+        for(int i:visible)if(m[i].owner==s.part)faces.insert(i);
+        r.paintSelection(p,r.image().rect(),faces,true);
+    }
     p.setRenderHint(QPainter::Antialiasing);
+    QList<QLineF> markedEdges;
+    QList<QPointF> markedVertices;
     for (int i : visible) {
         auto &t = m[i];
         if (std::any_of(std::begin(t.v), std::end(t.v),
@@ -146,6 +156,7 @@ void Canvas::drawModel(QPainter &p, QRect area, int index, int kind, const Mesh 
             bool front = w.xray->isChecked() ||
                          cam.toView((a + b) * .5).z() <= r.depthAt(((u + v) * .5).toPoint()) + size * .01;
             if (front && (t.wire || (marked && pick.mode != Vertices) || pick.mode == Edges)) {
+                if (marked && pick.mode == Edges) markedEdges << QLineF(u,v);
                 p.setPen(QPen(marked ? QColor("#ffc24a") : QColor("#446679"), marked ? 2 : 1));
                 p.drawLine(u, v);
             }
@@ -155,6 +166,7 @@ void Canvas::drawModel(QPainter &p, QRect area, int index, int kind, const Mesh 
             }
             if (pick.mode == Vertices &&
                 (w.xray->isChecked() || cam.toView(a).z() <= r.depthAt(u.toPoint()) + size * .01)) {
+                if (marked) markedVertices << u;
                 p.setPen(QColor("#152026"));
                 p.setBrush(marked ? QColor("#ffc24a") : QColor("#d4edf3"));
                 p.drawEllipse(u, 4, 4);
@@ -165,6 +177,35 @@ void Canvas::drawModel(QPainter &p, QRect area, int index, int kind, const Mesh 
                         QString("(%1, %2, %3)").arg(a.x(), 0, 'g', 4).arg(a.y(), 0, 'g', 4).arg(a.z(), 0, 'g', 4));
                 }
             }
+        }
+    }
+    // Shared corners and edges can be drawn again by an unselected neighbor.
+    if (w.mode() == ModelMode) {
+        for (auto line : markedEdges) {
+            p.setPen(QPen(QColor("#142331"), 5, Qt::SolidLine, Qt::RoundCap));
+            p.drawLine(line);
+            p.setPen(QPen(QColor("#ffd061"), 3, Qt::SolidLine, Qt::RoundCap));
+            p.drawLine(line);
+        }
+        p.setPen(QPen(QColor("#142331"), 2));
+        p.setBrush(QColor("#ffd061"));
+        for (auto point : markedVertices) p.drawEllipse(point, 5, 5);
+    }
+    if (shaping && !w.orbit->isChecked() && !w.panView->isChecked()) {
+        auto focus = w.shape->target.center(s.doc.mesh);
+        if (!selected.isEmpty() && w.shape->error.isEmpty()) focus = pick.center(m);
+        if (cam.toView(focus).z() >= cam.nearDepth) {
+            p.save();
+            p.translate(project(focus));
+            const QColor accent(w.shape->error.isEmpty() ? "#74f0bf" : "#ff876b");
+            p.setPen(QPen(accent, 2));
+            p.setBrush(QColor("#162a31"));
+            p.drawEllipse(QPointF(), 14, 14);
+            p.setPen(QPen(accent, 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            p.drawLine(0,-8,0,8);
+            p.drawPolyline(QPolygonF{{-4,-4},{0,-8},{4,-4}});
+            p.drawPolyline(QPolygonF{{-4,4},{0,8},{4,4}});
+            p.restore();
         }
     }
     if (!selected.isEmpty() && w.mode() == ModelMode && w.tools->checkedId() > 0 && !w.orbit->isChecked() &&
@@ -205,7 +246,8 @@ void Canvas::drawModel(QPainter &p, QRect area, int index, int kind, const Mesh 
         p.drawText(12, index == 0 && w.mode() != TextureMode ? 53 : 21,
                    QStringList{"Perspective", "Orthographic", "Top", "Left", "Front"}[kind]);
     }
-    if (m.isEmpty()) p.drawText(QRect(QPoint(), area.size()), Qt::AlignCenter, "Choose a primitive and click Add");
+    if (m.isEmpty() && w.state.generating())
+        p.drawText(QRect(QPoint(), area.size()), Qt::AlignCenter, "Choose a generator or preset · Ctrl+F to search");
     p.restore();
 }
 QImage &Canvas::image() {
@@ -314,7 +356,8 @@ void Canvas::paintEvent(QPaintEvent *) {
         }
     }
     auto &doc = w.state.doc;
-    auto m = w.mode() == AnimationMode ? doc.posed(w.state.pose) : doc.mesh;
+    auto m = w.mode() == AnimationMode ? doc.posed(w.state.pose)
+           : w.showingShape() && w.shape->error.isEmpty() ? w.shape->mesh : doc.mesh;
     QImage tex = doc.texture.convertToFormat(QImage::Format_RGB16);
     if (view == Quad) {
         for (int i = 0; i < 4; i++) {
@@ -431,6 +474,15 @@ void Canvas::mousePressEvent(QMouseEvent *e) {
                 return;
             }
             if (dragButton != Qt::LeftButton) return;
+            if (w.showingShape()) {
+                gesture = Shape;
+                shapeMoved = false;
+                initialAmount = w.amount->value();
+                const auto depth = pane.camera.toView(w.state.pick.center(w.state.doc.mesh)).z();
+                dragScale = pane.camera.unitsPerPixel(qMax(depth, pane.camera.nearDepth));
+                setCursor(Qt::SizeVerCursor);
+                return;
+            }
             if (pane.frame && gizmo.press(*pane.frame, 0, Object{}, local)) {
                 gesture = Handle;
                 before = w.state;
@@ -515,8 +567,22 @@ void Canvas::navigate(QPointF position) {
     lastPosition = position;
     update();
 }
+void Canvas::dragShape(QMouseEvent *event) {
+    if (!w.showingShape()) return;
+    const auto dy = start.y() - event->position().y();
+    if (!shapeMoved && std::abs(dy) < 2) return;
+    shapeMoved = true;
+    const bool fine = event->modifiers().testFlag(Qt::ShiftModifier);
+    double value = initialAmount + dy * dragScale * (fine ? .1 : 1.);
+    if (!fine && w.snapStep > 0) value = std::round(value/w.snapStep) * w.snapStep;
+    w.amount->setValue(value);
+}
 void Canvas::mouseMoveEvent(QMouseEvent *e) {
     if (gesture == Idle) return;
+    if (gesture == Shape) {
+        dragShape(e);
+        return;
+    }
     if (gesture == Paint) {
         if (!imageArea.contains(e->pos()) || pixels.isEmpty()) return;
         stroke(pixel(e->position()), dragButton == Qt::RightButton);
@@ -541,6 +607,12 @@ void Canvas::mouseDoubleClickEvent(QMouseEvent *e) {
 }
 void Canvas::mouseReleaseEvent(QMouseEvent *e) {
     if (gesture == Idle || dragButton != e->button()) return;
+    if (gesture == Shape) {
+        dragShape(e);
+        stopGesture();
+        if (shapeMoved && w.showingShape() && w.shape->error.isEmpty()) w.finishShape(true);
+        return;
+    }
     if (gesture == Paint) {
         // Qt can coalesce the final move. Do not start a second flood fill.
         const bool erase = dragButton == Qt::RightButton;
@@ -597,6 +669,11 @@ void Canvas::zoomBy(double factor, bool image) {
         zoomAt(1 / factor, center);
 }
 void Canvas::keyPressEvent(QKeyEvent *e) {
+    if (w.shape && w.mode()==ModelMode && e->key()==Qt::Key_Escape) {
+        w.finishShape(false);
+        return;
+    }
+    if (gesture!=Idle) return;
     if (e->key() == Qt::Key_F && !e->modifiers()) {
         if (w.mode() == BillboardMode || w.state.doc.mesh.isEmpty())
             fitActive();
@@ -608,13 +685,40 @@ void Canvas::keyPressEvent(QKeyEvent *e) {
         QWidget::keyPressEvent(e);
         return;
     }
+    if (w.showingShape() && (e->key()==Qt::Key_Return || e->key()==Qt::Key_Enter)) {
+        w.finishShape(true);
+        return;
+    }
+    if (w.state.generating() && e->matches(QKeySequence::Find)) {
+        w.focusGenerators();
+        return;
+    }
+    if (!w.state.generating() && !e->modifiers() && e->key()>=Qt::Key_0 && e->key()<=Qt::Key_4) {
+        constexpr Selection modes[]{Model, Vertices, Edges, Quads, Triangles};
+        w.selection->setCurrentIndex(modes[e->key()-Qt::Key_0]);
+        return;
+    }
+    if (e->key()==Qt::Key_Menu || (e->key()==Qt::Key_F10 && e->modifiers()==Qt::ShiftModifier)) {
+        if (!e->isAutoRepeat()) pie(mapToGlobal(rect().center()));
+        return;
+    }
+    if (!w.state.generating() && QKeySequence(e->keyCombination())==QKeySequence("Ctrl+D")) {
+        if (!e->isAutoRepeat()) w.meshActions.value("Duplicate")->trigger();
+        return;
+    }
     if (e->matches(QKeySequence::SelectAll)) {
         w.state.pick.all(w.state.doc.mesh);
         w.updateUi();
-    } else if (e->key() == Qt::Key_Delete)
-        w.useTool("Delete");
-    else
+    } else {
+        for (const auto &op : meshOperations) {
+            if (!*op.key || (w.state.generating() && e->key()!=Qt::Key_Delete)) continue;
+            if (QKeySequence(e->keyCombination()) == QKeySequence(op.key)) {
+                if (!e->isAutoRepeat()) w.meshActions.value(op.name)->trigger();
+                return;
+            }
+        }
         QWidget::keyPressEvent(e);
+    }
 }
 void Canvas::contextMenuEvent(QContextMenuEvent *e) {
     // Mouse release already distinguishes a right click from an orbit drag.
@@ -634,8 +738,10 @@ void Canvas::pie(QPoint point) {
         action->setEnabled(button->isEnabled());
         actions[tools[i]]=action;
     }
-    actions[C::Duplicate] = menu.addAction("Duplicate", this, [this] { w.useTool("Duplicate"); });
-    actions[C::Remove] = menu.addAction("Remove", this, [this] { w.useTool("Delete"); });
+    const QMap<C,QString> geometryTools{{C::Duplicate,"Duplicate"}, {C::Remove,"Delete"},
+        {C::Extrude,"Extrude"}, {C::Inset,"Inset"}, {C::Bevel,"Bevel"}, {C::Subdivide,"Subdivide"}, {C::Mirror,"Mirror"},
+        {C::Bridge,"Bridge"}, {C::FillHole,"Fill Hole"}, {C::MergeVertices,"Merge Vertices"},
+        {C::MakeFace,"Face from vertices"}};
     actions[C::Frame] = menu.addAction("Frame", this, [this] { fit(true); });
     actions[C::Quad] =
         menu.addAction("Quad View", this, [this] { w.camera->setCurrentIndex(view == Quad ? Perspective : Quad); });
@@ -651,10 +757,22 @@ void Canvas::pie(QPoint point) {
     if (state.pick.faces(state.doc.mesh).isEmpty()) reason="Select geometry first.";
     else if (!state.isolation.isEmpty()) reason="Show all faces before changing topology.";
     else if (state.doc.clip.active()) reason="Clear parts and poses before changing topology.";
-    for (auto cmd:{C::Duplicate,C::Remove}) {
-        actions[cmd]->setEnabled(reason.isEmpty());
-        actions[cmd]->setStatusTip(reason);
+    for (auto it=geometryTools.cbegin(); it!=geometryTools.cend(); ++it) {
+        auto *source = w.meshActions.value(it.value());
+        auto *action = menu.addAction(source->icon(), it.value(), source, &QAction::trigger);
+        auto why = reason;
+        if (why.isEmpty() && state.generating() && interactiveShape(it.value()))
+            why = "Choose Bake to Mesh first.";
+        if (why.isEmpty() && it.key()==C::Bevel && state.pick.mode!=Edges)
+            why = "Pick a shared edge in Edges mode.";
+        action->setEnabled(why.isEmpty());
+        action->setStatusTip(why);
+        actions[it.key()] = action;
     }
-    showPieMenu(this, point, PieContext::Asset, actions);
+    const auto context = state.pick.mode == Edges ? PieContext::AssetEdges
+                       : state.pick.mode == Vertices ? PieContext::AssetVertices
+                       : state.pick.mode == Quads || state.pick.mode == Triangles ? PieContext::AssetFaces
+                       : PieContext::Asset;
+    showPieMenu(this, point, context, actions);
 }
 } // namespace author

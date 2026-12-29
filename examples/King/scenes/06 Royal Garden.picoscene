@@ -1,0 +1,242 @@
+{
+  "version": 11,
+  "assetProject": "c11674e2-9d98-439f-b9e9-457bbb0cded7",
+  "sceneVersion": 12,
+  "adventure": {
+    "id": 5,
+    "name": "Royal Garden",
+    "cast": [
+      [
+        15,
+        71,
+        173
+      ],
+      [
+        13,
+        171,
+        182
+      ]
+    ],
+    "spots": [
+      {
+        "x": 22,
+        "name": "Courtyard",
+        "rules": [
+          [
+            "Go to Courtyard",
+            "",
+            "@1",
+            ""
+          ]
+        ]
+      },
+      {
+        "x": 73,
+        "name": "Lady of the Lake",
+        "rules": [
+          [
+            "That's a pond.",
+            "",
+            "",
+            "Lady: It was a lake until the last budget.|Lady: Next year, I'm the Lady of a Damp Flannel.|Pip: Can you still grant boons?|Lady: During office hours. And no more swords. That last one's still stuck."
+          ],
+          [
+            "Ask for a virgin's tear",
+            "",
+            "onion",
+            "Lady: Every apprentice asks that. Look in the vegetable patch.|Pip: What?|Lady: It's a brand of onion. Look for my face on the label. I had a mortgage."
+          ],
+          [
+            "Ask about the royal blade",
+            "",
+            "blade",
+            "Lady: The sword must stay in the stone. That's the rule.|Pip: And the stone?|Lady: What about it?|Pip: Precisely."
+          ],
+          [
+            "*Cloak",
+            "",
+            "invite -Cloak Invitation",
+            "Lady: A towel! How very thoughtful.|Pip: It's an invisible cloak. How can you tell?|Lady: There's a lovely dry patch in the shape of one. Here, have my invitation to the banquet."
+          ]
+        ]
+      },
+      {
+        "x": 121,
+        "name": "Roses",
+        "rules": [
+          [
+            "Smell the roses",
+            "",
+            "",
+            "Pip: Mmm. Smells like a small, wet dog.|Lady: That's what we fertilise them with.|Pip: ...|Lady: His bathwater, boy."
+          ]
+        ]
+      },
+      {
+        "x": 173,
+        "name": "Royal dog",
+        "rules": [
+          [
+            "Ask for the hand",
+            "!hand",
+            "",
+            "Pip: Drop it! Sit! Heel!|Dog: Woof!|Pip: He's offered me a paw. It's got a signet ring on it."
+          ],
+          [
+            "*Sausage",
+            "!hand",
+            "-Sausage Hand hand",
+            "Pip: Trade you the hand for this nice pork sausage.|Dog: Woof!|Pip: There's a good boy.|Hand: Snap!|Pip: There's a bad hand."
+          ],
+          [
+            "*Chilli_link",
+            "",
+            "",
+            "Pip: No. I've seen what that does to the tiles."
+          ],
+          [
+            "Throw a stick",
+            "hand",
+            "",
+            "Pip: Fetch!|Pip: He's fetched a stick, a sceptre and two members of the privy council."
+          ]
+        ]
+      },
+      {
+        "x": 225,
+        "name": "Kennel",
+        "rules": [
+          [
+            "Read nameplate",
+            "",
+            "",
+            "Pip: 'Lord Barksley. Minister without Portfolio.'|Pip: Ate it, presumably."
+          ]
+        ]
+      },
+      {
+        "x": 281,
+        "name": "Onions",
+        "rules": [
+          [
+            "Pull up an onion",
+            "!tear",
+            "pick",
+            "Pip: Three varieties. I can only take one at a time.|Pip: The gardener has a crossbow."
+          ],
+          [
+            "Try the white bulb",
+            "pick !tear",
+            "",
+            "Pip: 'Widow's Lament. For stews and other long engagements.'|Pip: Back you go."
+          ],
+          [
+            "Try the gold bulb",
+            "pick !tear",
+            "tear Virgin_Tear",
+            "Pip: 'Virgin's Tear. As endorsed by the Lady of the Lake.'|Pip: That's the one!"
+          ],
+          [
+            "Try the red bulb",
+            "pick !tear",
+            "",
+            "Pip: 'Bachelor's Regret. May contain traces of yesterday.'|Pip: I'll put that one back."
+          ],
+          [
+            "Inspect the hole",
+            "tear",
+            "",
+            "Pip: An onion-shaped vacancy. Much like my job."
+          ]
+        ]
+      }
+    ],
+    "look": [
+      [
+        16,
+        123,
+        "Courtyard",
+        "Pip: I can hear the guard polishing his armour. He squeaks when he gets to the difficult bits."
+      ],
+      [
+        43,
+        36,
+        "Old tree",
+        "Pip: There's a heart with 'P.W.' in it. I did that when I was nine.",
+        "Pip: No other initials. I was very fond of myself that summer."
+      ],
+      [
+        29,
+        102,
+        "Dolphin fountain",
+        "Pip: A stone fish spitting into its own bath. I can see why they put up a fence."
+      ],
+      [
+        71,
+        132,
+        "Lady of the Lake",
+        "Pip: She has the kind of voice that makes you stand up straight even when you're already standing up."
+      ],
+      [
+        57,
+        155,
+        "Water lilies",
+        "Pip: The frogs turn them over when they want a bit of privacy."
+      ],
+      [
+        104,
+        67,
+        "Roses",
+        "Pip: A red rose means love. A pink rose means gratitude. That bunch means the dog needs a walk."
+      ],
+      [
+        97,
+        119,
+        "Purple flowers",
+        "Pip: Foxgloves. Too small for an adult fox. They'll be last year's."
+      ],
+      [
+        169,
+        160,
+        "Royal dog",
+        "Pip: One ear's up. You can actually see the word 'sausages' going round in there."
+      ],
+      [
+        210,
+        47,
+        "Hilltop tower",
+        "Pip: My room's the one directly under the pigeon loft. In winter I can hear them putting on socks."
+      ],
+      [
+        168,
+        133,
+        "Kennel",
+        "Pip: He's got a porch, a tiled roof and his own bowl.|Pip: I share a landing with a mop."
+      ],
+      [
+        163,
+        110,
+        "Bone sign",
+        "Pip: I painted that. He sat for it, which was very good of him considering the subject."
+      ],
+      [
+        192,
+        148,
+        "Dog bowl",
+        "Pip: Someone's written 'Fido' on the bottom. I think he had a life before politics."
+      ],
+      [
+        262,
+        81,
+        "Trellis",
+        "Pip: The beans have gone over the wall. The gardener's sent a little ladder after them."
+      ],
+      [
+        276,
+        142,
+        "Onions",
+        "Pip: There's a little wooden cross for a spring onion that didn't make it through the winter."
+      ]
+    ]
+  }
+}

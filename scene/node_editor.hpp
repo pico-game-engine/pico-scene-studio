@@ -6,20 +6,38 @@
 #include <QWidget>
 #include <functional>
 
-namespace studio_nodes { struct Preset; }
+namespace studio_nodes { struct Preset; class CutscenePane; }
 struct Scene;
 struct PlayState;
 struct ObjectEvent;
 
 // The panel owns its working graph. Only validated edits enter scene history.
+namespace king {class Workspace;}
+namespace logic {struct Graph;}
+namespace studio_nodes {
+QJsonArray searchRules(const Scene &scene,const logic::Graph &graph,const QString &query);
+QJsonArray searchAdventure(const Scene &scene,const QJsonArray &rows,const QString &query);
+}
 class QMenu;
 class NodeEditor : public QWidget {
   public:
     static NodeEditor *create(const Scene &scene,const Library &library);
+    QAction *findProjectNodes=nullptr,*snapNodes=nullptr,*gridSpacing=nullptr;
+    int nodeGrid=20;
+    std::function<void()> revealPanel;
+    std::function<QString()> currentRoom;
+    std::function<bool(const QString &)> revealRoom;
+    virtual QJsonObject projectNodes(const QString &query) const=0;
+    virtual QJsonObject selectLinked(int index,const QString &direction,bool preview)=0;
+    virtual void setNodeGrid(int step)=0;
+    virtual void setAdventure(king::Workspace *room)=0;
     virtual void target(int index, const QString &name, const QString &manifest, bool reveal=false) = 0;
     virtual int ruleForProp(const QUuid &id) const = 0;
     virtual bool applyObjectPreset(const studio_nodes::Preset &preset)=0;
     virtual void showLibrary() = 0;
+    virtual void refreshLibrary() = 0;
+    std::function<void()> projectGroupSaved;
+    std::function<QString(const QJsonArray &)> checkLinkedAudio;
     FlowEditor *flowEditor = nullptr;
     virtual void showFlow() = 0;
     virtual bool pickTarget(int index) = 0;
@@ -30,12 +48,17 @@ class NodeEditor : public QWidget {
     virtual Page page() const=0;
     virtual bool libraryActive() const=0;
     virtual void showSceneRules() = 0;
+    virtual void addObjectTrigger(QUuid owner,QString kind={})=0;
+    virtual void removeObjectTrigger(int index)=0;
     virtual void refreshObjects() = 0;
     virtual void reload() = 0;
     virtual void sync() = 0;
     virtual QJsonObject draftData() const=0;
     virtual void restoreDraft(const QJsonObject &data)=0;
-    virtual void openNodeEditor(int index)=0;
+    virtual void openNodeEditor(int index,bool code=false)=0;
+    virtual bool codePending() const=0;
+    studio_nodes::CutscenePane *cuts=nullptr;
+    virtual void editCutscene()=0;
     virtual void locateNode(int index,QUuid prop={})=0;
     virtual bool pending() const = 0;
     virtual bool apply() = 0;
@@ -52,6 +75,8 @@ class NodeEditor : public QWidget {
     virtual void chooseLayerType(bool panel)=0;
     virtual bool sceneRulesVisible() const=0;
     static QIcon presetPreview(const studio_nodes::Preset &preset);
+    std::function<void()> refreshInputs;
+    std::function<void(const QString &)> editInput;
     std::function<void(audio_studio::Clip,audio_studio::ApplyTrack)> editAudio;
     virtual bool designerPending() const=0;
     virtual QWidget *interfaceDesigner()=0;
@@ -63,4 +88,5 @@ class NodeEditor : public QWidget {
     std::function<void(int,const ObjectEvent &,bool,bool)> commitObject;
     std::function<void()> frameTarget;
     std::function<void(int)> selectObject;
+    std::function<void(QList<QUuid>)> inspectObjects;
 };

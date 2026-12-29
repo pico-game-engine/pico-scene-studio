@@ -1,5 +1,6 @@
 #pragma once
 #include "node_catalog.hpp"
+#include "prop_references.hpp"
 #include "subgraphs.hpp"
 #include <QRectF>
 #include <optional>
@@ -13,6 +14,17 @@ inline QRectF bounds(const Graph &graph) {
     return box;
 }
 
+// A step can act on a different prop than the one that fired its branch.
+inline QList<QUuid> inspectTargets(const Graph &graph,int i) {
+    if(i<0 || i>=graph.size())return {};
+    auto ids=prop_refs::targets(graph[i].op,graph[i].value);
+    const int root=subgraphs::root(graph,i);
+    if(root>=0 && root!=i)
+        for(const auto &id:prop_refs::targets(graph[root].op,graph[root].value))
+            if(!ids.contains(id))ids.append(id);
+    return ids;
+}
+
 // Commands edit a working graph. The caller owns validation and Undo.
 inline void appendGroup(Graph &graph,Graph part,const QString &name={},std::optional<QPointF> drop={}) {
     if(part.isEmpty())return;
@@ -23,6 +35,9 @@ inline void appendGroup(Graph &graph,Graph part,const QString &name={},std::opti
     const auto delta=drop ? *drop-bounds(part).center() : origin-bounds(part).topLeft();
     const int base=graph.size();
     for(auto &n:part) {
+        // Import a preset's definition as a local override, without changing unrelated instances.
+        if(n.code.isEmpty() && part.definitions.value(n.definitionKey())!=graph.definitions.value(n.definitionKey()))
+            n.code=part.definitions.value(n.definitionKey());
         n.pos+=delta;
         if(n.input>=0)n.input+=base;
         n.group=name.isEmpty()?0:base+1;

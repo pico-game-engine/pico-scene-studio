@@ -77,7 +77,9 @@
 
 <h2 id="stream">Stream scenery and check device budgets</h2>
 <ol>
-<li>In Switchyard inspect <b>Game starts → Always → Stream scenery</b>. The radius is 5 world units. Walk through the doorway and watch the active count change in Play Inspector.</li>
+<li>In Switchyard inspect <b>Game starts → Always → Stream scenery</b>. The radius is 5 world units. Walk through the doorway and watch <b>Active props</b> change in <b>Play Inspector</b>. The placed count stays fixed. Spawned copies contribute only to the active count.</li>
+<li>Find <b>Prop #10 · patrol</b> in the inspector. Its number matches the crate in the event trace even as other scenery unloads. Copies created during Play show <b>spawned</b> and a short ID.</li>
+<li>Pause and move a scenery prop beyond the radius. Check <b>Active props</b>, then use <b>Undo</b> to bring it back. If a solid prop overlaps the paused player, move it clear before resuming.</li>
 <li>Choose <b>Build → Check Game Compatibility</b>. The report lists the initial active count and the <a href="30-compatibility.html">full-room memory estimate</a>.</li>
 <li>Use <b>Game starts → Always → Device budget</b> with <code>15,48</code>. The exported player displays active and total props, the last draw time in milliseconds and free heap in KiB. Amber warns when drawing takes more than 66.7 ms or free heap falls below 48 KiB.</li>
 </ol>

@@ -4,10 +4,11 @@
 #include "asset_categories.hpp"
 #include "asset_icons.hpp"
 #include "command_strip.hpp"
-#include <QInputDialog>
+#include "draft_input.hpp"
 #include <QMessageBox>
 #include "selection_view.hpp"
 #include <QListWidget>
+#include <QPointer>
 #include <QMimeData>
 #include <QComboBox>
 #include <QLineEdit>
@@ -119,6 +120,20 @@ class AssetList final : public QListWidget {
     }
     QSet<QString> favorites;
 
+  public:
+    std::function<void(QString)> previewDrag;
+
+  protected:
+    void startDrag(Qt::DropActions actions) override {
+        const auto items=selectedItems();
+        if(items.isEmpty())return;
+        QPointer<AssetList> source(this);
+        if(previewDrag)previewDrag(items.first()->data(Qt::UserRole).toString());
+        QListWidget::startDrag(actions);
+        // Qt returns here on drop, Escape and release outside the editor.
+        if(source && previewDrag)previewDrag({});
+    }
+
     QMimeData *mimeData(const QList<QListWidgetItem *> &items) const override {
         auto *data = new QMimeData;
         if (!items.isEmpty()) {
@@ -202,7 +217,8 @@ class AssetList final : public QListWidget {
             QString tip = displayName + "\n" + source + " · " + type + "\n" + detail;
             if (displayName != asset.name) tip += "\nOriginal name · " + asset.name;
             if (board) tip += QString("\n%1 fps · %2 units high").arg(asset.fps).arg(asset.worldHeight);
-            setToolTip("<qt>" + tip.toHtmlEscaped().replace("\n", "<br>") + "</qt>");
+            // The shared hover renderer escapes names and formats line breaks.
+            setToolTip(tip);
         }
         const QString &name() const { return displayName; }
         QString search;
@@ -354,21 +370,20 @@ class AssetCatalog final : public QWidget {
             if (key.isEmpty()) return;
             QStringList choices;
             for (int i = 1; i < category->count(); ++i) choices << category->itemText(i);
-            bool ok = false;
-            const auto old = assets->categories.get(key);
-            QString value = QInputDialog::getItem(this, "Set category",
-                "Choose a category or type a new name", choices, qMax(0, choices.indexOf(old)), true, &ok).simplified();
-            if (!ok) return;
-            if (value.isEmpty() || value.compare("Uncategorized", Qt::CaseInsensitive) == 0) value.clear();
-            else if (value.compare("All categories", Qt::CaseInsensitive) == 0) {
-                QMessageBox::information(this, "Set category", "Choose a name other than All categories.");
-                return;
-            }
-            for (const auto &choice : choices)
-                if (choice.compare(value, Qt::CaseInsensitive) == 0) value = choice;
-            assets->categories.assign(key, value);
-            rebuildCategories(category->currentIndex() > 0 ? (value.isEmpty() ? "Uncategorized" : value) : QString());
-            filterAssets(key);
+            const auto old=assets->categories.get(key);
+            draft_input::choice(this,"Set category","Choose a category or type a new name",choices,
+                qMax(0,choices.indexOf(old)),[this,choices,key,old](QString value,int)->QString{
+                    if(assets->currentKey()!=key || assets->categories.get(key)!=old)
+                        return "Asset changed. Select the asset again.";
+                    value=value.simplified();
+                    if(value.compare("Uncategorized",Qt::CaseInsensitive)==0)value.clear();
+                    if(value.compare("All categories",Qt::CaseInsensitive)==0)return "Choose a name other than All categories.";
+                    for(const auto &choice:choices)if(choice.compare(value,Qt::CaseInsensitive)==0)value=choice;
+                    assets->categories.assign(key,value);
+                    rebuildCategories(category->currentIndex()>0?(value.isEmpty()?"Uncategorized":value):QString());
+                    filterAssets(key);
+                    return {};
+                },true);
         });
         connect(favorite, &QToolButton::clicked, this, [this, filter] {
             assets->toggleFavorite();

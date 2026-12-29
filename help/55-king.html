@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>A Slightly Dead King — open the project, edit puzzles and play the adventure</title></head>
+<body>
+<h1>A Slightly Dead King</h1>
+<p>For the version made with the blank adventure preset, choose <a href="65-first-adventures.html#king">Project → Examples… → King Rebuilt</a>. The walkthrough below uses the original.</p>
+<p>In an editable copy, try <a href="58-bitmap-font.html">Bitmap Font Designer</a> on the candle dialogue or <a href="56-adventure.html#layers">paint the room background</a>. Save the copy to keep your changes.</p>
+<p>As Pip Wickle, fix a royal spell before the ambassadors arrive. Take your time. Supper waits for you. Choose <b>Project → A Slightly Dead King…</b> for the standalone player. It leaves the current project alone. Desktop Play needs Python 3 on your path.</p>
+<p>To start with a blank adventure, follow <a href="64-adventure-story.html#court">Rebuild the royal opening</a>.</p>
+<h2 id="project">Open the editable project</h2>
+<ol>
+<li>Choose <b>Project → A Slightly Dead King Project…</b> and name a new folder. Studio opens an independent copy. If you have the source tree, <b>File → Open…</b> also opens <code>examples/King/King.picoproject</code> directly. Saving there changes the source example.</li>
+<li>Open rooms in <b>Project Explorer</b>. Switch between open rooms with the tabs above the canvas. Click a numbered marker to find its entry. Under <b>Interactions</b>, select <b>Candles → Take some wax</b>. Read the requirements, results and dialogue below the room.</li>
+<li>Double-click <b>Take some wax</b> or choose <b>Edit selected…</b>. Change Pip’s first line, keeping his name. Click <b>Apply</b> to test it or <b>Cancel</b> to leave the room unchanged. You can also right-click an entry or a numbered marker. In the list, press <b>Menu</b> or <b>Shift+F10</b> for the same shortcut. <b>Project Explorer</b> lets you search across rooms and choose <b>Edit adventure entry…</b>.</li>
+<li>Choose <b>Play Room</b> (F5). Pip starts within reach of the candles, with empty pockets. Press Enter, Down, Enter. Finish the dialogue and press I to see the wax. Close the player. Use <b>Undo</b> to restore the previous line or <b>Save</b> (Ctrl+S) to keep your edit.</li>
+</ol>
+<p><img src="images/king-project.png" width="880" alt="The Adventure tab shows seven numbered interaction points in the Throne Room and the requirements, result and dialogue for Take some wax"></p>
+<h2>Follow the wax to the kitchen</h2>
+<ol>
+<li>Inspect <b>Take some wax</b>. The requirement <code>!wax</code> means Pip has never taken wax. The results <code>wax Wax</code> set a permanent flag and give him the inventory item. Letter case matters.</li>
+<li>Switch to <b>04 Royal Kitchen</b> and select <b>Chopping block → Use Wax</b>. The action <code>*Wax</code> runs when Pip uses the wax here while carrying <code>Chilli_link</code>. The results <code>-Wax -Chilli_link Lozenge sweet</code> consume both ingredients, give him a lozenge and set the <code>sweet</code> flag. The adjacent <b>Use Chilli link</b> action handles the opposite order.</li>
+<li>Use <b>Play Game</b> (F9) for a continuous trip through the castle, including the opening spell. Inventory and flags travel between rooms. <b>Play Room</b> starts a fresh test each time.</li>
+</ol>
+<p>Choose <b>Look around</b> to edit the magnifying glass positions and comments. Choose <b>Characters</b> for sprite positions. Choose <b>Sprite and animation…</b> to paint its poses. Choose <b>Interaction and nodes…</b> to open its named actions. Original walk-up points have independent positions until you edit a hotspot and set <b>Moves with</b>. The Throne Room also has <b>Opening, endings and hints</b>. Keep the 18 opening pages in order so the spell still lands on cue.</p>
+<p>Use <a href="56-adventure.html">New Room, Background and Node Editor</a> to extend the story or start your own adventure. The eight original room files support the scripted spell and endings. You can add rooms, use your own backgrounds and drag characters, prop sprites, interactions and Look markers on the canvas. Choose the destination under <b>Then</b> to make an exit. The cast, inventory artwork and special animations come from the example. The player reads the project artwork at launch. <b>Package Game</b> includes applied edits to the open room and the saved versions of the others. Save before using <b>Archive Project…</b> to share the editable files.</p>
+<h2>Talk to the king</h2>
+<ol>
+<li>Choose <b>Project → A Slightly Dead King…</b>. Select <b>New game</b> with Enter. Press Enter to advance each line or Esc to skip the opening.</li>
+<li>Hold Right to walk and release to stop when the prompt reads <b>Enter / King Reginald</b>. The ruby studs above the parchment mark places to investigate. The pale pointer follows Pip.</li>
+<li>Press Enter, choose <b>Ask about the dog</b> and press Enter. Reginald explains what the dog stole. Keep pressing Enter until Pip can walk again.</li>
+</ol>
+<p><img src="images/king-room.png" width="600" alt="Pip beside the throne in Studio with Ask about the dog selected in Reginald's conversation"></p>
+<p>After Fumbleworth shouts “BE YOUNG!”, press Enter once and watch the spell travel from his staff to the crown. Press Enter again to skip the effect. The framed portrait on the parchment shows how the speaker reacts.</p>
+<p>Speech appears above the speaker in outlined pixel lettering. Studio and PicoCalc use the same letter widths and line breaks. Reginald’s lines are gold and Pip’s are white. Hints and off-screen voices stay below the room. Keep the speaker name when editing a line so the game can match the speaker to the sprite. Pause between lines to watch characters move and leave.</p>
+<p><img src="images/king-intro.png" width="520" alt="The newly skeletal king speaks in gold text above the throne"></p>
+<h2>Use the illustrated inventory</h2>
+<ol>
+<li>After the opening, walk left to <b>Candles</b>, press Enter and choose <b>Take some wax</b>. Advance the conversation. Pip reaches down and the wax icon appears.</li>
+<li>Walk right to <b>Golden griffin</b> and choose <b>Pull its beak</b>. Finish the conversation and press <b>I</b> to open the bag.</li>
+<li>Press Right to highlight the ticket. The heading identifies the target and the name below the icons reads <b>Queue ticket</b>. Press Enter to try it or Esc to keep walking.</li>
+</ol>
+<p><img src="images/king-inventory.png" width="520" alt="A burgundy outline selects the ticket beside the wax in the inventory"></p>
+<p>Left and Right cycle through the icons. Up and Down move between rows in a full bag. Choose the curved arrow to leave. Important solutions show a short illustrated close-up. The reward is already yours when the picture appears.</p>
+<h2>Look around</h2>
+<ol>
+<li>After the opening, press <b>M</b> or choose <b>Look around</b> from the journal or an interaction menu. Use the arrows to move the magnifying glass through the room.</li>
+<li>In the Throne Room select <b>Glass castle</b> and press Enter. Pip comments on the window. Press Enter through his lines and the lens returns to the same spot.</li>
+<li>Select <b>Throne cushion</b>. Look twice for the rest of the story. Press Esc to dismiss a comment or close the list.</li>
+</ol>
+<p><img src="images/king-look.png" width="520" alt="The magnifying glass points at the castle in the throne room window. Glass castle is selected on the parchment."></p>
+<p>The eight rooms have 115 things to inspect. Ten have a second response during the same game session. Looking leaves your puzzles, position and inventory alone. For things you can use, the heading shows <b>Look / walk left</b>, <b>Look / walk right</b> or <b>Look / within reach</b>. Close the list and walk to the spot to interact.</p>
+<h2>Find a way through the castle</h2>
+<p>Stand near an exit and press Enter to travel. The courtyard connects the castle wings. Move close to a character or object and press <b>I</b> to use a bag item there. You can also choose <b>Use item…</b> in the interaction menu. Up and Down wrap through the choices. Esc cancels a menu.</p>
+<p>For a nudge, press <b>H</b>, read the hint and press Enter. Press H again for a direct instruction. The next clue depends on what you have already done.</p>
+<p>While walking, press <b>Esc</b> for the journal. <b>S</b> saves to one slot and <b>L</b> loads it. Move off <b>Cancel</b> and confirm with Enter. Choose <b>Continue</b> on the title screen to resume. Save before the banquet decision to try another ending. Desktop and PicoCalc keep separate saves.</p>
+<h2>Edit a conversation</h2>
+<ol>
+<li>Choose <b>Dialogue…</b> to pause the game. Right-click the entry for <b>Throne Room / King Reginald / Ask about the dog</b> and choose <b>Edit dialogue</b>. The Menu key and Shift+F10 also work on the selected row.</li>
+<li>Change the first sentence. Keep one page per line and the speaker name followed by a colon and space. Use printable ASCII and keep each page under 109 characters. The opening has 18 fixed cues.</li>
+<li>Click <b>Apply</b>, then <b>Back to game</b>. Ask the king again to hear the changed line. A conversation already in progress finishes with the previous words. <b>Cancel</b> discards a draft. <b>Undo</b> reverses the last applied dialogue change.</li>
+</ol>
+<p>Editing another entry keeps your draft for each line. <b>Back to game</b> or Esc resumes play with the applied dialogue. Reopen <b>Dialogue…</b> to continue editing. If Undo or opening a copy changed the original line, copy your draft before cancelling and reopening it.</p>
+<p><img src="images/king-dialogue.png" width="520" alt="The player pauses with the candle dialogue open below the list and Apply and Cancel beside the draft"></p>
+<p>The same editor includes the comments under <b>Look</b> and <b>Look again</b> after the endings. For example, edit <b>Throne Room / Look / Glass castle</b>, then look at that window again.</p>
+<p><b>Save copy…</b> writes your dialogue changes to a new JSON file. Use <b>Open copy…</b> to reapply a saved set. Edits last until Studio exits. The bundled art, room layout and puzzle rules belong to the example source. The dialogue page only changes speech.</p>
+<h2>Play on PicoCalc</h2>
+<p>With <code>mpy-cross</code> installed, click <b>Build PicoCalc…</b> and choose a new ZIP filename. Studio packages the current dialogue, compiled game and art. Follow README.txt inside the archive to copy both files to Picoware. Use a 320 × 320 PicoCalc, press Center for Enter and Back to exit. Save first. Installation is separate from building.</p>
+<h2 id="mcp">Use MCP</h2>
+<ol>
+<li>Call <code>project.create</code> with <code>{"example":"king","path":"My King"}</code> or use <code>project.open</code> with a manifest path. Use <code>project.inspect</code> and <code>project.open_level</code> to navigate.</li>
+<li>With the project open, call <code>adventure.king</code> with <code>{"operation":"inspect"}</code>. Keep the returned <code>revision</code> and copy the <code>room</code> object. The first candle action is <code>room.spots[0].rules[0]</code>. Its four fields are action, requirements, results and dialogue. Separate dialogue pages with <code>|</code>.</li>
+<li>Send the edited room to <code>adventure.king</code> with <code>operation</code> set to <code>editRoom</code> and <code>preview</code> set to true. To apply, send the complete room with the same revision and <code>confirm</code> set to true, omitting preview. Try <code>{"operation":"play","fromRoom":true,"keys":["enter","enter"]}</code> to read the first candle line in <code>view[5]</code>.</li>
+<li>Use the current revision with <code>studio.undo</code>, <code>studio.redo</code> or <code>scene.save</code> with <code>overwrite</code> set to true. <code>build.check</code> checks the rooms and PNGs. <code>build.package</code> writes a playable ZIP at a new path. <code>project.archive</code> writes a ZIP of the saved sources.</li>
+</ol>
+<h3>Standalone dialogue patches</h3>
+<p>Outside the King project, the <code>adventure.king</code> tool supports <code>operation</code> values <code>inspect</code>, <code>preview</code>, <code>apply</code>, <code>undo</code>, <code>save</code>, <code>open</code>, <code>play</code> and <code>build</code>. Inspect returns numbered entries. Preview or apply an <code>id</code> and <code>text</code> with newlines between pages. Set <code>confirm</code> to true for changes, including undo, loading patches and writing files. Supply a workspace <code>path</code> for open, save or build. Save and build require new filenames.</p>
+<p>To inspect the glass castle, use <code>play</code> with <code>["enter","esc","m","down","down","down","down","down","down","down"]</code> in <code>keys</code>. The <code>motion.focus</code> array gives the lens centre in room pixels, or an empty array when hidden. Append <code>"enter"</code> to hear Pip. Use the numbered entry from <code>inspect</code> with <code>preview</code>, <code>apply</code> and <code>undo</code> to change or restore the line.</p>
+<p>For a fresh replay, send <code>{"operation":"play","keys":["enter","esc","h"]}</code>. The returned <code>view</code> contains the stage, Pip’s X, Y and pose, heading, body, choices, cursor, speaking state, marker positions and title state in order. The heading should say Hint. <code>flags</code> lists story progress and inventory. Replays use no personal save slot.</p>
+<p>Add <code>tick</code> to the key sequence for each 120 ms of animation. The returned <code>motion</code> object includes sprite poses, walking offsets, speech placement, bag icon IDs, new items in <code>loot</code> and the active reward in <code>card</code>. For example, <code>["enter","tick"]</code> shows the wizard speaking. After eight <code>enter</code> presses, <code>spell</code> runs from frame 0 to 16, then returns to −1. <code>portrait</code> identifies the framed face or is −1 when hidden. The <code>reactions</code> map uses sprite IDs as keys and mood values 0 (calm), 1 (shocked), 2 (angry), 3 (worried) and 4 (happy).</p>
+<p>During Play choose <b>History</b> or press Ctrl+F. Search for <code>skin</code> after the spell to find Reginald’s reaction. Choose <b>Back to game</b> to continue. To author replies in a project, see <a href="60-dialogue.html">Branching dialogue and inventory</a>.</p>
+<p>Open <b>Adventure → Cutscene Editor</b> to <a href="61-adventure-cutscenes.html">time the King’s transformation or add a shared reward</a>. A reward plays after its action and before the next reply.</p>
+</body></html>

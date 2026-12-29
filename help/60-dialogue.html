@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Branching dialogue, speakers, inventory combinations and conversation history</title></head>
+<body>
+<h1>Make a birthday wish for Lumen</h1>
+<p>Choose <b>Project → Examples… → Candlelight</b> and click <b>Create Copy</b>. Open <b>Start</b>. This example includes a complete two-room puzzle. A new adventure starts empty.</p>
+<h2>Give Lumen a new line</h2>
+<ol>
+<li>Choose <b>Node Editor → Interactions</b>. In the room list expand <b>Lumen</b>. Right-click <b>Talk</b> and choose <b>Edit dialogue…</b>. The Menu key or Shift+F10 opens the same menu. You can also edit the Dialogue node or open an action from the hotspot’s <b>Edit dialogue</b> submenu.</li>
+<li>On <b>Lines</b> leave <b>Speaker</b> on Lumen and enter <code>Did you bring a wish or just the whiskers?</code> Use <b>Expression</b>, <b>Position</b>, <b>Colour</b> and <b>Show portrait</b> to check the line against the room. Colour accepts a preset or a six-digit value such as <code>#ffda78</code>. The preview uses the project’s <a href="58-bitmap-font.html">bitmap font</a> and Play’s wrapping.</li>
+<li>Choose <b>Add</b>, select <b>Player</b> and type <code>These are ceremonial whiskers.</code> Switch pages to compare them. <b>Remove</b> drops the current page. Removing the last line leaves a silent action.</li>
+<li>Open <b>Branch</b>. Set <b>On repeat</b> to <code>Still working on that wish?</code> Choose <b>Apply</b> or press Ctrl+Enter. Press F5, walk right to Lumen and choose <b>Talk</b>. Press Enter through the two pages, leave the choices and talk again. Lumen now uses the shorter line.</li>
+</ol>
+<p><img src="images/dialogue.png" width="920" alt="Lumen’s Talk action with a portrait and wrapped gold lettering in Tools, the room canvas and the shared Interactions graph"></p>
+<p>The character number identifies a cast slot, even if names match. Choose the speaker separately and leave the name out of the words. <b>From text</b> reads older lines such as <code>Pip: Mind the gap.</code> An expression uses the speaker’s <a href="59-character-motion.html">animation bindings</a>. Draw and bind the matching pose to make a custom reaction visible.</p>
+<p>Hide Tools or switch tabs to keep a draft. Reopen the same action to continue. <b>Cancel</b> leaves the room unchanged. Apply checks the original room. If the target changed, copy any words you need before cancelling and reopening it. Use Undo after applying.</p>
+<h2>Add a reply and remember a choice</h2>
+<ol>
+<li>Select the <b>Talk</b> action. Choose <b>Add reply…</b> in Properties or the item menu. Give it the label <code>Why a candle?</code> and check <b>Show once</b>. Enter Lumen’s answer on <b>Lines</b> and apply. A wire links the parent dialogue to the reply.</li>
+<li>Choose <b>Add step…</b> on the reply to add a requirement or a result. For example, use <b>Require absent</b> with Wax. The choice appears before the player gets wax and disappears after they choose it. An action’s effects run before the next choices are tested.</li>
+<li>Choose <b>Fallback if no choices match</b> for a spare reply. It appears when no regular reply under that parent qualifies. In Candlelight, ask Lumen’s age, then speak again with the lit taper. Only the fallback question and Leave remain.</li>
+<li>Use <b>Reply to</b> to move a reply to another conversation at the same hotspot or <b>Hotspot</b> to offer it directly. To remove an action, select its trigger and choose <b>Delete</b>. Move or remove its replies first.</li>
+</ol>
+<p><b>Show once</b> hides an action after use. <b>On repeat</b> changes the first page on later visits and keeps its speaker. Choose one behaviour. Use conditions for different effects on later visits. The two <b>Take wick</b> actions demonstrate that pattern.</p>
+<h2>Combine two items, use one and give the result</h2>
+<ol>
+<li>In Play, press M and inspect <b>Cloud</b> twice for an optional joke. Press Escape. At <b>Chandler's bench</b> choose <b>Examine</b>, then <b>Take wick</b> twice. The second attempt gives a different answer. Try the wick at <b>Candle</b> with I. It stays in the bag.</li>
+<li>Walk left to <b>Moonlight</b>, choose <b>Borrow some wax</b> and advance through the animation. At <b>Candle</b> choose <b>Call Lumen back</b>. Press I, select Wax, then <b>Combine with Wick</b>. The two items become a taper. Either order works.</li>
+<li>At <b>Candle</b> press I and select the taper to light it. Walk right to Lumen, press I and give her the lit taper. Talk to her again and try <b>Make a wish</b>.</li>
+<li>Walk to the far right and press Enter to visit the Landing. Press S, choose Save and confirm. Return with Enter. Press L to load the save and return again. Lumen remembers the gift and the taper stays out of the bag.</li>
+</ol>
+<p>To build your own puzzle, <a href="56-adventure.html">define items on props</a>. Add an action at a hotspot, then edit its dialogue and choose a <b>Verb</b> under <b>Branch</b>. Look, Examine, Talk, Take and Custom are visible choices. Set the label to the words the player should see. Use a Give item step to put a pickup in the bag.</p>
+<p><b>Combine</b> consumes <b>Item</b> and <b>With</b> and grants <b>Result</b> anywhere in this room. <b>Use</b> runs the hotspot’s steps, so add Take item to consume a tool if needed. <b>Give</b> consumes the item at the hotspot and requires the <b>Give to</b> character to be present. Inventory verbs are separate from spoken replies.</p>
+<h2>Find a line</h2>
+<p>In desktop Play choose <b>History</b> or press Ctrl+F. Search the last 32 lines by words, speaker or page key. Press Escape or <b>Back to game</b> to resume. On PicoCalc open the Journal with Escape and choose <b>History</b> to reread a line. Saves remember puzzle choices. The transcript belongs to the current play session.</p>
+<p>To change the script itself, search the <a href="23-node-editor.html#project-search">Node Editor</a>. The <b>Advanced</b> tab shows the action ID and page key. Keep the key stable across translations. Use printable ASCII, up to 108 characters per page and 24 pages per action. See the <a href="51-mcp.html#dialogue">MCP operations</a> for exporting text and previewing a translation.</p>
+<p>Open <b>Adventure → Cutscene Editor</b> to <a href="61-adventure-cutscenes.html">time the King’s transformation or add a shared reward</a>. A reward plays after its action and before the next reply.</p>
+</body></html>

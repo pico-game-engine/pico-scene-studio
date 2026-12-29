@@ -1,5 +1,6 @@
-# Picoware tile collection game. The editor embeds the map and indexed sprites below.
+# Picoware tile collection game.
 import json
+from gc import mem_free
 from binascii import a2b_base64
 from time import ticks_ms, ticks_diff, ticks_add
 from picoware.system.vector import Vector
@@ -10,7 +11,48 @@ _DIRECTIONS = {BUTTON_UP: (0, -1), BUTTON_DOWN: (0, 1),
 _PALETTE = (0, 0xff99, 0xeda9, 0x5dd5)
 
 
+def _start_cut(arg):
+    global _tile_cut
+    if not _tile_cut:
+        _tile_cut = [arg,ticks_ms(),-1,_motion["focus"]]
+
+
+def _tile_pose(keys,at):
+    t,x,y = keys[0]
+    for end,u,v in keys:
+        if at<end:
+            part = (at-t)/(end-t)
+            return x+(u-x)*part,y+(v-y)*part
+        t,x,y = end,u,v
+    return x,y
+
+
+def _step_cut(vm,skip):
+    global _player,_tile_cut,_last_motion
+    (name,duration,paths,cues),start,before,focus = _tile_cut
+    now = _last_motion = ticks_ms()
+    at = duration if skip else min(duration,max(0,ticks_diff(now,start)))
+    _tile_cut[2] = at
+    if _audio_clock:
+        _advance_audio_clock(vm)
+    for kind,keys in paths:
+        x,y = _tile_pose(keys,at)
+        if kind=="player":
+            _player = int(x+.5),int(y+.5)
+        else:
+            _motion["focus"] = (x,y)
+    _cut_cues(vm,name,cues,before,at,skip)
+    if at>=duration:
+        _motion["focus"] = focus
+        _motion["ground"] = _blocked_cell(_player[0],_player[1]+1)
+        _tile_cut = None
+        _complete_cut(vm,name,skip,ticks_diff(now,start))
+
+
 def _restart():
+    global _tile_view, _tile_cut
+    _tile_view = None
+    _tile_cut = None
     global _player, _gems, _total, _score, _items, _message, _ending, _failed
     global _actors, _pending_tile
     _pending_tile = []
@@ -32,6 +74,8 @@ def _restart():
                    ground=_blocked_cell(_player[0],_player[1]+1),zoom=100,focus=None,pan=0,shake=0,stride=0,poseTime=0)
     _total = len(_gems)
     _score = 0
+    if GAME.get("beatmap"):
+        _beat_reset()
 
 
 def _game_id():
@@ -46,6 +90,8 @@ def _capture():
 
 
 def _restore(data, vm):
+    global _tile_view
+    _tile_view = None
     global _player, _gems, _score
     global _motion,_last_motion
     global _actors
@@ -99,6 +145,10 @@ def _trigger(vm, event):
             _mode = "won"
         elif event=="start":
             _check_zones(vm)
+    if event=="start" and _beat:
+        # Tone lookup can take tens of milliseconds on SD.
+        clock = _audio_clock.get("music")
+        _beat["start"] = clock[0] if clock else ticks_ms()
 
 
 def _spans(frame):
@@ -117,10 +167,45 @@ def _spans(frame):
     return spans
 
 
-def _draw_sprite(draw, x, y, cell, sprite):
-    for left, top, end, color in _sprites[sprite]:
+_recent_frames = []
+
+
+def _read_frame(source, offset):
+    source.seek(offset)
+    line = source.read(72)
+    if len(line)!=72 or line[-1]!=10 or not line.startswith(b"#@tile "):
+        raise ValueError("Missing tile frame")
+    return _spans(line[7:71].decode())
+
+
+def _sprite_spans(sprite, files):
+    if not _sd_stream:
+        return _sprites[sprite]
+    for i, entry in enumerate(_recent_frames):
+        if entry[0]==sprite:
+            if i:
+                _recent_frames.insert(0,_recent_frames.pop(i))
+            return entry[1]
+    # A layered map can use a dozen different sprites in the same frame.
+    # Rotate existing entries at low heap instead of growing the cache.
+    if len(_recent_frames)>=16 or (len(_recent_frames)>=4 and mem_free()<=65536):
+        _recent_frames.pop()
+    if not files:
+        files.append(open(_DATA_FILE,"rb"))
+    spans = _read_frame(files[0],_sprites[sprite])
+    _recent_frames.insert(0,(sprite,spans))
+    return spans
+
+
+def _draw_sprite(draw, files, x, y, cell, sprite):
+    rect = getattr(draw, "_fill_rectangle", None)
+    for left, top, end, color in _sprite_spans(sprite, files):
         px, py = left * cell // 8, top * cell // 8
-        draw.fill_rectangle(Vector(x + px, y + py), Vector(end * cell // 8 - px, (top+1)*cell//8-py), color)
+        w, h = end * cell // 8 - px, (top+1)*cell//8-py
+        if rect:
+            rect(x+px, y+py, w, h, color)
+        else:
+            draw.fill_rectangle(Vector(x+px,y+py), Vector(w,h), color)
 
 
 def _center(draw, text, y, color):
@@ -131,7 +216,7 @@ def _center(draw, text, y, color):
 
 def _goal_text():
     if GAME.get("goal") == "rules":
-        return GAME.get("objective") or "Reach the goal"
+        return GAME.get("objective") or ("" if GAME.get("plain") else "Reach the goal")
     return "Collect every gem"
 
 
@@ -147,13 +232,58 @@ def _score_text(playing):
 
 
 def _draw(vm):
+    # Open on the first miss only. Layered maps can need many different
+    # tiles on the first frame, and opening each one on SD is expensive.
+    files = []
+    try:
+        if GAME.get("beatmap") and _mode!="title":
+            return _beat_draw(vm,files)
+        _paint_tiles(vm, files)
+        # Both two-frame loops are packed together. While the SD file is
+        # open, warm only the alternate frames of visible default sprites.
+        if files and _tile_view and len(_recent_frames)<=2 and mem_free()>65536:
+            for sprite, spans in tuple(_recent_frames):
+                if 2<=sprite<4 or (sprite<2 and _motion["state"] not in _motion):
+                    _sprite_spans(sprite^1,files)
+    finally:
+        if files:
+            files[0].close()
+
+
+_tile_view = None
+
+
+def _cell(draw,files,x,y,sx,sy,ox,oy,cell,bg,fg,pose):
+    rows = GAME["rows"]
+    plain = GAME.get("plain")
+    tile = rows[y][x]
+    px, py = ox+(x-sx)*cell, oy+(y-sy)*cell
+    color = 0 if plain or _levels else (0x2348 if (x+y)%2 else 0x29e8)
+    draw.fill_rectangle(Vector(px,py), Vector(cell,cell), color)
+    if bg and bg[y][x]!=".":
+        _draw_sprite(draw,files,px,py,cell,9+int(bg[y][x]))
+    if tile == "#":
+        draw.fill_rectangle(Vector(px+1,py+1),Vector(cell-2,cell-2),0xffff if _mono else 0xad55 if _levels else 0x432d)
+        draw.fill_rectangle(Vector(px+1,py+1),Vector(cell-2,max(1,cell//8)),0xffff if _levels else 0x74b3)
+    elif (x,y) in _gems:
+        _draw_sprite(draw,files,px,py,cell,2+_frame)
+    if (x,y)==_player:
+        _draw_sprite(draw,files,px,py,cell,pose)
+    if fg and fg[y][x]!=".":
+        _draw_sprite(draw,files,px,py,cell,9+int(fg[y][x]))
+
+
+def _paint_tiles(vm, files):
+    global _tile_view
+    previous, _tile_view = _tile_view, None
     draw = _DisplayInk(vm.draw) if _levels else vm.draw
     left,top,width,height = _safe
     mid = top+height//2-(4 if height<100 else 7)
     gap = min(28,height//4)
     score_height = 12 if height<100 else 20
-    draw.fill_screen(0x1146)
+    plain = GAME.get("plain")
     if _mode != "walking":
+        draw.fill_screen(0 if plain else 0x1146)
         if _mode == "title":
             _center(draw, GAME["title"], mid-gap, 0xffff)
             _center(draw, _goal_text(), mid, 0xff99)
@@ -168,57 +298,77 @@ def _draw(vm):
         cell = min((width-8)//w, (height-score_height-8)//h)
         ox = left+(width-cell*w)//2
         oy = top+(height+score_height-cell*h)//2
-        if _message and ticks_diff(ticks_ms(),_deadline)<0:
-            _center(draw,_message,top+2,0xffff)
-        else:
-            _center(draw,_score_text(True),top+2,0xffff)
+        label = _message if _message and ticks_diff(ticks_ms(),_deadline)<0 else _score_text(True)
         bg,fg = GAME.get("layer0"),GAME.get("layer1")
+        pose = _player_frame(ticks_ms())
+        # Only reuse a stable view with no overlays. A change to the score
+        # can remove a gem, so repaint the entire board on a pickup.
+        if not (_hud or _actors or _dialogue or _tile_cut):
+            layout = (sx,sy,w,h,cell,label,_score)
+            _tile_view = (layout,_player,pose,_frame)
+            if previous and previous[0] == layout:
+                if previous == _tile_view:
+                    return
+                if previous[1] != _player:
+                    x,y = previous[1]
+                    if sx<=x<sx+w and sy<=y<sy+h:
+                        _cell(draw,files,x,y,sx,sy,ox,oy,cell,bg,fg,pose)
+                if previous[3] != _frame:
+                    for x,y in _gems:
+                        if sx<=x<sx+w and sy<=y<sy+h and (x,y)!=_player:
+                            _cell(draw,files,x,y,sx,sy,ox,oy,cell,bg,fg,pose)
+                x,y = _player
+                if sx<=x<sx+w and sy<=y<sy+h:
+                    _cell(draw,files,x,y,sx,sy,ox,oy,cell,bg,fg,pose)
+                draw.swap()
+                return
+        draw.fill_screen(0 if plain else 0x1146)
+        _center(draw,label,top+2,0xffff)
         for y in range(sy,sy+h):
             for x in range(sx,sx+w):
-                tile = rows[y][x]
-                px, py = ox+(x-sx)*cell, oy+(y-sy)*cell
-                color = 0 if _levels else (0x2348 if (x+y)%2 else 0x29e8)
-                draw.fill_rectangle(Vector(px,py), Vector(cell,cell), color)
-                if bg and bg[y][x]!=".":
-                    _draw_sprite(draw,px,py,cell,9+int(bg[y][x]))
-                if tile == "#":
-                    draw.fill_rectangle(Vector(px+1,py+1),Vector(cell-2,cell-2),0xffff if _mono else 0xad55 if _levels else 0x432d)
-                    draw.fill_rectangle(Vector(px+1,py+1),Vector(cell-2,max(1,cell//8)),0xffff if _levels else 0x74b3)
-                elif (x,y) in _gems:
-                    _draw_sprite(draw,px,py,cell,2+_frame)
-                if (x,y)==_player:
-                    _draw_sprite(draw,px,py,cell,_player_frame(ticks_ms()))
-                if fg and fg[y][x]!=".":
-                    _draw_sprite(draw,px,py,cell,9+int(fg[y][x]))
+                _cell(draw,files,x,y,sx,sy,ox,oy,cell,bg,fg,pose)
         for i,a in enumerate(_actors):
             x,y = a[0],a[1]
             if sx<=x<sx+w and sy<=y<sy+h and (x,y)!=_player:
-                _draw_sprite(draw,ox+(x-sx)*cell,oy+(y-sy)*cell,cell,len(_sprites)-len(_actors)+i)
+                _draw_sprite(draw,files,ox+(x-sx)*cell,oy+(y-sy)*cell,cell,len(_sprites)-len(_actors)+i)
     if _mode=="walking":
         _draw_hud(draw,_items)
     _draw_dialogue(draw)
     draw.swap()
 
 
-def start(vm):
+def start(vm, in_flow=False):
     global _mode, _frame, _last_frame, _center_held, _sprites
     _configure_display(vm.draw)
     _mode, _frame, _last_frame = "title", 0, ticks_ms()
     _center_held = False
-    if GAME["sound"] or any(r[3] in ("chime","music","sound","musicOnce","soundIdle") or (len(r)==7 and r[5] in ("chime","music","sound","musicOnce","soundIdle")) for r in GAME.get("rules",())):
+    if GAME["sound"] or any(r[3] in ("cutscene","chime","music","sound","musicOnce","queueMusic","soundIdle") or (len(r)==7 and r[5] in ("cutscene","chime","music","sound","musicOnce","queueMusic","soundIdle")) for r in GAME.get("rules",())):
         _prepare_chime(vm)
-    _sprites = [_spans(frame) for frame in GAME["frames"]+GAME.get("art",[])]
+    _recent_frames.clear()
+    _sprites = GAME["frames"]+GAME.get("art",[])
     for actor in GAME.get("actors",()):
-        _sprites.append(_spans(actor["pixels"]))
+        _sprites.append(actor["pixels"])
+    if not _sd_stream:
+        with open(_DATA_FILE,"rb") as source:
+            _room_tones(source,GAME.get("rules",()))
+            for i,offset in enumerate(_sprites):
+                _sprites[i] = _read_frame(source,offset)
     _restart()
+    if in_flow:
+        # Game Flow applies its carry state and draws the first frame.
+        return True
+    if GAME.get("plain") or GAME.get("beatmap"):
+        _mode = "walking"
+        _trigger(vm, "start")
     _draw(vm)
     return True
 
 
-def run(vm):
+def run(vm, key=None):
     global _mode, _frame, _last_frame, _center_held, _score, _player
     global _last_motion
-    key = vm.button
+    if key is None:
+        key = vm.button
     if key == BUTTON_BACK:
         vm.back()
         return
@@ -231,11 +381,14 @@ def run(vm):
             _begin_music("")
             _tick_audio(vm)
         if confirm:
+            _quiet(vm)
             _restart()
             _mode, _frame, _last_frame = "walking", 0, now
             _trigger(vm,"start")
             _draw(vm)
         return
+    if _beat and not _dialogue:
+        return _beat_run(vm,key,now)
     _tick_audio(vm)
     if _dialogue:
         _last_motion = now
@@ -243,13 +396,17 @@ def run(vm):
             _resume_tile(vm)
             _draw(vm)
         return
+    if _tile_cut:
+        _step_cut(vm,confirm)
+        _draw(vm)
+        return
     changed = _tick_timers(vm)
     if _mode != "walking" or _dialogue or (changed and _restored):
         _draw(vm)
         return
     dt = max(0,ticks_diff(now,_last_motion))
     _last_motion = now
-    if _bindings or _down:
+    if _project_keys or _bindings or _down:
         changed = bool(_down) or changed
         if _input(vm,key):
             changed = True
@@ -276,12 +433,17 @@ def run(vm):
 
 
 def stop(vm):
+    global _tile_view
+    _tile_view = None
     _quiet(vm)
     global _sprites, _gems
     _timers.clear()
     _tracks.clear()
     _audio_clock.clear()
+    _mix.clear()
+    _fx_until.clear()
     _sprites = []
+    _recent_frames.clear()
     _gems = set()
 
 

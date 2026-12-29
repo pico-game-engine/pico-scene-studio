@@ -17,7 +17,7 @@ enum class GameKind { Tiles, Room, Arena };
 namespace clip_arg {
 inline bool type(const QString &kind) {return kind=="music" || kind=="fx";}
 inline QString kind(const QString &op) {
-    if(op=="music" || op=="musicOnce") return "music";
+    if(op=="music" || op=="queueMusic" || op=="musicOnce") return "music";
     if(op=="sound" || op=="soundIdle") return "fx";
     return {};
 }
@@ -37,6 +37,7 @@ bool actorAction(const QString &op);
 QString actorDefault(const QString &op);
 bool objectAction(const QString &op);
 inline bool interactionTrigger(const QString &op) {return op=="object" || op=="success" || op=="denied";}
+bool validAction(const QString &name);
 bool namedTrigger(const QString &op);
 bool needsValue(const QString &op);
 struct RuleVocabulary {
@@ -71,7 +72,15 @@ struct PlayState {
     QString tracked;
     void track(const QString &name);
     void inherit(const QJsonObject &carry,QSet<QString> &items);
-    QString music, effect;
+    QString music, effect, queuedMusic, effectDecision;
+    int markerBeats=0, fadeLeft=0, fadeLength=0, fadeFrom=100, fadeTo=100, musicGain=100;
+    int effectPriority=0, nextPriority=0, nextCooldown=0;
+    bool ignoreRepeat=false;
+    // -1 preserves the implicit continuity of older projects.
+    int roomMusic=-1;
+    QMap<QString,int> effectCooldowns;
+    void startMusic(const QString &clip,bool once=false);
+    QString requestEffect(const QString &clip,bool idleOnly);
     int effectSerial=0, musicSerial=0;
     int effectLeft=0, musicTime=0;
     bool musicPaused=false, musicOnce=false;
@@ -86,6 +95,11 @@ struct PlayState {
     void leaveRoom();
     int quantity(const QSet<QString> &items,const QString &name) const;
     void give(QSet<QString> &items,const QString &name,int count=1);
+    // Derived indices, never serialized. Retain the implicitly shared source
+    // so edits, Undo and room switches invalidate the index automatically.
+    QJsonArray indexedRows,zoneRows;
+    QHash<QString,QList<int>> byTrigger;
+    void indexRules(const QJsonArray &rules);
     QStringList zoneEvents(const QJsonArray &rules,QPointF position);
     QString answer();
     QJsonObject snapshot(const QSet<QString> &items) const;
@@ -124,6 +138,7 @@ struct RuleContext {
     QUuid source, instance;
     std::function<void(int,const QString &)> beforeAction;
     int calls=0;
+    std::function<void(QString,QUuid,QString)> notifyProp;
     bool run(const QJsonArray &rules, const QString &trigger, PlayState &state,
              const QMap<QString,int> *parameters=nullptr,int *output=nullptr,
              const QMap<QString,QString> *clips=nullptr);

@@ -1,0 +1,200 @@
+{
+  "version": 11,
+  "assetProject": "c11674e2-9d98-439f-b9e9-457bbb0cded7",
+  "sceneVersion": 12,
+  "adventure": {
+    "id": 7,
+    "name": "Banquet Hall",
+    "cast": [
+      [
+        7,
+        161,
+        182
+      ],
+      [
+        12,
+        252,
+        179
+      ]
+    ],
+    "spots": [
+      {
+        "x": 25,
+        "name": "Throne Room",
+        "rules": [
+          [
+            "Return before the toast",
+            "",
+            "-feast @0",
+            ""
+          ]
+        ]
+      },
+      {
+        "x": 78,
+        "name": "Place cards",
+        "rules": [
+          [
+            "Read the seating plan",
+            "",
+            "",
+            "Pip: Keith has a seat at the head of the table. I'm down as 'assorted staff'.|Pip: Someone has put the ambassadors next to the soup. Brave."
+          ],
+          [
+            "*Invitation",
+            "",
+            "seated -Invitation",
+            "Pip: My very own seat at the high table!|Pip: I've moved six inches to the left. From here I can reach the butter."
+          ]
+        ]
+      },
+      {
+        "x": 161,
+        "name": "King Reginald",
+        "rules": [
+          [
+            "Discuss the options",
+            "",
+            "",
+            "King: I miss the taste of toast. But I can bend down and tie my own shoes again.|Pip: You told me to put you back together.|King: I was frightened, Pip. I think I'd rather you asked me.|Pip: Well, do you want the kit, the trousers or a quiet retirement?|King: I'd trust you with any of the three. For retirement, give Keith his gold feather."
+          ],
+          [
+            "Show evidence against the wizard",
+            "exposed !trial",
+            "trial",
+            "King: 'Blame Pip.' Underlined twice. That little toad.|Pip: He says you never let him have a holiday.|King: He could have asked.|Pip: There's a list of dates on the back.|King: Oh. Well. A fortnight off, then. After that he's in charge of the complaints pit."
+          ],
+          [
+            "*Restoration_kit",
+            "",
+            "human end",
+            "Pip: One last chance, sire. Are you sure?|King: Yes, Pip. I want to feel the sun on my face again.|Pip: By the power vested in me by a pamphlet, BE SLIGHTLY OLDER!|King: My skin! My glorious, wrinkled skin!|King: And my back. Oh, there's my back.|Ambassador: Your Majesty looks well.|King: I was briefly out of the office."
+          ],
+          [
+            "*Trousers",
+            "",
+            "bones end",
+            "Pip: Keep the bones, then?|King: Yes. This morning I touched my toes for the first time in forty years.|Pip: Right. A little stuffing here, some string there...|King: How do I look?|Pip: Almost entirely trousers.|Ambassador: A skeleton! How progressive!|King: From now on every Friday shall be casual. Skin optional."
+          ]
+        ]
+      },
+      {
+        "x": 250,
+        "name": "Keith",
+        "rules": [
+          [
+            "Consult Keith",
+            "",
+            "",
+            "Keith: Cluck.|Pip: I was afraid you'd say that.|King: If he gave you a gold feather, he's next in line."
+          ],
+          [
+            "*Gold_feather",
+            "",
+            "bird end",
+            "King: Would it be dreadful if I just went fishing?|Pip: I think you've earned it. Your Excellencies, I present the heir to the throne.|Ambassador: A chicken?|King: An improvement on my eldest.|Keith: CLUCK!|Pip: His first royal decree abolishes Sundays. Too many close calls with the oven."
+          ]
+        ]
+      },
+      {
+        "x": 296,
+        "name": "Moon",
+        "rules": [
+          [
+            "Look out",
+            "",
+            "",
+            "Pip: The ambassadors are coming up the drive. One of them's brought a fork."
+          ]
+        ]
+      }
+    ],
+    "look": [
+      [
+        17,
+        70,
+        "Throne Room",
+        "Pip: The servants use this door. The guests use it too, once the speeches start."
+      ],
+      [
+        22,
+        99,
+        "Flower vase",
+        "Pip: There's a little folded note in the flowers. 'Sorry about the goose.'"
+      ],
+      [
+        51,
+        109,
+        "Golden jug",
+        "Pip: The wine's older than I am. It's allowed to stay up later, too."
+      ],
+      [
+        84,
+        123,
+        "Place cards",
+        "Pip: My name's in pencil. On the back of somebody else's."
+      ],
+      [
+        77,
+        88,
+        "Candles",
+        "Pip: If you look down the table you can tell who's been leaning over to hear the gossip. Singed eyebrows."
+      ],
+      [
+        131,
+        55,
+        "Unicorn tapestry",
+        "Pip: I used to think the unicorn was trapped in there.",
+        "Pip: Then I saw what happens when the pudding trolley goes past. It follows it with its eyes."
+      ],
+      [
+        103,
+        107,
+        "Grapes",
+        "Pip: Each grape's been peeled. I know because yesterday I had plans."
+      ],
+      [
+        163,
+        133,
+        "King Reginald",
+        "Pip: His napkin's tucked into thin air where his collar used to be. It stays there out of loyalty."
+      ],
+      [
+        131,
+        107,
+        "Roast",
+        "Pip: Please let that be the goose.|Keith: Cluck.|Pip: He's asked me to check for distinguishing marks."
+      ],
+      [
+        184,
+        102,
+        "Silver swan",
+        "Pip: Beautiful workmanship. Individual feathers, a little silver tongue...|Pip: Ow. Real swan."
+      ],
+      [
+        206,
+        113,
+        "Jelly",
+        "Pip: It trembles whenever the king speaks. That's how you know it's been brought up properly."
+      ],
+      [
+        249,
+        163,
+        "Keith",
+        "Pip: He's studying the menu. He's turned it sideways so the other eye can have a go."
+      ],
+      [
+        294,
+        77,
+        "Blue window",
+        "Pip: It's strange. From outside, this room looks so warm and inviting.|Pip: I suppose you can't see the soup."
+      ],
+      [
+        280,
+        41,
+        "Moon",
+        "Pip: Full moon. Somewhere a perfectly ordinary man is waking up in a field with a mouthful of sheep."
+      ]
+    ]
+  }
+}

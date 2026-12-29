@@ -36,11 +36,82 @@ protected:
         }
     }
     qint64 origin=0,lastPulse=-1;
+    // This measures host-side polling gaps, not keyboard-to-speaker latency.
+    qint64 lastPoll=0,maxPollGap=0;
+    int clockLosses=0;
+    bool clockPaused=false;
+    void monitorTransport() {
+        if(!recording) return;
+        const auto now=elapsed.elapsed();
+        maxPollGap=qMax(maxPollGap,now-lastPoll);lastPoll=now;
+        if(!followClock || lastPulse<0 || now-lastPulse<=750 || clockPaused) return;
+        clockPaused=true;++clockLosses;
+        releaseInput();
+    }
+    void releaseInput() {
+        // A vanished clock must not hold notes indefinitely. Close each
+        // pending strike at the last known tick, including across loop wrap.
+        closeLoopNotes();
+        for(int id:pending.keys()) while(pending.contains(id))
+            closeNote(id,positionTick(),QByteArray(1,char(128+id/128))+char(id%128)+char(0));
+        held.clear();pedal.clear();monitorVoices.clear();backingVoices.clear();
+    }
     double beatMs=500;
     bool waitKey=false,click=false;
+    bool transportStopped=false;
+    static bool transportMessage(const QByteArray &msg) {
+        if(msg.size()==1)return QList<int>{248,250,251,252}.contains(quint8(msg[0]));
+        return msg.size()==3 && quint8(msg[0])==242 && quint8(msg[1])<128 && quint8(msg[2])<128;
+    }
+    void transport(const QByteArray &msg) {
+        if(!recording || !followClock || !transportMessage(msg))return;
+        const int command=quint8(msg[0]);
+        if(command==248) {if(!transportStopped)pulse();return;}
+        releaseInput();
+        if(command==250)recordPulses=0;
+        if(command==242)recordPulses=6*(int(msg[1])+128*int(msg[2]));
+        transportStopped=command==252 || command==242;
+        lastPulse=transportStopped?-1:elapsed.elapsed();
+        clockPaused=false;backingPass=-1;
+    }
+    static bool systemExclusive(const QByteArray &msg) {
+        if(msg.size()<3 || msg.size()>256 || quint8(msg.front())!=240 || quint8(msg.back())!=247)return false;
+        for(int i=1;i<msg.size()-1;++i)if(quint8(msg[i])>=128)return false;
+        return true;
+    }
+    static QStringList targets() {
+        return {"","Play","Stop","Record","Loop","Clear","Panic","Rewind","Metronome"};
+    }
+    static QString controlId(const QByteArray &bytes) {
+        int s=quint8(bytes[0]);
+        if((s&224)!=128 && (s&240)!=176)return {};
+        return QString::number(((s<160?(s|16):s)<<8)+quint8(bytes[1]));
+    }
+    static bool pressed(const QByteArray &bytes) {
+        int s=quint8(bytes[0]);
+        return (s>=144 && s<160 && bytes[2]) || (s>=176 && s<192 && bytes[2]>=64);
+    }
+    QElapsedTimer echoTime;
+    QList<QPair<qint64,QByteArray>> echoes;
+    bool echo(const QByteArray &msg) {
+        if(!echoTime.isValid())echoTime.start();
+        const auto now=echoTime.elapsed();
+        while(!echoes.isEmpty() && now-echoes.first().first>100)echoes.removeFirst();
+        for(int i=0;i<echoes.size();i++)if(echoes[i].second==msg){echoes.removeAt(i);return true;}
+        return false;
+    }
+    bool forward(const QByteArray &msg,bool virtualRoute=false) {
+        if(!virtualRoute && !portsIO.send(msg))return false;
+        if(!echoTime.isValid())echoTime.start();
+        if(echoes.size()>=256)echoes.removeFirst();
+        echoes.append({echoTime.elapsed(),msg});
+        return true;
+    }
     void pulse() {
         if(!recording || !followClock) return;
-        if(lastPulse>=0 && recordPulses<100000000) ++recordPulses;
+        monitorTransport();
+        if(lastPulse>=0 && !clockPaused && recordPulses<100000000) ++recordPulses;
+        clockPaused=false;
         lastPulse=elapsed.elapsed();
     }
     bool missingClock() const {
@@ -160,6 +231,7 @@ protected:
         }
         origin=qRound64(countIn*beatMs);lastBeat=-100;lastPulse=-1;recordPulses=0;
         full=false;clearTake();followClock=sync;
+        lastPoll=maxPollGap=0;clockLosses=0;clockPaused=false;transportStopped=false;
         backingNotes=0;backingPass=-1;
         elapsed.start();recording=true;metronome();
         return {};
@@ -276,7 +348,13 @@ protected:
                 player->setAudioOutput(audio.get());
             }
             player->setSourceDevice(&pcm,QUrl("file:///preview.wav"));player->play();
-        } else if(clockOut) portsIO.send(QByteArray(1,char(250)));
+        } else if(clockOut) {
+            if(song.division&32768 || qint64(from)*4/song.division>16383 || qint64(from)*4%song.division)
+                return "Send clock from a sixteenth-note boundary within the MIDI position range.";
+            int pos=int(qint64(from)*4/song.division);
+            if(pos && !portsIO.send(QByteArray(1,char(242))+char(pos&127)+char(pos>>7)))return "Cannot send song position.";
+            if(!portsIO.send(QByteArray(1,char(pos?251:250))))return "Cannot start MIDI clock.";
+        }
         readTempo(playback);
         next=pulses=0;elapsed.start();playing=true;
         return {};

@@ -21,20 +21,25 @@ class ObjectNodes final : public QWidget {
   public:
     explicit ObjectNodes(const Scene &scene,const Library &library);
     void updateLinks();
+    void refreshRules();
     void trace(const QSet<int> &path);
     std::function<void(QUuid,QString,QString,QString)> addOutcome;
     std::function<void(int,bool)> openRule;
+    std::function<void(QUuid,int,QString)> configureTrigger;
+    std::function<void(int,QUuid)> extendTrigger;
+    std::function<void(int,QUuid)> editCode;
     std::function<QString(const QSet<int>&)> removeLinked;
     std::function<bool()> pendingRules;
     QList<studio_nodes::Preset> libraryEntries() const;
-    bool applyPreset(const studio_nodes::Preset &preset);
-    bool useOnProp(const studio_nodes::Preset &preset);
+    bool applyPreset(const studio_nodes::Preset &preset,std::function<void()> done={});
+    void useOnProp(const studio_nodes::Preset &preset,std::function<void()> done);
     static bool removePreset(QWidget *parent,const QString &name);
     bool setTarget(int index, const QString &manifest);
     void finishEdit();
     std::function<QString(int,ObjectEvent,QUuid,QJsonArray,QJsonArray,QJsonObject*)> pasteBehavior;
     std::function<void(int,const ObjectEvent &,bool,bool)> commit;
     std::function<void(int)> selectObject;
+    std::function<void(QList<QUuid>)> inspectObjects;
     std::function<QString()> checkRules;
     std::function<void()> frameObject;
     std::function<void(int)> editGate;
@@ -73,6 +78,11 @@ class ObjectNodes final : public QWidget {
     void populate();
     void updateState();
     void refreshGraph(bool reset=false);
+    struct Projection;
+    std::shared_ptr<Projection> projection;
+
+    QPushButton *addTrigger,*extend;
+
     void chooseNode(int node,QPoint where);
     void editValue(int node,const QString &text);
     void removeSelected();

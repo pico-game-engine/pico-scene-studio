@@ -2,6 +2,11 @@
 <html lang="en"><head><meta charset="utf-8"><title>Use canvas overlays and pie menus</title></head>
 <body>
 <h1>Use canvas overlays and pie menus</h1>
+<h2>Save and restore your workspace</h2>
+<ol>
+<li>Arrange the docks. Choose <b>View → Save layout…</b>, enter a name in <b>Tools</b> and click <b>Apply</b>.</li>
+<li>Change the ribbon or move a panel. Choose <b>View → Restore layout…</b>, select that name and click <b>Apply</b>. The saved panels and ribbon return.</li>
+</ol>
 <h2>Forget a saved layout</h2>
 <ol>
 <li>Open <b>View → Restore layout…</b> and choose a saved layout.</li>
@@ -13,6 +18,7 @@
 <p>A 3D project opens with Scene Objects floating over the upper-left of the canvas. Opening the library or inspector keeps the camera framing and canvas size. The view selector on the left of the open ribbon switches canvases. The <a href="42-ribbon.html">scene ribbon</a> groups commands by task. In a narrow window, open <b>More…</b> for extra groups. Hover over a button for hints. Use <b>Design</b> to place objects, <b>View</b> to adjust the canvas and <b>Gameplay</b> to edit rules, object events and the inventory indicator. Each canvas has its own navigation controls along the bottom edge. Hover over a navigation icon to see its name.</p>
 <p><img src="images/canvas-workspace.png" width="590" alt="Beacon Run with the scene browser floating over the left side of the full-width 3D canvas, and Play and Build at upper right"></p>
 <p><b>Design → Asset Editor</b> opens a <a href="24-asset-editor.html">separate set of task tabs</a> in the same window. Drag, collapse and dock its <b>Tools</b> and <b>Inspector</b> panels the same way. Choose <b>Return to Scene</b> to see your scene layout again.</p>
+<p><a href="57-sprite-animator.html#dock">Sprite Animator</a> keeps drawings in separate tabs beside the canvas. Click the highlighted ribbon button to hide the dock. Click again to resume the current draft.</p>
 <h2 id="tools">Keep tools beside your scene</h2>
 <ol>
 <li>Open <b>examples/Gem Audio.picoscene</b> and choose <b>Game and sprites…</b> on the <b>Tile Map</b> tab. The <b>Tools</b> dock opens beside the map. Select <b>Tile 7</b> and paint a pixel.</li>
@@ -20,7 +26,7 @@
 <li>Click <b>Close panel</b> in the dock header. Choose <b>View → Tools</b> to bring the tabs back. Click <b>OK</b> to keep the sprite or <b>Cancel</b> to discard it. The other tab stays open.</li>
 </ol>
 <p><img src="images/tile-tools.png" width="680" alt="Game and sprites in the Tools dock with the Gem Trail map alongside"></p>
-<p>The × on a tab closes that tool. Finish your edits before changing scenes, which closes the tabs. If a target has changed, reopen its editor to start from the current values. <b>View → Tools</b> becomes available when a tool is open.</p>
+<p>The × on a tab closes that tool. Changing scenes closes room tools. If Studio brings a draft to the front, apply or cancel it before switching. Workspace preferences stay open. If a target has changed, reopen its editor to start from the current values. <b>View → Tools</b> becomes available when a tool is open.</p>
 <p>The Tools dock also holds <b>Edit → Undo history…</b>, <b>Build Output</b> and <b>Resource budget</b>. <a href="05-play.html#inspector">Play Inspector</a> has its own dock. For HUD layers and menus, open <a href="40-studio-workflows.html#designer">Gameplay → UI Designer</a>.</p>
 <h2>Use the task toolbar</h2>
 <ol>
@@ -71,7 +77,7 @@
 <li>Quit Studio and reopen it at the same window size. The panel should keep its width and the bar should work immediately.</li>
 </ol>
 <p><img src="images/node-tools.png" width="680" alt="Sky Ferry with a width grip on the right edge of Tools and a height grip above the Node Editor"></p>
-<p>The same bar appears on docked <b>Scene Objects</b>, <b>Asset Library</b>, <b>Object Properties</b>, <b>Node Editor</b>, <b>UI Designer</b>, <b>Play Inspector</b>, <b>Tools</b> and <b>Help</b>. You can also drag the divider between panels, including stacked panels. For <b>Rooms</b>, <b>Problems</b> and <b>Terrain</b>, use the divider next to the scene.</p>
+<p>The same bar appears on docked <b>Scene Objects</b>, <b>Asset Library</b>, <b>Object Properties</b>, <b>Node Editor</b>, <b>UI Designer</b>, <b>Play Inspector</b>, <b>Tools</b> and <b>Help</b>. You can also drag the divider between panels, including stacked panels. For <a href="29-project-browser.html">Project Explorer</a>, <b>Problems</b> and <b>Terrain</b>, use the divider next to the scene.</p>
 <h2 id="dock-help">Dock Help beside your scene</h2>
 <ol>
 <li>Open <a href="12-exploration.html">Beacon Run</a>. Press <b>F1</b> or choose <b>Help → Scene Studio Guide</b>. The first time you open <b>Help</b>, it docks on the right.</li>
@@ -82,7 +88,7 @@
 <p>Choose <b>Return to canvas</b> to float the guide, then <b>Detach window</b> to move it to another monitor. <b>Close panel</b> hides Help. Press <b>F1</b> or choose <b>View → Help</b> to return to the same article during this session. Help also works beside the tile map and the Node Editor.</p>
 <h2>Dock the library beside your scene</h2>
 <ol>
-<li>Click <b>Add Asset</b>. Drag the library by its title to the left edge of the editor. Release when the docking outline appears. The canvas makes room for the library.</li>
+<li>Click <b>Add Asset</b>. Drag the library by its title to the left edge of the editor. Dashed mint bands mark the four edges. Release when the left preview turns solid and says <b>Dock here</b>. The canvas makes room for the library.</li>
 <li>Open <b>View → Object Properties</b>. In its header, choose <b>Dock → Dock Right</b>. The same menu offers the top, bottom and left edges, including when a panel is in a separate window. Drag the divider to adjust the dock’s size.</li>
 <li>Quit Studio and reopen it. With the same window size, the library and inspector should keep their widths. Panels stacked along one edge should keep the divider between them.</li>
 <li>Click <b>Return to canvas</b> in a docked panel’s header, or drag its title into the middle of the canvas. The panel becomes an overlay again. To move it to another monitor, click <b>Detach window</b>.</li>
@@ -125,7 +131,7 @@
 <p>The log records startup, scene and asset operations, builds, Blender sessions and warnings. Files stay on this computer. Check for local paths and project names before sharing an excerpt.</p>
 <h2>Keep a layout for debugging</h2>
 <ol>
-<li>Open <b>View → Rooms</b> and <b>View → Problems</b>. Arrange the panels and choose <b>View → Save layout…</b>.</li>
+<li>Open <b>View → Project Explorer</b> and <b>View → Problems</b>. Arrange the panels and choose <b>View → Save layout…</b>.</li>
 <li>Enter a name. Choose <b>View → Restore layout…</b> and select that name to return to the saved arrangement after editing.</li>
 </ol>
 <p>Use <a href="51-mcp.html#workspace">MCP tools to save a layout and open panels</a>.</p>
