@@ -153,14 +153,16 @@ static void checkSpriteAnimator() {
             QContextMenuEvent context(QContextMenuEvent::Mouse,pt,view->mapToGlobal(pt));
             QApplication::sendEvent(view,&context);
             if(list->currentRow()!=0)qFatal("Wrong frame context");
+            d->activateWindow();
             grid->setFocus();
+            if(!QTest::qWaitFor([grid]{return grid->hasFocus() && !QApplication::activePopupWidget();},1000))
+                qFatal("Pixel grid did not receive focus after frame menu");
             key(Qt::Key_N);
             key(Qt::Key_N,Qt::ControlModifier|Qt::ShiftModifier);
             key(Qt::Key_R,Qt::ControlModifier);
             if(QApplication::activeModalWidget())qFatal("Range editor is modal");
             click(d,"Set range");
-            QTest::qWait(25);
-            if(!grid->hasFocus())qFatal("Editor lost focus after range selection");
+            if(!QTest::qWaitFor([grid]{return grid->hasFocus();},1000))qFatal("Editor lost focus after range selection");
             QTest::mouseClick(grid,Qt::LeftButton,{},grid->rect().center());
             key(Qt::Key_R,Qt::ControlModifier|Qt::ShiftModifier);
             key(Qt::Key_Z,Qt::ControlModifier);
@@ -1048,6 +1050,7 @@ int main(int argc,char **argv) {
     QTemporaryDir home;
     if(!home.isValid())qFatal("Missing temporary home for draft recovery");
     qputenv("HOME",home.path().toUtf8());
+    qputenv("QT_FORCE_STDERR_LOGGING","1");
     QApplication app(argc,argv);
     QStandardPaths::setTestModeEnabled(true);
     checkSingleFrameClips();

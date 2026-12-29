@@ -2,6 +2,7 @@
 #include "main.cpp"
 #include "play_collision.hpp"
 #include "midi.hpp"
+#include "editor_themes.hpp"
 #include "midi_editor.hpp"
 #include "score.hpp"
 #include "midi_ports.hpp"
@@ -1630,7 +1631,16 @@ struct StudioTest
         w.preview->zoomBy(1.3);
         auto frame = w.preview->framing();
         tree->setCurrentItem(level(second));
+        tree->setFocus();
+#ifdef Q_OS_MACOS
+        // macOS item views use Return for editing. Exercise the documented double-click.
+        tree->scrollToItem(level(second));
+        const auto destination = tree->visualItemRect(level(second)).center();
+        QTest::mouseClick(tree->viewport(), Qt::LeftButton, {}, destination);
+        QTest::mouseDClick(tree->viewport(), Qt::LeftButton, {}, destination);
+#else
         QTest::keyClick(tree, Qt::Key_Return);
+#endif
         QTest::qWait(70);
         CHECK(relativeProjectScene(w.project, w.file) == second && tabs->count() == 2);
         CHECK(w.scene.objectIndex(original) < 0);
@@ -2894,7 +2904,7 @@ struct StudioTest
             QTimer::singleShot(0, &host, [accept]
                                {
                 auto *ask=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-                CHECK(ask && ask->windowTitle()=="Replace behavior");
+                CHECK(ask && ask->text().startsWith("Replace this prop’s event and its linked rules?"));
                 ask->button(accept?QMessageBox::Ok:QMessageBox::Cancel)->click(); });
             CHECK(host.nodeEditor->applyObjectPreset(preset) == accept);
             if (!accept)
@@ -4581,8 +4591,7 @@ struct StudioTest
         host.resize(1100, 720);
         for (QString theme : {"Graphite", "Forest", "Parchment", "Mist"})
         {
-            QSettings("PicoGameEngine", "SceneStudio").setValue("appearance/theme", theme);
-            loadEditorAppearance();
+            editor_themes::preview(theme);
             CHECK(d->styleSheet().isEmpty());
             auto *grid = d->findChild<QWidget *>("PianoRoll");
             CHECK(grid && grid->palette().highlight() == qApp->palette().highlight());
@@ -4591,11 +4600,14 @@ struct StudioTest
                 tabs->setCurrentIndex(i);
                 QTest::qWait(25);
                 capture(&host, theme + (i ? "-fx" : "-music"));
-                CHECK(host.height() == 720 && d->width() <= 1100);
+                if (host.height() != 720 || d->width() > 1100)
+                    qFatal("Audio layout at 1100x720: host %dx%d, audio %dx%d, minimum %dx%d",
+                           host.width(),host.height(),d->width(),d->height(),host.minimumWidth(),host.minimumHeight());
                 CHECK(d->visibleRegion().contains(use->mapTo(d, use->rect().bottomRight())));
                 CHECK(grid->width() > d->width() / 2);
             }
         }
+        loadEditorAppearance();
         host.resize(1320, 880);
         host.setDocument(starterWorld(Starter::Arena).rooms.first(), {}, {});
         QTest::qWait(70);
@@ -5039,7 +5051,8 @@ fi
             auto *ports=d->findChild<QPushButton*>("RefreshMidiPorts");
             ports->click();
             auto report=d->findChild<QLabel*>("MidiDiagnostics")->text();
-            CHECK(report.contains("Inputs") && report.contains("Outputs") && !apply->isEnabled());
+            CHECK(report.contains("Inputs") && report.contains("Outputs"));
+            CHECK(!apply->isEnabled());
             nav->setCurrentRow(0);themes->setFocus();
             QTest::keyClick(themes,Qt::Key_End);
             QTest::qWait(80);
@@ -5578,6 +5591,8 @@ fi
                 CHECK(menu && menu->actions().first()->text()=="Tile Map");
                 QTest::mouseClick(menu,Qt::LeftButton,{},menu->actionGeometry(menu->actions().first()).center()); });
             QTest::keyClick(&w, Qt::Key_T);
+            w.activateWindow();
+            CHECK(QTest::qWaitFor([&]{return w.isActiveWindow() && !QApplication::activePopupWidget();}, 1000));
             settle();
             QTest::keyClick(&w, Qt::Key_B);
             settle();
@@ -6649,7 +6664,7 @@ fi
             QTimer::singleShot(30, &w, [apply]
                                {
                 auto *box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-                CHECK(box && box->windowTitle()=="Shared sound");
+                CHECK(box && box->text().startsWith("Also update these linked sounds?"));
                 box->button(apply?QMessageBox::Yes:QMessageBox::Cancel)->click(); });
             use->click();
             QTest::qWait(80);
@@ -7072,7 +7087,7 @@ fi
             QTimer::singleShot(0, &host, [accept]
                                {
                 auto *box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-                CHECK(box && box->windowTitle()=="Preview Duplicate");
+                CHECK(box && box->text().contains("Existing props and rules stay in place."));
                 CHECK(box->detailedText().contains("(copy)") && box->detailedText().contains("hits=1"));
                 box->button(accept?QMessageBox::Ok:QMessageBox::Cancel)->click(); });
             preview->trigger();
@@ -7351,7 +7366,7 @@ fi
         QTimer::singleShot(50, &host, []
                            {
             auto *ask=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-            CHECK(ask && ask->windowTitle()=="Copy prop behavior");
+            CHECK(ask && ask->text().startsWith("Replace the behavior on "));
             ask->button(QMessageBox::Ok)->click(); });
         host.batchProps();
         CHECK(host.scene.objects[1].event.give == "Coin" && host.scene.objects[2].event.give == "Coin");
@@ -9714,7 +9729,15 @@ int main(int argc, char **argv)
     qputenv("XDG_CONFIG_HOME", tmp.path().toUtf8());
     qputenv("XDG_DATA_HOME", tmp.path().toUtf8());
     QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+    qputenv("QT_FORCE_STDERR_LOGGING", "1");
     QApplication app(argc, argv);
+    if (app.platformName() == "offscreen" && app.arguments().contains("--audio"))
+    {
+        // Use the same font metrics for the fixed 1100 x 720 layout fixture.
+        auto font = app.font();
+        font.setPixelSize(12);
+        app.setFont(font);
+    }
     app.setApplicationName("SceneStudioTest-" + QFileInfo(tmp.path()).fileName());
     QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, tmp.path());
     QSettings::setDefaultFormat(QSettings::IniFormat);
