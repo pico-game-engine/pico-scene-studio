@@ -6842,7 +6842,7 @@ fi
 
     static void otherDocks()
     {
-        QSettings prefs("PicoGameEngine", "SceneStudio");
+        auto prefs = workspaceSettings();
         for (auto tool : {&Editor::audioPanel, &Editor::designerPanel, &Editor::helpPanel, &Editor::playInspector})
         {
             {
@@ -6897,7 +6897,9 @@ fi
 
     static void dockRestart()
     {
-        QSettings prefs("PicoGameEngine", "SceneStudio");
+        auto prefs = workspaceSettings();
+        CHECK(QFileInfo(prefs.fileName()).dir().absolutePath() ==
+              QDir(qEnvironmentVariable("XDG_CONFIG_HOME")).filePath("PicoGameEngine"));
         // Tests run with an isolated settings directory. Exercise real closeEvent
         // and constructor serialization, including the native Qt splitter state.
         const QSize desktop(2110, 1398);
@@ -6934,12 +6936,9 @@ fi
             auto *inspector = dock(w.inspectorPanel, "Dock Right");
             auto *nodes = dock(w.nodePanel, "Dock Bottom");
             QTest::qWait(250);
-            // Qt redistributes resizeDocks requests across the viewport and
-            // stacked docks. Set the tested extents as the editor does on reopen.
+            w.resizeDocks({library, w.previewDock, inspector}, {323, 1413, 362}, Qt::Horizontal);
+            w.resizeDocks({nodes, w.previewDock}, {437, 822}, Qt::Vertical);
             w.resizeDocks({objects, library}, {299, 509}, Qt::Vertical);
-            w.inspectorPanel->restoreDockExtent({362, inspector->height()});
-            w.libraryPanel->restoreDockExtent({350, library->height()});
-            w.nodePanel->restoreDockExtent({nodes->width(), 437});
             QTest::qWait(250);
             saved = layout(w);
             if (saved.size() != 5 || library->width() <= 300 || nodes->height() <= 390)

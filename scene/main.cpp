@@ -138,6 +138,12 @@ class SceneEdit : public QUndoCommand {
     bool first = true;
 };
 
+// Honor the test profile's INI format and path. The two-name constructor
+// always uses native storage, including the shared Windows registry.
+static QSettings workspaceSettings() {
+    return QSettings(QSettings::defaultFormat(), QSettings::UserScope, "PicoGameEngine", "SceneStudio");
+}
+
 class ObjectInspector;
 class Editor : public QMainWindow {
     friend struct StudioTest;
@@ -175,7 +181,7 @@ class Editor : public QMainWindow {
             recovery.clear();
             releasePlayWindow();
             if (editLayout) changeMode(Preview::Editing);
-            QSettings settings("PicoGameEngine", "SceneStudio");
+            auto settings = workspaceSettings();
             for (auto *panel : panels)
                 settings.setValue("panels/" + panel->objectName(), panel->state());
             settings.setValue("canvas/docks", (tileWorkspace || kingWorkspace) ? meshLayout : saveState(1));
@@ -2107,7 +2113,7 @@ Editor::Editor() {
     title();
     // Both scene views are docks. Qt redistributes a resize across tool
     // panels too, so restore at the size where the splitters were saved.
-    QSettings settings("PicoGameEngine", "SceneStudio");
+    auto settings = workspaceSettings();
     const auto savedSize = settings.value("canvas/size").toSize();
     resize(savedSize.isEmpty() ? QSize(1320, 700) : savedSize);
     mapDock->hide();
