@@ -22,20 +22,30 @@ struct Tree {
     Polys faces;
     std::unique_ptr<Tree> front, back;
     int &budget;
-    explicit Tree(int &remaining) : budget(remaining) {}
+    const float tolerance;
+    Tree(int &remaining, float epsilon) : budget(remaining), tolerance(epsilon) {}
     void split(const Polygon &poly, Polys &same, Polys &opposite, Polys &above, Polys &below) const {
         auto &v = poly.vertices;
         QVector<float> distances;
         bool pos = false, neg = false;
+        float nearest = tolerance, farthest = -tolerance;
         for (auto &c : v) {
             float d = V::dotProduct(normal, c.p - point);
-            if (qAbs(d) < 1e-5f) d = 0;
+            nearest = qMin(nearest, d);
+            farthest = qMax(farthest, d);
+            if (qAbs(d) < tolerance) d = 0;
             distances << d;
             pos |= d > 0;
             neg |= d < 0;
         }
         if (!neg && !pos) {
-            (V::dotProduct(normal, poly.normal) > 0 ? same : opposite) << poly;
+            // Small fragments from curved cuts can straddle the tolerance band.
+            // Reject distinct parallel surfaces, not round-off along a shared edge.
+            const float alignment = V::dotProduct(normal, poly.normal);
+            if (qAbs(alignment) > .999999f && (nearest > 0 || farthest < 0))
+                require(farthest - nearest >= qMin(qAbs(nearest), qAbs(farthest)),
+                        "Faces are too close for a reliable Boolean. Increase their separation.");
+            (alignment > 0 ? same : opposite) << poly;
             return;
         }
         if (!neg) {
@@ -77,7 +87,7 @@ struct Tree {
             split(p, faces, faces, a, b);
         auto add = [&](std::unique_ptr<Tree> &node, Polys &pieces) {
             if (pieces.isEmpty()) return;
-            if (!node) node = std::make_unique<Tree>(budget);
+            if (!node) node = std::make_unique<Tree>(budget, tolerance);
             node->insert(pieces, depth + 1);
         };
         add(front, a);
@@ -111,30 +121,35 @@ struct Tree {
         return pieces;
     }
 };
-void closed(const Polys &p) {
-    require(!p.isEmpty(), "Select one closed solid. The remaining faces form the second solid.");
-    for (auto &f : p)
-        for (int i = 0; i < 3; i++) {
-            V a = f.vertices[i].p, b = f.vertices[(i + 1) % 3].p;
-            int count = 0;
-            for (auto &other : p)
-                for (int k = 0; k < 3; k++)
-                    count += other.vertices[k].p == b && other.vertices[(k + 1) % 3].p == a;
-            require(count == 1, "Each operand must be a closed solid with consistent winding.");
-        }
+// Inspect each operand independently. A reversed shell still pairs every edge,
+// but represents the complement of the intended solid to the clipping tree.
+float operand(const Mesh &mesh, Polys &polys) {
+    require(!mesh.isEmpty(), "Select one closed solid. The remaining faces form the second solid.");
+    const auto report = inspectMesh(mesh);
+    require(report.closed(), "Each operand must be a closed solid. Check Mesh diagnostics and Recalculate normals.");
+    V low = mesh.first().v[0].p, high = low;
+    for (const auto &f : mesh) {
+        polys.append(Polygon{{f.v[0], f.v[1], f.v[2]}, f.normal(), f.color, f.wire});
+        for (const auto &v : f.v)
+            for (int i = 0; i < 3; ++i) {
+                low[i] = qMin(low[i], v.p[i]);
+                high[i] = qMax(high[i], v.p[i]);
+            }
+    }
+    const auto extent = high - low;
+    return std::max({extent.x(), extent.y(), extent.z()});
 }
 } // namespace
 Mesh booleanMesh(const Mesh &mesh, const QSet<int> &selected, const QString &op) {
+    Mesh selectedMesh, remainder;
+    for (int i = 0; i < mesh.size(); ++i)
+        (selected.contains(i) ? selectedMesh : remainder).append(mesh[i]);
     Polys left, right;
-    for (int i = 0; i < mesh.size(); i++) {
-        auto &f = mesh[i];
-        require(!f.normal().isNull(), "Clean degenerate faces first.");
-        (selected.contains(i) ? left : right).append(Polygon{{f.v[0], f.v[1], f.v[2]}, f.normal(), f.color, f.wire});
-    }
-    closed(left);
-    closed(right);
+    // Keep clipping and welding at the same precision, relative to the smaller solid.
+    const float scale = qMin(operand(selectedMesh, left), operand(remainder, right));
+    const float tolerance = qMin(1e-5f, scale * 1e-6f);
     int budget = 32768;
-    Tree a(budget), b(budget);
+    Tree a(budget, tolerance), b(budget, tolerance);
     a.insert(left);
     b.insert(right);
     // Difference is the complement of the union of the complement of A with B.
@@ -161,7 +176,7 @@ Mesh booleanMesh(const Mesh &mesh, const QSet<int> &selected, const QString &op)
         }
     }
     require(!out.isEmpty(), "The boolean result is empty.");
-    stitchSolid(out);
+    stitchSolid(out, tolerance);
     return out;
 }
 } // namespace author

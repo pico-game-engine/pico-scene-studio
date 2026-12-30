@@ -110,8 +110,7 @@ MeshReport inspectMesh(const Mesh &m) {
 
 // BSP clipping can produce one long edge opposite several shorter ones.
 // Weld round-off at the clipping tolerance, then split only unmatched edges.
-void stitchSolid(Mesh &m) {
-    constexpr float tolerance=1e-5f;
+void stitchSolid(Mesh &m, float tolerance) {
     require(m.size()<=2048,"Boolean exceeds 2,048 triangles.");
     QVector<V> points;
     for (auto &t:m) for (auto &v:t.v) {

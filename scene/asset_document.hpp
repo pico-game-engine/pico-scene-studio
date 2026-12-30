@@ -119,7 +119,7 @@ MeshReport inspectMesh(const Mesh &mesh);
 void extendSelection(const Mesh &mesh, Pick &pick, const QString &command);
 V dimensions(const Mesh &mesh, const Pick &pick);
 void preciseTransform(Document &doc, const Pick &pick, bool linked, const QString &command, int axis, double value);
-void stitchSolid(Mesh &mesh);
+void stitchSolid(Mesh &mesh, float tolerance);
 void inferPairs(Mesh &mesh);
 void repairPairs(Mesh &mesh);
 Mesh booleanMesh(const Mesh &mesh, const QSet<int> &selected, const QString &op);

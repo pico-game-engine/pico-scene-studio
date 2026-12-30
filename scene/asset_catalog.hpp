@@ -12,6 +12,7 @@
 #include <QMimeData>
 #include <QComboBox>
 #include <QLineEdit>
+#include <QPlainTextEdit>
 #include <QVBoxLayout>
 #include <QLabel>
 #include <QToolButton>
@@ -286,10 +287,20 @@ class AssetCatalog final : public QWidget {
     AssetList *assets;
     using MenuItems = std::function<void(QMenu &, const QString &)>;
     void enableMenu(Library &target, MenuItems primary, MenuItems background = {});
-    explicit AssetCatalog(bool showTerrain=true) {
+    explicit AssetCatalog(bool showTerrain=true, const QStringList &warnings={}) {
         auto *catalog = new QVBoxLayout(this);
         catalog->setContentsMargins(0, 0, 0, 0);
         catalog->setSpacing(4);
+        if (!warnings.isEmpty()) {
+            auto *issues = new QPlainTextEdit;
+            issues->setObjectName("LibraryWarnings");
+            issues->setAccessibleName("Library warnings");
+            issues->setReadOnly(true);
+            issues->setTabChangesFocus(true);
+            issues->setPlainText("Skipped at startup\n" + warnings.join('\n'));
+            issues->setFixedHeight(3 * issues->fontMetrics().lineSpacing() + 14);
+            catalog->addWidget(issues);
+        }
         assetFilter = new QLineEdit;
         assetFilter->setPlaceholderText("Search assets");
         assetFilter->setAccessibleName("Search assets");

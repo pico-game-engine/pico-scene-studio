@@ -219,7 +219,7 @@ Workspace::Workspace(QWidget *host, const Library &source, QString key, int obje
         auto &dialog=*new ToolForm(this);
         dialog.setWindowTitle("Open Library Asset");
         auto *body = new QVBoxLayout(&dialog);
-        auto *browser = new AssetCatalog(false); // Walkable surfaces use the Terrain Editor.
+        auto *browser = new AssetCatalog(false, libraryWarnings); // Walkable surfaces use the Terrain Editor.
         body->addWidget(browser);
         browser->assets->setDragEnabled(false);
         browser->refresh(library, currentKey);

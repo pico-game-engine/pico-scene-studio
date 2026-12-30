@@ -54,6 +54,12 @@
 </ol>
 <p><img src="images/mesh-diagnostics.png" width="780" alt="Mesh diagnostics reports four open edges around the missing side of a box. Boundary selects them in Edges mode."></p>
 <p>On a fresh box press <b>2</b>, pick a perimeter edge and choose <b>Edge ring</b> to select opposite sides across paired quads. On a regular quad strip <b>Edge loop</b> follows the unique continuation at each vertex and stops at a fork. <b>Grow</b> adds adjacent elements and <b>Shrink</b> removes the outer layer. These commands also appear in <b>Mesh tools → Selection</b>.</p>
+<h2>Correct reversed faces</h2>
+<ol>
+<li>On a box select a triangle, choose <b>Flip winding</b> and turn on <b>Mesh diagnostics</b>. The reversed face is marked in orange.</li>
+<li>With that triangle selected choose <b>Recalculate normals</b>. The orange mark disappears. The tool uses the surrounding mesh to orient the selected faces and keeps cavity walls facing into the cavity.</li>
+<li>Before <b>Difference</b>, <b>Intersection</b> or <b>Union</b>, check both solids. If either has reversed faces, cancel the preview and correct the winding before retrying. If faces are too close for a reliable cut, increase their separation.</li>
+</ol>
 <h2 id="precision">Set an exact size and position</h2>
 <ol>
 <li>Select the whole box in <b>Model</b> and choose <b>Precision</b> on the Mesh ribbon. In <b>Inspector</b> choose <b>Set dimension</b>, X and a <b>Value</b> of 2. Click <b>Apply precision</b>. The X measurement becomes 2 and the center stays in place.</li>
@@ -66,6 +72,8 @@
 <li>On the Mesh ribbon choose <b>Difference</b>. The preview cuts the remaining box from the selected box. Press Esc to cancel. Try <b>Intersection</b> to keep the overlap or <b>Union</b> to combine both. Both operands must be closed. For a curved cut, try two unit spheres offset by 0.2 along X. Difference leaves a curved recess. Press Enter or click <b>Apply</b> to keep the preview as one edit.</li>
 <li>On a new pyramid select the whole model and choose <b>Decimate</b>. At <b>Keep %</b> 50, six triangles become four. The tool stops early if it cannot safely remove more. Compare the preview triangle count and KiB before applying. Hover over the count for the PicoCalc mesh estimate, packed bytes, UVs and texture size. Scene data, caches and shadows cost extra.</li>
 </ol>
+<p>For <b>Inset</b>, select two separate flat faces facing the same way. Press <b>I</b> and choose a small positive amount. Each region shrinks around its own center. If the rim would fold, reduce the amount or select a simpler region.</p>
+<p>For missing library models, <a href="01-assets.html#skipped">check the startup warnings</a>. In MCP, use <code>asset.edit</code> with <code>preview=true</code> to check a selection before editing it. An empty selection cannot be moved, scaled or projected onto UVs.</p>
 <p>With <b>Tools → Apply tool</b>, solid operations and Decimate open the same preview. Hiding Tools or switching to Texture keeps the preview. Changing the selection or editing the original mesh cancels it.</p>
 <p>Choose <b>File → New</b> for an empty model or <b>File → Open Library Asset…</b> to open the <b>Library</b> dock. Search the same previews and Favorites as in the scene. Select an entry and click <b>Open</b> to load a copy. Right-click a result to <a href="01-assets.html#menu">manage library entries</a>. <b>Delete from Library…</b> always asks for confirmation and keeps the current draft. Use <b>Edit → Undo</b> and <b>Edit → Redo</b> while editing. <b>Return to Scene</b> leaves without applying the draft. <a href="06-files.html">File → Save Project…</a> writes editable source. Continue with <a href="25-textures.html">Texture</a> or <a href="26-animation.html">Animation</a>.</p>
 <h2>Check an edit before saving</h2>

@@ -138,7 +138,7 @@ constexpr int terrainBaseLimit = 16;
 constexpr int heightLimit = terrainBaseLimit + 16 * 8; // Props can stand on a scaled peak.
 constexpr int objectLimit = 4096;
 const Asset &exitBeaconAsset();
-Library readLibrary();
+Library readLibrary(QStringList *warnings = nullptr);
 Scene starterScene();
 QByteArray serialize(const Scene &scene, const Library &library = {});
 bool deserialize(const QByteArray &bytes, Library &library, Scene &scene, QString &error);

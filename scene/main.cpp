@@ -194,7 +194,8 @@ class Editor : public QMainWindow {
     }
 
   private:
-    Library library = readLibrary();
+    QStringList libraryWarnings;
+    Library library = readLibrary(&libraryWarnings);
     Scene scene;
     QString file, project;
     void newProject(bool useCurrent, Starter starter = Starter::Room, QString folder = {},
@@ -1060,7 +1061,7 @@ Editor::Editor() {
     auto *panel = new QWidget;
     auto *catalog = new QVBoxLayout(panel);
     catalog->setContentsMargins(6, 8, 6, 8);
-    assetBrowser = new AssetCatalog;
+    assetBrowser = new AssetCatalog(true, libraryWarnings);
     assets = assetBrowser->assets;
     catalog->addWidget(assetBrowser, 1);
     catalog->setSpacing(4);
@@ -2564,6 +2565,7 @@ void Editor::openAsset(QString key, int instance, AssetTool tool) {
         return;
     }
     author::Workspace workspace(this, library, key, instance);
+    workspace.libraryWarnings = libraryWarnings;
     workspace.session = &generatorSession;
     const auto target = instance>=0 ? scene.objects.at(instance).id : QUuid{};
     workspace.validateAssignment = [this,key,target,stamp=revision](bool all,bool billboard) -> QString {

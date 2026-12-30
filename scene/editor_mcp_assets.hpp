@@ -60,7 +60,7 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
         for(auto it=library.cbegin();it!=library.cend();++it) if(!assets->removed.contains(it.key())) {
             keys.append(it.key());items.append(info(it.key(),it.value()));
         }
-        return {{"assets",keys},{"items",items},{"revision",revision}};
+        return {{"assets",keys},{"items",items},{"warnings",Arr::fromStringList(libraryWarnings)},{"revision",revision}};
     }
     if(name=="asset.generators") {
         auto parameter=[](const author::Parameter &p) {
@@ -235,6 +235,8 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
             } else if (args.contains("edges") || args.contains("vertices") || args.contains("axis") || args.contains("amount"))
                 return error("Supply a mesh operation.");
             if(args.contains("selection")) author::extendSelection(doc.mesh,pick,args["selection"].toString());
+            if (pick.items.isEmpty() && (args.contains("scale") || args.contains("offset") || args.contains("projectUV")))
+                return error("The selection is empty. Select geometry before transforming or projecting UVs.");
             if(args.contains("precision")) {
                 if(args.contains("operation") || !args.contains("amount"))
                     return error("Use precision with amount and without operation.");

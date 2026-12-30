@@ -1,9 +1,14 @@
 """Model edits through Studio's public MCP API, across independent processes."""
 from collections import Counter
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from check_integrity import editor, reject
+
+
+# Only XDG guarantees that this test's library is under the temporary directory.
+isolated_library = sys.platform.startswith("linux")
 
 
 def closed(model):
@@ -94,6 +99,45 @@ def exercise(studio):
     nested = edit(asset=far["asset"], faces=list(range(12, 24)), scale=[.5]*3, offset=[-2, 0, 0])
     hollow = edit(asset=nested["asset"], operation="Difference", faces=list(range(12)))
     closed(hollow)
+    # A cavity wall must remain inward. A translated selection isn't a separate solid.
+    fixed = edit(asset=hollow["asset"], operation="Recalculate normals", saveToLibrary=isolated_library)
+    closed(fixed)
+    assert fixed["faces"] == hollow["faces"] and abs(volume(fixed) - .875) < 1e-6
+    for size in (1, .001):
+        translated = edit(primitive="Box", size=size, offset=[2, 2, 2])
+        for options in ({}, {"faces": [0]}):
+            repaired = edit(asset=translated["asset"], operation="Recalculate normals", **options)
+            assert repaired["faces"] == translated["faces"]
+        reversed_face = edit(asset=translated["asset"], operation="Flip winding", faces=[0])
+        repaired = edit(asset=reversed_face["asset"], operation="Recalculate normals", faces=[0])
+        closed(repaired)
+        # Compare vertices since reversing one triangle can unpair its quad.
+        assert [f["vertices"] for f in repaired["faces"]] == [f["vertices"] for f in translated["faces"]]
+
+    first_half = list(range(12))
+    reversed_pair = edit(asset=pair["asset"], operation="Flip winding", faces=list(range(12, 24)))
+    for op in ("Difference", "Intersection", "Union"):
+        for preview in (True, False):
+            blocked(asset=reversed_pair["asset"], operation=op, faces=first_half, preview=preview)
+    # Two distinct planes only 5e-6 apart must not be welded together.
+    close_pair = edit(asset=tiny["asset"], operation="Duplicate", amount=.000005)
+    for op, fraction in (("Intersection", .995), ("Union", 1.005), ("Difference", .005)):
+        cut = edit(asset=close_pair["asset"], operation=op, faces=first_half)
+        closed(cut)
+        assert abs(volume(cut) / volume(tiny) - fraction) < 1e-5
+
+    ambiguous = edit(asset=key, operation="Duplicate", amount=5e-7)
+    for op in ("Union", "Intersection"):
+        blocked(asset=ambiguous["asset"], operation=op, faces=first_half, preview=True)
+
+    inset = edit(asset=far["asset"], operation="Inset", amount=.1, faces=[0, 1, 12, 13])
+    closed(inset)
+    for index, center in ((0, 0), (12, 2)):
+        xs = [v[0] for v in inset["faces"][index]["vertices"]]
+        assert abs(min(xs) - center + .4) < 1e-6 and abs(max(xs) - center - .4) < 1e-6
+    for face in inset["faces"][24:]:
+        a, b, c = face["vertices"]
+        assert (b[0]-a[0])*(c[2]-a[2]) > (b[2]-a[2])*(c[0]-a[0])
     assert hollow["diagnostics"]["islands"] == 2
     blocked(asset=key, operation="Union", faces=[0])
     ring = edit(asset=key, edges=[0], selection="Edge ring", preview=True)["selection"]
@@ -106,6 +150,14 @@ def exercise(studio):
     assert edit(primitive="Torus", edges=[0], selection="Edge loop", preview=True)["selection"]["indices"]
     blocked(asset=key, selection="Edge loop", faces=[0], preview=True)
     blocked(asset=key, selection="Boundary")
+    assert edit(asset=key, selection="Boundary", preview=True)["selection"]["indices"] == []
+    recipe = catalog["generators"][0]["recipe"]
+    tree = studio.edit("asset.generate", name="Tree", recipe=recipe)["asset"]
+    before = studio.call("asset.list")
+    blocked(asset=tree, selection="Shrink", faces=[0], offset=[2, 0, 0], saveToLibrary=isolated_library)
+    blocked(asset=key, selection="Boundary", projectUV=1)
+    blocked(asset=key, selection="Boundary", scale=[2, 1, 1], preview=True)
+    assert studio.call("asset.list") == before and studio.call("asset.inspect", asset=tree)["recipe"] == recipe
     blocked(asset=key, precision="Snap to vertex", amount=0)
     blocked(asset=key, precision="Set dimension", amount=-1)
     wide = edit(asset=key, precision="Set dimension", axis=0, amount=2)
@@ -131,13 +183,29 @@ def exercise(studio):
     assert studio.call("object.inspect", id=first)["asset"] == key
     studio.edit("studio.redo")
     studio.edit("scene.save", path="result.picoscene")
-    return wide, edit(asset=key, operation="Subdivide", preview=True)["asset"]
+    return wide, edit(asset=key, operation="Subdivide", preview=True)["asset"], fixed["asset"]
 
 
 with TemporaryDirectory() as tmp:
     with editor(Path(tmp)) as session:
-        wide, subdivided = exercise(session)
+        wide, subdivided, hollow = exercise(session)
+    if isolated_library:
+        # Create malformed and mismatched siblings only in the isolated test library.
+        saved = next(Path(tmp).rglob(hollow + ".json"))
+        broken = saved.with_name("import-broken.json")
+        mismatch = saved.with_name("import-mismatch.json")
+        broken.write_bytes(b"{")
+        mismatch.write_bytes(saved.read_bytes())
     with editor(Path(tmp)) as session:
+        if isolated_library:
+            listing = session.call("asset.list")
+            assert hollow in listing["assets"]
+            for file in (broken, mismatch):
+                assert any(file.name in issue for issue in listing["warnings"])
+            assert broken.read_bytes() == b"{" and mismatch.read_bytes() == saved.read_bytes()
+            restored = session.call("asset.inspect", asset=hollow, geometry=True)
+            closed(restored)
+            assert abs(volume(restored) - .875) < 1e-6
         session.call("scene.open", path="result.picoscene")
         model = session.call("asset.inspect", asset=wide["asset"], geometry=True)
         closed(model)

@@ -50,6 +50,7 @@ class Workspace : public QMainWindow {
     void startGenerator();
     std::function<void(QJsonObject)> useRecipe;
     QString companionKey;
+    QStringList libraryWarnings;
     QString detailProfile="Standard";
     SceneRibbon *generatorRibbon = nullptr, *meshRibbon = nullptr;
     QToolBar *meshBar = nullptr;

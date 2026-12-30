@@ -313,7 +313,7 @@ bool bundledAsset(const QString &key)
     return !key.startsWith("import-") || key == beacon;
 }
 
-Library readLibrary()
+Library readLibrary(QStringList *warnings)
 {
     Library library;
     library.insert("terrain", Asset{"Terrain"}); // Unsaved procedural instances.
@@ -339,8 +339,24 @@ Library readLibrary()
         Asset asset;
         QString error;
         const auto bytes = readFile(file.filePath(), 2 * 1024 * 1024, error);
-        if (unpackAsset(QJsonDocument::fromJson(bytes).object(), asset, error) && asset.matchesStoredKey(file.completeBaseName()))
-            library.insert(asset.key(), asset);
+        if (error.isEmpty()) {
+            QJsonParseError parse;
+            const auto json = QJsonDocument::fromJson(bytes, &parse);
+            if (parse.error != QJsonParseError::NoError)
+                error = parse.errorString();
+            else if (!json.isObject())
+                error = "Expected a library asset object.";
+            else if (unpackAsset(json.object(), asset, error)) {
+                if (asset.matchesStoredKey(file.completeBaseName())) {
+                    library.insert(asset.key(), asset);
+                    continue;
+                }
+                error = "Contents do not match the stored asset key.";
+            }
+        }
+        const auto issue = file.fileName() + " — " + error;
+        if (warnings) warnings->append(issue);
+        qWarning().noquote() << "Skipped library asset" << issue;
     }
     return library;
 }

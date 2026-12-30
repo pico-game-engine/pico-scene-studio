@@ -12,6 +12,14 @@
 <li>Right-click the crate or focus it and press <b>Shift+F10</b> or <b>Menu</b>. Choose <b>Edit Asset…</b>. Return without saving. The scene still has the same number of props. Terrain requires a placed instance. Choose its named <b>Terrain Editor…</b> entry when available.</li>
 <li>Reopen <b>Gallery</b>. Choose the crate thumbnail. Studio switches to Design and selects the new crate at the scene origin. Drag a Move arrow to position it.</li>
 </ol>
+<h2 id="skipped">Check a missing library model</h2>
+<ol>
+<li>Choose <b>Design → Add Asset</b> or, inside the Asset Editor, <b>File → Open Library Asset…</b>.</li>
+<li>If a saved library file could not be loaded, look above <b>Search assets</b> for <b>Skipped at startup</b>. Scroll to read each filename and reason. You can still search and open the other models.</li>
+<li>Keep a copy of the affected file before restoring a known good backup. Restart Studio to check it again. Studio leaves skipped files on disk.</li>
+</ol>
+<p><img src="images/asset-library-warning.png" width="640" alt="Asset Editor with a damaged library entry listed above the available models"></p>
+<p>MCP clients can read the same messages in the <code>warnings</code> array returned by <code>asset.list</code>.</p>
 <h2>Find a model and keep it in Favorites</h2>
 <ol>
 <li>Choose <b>Design → Add Asset</b>. Change <b>All assets</b> to <b>Models</b> and type <b>house</b> in <b>Search assets</b>. An exact name match is selected first. The list shows a preview and triangle count for each match. The counter shows matches out of the full library.</li>

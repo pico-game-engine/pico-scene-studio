@@ -423,28 +423,11 @@ void clean(Mesh &m, const QSet<int> &ids, bool duplicates) {
     m = result;
 }
 void orient(Mesh &m, const QSet<int> &ids) {
-    auto links = adjacency(m, ids);
-    auto remaining = ids;
-    while (!remaining.isEmpty()) {
-        QList<int> group{*remaining.begin()};
-        remaining.remove(group.first());
-        QSet<int> flipped;
-        double volume = 0;
-        for (int i = 0; i < group.size(); i++) {
-            int face = group[i];
-            auto &t = m[face];
-            volume +=
-                (flipped.contains(face) ? -1 : 1) * V::dotProduct(t.v[0].p, V::crossProduct(t.v[1].p, t.v[2].p));
-            for (int j = 0; j < 3; j++)
-                for (int k : links[edge(m, face * 3 + j)])
-                    if (remaining.remove(k / 3)) {
-                        if ((t.v[j].p == m[k / 3].v[k % 3].p) != flipped.contains(face)) flipped.insert(k / 3);
-                        group << k / 3;
-                    }
-        }
-        for (int face : group)
-            if (flipped.contains(face) != (volume < 0)) m[face].flip();
-    }
+    // Use the entire surface for context, including unselected neighbours
+    // and enclosing shells. Only the selected faces may change.
+    const auto report = inspectMesh(m);
+    for (int face : report.inverted)
+        if (ids.contains(face)) m[face].flip();
 }
 void boundaries(Mesh &m, const Pick &pick, bool bridge, quint16 color) {
     auto links = adjacency(m, every(m));
@@ -766,26 +749,46 @@ void modelTool(Document &doc, Pick &pick, const QString &op, double amount, int 
         m = out;
     } else if (op == "Extrude" || op == "Inset") {
         require(amount != 0, "Enter an amount.");
-        auto links = adjacency(m, ids);
-        V n = m[*ids.begin()].normal(), p = pick.center(m);
         require(flatRegion(m, ids), "Select a flat region with consistent winding.");
-        // The bounding-box center of a right triangle can lie on its hypotenuse.
-        if (op == "Inset" && ids.size() == 1) {
-            const auto &face = m[*ids.begin()];
-            p = (face.v[0].p + face.v[1].p + face.v[2].p) / 3.f;
-        }
-        float radius = 1e20;
-        for (auto &[e, list] : links)
-            if (list.size() == 1) radius = qMin(radius, p.distanceToLine(e.a, (e.b - e.a).normalized()));
-        require(radius < 1e20 && (op != "Inset" || (amount > 0 && amount < radius)),
-                "Select a region with a boundary and use a smaller positive inset.");
-        auto moved = [&](Corner v) {
-            v.p += op == "Extrude" ? n * amount : (p - v.p) * (amount / radius);
-            return v;
-        };
-        for (auto &[e, list] : links)
-            if (list.size() == 1) {
-                int k = list.first();
+        const bool inset = op == "Inset";
+        const auto links = adjacency(m, ids);
+        // Each edge-connected patch needs its own centre and safe inset radius.
+        // Discover the patch before moving any of its original corners.
+        auto remaining = ids;
+        for (int seed = 0; seed < m.size() && !remaining.isEmpty(); ++seed) {
+            if (!remaining.remove(seed)) continue;
+            QList<int> patch{seed}, boundary;
+            for (int i = 0; i < patch.size(); ++i)
+                for (int j = 0; j < 3; ++j) {
+                    const int k = patch[i] * 3 + j;
+                    const auto &uses = links.at(edge(m, k));
+                    require(uses.size() <= 2, "Select a region without non-manifold edges.");
+                    if (uses.size() == 1) boundary.append(k);
+                    for (int other : uses)
+                        if (remaining.remove(other / 3)) patch.append(other / 3);
+                }
+            require(!boundary.isEmpty(), "Select a region with a boundary.");
+            const V n = m[seed].normal();
+            V center;
+            float radius = 1e20f;
+            if (inset) {
+                // Averaging boundary points stays in the plane even for tilted triangles.
+                const V origin = m[seed].v[0].p;
+                for (int k : boundary) center += m[k / 3].v[k % 3].p - origin;
+                center = origin + center / boundary.size();
+                for (int k : boundary) {
+                    const auto &t = m[k / 3];
+                    const V a = t.v[k % 3].p, side = t.v[(k + 1) % 3].p - a;
+                    // A centre outside any directed boundary would fold the rim.
+                    radius = qMin(radius, V::dotProduct(n, V::crossProduct(side, center - a)) / side.length());
+                }
+                require(amount > 0 && amount < radius, "Use a smaller positive inset or select a simpler region.");
+            }
+            auto moved = [&](Corner v) {
+                v.p += inset ? (center - v.p) * (amount / radius) : n * amount;
+                return v;
+            };
+            for (int k : boundary) {
                 auto t = m[k / 3];
                 auto a = t.v[k % 3], b = t.v[(k + 1) % 3], c = moved(b), d = moved(a);
                 a.uv = {0, 1};
@@ -794,9 +797,10 @@ void modelTool(Document &doc, Pick &pick, const QString &op, double amount, int 
                 d.uv = {0, 0};
                 quad(m, a, b, c, d, t.color);
             }
-        for (int i : ids)
-            for (auto &v : m[i].v)
-                v = moved(v);
+            for (int i : patch)
+                for (auto &v : m[i].v)
+                    v = moved(v);
+        }
         repairPairs(m);
         return;
     } else

@@ -2,6 +2,8 @@
 #include "asset_workspace.hpp"
 #include "canvas_panel.hpp"
 #include "editor_view.hpp"
+#include "tool_form.hpp"
+#include <QPlainTextEdit>
 #include <QPainter>
 #include "offscreen.hpp"
 #include "ribbon.hpp"
@@ -83,6 +85,26 @@ struct StudioTest {
         canvas->repaint();
         CHECK(canvas->panes[0]);
     }
+    static void checkLibraryWarnings(Workspace &w) {
+        QAction *open=nullptr;
+        for (auto *a:w.findChildren<QAction*>())
+            if (a->text().startsWith("Open Library Asset")) open=a;
+        auto *tabs=static_cast<ToolShelf*>(w.findChild<QTabWidget*>("StudioTools"));
+        CHECK(open && tabs);
+        const auto before=w.state.doc.compile("Original",false).pack();
+        w.libraryWarnings={"import-broken.json — Invalid JSON"};
+        for (int i=0;i<2;++i) {
+            open->trigger();
+            CHECK(tabs->count()==1);
+            auto *form=tabs->form(0);
+            auto *issues=form->findChild<QPlainTextEdit*>("LibraryWarnings");
+            CHECK(issues && issues->isReadOnly() && issues->toPlainText().contains(w.libraryWarnings.first()));
+            form->reject();
+            QTest::qWait(20); // Let the shelf close and the canvas reclaim its space.
+            CHECK(!tabs->count() && w.state.doc.compile("Original",false).pack()==before);
+        }
+        w.libraryWarnings.clear();
+    }
     static void run() {
         checkGrid();
         QMainWindow host;
@@ -113,6 +135,7 @@ struct StudioTest {
             w.updateUi();
         };
         QTimer::singleShot(100,&w,[&] {
+            checkLibraryWarnings(w);
             checkPaneLifetime(w);
             shot("asset-tools");
             w.orbit->trigger();
@@ -205,6 +228,18 @@ struct StudioTest {
             CHECK(doc.compile("Boxes",false).pack()==before);
             w.xray->setChecked(false);
             w.canvas->fit();
+            action("Flip winding")->trigger();
+            const auto reversed=doc.compile("Boxes",false).pack();
+            action("Difference")->trigger();
+            CHECK(w.showingShape() && !w.shape->error.isEmpty() && !w.applyShape->isEnabled());
+            QTest::keyClick(w.canvas,Qt::Key_Escape);
+            CHECK(!w.shape && doc.compile("Boxes",false).pack()==reversed);
+            action("Recalculate normals")->trigger();
+            CHECK(doc.compile("Boxes",false).pack()==before);
+            w.history(false);
+            CHECK(doc.compile("Boxes",false).pack()==reversed);
+            w.history(false);
+            CHECK(doc.compile("Boxes",false).pack()==before);
             for (auto op:{"Intersection","Difference","Union"}) {
                 action(op)->trigger();
                 CHECK(w.showingShape() && w.shape->error.isEmpty() && !w.shapeAmount->isVisible());
@@ -224,6 +259,20 @@ struct StudioTest {
                 w.history(false);
                 CHECK(doc.compile("Boxes",false).pack()==before);
             }
+            // The two bottom quads are independent even though their projections overlap.
+            pick={Triangles,{0,1,12,13}};
+            w.updateUi();
+            w.amount->setValue(.1);
+            action("Inset")->trigger();
+            CHECK(w.showingShape() && w.applyShape->isEnabled());
+            const auto inset=w.shape->mesh;
+            CHECK(inset.size()==40 && qAbs(inset[0].v[0].p.x()+.4f)<1e-5f);
+            w.applyShape->click();
+            CHECK(doc.mesh.size()==40 && doc.mesh[0].v[0].p==inset[0].v[0].p);
+            w.history(false);
+            CHECK(doc.compile("Boxes",false).pack()==before);
+            pick={Triangles,selected};
+            w.updateUi();
             action("Union")->trigger();
             select(Triangles,0);
             CHECK(!w.shape && doc.compile("Boxes",false).pack()==before);
