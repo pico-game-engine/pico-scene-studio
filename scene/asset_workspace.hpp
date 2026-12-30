@@ -80,6 +80,8 @@ class Workspace : public QMainWindow {
         Mesh mesh;
         Pick result;
         QString error;
+        DecimationPlan decimation;
+        bool queued = false;
     };
     std::optional<ShapePreview> shape;
     QWidget *shapeBar, *emptyBar;
@@ -122,6 +124,7 @@ class Workspace : public QMainWindow {
     QPushButton *pickVertex;
     QAction *diagnostics;
     MeshReport report;
+    Mesh inspectedMesh;
     QLabel *diagnosticText, *measurements;
     QComboBox *precision, *precisionAxis;
     QDoubleSpinBox *precisionValue;

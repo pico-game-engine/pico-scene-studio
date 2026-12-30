@@ -20,16 +20,11 @@ QJsonObject MeshReport::json() const {
 MeshReport inspectMesh(const Mesh &m) {
     MeshReport result;
     const auto links=adjacency(m,every(m));
-    std::map<std::array<int,3>,int> faces;
-    std::map<V,int,Less> vertices;
+    FaceKeys keys;
     for (int i=0;i<m.size();++i) {
         if (m[i].normal().isNull()) result.degenerate.insert(i);
-        std::array<int,3> ids;
-        for (int j=0;j<3;++j)
-            ids[j]=vertices.emplace(m[i].v[j].p,int(vertices.size())).first->second;
-        std::sort(ids.begin(),ids.end());
-        auto [it,unique]=faces.emplace(ids,i);
-        if (!unique) result.duplicates << i << it->second;
+        int original=keys.insert(m[i],i);
+        if (original!=i) result.duplicates << i << original;
     }
     for (const auto &[e,uses]:links) {
         if (uses.size()==1) result.boundary << uses.front();
@@ -150,7 +145,9 @@ void extendSelection(const Mesh &m, Pick &pick, const QString &command) {
     require(meshSelections.contains(command),"Choose a mesh selection command.");
     const auto links=adjacency(m,every(m));
     if (command=="Boundary") {
-        pick={Edges,inspectMesh(m).boundary};
+        pick={Edges,{}};
+        for (const auto &[e,uses]:links)
+            if (uses.size()==1) pick.items.insert(uses.front());
         return;
     }
     require(!pick.items.isEmpty(),"Select geometry first.");

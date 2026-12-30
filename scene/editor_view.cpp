@@ -3,6 +3,9 @@
 #include "gpu_raster.hpp"
 #include <QtMath>
 #include <QPainter>
+#include <QSemaphore>
+#include <QThreadPool>
+#include <atomic>
 #include "canvas_feedback.hpp"
 #include <algorithm>
 #include <cmath>
@@ -52,7 +55,7 @@ QVector3D EditorCamera::offsetAt(QPointF pixel, float depth) const {
     return forward * depth + (right * offset.x() - up * offset.y()) * unitsPerPixel(depth);
 }
 
-void EditorView::grid(bool visible) {
+void EditorView::grid(bool visible, bool backgroundOnly) {
     // A front or side orthographic view sees the ground edge-on. Draw its
     // vertical construction grid behind the assets, with zero at world origin.
     const bool side = std::abs(camera.forward.x()) > .99999f;
@@ -78,48 +81,75 @@ void EditorView::grid(bool visible) {
     // is constant across a row. Fade each spacing before it becomes subpixel.
     const auto top = camera.offsetAt({.5, .5}, 1);
     const float unit = camera.unitsPerPixel(1);
-    for (int y = 0; y < color.height(); ++y) {
-        const auto ray = top - camera.up * (y * unit);
-        const float originY = camera.eye.y() + (camera.orthographic ? ray.y() - camera.forward.y() : 0);
-        const float dy = camera.orthographic ? camera.forward.y() : ray.y();
-        if (std::abs(dy) < 1e-6f)
-            continue;
-        const float depth = -originY / dy;
-        if (depth < camera.nearDepth)
-            continue;
-        auto world = camera.eye + (camera.orthographic ? ray + camera.forward * (depth - 1) : ray * depth);
-        const float pixel = camera.unitsPerPixel(depth);
-        const auto step = camera.right * pixel;
-        const auto across =
-            -camera.up * pixel + (camera.orthographic ? camera.forward : ray) * (camera.up.y() * pixel / dy);
-        auto *row = reinterpret_cast<QRgb *>(color.scanLine(y));
-        auto *groundDepth = depths.data() + y * color.width();
-        // Leave coplanar road faces visible despite projection roundoff.
-        const float floorDepth = depth + std::max(.00001f, depth * 1e-6f);
-        const float rowWidthX = footprint(step.x(), across.x());
-        const float rowWidthZ = footprint(step.z(), across.z());
-        const float shearPerPixel = unit * camera.up.y() * pixel / dy;
-        for (int x = 0; x < color.width(); ++x, world += step) {
-            if (std::abs(world.x()) > worldRadius || std::abs(world.z()) > worldRadius)
+    // Detach once on the caller thread. Workers only write disjoint rows.
+    const int width=color.width(), height=color.height(), stride=color.bytesPerLine()/sizeof(QRgb);
+    auto *pixels=reinterpret_cast<QRgb *>(color.bits());
+    auto *depthBuffer=backgroundOnly ? nullptr : depths.data();
+    auto drawRows=[&](int first,int last) {
+        for (int y = first; y < last; ++y) {
+            const auto ray = top - camera.up * (y * unit);
+            const float originY = camera.eye.y() + (camera.orthographic ? ray.y() - camera.forward.y() : 0);
+            const float dy = camera.orthographic ? camera.forward.y() : ray.y();
+            if (std::abs(dy) < 1e-6f)
                 continue;
-            groundDepth[x] = floorDepth;
-            if (!visible) {
-                row[x] = qRgb(48, 56, 60);
+            const float depth = -originY / dy;
+            if (depth < camera.nearDepth)
                 continue;
+            auto world = camera.eye + (camera.orthographic ? ray + camera.forward * (depth - 1) : ray * depth);
+            const float pixel = camera.unitsPerPixel(depth);
+            const auto step = camera.right * pixel;
+            const auto across =
+                -camera.up * pixel + (camera.orthographic ? camera.forward : ray) * (camera.up.y() * pixel / dy);
+            auto *row = pixels + y * stride;
+            auto *groundDepth = depthBuffer ? depthBuffer + y * width : nullptr;
+            // Leave coplanar road faces visible despite projection roundoff.
+            const float floorDepth = depth + std::max(.00001f, depth * 1e-6f);
+            const float rowWidthX = footprint(step.x(), across.x());
+            const float rowWidthZ = footprint(step.z(), across.z());
+            const float shearPerPixel = unit * camera.up.y() * pixel / dy;
+            for (int x = 0; x < width; ++x, world += step) {
+                if (std::abs(world.x()) > worldRadius || std::abs(world.z()) > worldRadius)
+                    continue;
+                if (groundDepth) groundDepth[x] = floorDepth;
+                if (!visible) {
+                    row[x] = qRgb(48, 56, 60);
+                    continue;
+                }
+                // Perspective footprints vary horizontally, especially at the horizon.
+                const float shear = x * shearPerPixel;
+                const float wx = camera.orthographic ? rowWidthX :
+                    footprint(step.x(), across.x() + camera.right.x() * shear);
+                const float wz = camera.orthographic ? rowWidthZ :
+                    footprint(step.z(), across.z() + camera.right.z() * shear);
+                const float ink = std::max(gridInk(world.x(), wx), gridInk(world.z(), wz));
+                const float axisX = std::max(0.f, 1 - std::abs(world.z()) / wz) / std::max(1.f, wz);
+                const float axisZ = std::max(0.f, 1 - std::abs(world.x()) / wx) / std::max(1.f, wx);
+                row[x] = qRgb(int(48 + ink + 75 * axisX + 8 * axisZ), int(56 + ink + 9 * axisX + 25 * axisZ),
+                              int(60 + ink + 68 * axisZ));
             }
-            // Perspective footprints vary horizontally, especially at the horizon.
-            const float shear = x * shearPerPixel;
-            const float wx = camera.orthographic ? rowWidthX :
-                footprint(step.x(), across.x() + camera.right.x() * shear);
-            const float wz = camera.orthographic ? rowWidthZ :
-                footprint(step.z(), across.z() + camera.right.z() * shear);
-            const float ink = std::max(gridInk(world.x(), wx), gridInk(world.z(), wz));
-            const float axisX = std::max(0.f, 1 - std::abs(world.z()) / wz) / std::max(1.f, wz);
-            const float axisZ = std::max(0.f, 1 - std::abs(world.x()) / wx) / std::max(1.f, wx);
-            row[x] = qRgb(int(48 + ink + 75 * axisX + 8 * axisZ), int(56 + ink + 9 * axisX + 25 * axisZ),
-                          int(60 + ink + 68 * axisZ));
         }
+    };
+    if (!backgroundOnly || width*height<120000) {
+        drawRows(0,height);
+        return;
     }
+    // Render perspective construction grids in bands. Keep drawing on
+    // this thread if the pool is busy. No work outlives the current pane.
+    auto *pool=QThreadPool::globalInstance();
+    const int limit=qMin(8,pool->maxThreadCount());
+    std::atomic<int> next{0};
+    auto drawBands=[&] {
+        for (;;) {
+            int y=next.fetch_add(12,std::memory_order_relaxed);
+            if (y>=height) break;
+            drawRows(y,qMin(height,y+12));
+        }
+    };
+    QSemaphore done;
+    int workers=0;
+    while (workers+1<limit && pool->tryStart([&] { drawBands(); done.release(); })) ++workers;
+    drawBands();
+    done.acquire(workers);
 }
 
 void EditorView::wireEdge(QPointF a, QPointF b, bool selected) const {
@@ -187,6 +217,7 @@ void EditorView::raster(Vertex a, Vertex b, Vertex c, const Surface &s, FaceEdge
     const auto [left, right] = bounds(p.x(), ab.x(), ac.x(), color.width());
     const auto [top, bottom] = bounds(p.y(), ab.y(), ac.y(), color.height());
     if (left >= right || top >= bottom) return;
+    if (assetBounds) *assetBounds |= QRect(left,top,right-left,bottom-top);
     const bool outline = shading == ViewportShading::TexturedEdges && !s.shadow;
     // Screen-space barycentric weights give a constant-width ink line inside a visible face.
     double edgeA = -1., edgeB = -1., edgeC = -1.;
@@ -307,6 +338,7 @@ void EditorView::drawFace(QVector3D a, QVector3D b, QVector3D c, const float *uv
 }
 
 void EditorView::beginLayout(const EditorCamera &view, ViewportShading mode) {
+    assetBounds.reset();
     camera = view;
     shading = mode;
     if (color.size() != view.size) color = QImage(view.size, QImage::Format_ARGB32_Premultiplied);
@@ -317,15 +349,31 @@ void EditorView::beginLayout(const EditorCamera &view, ViewportShading mode) {
 
 void EditorView::beginAsset(const EditorCamera &view, ViewportShading mode, float gridUnit) {
     beginLayout(view, mode);
-    if (gridUnit <= 0) return;
+    assetBounds.emplace();
+    if (gridUnit <= 0) {
+        assetGrid={};
+        return;
+    }
     // Use scene grid units at the asset's scale. The construction plane must
     // never obscure or intercept picks on geometry below the origin.
     camera.eye /= gridUnit;
     camera.nearDepth /= gridUnit;
     if (camera.orthographic) camera.span /= gridUnit;
-    grid(true);
+    // Grid pixels depend only on the pane camera in grid units. Keep the
+    // pick and depth buffers fresh even when the background is unchanged.
+    const bool sameView=camera.size==gridCamera.size && camera.eye==gridCamera.eye &&
+        camera.forward==gridCamera.forward && camera.right==gridCamera.right && camera.up==gridCamera.up &&
+        camera.orthographic==gridCamera.orthographic && camera.span==gridCamera.span &&
+        camera.nearDepth==gridCamera.nearDepth;
+    if (sameView && !assetGrid.isNull()) {
+        std::memcpy(color.bits(),assetGrid.constBits(),color.sizeInBytes());
+    } else {
+        grid(true,true);
+        gridCamera=camera;
+        // Avoid allocating a full-size copy on every orbit or pan frame.
+        assetGrid=sameView ? color.copy() : QImage{};
+    }
     camera = view;
-    depths.fill(std::numeric_limits<float>::infinity());
 }
 
 void EditorView::assetFace(int id, QVector3D a, QVector3D b, QVector3D c, const float *uv,
@@ -405,14 +453,17 @@ void EditorView::paintSelection(QPainter &p,const QRect &target,const QSet<int> 
     QBitArray chosen(last+1);
     for(int id:items)if(id>=0)chosen.setBit(id);
     QVector<QLine> edges;
+    // Include a sentinel row and column so silhouettes touching a bound close.
+    const QRect scan=assetBounds.value_or(color.rect());
+    if (scan.isEmpty()) return;
     QVector<int> above(w,-1);
-    for(int y=0;y<=h;++y) {
+    for(int y=scan.top();y<=scan.bottom()+1;++y) {
         int left=-1;
-        for(int x=0;x<=w;++x) {
-            const int id=x<w && y<h?ids.at(y*w+x):-1;
+        for(int x=scan.left();x<=scan.right()+1;++x) {
+            const int id=x<=scan.right() && y<=scan.bottom()?ids.at(y*w+x):-1;
             const int here=id>=0 && id<=last && chosen.testBit(id)?(merge?0:id):-1;
             if(here!=left)edges.append(QLine(x,y,x,y+1));
-            if(x<w && here!=above[x]) {
+            if(x<=scan.right() && here!=above[x]) {
                 edges.append(QLine(x,y,x+1,y));
                 above[x]=here;
             }
@@ -469,6 +520,7 @@ void EditorView::prepareRoomShadows(const Scene &scene, const Library &library) 
 
 void EditorView::drawScene(Game &game, const Scene &scene, const Library &library, const EditorCamera &view,
                            const QSet<int> &selected, bool playing, bool gridVisible, ViewportShading display, bool monochrome) {
+    assetBounds.reset();
     shading = playing ? ViewportShading::Textured : display;
     const bool shadows = scene.shadows && shading != ViewportShading::Wireframe;
     camera = view;

@@ -48,7 +48,16 @@ void Workspace::shapeControls(QAction *generate) {
     cancel->setToolTip("Discard this preview · Esc");
     connect(shapeAmount, &QDoubleSpinBox::valueChanged, amount, &QDoubleSpinBox::setValue);
     connect(amount, &QDoubleSpinBox::valueChanged, this, [this] {
-        if (shape && shape->tool == operation->currentText()) previewShape();
+        if (!shape || shape->tool!=operation->currentText()) return;
+        // A drag may deliver several mouse positions before a single paint.
+        // Numeric entry stays synchronous. Release and Apply flush the last value.
+        if (shape->tool=="Decimate" && canvas->gesture==Canvas::Shape) {
+            if (shape->queued) return;
+            shape->queued=true;
+            QTimer::singleShot(0,this,[this] {
+                if (shape && shape->queued) previewShape();
+            });
+        } else previewShape();
     });
     connect(tools, &QButtonGroup::idClicked, this, [this] {
         if (shape) syncShape();
@@ -93,17 +102,18 @@ void Workspace::beginShape(const QString &tool) {
     resetNavigation();
     tools->button(0)->setChecked(true);
     const double original = shape ? shape->originalAmount : amount->value();
-    shape = ShapePreview{tool, revision, state.pick, original, {}, {}, {}};
+    shape = ShapePreview{tool, revision, state.pick, original, {}, {}, {}, {}};
     previewShape();
     updateUi();
 }
 
 void Workspace::previewShape() {
     if (!shapeTargetValid()) return;
+    shape->queued=false;
     auto doc = state.doc;
     auto pick = shape->target;
     try {
-        modelTool(doc, pick, shape->tool, amount->value(), axis->currentIndex(), pack565(ink));
+        modelTool(doc, pick, shape->tool, amount->value(), axis->currentIndex(), pack565(ink), &shape->decimation);
         if (shape->tool=="Bevel") {
             // Highlight the new chamfer rather than its two original faces.
             const int strip = state.doc.mesh.size();
@@ -138,7 +148,11 @@ void Workspace::syncMeshInfo() {
         .arg(cost["uvBytes"].toInt()).arg(cost["textureBytes"].toInt()));
     diagnosticText->setVisible(diagnostics->isChecked());
     if (!diagnostics->isChecked()) return;
-    report=inspectMesh(m);
+    // Keep an implicitly shared snapshot. An edit detaches before writing.
+    if (inspectedMesh.constData()!=m.constData() || inspectedMesh.size()!=m.size()) {
+        report=inspectMesh(m);
+        inspectedMesh=m;
+    }
     diagnosticText->setText(QString("Red · %1 open, %2 non-manifold edges\nOrange · %3 reversed\n"
                                     "Pink · %4 duplicate, %5 flat faces\nCyan · extra islands (%6 total)")
         .arg(report.boundary.size()).arg(report.nonManifold.size()).arg(report.inverted.size())
@@ -175,6 +189,7 @@ void Workspace::syncShape() {
 
 void Workspace::finishShape(bool apply) {
     if (!shape) return;
+    if (apply && shape->queued) previewShape();
     if (canvas->gesture == Canvas::Shape) canvas->stopGesture();
     if (apply && (!showingShape() || !shape->error.isEmpty())) {
         message("Check the original selection and preview amount before applying.");

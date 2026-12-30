@@ -16,7 +16,15 @@ struct Triangle {
     quint16 color = 0xffff;
     quint8 wire = 0, reserved = 0;
     int mate = -1, owner = 0;
-    V normal() const { return V::normal(v[0].p, v[1].p, v[2].p); }
+    V normal() const {
+        // Qt's absolute normalization threshold discards small but valid
+        // fragments after clipping. Reject collinearity relative to edge size.
+        const V a=v[1].p-v[0].p, b=v[2].p-v[0].p;
+        const V n=V::crossProduct(a,b);
+        const float area=n.length();
+        const float scale=qMax(qMax(a.lengthSquared(),b.lengthSquared()),(a-b).lengthSquared());
+        return area<=1e-6f*scale ? V{} : n/area;
+    }
     void flip() { std::swap(v[1], v[2]); }
 };
 using Mesh = QVector<Triangle>;
@@ -90,7 +98,16 @@ void colorsFromTexture(Mesh &mesh, const QImage &texture);
 void transform(Mesh &mesh, const Pick &pick, bool linked, V center, V offset, QQuaternion rotation, V scale);
 void primitive(Mesh &mesh, const QString &kind, double size, V position, quint16 color);
 bool flatRegion(const Mesh &mesh, const QSet<int> &faces);
-void modelTool(Document &doc, Pick &pick, const QString &op, double amount, int axis, quint16 color);
+// One plan belongs to one immutable preview source and selection.
+struct DecimationPlan {
+    struct Step { V midpoint; QList<int> removed, corners; };
+    Mesh source;
+    QSet<int> selection;
+    QList<Step> steps;
+    bool solid = false;
+};
+void modelTool(Document &doc, Pick &pick, const QString &op, double amount, int axis, quint16 color,
+               DecimationPlan *plan = nullptr);
 // Triangle corners use 3*face + local index for both the canvas and MCP.
 struct MeshReport {
     QSet<int> boundary, nonManifold, duplicates, degenerate, inverted, detached;

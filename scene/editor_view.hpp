@@ -6,6 +6,7 @@
 #include <QImage>
 #include <QLineF>
 #include <QSet>
+#include <optional>
 
 #include "viewport_shading.hpp"
 
@@ -67,7 +68,7 @@ class EditorView : public pico_studio::v4::ShadowLevel {
     void raster(Vertex a, Vertex b, Vertex c, const Surface &surface, FaceEdges edges) const;
     void paint(Game *game, Polygon &poly) const override;
     bool roadTriangle(Game *game, const Sprite3D &mesh, int index, Triangle3D &face) const override;
-    void grid(bool visible);
+    void grid(bool visible, bool backgroundOnly=false);
     void drawFace(QVector3D a, QVector3D b, QVector3D c, const float *uv, quint16 color, Surface &surface);
     void mesh(int index, const Sprite3D &sprite);
     void billboard(int index, const Object &object, const Asset &asset);
@@ -77,6 +78,10 @@ class EditorView : public pico_studio::v4::ShadowLevel {
     QVector<ShadowPatch> roomShadows;
     mutable QBitArray shadedPixels;
     EditorCamera camera;
+    EditorCamera gridCamera{};
+    QImage assetGrid;
+    // Unset for scene and layout rendering, which also draw non-mesh objects.
+    mutable std::optional<QRect> assetBounds;
     QSet<int> selection;
     GpuRaster *gpuFrame = nullptr;
     bool playCamera = false;

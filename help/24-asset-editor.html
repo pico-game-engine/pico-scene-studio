@@ -27,7 +27,8 @@
 </ol>
 <p><img src="images/asset-orbit.png" width="640" alt="The Orbit button highlighted below the crate and the Orbit indicator above it"></p>
 <p>Drag the round orientation gizmo to orbit, or click an axis to look along it. Orbiting from an aligned view such as <b>Top</b> or <b>Back</b> switches to <b>Orthographic</b>. In <b>Quad View</b>, an orbit drag in any pane rotates the bottom-right perspective view. The other three panes keep their fixed axes.</p>
-<p>Use <b>Display</b> for shading, <b>Show Grid</b>, <b>Orientation</b>, <b>Normals</b>, <b>Edge lengths</b> and <b>Backface culling</b>. With <b>Vertices</b> selected, turn on <b>Vertex info</b> and pick a vertex to see its X, Y and Z coordinates.</p>
+<p>Use <b>Display</b> for shading, <b>Show Grid</b>, <b>Orientation</b>, <b>Normals</b>, <b>Edge lengths</b> and <b>Backface culling</b>. With <b>Vertices</b> selected, turn on <b>Vertex info</b> and pick a vertex to see its X, Y and Z coordinates. Shared corners show one label with the lowest selected corner ID. Use <b>Pick target vertex</b> to enter it directly from the canvas.</p>
+<p><img src="images/mesh-vertices.png" width="780" alt="A single coordinate label at a selected corner shared by several triangles on a box"></p>
 <h2>Change one of two crates</h2>
 <ol>
 <li>Place two crates. Select the first and click <b>Asset Editor</b>. Give the copy a name such as <b>Marker</b>.</li>
@@ -62,7 +63,7 @@
 <h2 id="solids">Preview solid operations and mesh size</h2>
 <ol>
 <li>Add a unit box and select it. In <b>Tools</b> choose <b>Duplicate</b>, X and an <b>Amount</b> of 0.3. Click <b>Apply tool</b>. Select one box with <b>Islands</b>.</li>
-<li>On the Mesh ribbon choose <b>Difference</b>. The preview cuts the remaining box from the selected box. Press Esc to cancel. Try <b>Intersection</b> to keep the overlap or <b>Union</b> to combine both. Both operands must be closed. Press Enter or click <b>Apply</b> to keep the preview as one edit.</li>
+<li>On the Mesh ribbon choose <b>Difference</b>. The preview cuts the remaining box from the selected box. Press Esc to cancel. Try <b>Intersection</b> to keep the overlap or <b>Union</b> to combine both. Both operands must be closed. For a curved cut, try two unit spheres offset by 0.2 along X. Difference leaves a curved recess. Press Enter or click <b>Apply</b> to keep the preview as one edit.</li>
 <li>On a new pyramid select the whole model and choose <b>Decimate</b>. At <b>Keep %</b> 50, six triangles become four. The tool stops early if it cannot safely remove more. Compare the preview triangle count and KiB before applying. Hover over the count for the PicoCalc mesh estimate, packed bytes, UVs and texture size. Scene data, caches and shadows cost extra.</li>
 </ol>
 <p>With <b>Tools → Apply tool</b>, solid operations and Decimate open the same preview. Hiding Tools or switching to Texture keeps the preview. Changing the selection or editing the original mesh cancels it.</p>

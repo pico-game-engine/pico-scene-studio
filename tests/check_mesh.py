@@ -15,6 +15,14 @@ def closed(model):
     assert edges and all(n == edges[b, a] == 1 for (a, b), n in edges.items())
 
 
+def volume(model):
+    total = 0
+    for face in model["faces"]:
+        (a, b, c), (d, e, f), (g, h, i) = face["vertices"]
+        total += a * (e*i - f*h) - b * (d*i - f*g) + c * (d*h - e*g)
+    return total / 6
+
+
 def exercise(studio):
     def edit(**args):
         return studio.edit("asset.edit", name="Panel", geometry=True, **args)
@@ -61,6 +69,27 @@ def exercise(studio):
         # Reuse the output as the input of another Boolean.
         again = edit(asset=solid["asset"], operation="Duplicate", amount=.13)
         closed(edit(asset=again["asset"], operation="Union", faces=list(range(solid["triangles"]))))
+    # Small, non-collinear fragments must survive clipping and serialization.
+    for primitive in ("Sphere", "Torus", "Capsule"):
+        source = edit(primitive=primitive)
+        both = edit(asset=source["asset"], operation="Duplicate", amount=.2)
+        volumes = {}
+        for op in ("Intersection", "Difference", "Union"):
+            args = dict(asset=both["asset"], operation=op, faces=list(range(source["triangles"])))
+            preview = edit(**args, preview=True)
+            closed(preview)
+            volumes[op] = volume(preview)
+            actual = edit(**args)
+            assert actual["asset"] == preview["asset"]
+            closed(studio.call("asset.inspect", asset=actual["asset"], geometry=True))
+        # A closed result must also represent the requested solid.
+        original = volume(source)
+        assert 0 < volumes["Intersection"] < original
+        assert abs(volumes["Union"] + volumes["Intersection"] - 2*original) < 1e-5 * original
+        assert abs(volumes["Difference"] + volumes["Intersection"] - original) < 1e-5 * original
+    tiny = edit(primitive="Box", size=.001)
+    closed(tiny)
+    assert edit(asset=tiny["asset"], operation="Cleanup")["faces"] == tiny["faces"]
     far = edit(asset=key, operation="Duplicate", amount=2)
     nested = edit(asset=far["asset"], faces=list(range(12, 24)), scale=[.5]*3, offset=[-2, 0, 0])
     hollow = edit(asset=nested["asset"], operation="Difference", faces=list(range(12)))

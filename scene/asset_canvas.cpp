@@ -15,6 +15,8 @@
 #include <QPushButton>
 #include <QRegion>
 #include <QtMath>
+#include <map>
+#include <tuple>
 
 namespace author {
 struct Canvas::Pane {
@@ -110,7 +112,8 @@ void Canvas::drawModel(QPainter &p, QRect area, int index, int kind, const Mesh 
     p.translate(area.topLeft());
     float unit = std::pow(10., std::round(std::log10(span / 24)));
     r.beginAsset(cam, shading, w.grid->isChecked() ? unit : 0);
-    QSet<int> visible;
+    QList<int> visible;
+    visible.reserve(m.size());
     for (int i = 0; i < m.size(); i++) {
         if (w.mode() == ModelMode && !s.isolation.isEmpty() && !s.isolation.contains(i)) continue;
         auto &t = m[i];
@@ -122,7 +125,7 @@ void Canvas::drawModel(QPainter &p, QRect area, int index, int kind, const Mesh 
             uv[j * 2] = t.v[j].uv.x();
             uv[j * 2 + 1] = t.v[j].uv.y();
         }
-        visible.insert(i);
+        visible.append(i);
         bool mark = w.mode() == AnimationMode ? t.owner == s.part && s.part > 0
                                               : selected.contains(i) && pick.mode != Model && pick.mode < Edges && w.mode() != TextureMode;
         r.assetFace(i, a, b, c, uv, t.color, tex, mark);
@@ -136,10 +139,16 @@ void Canvas::drawModel(QPainter &p, QRect area, int index, int kind, const Mesh 
         r.paintSelection(p,r.image().rect(),faces,true);
     }
     p.setRenderHint(QPainter::Antialiasing);
-    QList<QLineF> markedEdges;
+    // A vertex can occur in many triangle corners, including UV seams.
+    // Merge only the display records. Picking still uses the original IDs.
+    struct Marker { QPointF pixel; int selected=-1; };
+    using Position=std::tuple<float,float,float>;
+    auto position=[](V v) { return Position{v.x(),v.y(),v.z()}; };
+    std::map<Position,Marker> markers;
+    std::map<std::pair<Position,Position>,QLineF> markedEdges;
+    const bool vertices=pick.mode==Vertices || w.pickVertex->isChecked();
     QList<QPair<QLineF,QColor>> findings;
     QList<QPointF> duplicateMarkers;
-    QList<QPointF> markedVertices;
     for (int i : visible) {
         auto &t = m[i];
         if (std::any_of(std::begin(t.v), std::end(t.v),
@@ -170,40 +179,62 @@ void Canvas::drawModel(QPainter &p, QRect area, int index, int kind, const Mesh 
             bool front = w.xray->isChecked() ||
                          cam.toView((a + b) * .5).z() <= r.depthAt(((u + v) * .5).toPoint()) + size * .01;
             if (front && (t.wire || (marked && pick.mode != Vertices) || pick.mode == Edges)) {
-                if (marked && pick.mode == Edges) markedEdges << QLineF(u,v);
-                p.setPen(QPen(marked ? QColor("#ffc24a") : QColor("#446679"), marked ? 2 : 1));
-                p.drawLine(u, v);
+                if (marked && pick.mode==Edges) {
+                    auto first=position(a),last=position(b);
+                    if (first>last) std::swap(first,last);
+                    markedEdges.emplace(std::make_pair(first,last),QLineF(u,v));
+                } else {
+                    p.setPen(QPen(marked ? QColor("#ffc24a") : QColor("#446679"), marked ? 2 : 1));
+                    p.drawLine(u,v);
+                }
             }
             if (front && w.lengths->isChecked() && chosen) {
                 p.setPen(Qt::white);
                 p.drawText((u + v) * .5, QString::number((b - a).length(), 'g', 3));
             }
-            if ((pick.mode == Vertices || w.pickVertex->isChecked()) &&
-                (w.xray->isChecked() || cam.toView(a).z() <= r.depthAt(u.toPoint()) + size * .01)) {
-                if (marked) markedVertices << u;
-                p.setPen(QColor("#152026"));
-                p.setBrush(marked ? QColor("#ffc24a") : QColor("#d4edf3"));
-                p.drawEllipse(u, 4, 4);
-                if (marked && w.vertexInfo->isChecked()) {
-                    p.setPen(Qt::white);
-                    p.drawText(
-                        u + QPointF(6, -6),
-                        QString("#%4 (%1, %2, %3)").arg(a.x(), 0, 'g', 4).arg(a.y(), 0, 'g', 4).arg(a.z(), 0, 'g', 4).arg(i*3+j));
-                }
+            if (vertices && (w.xray->isChecked() ||
+                    cam.toView(a).z()<=r.depthAt(u.toPoint())+size*.01)) {
+                auto &marker=markers.try_emplace(position(a),Marker{u}).first->second;
+                if (marked && marker.selected<0) marker.selected=i*3+j;
             }
         }
     }
-    // Shared corners and edges can be drawn again by an unselected neighbor.
-    if (w.mode() == ModelMode) {
-        for (auto line : markedEdges) {
-            p.setPen(QPen(QColor("#142331"), 5, Qt::SolidLine, Qt::RoundCap));
-            p.drawLine(line);
-            p.setPen(QPen(QColor("#ffd061"), 3, Qt::SolidLine, Qt::RoundCap));
-            p.drawLine(line);
+    if (!markedEdges.empty()) {
+        QList<QLineF> lines;
+        lines.reserve(markedEdges.size());
+        for (const auto &entry:markedEdges) lines.append(entry.second);
+        p.setPen(QPen(QColor("#142331"),5,Qt::SolidLine,Qt::RoundCap));
+        p.drawLines(lines);
+        p.setPen(QPen(QColor("#ffd061"),3,Qt::SolidLine,Qt::RoundCap));
+        p.drawLines(lines);
+    }
+    if (!markers.empty()) {
+        // Rasterize each marker style once at the display scale. Draw the
+        // selected layer last in case two points project to the same pixel.
+        for (bool selectedLayer:{false,true}) {
+            const auto scale=p.device()->devicePixelRatioF();
+            const int side=qCeil(14*scale);
+            QImage stamp(side,side,QImage::Format_ARGB32_Premultiplied);
+            stamp.setDevicePixelRatio(scale);
+            stamp.fill(Qt::transparent);
+            QPainter ink(&stamp);
+            ink.setRenderHint(QPainter::Antialiasing);
+            ink.setPen(QPen(QColor("#142331"),selectedLayer?2:1));
+            ink.setBrush(selectedLayer ? QColor("#ffd061") : QColor("#d4edf3"));
+            const int radius=selectedLayer?5:4;
+            ink.drawEllipse(QPointF(7,7),radius,radius);
+            ink.end();
+            p.setPen(Qt::white);
+            for (const auto &[key,marker]:markers) {
+                if ((marker.selected>=0)!=selectedLayer) continue;
+                p.drawImage(marker.pixel-QPointF(7,7),stamp);
+                if (selectedLayer && w.vertexInfo->isChecked()) {
+                    auto [x,y,z]=key;
+                    p.drawText(marker.pixel+QPointF(6,-6),
+                        QString("#%4 (%1, %2, %3)").arg(x,0,'g',4).arg(y,0,'g',4).arg(z,0,'g',4).arg(marker.selected));
+                }
+            }
         }
-        p.setPen(QPen(QColor("#142331"), 2));
-        p.setBrush(QColor("#ffd061"));
-        for (auto point : markedVertices) p.drawEllipse(point, 5, 5);
     }
     for (const auto &finding:findings) {
         p.setPen(QPen(finding.second,2.5));
@@ -641,6 +672,7 @@ void Canvas::mouseReleaseEvent(QMouseEvent *e) {
     if (gesture == Idle || dragButton != e->button()) return;
     if (gesture == Shape) {
         dragShape(e);
+        if (w.showingShape() && w.shape->queued) w.previewShape();
         stopGesture();
         if (shapeMoved && w.showingShape() && w.shape->error.isEmpty()) w.finishShape(true);
         return;

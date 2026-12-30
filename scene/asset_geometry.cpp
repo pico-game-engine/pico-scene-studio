@@ -395,25 +395,28 @@ void conform(Mesh &m, const Cuts &cuts) {
         }
 }
 
+// A face key is independent of winding and UV seams. Use exact positions
+// for both Cleanup and diagnostics so they agree about duplicate faces.
+struct FaceKeys {
+    std::map<V,int,Less> vertices;
+    std::map<std::array<int,3>,int> faces;
+
+    int insert(const Triangle &t,int index) {
+        std::array<int,3> ids;
+        for (int j=0;j<3;++j)
+            ids[j]=vertices.emplace(t.v[j].p,int(vertices.size())).first->second;
+        std::sort(ids.begin(),ids.end());
+        return faces.emplace(ids,index).first->second;
+    }
+};
 void clean(Mesh &m, const QSet<int> &ids, bool duplicates) {
     auto keep = every(m) - ids;
-    for (int i = 0; i < m.size(); i++) {
-        if (!ids.contains(i)) continue;
-        auto &t = m[i];
-        if (t.normal().isNull()) continue;
-        bool found = false;
-        if (duplicates)
-            for (int j : keep) {
-                bool same = true;
-                for (auto v : t.v)
-                    if (std::none_of(std::begin(m[j].v), std::end(m[j].v), [&](Corner p) { return p.p == v.p; }))
-                        same = false;
-                if (same) {
-                    found = true;
-                    break;
-                }
-            }
-        if (!found) keep.insert(i);
+    FaceKeys keys;
+    if (duplicates)
+        for (int i:std::as_const(keep)) keys.insert(m[i],i);
+    for (int i=0;i<m.size();++i) {
+        if (!ids.contains(i) || m[i].normal().isNull()) continue;
+        if (!duplicates || keys.insert(m[i],i)==i) keep.insert(i);
     }
     Mesh result;
     copyFaces(result, m, keep);
@@ -538,9 +541,15 @@ void bevel(Mesh &m, const Pick &pick, float amount) {
     append(m, b, r[0], r[1], c);
     conform(m,cuts);
 }
-void decimate(Mesh &m, QSet<int> ids, float percent) {
-    require(percent > 0 && percent < 100, "Enter the percentage to keep (1–99).");
-    int target = qMax(1, qRound(ids.size() * percent / 100));
+// The percentage only determines where to stop along this sequence.
+DecimationPlan collapseOrder(Mesh m,QSet<int> ids) {
+    DecimationPlan plan;
+    plan.source=m;
+    plan.selection=ids;
+    plan.solid=inspectMesh(m).closed();
+    std::map<V,QList<int>,Less> incident;
+    for (int i:std::as_const(ids))
+        for (const auto &v:m.at(i).v) incident[v.p].append(i);
     auto links = adjacency(m, ids);
     std::vector<std::pair<float, Edge>> edges;
     Points fixed;
@@ -555,60 +564,75 @@ void decimate(Mesh &m, QSet<int> ids, float percent) {
             edges.emplace_back((e.a - e.b).lengthSquared(), e);
     }
     std::sort(edges.begin(), edges.end());
-    const auto original = ids;
-    const bool solid = inspectMesh(m).closed();
-    int left = ids.size();
-    for (auto &[cost, e] : edges) {
-        if (left - 2 < target) break;
-        if (fixed.count(e.a) || fixed.count(e.b)) continue;
-        V mid = (e.a + e.b) * .5;
-        bool valid = true;
-        QList<int> removed;
-        Points neighboursA, neighboursB, opposite;
-        for (int i : ids) {
-            auto t = m[i];
-            bool touchesA=false, touchesB=false;
-            for (auto v : t.v) {
-                touchesA |= v.p == e.a;
-                touchesB |= v.p == e.b;
+    for (const auto &[cost,e]:edges) {
+        if (ids.size()<=2) break;
+        if (fixed.count(e.a) || fixed.count(e.b) || e.a==e.b) continue;
+        const V mid=(e.a+e.b)*.5f;
+        if (incident.count(mid) || fixed.count(mid)) continue;
+        // Only faces touching an endpoint can change. Removed faces in
+        // another vertex's list are ignored via the live selection.
+        QSet<int> local;
+        for (auto v:{e.a,e.b})
+            for (int i:incident.at(v)) if (ids.contains(i)) local.insert(i);
+        DecimationPlan::Step step{mid,{},{}};
+        Points neighboursA,neighboursB,opposite;
+        bool valid=true;
+        for (int i:std::as_const(local)) {
+            auto t=m.at(i);
+            bool touchesA=false,touchesB=false;
+            for (auto v:t.v) {
+                touchesA |= v.p==e.a;
+                touchesB |= v.p==e.b;
             }
-            for (auto v : t.v) {
-                if (v.p == e.a || v.p == e.b) continue;
+            for (int j=0;j<3;++j) {
+                auto &v=t.v[j];
+                if (v.p==e.a || v.p==e.b) {
+                    v.p=mid;
+                    step.corners.append(3*i+j);
+                    continue;
+                }
                 if (touchesA) neighboursA.insert(v.p);
                 if (touchesB) neighboursB.insert(v.p);
                 if (touchesA && touchesB) opposite.insert(v.p);
             }
-            int count = 0;
-            for (auto &v : t.v)
-                if (v.p == e.a || v.p == e.b) {
-                    v.p = mid;
-                    count++;
-                }
-            if (count == 2)
-                removed << i;
-            else if (count == 1 && V::dotProduct(t.normal(), m[i].normal()) <= 0)
-                valid = false;
+            if (touchesA && touchesB) step.removed.append(i);
+            else if (V::dotProduct(t.normal(),m.at(i).normal())<=0) valid=false;
         }
         // Link condition. Do not join unrelated fans or flatten the last
         // tetrahedron of a component into a pair of coincident faces.
-        if (!valid || removed.size()!=2 || opposite.size()!=2 ||
+        if (!valid || step.removed.size()!=2 || opposite.size()!=2 ||
             (neighboursA.size()==3 && neighboursB.size()==3)) continue;
-        for (auto v : neighboursA)
+        for (auto v:neighboursA)
             if (neighboursB.count(v) && !opposite.count(v)) valid=false;
         if (!valid) continue;
-        for (int i : ids)
-            for (auto &v : m[i].v)
-                if (v.p == e.a || v.p == e.b) v.p = mid;
-        for (int i : removed)
-            ids.remove(i);
-        left -= 2;
+        for (int k:std::as_const(step.corners)) m[k/3].v[k%3].p=mid;
+        for (int i:std::as_const(step.removed)) ids.remove(i);
+        // Existing candidates use original endpoints only. No later edge
+        // may collapse an endpoint twice or weld to a new midpoint.
         fixed.insert(e.a);
         fixed.insert(e.b);
+        fixed.insert(mid);
+        plan.steps.append(std::move(step));
     }
-    require(left < original.size(), "No safe edge collapse. Select more faces or keep a smaller percentage.");
+    return plan;
+}
+
+void decimate(Mesh &m,const QSet<int> &ids,float percent,DecimationPlan &plan) {
+    require(percent>0 && percent<100,"Enter the percentage to keep (1–99).");
+    const int target=qMax(1,qRound(ids.size()*percent/100));
+    if (plan.source.constData()!=m.constData() || plan.source.size()!=m.size() || plan.selection!=ids)
+        plan=collapseOrder(m,ids);
+    const int count=qMin(int(plan.steps.size()),(int(ids.size())-target)/2);
+    require(count>0,"No safe edge collapse. Select more faces or keep a smaller percentage.");
+    auto keep=every(m);
+    for (int i=0;i<count;++i) {
+        const auto &step=plan.steps.at(i);
+        for (int k:step.corners) m[k/3].v[k%3].p=step.midpoint;
+        for (int face:step.removed) keep.remove(face);
+    }
     Mesh kept;
-    copyFaces(kept,m,(every(m)-original) | ids);
-    require(!solid || inspectMesh(kept).closed(), "Decimation would open the solid.");
+    copyFaces(kept,m,keep);
+    require(!plan.solid || inspectMesh(kept).closed(),"Decimation would open the solid.");
     m=std::move(kept);
 }
 } // namespace
@@ -621,7 +645,7 @@ bool flatRegion(const Mesh &mesh, const QSet<int> &faces) {
         if (!(V::dotProduct(normal, mesh[face].normal()) > .9999)) return false;
     return true;
 }
-void modelTool(Document &doc, Pick &pick, const QString &op, double amount, int axis, quint16 color) {
+void modelTool(Document &doc, Pick &pick, const QString &op, double amount, int axis, quint16 color, DecimationPlan *plan) {
     Mesh &m = doc.mesh;
     auto ids = pick.faces(m);
     require(!ids.isEmpty(), "Select geometry first.");
@@ -687,9 +711,10 @@ void modelTool(Document &doc, Pick &pick, const QString &op, double amount, int 
         m = booleanMesh(m, ids, op);
     else if (op == "Cleanup")
         clean(m, ids, true);
-    else if (op == "Decimate")
-        decimate(m, ids, amount);
-    else if (op == "Face from vertices" || op == "Merge Vertices") {
+    else if (op == "Decimate") {
+        DecimationPlan single;
+        decimate(m,ids,amount,plan ? *plan : single);
+    } else if (op == "Face from vertices" || op == "Merge Vertices") {
         require(pick.mode == Vertices, "Use Vertices selection.");
         QVector<Corner> pts;
         Points seen;
@@ -700,7 +725,7 @@ void modelTool(Document &doc, Pick &pick, const QString &op, double amount, int 
             if (seen.insert(v.p).second) pts << v;
         }
         if (op == "Face from vertices") {
-            require(pts.size() == 3 && !V::normal(pts[0].p, pts[1].p, pts[2].p).isNull(),
+            require(pts.size() == 3 && !Triangle{{pts[0],pts[1],pts[2]}}.normal().isNull(),
                     "Select three non-collinear vertices.");
             append(m, pts[0], pts[1], pts[2], color);
         } else {

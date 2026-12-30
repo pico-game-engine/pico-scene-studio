@@ -1,6 +1,8 @@
 #include "appearance.hpp"
 #include "asset_workspace.hpp"
 #include "canvas_panel.hpp"
+#include "editor_view.hpp"
+#include <QPainter>
 #include "offscreen.hpp"
 #include "ribbon.hpp"
 #include <QButtonGroup>
@@ -17,7 +19,41 @@
 using namespace author;
 
 struct StudioTest {
+    static void checkGrid() {
+        EditorView view;
+        EditorCamera camera{{0,.5f,3},{1,0,0},{0,1,0},{0,0,-1},{640,360},1,false,.01f};
+        auto draw=[&](float unit) {
+            view.beginAsset(camera,ViewportShading::Solid,unit);
+            return view.image().copy();
+        };
+        auto background=draw(1);
+        CHECK(background!=draw(0));
+        CHECK(background==draw(1));
+        CHECK(background==draw(1));
+        const float uv[6]{};
+        // A face below the construction plane must be visible and pickable.
+        view.assetFace(9,{-1,-.5f,-1},{1,-.5f,-1},{0,-.5f,1},uv,0xffff,{},false);
+        auto pixel=camera.project(camera.toView({0,-.5f,0})).toPoint();
+        CHECK(view.pick(pixel)==9);
+        auto image=view.image().copy();
+        QPainter outline(&image);
+        view.paintSelection(outline,image.rect(),{9},true);
+        outline.end();
+        CHECK(image!=view.image());
+        CHECK(draw(1)==background && view.pick(pixel)==-1);
+        CHECK(draw(.1f)!=background);
+        camera.eye.setX(.25f);
+        CHECK(draw(1)!=background);
+        camera.eye.setX(0);
+        CHECK(draw(1)==background);
+        camera.size=QSize(320,180);
+        CHECK(draw(1).size()==camera.size);
+        camera.orthographic=true;
+        camera.span=3;
+        CHECK(draw(1)!=draw(0));
+    }
     static void run() {
+        checkGrid();
         QMainWindow host;
         host.resize(1320,820);
         host.show();
@@ -84,6 +120,11 @@ struct StudioTest {
             CHECK(w.showingShape() && inspectMesh(w.shape->mesh).closed());
             shot("mesh-bevel");
             w.finishShape(false);
+            select(Vertices,6,1);
+            CHECK(pick.items.size()>1);
+            w.vertexInfo->setChecked(true);
+            shot("mesh-vertices");
+            w.vertexInfo->setChecked(false);
             select(Quads,6);
             w.useTool("Delete");
             w.diagnostics->trigger();
@@ -150,6 +191,64 @@ struct StudioTest {
             action("Union")->trigger();
             select(Triangles,0);
             CHECK(!w.shape && doc.compile("Boxes",false).pack()==before);
+            w.load(nullptr);
+            w.primitiveType->setCurrentText("Sphere");
+            w.addPrimitive->click();
+            select(Model,0);
+            w.amount->setValue(.2);
+            w.useTool("Duplicate");
+            const auto spheres=doc.compile("Pair",false).pack();
+            for (auto op:{"Intersection","Difference","Union"}) {
+                action(op)->trigger();
+                CHECK(w.showingShape() && w.applyShape->isEnabled() && inspectMesh(w.shape->mesh).closed());
+                w.finishShape(false);
+                CHECK(doc.compile("Pair",false).pack()==spheres);
+            }
+            w.load(nullptr);
+            w.primitiveType->setCurrentText("Octahedron");
+            w.addPrimitive->click();
+            for (int i=0;i<4;++i) {
+                select(Model,0);
+                w.useTool("Subdivide");
+            }
+            CHECK(doc.mesh.size()==2048);
+            select(Model,0);
+            action("Decimate")->trigger();
+            for (int percent:{80,20,60,90,50}) {
+                w.shapeAmount->setValue(percent);
+                CHECK(w.showingShape() && w.applyShape->isEnabled());
+                auto reference=doc;
+                auto selection=pick;
+                modelTool(reference,selection,"Decimate",percent,0,0xffff);
+                auto preview=doc;
+                preview.mesh=w.shape->mesh;
+                CHECK(preview.compile("Preview",false).pack()==reference.compile("Preview",false).pack());
+            }
+            w.finishShape(false);
+            CHECK(doc.mesh.size()==2048);
+            action("Decimate")->trigger();
+            const auto middle=w.canvas->rect().center();
+            QTest::mousePress(w.canvas,Qt::LeftButton,Qt::NoModifier,middle);
+            CHECK(w.canvas->gesture==Canvas::Shape);
+            w.amount->setValue(35);
+            w.amount->setValue(50);
+            CHECK(w.shape->queued);
+            // The final release position is newer than both queued values.
+            auto last=doc;
+            auto lastPick=pick;
+            modelTool(last,lastPick,"Decimate",60,0,0xffff);
+            QTest::mouseRelease(w.canvas,Qt::LeftButton,Qt::NoModifier,middle-QPoint(0,20));
+            QTest::qWait(10);
+            CHECK(!w.shape && doc.compile("Kept",false).pack()==last.compile("Kept",false).pack());
+            w.history(false);
+            CHECK(doc.mesh.size()==2048);
+            action("Decimate")->trigger();
+            QTest::mousePress(w.canvas,Qt::LeftButton,Qt::NoModifier,middle);
+            w.amount->setValue(40);
+            CHECK(w.shape->queued);
+            QTest::keyClick(w.canvas,Qt::Key_Escape);
+            QTest::qWait(10);
+            CHECK(!w.shape && doc.mesh.size()==2048);
             w.load(nullptr);
             w.primitiveType->setCurrentText("Pyramid");
             w.addPrimitive->click();
