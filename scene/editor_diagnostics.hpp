@@ -48,6 +48,7 @@ void Editor::setupProblems(QMenu *viewMenu) {
     });
     go->setEnabled(false);
     problems->setWidget(page);
+    dock_groups::install(this,problems);
     addDockWidget(Qt::BottomDockWidgetArea,problems);
     problems->hide();
     viewMenu->addAction(problems->toggleViewAction());

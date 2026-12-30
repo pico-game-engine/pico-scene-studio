@@ -449,6 +449,7 @@ void Workspace::generatorUi() {
     gallery->setDragDropMode(QAbstractItemView::DragOnly);
     dock->setWidget(gallery);
     dock->setAllowedAreas(Qt::BottomDockWidgetArea | Qt::TopDockWidgetArea);
+    dock_groups::install(this,dock);
     addDockWidget(Qt::BottomDockWidgetArea, dock);
     dock->hide();
     auto result = [gallery](int index) {
@@ -469,6 +470,7 @@ void Workspace::generatorUi() {
     auto *nodes=new AssemblyPanel(this,numbers,[this](QJsonObject recipe){
         if(state.doc.generator.value("kind")=="Custom")regenerate(recipe);
     },[this](QString text){message(text);});
+    dock_groups::install(this,nodes);
     addDockWidget(Qt::BottomDockWidgetArea,nodes);
     nodes->hide();
     auto openGraph=[=] {
@@ -480,7 +482,7 @@ void Workspace::generatorUi() {
         nodes->load(state.doc.generator);
         nodes->show();
         nodes->raise();
-        resizeDocks({nodes},{qBound(152,height()/3,320)},Qt::Vertical);
+        if (!dock_groups::groupOf(nodes)) resizeDocks({nodes},{qBound(152,height()/3,320)},Qt::Vertical);
     };
     auto spriteMenu=[this](QMenu &menu,QJsonObject recipe) {
         menu.addAction("Open in Sprite Animator…",[this,recipe] {
@@ -659,6 +661,7 @@ void Workspace::generatorUi() {
         }
         if (!active) {
             dock->hide();
+            toggleGallery->setEnabled(false);
             return;
         }
         const auto &r = state.doc.generator;

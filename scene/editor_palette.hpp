@@ -102,6 +102,7 @@ QString Editor::useLayout(QString name,bool save) {
         if(!names.contains(name))names<<name;
         put("names",names);
         put(id+"state",saveState(1));
+        put(id+"groups",dock_groups::save(this));
         put(id+"quad",quad->isChecked());
         put(id+"restoreMap",restoreMapAfterQuad);
         put(id+"ribbon",ribbon->state());
@@ -140,16 +141,27 @@ QString Editor::useLayout(QString name,bool save) {
             restoreMapAfterQuad=restoreMap;
             restoreState(previous,1);
         }
-        for(const auto &title:titles)
-            if(title.button && title.dock->isFloating()==title.floating && !title.icon.isNull())
-                title.button->setIcon(title.icon);
-        if(!restored) return error;
+        auto restoreIcons=[&] {
+            for(const auto &title:titles)
+                if(title.button && title.dock->isFloating()==title.floating && !title.icon.isNull())
+                    title.button->setIcon(title.icon);
+        };
+        if(!restored) { restoreIcons(); return error; }
         restoreMapAfterQuad=prefs.value(id+"restoreMap",restoreMapAfterQuad).toBool();
         if(prefs.contains(id+"ribbon")) {
             ribbon->restore(prefs.value(id+"ribbon").toMap());
             ribbon->persist();
         }
+        const auto groups=prefs.value(id+"groups").toList();
+        const bool rebuild=!groups.isEmpty() || !dock_groups::save(this).isEmpty();
+        if (rebuild) dock_groups::clear(this);
         for(auto *panel:panels) panel->restore(prefs.value(id+panel->objectName()).toMap());
+        if (rebuild) {
+            dock_groups::restore(this,groups);
+            // Replay splitter positions once the saved group hosts exist.
+            restoreState(saved,1);
+        }
+        restoreIcons();
         for(auto *panel:panels)panel->syncDock();
         syncViewChoice();
     }
@@ -185,6 +197,7 @@ void Editor::setupCommands(QMenu *files,QMenu *projects,QMenu *editMenu,QMenu *v
     roomsDock=new QDockWidget("Project Explorer",this);
     roomsDock->setObjectName("StudioRooms");
     roomsDock->setWidget(explorer);
+    dock_groups::install(this,roomsDock);
     addDockWidget(Qt::LeftDockWidgetArea,roomsDock);roomsDock->hide();
     auto *explore=roomsDock->toggleViewAction();
     explore->setIcon(studio_icons::glyph(studio_icons::Mark::List));

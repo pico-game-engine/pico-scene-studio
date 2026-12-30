@@ -185,6 +185,7 @@ class Editor : public QMainWindow {
             auto settings = workspaceSettings();
             for (auto *panel : panels)
                 settings.setValue("panels/" + panel->objectName(), panel->state());
+            settings.setValue("canvas/groups", dock_groups::save(this));
             settings.setValue("canvas/docks", (tileWorkspace || kingWorkspace) ? meshLayout : saveState(1));
             settings.setValue("canvas/size", (tileWorkspace || kingWorkspace) ? meshSize : size());
             settings.setValue("canvas/quad", quad->isChecked());
@@ -1484,7 +1485,7 @@ Editor::Editor() {
     };
     // Load the selected node before switching away from Scene rules.
     connect(cutscenePanel->toggleAction(),&QAction::toggled,this,[this](bool on){
-        if(!on)return;
+        if(!on || (dock_groups::groupOf(cutscenePanel) && nodeEditor->cuts->pending()))return;
         if(kingWorkspace)kingWorkspace->openCutscene(-1,-1);
         else nodeEditor->editCutscene();
     });
@@ -1493,7 +1494,8 @@ Editor::Editor() {
         connect(panel->toggleAction(),&QAction::toggled,this,[this,panel](bool on) {
             if(!on) return; // Hiding a dock pauses editing. Only Apply or Cancel ends a node draft.
             for(auto *other:{nodePanel,audioPanel,cutscenePanel,designerPanel})
-                if(other!=panel) other->toggleAction()->setChecked(false);
+                if(other!=panel && !dock_groups::groupOf(other) && !dock_groups::groupOf(panel))
+                    other->toggleAction()->setChecked(false);
             if(panel==audioPanel) audio->setFocus();
             if(panel==designerPanel) nodeEditor->prepareDesigner();
         });
@@ -2132,6 +2134,7 @@ Editor::Editor() {
     viewMenu->addSeparator();
     defaultLayoutAction=viewMenu->addAction("Restore Default Layout", this, [this, defaultLayout] {
         quad->setChecked(false);
+        dock_groups::clear(this);
         restoreState(defaultLayout, 1);
         initializedSplit = false;
         for (auto *panel : panels) panel->resetPanel();
@@ -2178,12 +2181,13 @@ Editor::Editor() {
     setupRibbon(city,terrainMenu,workspaceGroup);
     for (auto *panel : panels)
         panel->restore(settings.value("panels/" + panel->objectName()).toMap());
+    dock_groups::restore(this,settings.value("canvas/groups").toList());
     if (settings.contains("canvas/docks")) {
         startupLayout = settings.value("canvas/docks").toByteArray();
         restoreWorkspace(startupLayout,settings.value("canvas/quad").toBool(),
                          settings.value("canvas/restoreMap").toBool(), !settings.contains("panels/SceneObjects"));
     }
-    for(auto *panel:sharedPanels) panel->syncDock();
+    for(auto *panel:panels) panel->syncDock();
     toolShelf->panel->toggleAction()->setChecked(false);
     spriteShelf->panel->toggleAction()->setChecked(false);
     syncViewChoice();
@@ -3032,13 +3036,14 @@ void Editor::showTerrain() {
     terrainPanel->sync(selected);
     terrainPanel->show();
     terrainPanel->raise();
-    if (!terrainPanel->isFloating()) resizeDocks({terrainPanel},{300},Qt::Horizontal);
+    if (!dock_groups::groupOf(terrainPanel) && !terrainPanel->isFloating()) resizeDocks({terrainPanel},{300},Qt::Horizontal);
 }
 
 void Editor::setupTerrain() {
     terrainPanel = new TerrainPanel(this,scene,library);
     splitDockWidget(previewDock,terrainPanel,Qt::Horizontal);
     terrainPanel->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
+    dock_groups::install(this,terrainPanel);
     terrainPanel->hide();
     terrainPanel->watch(layoutView);
     for (auto *view : sceneViews) terrainPanel->watch(view);
@@ -4011,8 +4016,10 @@ void Editor::setUpWorkspace() {
         meshLayout = saveState(1);
         meshSize = size();
         for (auto *panel : panels) if (!sharedPanels.contains(panel)) panel->setWorkspaceActive(false);
+        for (auto *dock : {static_cast<QDockWidget *>(terrainPanel),problems})
+            if (dock_groups::groupOf(dock)) dock->hide();
         for (auto *dock : findChildren<QDockWidget *>(QString(), Qt::FindDirectChildrenOnly))
-            if (dock!=roomsDock && std::none_of(sharedPanels.cbegin(),sharedPanels.cend(),[dock](auto *panel){return panel->ownsDock(dock);})) dock->hide();
+            if (dock!=roomsDock && !dock->objectName().startsWith("PanelGroup") && std::none_of(sharedPanels.cbegin(),sharedPanels.cend(),[dock](auto *panel){return panel->ownsDock(dock);})) dock->hide();
         for (auto *action : meshCommands) {
             if (action->isVisible()) { action->setVisible(false); hiddenCommands.append(action); }
         }
@@ -4145,7 +4152,7 @@ void Editor::resetScene() {
     dragSurfaces.clear();
     terrainPanel->resetDrafts();
     terrainPanel->sync();
-    if (scene.arena || scene.tiles) terrainPanel->hide();
+    if (scene.arena || scene.tiles || !scene.adventure.isEmpty()) terrainPanel->hide();
     layoutView->cancelDrag();
     setLibraryTarget();
     layoutView->invalidateSurface();
@@ -4227,9 +4234,11 @@ void Editor::changeMode(Preview::Mode next) {
         }
     } else if (reopenTerrain) {
         reopenTerrain=false;
-        if (!scene.arena && !scene.tiles) terrainPanel->show();
+        if (!scene.arena && !scene.tiles && scene.adventure.isEmpty()) terrainPanel->show();
     }
-    terrainPanel->setEnabled(next==Preview::Editing && !scene.arena);
+    const bool canEditTerrain=next==Preview::Editing && !scene.arena && !scene.tiles && scene.adventure.isEmpty();
+    terrainPanel->setEnabled(canEditTerrain);
+    terrainPanel->toggleViewAction()->setEnabled(canEditTerrain);
     // Only change the workspace once the player has passed the clearance check.
     if (next == Preview::Playing && !windowView) {
         editLayout = EditLayout{!mapDock->isHidden(), !previewDock->isHidden(), quad->isChecked(), restoreMapAfterQuad};

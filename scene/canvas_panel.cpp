@@ -1,6 +1,5 @@
 #include "studio_icons.hpp"
 #include "canvas_panel.hpp"
-#include "canvas_feedback.hpp"
 #include <QAction>
 #include <QApplication>
 #include <QCloseEvent>
@@ -8,7 +7,6 @@
 #include <QDockWidget>
 #include <QMenu>
 #include <QPointer>
-#include <QRubberBand>
 #include <QMainWindow>
 #include <QMenuBar>
 #include <QMouseEvent>
@@ -24,35 +22,6 @@
 
 namespace {
 constexpr int dockBand=28;
-class DockGuide final : public QRubberBand {
-public:
-    explicit DockGuide(QWidget *owner):QRubberBand(Rectangle,owner) {}
-    Qt::DockWidgetArea active=Qt::NoDockWidgetArea;
-    QSize extent;
-    void paintEvent(QPaintEvent *) override {
-        QPainter p(this);
-        const auto bounds=rect().adjusted(2,2,-2,-2);
-        for(auto edge:{Qt::LeftDockWidgetArea,Qt::RightDockWidgetArea,Qt::TopDockWidgetArea,Qt::BottomDockWidgetArea}) {
-            if(edge==active)continue;
-            const bool side=edge==Qt::LeftDockWidgetArea || edge==Qt::RightDockWidgetArea;
-            auto band=side?bounds.adjusted(0,dockBand,0,-dockBand):bounds.adjusted(dockBand,0,-dockBand,0);
-            if(side)band.setWidth(dockBand-3);else band.setHeight(dockBand-3);
-            if(edge==Qt::RightDockWidgetArea)band.moveRight(bounds.right());
-            if(edge==Qt::BottomDockWidgetArea)band.moveBottom(bounds.bottom());
-            canvas_feedback::destination(p,band,false);
-        }
-        if(active==Qt::NoDockWidgetArea)return;
-        auto target=bounds;
-        const int w=qMin(extent.width(),bounds.width()/3),h=qMin(extent.height(),bounds.height()/3);
-        if(active==Qt::LeftDockWidgetArea)target.setWidth(w);
-        if(active==Qt::RightDockWidgetArea)target.setLeft(bounds.right()-w+1);
-        if(active==Qt::TopDockWidgetArea)target.setHeight(h);
-        if(active==Qt::BottomDockWidgetArea)target.setTop(bounds.bottom()-h+1);
-        canvas_feedback::destination(p,target,true);
-        canvas_feedback::hint(p,target,target.center()-QPoint(54,0),"Dock here");
-    }
-};
-
 // Older Transform panels can be narrower than the new Object Properties title.
 // Let the Dock icon stand alone when the full label would clip the title.
 class PanelHeader final : public QWidget {
@@ -157,8 +126,6 @@ CanvasPanel::CanvasPanel(QMainWindow *host, const QString &title, const QString 
     handle = new QLabel(title);
     handle->setObjectName("PanelHandle");
     handle->setCursor(Qt::OpenHandCursor);
-    handle->setToolTip("Drag to move. Release at a highlighted editor edge to dock.");
-    handle->installEventFilter(this);
     row->addWidget(handle, 1);
     using M=studio_icons::Mark;
     auto button = [&](const QString &symbol, const QString &hint,M mark) {
@@ -188,8 +155,7 @@ CanvasPanel::CanvasPanel(QMainWindow *host, const QString &title, const QString 
     }
     dockButton->setMenu(menu);
     dockButton->setPopupMode(QToolButton::InstantPopup);
-    indicator = new DockGuide(host);
-    indicator->setAttribute(Qt::WA_TransparentForMouseEvents);
+    dock_groups::handle(host, this, handle, menu);
     detachButton = button("↗", "Detach window",M::Expand);
     auto *close = button("×", "Close panel",M::Close);
     outer->addWidget(header);
@@ -215,7 +181,9 @@ CanvasPanel::CanvasPanel(QMainWindow *host, const QString &title, const QString 
     toggle->setCheckable(true);
     toggle->setProperty("panelToggle",true);
     connect(toggle, &QAction::toggled, this, [this](bool visible) {
-        if (visible && firstOpen) {
+        if (dock_groups::groupOf(this)) {
+            dock_groups::visibility(this, visible);
+        } else if (visible && firstOpen) {
             firstOpen = false;
             dockAt(this->position == Position::Tools ? Qt::LeftDockWidgetArea :
                    this->position == Position::Help ? Qt::RightDockWidgetArea : Qt::BottomDockWidgetArea);
@@ -286,21 +254,13 @@ Qt::DockWidgetArea CanvasPanel::dropArea(QPoint global) const {
     return distance == top ? Qt::TopDockWidgetArea : Qt::BottomDockWidgetArea;
 }
 
-void CanvasPanel::previewDock(Qt::DockWidgetArea area) {
-    if(!dragging || !moved){indicator->hide();return;}
-    auto *guide=static_cast<DockGuide*>(indicator);
-    guide->active=area;
-    guide->extent=panelSize;
-    guide->setGeometry(workspaceBounds());
-    guide->show();
-    // Some styles mask the interior of a native rubber band.
-    guide->clearMask();
-    guide->raise();
-    guide->update();
-}
-
 void CanvasPanel::dockAt(Qt::DockWidgetArea area, bool restoreLayout) {
-    if (dock && host->dockWidgetArea(dock) == area) return;
+    dock_groups::remove(this);
+    firstOpen = false;
+    if (dock && host->dockWidgetArea(dock) == area) {
+        if (dock->isFloating() && !restoreLayout) dock->setFloating(false);
+        return;
+    }
     setDetached(false);
     requestedArea = area;
     dock = new QDockWidget(windowTitle(), host);
@@ -387,21 +347,23 @@ void CanvasPanel::dockAt(Qt::DockWidgetArea area, bool restoreLayout) {
 }
 
 void CanvasPanel::restoreDockExtent(QSize size) {
-    if (!dock || dock->isHidden() || size.isEmpty()) return;
-    const bool side = requestedArea == Qt::LeftDockWidgetArea || requestedArea == Qt::RightDockWidgetArea;
-    const auto minimum = dock->minimumSize();
-    const auto maximum = dock->maximumSize();
-    const auto required = minimum.expandedTo(dock->minimumSizeHint());
+    auto *owner = dock ? dock : dock_groups::groupOf(this);
+    if (!owner || owner->isHidden() || size.isEmpty()) return;
+    const auto area = host->dockWidgetArea(owner);
+    const bool side = area == Qt::LeftDockWidgetArea || area == Qt::RightDockWidgetArea;
+    const auto minimum = owner->minimumSize();
+    const auto maximum = owner->maximumSize();
+    const auto required = minimum.expandedTo(owner->minimumSizeHint());
     const auto spare = (host->size() - host->minimumSizeHint()).expandedTo(QSize(0, 0));
     const auto target = size.expandedTo(required).boundedTo(required + spare).boundedTo(maximum);
     // Both scene views are also docks. resizeDocks alone can distribute
     // the requested change across them and restore only half the distance.
     // Constrain the splitter for one layout pass, then let it move freely.
-    if (side) dock->setFixedWidth(target.width());
-    else dock->setFixedHeight(target.height());
+    if (side) owner->setFixedWidth(target.width());
+    else owner->setFixedHeight(target.height());
     host->layout()->activate();
-    dock->setMinimumSize(minimum);
-    dock->setMaximumSize(maximum);
+    owner->setMinimumSize(minimum);
+    owner->setMaximumSize(maximum);
 }
 
 void CanvasPanel::syncDock() {
@@ -424,7 +386,7 @@ void CanvasPanel::leaveDock() {
 }
 
 void CanvasPanel::setDefaultSize(QSize size) {
-    if (placed || dock || isWindow() || panelSize == size) return;
+    if (placed || dock || dock_groups::groupOf(this) || isWindow() || panelSize == size) return;
     panelSize = size;
     fitToCanvas();
 }
@@ -433,17 +395,18 @@ void CanvasPanel::expandWorkspace(bool expand) {
     if(fullCanvas==expand)return;
     fullCanvas=expand;
     open();
-    if(expand)normalExtent=dock ? dock->size() : size();
-    auto *floating=dock && dock->isFloating() ? static_cast<QWidget*>(dock) : isWindow() ? this : nullptr;
+    auto *owner=dock ? dock : dock_groups::groupOf(this);
+    if(expand)normalExtent=owner ? owner->size() : size();
+    auto *floating=owner && owner->isFloating() ? static_cast<QWidget*>(owner) : isWindow() ? this : nullptr;
     if(floating) {
         if(expand)floating->showMaximized();
         else floating->showNormal();
-    } else if(dock) restoreDockExtent(expand ? host->size() : normalExtent);
+    } else if(owner) restoreDockExtent(expand ? host->size() : normalExtent);
     else fitToCanvas();
 }
 
 void CanvasPanel::fitToCanvas() {
-    if (isWindow() || dock) return;
+    if (isWindow() || dock || dock_groups::groupOf(this)) return;
     const QRect area = canvasBounds();
     if (area.width() <= 0 || area.height() <= 0) return;
     if(fullCanvas && !collapsed) {setGeometry(area);return;}
@@ -514,7 +477,7 @@ void CanvasPanel::setCollapsed(bool value) {
     collapsed = value;
     content->setVisible(!value);
     if (footer) footer->setVisible(!value);
-    grip->setVisible(!value && !dock);
+    grip->setVisible(!value && !dock && !dock_groups::groupOf(this));
     collapseButton->setIcon(studio_icons::glyph(value?studio_icons::Mark::Down:studio_icons::Mark::Up));
     collapseButton->setText(value ? "▾" : "▴");
     const QString hint = value ? "Expand panel" : "Collapse panel";
@@ -525,6 +488,7 @@ void CanvasPanel::setCollapsed(bool value) {
 }
 
 void CanvasPanel::setDetached(bool detached) {
+    dock_groups::remove(this);
     if (!dock && isWindow() == detached) return;
     QPointer<QWidget> field=content->focusWidget();
     const QPoint global = mapToGlobal(QPoint());
@@ -547,9 +511,12 @@ void CanvasPanel::setWorkspaceActive(bool value) {
 }
 
 void CanvasPanel::open() {
-    setCollapsed(false);
-    toggle->setChecked(true);
-    syncVisibility();
+    if (collapsed) setCollapsed(false);
+    if (dock_groups::groupOf(this)) dock_groups::visibility(this,true);
+    else {
+        toggle->setChecked(true);
+        syncVisibility();
+    }
     if (dock) dock->raise();
     QWidget *target = window();
     if (target->isMinimized()) target->showNormal();
@@ -560,6 +527,7 @@ void CanvasPanel::open() {
 }
 
 void CanvasPanel::syncVisibility() {
+    if (dock_groups::groupOf(this)) { dock_groups::refresh(this); return; }
     fitToCanvas();
     const bool visible = active && toggle->isChecked();
     if (position == Position::Tools && visible && dock && requestedArea == Qt::LeftDockWidgetArea)
@@ -573,57 +541,31 @@ void CanvasPanel::syncVisibility() {
 }
 
 bool CanvasPanel::eventFilter(QObject *watched, QEvent *event) {
-    if (watched != handle && watched != grip) return false;
-    if(event->type()==QEvent::UngrabMouse || event->type()==QEvent::Hide)indicator->hide();
+    if (watched != grip) return false;
     if (event->type() == QEvent::MouseButtonPress) {
         auto *mouse = static_cast<QMouseEvent *>(event);
         if (mouse->button() != Qt::LeftButton) return false;
         raise();
         dragStart = mouse->globalPosition().toPoint();
         dragGeometry = geometry();
-        handleOffset = dragStart - mapToGlobal(QPoint());
         dragging = true;
-        moved = false;
-        if (watched == handle && isWindow() && QGuiApplication::platformName().startsWith("wayland") && windowHandle() && windowHandle()->startSystemMove())
-            dragging = false;
         return true;
     }
     if (event->type() == QEvent::MouseButtonRelease && dragging) {
-        const auto *mouse = static_cast<QMouseEvent *>(event);
         dragging = false;
-        previewDock(Qt::NoDockWidgetArea);
-        if (QWidget::mouseGrabber() == handle) handle->releaseMouse();
-        const auto area = dropArea(mouse->globalPosition().toPoint());
-        if (moved && watched == handle && area != Qt::NoDockWidgetArea) dockAt(area);
         return true;
     }
     if (event->type() != QEvent::MouseMove || !dragging) return false;
     auto *mouse = static_cast<QMouseEvent *>(event);
     if (!(mouse->buttons() & Qt::LeftButton)) return false;
     const QPoint delta = mouse->globalPosition().toPoint() - dragStart;
-    if (watched == handle) {
-        if (!moved && delta.manhattanLength() < QApplication::startDragDistance()) return true;
-        moved = true;
-        if (dock) {
-            setDetached(false);
-            handle->grabMouse();
-            dragGeometry.moveTopLeft(host->mapFromGlobal(dragStart - handleOffset));
-        }
-        previewDock(dropArea(mouse->globalPosition().toPoint()));
-    }
-    if (watched == grip) {
-        panelSize = (dragGeometry.size() + QSize(delta.x(), delta.y())).expandedTo(QSize(180, 110));
-        if (isWindow()) { resize(panelSize); return true; }
-    } else if (isWindow()) {
-        move(dragGeometry.topLeft() + delta);
-        return true;
-    }
+    panelSize = (dragGeometry.size() + QSize(delta.x(), delta.y())).expandedTo(QSize(180, 110));
+    if (isWindow()) { resize(panelSize); return true; }
     const QRect area = canvasBounds();
-    const QPoint local = dragGeometry.topLeft() - area.topLeft() + (watched == handle ? delta : QPoint());
-    if (watched == grip)
-        panelSize = panelSize.boundedTo(QSize(area.width() - local.x(), area.height() - local.y()));
+    const QPoint local = dragGeometry.topLeft() - area.topLeft();
+    panelSize = panelSize.boundedTo(QSize(area.width() - local.x(), area.height() - local.y()));
     const int dx = qMax(1, area.width() - panelSize.width());
-    const int dy = qMax(1, area.height() - (collapsed ? height() : panelSize.height()));
+    const int dy = qMax(1, area.height() - panelSize.height());
     anchor = {qBound(0., double(local.x()) / dx, 1.), qBound(0., double(local.y()) / dy, 1.)};
     placed = true;
     fitToCanvas();

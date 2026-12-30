@@ -12,6 +12,7 @@
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTabBar>
 
 #define CHECK(test) do { if (!(test)) qFatal("Mesh check %d: %s", __LINE__, #test); } while (false)
 using namespace author;
@@ -167,6 +168,24 @@ struct StudioTest {
             action("Decimate")->trigger();
             CHECK(w.showingShape() && w.shapeAmount->isVisible() && w.applyShape->isVisible());
             CHECK(w.shape->mesh.size()==4 && doc.mesh.size()==6 && w.stats->text().contains("KiB"));
+            auto *handle=w.toolsPanel->findChild<QLabel *>("PanelHandle");
+            auto dropPoint=w.inspector->mapToGlobal(w.inspector->rect().center());
+            QTest::mousePress(handle,Qt::LeftButton,{},QPoint(10,8));
+            QTest::mouseMove(handle,handle->mapFromGlobal(dropPoint));
+            QTest::mouseRelease(handle,Qt::LeftButton,{},handle->mapFromGlobal(dropPoint));
+            QTest::qWait(50);
+            auto *bar=w.findChild<QTabBar *>("DockTabs");
+            CHECK(bar && bar->count()==2 && w.toolsPanel->isVisible());
+            w.inspector->open();
+            CHECK(w.inspector->isVisible() && !w.toolsPanel->isVisible());
+            CHECK(w.showingShape() && w.shape->mesh.size()==4 && doc.mesh.size()==6);
+            w.toolsPanel->open();
+            CHECK(w.toolsPanel->isVisible() && w.shapeAmount->isVisible());
+            shot("asset-group");
+            w.finishShape(false);
+            CHECK(!w.showingShape() && doc.mesh.size()==6);
+            action("Decimate")->trigger();
+            CHECK(w.showingShape());
             w.shapeAmount->setValue(100);
             CHECK(!w.applyShape->isEnabled());
             w.shapeAmount->setValue(50);
@@ -188,6 +207,15 @@ struct StudioTest {
             w.loop.quit();
         });
         CHECK(w.run(library).isEmpty());
+        Workspace reopened(&host,library,"crate",0);
+        QTimer::singleShot(50,&reopened,[&] {
+            auto *bar=reopened.findChild<QTabBar *>("DockTabs");
+            CHECK(bar && bar->count()==2 && reopened.toolsPanel->isVisible());
+            reopened.resetPanels();
+            CHECK(!dock_groups::groupOf(reopened.toolsPanel) && !dock_groups::groupOf(reopened.inspector));
+            reopened.loop.quit();
+        });
+        CHECK(reopened.run(library).isEmpty());
     }
 };
 

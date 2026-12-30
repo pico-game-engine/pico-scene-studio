@@ -101,6 +101,31 @@ QJsonObject Editor::workspaceTool(const QString &name,const QJsonObject &args,co
         const QMap<QString,CanvasPanel*> available{{"tools",toolShelf->panel},{"audio",audioPanel},
             {"designer",designerPanel},{"cutscene",cutscenePanel},{"help",helpPanel},{"nodes",nodePanel},{"inspector",playInspector},
             {"properties",inspectorPanel},{"assets",libraryPanel},{"objects",panels.first()}};
+        if (args.contains("dock") || args.contains("workspace")) {
+            for (auto key:args.keys()) {
+                if (!QStringList{"dock","panel","target","edge","index","preview","confirm","workspace"}.contains(key))
+                    return error("Send dock operations separately from panel and graph toggles.");
+            }
+            if (args.contains("workspace")) {
+                if (args["workspace"]!="mesh" || (args.contains("dock") && !preview && !confirm))
+                    return error("Use workspace=mesh and preview or confirm saved Asset Editor changes.");
+                author::Workspace workspace(this,library,{},-1);
+                return workspace.dockCommand(args);
+            }
+            Obj request=args;
+            QMap<QString,QWidget *> ids{{"sprite",spriteShelf->panel},{"problems",problems},
+                {"rooms",roomsDock},{"explorer",roomsDock},{"terrain",terrainPanel}};
+            for (auto it=available.cbegin();it!=available.cend();++it) ids[it.key()]=it.value();
+            for (auto field:{"panel","target"}) {
+                auto key=args[field].toString();
+                if (ids.contains(key)) request[field]=ids[key]->objectName();
+                if (request.value(field)==terrainPanel->objectName() && (scene.arena || scene.tiles || stop->isEnabled()))
+                    return error("Terrain is unavailable in this workspace.");
+            }
+            return dock_groups::command(this,request);
+        }
+        for (auto key:{"target","index","edge","preview","confirm"})
+            if (args.contains(key)) return error("Supply a dock operation.");
         if(args.contains("spriteTab")) {
             int tab=args["spriteTab"].toInt(-1);
             if(tab<0 || tab>=spriteShelf->count() || args.contains("panel") || args.contains("toggle") || args.contains("open"))
@@ -137,7 +162,8 @@ QJsonObject Editor::workspaceTool(const QString &name,const QJsonObject &args,co
         for(int i=0;i<toolShelf->count();++i) tabs.append(toolShelf->tabText(i));
         Arr spriteTabs;
         for(int i=0;i<spriteShelf->count();++i)spriteTabs.append(spriteShelf->tabText(i));
-        return {{"panels",state},{"spriteTabs",spriteTabs},{"spriteTab",spriteShelf->currentIndex()},{"cutscene",nodeEditor->cuts->state()},{"tools",tabs},{"expanded",nodeEditor->expandGraph->isChecked()},
+        auto layout=dock_groups::command(this,{});
+        return {{"docks",layout["docks"]},{"dockGroups",layout["dockGroups"]},{"panels",state},{"spriteTabs",spriteTabs},{"spriteTab",spriteShelf->currentIndex()},{"cutscene",nodeEditor->cuts->state()},{"tools",tabs},{"expanded",nodeEditor->expandGraph->isChecked()},
                 {"minimap",nodeEditor->minimap->isChecked()},{"snapNodes",nodeEditor->snapNodes->isChecked()},{"nodeGrid",nodeEditor->nodeGrid}};
     }
     if(name=="studio.pie") {

@@ -215,6 +215,7 @@ Workspace::Workspace(QWidget *host, const Library &source, QString key, int obje
     });
     auto *generate = file->addAction(icon(Icon::Mesh), "Generate Asset…", this, &Workspace::startGenerator);
     auto *libraryTools=new ToolShelf(this,"Library");
+    libraryPanel=libraryTools->panel;
     auto *open = file->addAction(icon(Icon::Open), "Open Library Asset…", this, [this] {
         auto &dialog=*new ToolForm(this);
         dialog.setWindowTitle("Open Library Asset");
@@ -595,6 +596,8 @@ void Workspace::sizePanels() {
                                   ? QSize(282, 522) : QSize(248, inspectorHeights[mode()]));
 }
 void Workspace::resetPanels() {
+    dock_groups::clear(this);
+    libraryPanel->resetPanel();
     if (guide) guide->resetPanel();
     for (auto *panel : {toolsPanel, inspector}) {
         panel->resetPanel();
@@ -602,18 +605,57 @@ void Workspace::resetPanels() {
     }
     sizePanels();
 }
+void Workspace::loadPanels() {
+    QSettings settings("PicoGameEngine", "SceneStudio");
+    settings.beginGroup("assetWorkspace");
+    resetPanels();
+    if (settings.contains("AssetHelp") && !guide)
+        guide = new CanvasPanel(this,"Help","AssetHelp",createHelpReader(this,"24-asset-editor.html"),CanvasPanel::Position::Help);
+    for (auto *panel : {toolsPanel, inspector, libraryPanel, guide})
+        if (panel) panel->restore(settings.value(panel->objectName()).toMap());
+    dock_groups::restore(this,settings.value("groups").toList());
+    restoreState(settings.value("layout").toByteArray(), 1);
+    for (auto *panel : {toolsPanel, inspector, libraryPanel, guide})
+        if (panel) panel->syncDock();
+    if (!libraryPanel->toggleAction()->isEnabled()) libraryPanel->toggleAction()->setChecked(false);
+}
+static constexpr auto panelSaveError="Cannot save the Asset Editor layout. Check the settings folder.";
+bool Workspace::savePanels() {
+    QSettings settings("PicoGameEngine", "SceneStudio");
+    settings.beginGroup("assetWorkspace");
+    if (!settings.isWritable() || settings.status()!=QSettings::NoError) return false;
+    QVariantMap previous;
+    auto put=[&](const QString &key,const QVariant &value) {
+        previous.insert(key,settings.value(key));
+        settings.setValue(key,value);
+    };
+    for (auto *panel : {toolsPanel, inspector, libraryPanel, guide})
+        if (panel) put(panel->objectName(),panel->state());
+    put("groups",dock_groups::save(this));
+    put("layout", saveState(1));
+    settings.sync();
+    if (settings.status()==QSettings::NoError) return true;
+    // Failed writes are still visible to other QSettings instances in this process.
+    for (auto i=previous.cbegin();i!=previous.cend();++i) {
+        if (i.value().isValid()) settings.setValue(i.key(),i.value());
+        else settings.remove(i.key());
+    }
+    return false;
+}
+QJsonObject Workspace::dockCommand(const QJsonObject &args) {
+    loadPanels();
+    auto result=dock_groups::command(this,args);
+    if (!result.contains("error") && args.contains("dock") && !args["preview"].toBool() && !savePanels())
+        return {{"error",panelSaveError}};
+    return result;
+}
 QString Workspace::run(Library &target) {
     destination = &target;
     auto focus = QPointer<QWidget>(QApplication::focusWidget());
     setGeometry(parentWidget()->rect());
     show();
     raise();
-    QSettings settings("PicoGameEngine", "SceneStudio");
-    settings.beginGroup("assetWorkspace");
-    resetPanels();
-    for (auto *panel : {toolsPanel, inspector})
-        panel->restore(settings.value(panel->objectName()).toMap());
-    restoreState(settings.value("layout").toByteArray(), 1);
+    loadPanels();
     // Qt restores toolbar visibility from the last document, which may have
     // been a different type. The current model owns the active tool set.
     updateUi();
@@ -627,9 +669,10 @@ QString Workspace::run(Library &target) {
     loop.exec();
     qApp->removeEventFilter(this);
     playback.stop();
-    for (auto *panel : {toolsPanel, inspector})
-        settings.setValue(panel->objectName(), panel->state());
-    settings.setValue("layout", saveState(1));
+    if (!savePanels()) {
+        qWarning("%s",panelSaveError);
+        if (auto *host=qobject_cast<QMainWindow *>(parentWidget())) host->statusBar()->showMessage(panelSaveError,7000);
+    }
     hide();
     if (focus) focus->setFocus();
     return savedKey;

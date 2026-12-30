@@ -5695,6 +5695,188 @@ fi
             qFatal("%s on edge %d moved %d instead of %d", qPrintable(dock->objectName()), int(area), change, delta);
     }
 
+    static void dockGroups(const QDir &root)
+    {
+        loadEditorAppearance();
+        // Qt keeps removed docks in the serialized splitter tree. Repeated
+        // grouping must not leave one more placeholder or widget per cycle.
+        {
+            QMainWindow host;
+            host.setCentralWidget(new QWidget);
+            auto *panel = new CanvasPanel(&host,"Tools","Tools",new QLineEdit,CanvasPanel::Position::Browser);
+            auto *native = new QDockWidget("Gallery",&host);
+            native->setObjectName("Gallery");
+            native->setWidget(new QWidget);
+            dock_groups::install(&host,native);
+            host.addDockWidget(Qt::LeftDockWidgetArea,native);
+            qsizetype bytes=0;
+            for (int i=0;i<32;++i) {
+                CHECK(!dock_groups::command(&host,{{"panel","Gallery"},{"dock","group"},{"target","Tools"}}).contains("error"));
+                QPointer<QDockWidget> group=dock_groups::groupOf(panel);
+                CHECK(group);
+                native->setWindowTitle(QString("Variations %1").arg(i));
+                CHECK(group->windowTitle()==native->windowTitle());
+                CHECK(!dock_groups::command(&host,{{"panel","Gallery"},{"dock","dock"},{"edge","left"}}).contains("error"));
+                QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+                CHECK(!group && !dock_groups::groupOf(panel));
+                if (i==2) bytes=host.saveState(1).size();
+                if (i>2) CHECK(host.saveState(1).size()==bytes);
+            }
+        }
+        Editor w;
+        w.resize(1320,800);
+        w.show();
+        w.newProject(false, Starter::Exploration, root.filePath("Tab test"));
+        auto *objects=w.panels.first();
+        auto *props=w.inspectorPanel;
+        auto *assets=w.libraryPanel;
+        auto *field=w.assetBrowser->findChild<QLineEdit *>();
+        auto command=[&](QString op,QWidget *panel,QWidget *other=nullptr,QString edge={}) {
+            QJsonObject args{{"dock",op},{"panel",panel->objectName()}};
+            if (other) args["target"]=other->objectName();
+            if (!edge.isEmpty()) args["edge"]=edge;
+            auto reply=dock_groups::command(&w,args);
+            if (reply.contains("error")) qFatal("%s: %s",qPrintable(op),qPrintable(reply["error"].toString()));
+            QTest::qWait(25);
+        };
+        auto drag=[&](QWidget *handle,QPoint from,QPoint to,bool cancel=false) {
+            QTest::mousePress(handle,Qt::LeftButton,{},from);
+            QTest::mouseMove(handle,handle->mapFromGlobal(to));
+            QTest::qWait(25);
+            auto *guide=w.findChild<QWidget *>("DockGuide");
+            CHECK(guide && guide->isVisible());
+            if (cancel) QTest::keyClick(handle,Qt::Key_Escape);
+            QTest::mouseRelease(handle,Qt::LeftButton,{},handle->mapFromGlobal(to));
+            QTest::qWait(35);
+        };
+        auto title=[](CanvasPanel *p) {return p->findChild<QLabel *>("PanelHandle");};
+        auto tabs=[&] {return w.findChild<QTabBar *>("DockTabs");};
+        command("dock",objects,nullptr,"left");
+        assets->open();
+        QTest::qWait(50);
+        auto center=objects->mapToGlobal(objects->rect().center());
+        drag(title(assets),{12,10},center,true);
+        CHECK(!dock_groups::groupOf(assets));
+        drag(title(assets),{12,10},center);
+        CHECK(tabs() && tabs()->count()==2 && tabs()->currentIndex()==1);
+        CHECK(assets->isVisible() && !objects->isVisible());
+        auto *group=w.findChild<QDockWidget *>("PanelGroup0");
+        CHECK(group);
+        dragDivider(w,group,48);
+        dragDivider(w,group,-48);
+        bool menuShown=false;
+        QTimer::singleShot(50,&w,[&] {
+            auto *menu=qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            CHECK(menu);
+            for (auto *a:menu->actions()) if (a->text()=="Separate panel") menuShown=true;
+            QTest::keyClick(menu,Qt::Key_Escape);
+        });
+        QTest::keyClick(tabs(),Qt::Key_F10,Qt::ShiftModifier);
+        CHECK(menuShown && assets->isVisible());
+        field->setText("crate");
+        field->setFocus();
+        QTest::mouseClick(tabs(),Qt::LeftButton,{},tabs()->tabRect(0).center());
+        CHECK(objects->isVisible() && !assets->isVisible() && !w.toolsForRibbon.add->isChecked());
+        w.toolsForRibbon.add->trigger();
+        CHECK(assets->isVisible() && field->text()=="crate" && w.toolsForRibbon.add->isChecked());
+        w.toolsForRibbon.add->trigger();
+        CHECK(objects->isVisible() && !assets->isVisible());
+        assets->open();
+        CHECK(assets->isVisible());
+        drag(tabs(),tabs()->tabRect(1).center(),tabs()->mapToGlobal(tabs()->tabRect(0).center()));
+        CHECK(tabs()->tabText(0)==assets->windowTitle());
+        props->open();
+        command("group",props,assets);
+        CHECK(tabs()->count()==3 && props->isVisible());
+        command("collapse",props);
+        CHECK(!props->isVisible());
+        command("expand",props);
+        CHECK(props->isVisible());
+        command("detachGroup",props);
+        CHECK(props->window()!=&w);
+        command("dockGroup",props,nullptr,"left");
+        CHECK(props->window()==&w);
+        command("group",w.terrainPanel,props);
+        CHECK(w.terrainPanel->isVisible() && !props->isVisible());
+        objects->open();
+        CHECK(!w.terrainPanel->isVisible() && objects->isVisible());
+        w.terrainPanel->toggleViewAction()->setEnabled(false);
+        CHECK(!tabs()->isTabVisible(3));
+        w.terrainPanel->toggleViewAction()->setEnabled(true);
+        CHECK(tabs()->isTabVisible(3));
+        w.terrainPanel->toggleViewAction()->trigger();
+        CHECK(w.terrainPanel->isVisible() && !objects->isVisible());
+        command("dock",w.terrainPanel,nullptr,"right");
+        w.terrainPanel->hide();
+        objects->open();
+        CHECK(w.useLayout("Dock test",true).isEmpty());
+        w.defaultLayoutAction->trigger();
+        QTest::qWait(40);
+        CHECK(!dock_groups::groupOf(objects));
+        CHECK(w.useLayout("Dock test",false).isEmpty());
+        QTest::qWait(40);
+        CHECK(tabs() && tabs()->count()==3 && tabs()->tabText(0)==assets->windowTitle());
+        CHECK(objects->isVisible() && !props->isVisible());
+        w.resize(900,650);
+        QTest::qWait(60);
+        tabs()->setFocus();
+        QTest::keyClick(tabs(),Qt::Key_Left);
+        CHECK(assets->isVisible() && field->text()=="crate");
+        CHECK(w.previewDock->width()>250 && w.previewDock->isVisible());
+        w.resize(1390,830);
+        QTest::qWait(80);
+        drag(tabs(),tabs()->tabRect(0).center(),w.previewDock->mapToGlobal(w.previewDock->rect().center()));
+        CHECK(!dock_groups::groupOf(assets) && assets->isCanvasOverlay() && field->text()=="crate");
+        auto *shown=objects->isVisible()?objects:props;
+        drag(title(assets),{10,10},shown->mapToGlobal(QPoint(shown->width()/2,shown->height()-40)));
+        CHECK(!dock_groups::groupOf(assets) && !assets->isCanvasOverlay());
+        command("group",assets,objects);
+        command("separate",props);
+        command("dock",props,nullptr,"right");
+        objects->open();
+        QTest::qWait(100);
+        auto dir=qEnvironmentVariable("STUDIO_TEST_SCREENSHOTS");
+        if (!dir.isEmpty()) CHECK(w.grab().save(QDir(dir).filePath("grouped-panels.png")));
+        command("split",props,objects,"right");
+        CHECK(props->isVisible() && objects->isVisible());
+        command("separate",assets);
+        CHECK(!dock_groups::groupOf(objects));
+        w.defaultLayoutAction->trigger();
+        command("dock",w.nodePanel,nullptr,"bottom");
+        command("group",w.audioPanel,w.nodePanel);
+        w.nodePanel->open();
+        auto *graphGroup=dock_groups::groupOf(w.nodePanel);
+        CHECK(graphGroup && graphGroup->isVisible());
+        w.resizeDocks({graphGroup},{240},Qt::Vertical);
+        QTest::qWait(50);
+        auto normalHeight=graphGroup->height();
+        w.nodeEditor->expandGraph->trigger();
+        QTest::qWait(50);
+        CHECK(graphGroup->height()>normalHeight);
+        w.nodeEditor->expandGraph->trigger();
+        QTest::qWait(50);
+        CHECK(qAbs(graphGroup->height()-normalHeight)<4);
+        w.defaultLayoutAction->trigger();
+        command("group",assets,objects);
+        command("group",w.terrainPanel,props);
+        auto *grip=props->parentWidget()->parentWidget()->findChild<QLabel *>("GroupHandle");
+        CHECK(grip);
+        drag(grip,grip->rect().center(),assets->mapToGlobal(assets->rect().center()));
+        CHECK(dock_groups::save(&w).size()==1 && tabs()->count()==4);
+        w.terrainPanel->show();
+        command("collapse",assets);
+        CHECK(w.close());
+        Editor reopened;
+        reopened.show();
+        QTest::qWait(100);
+        auto groups=dock_groups::save(&reopened);
+        CHECK(groups.size()==1 && groups.first().toMap()["collapsed"].toBool());
+        CHECK(dock_groups::groupOf(reopened.terrainPanel));
+        reopened.libraryPanel->open();
+        CHECK(reopened.libraryPanel->isVisible() && !reopened.terrainPanel->isVisible());
+        reopened.defaultLayoutAction->trigger();
+    }
+
     static void dockDividers(const QDir &root)
     {
         // Measuring a canvas must not replace the host's custom menu widget.
@@ -10029,6 +10211,8 @@ int main(int argc, char **argv)
         StudioTest::pies(QDir(tmp.path()));
     else if (app.arguments().contains("--dashboard"))
         StudioTest::workflow(QDir(tmp.path()));
+    else if (app.arguments().contains("--groups"))
+        StudioTest::dockGroups(QDir(tmp.path()));
     else if (app.arguments().contains("--docks"))
     {
         StudioTest::dockDividers(QDir(tmp.path()));

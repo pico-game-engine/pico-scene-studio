@@ -46,6 +46,52 @@ def reject(studio, tool, **args):
     assert studio.call("studio.status") == before
 
 
+def dock_session(work):
+    # Isolate native layout writes with XDG_CONFIG_HOME, as in layout_session.
+    if not sys.platform.startswith("linux"):
+        return
+    folder = work/"dock-session"
+    folder.mkdir()
+    with editor(folder) as s:
+        def arrange(panel, dock, **kw):
+            return s.call("studio.panels", panel=panel, dock=dock, **kw)["dockGroups"]
+        original = s.call("studio.panels")["dockGroups"]
+        assert arrange("assets", "group", target="objects", preview=True) == original
+        for bad in (dict(target="objects"), dict(target="missing"), dict(target="assets", open=True)):
+            reject(s, "studio.panels", dock="group", panel="objects", **bad)
+        assert s.call("studio.panels")["dockGroups"] == original
+        group, = arrange("assets", "group", target="objects")
+        assert group["members"] == ["SceneObjects", "AssetLibrary"] and group["active"] == "AssetLibrary"
+        for bad in (dict(index=5), dict(index=-1), dict(index=1, target="objects")):
+            reject(s, "studio.panels", dock="reorder", panel="assets", **bad)
+        group, = arrange("terrain", "group", target="objects")
+        assert group["active"] == "TerrainPanel"
+        group, = arrange("objects", "reorder", index=2)
+        assert group["members"] == ["AssetLibrary", "TerrainPanel", "SceneObjects"]
+        assert arrange("assets", "collapse")[0]["collapsed"]
+        assert not arrange("assets", "expand")[0]["collapsed"]
+        assert arrange("objects", "detachGroup")[0]["floating"]
+        assert not arrange("objects", "dockGroup", edge="right")[0]["floating"]
+        saved = arrange("objects", "split", target="assets", edge="bottom")
+        assert saved[0]["active"] == "TerrainPanel"
+        s.call("studio.layout", operation="save", name="Groups", confirm=True)
+        s.call("studio.layout", operation="reset", confirm=True)
+        assert not s.call("studio.panels")["dockGroups"]
+        mesh = dict(workspace="mesh", panel="AssetToolsPanel", target="AssetInspector", dock="group")
+        reject(s, "studio.panels", **mesh)
+        before = s.call("studio.panels", workspace="mesh")["dockGroups"]
+        assert s.call("studio.panels", **mesh, preview=True)["dockGroups"] == before
+        saved_mesh = s.call("studio.panels", **mesh, confirm=True)["dockGroups"]
+        assert saved_mesh[0]["members"] == ["AssetInspector", "AssetToolsPanel"]
+    with editor(folder) as s:
+        s.call("studio.layout", operation="restore", name="Groups", confirm=True)
+        state = s.call("studio.panels")
+        assert state["dockGroups"] == saved and state["docks"]["TerrainPanel"]["group"] == saved[0]["id"]
+        assert s.call("studio.panels", workspace="mesh")["dockGroups"] == saved_mesh
+        assert s.call("studio.panels", panel="assets", open=True)["panels"]["assets"]
+        assert not s.call("studio.panels", panel="assets", dock="separate")["dockGroups"]
+
+
 def layout_session(work):
     # QSettings uses XDG_CONFIG_HOME for native storage on Linux.
     if not sys.platform.startswith("linux"):
@@ -67,6 +113,9 @@ def layout_session(work):
         before = s.call("studio.layout")["layouts"]
         reject(s, "studio.layout", operation="save", name="Unavailable", confirm=True)
         assert s.call("studio.layout")["layouts"] == before
+        reject(s, "studio.panels", workspace="mesh", dock="group", panel="AssetToolsPanel",
+               target="AssetInspector", confirm=True)
+        assert not s.call("studio.panels", workspace="mesh")["dockGroups"]
 
 
 def graph_session(work):
@@ -429,5 +478,5 @@ def sprites(work):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder:
-        for test in (migrate, damaged, snapshots, interrupted_publish, external_changes, sprites, graph_session, layout_session):
+        for test in (migrate, damaged, snapshots, interrupted_publish, external_changes, sprites, graph_session, layout_session, dock_session):
             test(Path(folder))

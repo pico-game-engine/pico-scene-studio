@@ -76,6 +76,9 @@
 <p>For a working client, <a href="52-example-games.html#mcp">run the example games with MCP</a>. The script uses a temporary workspace.</p>
 <h2>Toggle a ribbon panel</h2>
 <ol>
+<li>Inspect <code>docks</code> and <code>dockGroups</code> with <code>studio.panels</code>. To preview a <a href="15-workspace.html#dock-groups">tab group</a>, send <code>{"dock":"group","panel":"AssetLibrary","target":"SceneObjects","preview":true}</code>. Repeat without preview. The group lists its members in order, open tabs and active panel. This changes the layout without editing the project.</li>
+<li>Use <code>dock="reorder"</code> with the panel and zero-based <code>index</code>. Use <code>activate</code> or <code>hide</code> to show or hide a grouped tab, <code>separate</code> to remove it, <code>split</code> with a target and <code>edge</code> (left, right, top or bottom), <code>dock</code> with an edge, or <code>detach</code>. For the entire group use <code>merge</code>, <code>splitGroup</code>, <code>dockGroup</code>, <code>detachGroup</code>, <code>collapse</code> or <code>expand</code>. Send one operation per call.</li>
+<li>For the Asset Editor use <code>workspace="mesh"</code>. Group <code>AssetToolsPanel</code> with <code>AssetInspector</code> using <code>preview=true</code> first. Repeat with <code>confirm=true</code> to store the arrangement for the next Asset Editor session.</li>
 <li>Call <code>studio.panels</code> without arguments to list panel and shortcut keys and their checked states.</li>
 <li>In a 3D room set <code>panel="assets"</code> and <code>open=false</code>. Then call <code>studio.panels</code> with <code>panel="addAsset"</code> and <code>toggle=true</code>. Both <code>assets</code> and <code>addAsset</code> should now be true.</li>
 <li>Repeat the toggle to hide the Asset Library. For a shared dock, toggling <code>music</code> followed by <code>fx</code> switches tabs. Toggle <code>fx</code> again to hide Audio Studio.</li>

@@ -47,6 +47,7 @@ class Workspace : public QMainWindow {
     Workspace(QWidget *host, const Library &library, QString key, int instance);
     QString run(Library &target);
     void editInBlender();
+    QJsonObject dockCommand(const QJsonObject &args);
     void startGenerator();
     std::function<void(QJsonObject)> useRecipe;
     std::function<bool()> targetCurrent;
@@ -150,6 +151,9 @@ class Workspace : public QMainWindow {
     void updateUi();
     void updateContext();
     void resetPanels();
+    void loadPanels();
+    bool savePanels();
+    CanvasPanel *libraryPanel;
     void sizePanels();
     void resetNavigation();
     void message(const QString &s);

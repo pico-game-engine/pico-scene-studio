@@ -61,6 +61,10 @@ void applyTheme(int index) {
         QToolButton:checked:enabled,QPushButton:checked:enabled,QToolButton#play:enabled,QPushButton#MidiPublish:enabled,QPushButton#PublishClip:enabled { background:%5; color:%6; }
         QToolButton#play { padding:6px 12px; }
         QToolBar#AssetTools QToolButton#play { padding:6px; }
+        QTabBar#DockTabs::tab { background:%4; color:%1; padding:4px 8px; border-bottom:2px solid transparent; }
+        QTabBar#DockTabs::tab:selected { background:%2; border-bottom-color:%5; font-weight:bold; }
+        QTabBar#DockTabs::tab:hover:!selected { background:%3; }
+        QTabBar#DockTabs:focus { border:1px solid %5; }
         QTabBar#CommandTabs::tab { background:%2; color:%1; padding:2px 12px; border-bottom:2px solid transparent; }
         QTabBar#CommandTabs::tab:selected { border-bottom-color:%5; font-weight:bold; }
         QTabBar#CommandTabs::tab:hover { background:%4; }

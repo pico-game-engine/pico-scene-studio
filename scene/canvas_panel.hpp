@@ -1,11 +1,12 @@
 #pragma once
+#include "dock_groups.hpp"
 #include <QFrame>
 #include <QVariantMap>
 
 class QAction;
 class QLabel;
 class QDockWidget;
-class QRubberBand;
+class PanelGroup;
 class QMainWindow;
 class QScrollArea;
 class QToolButton;
@@ -17,7 +18,7 @@ class CanvasPanel : public QFrame {
                 QWidget *footer = nullptr);
     QAction *toggleAction() const { return toggle; }
     void open();
-    bool isCanvasOverlay() const { return !dock && !isWindow() && isVisible(); }
+    bool isCanvasOverlay() const { return !dock && !dock_groups::groupOf(this) && !isWindow() && isVisible(); }
     bool isExpandedOverlay() const { return isCanvasOverlay() && !collapsed; }
     void setCompactLibraryOpen(bool open);
     void setWorkspaceActive(bool active);
@@ -37,18 +38,15 @@ class CanvasPanel : public QFrame {
     void closeEvent(QCloseEvent *event) override;
 
   private:
+    friend class PanelGroup;
     QRect workspaceBounds() const;
     QRect canvasBounds() const;
     Qt::DockWidgetArea dropArea(QPoint global) const;
-    void previewDock(Qt::DockWidgetArea area);
     void dockAt(Qt::DockWidgetArea area, bool restoreLayout = false);
     void leaveDock();
     QDockWidget *dock = nullptr;
     Qt::DockWidgetArea requestedArea = Qt::NoDockWidgetArea;
     bool firstOpen = false;
-    QRubberBand *indicator;
-    QPoint handleOffset;
-    bool moved = false;
     void setDetached(bool detached);
     void setCollapsed(bool collapsed);
     void syncVisibility();
