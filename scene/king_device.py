@@ -7,6 +7,7 @@ from picoware.system.buttons import (BUTTON_I, BUTTON_S, BUTTON_H, BUTTON_M,
                                      BUTTON_L, BUTTON_ESCAPE, BUTTON_BACK)
 
 adv_game = adv_file = adv_canvas = adv_buffer = adv_layers = adv_base = adv_lens = None
+adv_cache_room = True
 adv_keys = {BUTTON_I: BAG, BUTTON_S: SAVE, BUTTON_H: HINT, BUTTON_M: 11,
          BUTTON_L: LOAD, BUTTON_ESCAPE: CANCEL}
 
@@ -26,15 +27,24 @@ def adv_at(offset):
 
 def adv_asset(at, length):
     adv_file.seek(adv_origin + at)
-    return adv_file.read(length)
+    data = adv_file.read(length)
+    if len(data) != length:
+        raise ValueError("Incomplete adventure image")
+    return data
+
+
+def adv_read_into(data):
+    if adv_file.readinto(data) != len(data):
+        raise ValueError("Incomplete adventure image")
 
 
 def adv_pixels(length):
     # One-shot overlays are drawn after compositing the scene. The strip
     # is free until the next draw, even on a fragmented heap.
     data = memoryview(adv_buffer)[:length]
-    if adv_file.readinto(data) != length:
+    if len(data) != length:
         raise ValueError("Incomplete adventure image")
+    adv_read_into(data)
     return data
 
 
@@ -50,7 +60,9 @@ def adv_texture(pool, at, w, h, flip=False, poses=False):
     size = w*h
     entry = None
     spare = pool and pool[-1][0] is None
-    if not pool or (not spare and len(pool) < 8 and gc.mem_free() > 35000+size):
+    # mem_free scans the heap. A low reading from the previous frame can
+    # rule out optional growth. Always recheck before allocating an extra pose.
+    if not pool or (not spare and len(pool) < 8 and adv_cache_room and gc.mem_free() > 35000+size):
         while True:
             try:
                 data = bytearray(size)
@@ -72,7 +84,7 @@ def adv_texture(pool, at, w, h, flip=False, poses=False):
         entry[0] = key
         data = entry[1]
     adv_file.seek(adv_origin + at)
-    adv_file.readinto(data)
+    adv_read_into(data)
     if flip:
         for i in range(0, w*h, w):
             for j in range(w//2):
@@ -125,7 +137,8 @@ def adv_reserve():
 
 def adv_scene(number):
     global adv_stage, adv_layers, adv_base, adv_backing, adv_lens, adv_previous
-    global adv_bottom
+    global adv_bottom, adv_cache_room
+    adv_cache_room = True
     adv_lens, adv_layers, adv_base, adv_previous = [], [], [], None
     gc.collect()
     room, tracks = adv_record(17+number) if number < 13 else adv_at(adv_stages[number-13])
@@ -170,14 +183,14 @@ def adv_world(draw, view, motion, dirty):
         frame = poses[actor]
         flip = actor in motion['mirrored']
         changed = prev != frame or (adv_previous and flip != (actor in adv_previous[1]['mirrored']))
-        if (x, y) != old or changed:
+        if old is None or old[0] != x or old[1] != y or changed:
             if old:
                 dirty |= adv_mask(old[1], h)
             dirty |= adv_mask(y, h)
             layer[6] = (x, y)
             if changed:
-                layer[7] = frame
                 layer[8] = None if frame < 0 else adv_texture(pool, base+frame*w*h, w, h, flip, actor==0 or 6<=actor<16)
+                layer[7] = frame
     focus = motion['focus']
     old_focus = adv_previous[1]['focus'] if adv_previous else []
     if focus != old_focus:
@@ -211,7 +224,7 @@ def adv_world(draw, view, motion, dirty):
             adv_buffer[:] = adv_base[adv_bottom-i]
         else:
             adv_file.seek(adv_origin + adv_backing+5120*i)
-            adv_file.readinto(adv_buffer)
+            adv_read_into(adv_buffer)
         for layer in adv_layers:
             x, y = layer[6]
             if layer[8] is not None and y < top+16 and y+layer[4] > top:
@@ -255,7 +268,7 @@ def adv_panel(draw, bag=False):
     height = 128 if bag else 80
     adv_file.seek(adv_origin + adv_index[31 if bag else 30])
     for y in range(320-height,320,16):
-        adv_file.readinto(adv_buffer)
+        adv_read_into(adv_buffer)
         draw.image_bytearray(Vector(0,y),Vector(320,16),adv_buffer)
 
 
@@ -347,11 +360,27 @@ def adv_reward(draw, card, previous):
 
 
 def adv_paint(draw):
+    global adv_collect_at, adv_cache_room
+    adv_draw(draw)
+    # Collect between frames, once the draw locals have gone out of scope.
+    # Leave room for the next input and draw without collecting every frame
+    # when a large room's live objects already occupy most of the heap.
+    free = gc.mem_free()
+    if free < adv_collect_at:
+        gc.collect()
+        free = gc.mem_free()
+        adv_collect_at = min(8192, free//2)
+    elif free >= 16384:
+        adv_collect_at = 8192
+    adv_cache_room = free > 35000
+
+
+def adv_draw(draw):
     global adv_previous
     view = adv_game.view()
     if view[0] != adv_stage:
         adv_scene(view[0])
-    motion = adv_game.motion()
+    motion = adv_game.motion(True)
     bag, card = motion['bag'], motion['card']
     previous = adv_previous
     if card:
@@ -378,8 +407,13 @@ def adv_paint(draw):
             if before['loot'] != motion['loot']:
                 dirty |= adv_mask(4,44)
         dirty = adv_world(draw, view, motion, dirty)
-        hud = (not previous or view[4:] != previous[0][4:] or previous[1]['card']
+        hud = (not previous or previous[1]['card']
                or motion['portrait'] != previous[1]['portrait'])
+        if not hud:
+            for i in range(4, len(view)):
+                if view[i] != previous[0][i]:
+                    hud = True
+                    break
         moving = not adv_game.blank and not hud and view[1] != previous[0][1]
         if not dirty and not hud and not moving:
             return
@@ -467,9 +501,20 @@ def adv_sound(vm):
             pass
 
 
-def adv_start(vm, offset=0, room=None, flags=None):
-    global adv_origin
+def adv_start(vm, offset=0, room=None, flags=None, button=None):
+    if adv_file is not None:
+        adv_stop(vm)
+    try:
+        return adv_open(vm, offset, room, flags, button)
+    except:
+        adv_stop(vm)
+        raise
+
+
+def adv_open(vm, offset, room, flags, button):
+    global adv_origin, adv_collect_at
     adv_origin = offset
+    adv_collect_at = 8192
     global adv_file, adv_game, adv_index, adv_stage, adv_canvas, adv_buffer, adv_held, adv_last, adv_tick
     if int(vm.draw.size.x) != 320 or int(vm.draw.size.y) != 320:
         return False
@@ -492,7 +537,7 @@ def adv_start(vm, offset=0, room=None, flags=None):
         # Only the right side is blank. Keep the portrait on the left intact.
         adv_prompt_art = bytearray(240*16)
         adv_file.seek(adv_origin + adv_index[30]+320*32)
-        adv_file.readinto(adv_buffer)
+        adv_read_into(adv_buffer)
         for row in range(16):
             adv_prompt_art[row*240:(row+1)*240] = adv_buffer[row*320+80:(row+1)*320]
         adv_marks = [framebuf.FrameBuffer(bytearray(adv_asset(adv_index[33]+110*i,110)),11,10,framebuf.GS8)
@@ -501,15 +546,16 @@ def adv_start(vm, offset=0, room=None, flags=None):
     adv_palette = framebuf.FrameBuffer(bytearray((227, 0, 255)), 3, 1, framebuf.GS8)
     if room is not None:
         info['flow'] = True
-    adv_game = Game(adv_story, stem+'.sav', info)
+    adv_game = Game(adv_story, stem+'.sav', info, room)
     if room is not None:
-        adv_game.move(room)
         adv_game.flags = list(flags or ())
-        adv_game.title = False
-        adv_game.menu = []
-        adv_held = vm.button
+        adv_held = adv_key(vm.button if button is None else button)
     adv_paint(vm.draw)
     return True
+
+
+def adv_key(key):
+    return key if 0 <= key <= 4 else adv_keys.get(key, -1)
 
 
 # picocalc_keys.py supplies the pressed key until its matching release.
@@ -520,7 +566,7 @@ def adv_run(vm, button=None):
     if key == BUTTON_BACK:
         vm.back()
         return
-    k = key if 0 <= key <= 4 else adv_keys.get(key, -1)
+    k = adv_key(key)
     now = ticks_ms()
     prior, adv_held = adv_held, k
     if k < 0 and adv_game.pose in (1, 2, 3, 7, 8, 9) and (button is not None or ticks_diff(now, adv_last) >= 140):
@@ -548,7 +594,10 @@ def adv_stop(vm):
     global adv_letters, adv_palette, adv_marks
     global adv_rail_art, adv_prompt_art
     adv_rail_art = adv_prompt_art = adv_letters = adv_palette = adv_marks = None
-    if adv_file:
-        adv_file.close()
+    global _FONT
+    _FONT = {}
+    file = adv_file
     adv_file = adv_game = adv_canvas = adv_buffer = adv_layers = adv_lens = adv_base = adv_previous = None
+    if file is not None:
+        file.close()
     gc.collect()

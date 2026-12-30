@@ -2047,7 +2047,12 @@ std::optional<Asset> Workspace::waitForBlender() {
     dock.show();
     cancelBlender->setFocus();
     message("In Blender’s right sidebar (N), choose Studio → Send to Studio. Cancel leaves Blender open.");
-    return Blender::edit(std::move(draft), *progress, *cancelBlender);
+    const auto source = library.value(currentKey).pack();
+    return Blender::edit(draft, *progress, *cancelBlender, [&, key=currentKey, stamp=revision] {
+        return currentKey == key && revision == stamp && library.value(key).pack() == source &&
+               (!hasTarget || !targetCurrent || targetCurrent()) &&
+               state.doc.compile("Draft", false).pack() == draft.pack();
+    });
 }
 
 void Workspace::editInBlender() {
@@ -2089,6 +2094,8 @@ void Workspace::saveAsset() {
         if (!keepStaleBake()) return;
         auto asset = state.doc.compile(name->text(), bb);
         scope = apply->isEnabled() ? Apply(apply->currentIndex()) : LibraryOnly;
+        if (scope != LibraryOnly && targetCurrent)
+            require(targetCurrent(), "The original object changed. Save as a new asset or reopen the object.");
         if (scope!=LibraryOnly && validateAssignment) {
             auto issue=validateAssignment(scope==All,bb);
             if (!issue.isEmpty()) throw issue;

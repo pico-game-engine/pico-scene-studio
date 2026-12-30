@@ -169,6 +169,8 @@ void Editor::scanProblems() {
                                             : logic::sceneGraph(scene.nodeLayout,rows,kind);
     issues=graphIssues(graph,scene);
     issues+=projectIssues(project,file,scene,library,nodeEditor->flowEditor->draft());
+    if(sceneChangedOnDisk())
+        issues.append({Issue::General,"Current scene","File changed on disk. Use Save as… to keep both copies."});
     const bool failureRow=!lastFailure.isEmpty() && (externalFailure || (!nodeEditor->blockingIssue().isEmpty() && issues.isEmpty()));
     if(failureRow)
         issues.prepend({Issue::General,retryLabel,lastFailure});

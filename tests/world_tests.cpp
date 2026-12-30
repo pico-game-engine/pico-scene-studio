@@ -1,4 +1,7 @@
 #include "appearance.hpp"
+#include "play_collision.hpp"
+#include "tile_workspace.hpp"
+#include <QVBoxLayout>
 #include "viewport.hpp"
 #include "prefabs.hpp"
 #include "world_editor.hpp"
@@ -105,6 +108,39 @@ static void exportHeaders(const QDir &output, const QString &models)
     }
     Scene city;
     CHECK(generateCityWorld(city, assets).isEmpty());
+    using pico_studio::GridKind;
+    CHECK(validateCity(city).isEmpty());
+    auto duplicate = city;
+    duplicate.objects.append(city.objects.first());
+    CHECK(validateCity(duplicate).contains("occupied"));
+    duplicate.objects.last().placement->col = 6;
+    CHECK(!validateCity(duplicate).isEmpty());
+    for (int axis : {0, 1})
+    {
+        const pico_studio::CityPlacement hill{GridKind::Road, 4 + (axis == 0), 4 + (axis == 1), axis, 4};
+        const pico_studio::CityPlacement lot{GridKind::Lot, 4, 4, 19};
+        Scene edge;
+        int last;
+        CHECK(placeCity(edge, assets, hill, false, -1, last).isEmpty());
+        CHECK(placeCity(edge, assets, lot, false, -1, last).contains("overlaps"));
+        CHECK(last == -1 && edge.objects.size() == 1);
+        CHECK(placeCity(edge, assets, hill, false, -1, last).contains("occupied"));
+        edge.objects.clear();
+        CHECK(placeCity(edge, assets, lot, false, -1, last).isEmpty());
+        CHECK(placeCity(edge, assets, hill, false, -1, last).contains("overlaps"));
+        auto &object = edge.objects.first();
+        object.editor->locked = true;
+        const auto corner = object.position;
+        CHECK(!placeCity(edge, assets, {GridKind::Lot, -5, -5, 0}, false, 0, last).isEmpty());
+        CHECK(last == -1 && edge.objects.first().position == corner);
+        object.editor->locked = false;
+        CHECK(placeCity(edge, assets, {GridKind::Lot, -5, -5, 0}, false, 0, last).isEmpty());
+        // Synthetic meshes live in the fixture library. Persist the grid references only.
+        CHECK(deserialize(serialize(edge), assets, restored, error));
+        CHECK(restored.objects.first().position == edge.objects.first().position);
+        CHECK(restored.objects.first().scale == edge.objects.first().scale);
+        CHECK(restored.objects.first().angle == edge.objects.first().angle);
+    }
     city.rules.append(QJsonArray{"start", "always", "", "stream", "24"});
     const auto stats = write("City", city);
     ActorRoom desktop;
@@ -130,6 +166,51 @@ int main(int argc, char **argv)
     {
         GameplayReplay::run(QDir(app.arguments()[2]));
         return 0;
+    }
+    // A damaged checkpoint must leave the live inventory and journal intact.
+    {
+        PlayState state;
+        QSet<QString> bag{"Key"};
+        state.objectives["quest"] = "Find the door";
+        const auto saved = state.snapshot(bag);
+        CHECK(state.restore(saved, bag));
+        for (auto field : {"bag", "counters", "keys", "objectives", "timers"})
+        {
+            auto broken = saved;
+            broken[field] = QJsonObject{{"Key", 1.5}};
+            CHECK(!state.restore(broken, bag));
+            CHECK(state.snapshot(bag) == saved);
+        }
+    }
+    {
+        auto game = TileGame::starter();
+        game.resizeMap(64, 64);
+        game.initArt();
+        game.layers[0] = QStringList(64, QString(64, '8'));
+        game.sound = false;
+        QWidget toolbar;
+        new QVBoxLayout(&toolbar);
+        int edits = 0;
+        TileWorkspace workspace(game, [&]{ ++edits; }, nullptr, &toolbar);
+        workspace.resize(640, 640);
+        workspace.show();
+        QApplication::processEvents();
+        auto *board = workspace.inputTarget();
+        QTest::mousePress(board, Qt::LeftButton, {}, board->rect().center());
+        game.resizeMap(32, 32);
+        workspace.refresh();
+        QTest::mouseRelease(board, Qt::LeftButton, {}, board->rect().center());
+        CHECK(edits == 0 && game.rows.size() == 32);
+        game.layers[0].detach();
+        for (int i = 0; i < 10; ++i) {
+            workspace.togglePlay();
+            QTest::keyClick(board, Qt::Key_Return);
+            CHECK(workspace.liveState() && !game.layers[0].isDetached());
+            workspace.liveState()->counters["previous"] = 1;
+            workspace.stop();
+            CHECK(!workspace.liveState() && game.layers[0].isDetached());
+            CHECK(workspace.flowState()["counters"].toObject().isEmpty());
+        }
     }
     // A ground shadow used to request 989 contiguous bytes during inflate.
     // Check actual exported payloads, including a partial final batch.
@@ -158,6 +239,22 @@ int main(int argc, char **argv)
     QString project = QFINDTESTDATA("../examples/Beacon Run - Harbor/Beacon Run - Harbor.picoproject");
     QString file, error;
     CHECK(projectOpeningScene(project, file).isEmpty());
+    Scene blocked;
+    blocked.spawn = {0, 0};
+    blocked.objects = {{"crate", {0, 0}}};
+    const auto target = blocked.objects.first().id.toString(QUuid::WithoutBraces);
+    CHECK(!playerStartError(blocked, assets).isEmpty());
+    blocked.rules.append(QJsonArray{"start", "always", "", "passable", target});
+    CHECK(playerStartError(blocked, assets).isEmpty());
+    blocked.rules.append(QJsonArray{"start", "always", "", "solid", target});
+    CHECK(!playerStartError(blocked, assets).isEmpty());
+    blocked.rules = {};
+    blocked.rules.append(QJsonArray{"start", "always", "", "toggleSolid", target});
+    CHECK(playerStartError(blocked, assets).isEmpty());
+    blocked.objects.first().event.trigger = "touch";
+    CHECK(!playerStartError(blocked, assets).isEmpty());
+    blocked.objects.first().asset = "absent";
+    CHECK(playerStartError(blocked, assets).contains("Missing asset"));
     Scene harbor;
     CHECK(readSceneFile(file, assets, harbor).isEmpty());
     PlayWorld world;

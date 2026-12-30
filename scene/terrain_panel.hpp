@@ -14,18 +14,19 @@ class SelectionView;
 class TerrainPanel : public QDockWidget {
   public:
     TerrainPanel(QWidget *parent, const Scene &scene, const Library &library);
+    void resetDrafts();
     void sync(int selected=-1);
     int current() const;
     void choose(int index);
     void promptSave();
     QTabWidget *editorTabs() const { return tabs; }
     std::function<void(int)> select;
-    std::function<void(QString)> saveAsset;
+    std::function<QString(QString)> saveAsset;
     std::function<void(Terrain)> add;
     void watch(SelectionView *view);
     std::function<void(Terrain,bool,bool)> replace;
     std::function<void(bool)> snap;
-    std::function<void(int,int,QString)> bake;
+    std::function<QString(int,int,QString)> bake;
     std::function<void(bool,int,int,double,double,double)> scatter;
     void stopBrush();
   private:
@@ -33,6 +34,9 @@ class TerrainPanel : public QDockWidget {
     const Library &library;
     QComboBox *instances;
     std::weak_ptr<Object::EditorState> active;
+    QHash<QUuid,Terrain> drafts; // settings only, never retain a mesh
+    QUuid activeId;
+    bool syncing=false;
     QTabWidget *tabs;
     QComboBox *preset, *resolution, *brush, *material, *source;
     QSpinBox *seed, *widthBox, *depthBox, *elevation, *roughness, *frequency, *water;

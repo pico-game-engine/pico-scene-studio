@@ -188,7 +188,7 @@ def label(token):
 
 
 class Game:
-    def __init__(self, read, slot, info=None):
+    def __init__(self, read, slot, info=None, room=None):
         self.info = info or {}
         configure_font(self.info.get('lettering', {}))
         self.story = self.info.get('story', {})
@@ -207,7 +207,7 @@ class Game:
         self.branch = None
         self.read = read
         self.slot = slot
-        self.title = not self.blank or bool(self.story)
+        self.title = room is None and (not self.blank or bool(self.story))
         self.mode = ""
         self.flags = []
         self.pending = []
@@ -220,20 +220,29 @@ class Game:
         self.pickup = self.reward = self.traveler = -1
         self.elapsed = 0
         self.loot = []
-        self.move(self.info.get('start', 0), 100 if not self.blank else 42)
+        if room is None:
+            self.move(self.info.get('start', 0), 100 if not self.blank else 42)
+        else:
+            self.move(room)
         if self.title:
             self.choose(self.info.get('title', 'A Slightly Dead King'), ['New game', 'Continue', 'Controls'], 'title')
 
     def move(self, room, x=42):
+        # Read the destination before retiring the current room and its cues.
+        if room < 0 or ('ids' in self.info and room not in self.info['ids']):
+            raise ValueError("Missing adventure room")
+        gc.collect()
+        place = self.read(room if room < 8 else room+5)
+        if not isinstance(place, dict) or not isinstance(place.get('cast'), list):
+            raise ValueError("Invalid adventure room")
         self.branch = None
         self.film = self.reward_film = None
         self.shot = {}
         self.room = room
         self.x, self.y = x, 215
         self.pose = self.step = 0
-        self.place = None
-        gc.collect()
-        self.place = self.read(room if room < 8 else room+5)
+        self.place = place
+        self.path, self.transfer = [], None
         if self.blank:
             self.cast = ['Character '+str(i+1) for i in range(10)]
             for actor in self.place['cast']:
@@ -680,7 +689,8 @@ class Game:
             for i in range(1, speed+1):
                 u, v = x+dx*i//distance, y+dy*i//distance
                 if not self.floor(u, v):
-                    self.active = self.queue = None
+                    self.active = self.queue = self.transfer = None
+                    self.path, self.walking = [], False
                     self.branch = self.reward_film = None
                     self.talk(self.player + ": I can't get there.")
                     return
@@ -763,12 +773,15 @@ class Game:
         self.talk("No hint available yet.")
 
     def checkpoint(self, load):
+        global _read_save, _write_save
         try:
             if not self.slot:
                 raise ValueError()
+            # Packaged players embed these helpers. Import only in standalone Python.
+            if "_write_save" not in globals():
+                from save_slot import _read_save, _write_save
             if load:
-                with open(self.slot) as f:
-                    version, room, x, y, flags = json.load(f)
+                version, room, x, y, flags = _read_save(self.slot)
                 if (version != 'king1' or type(room) != int or room not in self.info.get('ids', range(8))
                     or type(x) != int or not 22 <= x <= 298 or type(y) != int or not 56 <= y <= 234
                     or type(flags) != list or not all(type(v) == str and v for v in flags)):
@@ -781,12 +794,13 @@ class Game:
                 if 'exposed' in flags and 'called' not in flags:
                     flags.append('called')
                 self.y, self.flags, self.title = y, flags, False
-                self.menu = []
+                self.menu, self.pages, self.pending, self.loot = [], [], [], []
+                self.pickup = self.reward = self.traveler = -1
+                self.completed = False
             else:
-                with open(self.slot, 'w') as f:
-                    json.dump(['king1', self.room, self.x, self.y, self.flags], f)
+                _write_save(self.slot, ['king1', self.room, self.x, self.y, self.flags])
                 self.talk("Progress saved." if self.blank else "Pip: Progress saved. Even the embarrassing bits.")
-        except (OSError, ValueError, TypeError):
+        except (OSError, ValueError, TypeError, IndexError, KeyError):
             self.talk(self.player + (": No usable save." if load else ": I couldn't write the save."))
 
     def select(self):
@@ -1039,7 +1053,7 @@ class Game:
 
 
 
-    def motion(self):
+    def motion(self, render_only=False):
         # Pose 0 is Pip, 1 is the room, 6..15 match the cast art numbers.
         # Never advance story state, consume a key or delay movement for a pose.
         t, age = self.clock, self.age
@@ -1083,7 +1097,11 @@ class Game:
                 walks = 8 if actor==12 else 4 if actor in (7,8) else 0
                 frame = 5+walks+2*(mood-1)+int(frame in (3,4))
             poses.append(frame)
-        rise, offsets, front, points, events = {}, {}, [], {}, []
+        rise, offsets = {}, {}
+        # The device compositor already has the layer order. Only Studio
+        # and inspection clients need the authored marks and state labels.
+        if not render_only:
+            front, points, events, states = [], {}, [], {}
         for loop in self.place.get('loops', ()):
             if len(loop)>2 and loop[2] in self.flags:
                 poses.append(-1)
@@ -1102,7 +1120,7 @@ class Game:
             if len(loop) > 3:
                 layer = loop[3]
                 actor = len(poses)-1
-                if layer.get('front'):
+                if not render_only and layer.get('front'):
                     front.append(actor)
                 w, h = layer['size']
                 x, y = layer['at']
@@ -1113,9 +1131,9 @@ class Game:
                     left = (left+w+t*layer['drift']) % (320+w)-w
                 offsets[actor] = left-x+w//2
                 rise[actor] = rise.get(actor, 0) + h-py
-                if m.get('points'):
+                if not render_only and m.get('points'):
                     points[actor] = {k:[left+p[0], y-py+p[1]] for k,p in m['points'].items()}
-                if m.get('event') and not phase:
+                if not render_only and m.get('event') and not phase:
                     events.append([actor, m['event']])
         elapsed = self.elapsed
         if self.traveler == 8 and elapsed < 10:
@@ -1132,7 +1150,7 @@ class Game:
             step = t%44
             poses[12] = (5 if step<6 else 9) + step%4
             offsets[12] = min(step, 12-step)*3
-        mirrored, states = [], {}
+        mirrored = []
         anim = shot.get('animation')
         mood_cue = shot.get('expression')
         if self.director or self.active or self.positions or anim or mood_cue:
@@ -1169,7 +1187,8 @@ class Game:
                     state, frame = anim[1], anim[2]
                 if react:
                     state, frame = mood_cue[1], mood_cue[2]
-                states[actor] = state
+                if not render_only:
+                    states[actor] = state
                 face = profile.get('facing', 'auto') if profile else 'auto'
                 left = (self.facing.get(actor) if face == 'auto' else face) == 'left'
                 walks = 8 if actor == 12 else 4 if actor in (7, 8) else 0
@@ -1209,11 +1228,11 @@ class Game:
                     px = w-px
                 offsets[actor] = offsets.get(actor, 0) + w//2-px
                 rise[actor] = h-py
-            if 'points' in mark:
+            if not render_only and 'points' in mark:
                 left = x-w//2+offsets.get(actor, 0)
                 top = y-h+rise.get(actor, 0)
                 points[actor] = {k:[left+(w-1-p[0] if actor in mirrored else p[0]), top+p[1]] for k,p in mark['points'].items()}
-            if mark.get('event'):
+            if not render_only and mark.get('event'):
                 events.append([actor, mark['event']])
         if 'actor' in shot:
             actor, lift = shot['actor']
@@ -1252,12 +1271,15 @@ class Game:
         focus = []
         if self.menu and self.mode == 'map' and self.cursor < len(self.menu)-1:
             focus = self.place['look'][self.cursor][:2]
-        return dict(shot=shot, poses=poses, offsets=offsets, rise=rise, front=front,
-                    mirrored=mirrored, states=states, busy=bool(self.active),
-                    points=points, events=events, bag=icons, card=card, focus=focus,
-                    face=face, portrait=portrait, reactions=moods, spell=poses[2] if spell else -1,
-                    speech=speech,
-                    loot=self.loot if elapsed < 12 else [])
+        motion = {'shot':shot, 'poses':poses, 'offsets':offsets, 'rise':rise,
+                  'mirrored':mirrored, 'bag':icons, 'card':card, 'focus':focus,
+                  'face':face, 'portrait':portrait, 'speech':speech,
+                  'loot':self.loot if elapsed < 12 else []}
+        if not render_only:
+            motion.update(front=front, states=states, busy=bool(self.active),
+                          points=points, events=events, reactions=moods,
+                          spell=poses[2] if spell else -1)
+        return motion
 
     def restored(self):
         # Reveal the restored king as he feels his face, before the toast ends.

@@ -175,6 +175,16 @@ def _sample_grid(n, heights, x, z):
     return .01*(d*(x+z-1)+b*(1-z)+c*(1-x))
 
 
+def _terrain_bytes(encoded, expected):
+    try:
+        data = _unpack(encoded)
+    except (ValueError, OSError, TypeError, IndexError):
+        raise ValueError("Damaged terrain data")
+    if len(data) != expected:
+        raise ValueError("Incomplete terrain data")
+    return data
+
+
 def _terrain_chunk(grid, colors, index=None, row=None):
     # Shared sample grid, native render mesh per chunk, no triangle colliders.
     n, width, depth, side, rise, heights, meshes = grid
@@ -216,7 +226,8 @@ def _terrain_chunk(grid, colors, index=None, row=None):
     meshes.append((((x0+side*.5)/n-.5)*width, ((z0+side*.5)/n-.5)*depth, mesh))
 
 
-def _draw_terrain(direction, source=None):
+def _draw_terrain(direction, source=None, half_view=None):
+    global _cache_left
     order = []
     for index, (ox, oz, base, cs, sn, grid) in enumerate(_terrain):
         n, width, depth, side, _, _, meshes = grid
@@ -225,31 +236,59 @@ def _draw_terrain(direction, source=None):
         fx = cs*direction.x+sn*direction.y
         fz = cs*direction.y-sn*direction.x
         reach = .5*side/n*(abs(fx)*width+abs(fz)*depth)
+        # Test the whole chunk against both side planes before any SD seek.
+        # The native projection uses screen height as its focal length.
+        if half_view is not None:
+            span = .5*side/n*(abs(fz)*width+abs(fx)*depth)
+            margin = span + reach*half_view
         eye = Vector(x*_LAND_SCALE, z*_LAND_SCALE)
         aim = Vector(fx, fz)
         height = (_eye_height-base)*_LAND_SCALE
         for i, (cx, cz, mesh) in enumerate(meshes):
             distance = (cx-x)*fx+(cz-z)*fz
             if distance+reach > 0:
+                if half_view is not None and abs((cz-z)*fx-(cx-x)*fz) > distance*half_view+margin:
+                    continue
                 order.append((-distance, index, i, mesh, eye, aim, height))
     order.sort()
     for _, index, slot, mesh, eye, aim, height in order:
         if isinstance(mesh, int):
-            source.seek(mesh)
-            colors = _unpack(json.loads(source.readline()[7:])[0])
+            # Copies use the same local mesh and a different camera. Room data
+            # offsets are unique across terrain and other geometry batches.
+            offset = mesh
+            cached = _mesh_cache.get(offset)
+            if cached is not None and not isinstance(cached, bytes):
+                _level.render_3d_sprite(cached, eye, aim, height)
+                continue
             grid = _terrain[index][5]
+            side = grid[3]
+            colors = cached
+            if colors is None:
+                source.seek(offset)
+                line = source.readline()
+                if not line.startswith(b"#@land ") or not line.endswith(b"\n"):
+                    raise ValueError("Missing terrain chunk")
+                colors = _terrain_bytes(json.loads(line[7:])[0], 4*side*side)
             mesh = _terrain_chunk(grid, colors, slot)
+            if mesh is None and _mesh_cache:
+                _mesh_cache.clear()
+                _cache_left = 0
+                collect()
+                mesh = _terrain_chunk(grid, colors, slot)
             if mesh is None:
                 # A fragmented heap may have room for a row but not a full
                 # 128-triangle patch. Keep the SD colors and draw far rows first.
                 collect()
-                side = grid[3]
                 rows = range(side-1,-1,-1) if aim.y>0 else range(side)
                 for row in rows:
                     strip = _terrain_chunk(grid, colors, slot, row)
                     _level.render_3d_sprite(strip, eye, aim, height)
                     del strip
                 continue
+            cost = 256 + 128*side*side
+            if cost <= _cache_left:
+                _mesh_cache[offset] = mesh
+                _cache_left -= cost
         _level.render_3d_sprite(mesh, eye, aim, height)
 
 
@@ -266,17 +305,31 @@ def _capture():
 
 def _restore(data, vm):
     global _x, _z, _heading, _eye_height, _inside, _prompt, _profile
+    from math import isfinite
     room = data["room"]
-    x,z,angle = map(float,data["pose"])
+    x,z,angle = data["pose"]
+    if not all(isfinite(n) for n in (x,z,angle)):
+        raise ValueError()
     done = {tuple(p) for p in data["done"]}
     inside = set(data["inside"])
     gates = {int(i):max(0,min(int(t),300000)) for i,t in data["gates"]}
     arena = data["arena"]
     if room not in ROOMS or max(abs(x),abs(z))>100000:
         raise ValueError()
+    dynamic = data.get("dynamic",[[],[]])
+    if len(dynamic) not in (2,4) or any(type(rows)!=list for rows in dynamic):
+        raise ValueError()
+    for row in dynamic[0]:
+        if (len(row) not in (7,8,9) or type(row[0])!=int or row[0]<0 or type(row[1])!=int
+                or type(row[5])!=bool or type(row[6])!=list or not all(isfinite(n) for n in row[2:5]+row[7:])):
+            raise ValueError()
+    tools = data.get("tools")
+    if tools is not None and (not _rt or len(tools) not in (19,21)):
+        raise ValueError()
     if arena:
         shield, score, hp = arena[:3]
-        if not _arena or len(hp)!=len(_arena.rivals):
+        if (not _arena or len(hp)!=len(_arena.rivals) or len(arena) not in (3,5)
+                or not all(isfinite(n) for n in arena[:2]+hp+arena[3:])):
             raise ValueError()
     _done.clear()
     _done.update(done)
@@ -286,11 +339,11 @@ def _restore(data, vm):
         _hidden.add(i)
         _open_targets[i] = ticks_add(now,duration)
     _x, _z, _heading, _inside, _prompt = x, z, angle, inside, ""
-    _restore_actors(data.get("dynamic",[[],[]]))
+    _restore_actors(dynamic)
     if data.get("profile"):
         _profile = _Profile()
-    if _rt and data.get("tools"):
-        _rt.restore(data["tools"])
+    if tools:
+        _rt.restore(tools)
     _done.update(done)
     _eye_height = _eye_offset + (_rt.feet if _rt and _rt.gravity else _ground_at(_x,_z))
     if _rt and _rt.avatar>=0:
@@ -358,13 +411,24 @@ def _revisit(data):
 def _read_room(name, scenery=False):
     global _ground, _x, _z, _heading, _eye_offset, _objects, _logic, _arena, _batches
     grids = []
+    grid = None
+    color_budget = None
+    expected_objects = None
     # Seek directly to this room's records on SD.
     with open(_DATA_FILE, "rb") as source:
         source.seek(ROOMS[name])
         while True:
             offset = source.tell()
             line = source.readline()
+            if not line.startswith(b"#@") or not line.endswith(b"\n"):
+                raise ValueError("Missing or incomplete room data")
+            if grid is not None and not line.startswith(b"#@heights ") and not line.startswith(b"#@land "):
+                if filled != len(grid[5]) or len(grid[6]) != chunks or not line.startswith(b"#@terrain "):
+                    raise ValueError("Incomplete terrain grid")
+                grid = None
             if line == b"#@end\n":
+                if expected_objects is not None and next_object != expected_objects:
+                    raise ValueError("Incomplete room object list")
                 break
             tag, raw = line[2:].split(b" ", 1)
             if scenery and tag in (b"obstacle", b"event", b"rules"):
@@ -388,6 +452,7 @@ def _read_room(name, scenery=False):
                 next_object += 1
             if tag == b"start":
                 next_object = 0
+                expected_objects = row[4]
                 if scenery:
                     continue
                 _x, _z, degrees, _eye_offset, count = row
@@ -400,14 +465,34 @@ def _read_room(name, scenery=False):
             elif tag == b"obstacle":
                 _obstacles.append(row)
             elif tag == b"grid":
+                if (len(row) != 5 or row[0] not in (8,16,32) or row[3] != 8 or
+                        row[1] <= 0 or row[2] <= 0 or row[4] <= 0):
+                    raise ValueError("Invalid terrain grid")
                 grid = row + [bytearray(2*(row[0]+1)**2), []]
                 grids.append(grid)
+                filled = 0
+                chunks = (row[0]//row[3])**2
+                # Retain at most one full 32x32 color map from the validation
+                # pass. Leave room for the rest of the scene and skip cutscene sets.
+                if color_budget is None:
+                    color_budget = 4096 if _sd_stream and not scenery and mem_free() >= 98304 else 0
             elif tag == b"heights":
-                data = _unpack(row[1])
-                grid[5][row[0]:row[0]+len(data)] = data
+                if grid is None or row[0] != filled or filled >= len(grid[5]):
+                    raise ValueError("Invalid terrain height offset")
+                data = _terrain_bytes(row[1], min(1024, len(grid[5])-filled))
+                grid[5][filled:filled+len(data)] = data
+                filled += len(data)
             elif tag == b"land":
-                _terrain_chunk(grid, offset if _sd_stream else _unpack(row[0]))
+                if grid is None or filled != len(grid[5]) or len(grid[6]) >= chunks:
+                    raise ValueError("Unexpected terrain chunk")
+                colors = _terrain_bytes(row[0], 4*grid[3]*grid[3])
+                _terrain_chunk(grid, offset if _sd_stream else colors)
+                if color_budget >= len(colors):
+                    _mesh_cache[offset] = colors
+                    color_budget -= len(colors)
             elif tag == b"terrain":
+                if len(row) != 6 or not 0 <= row[5] < len(grids):
+                    raise ValueError("Missing terrain grid")
                 row[5] = grids[row[5]]
                 _terrain.append(row)
             elif tag == b"rules":
@@ -1049,7 +1134,7 @@ def _draw_scene(draw, source=None):
     if _ground:
         render_batches(_ground)
     if _terrain:
-        _draw_terrain(direction, source)
+        _draw_terrain(direction, source, .5*size.x/size.y)
     views = _sprite_views(draw, direction.x, direction.y) if _billboards else []
     if _models:
         _model_views(views,direction.x,direction.y)
@@ -1218,4 +1303,6 @@ def stop(vm):
     _game = None
     _mesh_cache.clear()
     _clear_actors()
+    if _rt:
+        _rt.__init__()
     collect()

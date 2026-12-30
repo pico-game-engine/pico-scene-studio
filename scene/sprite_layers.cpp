@@ -1,5 +1,6 @@
 #include "sprite_studio.hpp"
 #include <QPainter>
+#include <QHash>
 #include <algorithm>
 
 namespace sprites {
@@ -92,10 +93,15 @@ void Sequence::flatten() {
 }
 Obj Sequence::document() const {
     Array times,stack;
+    QHash<qint64,QString> encoded;
     for(int n:holds)times.append(n);
     auto write=[&](const Layer &item){
         Array cells;
-        for(const auto &cell:item.cells)cells.append(encode(cell));
+        for(const auto &cell:item.cells) {
+            auto &png=encoded[cell.cacheKey()];
+            if(png.isEmpty())png=encode(cell);
+            cells.append(png);
+        }
         stack.append(Obj{{"name",item.name},{"visible",item.visible},{"cells",cells}});
     };
     if(layers.isEmpty())write({"Base",frames});
@@ -126,6 +132,9 @@ QString Sequence::restore(const Obj &object) {
         out.holds<<raw.toInt();
     }
     QSize size=fresh?QSize():frames.first().size();
+    // Copies of the same cell share pixels until painted. Discard the lookup
+    // table with this import so replacing the source cannot retain stale frames.
+    QHash<QString,QImage> decoded;
     for(auto raw:stack) {
         const auto data=raw.toObject();
         Layer item{data["name"].toString(),{},data["visible"].toBool()};
@@ -133,7 +142,9 @@ QString Sequence::restore(const Obj &object) {
         if(!validName(item.name) || !data["visible"].isBool() || cells.size()!=times.size())
             return "Check layer name, visibility and frame count.";
         for(auto cell:cells) {
-            auto image=decode(cell.toString(),size);
+            const auto png=cell.toString();
+            auto &image=decoded[png];
+            if(image.isNull())image=decode(png,size);
             if(image.isNull() || (fresh && (image.width()>128 || image.height()>128)))return "Invalid layer image.";
             size=image.size();
             item.cells.append(image);
@@ -186,7 +197,7 @@ QString Sequence::modify(int &index,const Obj &args) {
             if(!args["visible"].isBool())return "Choose whether to show the layer.";
             layers[layer].visible=args["visible"].toBool();
         } else if(op!="selectLayer")return "Unknown layer operation.";
-        flatten();
+        if(op!="selectLayer" && op!="renameLayer" && op!="addLayer")flatten();
         return {};
     }
     const bool structure=QStringList{"blank","duplicate","reverse","moveFrame","remove"}.contains(op);

@@ -9,12 +9,16 @@
 #include <QTimer>
 #include <QWidget>
 #include <cstdio>
+#include <cstring>
+#include <QHash>
 #ifdef Q_OS_WIN
 #include <windows.h>
 #include <io.h>
 #include <fcntl.h>
 #else
-#include <poll.h>
+#include <QSocketNotifier>
+#include <cerrno>
+#include <csignal>
 #include <unistd.h>
 #endif
 
@@ -116,7 +120,7 @@ static Array catalogue(bool ui) {
     add("scene.new","Open an empty standalone 3D scene if all edits have been saved.","revision:integer");
     add("city.inspect","Inspect grid addresses, object IDs, model availability and allowed choices.");
     add("city.import","Import the standard city .sprite3d models from a workspace folder into the session. saveToLibrary=true persists them.","revision:integer path ?preview:boolean ?saveToLibrary:boolean");
-    add("city.place","Place a road, lot or block, or edit an existing road or lot by ID. Use axis X or Z for roads and lot 1–20 for buildings. Choice is a zero-based index.","revision:integer kind col:integer row:integer ?axis ?lot:integer ?choice:integer ?id ?preview:boolean");
+    add("city.place","Place a road, lot or block, or edit an existing road or lot by ID. Use axis X or Z for roads and lot 1–20 for buildings. Choice is a zero-based index. Preview terrainChanges for affected IDs and sample counts.","revision:integer kind col:integer row:integer ?axis ?lot:integer ?choice:integer ?id ?preview:boolean");
     add("city.full","Generate a standalone city using available models. Preview counts first. Requires confirm=true and saved edits.","revision:integer ?preview:boolean ?confirm:boolean");
     add("scene.open","Open an existing .picoscene in this workspace.","path");
     add("scene.inspect","Return editable scene JSON, including tile art, transforms, events and rules.");
@@ -153,7 +157,8 @@ static Array catalogue(bool ui) {
     add("terrain.generate","Generate terrain or replace the specified surface. Settings include preset index, seed, width, depth, cells (8/16/32), frequency, water, roughness and elevation.","revision:integer ?id ?settings:object ?preview:boolean");
     add("terrain.sculpt","Apply a brush at world x,z. Paint uses a material index. Flatten uses target height.","revision:integer id brush x:number z:number ?radius:number ?strength:number ?target:number ?material:integer ?preview:boolean");
     add("terrain.scatter","Scatter an asset or its category on dry terrain, using reproducible placement and one Undo step.","revision:integer id asset ?category:boolean ?seed:integer ?count:integer ?low:number ?high:number ?slope:number ?preview:boolean");
-    add("terrain.save","Save terrain to your user library and associate this instance. Requires confirm=true. Undo restores the instance only.","revision:integer id name ?preview:boolean ?confirm:boolean");
+    add("terrain.save","Save terrain to your library and associate this instance. Supply both column and row (zero-based) to bake a static 8x8 mesh instead. Requires confirm=true. Undo restores the instance only.","revision:integer id name ?column:integer ?row:integer ?preview:boolean ?confirm:boolean");
+    add("terrain.snap","Snap free props by UUID to the highest terrain. Set align=true for Align to Slope. Billboards stay upright. Returns the resulting transforms.","revision:integer ids:array ?align:boolean ?preview:boolean");
     add("scene.place","Place an asset at x,z in the active 3D room.","revision:integer asset x:number z:number");
     add("tiles.actor","Add, update or remove a tile actor by unique signal name. Actor fields: name, x, y, behavior (still, horizontal, vertical, chase, navigate, route), route ([[x,y],...] 1–32 points), radius (0–64 pursuit cells), pace (1–16 steps), damage (0–100), pixels (64 palette digits). Inspect live positions with play.inspect.","revision:integer operation actor:object ?preview:boolean");
     add("tiles.inspect","Read the map, goal, objective, displayed goalText, layers, player start, sprite pixels, blocking playError, nonblocking goalWarning and available brushes. For rhythm charts inspect linked, startClip, shiftClip and timing. Request bar 1–128 at speed 50, 75 or 100 to get practice notes and a clip for midi.render.","?bar:integer ?speed:integer");
@@ -251,14 +256,23 @@ static QString validate(const Object &schema,const Object &args) {
 }
 
 class Server : public QObject {
-    Array tools;
+    const Array tools;
+    QHash<QString,Object> schemas;
     Handler dispatch;
     QByteArray buffer;
-    bool initialized=false,discard=false;
+    bool initialized=false,discard=false,closed=false;
+    const bool interactive;
+    void disconnected() {
+        closed=true;
+        // A headless client cannot answer a close confirmation. Keep any
+        // recovery copy intact and never overwrite a scene on disconnect.
+        if(interactive)QCoreApplication::quit();
+        else QCoreApplication::exit(0);
+    }
     void send(const Object &response) {
         auto bytes=QJsonDocument(response).toJson(QJsonDocument::Compact)+'\n';
         if(std::fwrite(bytes.constData(),1,bytes.size(),stdout)!=size_t(bytes.size()) || std::fflush(stdout))
-            QCoreApplication::quit();
+            disconnected();
     }
     void request(const QByteArray &line) {
         QJsonParseError parse;
@@ -272,6 +286,11 @@ class Server : public QObject {
         if(parse.error) return fail(-32700,"Invalid JSON");
         if(body["jsonrpc"]!="2.0" || !body["method"].isString()) return fail(-32600,"Invalid request");
         if(id.isUndefined()) return;
+        if(!id.isString() && !(id.isDouble() && id.toInteger()==id.toDouble())) {
+            response["id"]=QJsonValue::Null;
+            return fail(-32600,"Invalid request ID");
+        }
+        if(body.contains("params") && !body["params"].isObject()) return fail(-32602,"Expected params object");
         const auto method=body["method"].toString();
         const auto params=body["params"].toObject();
         Object result;
@@ -287,8 +306,7 @@ class Server : public QObject {
         else if(method=="tools/call") {
             auto name=params["name"].toString();
             auto args=params["arguments"].toObject();
-            Object schema;
-            for(const auto tool:tools) if(tool.toObject()["name"]==name) schema=tool.toObject()["inputSchema"].toObject();
+            const auto schema=schemas.value(name);
             if(schema.isEmpty()) return fail(-32602,"Unknown tool");
             auto issue=validate(schema,args);
             if(!issue.isEmpty() || (params.contains("arguments") && !params["arguments"].isObject()))
@@ -301,40 +319,61 @@ class Server : public QObject {
         send(response);
     }
     void read() {
-        // Poll without blocking Qt or running an editor operation on a worker.
+        if(closed)return;
         char chunk[65536];
 #ifdef Q_OS_WIN
         DWORD available=0;
-        if(!PeekNamedPipe(GetStdHandle(STD_INPUT_HANDLE),nullptr,0,nullptr,&available,nullptr)) return QCoreApplication::quit();
+        if(!PeekNamedPipe(GetStdHandle(STD_INPUT_HANDLE),nullptr,0,nullptr,&available,nullptr)) return disconnected();
         if(!available) return;
         int n=_read(0,chunk,qMin<DWORD>(sizeof(chunk),available));
 #else
-        pollfd input{0,POLLIN,0};
-        if(poll(&input,1,0)<=0) return;
         auto n=::read(0,chunk,sizeof(chunk));
-        if(n<0 && errno==EINTR) return;
+        if(n<0 && (errno==EINTR || errno==EAGAIN)) return;
 #endif
-        if(n<=0) return QCoreApplication::quit();
-        for(int i=0;i<n;++i) {
-            if(chunk[i]=='\n') {
+        if(n<=0) return disconnected();
+        constexpr qsizetype limit=32*1024*1024;
+        const char *from=chunk,*end=chunk+n;
+        while(from<end && !closed) {
+            const auto newline=static_cast<const char *>(std::memchr(from,'\n',end-from));
+            const auto count=(newline?newline:end)-from;
+            if(!discard) {
+                if(count>limit-buffer.size()) {
+                    buffer.clear();
+                    discard=true;
+                    send({{"jsonrpc","2.0"},{"id",QJsonValue::Null},
+                          {"error",Object{{"code",-32700},{"message","Request exceeds 32 MiB"}}}});
+                } else buffer.append(from,count);
+            }
+            if(!newline)break;
+            from=newline+1;
+            if(!std::exchange(discard,false)) {
                 auto line=std::exchange(buffer,{});
-                const bool skip=std::exchange(discard,false);
-                if(!skip && !line.trimmed().isEmpty()) request(line);
-            } else if(!discard) {
-                if(buffer.size()>=32*1024*1024) {buffer.clear();discard=true;request("{");}
-                else buffer.append(chunk[i]);
+                if(!line.trimmed().isEmpty()) request(line);
             }
         }
     }
 public:
-    Server(QWidget *window,Handler handler,bool ui):QObject(window),tools(catalogue(ui)),dispatch(handler) {
+    Server(QWidget *window,Handler handler,bool ui):QObject(window),tools(catalogue(ui)),dispatch(handler),interactive(ui) {
+        for(const auto tool:tools) {
+            const auto entry=tool.toObject();
+            schemas.insert(entry["name"].toString(),entry["inputSchema"].toObject());
+        }
 #ifdef Q_OS_WIN
         _setmode(0,_O_BINARY);
         _setmode(1,_O_BINARY);
-#endif
         auto *timer=new QTimer(this);
         connect(timer,&QTimer::timeout,this,[this]{read();});
         timer->start(10);
+#else
+        // Handle a missing reader through send(), including pipelined requests.
+        std::signal(SIGPIPE,SIG_IGN);
+        auto *input=new QSocketNotifier(0,QSocketNotifier::Read,this);
+        connect(input,&QSocketNotifier::activated,this,[this,input]{
+            input->setEnabled(false);
+            read();
+            if(!closed)input->setEnabled(true);
+        });
+#endif
     }
 };
 void serve(QWidget *window,Handler handler,bool ui) {new Server(window,handler,ui);}

@@ -2,6 +2,7 @@
 import atexit
 import hashlib
 import json
+import math
 from pathlib import Path
 import struct
 import sys
@@ -41,14 +42,21 @@ class STUDIO_OT_send(bpy.types.Operator):
             triangles, warnings = bridge.collect_triangles(
                 context, context.selected_objects, default_extra=0, texture_uvs=uvs,
                 color_mode="PRESERVE" if textured else "AUTO")
+            if not triangles:
+                raise ValueError("Select a mesh with at least one triangle.")
             if len(triangles) > 2048:
                 raise ValueError(f"{len(triangles)} triangles selected. Reduce to 2,048 or fewer.")
-            if any(abs(x) > 1e6 for t in triangles for x in t.coordinates):
+            if any(not math.isfinite(x) or abs(x) > 1e6 for t in triangles for x in t.coordinates):
                 raise ValueError("Vertex coordinates exceed the Studio limit.")
             if mapped:
-                if any(abs(x) > 1e6 for row in uvs for x in row):
+                if len(uvs) != len(triangles):
+                    raise ValueError("Every triangle needs UV coordinates.")
+                if any(not math.isfinite(x) or abs(x) > 1e6 for row in uvs for x in row):
                     raise ValueError("UV coordinates exceed the Studio limit.")
                 (root / "edited.uv").write_bytes(b"".join(struct.pack("<6f", *row) for row in uvs))
+            else:
+                # A failed, mapped send may have left this file behind before a retry.
+                (root / "edited.uv").unlink(missing_ok=True)
             bridge.write_atomic(root / "edited.sprite3d", bridge.encode(triangles), backup=False)
             close = not bpy.app.background and context.window_manager.studio_close_after_send
             if close:

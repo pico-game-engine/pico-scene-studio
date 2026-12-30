@@ -823,7 +823,7 @@ QByteArray pack(const Obj &story) {
 }
 
 QByteArray source(bool device) {
-    auto code=bytes(":/scene/king.py")+'\n'+bytes(device ? ":/scene/king_device.py" : ":/scene/king_desktop.py");
+    auto code=bytes(":/scene/save_slot.py")+'\n'+bytes(":/scene/king.py")+'\n'+bytes(device ? ":/scene/king_device.py" : ":/scene/king_desktop.py");
     if(device) code+="\nstart,run,stop=adv_start,adv_run,adv_stop\n"+bytes(":/scene/picocalc_keys.py");
     return code;
 }
@@ -855,7 +855,7 @@ struct Player : DesktopPython {
     QString issue, task;
     void start(const Obj &story,const QString &slot,bool sprites=false,bool debug=false) {
         task=debug ? "Debug Scene" : "Desktop Play";
-        auto program=debug ? bytes(":/scene/king.py")+'\n'+bytes(":/scene/king_debug.py") : source(false);
+        auto program=debug ? bytes(":/scene/save_slot.py")+'\n'+bytes(":/scene/king.py")+'\n'+bytes(":/scene/king_debug.py") : source(false);
         QStringList args{slot};
         if(sprites) args<<"--sprites";
         if(current && current->start>=0) args<<"--room"<<QString::number(current->start);

@@ -106,6 +106,7 @@ print(json.dumps([seed, speech, [glyph(i).hex() for i in range(95)], motion]))
     for(auto raw:letters) {
         auto pixels=QByteArray::fromHex(raw.toString().toLatin1());
         bytes+=pixels.size();
+        if(pixels.isEmpty() || pixels.size()%20)return "Incomplete glyph in font preview.";
         int w=pixels.size()/20;
         QImage data(reinterpret_cast<const uchar*>(pixels.constData()),w,20,w,QImage::Format_Indexed8);
         auto glyph=data.copy();
@@ -121,7 +122,10 @@ print(json.dumps([seed, speech, [glyph(i).hex() for i in range(95)], motion]))
     for(auto line:speech[3].toArray()) {
         auto words=line.toString();
         int w=0;
-        for(auto c:words)w+=sprites[c.unicode()-32].width();
+        for(auto c:words) {
+            if(c.unicode()<32 || c.unicode()>126)return "Invalid glyph in font preview.";
+            w+=sprites.at(c.unicode()-32).width();
+        }
         int x=qBound(4,speech[0].toInt()-w/2,316-w);
         for(auto c:words) {
             const auto &glyph=sprites.at(c.unicode()-32);

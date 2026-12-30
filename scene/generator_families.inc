@@ -373,14 +373,37 @@ Mesh familyParts(const QJsonObject &r, Clip *rig) {
 Mesh familyMesh(const QJsonObject &r) { return familyParts(r,nullptr); }
 
 Mesh graphMesh(const QJsonObject &r) {
-    auto nodes=r["nodes"].toArray();
+    const auto nodes=r["nodes"].toArray();
     Builder out(r["seed"].toInt());
     const auto palette=styleColors(0);
+    // Keep sibling and random draw order. Primitives vary in tint only, and
+    // embedded recipes share a seed. Other catalog parts get a seed per copy.
+    QVector<QVector<int>> children(nodes.size()+1);
+    QVector<Mesh> snapshots(nodes.size());
+    for (int i=0;i<nodes.size();++i) {
+        const auto n=nodes.at(i).toObject();
+        children[n["parent"].toInt()].append(i);
+        auto sub=n["recipe"].toObject();
+        const auto source=n["source"].toString();
+        const auto *g=catalogSource(source);
+        auto &part=snapshots[i];
+        if (!g) {
+            if (source!="Group") primitive(part,source,1,{},0);
+            continue;
+        }
+        if (sub.isEmpty()) continue;
+        sub["seed"]=r["seed"];
+        part=g->build(sub);
+        if (sub.value("finish").toInt()) {
+            sub["style"]=0;
+            applyStyle(part,sub);
+        }
+    }
     std::function<void(int,QMatrix4x4)> emitChildren = [&](int parent,QMatrix4x4 base) {
-        for(int i=0;i<nodes.size();++i) {
-            auto n=nodes.at(i).toObject();
-            if(n["parent"].toInt()!=parent)continue;
+        for(int i:children.at(parent)) {
+            const auto n=nodes.at(i).toObject();
             auto source=n["source"].toString();
+            const auto *g=catalogSource(source);
             auto val=[&](QString k){return float(n[k].toDouble());};
             for(int j=0;j<n["copies"].toInt();++j) {
                 QMatrix4x4 local=base;
@@ -390,22 +413,15 @@ Mesh graphMesh(const QJsonObject &r) {
                 local.translate(x,val("y"),z);
                 local.rotate(val("turn"),0,1,0);
                 local.scale(val("width"),val("height"),val("depth"));
-                Mesh part;
-                if(auto *g=catalogSource(source)) {
-                    auto sub=n["recipe"].toObject();
-                    if (sub.isEmpty()) sub=g->defaults(int(out.rng()%1000000));
-                    else sub["seed"]=r["seed"];
-                    part=g->build(sub);
-                    if (sub["finish"].toInt()) {
-                        sub["style"]=0;
-                        applyStyle(part,sub);
-                    }
-                } else if(source!="Group") primitive(part,source,1,{},out.tint(Parts::wood,1+.12f*out.noise()));
+                const auto tint=!g && source!="Group" ? out.tint(Parts::wood,1+.12f*out.noise()) : 0;
+                const Mesh part=g && snapshots.at(i).isEmpty()
+                    ? g->build(g->defaults(int(out.rng()%1000000))) : snapshots.at(i);
                 int start=out.mesh.size(), material=n["material"].toInt();
                 float shade=1+.065f*out.noise();
                 for(auto face:part) {
                     if(face.mate>=0) face.mate+=start;
                     if(material) face.color=out.tint(QColor(palette[material-1].toString()).rgb(),shade);
+                    else if (!g) face.color=tint;
                     for(auto &v:face.v) {
                         v.p=local.map(v.p);
 

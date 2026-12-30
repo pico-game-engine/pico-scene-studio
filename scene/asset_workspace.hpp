@@ -49,6 +49,7 @@ class Workspace : public QMainWindow {
     void editInBlender();
     void startGenerator();
     std::function<void(QJsonObject)> useRecipe;
+    std::function<bool()> targetCurrent;
     QString companionKey;
     QString detailProfile="Standard";
     SceneRibbon *generatorRibbon = nullptr, *meshRibbon = nullptr;

@@ -225,7 +225,9 @@ CanvasPanel::CanvasPanel(QMainWindow *host, const QString &title, const QString 
             if (dock && visible && !hiddenDockSize.isEmpty()) {
                 const QSize previous = hiddenDockSize;
                 hiddenDockSize = {};
-                QTimer::singleShot(0, dock, [this, previous] { restoreDockExtent(previous); });
+                QTimer::singleShot(0, dock, [this, owner=dock, previous] {
+                    if (dock == owner && toggle->isChecked()) restoreDockExtent(previous);
+                });
             }
             syncVisibility();
         }
@@ -247,7 +249,9 @@ CanvasPanel::CanvasPanel(QMainWindow *host, const QString &title, const QString 
 
 QRect CanvasPanel::workspaceBounds() const {
     QRect area = host->rect();
-    int top = host->menuBar()->geometry().bottom();
+    // menuBar() would replace a custom menu widget while measuring the window.
+    const auto *menu = host->menuWidget();
+    int top = menu && !menu->isHidden() ? menu->geometry().bottom() : 0;
     for (auto *bar : host->findChildren<QToolBar *>(QString(), Qt::FindDirectChildrenOnly))
         if (!bar->isHidden() && host->toolBarArea(bar) == Qt::TopToolBarArea)
             top = qMax(top, bar->geometry().bottom());
@@ -376,7 +380,9 @@ void CanvasPanel::dockAt(Qt::DockWidgetArea area, bool restoreLayout) {
         host->resizeDocks(docks, sizes, side ? Qt::Horizontal : Qt::Vertical);
         // A tile canvas can claim all spare height on the first layout pass.
         if (position == Position::Studio && !side)
-            QTimer::singleShot(0, dock, [this, extent] { restoreDockExtent({width(), extent}); });
+            QTimer::singleShot(0, dock, [this, owner=dock, extent] {
+                if (dock == owner && toggle->isChecked()) restoreDockExtent({width(), extent});
+            });
     }
 }
 
@@ -646,7 +652,8 @@ void CanvasPanel::restore(const QVariantMap &values) {
     placed = values.value("placed").toBool();
     if (!placed && position == Position::Library && panelSize == QSize(248, 354))
         panelSize = QSize(296, 486);
-    setCollapsed(values.value("collapsed").toBool());
+    const bool savedCollapsed = values.value("collapsed").toBool();
+    if (autoCollapsed || collapsed != savedCollapsed) setCollapsed(savedCollapsed);
     const int area = values.value("dockArea").toInt();
     if (area == Qt::LeftDockWidgetArea || area == Qt::RightDockWidgetArea ||
         area == Qt::TopDockWidgetArea || area == Qt::BottomDockWidgetArea) {

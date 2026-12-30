@@ -69,35 +69,69 @@ void applyCityPlacement(Object &obj, const CityPlacement &p) {
         obj.scale = {b.facing%2 ? b.depth : b.width, b.height, b.facing%2 ? b.width : b.depth};
     }
 }
-static QString placementConflict(const Scene &scene, const CityPlacement &p, int skip, int end) {
-    for (int i = 0; i < end; ++i) {
-        const auto &other = scene.objects[i].placement;
-        if (i == skip || !other) continue;
-        if (p.sameAddress(*other)) return cityLabel(p) + " is already occupied.";
-        if (p.kind == other->kind) continue;
-        const auto &lot = p.kind == GridKind::Lot ? p : *other;
-        const auto &road = p.kind == GridKind::Road ? p : *other;
-        if (overlapsHill(lot, road)) return cityLabel(lot) + " overlaps the bank of " + cityLabel(road) + ".";
+namespace {
+// A street can only affect the two blocks beside it. Store the scene index
+// plus one so that zero-initialization leaves every address unoccupied.
+struct CityIndex {
+    int addresses[11][11][22]{};
+
+    int &at(const CityPlacement &p) {
+        return addresses[p.col+5][p.row+5][p.kind == GridKind::Road ? p.index : 2+p.index];
     }
-    return {};
+
+    QString conflict(const Scene &scene, const CityPlacement &p) {
+        if (at(p)) return cityLabel(p) + " is already occupied.";
+        int first = 0;
+        auto check = [&](CityPlacement neighbour) {
+            if (!neighbour.valid()) return;
+            const int n = at(neighbour);
+            if (!n || (first && first <= n)) return;
+            const auto &other = *scene.objects.at(n-1).placement;
+            if (p.kind == GridKind::Lot ? overlapsHill(p,other) : overlapsHill(other,p)) first = n;
+        };
+        if (p.kind == GridKind::Lot) {
+            check({GridKind::Road,p.col,p.row,0});
+            check({GridKind::Road,p.col+1,p.row,0});
+            check({GridKind::Road,p.col,p.row,1});
+            check({GridKind::Road,p.col,p.row+1,1});
+        } else if (roadShape(p) == RoadShape::Hill) {
+            for (int i=0; i<20; ++i) {
+                check({GridKind::Lot,p.col,p.row,i});
+                check({GridKind::Lot,p.col-(p.index==0),p.row-(p.index==1),i});
+            }
+        }
+        if (!first) return {};
+        const auto &other = *scene.objects.at(first-1).placement;
+        return cityLabel(p.kind==GridKind::Lot ? p : other) + " overlaps the bank of " +
+               cityLabel(p.kind==GridKind::Road ? p : other) + ".";
+    }
+
+    QString load(const Scene &scene, int skip=-1) {
+        for (int i=0; i<scene.objects.size(); ++i) {
+            const auto &p = scene.objects.at(i).placement;
+            if (i==skip || !p) continue;
+            if (!p->valid()) return "Invalid city placement.";
+            const auto issue = conflict(scene,*p);
+            if (!issue.isEmpty()) return issue;
+            at(*p) = i+1;
+        }
+        return {};
+    }
+};
 }
 
 QString validateCity(const Scene &scene) {
-    for (int i = 0; i < scene.objects.size(); ++i) {
-        if (!scene.objects[i].placement) continue;
-        const auto error = placementConflict(scene, *scene.objects[i].placement, -1, i);
-        if (!error.isEmpty()) return error;
-    }
-    return {};
+    return CityIndex{}.load(scene);
 }
 
 static QString applyPlacements(Scene &scene, const Library &library, const QVector<CityPlacement> &placements,
                                bool generate, int index, int &last) {
+    CityIndex grid;
+    if (auto issue = grid.load(scene,index); !issue.isEmpty()) return issue;
     for (const auto &placement : placements) {
-        if (generate && std::any_of(scene.objects.cbegin(), scene.objects.cend(), [&](const Object &obj) {
-                return obj.placement && obj.placement->sameAddress(placement);
-            })) continue;
-        const auto conflict = placementConflict(scene, placement, index, scene.objects.size());
+        if (!placement.valid()) return "Invalid city placement.";
+        if (generate && grid.at(placement)) continue;
+        const auto conflict = grid.conflict(scene,placement);
         if (!conflict.isEmpty()) {
             if (generate && placement.kind == GridKind::Lot) continue;
             return conflict;
@@ -124,6 +158,7 @@ static QString applyPlacements(Scene &scene, const Library &library, const QVect
             original=std::move(obj);
         }
         last = index < 0 ? scene.objects.size()-1 : index;
+        grid.at(placement) = last+1;
     }
     return {};
 }
@@ -131,6 +166,12 @@ static QString applyPlacements(Scene &scene, const Library &library, const QVect
 QString placeCity(Scene &scene, const Library &library, CityPlacement p, bool block, int index, int &last) {
     last = -1;
     if (!p.valid() || index < -1 || index >= scene.objects.size()) return "Invalid city placement.";
+    if (block && (p.kind!=GridKind::Lot || index>=0)) return "Choose a block address.";
+    if (index>=0) {
+        const auto &target = scene.objects.at(index);
+        if (!target.selectable() || !target.placement || target.placement->kind!=p.kind)
+            return "Choose an unlocked placement of the same kind.";
+    }
     QVector<CityPlacement> placements;
     if (block) {
         placements = {{GridKind::Road,p.col,p.row,0}, {GridKind::Road,p.col+1,p.row,0},
@@ -143,6 +184,7 @@ QString placeCity(Scene &scene, const Library &library, CityPlacement p, bool bl
     Scene updated = scene;
     const auto error = applyPlacements(updated, library, placements, block, index, last);
     if (error.isEmpty()) scene = std::move(updated);
+    else last = -1;
     return error;
 }
 

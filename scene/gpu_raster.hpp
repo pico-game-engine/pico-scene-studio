@@ -28,7 +28,7 @@ public:
         std::array<float, 4> depth, uv01, uv2;
         std::array<qint32, 4> material, texture, bounds;
     };
-    void append(const Triangle &triangle, int left, int top, int right, int bottom);
+    void append(const Triangle &triangle);
     int textureOffset(const quint16 *mesh, const quint8 *sprite, int width, int height);
     bool finish(QImage &image, QVector<int> &ids, QVector<float> &depths, bool orthographic);
 
@@ -45,7 +45,6 @@ private:
     QSize size;
     int columns = 0;
     QVector<Triangle> triangles;
-    QVector<QVector<quint32>> tiles;
     QVector<quint32> pixels, offsets, indices;
     QHash<const void *, int> textures;
     qsizetype entries = 0;

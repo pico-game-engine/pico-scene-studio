@@ -3,6 +3,7 @@
 #include <QSettings>
 #include "adventure_debug.hpp"
 #include "cutscene_editor.hpp"
+#include "cutscene_playback.hpp"
 #include "sprite_studio.hpp"
 #include <QContextMenuEvent>
 #include <QClipboard>
@@ -57,6 +58,26 @@ static QWidget *spritePage(QString title={}) {
 }
 
 static void checkSpriteAnimator() {
+    // All 128 cells share blank pixels until a paint operation detaches one.
+    sprites::Sequence sheet,restored;
+    if(!sprites::create(sheet,{{"width",128},{"height",128},{"count",16}},{}).isEmpty())qFatal("Sheet setup");
+    int frame=15;
+    for(int layer=1;layer<8;++layer)
+        if(!sheet.modify(frame,{{"action","addLayer"}}).isEmpty())qFatal("Layer setup");
+    if(!restored.restore(sheet.document()).isEmpty())qFatal("Sheet restore");
+    if(restored.cell(15).cacheKey()!=restored.cell(0).cacheKey())qFatal("Duplicate cells decoded again");
+    const auto previous=restored.frames[frame].cacheKey();
+    if(!restored.modify(frame,{{"action","selectLayer"},{"layer",0}}).isEmpty() ||
+       !restored.modify(frame,{{"action","renameLayer"},{"name","Base 2"}}).isEmpty() ||
+       restored.frames[frame].cacheKey()!=previous)qFatal("Layer metadata recomposited the sheet");
+    if(!restored.modify(frame,{{"pixels",QJsonArray{QJsonArray{127,127,"#ff0000"}}}}).isEmpty() ||
+       restored.frames[15].pixelColor(127,127)!=QColor(Qt::red) ||
+       restored.frames[0].pixelColor(127,127).alpha()!=0 ||
+       restored.layers[7].cells[15].pixelColor(127,127).alpha()!=0)qFatal("Painting bled into another cell");
+    const auto saved=restored.document();
+    if(restored.modify(frame,{{"action","selectLayer"},{"layer",8}}).isEmpty() ||
+       restored.modify(frame,{{"through",16},{"hold",4}}).isEmpty() ||
+       restored.document()!=saved)qFatal("Invalid layer or frame changed the sprite");
     author::Document model;
     author::primitive(model.mesh,"Box",1,{},0xff45);
     model.clip.poses.append(model.clip.poses.first());
@@ -393,6 +414,27 @@ static void checkSingleFrameClips() {
 }
 
 static void checkCinema(const QString &manifest,const QJsonObject &room) {
+    QJsonArray frames;
+    for(int t=31;t>=0;--t)
+        frames.append(QJsonArray{t*1900,"camera",t,-t,1.5,t*10,1});
+    frames.append(QJsonArray{1900,"message","First"});
+    frames.append(QJsonArray{1900,"message","Second"});
+    QJsonObject sequence{{"name","Long"},{"duration",60000},{"frames",frames}};
+    const cutscene::Plan reference(sequence);
+    cutscene::Playback playback;
+    const auto &active=playback.load(sequence);
+    if(active.cues!=reference.cues)qFatal("Simultaneous cue order changed");
+    for(int at:{0,60000,12345,1900,1899,0,58900}) {
+        QStringList unused;
+        const auto expected=KeyPose::sample(reference.tracks["camera"],at,at,unused);
+        const auto actual=cutscene::Playback::sample(active.tracks["camera"],at);
+        if(actual.point!=expected.point || actual.yaw!=expected.yaw || actual.height!=expected.height)
+            qFatal("Camera changed on seek");
+    }
+    sequence["frames"]=QJsonArray{QJsonArray{0,"player",1,2,0,0,1}};
+    playback.load(sequence);
+    if(!playback.cues.isEmpty() || playback.tracks.contains("camera") || !playback.tracks.contains("player"))
+        qFatal("Replacement kept previous tracks");
     studio_nodes::CutscenePane pane(nullptr);
     pane.resize(1120,380);
     bool stale=false;

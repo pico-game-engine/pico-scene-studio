@@ -1844,6 +1844,40 @@ bool PlayState::restore(const QJsonObject &data, QSet<QString> &items)
     if (data["version"] != 1 || !data["bag"].isObject() || !data["counters"].isObject() ||
         !data["flags"].isArray() || !data["seed"].isDouble())
         return false;
+    // Reject malformed optional fields before coercion can silently reset
+    // progress. Missing fields are still allowed for earlier saves.
+    for (auto key : {"objectives", "keys", "visits", "roomTools", "motion", "timers", "solid", "hud"})
+        if (data.contains(key) && !data[key].isObject())
+            return false;
+    for (auto key : {"remember", "profile", "musicPaused", "musicOnce"})
+        if (data.contains(key) && !data[key].isBool())
+            return false;
+    for (auto key : {"tracked", "music"})
+        if (data.contains(key) && !data[key].isString())
+            return false;
+    for (auto key : {"objectives", "keys", "hud"})
+        for (auto value : data[key].toObject())
+            if (!value.isString())
+                return false;
+    for (auto key : {"flags", "zones", "hidden", "disabled"})
+    {
+        if (data.contains(key) && !data[key].isArray())
+            return false;
+        for (auto value : data[key].toArray())
+            if (!value.isString() || value.toString().isEmpty())
+                return false;
+    }
+    for (auto value : data["bag"].toObject())
+        if (value.toInt() < 1 || value.toInt() > 999999)
+            return false;
+    for (auto value : data["counters"].toObject())
+        if (!value.isDouble() || value.toDouble() != value.toInt())
+            return false;
+    for (auto value : data["solid"].toObject())
+        if (!value.isBool())
+            return false;
+    if (data["seed"].toInt(-1) < 0 || data["seed"].toInt() > 65535)
+        return false;
     PlayState fresh;
     fresh.controls.project = controls.project;
     const auto journal = data["objectives"].toObject();
@@ -1863,10 +1897,14 @@ bool PlayState::restore(const QJsonObject &data, QSet<QString> &items)
     fresh.hp = std::clamp(data["hp"].toInt(100), 0, fresh.maxHp);
     const auto widgets = data["hud"].toObject();
     for (auto it = widgets.begin(); it != widgets.end(); ++it)
-        if (checkOperand("hud", it.value().toString()).isEmpty())
-            fresh.hud[it.key()] = it.value().toString();
-    if (checkOperand(data["musicOnce"].toBool() ? "musicOnce" : "music", data["music"].toString()).isEmpty())
-        fresh.music = data["music"].toString();
+    {
+        if (!checkOperand("hud", it.value().toString()).isEmpty())
+            return false;
+        fresh.hud[it.key()] = it.value().toString();
+    }
+    fresh.music = data["music"].toString();
+    if (!fresh.music.isEmpty() && !checkOperand(data["musicOnce"].toBool() ? "musicOnce" : "music", fresh.music).isEmpty())
+        return false;
     fresh.roomMusic = qBound(-1, data["roomMusic"].toInt(-1), 1);
     fresh.musicSerial = musicSerial + 1;
     fresh.effectSerial = effectSerial + 1;

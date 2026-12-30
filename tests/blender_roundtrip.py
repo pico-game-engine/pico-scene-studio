@@ -36,6 +36,8 @@ def check(executable, width, height, mapped=True, add_map=False, interactive=Fal
         original = (source / "library/crate.sprite3d").read_bytes()
         mesh = root / "draft.sprite3d"
         mesh.write_bytes(original)
+        if not (mapped or add_map):
+            (root / "edited.uv").write_bytes(b"stale map from a failed send")
         if mapped:
             (root / "draft.sprite3d.uv").write_bytes(struct.pack("<2f", .25, .625) * (len(original) // 40 * 3))
         if width:

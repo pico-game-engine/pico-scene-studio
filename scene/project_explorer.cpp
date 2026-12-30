@@ -57,7 +57,7 @@ QString ProjectExplorer::organize(const Obj &request,Obj &result) {
     const auto group=request["group"].toString(),parent=request["parent"].toString();
     const auto name=request["name"].toString().trimmed();
     auto disk=header(manifest);
-    if(disk["version"]!=1 || disk["explorer"].toObject()!=layoutData)
+    if(disk["version"]!=1 || !matches(projectScenes(manifest),disk))
         return "Project changed. Refresh Project Explorer first.";
     const bool back=op=="undo",forward=op=="redo";
     auto next=layoutData;
@@ -361,7 +361,7 @@ void ProjectExplorer::refreshLevel(const Scene &scene,const Library &library) {
     }
 }
 
-QJsonObject ProjectExplorer::inspect(const Scene &scene,const Library &library,const Obj &flowGraph) const {
+QJsonObject ProjectExplorer::inspect(const Scene &scene,const Library &library,const Obj &flowGraph,const QList<project_assets::Entry> *records) const {
     Arr items;
     auto addItem=[&](QString section,QString kind,QString name,Obj data={}) {
         data["section"]=section;data["kind"]=kind;data["name"]=name;
@@ -397,9 +397,12 @@ QJsonObject ProjectExplorer::inspect(const Scene &scene,const Library &library,c
             addItem("Prefabs","prefab",QFileInfo(path).completeBaseName(),{{"path",root.relativeFilePath(path)}});
         }
         if(!project_assets::projectId(manifest).isEmpty()) {
-            QList<project_assets::Entry> records;
-            project_assets::Store(root).inspect(rooms,records);
-            for(const auto &r:records) {
+            QList<project_assets::Entry> local;
+            if(!records) {
+                project_assets::Store(root).inspect(rooms,local);
+                records=&local;
+            }
+            for(const auto &r:*records) {
                 if(!r.issue.isEmpty() || r.id.isEmpty())continue;
                 const bool audio=r.kind=="music" || r.kind=="sound";
                 if(audio || r.kind=="model" || r.kind=="sprite" || r.kind=="ui" || r.kind=="animation" || r.kind=="group")
@@ -453,9 +456,12 @@ void ProjectExplorer::populate(const Arr &items) {
     tree->clear();
     remove->setEnabled(false);
     QMap<QString,QTreeWidgetItem*> sections,groups;
+    QMap<Mark,QIcon> icons;
     auto row=[&](QTreeWidgetItem *parent,QString name,Obj data,Mark icon){
         auto *item=new QTreeWidgetItem(parent,{name});
-        item->setData(0,Qt::UserRole,data);item->setIcon(0,QIcon(studio_icons::glyph(icon).pixmap(16,16)));
+        item->setData(0,Qt::UserRole,data);
+        if(!icons.contains(icon))icons.insert(icon,QIcon(studio_icons::glyph(icon).pixmap(16,16)));
+        item->setIcon(0,icons.value(icon));
         const auto kind=data["kind"].toString();
         auto flags=Qt::ItemIsEnabled|Qt::ItemIsSelectable;
         if(!manifest.isEmpty() && (kind=="level" || kind=="group"))flags|=Qt::ItemIsDragEnabled;

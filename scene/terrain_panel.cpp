@@ -6,11 +6,11 @@
 #include "draft_input.hpp"
 #include <QKeyEvent>
 #include <QLabel>
-#include <QMessageBox>
 #include <QMouseEvent>
 #include <QPushButton>
 #include <QRandomGenerator>
 #include <QScrollArea>
+#include <QScopedValueRollback>
 #include <QTabWidget>
 #include <QVBoxLayout>
 
@@ -101,14 +101,25 @@ TerrainPanel::TerrainPanel(QWidget *parent, const Scene &scene, const Library &l
         elevation->setValue(i==1 || i==5 ? 13 : 6);
         roughness->setValue(i==1 ? 75 : 45);
     });
-    auto generate = [this] {
+    auto settings = [this] {
         Terrain t;
         t.cells=8<<resolution->currentIndex();
         t.seed=seed->value(); t.preset=preset->currentIndex();
         t.width=widthBox->value(); t.depth=depthBox->value();
         t.elevation=elevation->value(); t.roughness=roughness->value();
         t.frequency=frequency->value(); t.water=water->value();
+        return t;
+    };
+    auto remember=[this,settings] {
+        if (!syncing) drafts.insert(activeId,settings());
+    };
+    for (auto *box : {seed,widthBox,depthBox,elevation,roughness,frequency,water})
+        connect(box,&QSpinBox::valueChanged,this,remember);
+    for (auto *box : {preset,resolution}) connect(box,&QComboBox::currentIndexChanged,this,remember);
+    auto generate=[this,settings] {
+        auto t=settings();
         t.generate();
+        drafts.remove(activeId);
         return t;
     };
     button(create,"Generate Terrain",[this,generate] { add(generate()); })->setObjectName("play");
@@ -149,10 +160,11 @@ TerrainPanel::TerrainPanel(QWidget *parent, const Scene &scene, const Library &l
         if(i<0)return;
         draft_input::text(this,"Bake Chunk to Library","Asset name",
             QString("Terrain %1-%2-%3").arg(this->scene.objects.at(i).terrain->seed).arg(x).arg(y),
-            [this,i,x,y,token=active.lock()](QString name)->QString{
-                if(current()!=i || token!=active.lock() || x!=column->value() || y!=row->value())
+            [this,i,x,y,id=activeId,token=active.lock(),grid=std::weak_ptr(this->scene.objects.at(i).terrain)](QString name)->QString{
+                if(current()!=i || token!=active.lock() || id!=this->scene.objects.at(i).id ||
+                   grid.lock()!=this->scene.objects.at(i).terrain || x!=column->value() || y!=row->value())
                     return "Terrain or chunk changed. Reopen Bake Chunk.";
-                bake(x,y,name);return {};
+                return bake(x,y,name);
             });
     });
     auto *props = page("Scatter");
@@ -173,7 +185,10 @@ TerrainPanel::TerrainPanel(QWidget *parent, const Scene &scene, const Library &l
     stats=hint({});
     layout->addWidget(stats);
     connect(tabs,&QTabWidget::currentChanged,this,[this]{ stopBrush(); });
-    connect(this,&QDockWidget::visibilityChanged,this,[this](bool visible){ if (!visible) stopBrush(); });
+    connect(this,&QDockWidget::visibilityChanged,this,[this](bool visible){
+        if (!visible) stopBrush();
+        else if (auto *field=focusWidget(); field && field->isVisible()) field->setFocus();
+    });
     sync();
 }
 
@@ -195,25 +210,38 @@ void TerrainPanel::promptSave() {
     auto &land=*scene.objects.at(i).terrain;
     draft_input::text(this,"Save Terrain to Library","Asset name",
         QString("%1 %2").arg(Terrain::presets().at(land.preset)).arg(land.seed),
-        [this,i,token=active.lock()](QString name)->QString{
-            if(current()!=i || token!=active.lock())return "Terrain changed. Reopen Save Terrain.";
-            saveAsset(name);return {};
+        [this,i,id=activeId,token=active.lock(),grid=std::weak_ptr(scene.objects.at(i).terrain)](QString name)->QString{
+            if(current()!=i || token!=active.lock() || id!=scene.objects.at(i).id || grid.lock()!=scene.objects.at(i).terrain)
+                return "Terrain changed. Reopen Save Terrain.";
+            return saveAsset(name);
         });
 }
 
+void TerrainPanel::resetDrafts() {
+    stopBrush();
+    drafts.clear();
+    active.reset();
+    activeId={};
+}
+
 void TerrainPanel::sync(int selected) {
+    QScopedValueRollback<bool> guard(syncing,true);
     QSignalBlocker block(instances);
     instances->clear();
     int index=-1;
     auto prior=active.lock();
+    QSet<QUuid> retained{QUuid{}};
     for (int i=0;i<scene.objects.size();++i) {
         const auto &obj=scene.objects[i];
-        if (!obj.terrain || !obj.selectable()) continue;
+        if (!obj.terrain) continue;
+        if (drafts.contains(obj.id)) retained.insert(obj.id);
+        if (!obj.selectable()) continue;
         const auto name=obj.asset=="terrain" ? Terrain::presets().at(obj.terrain->preset)
                                             : library.value(obj.asset).name;
         instances->addItem(QString("%1  #%2").arg(name).arg(i+1),i);
         if (index<0 || obj.editor==prior) index=i;
     }
+    drafts.removeIf([&](auto it){return !retained.contains(it.key());});
     if (instances->findData(selected)>=0) index=selected;
     instances->setCurrentIndex(instances->findData(index));
     instances->setEnabled(index>=0);
@@ -226,12 +254,15 @@ void TerrainPanel::sync(int selected) {
     tabs->setTabEnabled(1,land.active());
     tabs->setTabEnabled(2,land.active());
     clear->setEnabled(land.active());
-    preset->setCurrentIndex(land.preset);
-    seed->setValue(land.seed);
-    widthBox->setValue(land.width); depthBox->setValue(land.depth);
-    resolution->setCurrentIndex(land.cells==8 ? 0 : land.cells==16 ? 1 : 2);
-    roughness->setValue(land.roughness); elevation->setValue(land.elevation);
-    frequency->setValue(land.frequency); water->setValue(land.water);
+    activeId=index<0 ? QUuid{} : scene.objects[index].id;
+    const auto draft=drafts.constFind(activeId);
+    const auto &settings=draft==drafts.cend() ? land : draft.value();
+    preset->setCurrentIndex(settings.preset);
+    seed->setValue(settings.seed);
+    widthBox->setValue(settings.width); depthBox->setValue(settings.depth);
+    resolution->setCurrentIndex(settings.cells==8 ? 0 : settings.cells==16 ? 1 : 2);
+    roughness->setValue(settings.roughness); elevation->setValue(settings.elevation);
+    frequency->setValue(settings.frequency); water->setValue(settings.water);
     column->setMaximum(land.cells/Terrain::chunkCells-1);
     row->setMaximum(column->maximum());
     stats->setText(land.active() ? QString("%1 chunks · %2 triangles\n%3 bytes of height data")
@@ -270,8 +301,10 @@ bool TerrainPanel::eventFilter(QObject *watched, QEvent *event) {
         stroke=view;
         started=false;
     }
+    const auto hit=(e->type()==QEvent::MouseMove || (stroke==view && e->type()==QEvent::MouseButtonPress))
+        ? view->groundAt(e->position()) : std::nullopt;
     if (e->type()==QEvent::MouseMove) {
-        if (auto hit=view->groundAt(e->position()))
+        if (hit)
             view->terrainCursor=SelectionView::BrushCursor{{hit->x(),hit->z()},radius->value()};
         else view->terrainCursor.reset();
         view->update();
@@ -282,7 +315,7 @@ bool TerrainPanel::eventFilter(QObject *watched, QEvent *event) {
         view->editingGesture(false);
         return true;
     }
-    if (auto hit=view->groundAt(e->position())) {
+    if (hit) {
         QPointF p(hit->x(),hit->z());
         auto tool=Terrain::Brush(brush->currentIndex());
         if (started && (tool==Terrain::Stamp || QLineF(p,last).length()<radius->value()*.18)) return true;

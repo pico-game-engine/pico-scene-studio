@@ -52,6 +52,13 @@ def check(root):
         return output.getvalue().strip().splitlines()[-1]
 
     success = "STUDIO_VERIFIED " + identity(".py",data,assets)
+    # First install lost power after publishing the data, before the module.
+    game.parent.mkdir(parents=True)
+    sidecar.write_bytes(assets)
+    staged = game.with_suffix(".py.studio-new")
+    staged.write_bytes(b"partial")
+    assert install().startswith("STUDIO_CONFLICT ") and sidecar.read_bytes() == assets
+    staged.write_bytes(data)
     assert install() == success and game.read_bytes() == data and not old.exists()
     assert install() == success
     game.write_bytes(b"existing")
@@ -67,7 +74,34 @@ def check(root):
     assert install(existing, previous).startswith("STUDIO_ERROR ")
     assert old.read_bytes() == b"legacy" and game.read_bytes() == b"existing"
     upload.write_bytes(data)
+    save = game.with_suffix(".sav")
+    save.write_bytes(b"checkpoint")
+    sidecar.write_bytes(b"prior data")
+    existing = identity(".py", b"existing", b"prior data")
+    from os import rename
+
+    def fail_legacy(source, target):
+        if source == str(old):
+            raise OSError("legacy rename failed")
+        rename(source, target)
+
+    with patch("os.rename", fail_legacy):
+        assert "legacy rename failed" in install(existing, previous)
+    assert old.read_bytes() == b"legacy" and not backup.exists()
+    assert game.read_bytes() == b"existing" and sidecar.read_bytes() == b"prior data"
+    assert not list(game.parent.glob("*.studio-*"))
+
+    def fail_write(path, mode):
+        if str(path).endswith(".dat.studio-new"):
+            raise OSError(28, "No space left")
+        return io.open(path, mode)
+
+    with patch("builtins.open", fail_write):
+        assert "No space left" in install(existing, previous)
+    assert game.read_bytes() == b"existing" and sidecar.read_bytes() == b"prior data"
+    assert not list(game.parent.glob("*.studio-*"))
     assert install(existing, previous) == success
+    assert save.read_bytes() == b"checkpoint"
     assert backup.read_bytes() == b"legacy" and not old.exists()
     assert game.read_bytes() == data and install() == success
     assert sidecar.read_bytes() == assets
@@ -82,7 +116,6 @@ def check(root):
     (root/"data.bin").write_bytes(assets)
 
     # A failed final rename must restore both original files.
-    from os import rename
     def fail_commit(source, target):
         if source.endswith(".mpy.studio-new"):
             raise OSError("SD failure")
@@ -90,6 +123,20 @@ def check(root):
     with patch("os.rename", fail_commit):
         assert install(approved=changed,ext=".mpy").startswith("STUDIO_ERROR ")
     assert sidecar.read_bytes() == b"changed" and game.read_bytes() == data
+    def interrupted(source, target):
+        if source.endswith(".mpy.studio-new"):
+            raise KeyboardInterrupt
+        rename(source, target)
+    with patch("os.rename", interrupted):
+        try:
+            install(approved=changed, ext=".mpy")
+        except KeyboardInterrupt:
+            pass
+        else:
+            raise AssertionError("Interrupted upload reported success")
+    assert sidecar.read_bytes() == b"changed" and game.read_bytes() == data
+    assert not list(game.parent.glob("*.studio-*"))
+    assert save.read_bytes() == b"checkpoint"
     sidecar.unlink()
     original = identity(".py",data,None)
     assert install(ext=".mpy") == "STUDIO_CONFLICT " + original

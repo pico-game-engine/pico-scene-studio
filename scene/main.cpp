@@ -44,6 +44,7 @@
 #include "studio_tools.hpp"
 #include "world_editor.hpp"
 #include "terrain_panel.hpp"
+#include "terrain_edit.hpp"
 #include <QRandomGenerator>
 #include <QtMath>
 #include "studio_log.hpp"
@@ -197,6 +198,8 @@ class Editor : public QMainWindow {
     Library library = readLibrary();
     Scene scene;
     QString file, project;
+    QByteArray savedSceneHash;
+    bool sceneChangedOnDisk() const;
     void newProject(bool useCurrent, Starter starter = Starter::Room, QString folder = {},
                     const QJsonObject &metadata = {{"board","auto"}});
     PlayDebugger debugger;
@@ -225,7 +228,11 @@ class Editor : public QMainWindow {
     EditorSettings editorSettings() const {return {preferenceFlags,preferenceChoices,ribbon,audio,editShortcuts};}
     QString modelTargets(const QString &key, QUuid target, bool all, bool billboard, QList<int> &rows) const;
     void assignModel(const QString &saved,const QList<int> &rows);
+    void addTerrain(Terrain next);
     void replaceTerrain(int index,Terrain next,bool stroke,bool frame,bool gesture);
+    QString snapTerrain(const QSet<int> &props,bool align,bool preview,QJsonArray &result);
+    QString bakeTerrain(int index,int col,int row,const QString &name,bool preview,QString &key);
+    QHash<QUuid,std::shared_ptr<const Terrain>> dragSurfaces;
     QString saveTerrain(int index,const QString &name,QString &key);
     QString scatterTerrain(int index,const QString &key,bool category,int seed,int count,double low,double high,double slope,
                            bool preview,QJsonObject &report);
@@ -352,7 +359,7 @@ class Editor : public QMainWindow {
     SelectionView *gestureView = nullptr;
     bool graphAfterGesture = false;
     std::unique_ptr<SceneEdit> gestureEdit;
-    void beforeEdit(const QString &label, bool gesture = false);
+    void beforeEdit(const QString &label, bool gesture = false, int singleObject = -1);
     bool placeAsset(const QString &key, QVector3D point);
     int duplicateSelection(bool dragging,QJsonObject *preview=nullptr);
     QAction *duplicateAction, *deleteAction, *undo, *redo, *toggleSelection;
@@ -395,6 +402,7 @@ class Editor : public QMainWindow {
     void commitGameplay(const QJsonArray &rules, const QJsonArray &layout,
                         const std::optional<ArenaRules> &arena);
     QList<CanvasPanel *> panels;
+    bool arrangePending = false;
     void arrangePanels();
     bool eventFilter(QObject *watched, QEvent *event) override;
     void showEvent(QShowEvent *event) override;
@@ -514,8 +522,7 @@ class Editor : public QMainWindow {
     QDialog *pendingRoomTool() const;
     bool canReplace();
     void finishSave(const QString &path);
-    bool save(bool choose);
-    bool write(const QString &path, const QByteArray &bytes);
+    bool save(bool choose,QString *failure=nullptr);
     void exportHeader();
     void title();
 };
@@ -2036,12 +2043,12 @@ Editor::Editor() {
     positionField(y);
     positionField(z);
     connect(rotationX, &QDoubleSpinBox::valueChanged, this, [this](double v) {
-        beforeEdit("edit transform");
+        beforeEdit("edit transform",false,scene.objects.at(selected).terrain?-1:selected);
         scene.objects[selected].rotationX = v;
         edit();
     });
     connect(rotationZ, &QDoubleSpinBox::valueChanged, this, [this](double v) {
-        beforeEdit("edit transform");
+        beforeEdit("edit transform",false,scene.objects.at(selected).terrain?-1:selected);
         scene.objects[selected].rotationZ = v;
         edit();
     });
@@ -2050,7 +2057,7 @@ Editor::Editor() {
             if(selected==-1) {auto draft=scene;draft.heading=v;propertiesPanel->setPlayerStart(draft);}
             return;
         }
-        beforeEdit("edit transform");
+        beforeEdit("edit transform",false,scene.objects.at(selected).terrain?-1:selected);
         const Scene old=scene;
         scene.objects[selected].angle=v;
         const bool terrain=selected>=0 && scene.objects.at(selected).terrain;
@@ -2059,7 +2066,7 @@ Editor::Editor() {
     });
     for (int axis = 0; axis < 3; ++axis)
         connect(scale[axis], &QDoubleSpinBox::valueChanged, this, [this,axis](double v) {
-            beforeEdit("edit transform");
+            beforeEdit("edit transform",false,scene.objects.at(selected).terrain?-1:selected);
             const Scene old=scene;
             auto &values=scene.objects[selected].scale;
             if(propertiesPanel->linkScale) {
@@ -2242,7 +2249,16 @@ bool Editor::eventFilter(QObject *watched, QEvent *event) {
     if (event->type() == QEvent::Show || event->type() == QEvent::Hide || event->type() == QEvent::ZOrderChange ||
         ((event->type() == QEvent::Resize || event->type() == QEvent::Move) &&
          (qobject_cast<QToolBar *>(watched) || qobject_cast<QDockWidget *>(watched) || watched == libraryPanel)))
-        QTimer::singleShot(0, this, &Editor::arrangePanels);
+    {
+        if (!arrangePending) {
+            arrangePending = true;
+            QTimer::singleShot(0, this, [this] {
+                // Raising overlays sends more ZOrderChange events synchronously.
+                arrangePanels();
+                arrangePending = false;
+            });
+        }
+    }
     return QMainWindow::eventFilter(watched, event);
 }
 
@@ -2430,6 +2446,7 @@ void Editor::setupSelection(SelectionView *view) {
     view->duplicate = [this] { return duplicateSelection(true); };
     view->editingGesture = [this, view](bool active) {
         if (active || gestureView == view) {
+            dragSurfaces.clear();
             gestureView = active ? view : nullptr;
             if(gestureEdit)history.push(gestureEdit.release());
             // Opening a dock during mouse-down changes the projection used by the drag.
@@ -2536,7 +2553,7 @@ void Editor::openPlayWindow() {
 void Editor::releasePlayWindow() {
     if (!playWindow) return;
     sceneViews.removeOne(windowView);
-    if (gestureView == windowView) gestureView = nullptr;
+    if (gestureView == windowView) {gestureView = nullptr; dragSurfaces.clear();}
     windowView->endSession();
     playWindow->hide();
     playWindow->deleteLater();
@@ -2564,6 +2581,13 @@ void Editor::openAsset(QString key, int instance, AssetTool tool) {
         return;
     }
     author::Workspace workspace(this, library, key, instance);
+    if (instance >= 0) {
+        workspace.targetCurrent = [this, key, instance, original=project, id=scene.objects.at(instance).id] {
+            const int row = scene.objectIndex(id);
+            return project == original && row == instance && scene.objects.at(row).asset == key &&
+                   !scene.objects.at(row).placement && scene.objects.at(row).selectable();
+        };
+    }
     workspace.session = &generatorSession;
     const auto target = instance>=0 ? scene.objects.at(instance).id : QUuid{};
     workspace.validateAssignment = [this,key,target,stamp=revision](bool all,bool billboard) -> QString {
@@ -2615,6 +2639,10 @@ void Editor::openAsset(QString key, int instance, AssetTool tool) {
     if (workspace.scope == author::LibraryOnly || instance < 0 || saved == key) {
         if (libraryPanel->isHidden()) openLibrary();
         else libraryPanel->open();
+        return;
+    }
+    if (!workspace.targetCurrent()) {
+        statusBar()->showMessage("Saved to library only. The original object changed.", 6000);
         return;
     }
     QList<int> rows;
@@ -2926,47 +2954,78 @@ void Editor::showAssetMenu(int index, QPoint global) {
         edit(true);
     }
 }
-// Grid roads already supply their own elevation. Leave the underlying cells
-// level at their banks and at building lots, including the shared corner samples.
-static void gradeCity(Terrain &t, const Object &surface, const QVector<Object> &objects) {
-    if (!t.active() || surface.height>0) return;
-    const auto inverse=surface.terrainTransform().inverted();
-    bool changed=false;
-    for (const auto &obj : objects) {
-        if (!obj.placement) continue;
-        const auto &p=*obj.placement;
-        double edge=p.kind==pico_studio::GridKind::Road && roadShape(p)==pico_studio::RoadShape::Hill ? 18 : 6.5;
-        double w=p.index ? 42 : edge, d=p.index ? edge : 42;
-        if (p.kind==pico_studio::GridKind::Lot) {
-            w=obj.scale[int(obj.angle)%180 ? 2 : 0]*.5;
-            d=obj.scale[int(obj.angle)%180 ? 0 : 2]*.5;
-        }
-        auto corner=[&](double v,double extent,bool upper) {
-            double sample=(v/extent+.5)*t.cells;
-            return qBound(0,upper ? qCeil(sample) : qFloor(sample),t.cells);
-        };
-        const auto bounds=inverse.mapRect(QRectF(obj.position-QPointF(w,d),QSizeF(2*w,2*d)));
-        int x0=corner(bounds.left(),t.width,false), x1=corner(bounds.right(),t.width,true);
-        int z0=corner(bounds.top(),t.depth,false), z1=corner(bounds.bottom(),t.depth,true);
-        for (int j=z0;j<=z1;++j) for (int i=x0;i<=x1;++i) {
-            auto &h=t.heights[t.index(i,j)];
-            if (h) { h=0; changed=true; }
-        }
-    }
-    if (changed) t.rebuild();
-}
-
 static void followGround(Object &o, const Scene &old, const Scene &room, QPointF previous) {
     if (!o.terrain && !o.placement && !o.editor->locked && std::abs(o.height-old.ground(previous))<.001)
         o.height=room.ground(o.position);
 }
 
-void Editor::resnap(const Scene &previous, const QSet<int> &skip) {
-    for (int i=0;i<scene.objects.size();++i) {
-        if (skip.contains(i)) continue;
-        auto &o=scene.objects[i];
-        followGround(o,previous,scene,o.position);
+static QString prepareTerrain(const Scene &room,int index,Terrain &next,bool stroke) {
+    if (index<0) {
+        gradeCity(next,Object{"terrain"},room.objects);
+        return {};
     }
+    const auto &obj=room.objects.at(index);
+    gradeCity(next,obj,room.objects,stroke ? obj.terrain.get() : nullptr);
+    if (stroke && next.heights==obj.terrain->heights && next.paint==obj.terrain->paint)
+        return "No samples changed. Roads and lots protect these samples.";
+    return {};
+}
+
+// Only cells incident to an edited sample can change a prop's height.
+static QRectF strokeBounds(const Object &surface,const Terrain &next) {
+    const auto &old=*surface.terrain;
+    int x0=next.cells,x1=0,z0=next.cells,z1=0;
+    for (int j=1;j<next.cells;++j) for (int i=1;i<next.cells;++i) {
+        const int k=next.index(i,j);
+        if (next.heights[k]==old.heights[k]) continue;
+        x0=qMin(x0,i-1); x1=qMax(x1,i+1);
+        z0=qMin(z0,j-1); z1=qMax(z1,j+1);
+    }
+    const double dx=double(next.width)/next.cells,dz=double(next.depth)/next.cells;
+    return surface.terrainTransform().mapRect(QRectF(x0*dx-next.width*.5,z0*dz-next.depth*.5,
+                                                      (x1-x0)*dx,(z1-z0)*dz));
+}
+
+static void snapGrounded(const Scene &previous,Scene &room,const QSet<int> &skip={},
+                         const QRectF &bounds={},QSet<int> *moved=nullptr) {
+    const TerrainSampler before(previous), after(room);
+    for (int i=0;i<room.objects.size();++i) {
+        const auto &o=room.objects.at(i);
+        if (o.terrain || o.placement || o.editor->locked || skip.contains(i)) continue;
+        if (!bounds.isEmpty() && !bounds.contains(o.position)) continue;
+        if (std::abs(o.height-before.ground(o.position))<.001) {
+            const double height=after.ground(o.position);
+            if (o.height!=height) {
+                room.objects[i].height=height;
+                if (moved) moved->insert(i);
+            }
+        }
+    }
+}
+
+void Editor::resnap(const Scene &previous, const QSet<int> &skip) {
+    // Regrade only a new or transformed surface. Each step of a drag uses
+    // the original surface so roads crossed en route do not leave trenches.
+    if (std::any_of(scene.objects.cbegin(),scene.objects.cend(),[](const Object &o){return bool(o.placement);})) {
+        for (int i=0;i<scene.objects.size();++i) {
+            const auto &o=scene.objects.at(i);
+            if (!o.terrain || o.editor->locked) continue;
+            const int prior=i<previous.objects.size() && previous.objects.at(i).id==o.id ? i : previous.objectIndex(o.id);
+            if (prior>=0) {
+                const auto &old=previous.objects.at(prior);
+                if (old.position==o.position && old.angle==o.angle && old.scale==o.scale && old.height==o.height) continue;
+            }
+            auto source=o.terrain;
+            if (gestureView && gestureEdit) {
+                if (!dragSurfaces.contains(o.id)) dragSurfaces.insert(o.id,source);
+                source=dragSurfaces.value(o.id);
+            }
+            Terrain next=*source;
+            if (gradeCity(next,o,scene.objects)) source=std::make_shared<Terrain>(std::move(next));
+            if (o.terrain!=source) scene.objects[i].terrain=source;
+        }
+    }
+    snapGrounded(previous,scene,skip);
 }
 
 void Editor::showTerrain() {
@@ -2984,32 +3043,23 @@ void Editor::setupTerrain() {
     terrainPanel->watch(layoutView);
     for (auto *view : sceneViews) terrainPanel->watch(view);
     terrainPanel->select = [this](int i) { select(i); };
-    terrainPanel->saveAsset = [this](QString name) {
+    terrainPanel->saveAsset = [this](QString name)->QString {
         const int i=terrainPanel->current();
-        if (i<0) return;
+        if (i<0) return "Choose an editable terrain.";
         QString key;
         auto issue=saveTerrain(i,name,key);
-        if(!issue.isEmpty()) {QMessageBox::warning(this,"Save Terrain to Library",issue);return;}
+        if(!issue.isEmpty()) return issue;
         libraryPanel->open();
         statusBar()->showMessage("Saved a reusable terrain. Placed copies can be sculpted independently.",5000);
+        return {};
     };
     terrainPanel->add = [this](Terrain next) {
         if (scene.arena || scene.tiles || scene.objects.size()>=objectLimit) {
             statusBar()->showMessage("Choose a 3D room with room for another object.",4000);
             return;
         }
-        const Scene previous=scene;
-        beforeEdit("generate terrain");
-        Object object{"terrain"};
-        gradeCity(next,object,scene.objects);
-        object.terrain=std::make_shared<Terrain>(std::move(next));
-        selected=scene.objects.size();
-        scene.objects.append(object);
-        resnap(previous);
-        refreshList();
-        edit(true);
-        layoutView->frameContents();
-        for (auto *view : sceneViews) if (view->isVisible()) view->frameScene();
+        prepareTerrain(scene,-1,next,false);
+        addTerrain(std::move(next));
     };
     terrainPanel->replace = [this](Terrain next,bool stroke,bool frame) {
         const int index=terrainPanel->current();
@@ -3017,6 +3067,11 @@ void Editor::setupTerrain() {
         if (!next.active()) {
             select(index);
             remove->click();
+            return;
+        }
+        const auto issue=prepareTerrain(scene,index,next,stroke);
+        if (!issue.isEmpty()) {
+            statusBar()->showMessage(issue,4000);
             return;
         }
         replaceTerrain(index,std::move(next),stroke,frame,stroke);
@@ -3027,47 +3082,18 @@ void Editor::setupTerrain() {
             const auto &obj=scene.objects.at(i);
             if (!obj.terrain && !obj.placement && obj.selectable()) props.insert(i);
         }
-        if (props.isEmpty()) {
-            statusBar()->showMessage("Select one or more unlocked free props.",4000);
-            return;
-        }
-        beforeEdit(align ? "align to slope" : "snap to terrain");
-        for (int i : props) {
-            auto &obj=scene.objects[i];
-            obj.height=scene.ground(obj.position);
-            if (align && library.constFind(obj.asset)->billboard.isEmpty()) {
-                auto tilt=QQuaternion::rotationTo({0,1,0},scene.normal(obj.position));
-                obj.setOrientation(tilt*QQuaternion::fromAxisAndAngle(0,1,0,-obj.angle));
-            }
-        }
-        showSelection(selected);
-        edit(true);
+        QJsonArray result;
+        auto issue=snapTerrain(props,align,false,result);
+        if (!issue.isEmpty()) statusBar()->showMessage(issue,4000);
     };
     terrainPanel->bake = [this](int col,int row,QString name) {
-        const int index=terrainPanel->current();
-        if (index<0) return;
-        const auto surface=scene.objects.at(index);
-        const auto &land=*surface.terrain;
-        const int across=land.cells/Terrain::chunkCells;
-        if (!land.active() || col>=across || row>=across) return;
-        Asset section;
-        section.faces=land.chunks[row*across+col];
-        auto doc=author::Document::fromAsset(section);
-        QVector3D center(((col+.5)/across-.5)*land.width,0,((row+.5)/across-.5)*land.depth);
-        for (auto &face : doc.mesh) for (auto &v : face.v) v.p-=center;
-        try {
-            auto asset=doc.compile(name,false);
-            QString error;
-            bool fresh=!library.contains(asset.key());
-            if (!storeAsset(asset,library,error)) throw error;
-            if (fresh) assets->categories.assign(asset.key(),"Terrain");
-            storeModels({asset.key()});
-            refreshAssets(asset.key());
+        QString key;
+        auto issue=bakeTerrain(terrainPanel->current(),col,row,name,false,key);
+        if (issue.isEmpty()) {
             libraryPanel->open();
             statusBar()->showMessage("Saved a static terrain mesh. The walkable surface stays in the scene.",5000);
-        } catch (const QString &error) {
-            QMessageBox::warning(this,"Bake Chunk to Library",error);
         }
+        return issue;
     };
     terrainPanel->scatter = [this](bool category,int seed,int count,double low,double high,double slope) {
         const int index=terrainPanel->current();
@@ -3078,20 +3104,98 @@ void Editor::setupTerrain() {
     };
 }
 
+void Editor::addTerrain(Terrain next) {
+    const Scene previous=scene;
+    beforeEdit("generate terrain");
+    Object object{"terrain"};
+    object.terrain=std::make_shared<Terrain>(std::move(next));
+    selected=scene.objects.size();
+    scene.objects.append(object);
+    snapGrounded(previous,scene);
+    refreshList();
+    edit(true);
+    layoutView->frameContents();
+    for (auto *view : sceneViews) if (view->isVisible()) view->frameScene();
+}
+
+QString Editor::snapTerrain(const QSet<int> &props,bool align,bool preview,QJsonArray &result) {
+    if (props.isEmpty() || !scene.hasTerrain()) return "Choose terrain and one or more unlocked free props.";
+    const TerrainSampler ground(scene);
+    auto draft=scene.objects;
+    QSet<int> changed;
+    auto indices=props.values();
+    std::sort(indices.begin(),indices.end());
+    for (int i : indices) {
+        if (i<0 || i>=draft.size()) return "Unknown prop ID.";
+        auto &obj=draft[i];
+        if (!obj.selectable() || obj.terrain || obj.placement) return "Choose unlocked free props.";
+        obj.height=ground.ground(obj.position);
+        if (align && library.constFind(obj.asset)->billboard.isEmpty()) {
+            const auto tilt=QQuaternion::rotationTo({0,1,0},ground.normal(obj.position));
+            obj.setOrientation(tilt*QQuaternion::fromAxisAndAngle(0,1,0,-obj.angle));
+        }
+        const auto &old=scene.objects.at(i);
+        if (old.height!=obj.height || old.angle!=obj.angle || old.rotationX!=obj.rotationX || old.rotationZ!=obj.rotationZ)
+            changed.insert(i);
+        result.append(QJsonObject{{"id",obj.id.toString(QUuid::WithoutBraces)},{"y",obj.height},
+            {"yaw",obj.angle},{"pitch",obj.rotationX},{"roll",obj.rotationZ},{"changed",changed.contains(i)}});
+    }
+    if (!preview && !changed.isEmpty()) {
+        beforeEdit(align ? "align to slope" : "snap to terrain");
+        scene.objects=std::move(draft);
+        showSelection(selected);
+        layoutView->invalidateSurface();
+        for (auto *view : sceneViews) view->updateObjects(changed);
+    }
+    return {};
+}
+
+QString Editor::bakeTerrain(int index,int col,int row,const QString &name,bool preview,QString &key) {
+    if (index<0 || index>=scene.objects.size() || !scene.objects.at(index).selectable() || !scene.objects.at(index).terrain)
+        return "Choose an editable terrain.";
+    if (name.trimmed().isEmpty() || name.size()>255) return "Choose a name of 1–255 characters.";
+    const auto &land=*scene.objects.at(index).terrain;
+    const int across=land.cells/Terrain::chunkCells;
+    if (!land.active() || col<0 || row<0 || col>=across || row>=across) return "Choose a column and row inside the terrain.";
+    Asset section;
+    section.faces=land.chunks[row*across+col];
+    try {
+        auto doc=author::Document::fromAsset(section);
+        QVector3D center(((col+.5)/across-.5)*land.width,0,((row+.5)/across-.5)*land.depth);
+        for (auto &face : doc.mesh) for (auto &v : face.v) v.p-=center;
+        auto asset=doc.compile(name,false);
+        key=asset.key();
+        if (preview) return {};
+        QString error;
+        const bool fresh=!library.contains(key);
+        if (!storeAsset(asset,library,error)) return error;
+        if (fresh) assets->categories.assign(key,"Terrain");
+        if (!project_assets::projectId(project).isEmpty()) {
+            auto issue=project_assets::Store(QFileInfo(project).absoluteDir()).addModel(library.value(key));
+            if (!issue.isEmpty()) return "Saved in the library only. "+issue;
+        }
+        refreshAssets(key);
+        return {};
+    } catch (const QString &error) { return error; }
+}
+
 void Editor::replaceTerrain(int index,Terrain next,bool stroke,bool frame,bool gesture) {
     const Scene previous=scene;
-    gradeCity(next,scene.objects.at(index),scene.objects);
+    const bool heightsChanged=next.heights!=scene.objects.at(index).terrain->heights;
     beforeEdit(stroke ? "sculpt terrain" : "regenerate terrain",gesture);
     scene.objects[index].terrain=std::make_shared<Terrain>(std::move(next));
-    resnap(previous);
-    if (!gesture) {
+    if (!stroke) {
+        snapGrounded(previous,scene);
         selected=index;
         refreshList();
         edit(true);
     } else {
         QSet<int> moved{index};
-        for (int i=0;i<scene.objects.size();++i)
-            if (scene.objects.at(i).height!=previous.objects.at(i).height) moved.insert(i);
+        if (heightsChanged) {
+            const auto bounds=strokeBounds(previous.objects.at(index),*scene.objects.at(index).terrain);
+            snapGrounded(previous,scene,{},bounds,&moved);
+        }
+        if (!gesture && (selected!=index || selection.size()!=1)) select(index);
         layoutView->invalidateSurface();
         for (auto *view : sceneViews) view->updateObjects(moved);
     }
@@ -3102,6 +3206,7 @@ void Editor::replaceTerrain(int index,Terrain next,bool stroke,bool frame,bool g
 }
 
 QString Editor::saveTerrain(int i,const QString &name,QString &key) {
+    if (name.trimmed().isEmpty() || name.size()>255) return "Choose a name of 1–255 characters.";
     Asset asset;
     asset.name=name;
     asset.terrain=scene.objects.at(i).terrain;
@@ -3150,20 +3255,34 @@ QString Editor::scatterTerrain(int index,const QString &key,bool category,int se
     QSet<int> placed;
     int outside=0,water=0,elevation=0,steep=0,spawn=0,crowded=0;
     const double minUp=std::cos(qDegreesToRadians(slope));
+    const TerrainSampler ground(scene);
+    const auto world=surface.terrainTransform();
+    QHash<QPoint,QVector<QPointF>> occupied;
+    auto bucket=[](QPointF p){return QPoint(qFloor(p.x()/1.5),qFloor(p.y()/1.5));};
+    for (const auto &obj : std::as_const(scene.objects))
+        if (!obj.terrain) occupied[bucket(obj.position)].append(obj.position);
+    auto overlaps=[&](QPointF p) {
+        const auto cell=bucket(p);
+        for (int z=-1;z<=1;++z) for (int x=-1;x<=1;++x) {
+            const auto it=occupied.constFind(cell+QPoint(x,z));
+            if (it==occupied.cend()) continue;
+            for (auto other : *it) if (QLineF(p,other).length()<1.5) return true;
+        }
+        return false;
+    };
     for (int attempt=0;attempt<count*30 && placed.size()<count && draft.objects.size()<objectLimit;++attempt) {
         double u=random.generateDouble(), v=random.generateDouble();
         QPointF local((u-.5)*land.width,(v-.5)*land.depth);
-        QPointF p=surface.terrainTransform().map(local);
+        QPointF p=world.map(local);
         double h=surface.height+land.height(local)*surface.scale[1];
-        if (std::abs(p.x())>worldRadius || std::abs(p.y())>worldRadius || scene.ground(p)>h+.001) {++outside;continue;}
+        if (std::abs(p.x())>worldRadius || std::abs(p.y())>worldRadius || ground.ground(p)>h+.001) {++outside;continue;}
         auto color=land.paint[int(v*land.cells)*land.cells+int(u*land.cells)];
         if(color==5 || (!color && land.water && h==surface.height)) {++water;continue;}
         if(h<low || h>high) {++elevation;continue;}
-        if(scene.normal(p).y()<minUp) {++steep;continue;}
+        if(ground.normal(p).y()<minUp) {++steep;continue;}
         if(QLineF(p,scene.spawn).length()<2) {++spawn;continue;}
-        if (std::any_of(draft.objects.cbegin(),draft.objects.cend(),[&](const Object &obj) {
-                return !obj.terrain && QLineF(p,obj.position).length()<1.5;
-            })) {++crowded;continue;}
+        if (overlaps(p)) {++crowded;continue;}
+        occupied[bucket(p)].append(p);
         Object obj{pool.at(random.bounded(int(pool.size()))),p};
         const auto keyData=QByteArray::number(seed)+"/"+QByteArray::number(attempt)+"/"+obj.asset.toUtf8();
         obj.id=QUuid::createUuidV5(surface.id,keyData);
@@ -3189,13 +3308,21 @@ QString Editor::scatterTerrain(int index,const QString &key,bool category,int se
     return {};
 }
 
-void Editor::beforeEdit(const QString &label, bool gesture) {
+void Editor::beforeEdit(const QString &label, bool gesture, int singleObject) {
     // Keep an in-progress transformation out of Undo until release. Escape
     // restores its snapshot without destroying a previously available Redo.
     if(gesture && gestureView && gestureEdit)return;
     if(gestureEdit)history.push(gestureEdit.release());
-    auto command=std::make_unique<SceneEdit>(label, [this, saved = scene, active = selected, items = selection]() mutable {
-        std::swap(scene, saved);
+    // A single prop transform cannot change its neighbors. Avoid retaining
+    // a detached copy of every other prop for each such history entry.
+    std::function<void()> swapEdit;
+    if(singleObject>=0)
+        swapEdit=[this,singleObject,saved=scene.objects.at(singleObject)]() mutable {
+            std::swap(scene.objects[singleObject],saved);
+        };
+    else swapEdit=[this,saved=scene]() mutable {std::swap(scene,saved);};
+    auto command=std::make_unique<SceneEdit>(label, [this, swapEdit=std::move(swapEdit), active = selected, items = selection]() mutable {
+        swapEdit();
         if (kingWorkspace) {
             kingWorkspace->refresh();
             if(explorer->isVisible()) explorer->refreshLevel(scene,library);
@@ -3209,6 +3336,7 @@ void Editor::beforeEdit(const QString &label, bool gesture) {
         std::swap(selected, active);
         std::swap(selection, items);
         gestureView = nullptr;
+        dragSurfaces.clear();
         gestureEdit.reset();
         layoutView->cancelDrag();
         groundShadows->setChecked(scene.shadows);
@@ -3347,7 +3475,7 @@ void Editor::applyTransform(int index, const Object &updated) {
 
 void Editor::commitObject(int index,Object updated,bool gesture,bool follow) {
     const Scene old=scene;
-    beforeEdit(gesture?"transform object":"edit object properties",gesture);
+    beforeEdit(gesture?"transform object":"edit object properties",gesture,updated.terrain?-1:index);
     scene.objects[index]=updated;
     if(updated.terrain) resnap(old);
     else if(follow && scene.hasTerrain()) followGround(scene.objects[index],old,scene,old.objects.at(index).position);
@@ -3407,7 +3535,7 @@ void Editor::editTransform(int index) {
             std::equal(sizes.begin(), sizes.end(), scale.begin(), [](auto a, auto b){ return a->value() == b->value(); }))
             return;
         const Scene old=scene;
-        beforeEdit("edit transform");
+        beforeEdit("edit transform",false,scene.objects.at(index).terrain?-1:index);
         auto &object = scene.objects[index];
         if (posX->value() != x->value())
             object.position.setX(posX->value());
@@ -3509,44 +3637,52 @@ void Editor::cityDialog(CityTool tool, int index) {
         choice.setCurrentIndex(p.choice);
         form.addRow(road ? "Road profile" : "Building model", &choice);
     }
+    auto &impact=dialog.control<QLabel>();
+    impact.setTextFormat(Qt::PlainText);
+    impact.setWordWrap(true);
+    form.addRow(&impact);
     auto &buttons=dialog.control<QDialogButtonBox>(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     form.addRow(&buttons);
-    connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    connect(&dialog,&QDialog::accepted,this,[=,&axis,&choice,&dialog,original=serialize(scene,library)]() mutable {
-        if (index>=0 && original!=serialize(scene,library)) {
-            statusBar()->showMessage("Scene changed. Reopen Edit grid placement.",5000);
+    auto review=[=,&axis,&choice,&impact,&dialog,original=index>=0 ? serialize(scene,library) : QByteArray{}](bool apply) mutable {
+        if (index>=0 && (index>=scene.objects.size() || original!=serialize(scene,library) || !scene.objects.at(index).selectable())) {
+            impact.show();
+            impact.setText("Scene or selection changed. Reopen Edit grid placement.");
             return;
         }
         p.col = col->value();
         p.row = row->value();
         p.index = road ? axis.currentIndex() : slot ? slot->value()-1 : 0;
         p.choice = block ? 0 : choice.currentIndex();
-
-        int last;
-        Scene updated = scene;
-        const QString error = placeCity(updated, assets->available(library), p, block, index, last);
-        if (!error.isEmpty()) {
-            QMessageBox::information(this, dialog.windowTitle(), error);
-            return;
+        int last=-1;
+        Scene updated=scene;
+        auto issue=placeCity(updated,assets->available(library),p,block,index,last);
+        QJsonArray affected;
+        if (issue.isEmpty() && last<0) issue="This block is already present.";
+        if (issue.isEmpty()) issue=gradePlacement(updated,index<0 ? scene.objects.size() : index,
+                                                   index<0 ? updated.objects.size() : index+1,affected);
+        QStringList details;
+        for (const auto &item : affected) {
+            const auto o=item.toObject();
+            details << QString("Terrain #%1 · %2 samples will be leveled").arg(o["object"].toInt()).arg(o["samples"].toInt());
         }
-        if (last < 0) {
-            statusBar()->showMessage("This block is already present.", 3000);
-            return;
-        }
+        const auto text=issue.isEmpty() ? details.join("\n") : issue;
+        const bool current=text==impact.text();
+        impact.setText(text);
+        impact.setVisible(!text.isEmpty());
+        if (!apply || !issue.isEmpty() || !current) return;
         applyCity(std::move(updated),last,block);
-    });
+        dialog.accept();
+    };
+    auto preview=[review]() mutable {review(false);};
+    for (auto *spin : {col,row,slot}) if (spin) connect(spin,&QSpinBox::valueChanged,&dialog,preview);
+    for (auto *combo : {&axis,&choice}) connect(combo,&QComboBox::currentIndexChanged,&dialog,preview);
+    connect(&buttons,&QDialogButtonBox::accepted,&dialog,[review]() mutable {review(true);});
+    preview();
     dialog.present();
 }
 void Editor::applyCity(Scene updated,int last,bool block) {
-    if (updated.hasTerrain()) {
-        for (auto &obj : updated.objects) if (obj.terrain) {
-            auto grid=std::make_shared<Terrain>(*obj.terrain);
-            gradeCity(*grid,obj,updated.objects);
-            obj.terrain=grid;
-        }
-        for (auto &obj : updated.objects) followGround(obj,scene,updated,obj.position);
-    }
+    if (updated.hasTerrain()) snapGrounded(scene,updated);
     beforeEdit("edit city placement");
     scene = std::move(updated);
     selected = last;
@@ -3559,6 +3695,7 @@ void Editor::applyCity(Scene updated,int last,bool block) {
 }
 
 void Editor::refreshList(QSet<int> objects) {
+    if (selected >= scene.objects.size()) selected = -2;
     if (terrainPanel) terrainPanel->sync(selected);
     const QSignalBlocker guard(list);
     list->clear();
@@ -3577,9 +3714,14 @@ void Editor::refreshList(QSet<int> objects) {
         if (!obj.selectable()) item->setFlags(Qt::NoItemFlags);
     }
     if (selected >= 0) objects.insert(selected);
-    objects.removeIf([this](int i) { return !scene.objects.at(i).selectable(); });
-    if (selected >= 0 && !objects.contains(selected))
-        selected = objects.isEmpty() ? -2 : *std::max_element(objects.begin(), objects.end());
+    objects.removeIf([this](int i) {
+        return i < 0 || i >= scene.objects.size() || !scene.objects.at(i).selectable();
+    });
+    // Group controls need an active member even after opening another level.
+    if (!objects.isEmpty() && !objects.contains(selected))
+        selected = *std::max_element(objects.begin(), objects.end());
+    else if (objects.isEmpty() && selected >= 0)
+        selected = -2;
     selection = std::move(objects);
     showSelection(selected);
     nodeEditor->refreshObjects();
@@ -3619,7 +3761,7 @@ void Editor::moveSelection(int active, QPointF position, double height, bool use
     }
     const Scene old=scene;
     bool landMoved=false;
-    beforeEdit("move selection", useGrid);
+    beforeEdit("move selection", useGrid,selection.size()==1 && selection.contains(active) && !anchor.terrain ? active : -1);
     QSet<int> moved;
     for (int i : selection) {
         auto &obj = scene.objects[i];
@@ -3986,6 +4128,7 @@ void Editor::bindAudio() {
 }
 
 void Editor::resetScene() {
+    if(propertiesPanel) propertiesPanel->resetTarget();
     cutscenePanel->toggleAction()->setChecked(false);
     nodeEditor->cuts->clear();
     toolShelf->clearTools();
@@ -3999,7 +4142,8 @@ void Editor::resetScene() {
     ++revision;
     recovery.clear();
     recovered = false;
-    terrainPanel->stopBrush();
+    dragSurfaces.clear();
+    terrainPanel->resetDrafts();
     terrainPanel->sync();
     if (scene.arena || scene.tiles) terrainPanel->hide();
     layoutView->cancelDrag();
@@ -4047,6 +4191,10 @@ void Editor::changeMode(Preview::Mode next) {
         view->world=std::move(world);
     }
     if (const auto blocker = view->setMode(next)) {
+        if (!view->previewError.isEmpty()) {
+            statusBar()->showMessage(view->previewError,8000);
+            return;
+        }
         if (*blocker<0) {
             warnBlocked("The paused player overlaps a spawned object. Stop and reposition Player start.");
             return;
@@ -4629,7 +4777,8 @@ void Editor::chooseOpeningScene() {
 void Editor::openDocument(const QString &path) {
     if (!path.endsWith(".picoproject", Qt::CaseInsensitive)) { openScene(path, !project.isEmpty() && !relativeProjectScene(project,path).isEmpty() ? project : QString()); return; }
     QString opening;
-    const auto error = projectOpeningScene(path, opening);
+    auto error = project_assets::recoverPublish(path);
+    if(error.isEmpty()) error = projectOpeningScene(path, opening);
     if (!error.isEmpty()) { QMessageBox::warning(this, "Open project", error); return; }
     openScene(opening, path);
 }
@@ -5348,6 +5497,18 @@ void Editor::openScene(const QString &path, const QString &manifest, bool change
     setDocument(std::move(incoming), path, owner);
     qInfo().noquote() << "Scene opened:" << QFileInfo(path).fileName();
 }
+static QByteArray sceneFileHash(const QString &path) {
+    if(path.isEmpty())return {};
+    QFile disk(path);
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    if(!disk.open(QIODevice::ReadOnly) || disk.size()>32*1024*1024 || !hash.addData(&disk))return {};
+    return hash.result();
+}
+
+bool Editor::sceneChangedOnDisk() const {
+    return !file.isEmpty() && !recovered && sceneFileHash(file)!=savedSceneHash;
+}
+
 void Editor::setDocument(Scene incoming, const QString &path, const QString &manifest) {
     if(!manifest.isEmpty() && manifest==project)rememberView();
     else levelViews.clear();
@@ -5355,6 +5516,7 @@ void Editor::setDocument(Scene incoming, const QString &path, const QString &man
     scene = std::move(incoming);
     layoutView->frameContents();
     file = path;
+    savedSceneHash=sceneFileHash(file);
     if (scene.tiles) scene.tiles->saveFile=file;
     project = manifest;
     rememberDocument(project.isEmpty() ? file : project);
@@ -5363,15 +5525,14 @@ void Editor::setDocument(Scene incoming, const QString &path, const QString &man
     setWindowModified(nodeEditor->pending() || nodeEditor->designerPending());
     title();
 }
-bool Editor::write(const QString &path, const QByteArray &bytes) {
-    const auto error = writeBytesToFile(path,bytes);
-    if (!error.isEmpty()) {
-        QMessageBox::warning(this, "Write failed", error);
+bool Editor::save(bool choose,QString *failure) {
+    auto fail=[&](QString message) {
+        if(failure)*failure=message;
+        else blocked("Save",message,[this]{save(true);});
         return false;
-    }
-    return true;
-}
-bool Editor::save(bool choose) {
+    };
+    const auto conflict=QStringLiteral("Cannot write this scene because the file changed on disk. Use Save as… to keep both copies.");
+    if(!choose && sceneChangedOnDisk())return fail(conflict);
     if(nodeEditor->designerPending()) {
         designerPanel->open();
         statusBar()->showMessage("Choose Use layers or Cancel in UI Designer before saving.",6000);
@@ -5391,6 +5552,8 @@ bool Editor::save(bool choose) {
         statusBar()->showMessage("Choose a new file for the recovered scene.",6000);
         return false;
     }
+    const bool current=!file.isEmpty() && (path==file || QFileInfo(path)==QFileInfo(file));
+    if(current && sceneChangedOnDisk())return fail(conflict);
     auto bytes = serialize(scene, library);
     const auto id=project_assets::projectId(project);
     if (!id.isEmpty()) {
@@ -5399,18 +5562,13 @@ bool Editor::save(bool choose) {
         const auto relative=QDir(root.canonicalPath()).relativeFilePath(directory);
         if (!directory.isEmpty() && relative!=".." && !relative.startsWith("../") && !QDir::isAbsolutePath(relative)) {
             auto error=project_assets::Store(root).encodeScene(bytes,id,QFileInfo(path).completeBaseName());
-            if(error.isEmpty() && path==file)error=project_assets::retainClipLinks(project,file,scene.nodeLayout,&bytes);
-            if (!error.isEmpty()) {QMessageBox::warning(this,"Save scene",error);return false;}
+            if(error.isEmpty() && current)error=project_assets::retainClipLinks(project,file,scene.nodeLayout,&bytes);
+            if (!error.isEmpty()) return fail(error);
         }
     }
-    if (bytes.size() > 32 * 1024 * 1024) {
-        QMessageBox::warning(this, "Save scene", "The embedded scene exceeds 32 MiB.");
-        return false;
-    }
-    if (!write(path, bytes)) {
-        blocked("Save","Cannot write "+path+". Choose a writable location.",[this]{save(true);});
-        return false;
-    }
+    if (bytes.size() > 32 * 1024 * 1024)return fail("The embedded scene exceeds 32 MiB.");
+    auto issue=writeBytesToFile(path,bytes);
+    if(!issue.isEmpty())return fail("Cannot write "+path+". "+issue);
     qInfo().noquote() << "Scene saved:" << QFileInfo(path).fileName() << bytes.size() << "bytes";
     finishSave(path);
     return true;
@@ -5425,6 +5583,7 @@ void Editor::finishSave(const QString &path) {
         showSelection(selected);
     }
     file = path;
+    savedSceneHash=sceneFileHash(file);
     if (scene.tiles) scene.tiles->saveFile=file;
     bindAudio();
     recovered = false;

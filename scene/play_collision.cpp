@@ -88,12 +88,17 @@ std::optional<int> startBlocker(const Scene &room,const Library &library,const p
                                 const QSet<QString> &completed) {
     RoomTools tools;
     QMap<QUuid,bool> solid;
+    if (!room.rules.isEmpty())
+        for (const auto &obj : room.objects)
+            if (obj.event.trigger=="touch") solid.insert(obj.id,false);
     for(auto v:room.rules) {
-        auto r=v.toArray();
-        if(r[0]!="start" || r[1]!="always") continue;
+        const auto r=v.toArray();
+        if(r.size()<5 || r[0]!="start" || r[1]!="always") continue;
         auto arg=r[4].toString();
         QUuid id(arg.section('|',0,0));
-        if(r[3]=="avatar") solid[id]=false;
+        if(r[3]=="avatar" || r[3]=="passable") solid[id]=false;
+        if(r[3]=="solid") solid[id]=true;
+        if(r[3]=="toggleSolid") solid[id]=!solid.value(id,true);
         if(r[3]=="box") tools.boxes[id]=HitBox::parse(arg.section('|',1));
     }
     return playerBlocker(room,library,level,room.spawn,completed,{},-1,solid,&tools);

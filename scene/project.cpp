@@ -36,6 +36,8 @@ QString readSceneFile(const QString &path, Library &library, Scene &scene,QStrin
     if (header["version"]==11) {
         const auto manifest=project_assets::manifestFor(path,header.value("assetProject").toString());
         if (manifest.isEmpty()) return "This scene needs its .picoproject and shared asset folders.";
+        if (QFileInfo::exists(QFileInfo(manifest).dir().filePath(".studio/recovery/pending.json")))
+            return "A project update is incomplete. Reopen the .picoproject file before loading this scene.";
         if (assetManifest) *assetManifest=manifest;
         project_assets::Store store(QFileInfo(manifest).absoluteDir());
         error=store.decodeScene(bytes);
@@ -739,12 +741,15 @@ static QByteArray playerSource(const PlayWorld &world, const Library &library, Q
     if (!chime.open(QIODevice::ReadOnly)) { error = chime.errorString(); return {}; }
     QFile logic(":/scene/gameplay.py");
     if (!logic.open(QIODevice::ReadOnly)) { error=logic.errorString(); return {}; }
+    QFile slot(":/scene/save_slot.py");
+    if (!slot.open(QIODevice::ReadOnly)) { error=slot.errorString(); return {}; }
+    const auto rules=slot.readAll()+"\n"+logic.readAll();
     if (entry->tiles) {
         error = entry->tiles->playError();
         if (!error.isEmpty()) { error.prepend(world.entry + ": "); return {}; }
         QFile player(":/scene/tile_app.py");
         if (!player.open(QIODevice::ReadOnly)) { error = player.errorString(); return {}; }
-        auto app=player.readAll()+"\n"+chime.readAll()+"\n"+logic.readAll();
+        auto app=player.readAll()+"\n"+chime.readAll()+"\n"+rules;
         if (!world.flow.isEmpty()) {
             app.replace("Center to restart","Center to continue");
             flow::appendPlayer(app,data ? *data : app,world,error);
@@ -787,7 +792,7 @@ static QByteArray playerSource(const PlayWorld &world, const Library &library, Q
     auto includeLibrary=[compile](const QByteArray &source) {
         return compile ? "\n"+source+"\n" : stagedLibrary(source);
     };
-    app+=includeLibrary(logic.readAll());
+    app+=includeLibrary(rules);
     app+=includeLibrary(actors.readAll());
     app+="\ncollect()\n";
     if(sensors) {

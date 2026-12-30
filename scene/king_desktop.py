@@ -8,21 +8,17 @@ def unpack(story):
 
 story = json.loads(input())
 records = unpack(story)
-game = Game(records.__getitem__, sys.argv[1], story.get('info'))
-if '--room' in sys.argv:
+room = int(sys.argv[sys.argv.index('--room') + 1]) if '--room' in sys.argv else None
+game = Game(records.__getitem__, sys.argv[1], story.get('info'), room)
+if room is not None:
     game.flags = story.get('carry', [])
-    game.title = False
-    game.menu = []
-    game.move(int(sys.argv[sys.argv.index('--room') + 1]))
 # Transfer the indexed alphabet just once, independently of animation ticks.
 send_font = '--sprites' in sys.argv
 for line in sys.stdin:
     request = json.loads(line)
     if isinstance(request, dict) and 'sample' in request:
         # Absolute samples use a fresh playback state and no save slot.
-        game = Game(records.__getitem__, '', story.get('info'))
-        game.title, game.menu = False, []
-        game.move(request['room'])
+        game = Game(records.__getitem__, '', story.get('info'), request['room'])
         game.film = request['sample']
         tick = request['tick']
         game.clock = game.age = tick

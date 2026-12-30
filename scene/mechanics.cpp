@@ -23,21 +23,23 @@ bool Controls::mapped(int key) const {
     return project.contains(physicalKey(key)) || bindings.contains(keyName(key));
 }
 QStringList Controls::active() const {
-    QStringList names=held.values();
-    names.removeDuplicates();
+    QStringList names;
+    for(const auto &name:held) if(!names.contains(name)) names.append(name);
     return names;
 }
 QString Controls::press(int key) {
     key=physicalKey(key);
-    const auto name=project.value(key,bindings.value(keyName(key)));
-    if(name.isEmpty() || held.contains(key)) return {};
-    const bool first=!held.values().contains(name);
+    if(held.contains(key)) return {};
+    const auto it=project.constFind(key);
+    const auto name=it==project.cend() ? bindings.value(keyName(key)) : it.value();
+    if(name.isEmpty()) return {};
+    const bool first=std::find(held.cbegin(),held.cend(),name)==held.cend();
     held[key]=name;
     return first ? name : QString();
 }
 QString Controls::release(int key) {
     const auto name=held.take(physicalKey(key));
-    return held.values().contains(name) ? QString() : name;
+    return std::find(held.cbegin(),held.cend(),name)==held.cend() ? name : QString();
 }
 
 void TileMotion::command(const QString &op,const QString &arg,QPoint player) {
@@ -121,7 +123,7 @@ void TileMotion::restore(const QJsonObject &data) {
     auto point=[&](int i){return QPointF(r[i].toDouble(),r[i+1].toDouble());};
     offset=point(0);velocity=point(2);acceleration=point(4);gravity=r[6].toDouble();friction=r[7].toDouble();
     zoom=std::clamp(r[8].toInt(),50,300);follow=r[9].toBool();focus=point(10);physics=r[12].toBool();grounded=r[13].toBool();
-    from=point(14);target=point(16);pan=r[18].toInt();duration=qMax(1,r[19].toInt());
+    from=point(14);target=point(16);pan=qMax(0,r[18].toInt());duration=qMax(pan,r[19].toInt());
     shake=r[20].toInt();power=r[21].toInt();pose=r[22].toString();poseTime=r[23].toInt();walk=r[24].toInt();
     const auto sheet=data["clips"].toObject();
     clips.clear();

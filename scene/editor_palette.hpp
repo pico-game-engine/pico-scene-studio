@@ -91,16 +91,60 @@ QString Editor::useLayout(QString name,bool save) {
     auto names=prefs.value("names").toStringList();
     auto id=studio_commands::key(name)+"/";
     if(save) {
+        const QString error="Cannot save this layout. Check the settings folder.";
+        if(!prefs.isWritable() || prefs.status()!=QSettings::NoError) return error;
+        // QSettings shares pending changes across instances, even when sync fails.
+        QVariantMap previous;
+        auto put=[&](const QString &key,const QVariant &value) {
+            previous.insert(key,prefs.value(key));
+            prefs.setValue(key,value);
+        };
         if(!names.contains(name))names<<name;
-        prefs.setValue("names",names);prefs.setValue(id+"state",saveState(1));
-        prefs.setValue(id+"quad",quad->isChecked());
-        prefs.setValue(id+"ribbon",ribbon->state());
-        for(auto *panel:panels) prefs.setValue(id+panel->objectName(),panel->state());
-    } else {
-        quad->setChecked(prefs.value(id+"quad").toBool());
-        if(!restoreState(prefs.value(id+"state").toByteArray(),1)) {
-            return "Cannot restore this layout. Use Reset Layout.";
+        put("names",names);
+        put(id+"state",saveState(1));
+        put(id+"quad",quad->isChecked());
+        put(id+"restoreMap",restoreMapAfterQuad);
+        put(id+"ribbon",ribbon->state());
+        for(auto *panel:panels) put(id+panel->objectName(),panel->state());
+        prefs.sync();
+        if(prefs.status()!=QSettings::NoError) {
+            for(auto i=previous.cbegin();i!=previous.cend();++i) {
+                if(i.value().isValid()) prefs.setValue(i.key(),i.value());
+                else prefs.remove(i.key());
+            }
+            return error;
         }
+    } else {
+        const auto saved=prefs.value(id+"state").toByteArray();
+        const QString error="Cannot restore this layout. Use Restore Default Layout.";
+        if(!names.contains(name) || saved.isEmpty() || prefs.status()!=QSettings::NoError) return error;
+        // Switching Quad View hides or raises docks. Undo those changes too if Qt rejects the state.
+        const auto previous=saveState(1);
+        const bool wasQuad=quad->isChecked(), restoreMap=restoreMapAfterQuad;
+        // Qt recreates title icons on restore. Each new icon key keeps another
+        // set of identical pixmaps in the application cache until eviction.
+        struct TitleIcon {
+            QPointer<QAbstractButton> button;
+            QDockWidget *dock;
+            bool floating;
+            QIcon icon;
+        };
+        QList<TitleIcon> titles;
+        for(auto *dock:{mapDock,previewDock})
+            for(auto *button:dock->findChildren<QAbstractButton *>(QString(),Qt::FindDirectChildrenOnly))
+                titles.append(TitleIcon{button,dock,dock->isFloating(),button->icon()});
+        quad->setChecked(prefs.value(id+"quad").toBool());
+        const bool restored=restoreState(saved,1);
+        if(!restored) {
+            quad->setChecked(wasQuad);
+            restoreMapAfterQuad=restoreMap;
+            restoreState(previous,1);
+        }
+        for(const auto &title:titles)
+            if(title.button && title.dock->isFloating()==title.floating && !title.icon.isNull())
+                title.button->setIcon(title.icon);
+        if(!restored) return error;
+        restoreMapAfterQuad=prefs.value(id+"restoreMap",restoreMapAfterQuad).toBool();
         if(prefs.contains(id+"ribbon")) {
             ribbon->restore(prefs.value(id+"ribbon").toMap());
             ribbon->persist();

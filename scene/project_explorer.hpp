@@ -1,5 +1,5 @@
 #pragma once
-#include "document.hpp"
+#include "project_assets.hpp"
 #include <QTreeWidget>
 #include <QTabBar>
 #include <functional>
@@ -48,7 +48,11 @@ public:
     QString organize(const QJsonObject &request,QJsonObject &result);
     void closeTab(const QString &room);
     QStringList openTabs() const;
-    QJsonObject inspect(const Scene &scene,const Library &library,const QJsonObject &flow) const;
+    QJsonObject inspect(const Scene &scene,const Library &library,const QJsonObject &flow,
+                        const QList<project_assets::Entry> *records=nullptr) const;
+    bool matches(const QStringList &files,const QJsonObject &data) const {
+        return files==rooms && data["explorer"].toObject()==layoutData && data["openingScene"].toString()==opening;
+    }
 private:
     bool dirty=false;
     QStringList opened;

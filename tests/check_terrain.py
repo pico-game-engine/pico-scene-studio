@@ -9,7 +9,7 @@ runtime = Path(__file__).resolve().parents[1] / "scene/picocalc_app.py"
 source = ast.parse(runtime.read_text(encoding="utf-8"))
 source.body = [f for f in source.body if
                (isinstance(f, ast.FunctionDef) and f.name in
-                ("_ground_at", "_sample_grid", "_terrain_chunk", "_draw_terrain", "_blocked", "run"))
+                ("_ground_at", "_sample_grid", "_read_room", "_terrain_bytes", "_terrain_chunk", "_draw_terrain", "_blocked", "run"))
                or (isinstance(f, ast.Assign) and isinstance(f.targets[0], ast.Name)
                    and f.targets[0].id == "_LAND_SCALE")]
 
@@ -33,7 +33,7 @@ class Mesh:
 # The two triangles in a cell are intentionally not coplanar.
 samples = (0, 0, 0, 0, 400, 0, 0, 0, 0)
 tile = [2, 8, 8, 1, 1, pack("<9H", *samples), []]
-env = dict(_levels=0, _terrain=[[0, 0, 0, 1, 0, tile]],
+env = dict(_levels=0, _mesh_cache={}, _cache_left=0, _terrain=[[0, 0, 0, 1, 0, tile]],
            engine=SimpleNamespace(Sprite3D=Mesh), unpack_from=unpack_from,
            _objects=[], _events={}, _hidden=set(), _arena=None, _x=-3, _z=0,
            _heading=0, _held=False, _rt=None, _profile=None, _project_keys={}, _bindings={}, _down=None, _ending="", _eye_offset=1.4, _billboards={},
@@ -139,3 +139,83 @@ for sign in (1,-1):
         strips = [m.faces for m, _, _, _ in calls[start:start + 8]]
         chunks.append(sum(strips[::-sign], []))
     assert sorted(chunks) == sorted(reference)
+
+# Match the native horizontal field of view. A chunk crossing either edge
+# must survive, even when its center is offscreen. Far lateral copies should
+# incur neither SD seeks nor mesh allocations.
+class CountReads(BytesIO):
+    seeks = 0
+
+    def seek(self, offset):
+        self.seeks += 1
+        return super().seek(offset)
+
+
+env.update(engine=SimpleNamespace(Sprite3D=Mesh), _x=-5, _z=0)
+for yaw in (0, math.pi/4, math.pi/2):
+    cs, sn = math.cos(yaw), math.sin(yaw)
+    for half_view in (.375, .5, 1.0):
+        stream = CountReads(records.getvalue())
+        calls.clear()
+        env["_terrain"] = [[0, 0, 0, cs, sn, tile], [0, 40, 0, cs, sn, tile]]
+        env["_draw_terrain"](SimpleNamespace(x=1, y=0), stream, half_view)
+        assert 0 < len(calls) == stream.seeks <= 16
+        shown = {(m.faces[0][0]/scale, m.faces[0][2]/scale) for m, *_ in calls}
+        for cx, cz, _ in tile[6]:
+            for dx in (-1, 0, 1):
+                for dz in (-1, 0, 1):
+                    forward = 5 + cs*(cx+dx) - sn*(cz+dz)
+                    lateral = sn*(cx+dx) + cs*(cz+dz)
+                    if forward > 0 and abs(lateral) <= forward*half_view:
+                        assert (cx-1, cz-1) in shown
+
+# All instances share the same 16 local meshes. Pin only what fits, draw
+# every copy in camera order, and read uncached chunks on a small heap.
+room = (b'#@start [-5,0,0,1.4,4]\n#@grid [32,8,8,8,1]\n'
+        b'#@heights [0,"a"]\n#@heights [1024,"a"]\n#@heights [2048,"b"]\n'
+        + records.getvalue() + b''.join(
+            b'#@terrain [0,%d,0,1,0,0]\n' % z for z in (0, 9, 18, 27)) + b'#@end\n')
+chunks = {"a": bytes(1024), "b": bytes(130), "colors": colors, "partial": colors[:-1]}
+
+
+def load_room(data, free):
+    env.update(_terrain=[], _pages=SimpleNamespace(), _mesh_cache={}, _cache_left=0,
+               _sd_stream=True, mem_free=lambda: free, _DATA_FILE="fixture", ROOMS={"main": 0},
+               open=lambda *args: BytesIO(data), _unpack=chunks.__getitem__)
+    env["_read_room"]("main")
+
+
+def frame():
+    calls.clear()
+    src = CountReads(room)
+    env["_draw_terrain"](SimpleNamespace(x=1, y=0), src, .5)
+    assert len(calls) == 14
+    return src.seeks, [(m.faces, eye.x, eye.y, aim.x, aim.y, h) for m, eye, aim, h in calls]
+
+
+load_room(room, 32000)
+reads, original = frame()
+assert reads == 14
+env["_cache_left"] = 256 + 128*64
+assert frame() == (14, original) and frame() == (13, original)
+assert env["_cache_left"] == 0 and len(env["_mesh_cache"]) == 1
+load_room(room, 140000)
+env["_cache_left"] = 65536
+assert frame() == (0, original) and frame() == (0, original)
+assert 0 <= env["_cache_left"] < 256 + 128*64
+assert len(env["_mesh_cache"]) == 16
+
+for damaged in (
+        room.replace(b'#@land ["colors"]\n', b'', 1),
+        room.replace(b'"colors"', b'"partial"', 1),
+        room.replace(b'[1024,"a"]', b'[1023,"a"]'),
+        room.replace(b'[2048,"b"]', b'[2048,"a"]'),
+        room.replace(b'#@terrain [0,27,0,1,0,0]\n', b''),
+        room.replace(b'[0,27,0,1,0,0]', b'[0,27,0,1,0,-1]'),
+        room[:room.index(b'#@land')+10]):
+    try:
+        load_room(damaged, 32000)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Incomplete terrain was accepted")

@@ -95,7 +95,9 @@ SceneRibbon::SceneRibbon(QWidget *parent,QStringList labels,QString settingsPref
         auto *action=tabMenu->menu()->addAction(tabs->tabText(i),this,[this,i] {
             tabs->setCurrentIndex(i);unfolded=true;updateLayout();
             if(tabMenu->property("keyTips").toBool())
-                QTimer::singleShot(0,this,[this]{keyTips(true);});
+                QTimer::singleShot(0,this,[this,i] {
+                    if(isVisible() && !playingTiles && tabs->currentIndex()==i) keyTips(true);
+                });
         });
         action->setCheckable(true);
     }
@@ -280,6 +282,7 @@ void SceneRibbon::setTiles(bool enabled,bool adventure) {
     updateLayout();
 }
 void SceneRibbon::setPlayingTiles(bool playing) {
+    clearTips();
     playingTiles=playing;
     tabs->setEnabled(!playing);
     tabMenu->setEnabled(!playing);
@@ -349,7 +352,12 @@ QString SceneRibbon::configure(const QVariantMap &settings,bool preview) {
 void SceneRibbon::restore(const QVariantMap &s) {
     order=s.value("order").toStringList();
     hidden=s.value("hidden").toStringList();
-    if(s.contains("pins"))QSettings("PicoGameEngine","SceneStudio").setValue(prefix+"commands/pins",s.value("pins"));
+    clearTips();
+    if(s.contains("pins")) {
+        auto names=s.value("pins").toStringList();
+        names.removeDuplicates();
+        QSettings("PicoGameEngine","SceneStudio").setValue(prefix+"commands/pins",names);
+    }
     setMode(Mode(qBound(0,s.value("mode").toInt(),2)));
     updatePins();
 }
@@ -584,7 +592,10 @@ void SceneRibbon::keyTips(bool commands) {
             point.ry()-=label->height()+1;
         label->move(target->mapTo(this,point)-QPoint(label->width()/2,0));
         label->show();label->raise();
-        hints<<label;keys.insert(c.unicode(),run);
+        hints<<label;
+        keys.insert(c.unicode(),[widget=QPointer<QWidget>(target),run] {
+            if(widget && widget->isVisible() && widget->isEnabled()) run();
+        });
     };
     if(!commands){
         if(tabMenu->isVisible()) {
@@ -602,7 +613,9 @@ void SceneRibbon::keyTips(bool commands) {
             auto rect=tabs->tabRect(i);
             badge(tabs,{rect.center().x(),0},QChar('1'+i),[this,i]{
                 tabs->setCurrentIndex(i);unfolded=true;layoutRibbon();
-                QTimer::singleShot(0,this,[this]{keyTips(true);});
+                QTimer::singleShot(0,this,[this,i] {
+                    if(isVisible() && !playingTiles && tabs->currentIndex()==i) keyTips(true);
+                });
             });
         }
     } else {
@@ -633,6 +646,7 @@ void SceneRibbon::keyTips(bool commands) {
 bool SceneRibbon::eventFilter(QObject *obj,QEvent *event) {
     if(!ready)return false;
     auto type=event->type();
+    if(obj==this && type==QEvent::Hide)clearTips();
     if(type==QEvent::KeyPress || type==QEvent::ShortcutOverride) {
         // F10 belongs to the ribbon of the focused workspace only.
         auto *focus=QApplication::focusWidget();

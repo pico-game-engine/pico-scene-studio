@@ -23,7 +23,7 @@
 #endif
 
 namespace Blender {
-// An interactive Blender session can outlive Studio. Watch its startup without
+// An interactive Blender session can outlive Studio. Watch its lifetime without
 // taking ownership of the user's Blender process.
 static bool exited(qint64 pid) {
     if (pid <= 0) return false;
@@ -170,7 +170,8 @@ std::optional<Asset> bake(QWidget *parent, const author::Document &doc, int pose
     return result;
 }
 
-std::optional<Asset> edit(Asset draft, QLabel &status, QPushButton &cancel) {
+std::optional<Asset> edit(Asset draft, QLabel &status, QPushButton &cancel,
+                          const std::function<bool()> &stillCurrent) {
     auto exchange = std::make_shared<QTemporaryDir>();
     auto &session = *exchange;
     QProcess process;
@@ -197,6 +198,8 @@ std::optional<Asset> edit(Asset draft, QLabel &status, QPushButton &cancel) {
     QTimer poll;
     bool opened = false, earlyExit = false, ready = false;
     QObject::connect(&poll, &QTimer::timeout, &wait, [&] {
+        // Check the final markers after observing exit, including a fast send and quit.
+        const bool stopped = exited(pid);
         if (QFile::exists(session.filePath("error"))) wait.quit();
         else if (QFile::exists(session.filePath("ready"))) {
             ready = true;
@@ -206,7 +209,7 @@ std::optional<Asset> edit(Asset draft, QLabel &status, QPushButton &cancel) {
             opened = true;
             qInfo() << "Blender bridge opened, PID" << pid;
             status.setText("Waiting for Send to Studio…");
-        } else if (!opened && exited(pid)) {
+        } else if (stopped) {
             earlyExit = true;
             wait.quit();
         }
@@ -227,6 +230,7 @@ std::optional<Asset> edit(Asset draft, QLabel &status, QPushButton &cancel) {
         }
         if (earlyExit) {
             logDetail(session, "stderr");
+            if (opened) throw QString("Blender exited before sending the mesh. See Help → Open Log Folder.");
             throw QString("Blender exited before opening the draft. See Help → Open Log Folder.");
         }
         qInfo() << "Blender session ended without changes, PID" << pid;
@@ -241,6 +245,8 @@ std::optional<Asset> edit(Asset draft, QLabel &status, QPushButton &cancel) {
     Asset checked;
     QString error;
     if (!unpackAsset(draft.pack(), checked, error)) throw error;
+    if (!stillCurrent())
+        throw QString("The draft or its target changed. Keep your work in Blender and reopen the model in Studio.");
     qInfo() << "Blender edit received, PID" << pid << "triangles" << checked.faces.size();
     const bool close = QFile::exists(session.filePath("close_after_send"));
     settings.setValue(closeKey, close);

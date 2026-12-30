@@ -10,6 +10,36 @@
 #include <limits>
 
 namespace {
+// Both the layout and the scene index pixels with a signed int. Validate
+// before allocating any plane and release oversized planes after a resize.
+bool prepareFrame(QSize size, QImage::Format format, QImage &color, QVector<int> &ids, QVector<float> &depths) {
+    const qint64 count = qint64(size.width()) * size.height();
+    if (!size.isEmpty() && count <= std::numeric_limits<int>::max()) {
+        try {
+            if (color.size() != size || color.format() != format) {
+                color = {};
+                color = QImage(size, format);
+            }
+            if (!color.isNull()) {
+                if (ids.capacity() > 4 * count) ids = QVector<int>();
+                if (depths.capacity() > 4 * count) depths = QVector<float>();
+                ids.fill(-1, count);
+                depths.fill(std::numeric_limits<float>::infinity(), count);
+                return true;
+            }
+        } catch (const std::bad_alloc &) {
+            // Discard all three planes together so picking cannot use an old frame.
+        }
+        qWarning("Cannot allocate viewport frame %d x %d", size.width(), size.height());
+    } else if (!size.isEmpty()) {
+        qWarning("Viewport frame exceeds pixel index range");
+    }
+    color = {};
+    ids = QVector<int>();
+    depths = QVector<float>();
+    return false;
+}
+
 QRgb rgb565(quint16 v) { return qRgb((v >> 11) * 255 / 31, ((v >> 5) & 63) * 255 / 63, (v & 31) * 255 / 31); }
 QVector3D point(Vector v) { return {v.x, v.y, v.z}; }
 
@@ -206,8 +236,7 @@ void EditorView::raster(Vertex a, Vertex b, Vertex c, const Surface &s, FaceEdge
                           {az,bz,cz,float(edgeB)},
                           {float(a.uv.x()),float(a.uv.y()),float(b.uv.x()),float(b.uv.y())},
                           {float(c.uv.x()),float(c.uv.y()),float(edgeC),0},
-                          {qint32(s.tint),s.object,texture,flags}, {s.width,s.height,0,0}, {left,top,right,bottom}},
-                         left, top, right, bottom);
+                          {qint32(s.tint),s.object,texture,flags}, {s.width,s.height,0,0}, {left,top,right,bottom}});
         return;
     }
     for (int y = top; y < bottom; ++y) {
@@ -309,15 +338,13 @@ void EditorView::drawFace(QVector3D a, QVector3D b, QVector3D c, const float *uv
 void EditorView::beginLayout(const EditorCamera &view, ViewportShading mode) {
     camera = view;
     shading = mode;
-    if (color.size() != view.size) color = QImage(view.size, QImage::Format_ARGB32_Premultiplied);
-    color.fill(Qt::transparent);
-    ids.fill(-1, color.width() * color.height());
-    depths.fill(std::numeric_limits<float>::infinity(), ids.size());
+    if (prepareFrame(view.size, QImage::Format_ARGB32_Premultiplied, color, ids, depths))
+        color.fill(Qt::transparent);
 }
 
 void EditorView::beginAsset(const EditorCamera &view, ViewportShading mode, float gridUnit) {
     beginLayout(view, mode);
-    if (gridUnit <= 0) return;
+    if (color.isNull() || gridUnit <= 0) return;
     // Use scene grid units at the asset's scale. The construction plane must
     // never obscure or intercept picks on geometry below the origin.
     camera.eye /= gridUnit;
@@ -474,11 +501,7 @@ void EditorView::drawScene(Game &game, const Scene &scene, const Library &librar
     camera = view;
     selection = selected;
     playCamera = playing;
-    if (color.size() != camera.size)
-        color = QImage(camera.size, QImage::Format_RGB32);
-
-    ids.fill(-1, color.width() * color.height());
-    depths.fill(std::numeric_limits<float>::infinity(), ids.size());
+    if (!prepareFrame(camera.size, QImage::Format_RGB32, color, ids, depths)) return;
     if (playing) {
         // PicoGTA paints the horizon and ground behind its world geometry.
         const int horizon = int(color.height() * .52f);
@@ -531,7 +554,7 @@ void EditorView::drawScene(Game &game, const Scene &scene, const Library &librar
         else mesh(i, *getEntity(i)->sprite_3d);
     }
     if (shadows && useRoomShadows) {
-        shadedPixels.fill(false, ids.size());
+        if (!gpuFrame) shadedPixels.fill(false, ids.size());
         Surface shadow;
         shadow.shadow = true;
         shadow.receiverShadow = true;

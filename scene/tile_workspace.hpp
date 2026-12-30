@@ -5,8 +5,9 @@
 #include <QWidget>
 #include <functional>
 class TileBoard;
+namespace cutscene { struct Playback; }
 QWidget *tileCutPreview(TileGame &game,QWidget *parent);
-void scrubTileCut(QWidget *view,const QJsonObject &sequence,int at);
+void scrubTileCut(QWidget *view,const cutscene::Playback &sequence,int at);
 struct PlayState;
 struct PlayDebugger;
 class QLabel;

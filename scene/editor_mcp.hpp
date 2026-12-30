@@ -111,17 +111,28 @@ namespace studio_mcp
         return result;
     }
 
-    inline QString readGraph(const Array &nodes, logic::Graph &graph, const Scene &scene)
+    inline QString readGraph(const Array &nodes, logic::Graph &graph, const Scene &scene, bool append = false)
     {
-        if (nodes.size() > 4096)
+        if (nodes.size() > 4096 - (append ? graph.size() : 0))
             return "Too many nodes.";
-        Array layout;
+        Array layout = append ? logic::encode(graph) : Array{};
         for (auto item : nodes)
         {
             auto n = item.toObject();
             int type = types.indexOf(n["type"].toString());
             if (type < 0 || !n["op"].isString())
                 return "Invalid node type or operation.";
+            for (auto key : {"x", "y"})
+                if (n.contains(key) && !n.value(key).isDouble())
+                    return QString("Expected a number for %1.").arg(key);
+            for (auto key : {"input", "group"})
+                if (n.contains(key) && (!n.value(key).isDouble() || n.value(key).toDouble() != n.value(key).toInt()))
+                    return QString("Expected an integer for %1.").arg(key);
+            for (auto key : {"value", "name", "join", "sharedValue", "note"})
+                if (n.contains(key) && !n.value(key).isString())
+                    return QString("Expected text for %1.").arg(key);
+            if (n.contains("join") && !QStringList{"AND", "OR", "AND NOT", "OR NOT"}.contains(n.value("join").toString()))
+                return "Invalid condition join.";
             if (n.contains("sequence"))
             {
                 if (n["op"] != "cutscene" || !n["sequence"].isObject())
@@ -149,8 +160,17 @@ namespace studio_mcp
             layout.append(row);
         }
         graph = logic::decode(layout);
-        if (graph.size() != nodes.size())
+        if (graph.size() != layout.size())
             return "Invalid connection, node layout or duplicate node ID.";
+        for (int i = 0; i < nodes.size(); ++i)
+        {
+            const auto id = nodes[i].toObject().value("inputId");
+            if (id.isUndefined())
+                continue;
+            const int parent = graph.at(graph.size() - nodes.size() + i).input;
+            if (parent < 0 || graph.at(parent).id != QUuid(id.toString()))
+                return "Input ID does not match the connected node.";
+        }
         return {};
     }
 
@@ -1193,6 +1213,8 @@ QJsonObject Editor::tool(const QString &name, const QJsonObject &args, const QSt
     if (nodeEditor->cuts->pending() && (name == "play.start" || name == "scene.save" || name == "graph.open_editor" ||
                                         name == "studio.undo" || name == "studio.redo" || name == "project.open_level" || name == "project.create_level"))
         return error("Apply or Cancel the cutscene draft first.");
+    if (name == "play.start" && !tileWorkspace && !playView()->previewError.isEmpty())
+        return error(playView()->previewError);
     if (name == "play.start" && scene.tiles && !stop->isEnabled())
     {
         // Return map errors to the client before a toolbar action can open a modal dialog.
@@ -1406,6 +1428,8 @@ QJsonObject Editor::tool(const QString &name, const QJsonObject &args, const QSt
     }
     if (name == "studio.undo" || name == "studio.redo")
     {
+        if (name == "studio.undo" ? !history.canUndo() : !history.canRedo())
+            return error("No history entry available for "+name);
         if (name == "studio.undo")
             history.undo();
         else
@@ -1482,7 +1506,8 @@ QJsonObject Editor::tool(const QString &name, const QJsonObject &args, const QSt
         {
             if (!manifest.endsWith(".picoproject", Qt::CaseInsensitive))
                 return error("Expected .picoproject");
-            auto issue = projectOpeningScene(manifest, source);
+            auto issue = project_assets::recoverPublish(manifest);
+            if (issue.isEmpty()) issue = projectOpeningScene(manifest, source);
             if (!issue.isEmpty())
                 return error(issue);
         }
@@ -1546,10 +1571,9 @@ QJsonObject Editor::tool(const QString &name, const QJsonObject &args, const QSt
             return error("Save the recovered scene to a new path.");
         if (file.isEmpty() || path(root, file).isEmpty() || !args["overwrite"].toBool())
             return error("Use scene.copy or confirm overwrite.");
-        if (const auto problem = project_assets::retainClipLinks(project, file, scene.nodeLayout); !problem.isEmpty())
-            return error(problem);
-        if (!save(false))
-            return error("Save failed.");
+        QString failure;
+        if (!save(false,&failure))
+            return error(failure.isEmpty() ? "Save failed. Check pending editor drafts." : failure);
         return status();
     }
     if (name == "scene.select")
@@ -1885,7 +1909,10 @@ QJsonObject Editor::tool(const QString &name, const QJsonObject &args, const QSt
         output["bytes"] = QFileInfo(target).size();
         return output;
     }
-    auto graph = currentGraph();
+    if (name == "graph.update_node" && (args.contains("cue") || args.contains("dialogue")))
+        return error("Edit dialogue and motion cues in an adventure room.");
+    const bool replacing = (name == "graph.apply" || name == "graph.check") && args.contains("nodes");
+    auto graph = replacing ? logic::Graph{} : currentGraph();
     if (name == "graph.list")
     {
         const studio_nodes::Catalog kit(kind);
@@ -2186,10 +2213,7 @@ QJsonObject Editor::tool(const QString &name, const QJsonObject &args, const QSt
     }
     else if (name == "graph.append")
     {
-        auto nodes = graphNodes(graph);
-        for (auto value : args["nodes"].toArray())
-            nodes.append(value);
-        auto issue = readGraph(nodes, graph, scene);
+        auto issue = readGraph(args["nodes"].toArray(), graph, scene, true);
         if (!issue.isEmpty())
             return error(issue);
     }
@@ -2556,7 +2580,7 @@ QJsonObject Editor::tool(const QString &name, const QJsonObject &args, const QSt
     {
         details["valid"] = true;
         details["revision"] = revision;
-        details["issues"] = diagnostics(studio_checks::graphIssues(graph, scene));
+        details["issues"] = diagnostics(studio_checks::graphIssues(graph, scene, &rows));
         details["rules"] = rows;
         if (args["preview"].toBool())
             details["nodes"] = graphNodes(graph);
@@ -2570,8 +2594,9 @@ QJsonObject Editor::tool(const QString &name, const QJsonObject &args, const QSt
     nodeEditor->reload();
     if (designerPanel->isVisible())
         nodeEditor->prepareDesigner();
-    if (name.startsWith("audio.") && args["saveScene"].toBool() && !save(false))
-        return error("Audio applied but the file could not be saved. Retry Save or Undo.");
+    QString saveIssue;
+    if (name.startsWith("audio.") && args["saveScene"].toBool() && !save(false,&saveIssue))
+        return error("Audio applied but unsaved. Retry Save or Undo. "+saveIssue);
     auto result = status();
     for (auto it = details.begin(); it != details.end(); ++it)
         result[it.key()] = it.value();

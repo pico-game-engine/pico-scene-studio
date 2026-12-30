@@ -12,6 +12,7 @@
 #include <QJsonDocument>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QLockFile>
 #include <QTemporaryDir>
 
 namespace project_assets {
@@ -555,31 +556,115 @@ QString moveUnused(const QString &manifest,const QString &relative,bool level,bo
     const auto backup=".studio/recovery/"+QUuid::createUuid().toString(QUuid::Id128)+"-"+target.fileName()+".removed";
     if(!ensure(root,".studio/recovery") || !QFile::rename(target.absoluteFilePath(),root.filePath(backup)))
         return "Could not move the file to recovery.";
+    if(level) {
+        auto header=QJsonDocument::fromJson(readBytes(manifest,flow::manifestLimit)).object();
+        auto explorer=header.value("explorer").toObject();
+        auto levels=explorer.value("levels").toObject();
+        if(levels.contains(relative)) {
+            levels.remove(relative);
+            explorer["levels"]=levels;
+            header["explorer"]=explorer;
+            auto failure=writeFile(manifest,QJsonDocument(header).toJson(QJsonDocument::Compact));
+            if(!failure.isEmpty()) {
+                if(!QFile::rename(root.filePath(backup),target.absoluteFilePath()))
+                    failure+=" Restore "+relative+" from "+backup;
+                return failure;
+            }
+        }
+    }
     result["backup"]=backup;
     return {};
 }
 
+// A process may exit after any individual QSaveFile commit. Record the
+// complete backup and both content hashes before replacing the first file.
+static const QString pendingFile=".studio/recovery/pending.json";
+
+static QString rollback(const QDir &root,const QJsonObject &plan) {
+    const auto id=plan.value("backup").toString();
+    const auto files=plan.value("files").toObject();
+    if(QUuid(id).isNull() || QUuid(id).toString(QUuid::WithoutBraces)!=id || files.isEmpty())
+        return "Invalid project recovery record. Check "+pendingFile;
+    const auto backup=".studio/recovery/"+id+"/";
+    QStringList restore;
+    // Validate the entire set before changing anything. An interrupted
+    // rollback can itself be retried, even if some originals are in place.
+    for(auto it=files.begin();it!=files.end();++it) {
+        const auto path=it.key();
+        const auto item=it.value().toObject();
+        const QFileInfo target(root,path),copy(root,backup+path);
+        if(!safe(path) || path.startsWith(".studio/") ||
+           !QStringList{"picoproject","picoscene","picoasset","picoprefab"}.contains(target.suffix().toLower()) ||
+           target.canonicalFilePath()!=target.absoluteFilePath() || copy.canonicalFilePath()!=copy.absoluteFilePath())
+            return "Check recovery paths for "+path+" in "+backup;
+        const auto current=readBytes(target.filePath()),prior=readBytes(copy.filePath());
+        if(current.isEmpty() || prior.isEmpty() || digest(prior)!=item["before"] ||
+           (current!=prior && digest(current)!=item["after"]))
+            return "Project or backup changed. Review "+path+" and "+backup+" before restoring.";
+        if(current!=prior)restore<<path;
+    }
+    for(const auto &path:restore) {
+        const auto issue=writeFile(root.filePath(path),readBytes(root.filePath(backup+path)));
+        if(!issue.isEmpty())return issue+" Reopen the project to retry recovery from "+backup;
+    }
+    if(!QFile::remove(root.filePath(pendingFile)))return "Cannot clear "+pendingFile;
+    return {};
+}
+
+QString recoverPublish(const QString &manifest) {
+    const QFileInfo project(manifest);
+    if(!project.isFile() || project.canonicalPath().isEmpty())return "Cannot read the project file.";
+    const QDir root(project.canonicalPath());
+    if(!QFileInfo::exists(root.filePath(pendingFile)))return {};
+    const QFileInfo plan(root,pendingFile);
+    if(plan.canonicalFilePath()!=plan.absoluteFilePath())return "Invalid project recovery location.";
+    QLockFile lock(plan.filePath()+".lock");
+    lock.setStaleLockTime(0);
+    if(!lock.tryLock())return "Another editor is updating this project. Retry when it finishes.";
+    if(!QFileInfo::exists(plan.filePath()))return {};
+    const auto issue=rollback(root,QJsonDocument::fromJson(readBytes(plan.filePath())).object());
+    if(issue.isEmpty())qInfo()<<"Restored interrupted project update in"<<root.path();
+    return issue;
+}
+
 static QString publishFiles(const QDir &root,const QMap<QString,QByteArray> &original,
                             const QMap<QString,QByteArray> &changed,QJsonObject &result) {
-    QString issue;
-    const auto recovery=".studio/recovery/"+QUuid::createUuid().toString(QUuid::WithoutBraces);
-    for(auto path:changed.keys()) {
-        if(!ensure(root,QDir::cleanPath(recovery+"/"+QFileInfo(path).path())))return "Cannot create recovery folder.";
-        if(readBytes(root.filePath(path))!=original[path] ||
+    if(changed.isEmpty())return {};
+    if(!ensure(root,".studio/recovery"))return "Cannot create recovery folder.";
+    const auto marker=root.filePath(pendingFile);
+    QLockFile lock(marker+".lock");
+    lock.setStaleLockTime(0);
+    if(!lock.tryLock())return "Another editor is updating this project.";
+    if(QFileInfo::exists(marker) || QFileInfo(marker).isSymLink())
+        return "Reopen the project to recover the interrupted update first.";
+    const auto id=QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const auto recovery=".studio/recovery/"+id;
+    QJsonObject files;
+    for(auto it=changed.cbegin();it!=changed.cend();++it) {
+        const auto path=it.key();
+        if(!safe(path) || !ensure(root,QDir::cleanPath(recovery+"/"+QFileInfo(path).path())))
+            return "Cannot create recovery folder.";
+        const auto prior=original.value(path);
+        if(prior.isEmpty() || readBytes(root.filePath(path))!=prior ||
            !QFile::copy(root.filePath(path),root.filePath(recovery+"/"+path)))return "Cannot back up "+path;
+        files[path]=QJsonObject{{"before",digest(prior)},{"after",digest(it.value())}};
     }
     result["backup"]=recovery;
-    QStringList written;
-    for(auto path:changed.keys()) {
-        issue=writeFile(root.filePath(path),changed.value(path));
-        if(!issue.isEmpty()) {
-            for(auto previous:written)if(!writeFile(root.filePath(previous),original.value(previous)).isEmpty())
-                issue+=" Restore "+previous+" from "+recovery;
-            return issue;
+    const QJsonObject plan{{"backup",id},{"files",files}};
+    auto issue=writeFile(marker,QJsonDocument(plan).toJson(QJsonDocument::Compact));
+    if(!issue.isEmpty())return issue;
+    for(auto it=changed.cbegin();it!=changed.cend();++it) {
+        if(readBytes(root.filePath(it.key()))!=original.value(it.key())) {
+            issue="File changed during publish: "+it.key();
+            break;
         }
-        written<<path;
+        issue=writeFile(root.filePath(it.key()),it.value());
+        if(!issue.isEmpty())break;
     }
-    return {};
+    if(issue.isEmpty() && QFile::remove(marker))return {};
+    if(issue.isEmpty())issue="Could not finalize the project update.";
+    const auto failure=rollback(QDir(root.canonicalPath()),plan);
+    return failure.isEmpty()?issue:issue+" "+failure;
 }
 
 #include "project_clips.inc"

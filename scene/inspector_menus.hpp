@@ -24,8 +24,8 @@ inline void ObjectInspector::referenceMenu(QComboBox *box,bool asset) {
         const auto key=box->itemData(row).toString();
         if(key.isEmpty())return;
         const auto label=(asset?"Edit asset · ":"Object Properties · ")+box->itemText(row);
-        menu->addAction(label,this,[this,box,key,asset,id=bound]{
-            if(!current() || !single() || bound!=id)return;
+        menu->addAction(label,this,[this,box,key,asset,id=bound,rev=e.revision]{
+            if(e.revision!=rev || !current() || !single() || bound!=id)return;
             box->hidePopup();
             if(asset) {
                 if(e.library.contains(key) && !e.assets->removed.contains(key) && !e.library.value(key).terrain)

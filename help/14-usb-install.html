@@ -44,7 +44,7 @@
 <li><b>Conflicting modules.</b> If both <code>.py</code> and <code>.mpy</code> are already in Games, back up both and move the obsolete copy off the card. A single older player in Games can be replaced after confirmation. Existing save slots keep their original filenames.</li>
 <li><b>No USB serial port.</b> Use a data cable, boot Picoware normally, and try again. A board showing the BOOTSEL drive needs a normal reboot first.</li>
 <li><b>Port busy or access denied.</b> Disconnect Thonny, another serial console, or any running mpremote session from that port. Check your account's serial-port access and retry.</li>
-<li><b>SD card or checksum error.</b> Check the card and its free space. Reconnect and use the same install command. Studio stages and verifies both files before replacing the installed game. A retry can recover a saved copy after an interrupted replacement.</li>
+<li><b>SD card or checksum error.</b> Check the card and its free space. Reconnect and use the same install command. Studio stages and verifies both files before replacing the installed game. Retry with the same build after an interrupted first install. Studio checks the staged player and data before resuming the install. If moving an older Apps copy fails during replacement, Studio rolls back the game and data. Keep any recovery files on the card until you have a verified install.</li>
 </ul>
 <p>Reopen <b>Build → Build Output</b> to see the last result. For a ZIP you can send to someone else, follow <a href="13-packaging.html">Package and share a Picoware game</a>.</p>
 <h2>Check transfer progress</h2>

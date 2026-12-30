@@ -97,13 +97,17 @@ class GameWindow final : public QDialog {
         const auto id=record["id"].toString();
         const auto seed=record["seed"].toObject();
         const auto node=world.flow[id].toObject();
-        bool valid=node["checkpoint"].toBool() && record["version"]==1 && record["adventure"].isArray()
+        const auto source=record["from"].toString();
+        bool valid=node["kind"]=="level" && node["checkpoint"].toBool()
+            && world.rooms.contains(node["scene"].toString()) && record["from"].isString()
+            && (source.isEmpty() || world.rooms.contains(source))
+            && record["version"]==1 && record["adventure"].isArray()
             && record["seed"].isObject() && seed["bag"].isObject() && seed["flags"].isArray()
             && seed["counters"].isObject() && seed["objectives"].isObject() && seed["tracked"].isString();
         for(auto v:record["adventure"].toArray())valid&=v.isString() && !v.toString().isEmpty();
         for(auto v:seed["flags"].toArray())valid&=v.isString() && !v.toString().isEmpty();
         for(auto v:seed["bag"].toObject())valid&=v.toInt()>0 && v.toInt()<=999999;
-        for(auto v:seed["counters"].toObject())valid&=v.isDouble();
+        for(auto v:seed["counters"].toObject())valid&=v.isDouble() && v.toDouble()==v.toInt();
         for(auto v:seed["objectives"].toObject())valid&=v.isString();
         if(!valid) {
             checkpointStatus="No compatible checkpoint";
@@ -111,7 +115,7 @@ class GameWindow final : public QDialog {
         }
         adventureFlags=record["adventure"].toArray();
         outcome=seed;
-        previousLevel=record["from"].toString();
+        previousLevel=source;
         checkpointStatus="Resumed";
         return id;
     }
@@ -198,19 +202,7 @@ class GameWindow final : public QDialog {
                 seed["carry"]=screen["carry"];
             }
             if(screen["checkpoint"].toBool() && !retry)entrySeed=seed;
-            if(screen["checkpoint"].toBool() && !retry && checkpointStatus!="Resumed") {
-                // Serialize only the selected handoff, never timers or render state.
-                PlayState incoming;
-                QSet<QString> bag;
-                incoming.inherit(seed,bag);
-                const auto data=incoming.snapshot(bag);
-                QJsonObject snapshot;
-                for(auto key:{"bag","flags","counters","objectives","tracked"})snapshot[key]=data[key];
-                bool ok=progress.writeSlot(identity,{{"version",1},{"id",screenId},{"seed",snapshot},
-                                                     {"from",previousLevel},{"adventure",adventureFlags}});
-                checkpointStatus=ok?"Saved":progress.slotError;
-            }
-            setWindowTitle(checkpointStatus.isEmpty()?QString("Play Game"):"Play Game · Checkpoint · "+checkpointStatus);
+            const auto entryFlags=adventureFlags;
             auto &room=world.rooms[path];
             if(!room.adventure.isEmpty()) {
                 enterAdventure(seed);
@@ -230,6 +222,19 @@ class GameWindow final : public QDialog {
                 view->carry=seed;
                 view->setMode(Preview::Playing);
             }
+            if(screen["checkpoint"].toBool() && !retry && checkpointStatus!="Resumed") {
+                // Serialize only the selected handoff, never timers or render state.
+                PlayState incoming;
+                QSet<QString> bag;
+                incoming.inherit(seed,bag);
+                const auto data=incoming.snapshot(bag);
+                QJsonObject snapshot;
+                for(auto key:{"bag","flags","counters","objectives","tracked"})snapshot[key]=data[key];
+                bool ok=progress.writeSlot(identity,{{"version",1},{"id",screenId},{"seed",snapshot},
+                                                     {"from",previousLevel},{"adventure",entryFlags}});
+                checkpointStatus=ok?"Saved":progress.slotError;
+            }
+            setWindowTitle(checkpointStatus.isEmpty()?QString("Play Game"):"Play Game · Checkpoint · "+checkpointStatus);
             stack->addWidget(level);
             level->show();
             level->setFocus();

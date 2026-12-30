@@ -20,11 +20,30 @@ QJsonObject Editor::terrainTool(const QString &name,const QJsonObject &args) {
         return result;
     }
     if(scene.tiles || scene.arena) return error("Open a 3D room for terrain.");
+    if(name=="terrain.snap") {
+        QSet<int> props;
+        for (const auto &id : args["ids"].toArray()) {
+            int index=scene.objectIndex(QUuid(id.toString()));
+            if (index<0 || props.contains(index)) return error("Choose distinct prop IDs.");
+            props.insert(index);
+        }
+        Arr result;
+        auto issue=snapTerrain(props,args["align"].toBool(),preview,result);
+        if (!issue.isEmpty()) return error(issue);
+        return {{"objects",result},{"revision",revision}};
+    }
     if(i<0 && name!="terrain.generate") return error("Choose a terrain ID.");
     if(i>=0 && !scene.objects.at(i).selectable()) return error("Show and unlock the terrain first.");
     if(name=="terrain.save") {
         auto label=args["name"].toString().trimmed();
         if(label.isEmpty() || label.size()>255) return error("Choose a name of 1–255 characters.");
+        if(args.contains("column") || args.contains("row")) {
+            if(!preview && !args["confirm"].toBool()) return error("Baking to your Asset Library requires confirm=true.");
+            QString key;
+            auto issue=bakeTerrain(i,args["column"].toInt(-1),args["row"].toInt(-1),label,preview,key);
+            if(!issue.isEmpty()) return error(issue);
+            return {{"asset",key},{"triangles",2*Terrain::chunkCells*Terrain::chunkCells},{"revision",revision}};
+        }
         Asset asset;
         asset.name=label;
         asset.terrain=scene.objects.at(i).terrain;
@@ -82,10 +101,10 @@ QJsonObject Editor::terrainTool(const QString &name,const QJsonObject &args) {
         if(!Terrain::readSettings(settings,next)) return error("Invalid terrain settings.");
         next.generate();
     }
-    gradeCity(next,i<0?Object{"terrain"}:scene.objects.at(i),scene.objects);
+    if(auto issue=prepareTerrain(scene,i,next,sculpt);!issue.isEmpty()) return error(issue);
     auto grid=next.json();
     if(!preview) {
-        if(i<0) terrainPanel->add(std::move(next));
+        if(i<0) addTerrain(std::move(next));
         else replaceTerrain(i,std::move(next),sculpt,!sculpt,false);
     }
     Obj result{{"terrain",grid},{"revision",revision}};

@@ -1,4 +1,5 @@
 #include "project_assets.hpp"
+#include "shared_audio.hpp"
 #include "adventure_items.hpp"
 #include "project_checks.hpp"
 #include "graph_checks.hpp"
@@ -12,7 +13,8 @@
 #include "audio_studio.hpp"
 
 namespace studio_checks {
-QList<Issue> graphIssues(const logic::Graph &graph,const Scene &scene) {
+QList<Issue> graphIssues(const logic::Graph &graph,const Scene &scene,
+                         const QJsonArray *validatedRows) {
     using namespace logic;
     QList<Issue> out;
     auto issue=[&](int i,QString text,bool warning=false) {
@@ -20,28 +22,32 @@ QList<Issue> graphIssues(const logic::Graph &graph,const Scene &scene) {
         const auto label=i<0 ? QString("Scene rules") : QString("Node %1 · %2").arg(i+1).arg(caption(graph[i].op));
         out.append(Issue{Issue::Rule,label,text,warning,i});
     };
-    QSet<int> used;
     QList<int> actions;
-    for(int i=0;i<graph.size();++i) {
-        const auto &n=graph[i];
-        if(n.type==Action) actions<<i;
-        if(n.type==Trigger) continue;
-        if(n.input<0 || n.input>=graph.size() || !accepts(graph[n.input].type,n.type))
-            issue(i,"Connect the input on "+caption(n.op)+" to a compatible output.");
-        else used.insert(n.input);
-    }
     for(int i=0;i<graph.size();++i)
-        if((graph[i].type==Condition || graph[i].type==Trigger) && !used.contains(i))
-            issue(i,"Connect this output to an action or remove the unused node.");
+        if(graph[i].type==Action) actions<<i;
     QJsonArray rows;
-    int bad=-1;
-    auto error=compile(graph,scene.tiles ? GameKind::Tiles : scene.arena ? GameKind::Arena : GameKind::Room,rows,&bad);
-    if(!error.isEmpty()) {
-        if(out.isEmpty()) {
-            if(error.startsWith("Rule ")) bad=actions.value(error.section(' ',1,1).toInt()-1,-1);
-            issue(bad,error);
+    if(validatedRows) rows=*validatedRows;
+    else {
+        QSet<int> used;
+        for(int i=0;i<graph.size();++i) {
+            const auto &n=graph[i];
+            if(n.type==Trigger) continue;
+            if(n.input<0 || n.input>=graph.size() || !accepts(graph[n.input].type,n.type))
+                issue(i,"Connect the input on "+caption(n.op)+" to a compatible output.");
+            else used.insert(n.input);
         }
-        return out;
+        for(int i=0;i<graph.size();++i)
+            if((graph[i].type==Condition || graph[i].type==Trigger) && !used.contains(i))
+                issue(i,"Connect this output to an action or remove the unused node.");
+        int bad=-1;
+        auto error=compile(graph,scene.tiles ? GameKind::Tiles : scene.arena ? GameKind::Arena : GameKind::Room,rows,&bad);
+        if(!error.isEmpty()) {
+            if(out.isEmpty()) {
+                if(error.startsWith("Rule ")) bad=actions.value(error.section(' ',1,1).toInt()-1,-1);
+                issue(bad,error);
+            }
+            return out;
+        }
     }
     for(int i=0;i<graph.size();++i) {
         const auto &n=graph[i];
@@ -55,7 +61,7 @@ QList<Issue> graphIssues(const logic::Graph &graph,const Scene &scene) {
         if(!check.error.isEmpty()) issue(index,check.error);
         if(!check.warning.isEmpty()) issue(index,check.warning,true);
     }
-    if(!scene.tiles && !scene.arena) {
+    if(!validatedRows && !scene.tiles && !scene.arena) {
         const auto error=scene.checkTargets(rows);
         if(!error.isEmpty()) issue(-1,error);
     }
@@ -154,6 +160,22 @@ QList<Issue> projectIssues(const QString &project,const QString &file,const Scen
             if(header.isEmpty() || (header.contains("flow") && graph.isEmpty()))
                 out.append({Issue::General,"Project","Invalid project or empty Game Flow. Check the project file."});
         } else out.append({Issue::General,"Project","Cannot read the project file or it exceeds 4 MiB."});
+    }
+    if(!project.isEmpty() && !project_assets::projectId(project).isEmpty()) {
+        QFile manifest(project);
+        if(manifest.open(QIODevice::ReadOnly) && manifest.size()<=flow::manifestLimit &&
+           QJsonDocument::fromJson(manifest.readAll()).object().contains("sharedClips")) {
+            project_assets::ClipUndo unused;
+            QJsonObject report;
+            const auto failure=project_assets::sharedAudio(project,{},report,unused);
+            if(!failure.isEmpty())out.append({Issue::General,"Shared clips",failure});
+            for(auto raw:report["issues"].toArray()) {
+                const auto row=raw.toObject();
+                const auto room=row["room"].toString();
+                out.append({row.contains("index")?Issue::Rule:Issue::Room,room+" · Shared clips",
+                    row["issue"].toString(),false,row["index"].toInt(-1),row["nodeId"].toString(),room});
+            }
+        }
     }
     auto paths=project.isEmpty() ? QStringList() : projectScenes(project);
     const auto here=project.isEmpty() ? QString("Current scene") : relativeProjectScene(project,file);

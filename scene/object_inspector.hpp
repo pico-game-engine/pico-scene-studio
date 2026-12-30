@@ -128,7 +128,8 @@ class ObjectInspector final : public QWidget {
     void reveal(Section *s) {
         search->clear();
         s->heading->setChecked(true);
-        QTimer::singleShot(20,this,[this,s]{
+        QTimer::singleShot(20,this,[this,s,id=bound,rev=e.revision]{
+            if(e.revision!=rev || id!=bound || !current() || !isVisible())return;
             for(auto *w=parentWidget();w;w=w->parentWidget())
                 if(auto *scroll=qobject_cast<QScrollArea*>(w)) {
                     scroll->verticalScrollBar()->setValue(s->heading->mapTo(this,QPoint()).y());break;
@@ -285,6 +286,15 @@ class ObjectInspector final : public QWidget {
     void setupDetails();
     void updateRuntime();
 public:
+    void resetTarget() {
+        pending.stop();
+        bound={};
+        previewKey.clear();
+        graph=logic::Graph{};
+        graphRows={};
+        graphLayout={};
+        name->setModified(false);
+    }
     void setPlayerStart(const Scene &draft) {
         const auto issue=e.updateStart(draft,false);
         if(!issue.isEmpty())e.showSelection(-1);

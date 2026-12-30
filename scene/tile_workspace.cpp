@@ -3,7 +3,7 @@
 #include "midi_ports.hpp"
 #include <QApplication>
 #include "asset_generator.hpp"
-#include "cutscene.hpp"
+#include "cutscene_playback.hpp"
 #include "studio_icons.hpp"
 #include "gameplay.hpp"
 #include "tile_workspace.hpp"
@@ -11,6 +11,7 @@
 #include "tile_edit.hpp"
 #include "canvas_feedback.hpp"
 #include <QCursor>
+#include <QPaintEvent>
 #include "pie_menu.hpp"
 #include <QToolBar>
 #include <QActionGroup>
@@ -46,11 +47,13 @@ const QColor ink("#16272f"), floorA("#253a42"), floorB("#283e46"), wall("#46676c
 const QColor palette[] = {Qt::transparent, QColor("#fff2c9"), QColor("#edb44e"), QColor("#59bba8")};
 
 void sprite(QPainter &p, QRect area, const QString &frame) {
-    for (int y=0; y<8; ++y) for (int x=0; x<8; ++x) {
-        const int color = frame[y*8+x].digitValue();
+    for (int y=0; y<8; ++y) for (int x=0; x<8;) {
+        const int first=x++;
+        while(x<8 && frame[y*8+x]==frame[y*8+first])++x;
+        const int color = frame[y*8+first].digitValue();
         if (!color) continue;
-        const int x0=x*area.width()/8, y0=y*area.height()/8;
-        p.fillRect(area.x()+x0, area.y()+y0, (x+1)*area.width()/8-x0, (y+1)*area.height()/8-y0, palette[color]);
+        const int x0=first*area.width()/8, y0=y*area.height()/8;
+        p.fillRect(area.x()+x0, area.y()+y0, x*area.width()/8-x0, (y+1)*area.height()/8-y0, palette[color]);
     }
 }
 
@@ -179,19 +182,19 @@ class TileBoard : public QWidget {
         return !state.room.cut.isEmpty() || state.audioActive() || !state.effectCooldowns.isEmpty() || !state.timers.isEmpty() || !state.controls.held.isEmpty() || m.physics ||
             m.pan || m.shake || m.poseTime || !m.clips.isEmpty();
     }
-    void seekCut(const cutscene::Plan &plan,int at) {
-        QStringList ignored;
+    void seekCut(const cutscene::Playback &plan,int at) {
         if(plan.tracks.contains("player"))
-            player=KeyPose::sample(plan.tracks["player"],at,at,ignored).point.toPoint();
+            player=cutscene::Playback::sample(plan.tracks["player"],at).point.toPoint();
         if(plan.tracks.contains("camera")) {
             state.motion.follow=false;
-            state.motion.focus=KeyPose::sample(plan.tracks["camera"],at,at,ignored).point;
+            state.motion.focus=cutscene::Playback::sample(plan.tracks["camera"],at).point;
         }
     }
     TileMotion beforeCut;
+    cutscene::Playback cutPlayback;
     void stepCut(int ms,bool skip) {
         auto &room=state.room;
-        const cutscene::Plan plan(room.cut);
+        const auto &plan=cutPlayback.load(room.cut);
         const int before=room.cutTime;
         const int at=skip?plan.duration:qMin(plan.duration,qMax(0,before)+ms);
         if(before<0) {beforeCut=state.motion;state.controls.held.clear();}
@@ -210,15 +213,17 @@ class TileBoard : public QWidget {
             state.motion.grounded=session.blocked(player+QPoint(0,1));
             room.cut={};room.cutTime=-1;
             state.counters[plan.name+"Skipped"]=int(skip);
-            runRules("signal:"+plan.name+"Done");
+            const auto done="signal:"+plan.name+"Done";
+            cutPlayback={};
+            runRules(done);
             if(mode==Won) modeChanged();
         }
         update();
     }
-    void scrub(const QJsonObject &data,int at) {
+    void scrub(const cutscene::Playback &data,int at) {
         session=source;field=source.rows;mode=Walking;
         player=source.start();state.motion={};
-        seekCut(cutscene::Plan(data),at);
+        seekCut(data,at);
         update();
     }
     void animate(int dt) {
@@ -251,7 +256,7 @@ class TileBoard : public QWidget {
         session.actors=source.actors;
         field=session.rows; player=session.start(); score=0; mode=Walking;
         logicTimer.stop();
-        items.clear(); state={}; notice.clear(); ending.clear(); failed=false;
+        items.clear(); state={}; cutPlayback={}; notice.clear(); ending.clear(); failed=false;
         state.controls.project=game_input::resolve(inputs,"desktop");
         state.random=QRandomGenerator::global()->bounded(65536);
         state.motion.grounded=session.blocked(player+QPoint(0,1));
@@ -312,10 +317,34 @@ class TileBoard : public QWidget {
         if((session.plain || !session.beatmap.isEmpty()) && !levelEnded)startLevel();
         timer.start(); update(); setFocus();
     }
-    void finish() { port.reset();tracks.stop(); mode=Editing; paused=false; logicTimer.stop(); timer.stop(); update(); }
+    void finish() {
+        logicTimer.stop();
+        timer.stop();
+        port.reset();
+        tracks.stop();
+        mode=Editing;
+        paused=false;
+        // A stopped board can outlive its level. Keep the editor draft only.
+        session={};
+        field={};
+        beat={};
+        state={};cutPlayback={};
+        beforeCut={};
+        items={};
+        pendingStep={};
+        notice.clear();
+        ending.clear();
+        current.clear();
+        update();
+    }
     void updateRules() { if (mode!=Editing) session.rules=source.rules; }
     void releaseInputs() {
-        if(mode!=Walking || paused || (debugger && debugger->paused)) return;
+        if(mode!=Walking || paused) return;
+        if(debugger && debugger->paused) {
+            beat.held=0;
+            state.controls.held.clear();
+            return;
+        }
         for(int i=0;i<beat.lanes;i++)beat.key(i,false,[this](QString id){beatEvent(id);});
         for(const auto &name:state.controls.releaseAll()) runRules("released:"+name);
         if(mode==Won) modeChanged();
@@ -367,8 +396,11 @@ class TileBoard : public QWidget {
         const QSize size=cells*cell;
         return QRect(QPoint((width()-size.width())/2,(height()-size.height()+top-16)/2),size);
     }
+    void sourceChanged() {
+        if(painting && source.json()!=baseMap)cancelStroke();
+    }
   protected:
-    void paintEvent(QPaintEvent *) override {
+    void paintEvent(QPaintEvent *event) override {
         QPainter p(this);
         p.fillRect(rect(),ink);
         if(mode==Editing && !source.beatmap.isEmpty()) {
@@ -384,7 +416,7 @@ class TileBoard : public QWidget {
             preview.draw(p,source,size,size,false,false);
             return;
         }
-        if (mode==Editing) { drawBoard(p); drawBrush(p); return; }
+        if (mode==Editing) { drawBoard(p,event->region()); drawBrush(p); return; }
         QImage frame(display.size(),QImage::Format_RGB32);
         frame.fill(session.plain || display.monochrome() ? Qt::black : ink);
         QPainter game(&frame);
@@ -397,7 +429,7 @@ class TileBoard : public QWidget {
         game.end();
         display.present(p,rect(),frame);
     }
-    void drawBoard(QPainter &p) {
+    void drawBoard(QPainter &p,const QRegion &dirty={}) {
         const auto &game=mode==Editing ? (painting ? *painting : source) : session;
         const auto &rows=mode==Walking || mode==Won ? field : game.rows;
         const auto map=mapRect();
@@ -405,7 +437,18 @@ class TileBoard : public QWidget {
         const int cell=map.width()/cells.width();
         const bool gray=mode!=Editing && display.levels;
         const auto start=state.motion.origin(player,{int(rows.first().size()),int(rows.size())},cells);
-        for (int y=start.y();y<start.y()+cells.height();++y) for (int x=start.x();x<start.x()+cells.width();++x) {
+        QRect visible(start,cells);
+        if(mode==Editing) {
+            // The score strip can change independently of the painted segment.
+            const auto part=dirty.intersected(map.adjusted(-2,-2,2,2)).boundingRect();
+            const auto clip=part.adjusted(-2,-2,2,2).intersected(map);
+            auto at=[&](QPoint pt) {
+                const auto d=pt-map.topLeft();
+                return start+QPoint(d.x()/cell,d.y()/cell);
+            };
+            visible=part.isEmpty() || clip.isEmpty() ? QRect() : QRect(at(clip.topLeft()),at(clip.bottomRight()));
+        }
+        for (int y=visible.top();y<=visible.bottom();++y) for (int x=visible.left();x<=visible.right();++x) {
             QRect r(map.x()+(x-start.x())*cell,map.y()+(y-start.y())*cell,cell,cell);
             const auto tile=rows[y][x];
             if (mode == Editing && (shading == ViewportShading::Solid || shading == ViewportShading::Wireframe)) {
@@ -512,6 +555,11 @@ class TileBoard : public QWidget {
         if(!layer)return brush;
         return layer==3 ? QChar('#') : QChar('0'+tileId);
     }
+    QString brushIssue(QPoint cell) const {
+        const auto &game=painting?*painting:source;
+        if(!layer && game.rows[cell.y()][cell.x()]=='P' && mark()!='P')return "Move Player start first";
+        return tilePaintIssue(game,cell.x(),cell.y(),mark());
+    }
     void drawBrush(QPainter &p) const {
         const auto map=mapRect();
         const int unit=map.width()/source.rows.first().size();
@@ -524,14 +572,12 @@ class TileBoard : public QWidget {
         }
         const auto pos=*pointer-map.topLeft();
         const QPoint cell(pos.x()/unit,pos.y()/unit);
-        const auto &game=painting?*painting:source;
-        auto issue=tilePaintIssue(game,cell.x(),cell.y(),mark());
-        if(!layer && game.rows[cell.y()][cell.x()]=='P' && mark()!='P')issue="Move Player start first";
+        const auto issue=brushIssue(cell);
         canvas_feedback::destination(p,box(cell),true,issue.isEmpty());
         if(!issue.isEmpty())canvas_feedback::hint(p,rect(),*pointer,issue,false);
     }
     void cancelStroke() {
-        painting.reset();previous.reset();pointer.reset();
+        painting.reset();baseMap={};previous.reset();pointer.reset();
         stroke=false;strokeButton=Qt::NoButton;update();
     }
     void leaveEvent(QEvent *) override {pointer.reset();update();}
@@ -553,9 +599,23 @@ class TileBoard : public QWidget {
     }
     void mouseMoveEvent(QMouseEvent *e) override {
         if(mode!=Editing)return;
+        const auto map=mapRect();
+        const int unit=map.width()/source.rows.first().size();
+        auto ordinary=[&](QPoint pt) {
+            if(!map.contains(pt))return false;
+            const auto d=pt-map.topLeft();
+            return brushIssue({d.x()/unit,d.y()/unit}).isEmpty();
+        };
+        // Hints extend beyond the cell. Moving P also erases a distant start.
+        const bool drag=painting && e->buttons().testFlag(strokeButton);
+        const auto old=pointer;
+        const bool local=old && ordinary(*old) && !(drag && mark()=='P');
         pointer=e->pos();
-        if(painting && e->buttons().testFlag(strokeButton))paintTile(e->pos());
-        update();
+        if(drag)paintTile(*pointer);
+        if(!local || !ordinary(*pointer)) { update(); return; }
+        const int pad=unit+3;
+        update(QRect(*old,*pointer).normalized().adjusted(-pad,-pad,pad,pad));
+        if(drag && !layer)update(QRect(map.x(),map.y()-30,map.width(),24));
     }
     void mouseReleaseEvent(QMouseEvent *e) override {
         if(!painting || e->button()!=strokeButton)return;
@@ -575,6 +635,7 @@ class TileBoard : public QWidget {
         } else QWidget::contextMenuEvent(e);
     }
     bool event(QEvent *e) override {
+        if(e->type()==QEvent::WindowDeactivate) releaseInputs();
         if(painting && (e->type()==QEvent::Hide || e->type()==QEvent::WindowDeactivate))cancelStroke();
         if(painting && (e->type()==QEvent::ShortcutOverride || e->type()==QEvent::KeyPress) &&
            static_cast<QKeyEvent*>(e)->key()==Qt::Key_Escape) {
@@ -824,7 +885,7 @@ class TileBoard : public QWidget {
 QWidget *tileCutPreview(TileGame &game,QWidget *parent) {
     return new TileBoard(game,parent);
 }
-void scrubTileCut(QWidget *view,const QJsonObject &sequence,int at) {
+void scrubTileCut(QWidget *view,const cutscene::Playback &sequence,int at) {
     static_cast<TileBoard*>(view)->scrub(sequence,at);
 }
 
@@ -1211,6 +1272,7 @@ void TileWorkspace::settings() {
 }
 void TileWorkspace::beatmap() { board->editBeat(); }
 void TileWorkspace::refresh() {
+    board->sourceChanged();
     for(auto *a:tools->actions())if(a->property("tileOnly").toBool())a->setVisible(game.beatmap.isEmpty());
     board->update(); syncControls();
 }

@@ -1,4 +1,4 @@
-#include "document.hpp"
+#include "terrain_edit.hpp"
 #include "asset_document.hpp"
 #include <QDataStream>
 #include <QIODevice>
@@ -78,18 +78,25 @@ QVector3D Terrain::normal(QPointF p) const {
     return QVector3D(height(p-dx)-height(p+dx), .02f, height(p-dz)-height(p+dz)).normalized();
 }
 
-void Terrain::rebuild() {
-    chunks.clear();
-    if (!active()) return;
-    int across = cells/chunkCells;
-    chunks.resize(across*across);
+static void rebuildChunks(Terrain &land, unsigned dirty) {
+    auto &chunks=land.chunks;
+    const int cells=land.cells, across=cells/Terrain::chunkCells;
+    const int elevation=land.elevation, preset=land.preset, water=land.water;
+    const auto &paint=land.paint;
+    for (int k=0;k<chunks.size();++k) if (dirty & (1u<<k)) {
+        auto &chunk=chunks[k];
+        chunk.clear();
+        chunk.reserve(2*Terrain::chunkCells*Terrain::chunkCells);
+    }
     const QRgb palette[] = {0, 0x729e50, 0xe7bf79, 0x898581, 0xf2f6f7, 0x408eb2};
     auto vertex = [&](int i, int j) {
-        return QVector3D((float(i)/cells-.5f)*width, y(i,j), (float(j)/cells-.5f)*depth);
+        return QVector3D((float(i)/cells-.5f)*land.width, land.y(i,j), (float(j)/cells-.5f)*land.depth);
     };
     for (int j=0; j<cells; ++j) for (int i=0; i<cells; ++i) {
+        const int slot=j/Terrain::chunkCells*across+i/Terrain::chunkCells;
+        if (!(dirty & (1u<<slot))) continue;
         auto a=vertex(i,j), b=vertex(i,j+1), c=vertex(i+1,j), d=vertex(i+1,j+1);
-        auto &chunk=chunks[j/chunkCells*across + i/chunkCells];
+        auto &chunk=chunks[slot];
         auto add = [&](QVector3D p, QVector3D q, QVector3D r) {
             auto up = QVector3D::normal(p,q,r);
             const float h = (p.y()+q.y()+r.y())/(3*elevation);
@@ -112,23 +119,45 @@ void Terrain::rebuild() {
     }
 }
 
+void Terrain::rebuild() {
+    const int across=cells/chunkCells;
+    chunks.resize(active() ? across*across : 0);
+    if (active()) rebuildChunks(*this,~0u);
+}
+
 std::optional<QVector3D> Terrain::intersect(QVector3D origin, QVector3D direction, float nearDepth) const {
     // Brush picking is independent of props and also works from orthographic cameras.
     float nearest = INFINITY;
-    for (const auto &chunk : chunks) for (const auto &face : chunk) {
-        auto v = [&](int n){return QVector3D(face.v[n],face.v[n+1],face.v[n+2]);};
-        auto a=v(0), b=v(3)-a, c=v(6)-a;
-        auto h=QVector3D::crossProduct(direction,c);
-        float det=QVector3D::dotProduct(b,h);
-        if (std::abs(det)<1e-8f) continue;
-        auto s=origin-a;
-        float u=QVector3D::dotProduct(s,h)/det;
-        if (u<0 || u>1) continue;
-        auto q=QVector3D::crossProduct(s,b);
-        float w=QVector3D::dotProduct(direction,q)/det;
-        if (w<0 || w+u>1) continue;
-        float t=QVector3D::dotProduct(c,q)/det;
-        if (t>=nearDepth && t<nearest) nearest=t;
+    const int across=cells/chunkCells;
+    for (int k=0;k<chunks.size();++k) {
+        float enter=nearDepth, leave=nearest;
+        auto overlaps=[&](float start,float ray,float low,float high) {
+            if (ray==0) return start>=low && start<=high;
+            float a=(low-start)/ray, b=(high-start)/ray;
+            if (a>b) std::swap(a,b);
+            enter=qMax(enter,a);
+            leave=qMin(leave,b);
+            return enter<=leave;
+        };
+        const float dx=float(width)/across, dz=float(depth)/across;
+        const float x=(k%across)*dx-width*.5f, z=(k/across)*dz-depth*.5f;
+        if (!overlaps(origin.x(),direction.x(),x,x+dx) ||
+            !overlaps(origin.z(),direction.z(),z,z+dz)) continue;
+        for (const auto &face : chunks[k]) {
+            auto v = [&](int n){return QVector3D(face.v[n],face.v[n+1],face.v[n+2]);};
+            auto a=v(0), b=v(3)-a, c=v(6)-a;
+            auto h=QVector3D::crossProduct(direction,c);
+            float det=QVector3D::dotProduct(b,h);
+            if (std::abs(det)<1e-8f) continue;
+            auto s=origin-a;
+            float u=QVector3D::dotProduct(s,h)/det;
+            if (u<0 || u>1) continue;
+            auto q=QVector3D::crossProduct(s,b);
+            float w=QVector3D::dotProduct(direction,q)/det;
+            if (w<0 || w+u>1) continue;
+            float t=QVector3D::dotProduct(c,q)/det;
+            if (t>=nearDepth && t<nearest) nearest=t;
+        }
     }
     if (!std::isfinite(nearest)) return {};
     return origin+direction*nearest;
@@ -136,7 +165,9 @@ std::optional<QVector3D> Terrain::intersect(QVector3D origin, QVector3D directio
 
 bool Terrain::sculpt(QPointF p, Brush tool, double radius, double strength, double target, int material, double sx, double sz) {
     if (!active() || tool==Off || radius<=0 || material<0 || material>=materials().size()) return false;
-    bool changed=false;
+    unsigned dirty=0;
+    const int across=cells/chunkCells;
+    auto mark=[&](int i,int j){ dirty|=1u<<(j/chunkCells*across+i/chunkCells); };
     const auto source=heights;
     const bool painting=tool==Paint;
     int first=painting?0:1;
@@ -147,7 +178,7 @@ bool Terrain::sculpt(QPointF p, Brush tool, double radius, double strength, doub
         if (r>=1) continue;
         if (painting) {
             auto &slot=paint[j*cells+i];
-            changed |= slot!=material;
+            if (slot!=material) mark(i,j);
             slot=material;
             continue;
         }
@@ -161,10 +192,13 @@ bool Terrain::sculpt(QPointF p, Brush tool, double radius, double strength, doub
         } else if (tool==Stamp) value+=strength*100*(.48*std::exp(-100*(r-.72)*(r-.72))-weight);
         else value+=(tool==Raise?1:-1)*strength*100*weight;
         int next=qBound(0,qRound(value),1600);
-        if (next!=source[k]) { heights[k]=next; changed=true; }
+        if (next!=source[k]) {
+            heights[k]=next;
+            mark(i,j); mark(i-1,j); mark(i,j-1); mark(i-1,j-1);
+        }
     }
-    if (changed) rebuild();
-    return changed;
+    if (dirty) rebuildChunks(*this,dirty);
+    return dirty!=0;
 }
 
 QJsonObject Terrain::json() const {
@@ -199,9 +233,10 @@ bool Terrain::read(const QJsonObject &obj, Terrain &result) {
         if (h<0 || h>1600 || (h && (!x || !z || x==t.cells || z==t.cells))) return false;
         t.heights.append(h);
     }
+    const int materialCount=materials().size();
     for (auto v : colors) {
         int c=v.toInt(-1);
-        if (c<0 || c>=materials().size()) return false;
+        if (c<0 || c>=materialCount) return false;
         t.paint.append(c);
     }
     t.rebuild();
@@ -276,4 +311,81 @@ QJsonArray Object::terrainGrid() const {
 QByteArray Object::terrainGridKey() const {
     return QCryptographicHash::hash(QJsonDocument(terrainGrid()).toJson(QJsonDocument::Compact)
                                     + terrain->packed(),QCryptographicHash::Sha256);
+}
+
+TerrainSampler::TerrainSampler(const Scene &room) {
+    for (const auto &o : room.objects) if (o.terrain)
+        surfaces.append({o.terrain,o.terrainTransform().inverted(),o.height,o.scale[1]});
+}
+
+double TerrainSampler::ground(QPointF p) const {
+    double top=0;
+    for (const auto &s : surfaces) {
+        const auto local=s.inverse.map(p);
+        if (std::abs(local.x())<=s.land->width*.5 && std::abs(local.y())<=s.land->depth*.5)
+            top=std::max(top,s.base+s.land->height(local)*s.rise);
+    }
+    return top;
+}
+
+QVector3D TerrainSampler::normal(QPointF p) const {
+    const QPointF dx(.01,0), dz(0,.01);
+    return QVector3D(ground(p-dx)-ground(p+dx),.02f,ground(p-dz)-ground(p+dz)).normalized();
+}
+
+int gradeCity(Terrain &t, const Object &surface, const QVector<Object> &objects,
+              const Terrain *original, int first, int end) {
+    if (!t.active() || surface.height>0 || (original && t.heights==original->heights)) return 0;
+    const auto world=surface.terrainTransform(), inverse=world.inverted();
+    const double dx=double(t.width)/t.cells, dz=double(t.depth)/t.cells;
+    const double hx=(std::abs(world.m11())*dx+std::abs(world.m21())*dz)*.5;
+    const double hz=(std::abs(world.m12())*dx+std::abs(world.m22())*dz)*.5;
+    int changed=0;
+    if (end<0) end=objects.size();
+    for (int k=first;k<end;++k) {
+        const auto &obj=objects[k];
+        if (!obj.placement) continue;
+        const auto &p=*obj.placement;
+        const double edge=p.kind==pico_studio::GridKind::Road && roadShape(p)==pico_studio::RoadShape::Hill ? 18 : 6.5;
+        double w=p.index ? 42 : edge, d=p.index ? edge : 42;
+        if (p.kind==pico_studio::GridKind::Lot) {
+            w=obj.scale[int(obj.angle)%180 ? 2 : 0]*.5;
+            d=obj.scale[int(obj.angle)%180 ? 0 : 2]*.5;
+        }
+        // Separating axes of the two rectangles. The local bounds restrict
+        // candidate cells, then the world axes reject rotated false positives.
+        const auto bounds=inverse.mapRect(QRectF(obj.position-QPointF(w,d),QSizeF(2*w,2*d)));
+        const int x0=qMax(0,qFloor(bounds.left()/dx+t.cells*.5+1e-9));
+        const int x1=qMin(t.cells,qCeil(bounds.right()/dx+t.cells*.5-1e-9));
+        const int z0=qMax(0,qFloor(bounds.top()/dz+t.cells*.5+1e-9));
+        const int z1=qMin(t.cells,qCeil(bounds.bottom()/dz+t.cells*.5-1e-9));
+        for (int j=z0;j<z1;++j) for (int i=x0;i<x1;++i) {
+            const QPointF delta=world.map(QPointF((i+.5)*dx-t.width*.5,(j+.5)*dz-t.depth*.5))-obj.position;
+            if (std::abs(delta.x())>=w+hx-1e-9 || std::abs(delta.y())>=d+hz-1e-9) continue;
+            const int a=t.index(i,j);
+            for (int slot : {a,a+1,a+t.cells+1,a+t.cells+2}) {
+                const quint16 next=original ? original->heights.at(slot) : 0;
+                if (t.heights.at(slot)==next) continue;
+                t.heights[slot]=next;
+                ++changed;
+            }
+        }
+    }
+    if (changed) t.rebuild();
+    return changed;
+}
+
+QString gradePlacement(Scene &draft, int first, int end, QJsonArray &affected) {
+    for (int i=0;i<draft.objects.size();++i) {
+        const auto &surface=draft.objects.at(i);
+        if (!surface.terrain) continue;
+        Terrain grid=*surface.terrain;
+        const int changed=gradeCity(grid,surface,draft.objects,nullptr,first,end);
+        if (!changed) continue;
+        if (surface.editor->locked)
+            return QString("Placement would change locked terrain #%1. Unlock it or choose another location.").arg(i+1);
+        affected.append(QJsonObject{{"id",surface.id.toString(QUuid::WithoutBraces)},{"samples",changed},{"object",i+1}});
+        draft.objects[i].terrain=std::make_shared<Terrain>(std::move(grid));
+    }
+    return {};
 }

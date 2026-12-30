@@ -181,7 +181,7 @@ def check_strips(data, index, motion):
     game.key(king.OK)
     game.key(king.OK)
     assert game.motion()["speech"] == motion["speech"]
-    env["adv_world"](SimpleNamespace(image_bytearray=draw), game.view(), game.motion(), 32767)
+    env["adv_world"](SimpleNamespace(image_bytearray=draw), game.view(), game.motion(True), 32767)
     assert screen[196*320+42] == 224  # red flame in front of the white player
     assert screen[190*320+42] == 255 and screen[0] == 3
     assert env["adv_letters"][ord("A")-32].pixels == env["glyph"](ord("A")-32)
@@ -221,6 +221,16 @@ def check_strips(data, index, motion):
         env["gc"].mem_free = lambda: 80000 if len(poses)<2 else 1024
         texture(poses, offset, 2, 2, poses=True)
     assert [entry[0] for entry in poses] == [8,0]
+    # A low frame-end reading should avoid scanning the heap per texture.
+    # With headroom again, a fresh check must still veto unsafe growth.
+    scans = []
+    env["gc"].mem_free = lambda: scans.append(True) or 1024
+    env["adv_cache_room"] = False
+    texture(poses, 12, 2, 2, poses=True)
+    assert not scans and len(poses) == 2
+    env["adv_cache_room"] = True
+    texture(poses, 16, 2, 2, poses=True)
+    assert scans == [True] and len(poses) == 2
     loop = [None]*11
     loop[0] = 16
     loop[3], loop[4], loop[9], loop[10] = 2, 2, other, 8
@@ -258,6 +268,18 @@ def check_strips(data, index, motion):
     assert env["adv_base"] and len(other) == 1
     assert texture([], 44, 2, 2).pixels == bytes(range(44, 48))
     assert not env["adv_base"]
+    env["gc"].mem_free = lambda: 1024  # force reuse of the only cached pose
+    env["adv_file"] = io.BytesIO(b"abc")
+    for load in (lambda: env["adv_asset"](0,4), lambda: texture(other, 0, 2, 2)):
+        try:
+            load()
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Truncated adventure image accepted")
+    assert not other  # overwritten frame cannot be a cache hit on retry
+    env["adv_file"] = io.BytesIO(b"abcd")
+    assert texture(other, 0, 2, 2).pixels == b"abcd"
     def exhausted(size):
         raise MemoryError
     env["bytearray"] = exhausted
@@ -293,6 +315,9 @@ def replay_package(work, filename, checkpoints):
         keys.extend(steps)
         actual = tool(operation="play", fromRoom=True, keys=keys)
         expected = dict(view=game.view(), flags=game.flags, motion=game.motion())
+        metadata = {"front", "points", "states", "events", "busy", "reactions", "spell"}
+        assert metadata <= expected["motion"].keys()
+        assert game.motion(True) == {k:v for k,v in expected["motion"].items() if k not in metadata}
         assert {k:actual[k] for k in expected} == json.loads(json.dumps(expected)), (filename, len(keys), actual, expected)
         yield actual
 
@@ -1123,7 +1148,87 @@ def check_authoring(work):
         tool("play.stop")
 
 
+def check_room_lifecycle():
+    import io
+    from types import SimpleNamespace
+    from unittest.mock import patch
+    # Flow entry must not load the default room on its way to the target.
+    reads = []
+    def read(index):
+        reads.append(index)
+        return records[index]
+    g = king.Game(read, "", {"ids":[0,1]}, room=1)
+    assert reads == [1] and not g.title and not g.menu
+    before = g.view()
+    try:
+        g.move(2)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Removed destination accepted")
+    assert g.view()==before and reads==[1]
+
+    with tempfile.TemporaryDirectory() as work:
+        slot = str(Path(work)/"king.sav")
+        # All ten actor slots occupied. Reload with an inventory change queued.
+        room = dict(rooms[0], cast=[[i,25*i-100,215] for i in range(6,16)],
+                    walk=[191,234,42,215], motion={"routes":{"1":{"points":[[180,215]]}}})
+        g = king.Game(lambda index:room, slot, room=0)
+        g.flags = ["Wax"]
+        g.checkpoint(False)
+        previous = Path(slot).read_bytes()
+        with patch("os.rename",side_effect=OSError(5)):
+            g.checkpoint(False)
+        assert "couldn't write" in g.pages[0] and Path(slot).read_bytes()==previous
+        Path(slot).rename(slot+".bak")
+        g.pages, g.flags, g.queue = [], [], [(0,"walk","1",0),"Coin"]
+        g.advance()
+        g.key(king.TICK)
+        assert g.x>42 and g.active
+        g.checkpoint(True)
+        for _ in range(40):
+            g.key(king.TICK)
+        assert (g.x,g.y)==(42,215) and g.items()==["Wax"] and not g.path and not g.queue
+        g.queue = [(0,"walk","1",0),"Coin"]
+        g.director["routes"]["1"]["points"] = [[42,100]]
+        g.advance()
+        for _ in range(40):
+            g.key(king.TICK)
+        assert "can't get there" in g.pages[0] and g.items()==["Wax"] and not g.path
+
+    device = (root/"scene/king_device.py").read_text()
+    # Force pressure at a frame boundary. A large live room must not trigger
+    # a collection on every subsequent draw, even when nothing can be freed.
+    calls = []
+    free = iter((40000, 720, 6000, 5900, 30000, 7000, 28000))
+    paint = dict(adv_collect_at=8192, adv_draw=lambda draw: calls.append("draw"),
+                 gc=SimpleNamespace(mem_free=lambda: next(free), collect=lambda: calls.append("collect")))
+    exec(device[device.index("def adv_paint"):device.index("def adv_draw")], paint)
+    for can_grow in (True, False, False, False, False):
+        paint["adv_paint"](None)
+        assert paint["adv_cache_room"] == can_grow
+    assert calls == ["draw", "draw", "collect", "draw", "draw", "draw", "collect"]
+    assert paint["adv_collect_at"] == 8192
+
+    env = dict(__file__="broken.py", json=json, adv_file=None)
+    exec("import gc\n"+device[device.index("def adv_start"):],env)
+    vm = SimpleNamespace(draw=SimpleNamespace(size=SimpleNamespace(x=320,y=320)))
+    for _ in range(3):
+        file = io.BytesIO(b"{")
+        with patch("builtins.open",return_value=file):
+            try:
+                env["adv_start"](vm)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("Bad header accepted")
+        assert file.closed and env["adv_file"] is env["adv_game"] is env["adv_buffer"] is None
+        env["adv_stop"](vm)
+
+
+check_room_lifecycle()
 check_looking()
+
 @contextmanager
 def stop_on_failure(process):
     # A failed assertion can leave a dirty test room. Avoid waiting for a

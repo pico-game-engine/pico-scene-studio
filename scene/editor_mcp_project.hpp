@@ -124,7 +124,8 @@ QJsonObject Editor::projectTool(const QString &name,const QJsonObject &args,cons
         Obj result{{"rooms",Arr::fromStringList(rooms)},{"sharedGraph",header["sharedGraph"].toObject()},{"settings",game_input::readSettings(header["game"].toObject())},{"assets",data},
             {"revision",revision},{"currentRoom",current},{"openingRoom",header["openingScene"]},
             {"flowConfigured",header.contains("flow")},{"sharedAssets",!project_assets::projectId(project).isEmpty()}};
-        result["explorer"]=explorer->inspect(scene,library,explorerFlow());
+        if(!explorer->matches(rooms,header))updateRooms();
+        result["explorer"]=explorer->inspect(scene,library,explorerFlow(),&records);
         if(kingWorkspace && !king::usesFlow(project)) {
             result["adventure"]=header["game"].toObject()["king"].toBool()?"king":"adventure";
             result["entry"]=header["openingScene"];

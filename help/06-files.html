@@ -59,4 +59,10 @@ Entity *object = level-&gt;entityFor(restored);  // null if absent or unloaded</
 <li>Open <b>File</b> and choose one of the recent names at the bottom of the menu.</li>
 <li>Check the title bar for the project and scene. For interrupted work, see <a href='41-problems.html#recover'>draft recovery</a>.</li>
 </ol>
+<h2>Keep both versions after an external edit</h2>
+<ol>
+<li>If <b>Save</b> reports a file change in <b>Problems</b>, leave the other version on disk.</li>
+<li>Choose <b>File → Save as…</b> and give your edits a new name. Reopen either copy with <b>File → Open…</b>.</li>
+</ol>
+<p>After an interrupted update to shared clips, rules or asset references, reopen the <code>.picoproject</code> file. Studio restores the previous set from <code>.studio/recovery</code>. If a file changed again, Studio stops and identifies the backup to review.</p>
 </body></html>

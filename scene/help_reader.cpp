@@ -23,6 +23,7 @@ namespace {
 class HelpTopic : public QListWidgetItem {
   public:
     using QListWidgetItem::QListWidgetItem;
+    QString title, body;
     int relevance = 0;
     bool operator<(const QListWidgetItem &other) const override {
         const auto &topic = static_cast<const HelpTopic &>(other);
@@ -39,7 +40,10 @@ class Article : public QTextBrowser {
         setAccessibleName("Help article");
         document()->setDocumentMargin(10);
         document()->setDefaultStyleSheet("p, li {margin-bottom:6px} pre {white-space:pre-wrap}");
-        connect(this,&QTextBrowser::sourceChanged,this,&Article::fitImages);
+        connect(this,&QTextBrowser::sourceChanged,this,[this] {
+            lastRoom=0;
+            fitImages();
+        });
     }
 
   protected:
@@ -49,9 +53,11 @@ class Article : public QTextBrowser {
     }
 
   private:
+    int lastRoom=0;
     void fitImages() {
         const int room=viewport()->width()-2*int(document()->documentMargin())-2;
-        if (room<=0) return;
+        if (room<=0 || room==lastRoom) return;
+        lastRoom=room;
         QTextCursor cursor(document());
         for (auto block=document()->begin();block.isValid();block=block.next()) {
             for (auto it=block.begin();!it.atEnd();++it) {
@@ -183,21 +189,21 @@ HelpReader::HelpReader(QWidget *parent, const QString &article) : QWidget(parent
     });
     QObject::connect(search, &QLineEdit::textChanged, topics, [this, section, empty](const QString &query) {
         showTopics(true);
-        const auto phrase = query.simplified();
+        const auto phrase = query.simplified().toCaseFolded();
         const auto words = phrase.split(' ', Qt::SkipEmptyParts);
         section->setText(words.isEmpty() ? "Contents" : "Search results");
         int matches = 0;
         for (int i = 0; i < topics->count(); ++i) {
             auto *item = static_cast<HelpTopic *>(topics->item(i));
             item->relevance = std::count_if(words.begin(), words.end(), [&](const QString &word) {
-                return item->text().contains(word, Qt::CaseInsensitive);
+                return item->title.contains(word);
             });
-            const auto body = item->data(Qt::UserRole + 1).toString();
+            const auto &body = item->body;
             // Prefer a complete command or example over scattered matches.
-            if (words.size()>1 && body.contains(phrase,Qt::CaseInsensitive))
-                item->relevance += words.size()+1;
-            const bool match = std::all_of(words.begin(), words.end(), [&](const QString &word) {
-                return body.contains(word, Qt::CaseInsensitive);
+            const bool exact = words.size()>1 && body.contains(phrase);
+            if (exact) item->relevance += words.size()+1;
+            const bool match = exact || std::all_of(words.begin(), words.end(), [&](const QString &word) {
+                return body.contains(word);
             });
             item->setHidden(!match);
             if (match) ++matches;
@@ -249,7 +255,8 @@ void HelpReader::showEvent(QShowEvent *event) {
         if (name == initialArticle) first = topics->count();
         auto *item = new HelpTopic(title, topics);
         item->setData(Qt::UserRole, QUrl("qrc:/help/" + name));
-        item->setData(Qt::UserRole + 1, title + " " + doc.toPlainText());
+        item->title = title.toCaseFolded();
+        item->body = item->title + " " + doc.toPlainText().toCaseFolded();
     }
     topics->setCurrentRow(first);
 }

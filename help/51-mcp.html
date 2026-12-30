@@ -56,6 +56,7 @@
 <li>To connect existing nodes, call <code>graph.update_node</code> on the receiving node with <code>inputId</code> for execution or <code>shareFromId</code> for a shared value. Use the source node’s ID and current revision. Preview first with <code>preview=true</code>.</li>
 <li>To add a second action that uses the same clip, call <code>graph.add_step</code> with the original sound’s <code>nodeId</code>, current revision, <code>shareValue=true</code> and <code>op=sound</code> from <code>linkedActions</code>. Preview, then repeat without preview. Both nodes should have the same <code>sharedValue</code> and <code>inputId</code>. Use <code>studio.undo</code> with the new revision to revert.</li>
 </ol>
+<p>For <code>graph.apply</code> and <code>graph.append</code>, set <code>input</code> to the zero-based source index in the resulting graph. If you also send <code>inputId</code> from <code>graph.list</code>, it must identify that same source. After reordering nodes, update the indices before previewing. A mismatch leaves the graph unchanged.</p>
 <h2>Use context menu commands through MCP</h2>
 <ol>
 <li>Read a clip with <code>audio.music.edit</code> and its <code>nodeId</code>. Send the returned <code>clip</code> to <code>audio.preview</code> with <code>family=music</code> or <code>family=fx</code>. Check the returned audio status. The draft stays unchanged.</li>
@@ -133,6 +134,7 @@
 <li>Choose <code>operation=play</code> with <code>confirm=true</code> to audition the song. Check <code>playing</code> and <code>lastError</code>. Use <code>stop</code> to end playback or <code>panic</code> to release notes. Pass the stopped song to <code>midi.write</code> to keep it or to <code>midi.convert</code> to preview game tones.</li>
 <li>Use <code>operation=close</code> with <code>confirm=true</code> to release both ports and clear session history. Check that <code>open</code> is false. To reconnect, list ports again and select the new label.</li>
 </ol>
+<p>For each channel and key, <code>held</code> shows the latest 128 unmatched strikes. If an input keeps sending Note On, <code>heldTruncated</code> indicates that earlier strikes are still down. Their releases still count. This display limit does not trim the recorded take. Use <code>operation=panic</code> to release stuck keys.</p>
 <h3>Record, preview and save a second pass</h3>
 <ol>
 <li>On <code>midi.live</code> use <code>operation=record</code>, <code>confirm=true</code> and <code>mode=new</code>. Use <code>firstNote=true</code> to wait for a strike. Optionally set <code>countIn</code> in beats, <code>metronome</code> and <code>latencyMs</code> from −500 to 500. For external sync, use <code>clock=true</code> instead of first-note, count-in and latency. A virtual input accepts an F8 timing pulse. Check <code>waitingForClock</code>, <code>waitingForNote</code>, <code>beatsLeft</code> and <code>sustain</code>.</li>
@@ -212,8 +214,8 @@
   {"op":"add","parent":1,"source":"Tree",
    "values":{"x":3.3,"expose":["x"]}}
 ]</pre>
-The result includes the complete graph recipe and an <code>exposed</code> entry named <code>part2.x</code>.</li>
-<li>To change the tree, pass that returned recipe with <code>commands=[{"op":"edit","index":2,"values":{"x":4}}]</code>. Change <code>parent</code> to rewire a branch. Zero is the protected Model root. Use <code>{"op":"remove","index":2}</code> to remove a leaf. Undo an uncommitted edit by reusing the previous recipe.</li>
+The result includes the complete graph recipe and an <code>exposed</code> entry named <code>part2.x</code>. Use <code>create</code> once to convert a catalog recipe. It keeps the UV setting and seed lock. Studio rejects a second <code>create</code> on an existing graph.</li>
+<li>To change the tree, pass that returned recipe with <code>commands=[{"op":"edit","index":2,"values":{"x":4}}]</code>. To move it to the protected Model root, use <code>{"op":"edit","index":2,"values":{"parent":0}}</code>. On <code>add</code>, put <code>source</code> and <code>parent</code> directly on the command as shown above. Use <code>{"op":"remove","index":2}</code> to remove a leaf. Undo an uncommitted edit by reusing the previous recipe.</li>
 <li>Use the resulting recipe alone with <code>asset.generate</code> to make the model. Reuse its <code>style</code> and <code>colors</code> on another recipe to share the finish. For <b>Custom</b> style, supply six hex colors in timber, masonry, accent, foliage, metal and light order.</li>
 </ol>
 <p>With <code>--mcp-ui</code>, use <code>studio.saved_items</code> with <code>kind="generator"</code> to list favorite types. Supply <code>favorite="House"</code>, <code>enabled=true</code> and <code>preview=true</code> to check a change before confirming. Save the graph as a preset to add it to <b>My generators</b>.</p>
@@ -231,6 +233,11 @@ The result includes the complete graph recipe and an <code>exposed</code> entry 
 <li>Choose an asset key from <code>asset.list</code>. Call <code>terrain.scatter</code> with the surface ID, asset, seed 42, count 5 and <code>preview</code> set to true. Check the placement count and rejection reasons. Repeat without preview. The accepted props appear as one selection. One <code>studio.undo</code> removes the group.</li>
 </ol>
 <p>Supplying an ID to <code>terrain.generate</code> regenerates just that surface and clears its paint. Omit the ID to add another surface. <code>terrain.save</code> with a name and <code>confirm</code> set to true performs <a href="33-terrain.html">Save Terrain to Library…</a>. Undo restores the scene association and keeps the library copy.</p>
+<ol>
+<li>For <b>Snap Selection</b>, pass <code>terrain.snap</code> the current revision, an <code>ids</code> array of free prop IDs from <code>scene.objects</code> and <code>preview=true</code>. Add <code>align=true</code> for <b>Align to Slope</b>. Check each returned height and rotation. Repeat without preview to apply the group in one Undo step.</li>
+<li>For <b>Bake Chunk to Library…</b>, call <code>terrain.save</code> with the terrain ID, revision, name, <code>column=0</code>, <code>row=0</code> and <code>preview=true</code>. Repeat without preview and with <code>confirm=true</code>. Inspect the returned asset with <code>asset.inspect</code>. It has 128 triangles and the original walkable terrain stays in place. Both coordinates are zero-based. Omit both to save the complete terrain.</li>
+<li>Before placing a road, lot or block, use <code>city.place</code> with <code>preview=true</code>. Review <code>terrainChanges</code> for each surface ID and the number of samples to level. A locked surface that needs leveling blocks the operation. A height brush confined to protected cells returns an error and leaves the revision unchanged.</li>
+</ol>
 <h2 id="properties">Give a prop an interaction</h2>
 <ol>
 <li>Find a crate in <code>scene.objects</code>. Use its ID in <code>object.inspect</code> to check its current <a href="46-object-properties.html">Object Properties</a>. Pass that ID and the current revision to <code>object.update</code> with <code>properties</code> set to <code>{"name":"Token box","yaw":45,"ground":true}</code>.</li>
@@ -611,4 +618,10 @@ The result includes the complete graph recipe and an <code>exposed</code> entry 
 <li>For a bag action replace label with <code>item</code> and choose <code>verb</code> Use, Give or Combine. Give needs <code>recipient</code> from speakers. Combine needs <code>pair</code> and <code>result</code> from the project inventory. Use <code>graph.remove</code> with the trigger index in <code>indices</code> to remove one choice. Remove or move dependent replies first. Use <code>studio.undo</code> to reverse the edit.</li>
 <li>Call <code>adventure.king</code> with <code>operation=play</code>, 35 right keys and three enter keys. The new choice appears. Filter <code>history</code> with <code>search</code>. Each row contains room, speaker ID, displayed name, words and page key. A speaker ID of −1 means the name came from the text.</li>
 </ol>
+<h2>Handle a scene save conflict</h2>
+<ol>
+<li>Check <code>studio.problems</code> if <code>scene.save</code> reports an external change. The editor keeps the unsaved edits.</li>
+<li>Call <code>scene.copy</code> with a new path such as <code>Review.picoscene</code>. The original stays untouched. Compare the files before deciding which to keep.</li>
+</ol>
+<p>After an interrupted shared update, call <code>project.open</code> with the project manifest to recover the previous set of files. Call <code>project.inspect</code> to refresh level names after external changes.</p>
 </body></html>

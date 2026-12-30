@@ -24,6 +24,7 @@ source = ast.parse(runtime.read_text())
 source.body = [f for f in source.body if isinstance(f, ast.FunctionDef)
                and f.name in ("_feedback", "_trigger", "_close_targets", "_ground_at", "_blocked")]
 exec(compile(source, str(runtime), "exec"), env)
+exec((root / "scene/save_slot.py").read_text(), env)
 exec((root / "scene/gameplay.py").read_text(), env)
 
 # Exercise the SD player's actual board selection, aliases and legacy fallback.
@@ -104,6 +105,31 @@ def check_keyboard():
         game["run"](vm)
         assert buttons[-1]==16 and len(polling)==6
 check_keyboard()
+
+# Standalone adventure packages append the adapter without gameplay.py.
+def check_adventure_keyboard():
+    buttons=[]
+    def frame(vm, button):
+        buttons.append(button)
+        game["_down"]=0 <= button < 4
+    game=dict(_down=False, BUTTON_BACK=5, run=frame, stop=lambda vm:buttons.append("stop"))
+    exec((root/"scene/picocalc_keys.py").read_text(),game)
+    for edge in ((1,3,3),(0,0,-1),(3,3,-1),(1,4,4),(0,0,-1)):
+        game["run"](None,edge)
+    assert buttons==[3,3,-1,4,-1],buttons
+    game["run"](None,(1,2,2))
+    def disconnected(enabled):
+        raise OSError("disconnected")
+    game.update(_polling=disconnected,_ctrl_down=True)
+    try:
+        game["stop"](None)
+    except OSError:
+        pass
+    else:
+        raise AssertionError("Disconnect was swallowed")
+    assert buttons[-1]=="stop"
+    assert not game["_held_codes"] and not game["_ctrl_down"] and game["_polling"] is None
+check_adventure_keyboard()
 
 # Music and FX use independent clocks, even with no sound device.
 audio_rules = [
@@ -343,6 +369,45 @@ for tiles in (False, True):
     for test,value,passed in [("has","Key",True),("lacks","Key",False),("equals","score=3",True),
                               ("below","score=3",False),("atleast","score=3",True),("flag","won",True)]:
         assert result["_branch"](dict(test=test,value=value)) == passed
+    # Missing and cyclic destinations must leave the current engine running.
+    stopped = []
+    level = {"kind":"level","scene":"old"}
+    result.update(_screen=level, _failed=False, _level_stop=stopped.append, LEVELS={"old":"old"})
+    result["FLOW"].update(loop={"kind":"branch","test":"flag","value":"won","to":["loop","lose"]},
+                          gone={"kind":"level","scene":"deleted"})
+    for target in ("missing","loop","gone"):
+        try:
+            result["_visit"](vm,target)
+        except ValueError as error:
+            assert "Game Flow" in str(error)
+        else:
+            raise AssertionError(target)
+        assert not stopped and result["_screen"] is level
+    result.update(FLOW_ID="flow", _flow_path=lambda:"slot")
+    result["FLOW"]["old"] = dict(level,checkpoint=True,map=0)
+    for source,counts in (("deleted",{}),("",{"score":0.5})):
+        result["_read_save"] = lambda path:["flow","old",source,[],counts,[],{},{}, ""]
+        assert result["_continue_route"]("fallback")=="fallback"
+        assert result["_flow_status"]=="No compatible checkpoint"
+
+# A failed first frame cannot replace a working checkpoint.
+writes = []
+def fail_draw(vm):
+    raise OSError("Unusable map")
+result.update(_screen=None, TILES=True, _level_start=lambda *args:None,
+              _draw=fail_draw, _trigger=lambda *args:None, _record=lambda n:{} if n==0 else n,
+              _write_save=lambda path,value:writes.append(value))
+try:
+    result["_visit"](vm,"old")
+except OSError:
+    pass
+else:
+    raise AssertionError("Expected failed first frame")
+assert not writes
+result.update(_screen=None, _draw=lambda vm:None)
+result["_visit"](vm,"old")
+assert len(writes)==1 and writes[0][:2]==["flow","old"]
+
 # Capture before cleanup and consume the transfer once, before start rules.
 for tiles in (False,True):
     for failed,destination,carry,allowed in [
@@ -357,6 +422,7 @@ for tiles in (False,True):
                        _screen={"kind":"level","scene":"old"},_record=lambda node:node,
                        _counters={"gold":3,"$watch":1},_flags={"ready","local.switch"},
                        _objectives={"watch":"Look out"},_tracked="watch",_quantities={"Key":2},
+                       LEVELS={destination:"next"}, ROOMS={destination:0},
                        FLOW={"next":{"kind":"level","scene":destination,"carry":carry,"map":{}}},
                        _level_stop=lambda vm:inventory.clear(),_draw=lambda vm:None,_trigger=lambda *args:None)
         def load_level(vm, in_flow=False):
@@ -443,6 +509,43 @@ assert tick(vm) and env["_ending"] == "Good" and not env["_timers"]
 # Play the exported rule vocabulary with no display. Use the same samples as
 # the desktop tests, including their prop ID to room index conversion.
 from tempfile import TemporaryDirectory
+
+# Fail each rename and simulate power loss between the two FAT renames.
+import os
+with TemporaryDirectory() as folder:
+    path = str(Path(folder)/"save")
+    write, read = env["_write_save"], env["_read_save"]
+    rename = os.rename
+    write(path, ["original"])
+    for fail in (path, path+".tmp"):
+        def interrupt(source, dest):
+            if source == fail:
+                raise OSError(5)
+            rename(source, dest)
+        for backup_only in ([False,True] if fail!=path else [False]):
+            if backup_only:
+                rename(path, path+".bak")
+            with patch("os.rename", interrupt):
+                try:
+                    write(path, ["new"])
+                except OSError:
+                    pass
+                else:
+                    raise AssertionError("Rename failure ignored")
+            assert read(path)==["original"] and not Path(path+".tmp").exists()
+    write(path, ["new"])
+    assert read(path)==["new"] and sorted(os.listdir(folder))==["save"]
+    from unittest.mock import mock_open
+    short = mock_open()
+    short.return_value.write.return_value = 1
+    with patch("builtins.open", short):
+        try:
+            write(path, ["partial"])
+        except OSError:
+            pass
+        else:
+            raise AssertionError("Short save reported success")
+    assert read(path)==["new"]
 
 locks = json.loads((root / "examples/Twin Locks.picoscene").read_text())
 indices = {o["objectId"]: i for i,o in enumerate(locks["objects"])}
@@ -537,6 +640,56 @@ exec(compile(source,str(tiles),"exec"),env)
 game = json.loads((root / "examples/Market Day.picoscene").read_text())["tiles"]
 env.update(GAME=game, json=json, SAVE_ID="test", _mode="walking", BUTTON_UP=3, BUTTON_DOWN=4,
            BUTTON_LEFT=5, BUTTON_RIGHT=6, ticks_add=lambda a,b:a+b, ticks_diff=lambda a,b:a-b)
+env["_validate_map"]()
+# Optional layers may be absent. Bad cells must never select player or actor art.
+minimal = dict(rows=["P..","...","..*"],frames=list(range(4)))
+env.update(GAME=minimal)
+env["_validate_map"]()
+for change in (dict(rows=["...","...","..*"]), dict(rows=["PP.","...","..*"]),
+               dict(layer0=["..."]*3), dict(layer2=["#..","...","..."]),
+               dict(layer2=["..."]*2), dict(art=[0]*14,layer1=[".0."]*3),
+               dict(art=[0]*14,layer0=["..9"]*3), dict(rows=["P..","...",".."])):
+    env["GAME"] = dict(minimal,**change)
+    try:
+        env["_validate_map"]()
+    except ValueError:
+        pass
+    else:
+        raise AssertionError(change)
+
+# A failed first frame and a failed incremental update must both retry in full.
+class TileDisplay:
+    fail = False
+    clears = 0
+    def fill_screen(self, color):
+        self.clears += 1
+    def swap(self):
+        if self.fail:
+            raise OSError("display unavailable")
+
+display = TileDisplay()
+tile_vm = SimpleNamespace(draw=display)
+noop_tile = lambda *args:None
+with patch.dict(env, GAME=minimal, _safe=(0,0,320,320), _levels=0, _message="", _tile_view=None,
+                _player=(0,0), _frame=0, _score=0, _hud=[], _actors=[], _dialogue=[], _tile_cut=None,
+                _items=set(), _gems=set(), _window=lambda rows:(0,0,3,3), _score_text=lambda playing:"",
+                _player_frame=lambda now:0, _cell=noop_tile, _center=noop_tile,
+                _draw_hud=noop_tile, _draw_dialogue=noop_tile):
+    for point in ((0,0),(1,0)):
+        env["_player"] = point
+        display.fail = True
+        try:
+            env["_draw"](tile_vm)
+        except OSError:
+            assert env["_tile_view"] is None
+        else:
+            raise AssertionError("failed swap ignored")
+        display.fail = False
+        previous = display.clears
+        env["_draw"](tile_vm)
+        env["_draw"](tile_vm)
+        assert display.clears == previous + 1 and env["_tile_view"]
+env["GAME"] = game
 patrol = json.loads((root / "examples/Gem Patrol.picoscene").read_text())["tiles"]
 route = json.loads((root / "examples/Gate Patrol.picoscene").read_text())["tiles"]
 env.update(GAME=route, _mode="walking")
@@ -606,9 +759,23 @@ with TemporaryDirectory() as folder:
     assert env["_flags"]=={"paid"}
     env["_trigger"](vm,"pickup")
     assert env["_ending"]=="Market complete" and "Pass" not in env["_items"]
-    Path(env["__file__"]+".market.sav").write_text("{")
+    slot = Path(env["__file__"]+".market.sav")
+    valid = json.loads(slot.read_bytes())
+    bad_motion = json.loads(slot.read_bytes())["level"]
+    bad_motion[3] = {"zoom":100}
+    for bad in (dict(level=bad_motion), dict(objectives=1), dict(visits={"removed":{}}), dict(bindings=["x"]),
+                dict(musicMode=[]), dict(bag={"Pass":1.5}), dict(timers={"bad":[1.25,0]})):
+        slot.write_text(json.dumps(dict(valid, **bad)))
+        env["_progress"](vm,"load","market",env["_items"])
+        assert env["_message"]=="No compatible save" and env["_player"]==(3,1)
+        assert env["_flags"]=={"paid"} and "Pass" not in env["_items"]
+    slot.write_text("{")
     env["_progress"](vm,"load","market",env["_items"])
     assert env["_message"]=="No compatible save" and env["_player"]==(3,1)
+    env.update(_down="Jump", _pending_tile=["pickup"], _recent_frames={}, _checkpoint=valid)
+    env["stop"](vm)
+    assert env["_down"] is None and env["_checkpoint"] is None
+    assert not any(env[k] for k in ("_items","_actors","_tracks","_timers","_pending_tile","_flags"))
 
 env["_reset_logic"]()
 env["_ending"] = ""
@@ -773,6 +940,13 @@ with TemporaryDirectory() as work:
     data.write_bytes(b"".join(b"#@tile "+frame.encode()+b"\n" for frame in frames))
     storage.update(_DATA_FILE=str(data),_sprites=[i*72 for i in range(len(frames))],mem_free=lambda:65536)
     files=[]
+    for invalid in (b"#@tile 0", b"#@tile "+b"4"*64+b"\n"):
+        try:
+            storage["_read_frame"](BytesIO(invalid),0)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("invalid SD frame accepted")
     for i in [0,1,2,3,4,0,5,1]:
         assert storage["_sprite_spans"](i,files)==storage["_spans"](frames[i])
         assert len(storage["_recent_frames"])<=4
@@ -782,7 +956,7 @@ with TemporaryDirectory() as work:
     assert [entry[0] for entry in storage["_recent_frames"]]==list(range(17,1,-1))
     storage["mem_free"]=lambda:50000
     storage["_sprite_spans"](0,files)
-    assert len(storage["_recent_frames"])==16 and storage["_recent_frames"][0][0]==0
+    assert [entry[0] for entry in storage["_recent_frames"]]==[0,17,16,15]
     assert len(files)==1
     files[0].close()
     batches=b'#@batch [0,-1,"first"]\n#@batch [1,-1,"second"]\n'

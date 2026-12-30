@@ -68,6 +68,7 @@ QString validate(const QJsonValue &value) {
     const auto inputs=value.toObject();
     if(inputs.size()>64) return "Use up to 64 input actions.";
     QStringList profiles{"desktop","device"};
+    QSet<QString> configured{"desktop","device"};
     for(auto board:gameDisplays) if(board.id!=22) profiles<<QString::number(board.id);
     for(auto i=inputs.begin();i!=inputs.end();++i) {
         if(!validAction(i.key()))
@@ -77,6 +78,7 @@ QString validate(const QJsonValue &value) {
         bool assigned=false;
         for(auto p=action.begin();p!=action.end();++p) {
             if(!profiles.contains(p.key())) return "Unknown input profile "+p.key()+".";
+            configured.insert(p.key());
             if(!p.value().isArray() || p.value().toArray().size()>8)
                 return "Use a list of up to eight keys per profile for "+i.key()+".";
             for(auto key:p.value().toArray()) {
@@ -88,6 +90,8 @@ QString validate(const QJsonValue &value) {
         if(!assigned) return "Add at least one key for "+i.key()+".";
     }
     for(const auto &profile:profiles) {
+        // A board with no overrides inherits the already checked device map.
+        if(!configured.contains(profile)) continue;
         QMap<QString,QString> used;
         for(auto i=inputs.begin();i!=inputs.end();++i)
             for(auto k:effective(i.value().toObject(),profile)) {
@@ -95,6 +99,8 @@ QString validate(const QJsonValue &value) {
                 if(used.contains(key)) {
                     auto label=profile;
                     for(auto b:gameDisplays) if(QString::number(b.id)==profile) label=b.name;
+                    if(used.value(key)==i.key())
+                        return QString("%1 · %2 is listed twice for %3.").arg(label,key,i.key());
                     return QString("%1 · %2 is assigned to both %3 and %4.").arg(label,key,used[key],i.key());
                 }
                 used[key]=i.key();

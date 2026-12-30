@@ -6,6 +6,7 @@
 #include <QMediaDevices>
 #include <QAudioDevice>
 #include <cmath>
+#include <limits>
 namespace {QString audioStatus="Audio · waiting for a sound";}
 QString TrackPlayer::status() {return audioStatus;}
 
@@ -55,6 +56,7 @@ public:
 }
 
 QByteArray TrackPlayer::render(const QString &value,int rate,int channels,int startTick) {
+    if(rate<=0 || channels<=0)return {};
     if(score::timed(value)) {
         score::Sequence s;
         if(!s.parse(value).isEmpty() || startTick<0 || startTick>=s.ticks) return {};
@@ -77,9 +79,12 @@ QByteArray TrackPlayer::render(const QString &value,int rate,int channels,int st
     if(startTick) return {};
     const auto notes=value.section('|',2).split(',');
     const int ms=value.section('|',1,1).toInt();
+    if(ms<=0 || ms>2000 || notes.size()>32)return {};
     int offset=0;
-    QByteArray data;
-    data.reserve(qint64(notes.size())*ms*rate/1000*channels*2);
+    const auto frames=qint64(notes.size())*ms*rate/1000;
+    if(frames>std::numeric_limits<int>::max() || frames>std::numeric_limits<qsizetype>::max()/channels/2)return {};
+    QByteArray data(frames*channels*2,Qt::Uninitialized);
+    auto *dest=reinterpret_cast<qint16*>(data.data());
     for (int n=0;n<notes.size();++n) {
         const int end=qint64(n+1)*ms*rate/1000;
         const int samples=end-offset;
@@ -88,7 +93,7 @@ QByteArray TrackPlayer::render(const QString &value,int rate,int channels,int st
         const double step=6.28318530718*pitch/rate;
         for (int i=0;i<samples;++i) {
             const qint16 sample=std::sin(step*i)*4500*std::min({1.,i/120.,(samples-i)/180.});
-            for (int c=0;c<channels;++c) data.append(reinterpret_cast<const char*>(&sample),2);
+            for (int c=0;c<channels;++c) *dest++=sample;
         }
     }
     return data;
@@ -98,6 +103,7 @@ void TrackPlayer::Channel::play(QString value,int version,bool loop,QString chip
     if (serial==version && value==track) return;
     repeat.stop();
     output.reset();timeline.reset();pcm.close();
+    pcm.setData(QByteArray()); // Closing a QBuffer keeps the decoded samples.
     track=value;serial=version;
     if (value.isEmpty() || QGuiApplication::platformName()=="offscreen") return;
     const auto device=QMediaDevices::defaultAudioOutput();
@@ -118,7 +124,7 @@ void TrackPlayer::Channel::play(QString value,int version,bool loop,QString chip
         else for(int i=44;i+1<wave.size();i+=2)
             for(int c=0;c<format.channelCount();++c) data.append(wave.constData()+i,2);
     }
-    if(data.isEmpty()) return;
+    if(data.isEmpty()) {audioStatus="Cannot render this clip at the selected position.";return;}
     if(loop && score::timed(value)) {
         score::Sequence s;
         if(!s.parse(value).isEmpty()) return;

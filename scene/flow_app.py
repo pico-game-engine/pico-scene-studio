@@ -2,7 +2,7 @@
 from gc import collect
 
 _level_start, _level_run, _level_stop = start, run, stop
-_screen = None
+_screen = _outcome = None
 _adventure_flags = []
 _engines = globals().get("_engines")
 _flow_status = ""
@@ -25,7 +25,7 @@ def _flow_path():
     return __file__.rsplit(".", 1)[0]+".flow.sav"
 
 
-def _save_entry():
+def _checkpoint_record():
     global _flow_status, _entry_carry
     try:
         # Keep the save small even if the previous renderer had hundreds of
@@ -51,9 +51,8 @@ def _save_entry():
                             tracked = name
             # Keep only the selected imports for a direct checkpoint retry.
             _entry_carry = (_carry_next[0], (counts, flags, bag), journal, tracked)
-        _write_save(_flow_path(), [FLOW_ID, LEVELS[_screen["scene"]], _previous_level,
-                                  _adventure_flags, counts, flags, bag, journal, tracked])
-        _flow_status = "Saved"
+        return [FLOW_ID, LEVELS[_screen["scene"]], _previous_level,
+                list(_adventure_flags), counts, flags, bag, journal, tracked]
     except (OSError, ValueError, MemoryError):
         _flow_status = "Checkpoint failed"
 
@@ -64,13 +63,14 @@ def _continue_route(fallback):
     try:
         schema, node, source, story, counts, flags, bag, journal, tracked = _read_save(_flow_path())
         if (schema != FLOW_ID or not isinstance(node, str) or node not in FLOW
-                or not _record(FLOW[node]).get("checkpoint") or not isinstance(source, str)
+                or not isinstance(source, str) or (source and source not in LEVELS and source not in globals().get("ROOMS", ()))
+                or not _flow_node(node).get("checkpoint")
                 or not isinstance(story, list) or not isinstance(flags, list)
                 or not isinstance(tracked, str) or not isinstance(journal, dict)
                 or not isinstance(bag, dict) or not isinstance(counts, dict)
                 or any(not isinstance(s, str) or not s for s in story+flags)
                 or any(type(v)!=int or not 1<=v<=999999 for v in bag.values())
-                or any(type(v) not in (int,float) for v in counts.values())
+                or any(type(v)!=int for v in counts.values())
                 or any(not isinstance(v,str) for v in journal.values())):
             return fallback
         _outcome = (counts, set(flags), bag)
@@ -78,7 +78,7 @@ def _continue_route(fallback):
         _previous_level, _adventure_flags = source, story
         _flow_status = "Resumed"
         return node
-    except (OSError, ValueError, TypeError, MemoryError):
+    except (OSError, ValueError, TypeError, KeyError, IndexError, MemoryError):
         return fallback
 
 
@@ -100,20 +100,16 @@ def _story_carry():
                 _adventure_flags.remove(name)
 
 
-def _release_engine():
-    global _actors, _motion, _tile_cut, _pending_tile, _items
-    if TILES:
-        _actors, _motion, _tile_cut, _pending_tile, _items = [], None, None, [], set()
-        _reset_logic()
-        _index_rules(())
-    elif _rt:
-        _rt.__init__()
-
-
 def _record(offset):
     with open(_DATA_FILE, "rb") as source:
         source.seek(offset)
-        data = json.loads(a2b_base64(source.readline()[7:]))
+        tag, payload = source.readline().split(b" ", 1)
+        if tag != b"#@flow" or not payload.endswith(b"\n"):
+            raise ValueError("Incomplete Game Flow record")
+        data = json.loads(a2b_base64(payload))
+        del payload
+        if not isinstance(data, dict):
+            raise ValueError("Invalid Game Flow record")
         if "rules" in data:
             _room_tones(source, data["rules"])
         return data
@@ -211,9 +207,9 @@ def _screen_draw(draw, elapsed=0, buttons_only=False):
     draw.swap()
 
 
-def _branch(node):
+def _branch(node, outcome=None):
     test,value = node["test"],node["value"]
-    counters,flags,bag = _outcome
+    counters,flags,bag = _outcome if outcome is None else outcome
     if test=="flag":
         return value in flags
     if test in ("has","lacks"):
@@ -230,10 +226,51 @@ _previous_level = ""
 _journal = ({}, "")
 
 
+def _flow_node(target):
+    if target not in FLOW:
+        raise ValueError("Missing Game Flow destination")
+    node = _record(FLOW[target])
+    kind = node.get("kind")
+    if kind == "level":
+        scene = node.get("scene")
+        if LEVELS.get(scene) != target or ("map" not in node and "adventure" not in node and scene not in globals().get("ROOMS", ())):
+            raise ValueError("Missing Game Flow level")
+    elif node.get("checkpoint") or kind not in ("menu","over","exit","sound","splash","credits","fade","music","stopMusic","branch"):
+        raise ValueError("Invalid Game Flow destination")
+    return node
+
+
+def _resolve(target, outcome):
+    # Check the whole automatic chain before retiring a playable level.
+    audio = []
+    for _ in range(len(FLOW)):
+        node = _flow_node(target)
+        kind = node["kind"]
+        if kind == "branch":
+            port = 0 if _branch(node, outcome) else 1
+        elif kind in ("music","stopMusic"):
+            audio.append((kind, node.get("clip","")))
+            port = 0
+        else:
+            return node, audio
+        if len(node.get("to", ())) <= port:
+            raise ValueError("Missing Game Flow output")
+        target = node["to"][port]
+    raise ValueError("Game Flow cycle")
+
+
 def _visit(vm, target, key=None):
     global _previous_level, _carry_next, _journal, _entry_carry
     global _choice, _since, _frame_time, _previous, _failed, _mode, _center_held, _held, ENTRY, GAME
     global _outcome, _flow_status, _screen
+    outcome = _outcome
+    if _screen and "adventure" in _screen:
+        outcome = ({}, set(adv_game.flags), {name:1 for name in adv_game.items()})
+    elif _screen and _screen["kind"]=="level":
+        items = _items if TILES else _inventory
+        outcome = (dict(_counters),set(_flags),{name:_quantity(items,name) for name in items})
+    screen, audio = _resolve(target, outcome)
+    _outcome = outcome
     retry = (_screen and _screen["kind"]=="level" and _failed and
              _screen.get("checkpoint") and target==LEVELS[_screen["scene"]])
     if not retry:
@@ -247,29 +284,19 @@ def _visit(vm, target, key=None):
         _adventure_flags = list(adv_game.flags)
         _previous_level = _screen["scene"]
         _journal = ({},"")
-        _outcome = ({},set(_adventure_flags),{key:1 for key in adv_game.items()})
         adv_stop(vm)
     elif _screen and _screen["kind"]=="level":
-        items = _items if TILES else _inventory
         _previous_level = "" if _failed else (_screen["scene"] if TILES else _room)
         _journal = (dict(_objectives),_tracked)
-        _outcome = (dict(_counters),set(_flags),{key:_quantity(items,key) for key in items})
         _level_stop(vm)
         if TILES:
             GAME = None
-        if _engines:
-            _release_engine()
         collect()
         _tracks.clear()
         _audio_clock.clear()
-    _screen = _record(FLOW[target])
-    while _screen["kind"] in ("music","stopMusic","branch"):
-        port = 0
-        if _screen["kind"]=="branch":
-            port = 0 if _branch(_screen) else 1
-        else:
-            _audio_action(vm,_screen["kind"],_screen.get("clip",""))
-        _screen = _record(FLOW[_screen["to"][port]])
+    _screen = screen
+    for action, clip in audio:
+        _audio_action(vm, action, clip)
     _choice = 0
     kind = _screen["kind"]
     _previous = vm.button if key is None else key
@@ -291,11 +318,12 @@ def _visit(vm, target, key=None):
         _carry_next = _entry_carry
         if _previous_level and _previous_level!=_screen["scene"] and _screen.get("carry"):
             _carry_next = (_screen["carry"],_outcome,_journal[0],_journal[1])
+        checkpoint = None
         if _screen.get("checkpoint") and not retry:
             if _flow_status=="Resumed":
                 _entry_carry = _carry_next
             else:
-                _save_entry()
+                checkpoint = _checkpoint_record()
         if _engines and "adventure" not in _screen:
             _select_engine("map" in _screen)
         _journal = ({},"")
@@ -303,8 +331,9 @@ def _visit(vm, target, key=None):
         _failed = False
         if "adventure" in _screen:
             _story_carry()
-            if not adv_start(vm, ADVENTURE_OFFSET, _screen["adventure"], _adventure_flags):
+            if not adv_start(vm, ADVENTURE_OFFSET, _screen["adventure"], _adventure_flags, _previous):
                 vm.back()
+                return
         elif TILES:
             GAME = _record(_screen["map"])
             _level_start(vm, True)
@@ -318,6 +347,13 @@ def _visit(vm, target, key=None):
             ENTRY = _screen["scene"]
             _level_start(vm)
             _held = True
+        # A missing map or a failed first frame must not replace a good save.
+        if checkpoint:
+            try:
+                _write_save(_flow_path(), checkpoint)
+                _flow_status = "Saved"
+            except (OSError, ValueError, MemoryError):
+                _flow_status = "Checkpoint failed"
     else:
         if kind!="sound":
             _screen_draw(vm.draw)
@@ -396,8 +432,6 @@ def stop(vm):
         _level_stop(vm)
         if TILES:
             GAME = None
-        if _engines:
-            _release_engine()
     _screen = None
     _tracks.clear()
     _audio_clock.clear()

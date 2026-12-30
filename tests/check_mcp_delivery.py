@@ -1,4 +1,5 @@
 """Build two games through standard MCP. Optionally keep new ZIPs for simulator checks."""
+import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -149,6 +150,12 @@ def deliver(s, folder, name, play):
         assert set(package.namelist()) == {base+ext, base+".dat", "README.txt"}
         assert result["dataBytes"] == len(package.read(base+".dat")) > 0
         assert result["moduleBytes"] == len(package.read(base+ext)) > 0
+        assert result["bytes"] == archive.stat().st_size
+        for suffix, key in ((ext, "moduleDigest"), (".dat", "dataDigest")):
+            digest = hashlib.sha256(package.read(base+suffix)).hexdigest()
+            assert result[key] == preview[key] == digest
+        identity = ext + result["moduleDigest"] + result["dataDigest"]
+        assert hashlib.sha256(identity.encode()).hexdigest() == result["digest"]
         assert b"#@start " not in package.read(base+ext)
         if result["compiled"]:
             assert package.read(base+ext).startswith(b"M\x06")

@@ -1,4 +1,5 @@
 #include "room_tools.hpp"
+#include "cutscene_playback.hpp"
 #include <QtMath>
 #include "gameplay.hpp"
 #include <QPainter>
@@ -47,9 +48,7 @@ KeyPose KeyPose::sample(const QString &keys,int before,int now,QStringList &even
         if(f.size()!=7) break;
         KeyPose b{f[0].toInt(),{f[1].toDouble(),f[2].toDouble()},f[3].toDouble(),f[4].toDouble(),f[5].toDouble(),f[6]};
         if(now<b.ms && b.ms>a.ms) {
-            double t=double(now-a.ms)/(b.ms-a.ms);
-            return {now,a.point+(b.point-a.point)*t,a.height+(b.height-a.height)*t,
-                    a.yaw+(b.yaw-a.yaw)*t,a.scale+(b.scale-a.scale)*t,{}};
+            return cutscene::Playback::interpolate(a,b,now);
         }
         if(b.ms>before && b.ms<=now && b.cue!="-") events<<b.cue;
         a=b;

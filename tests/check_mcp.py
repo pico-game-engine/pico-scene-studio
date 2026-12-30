@@ -1942,7 +1942,9 @@ with tempfile.TemporaryDirectory() as work:
 
         # The editor returns canonical paths, so resolve the test path too.
         recent = call("studio.welcome")["recent"]
-        assert folder / "edited.picoscene" in [Path(p).resolve() for p in recent], recent
+        assert (folder / "edited.picoscene").resolve() in [
+            Path(p).resolve() for p in recent
+        ], recent
         assert not call("studio.problems")["lastFailure"]
         call("studio.problems", True, dismissFailure="stale failure")
         assert edit("studio.repeat", confirm=True)["tool"] == "studio.problems"
@@ -2967,6 +2969,20 @@ with tempfile.TemporaryDirectory() as work:
             return call("midi.live", reject, operation=op, **args)
 
         assert not live("status")["open"]
+        live("open", input="virtual", output="silent", confirm=True)
+        for malformed in ("90", "903c", "907f80", "zz"):
+            live("event", True, hex=malformed)
+        for _ in range(130):
+            repeated = live("event", hex="903c40")
+        assert repeated["heldTruncated"] and len(repeated["held"]) == 128
+        for _ in range(129):
+            released = live("event", hex="803c00")
+        assert not released["heldTruncated"] and len(released["held"]) == 1
+        assert not live("event", hex="803c00")["held"]
+        live("event", hex="b0407f")
+        live("event", hex="903c40")
+        closed = live("close", confirm=True)
+        assert not closed["held"] and not closed["sustain"] and not closed["heldTruncated"]
         live("open", True, input="virtual")
         live("open", True, input="unlisted device", confirm=True)
         live("open", True, input="virtual", output="unlisted device", confirm=True)
@@ -3564,6 +3580,39 @@ with tempfile.TemporaryDirectory() as work:
         assert edit("city.full", preview=True)["objects"] > 220
         call("city.full", True, revision=call("studio.status")["revision"])
         road = dict(kind="road", col=0, row=0, axis="X", choice=1)
+        # Grading uses the rotated footprint, protects locks and reports the
+        # exact same changed samples in preview and on commit.
+        surface = edit("terrain.generate", settings=dict(cells=32, preset=0))
+        land_id = surface["id"]
+        edit("object.update", id=land_id, properties=dict(x=42, yaw=45))
+        original = surface["terrain"]["heights"]
+        call("scene.select", id=land_id)
+        edit("scene.visibility", operation="lock")
+        for preview in (True, False):
+            result = call("city.place", True, **road, preview=preview,
+                          revision=call("studio.status")["revision"])
+            assert "locked terrain" in result["error"]
+        edit("scene.visibility", operation="unlockAll")
+        plan = edit("city.place", **road, preview=True)["terrainChanges"]
+        assert call("terrain.inspect", id=land_id)["terrain"]["heights"] == original
+        assert edit("city.place", **road)["terrainChanges"] == plan
+        graded = call("terrain.inspect", id=land_id)["terrain"]["heights"]
+        changed = sum(a != b for a, b in zip(original, graded))
+        assert plan[0]["id"] == land_id and plan[0]["samples"] == changed
+        assert changed > 0 and graded[544] == 0
+        assert graded[26*33+26] == original[26*33+26] > 0
+        revision = call("studio.status")["revision"]
+        for preview in (True, False):
+            result = call("terrain.sculpt", True, id=land_id, brush="Raise", x=42, z=0,
+                          radius=2, revision=revision, preview=preview)
+            assert "protect" in result["error"]
+        assert call("studio.status")["revision"] == revision
+        painted = edit("terrain.sculpt", id=land_id, brush="Paint", material=3,
+                       x=42, z=22, radius=4)
+        assert painted["terrain"]["heights"] == graded
+        for _ in range(4):  # paint, road, transform, generate
+            edit("studio.undo")
+        assert not call("terrain.inspect")["surfaces"]
         assert edit("city.place", **road, preview=True)["added"] == 1
         assert not call("city.inspect")["placements"]
         rid = edit("city.place", **road)["id"]
@@ -3910,7 +3959,20 @@ with tempfile.TemporaryDirectory() as work:
             assembly["exposed"]["part2.copies"]["value"] == 2
             and assembly["recipe"]["style"] == 1
         )
+        unmapped = edit(
+            "asset.generate",
+            name="Unmapped",
+            recipe=dict(generators[0]["recipe"], uv=False, locks=["seed"]),
+            commands=[dict(op="create")],
+            preview=True,
+        )["recipe"]
+        assert unmapped["uv"] is False and unmapped["locks"] == ["seed"]
         for cmd in [
+            dict(op="create"),
+            dict(op="edit", index=2, parent=0),
+            dict(op="edit", index=2, values={}),
+            dict(op="remove", index=2, values=dict(x=1)),
+            dict(op="add", source="Box", values=dict(parent=2)),
             dict(op="remove", index=1),
             dict(op="edit", index=1, values={"parent": 2}),
             dict(op="add", source="Custom"),
@@ -4521,6 +4583,27 @@ with tempfile.TemporaryDirectory() as work:
             id=tid,
             name=name,
         )
+        chunk = dict(id=tid, name="Meadow section", column=0, row=0)
+        proposed_chunk = edit("terrain.save", preview=True, **chunk)
+        assert proposed_chunk["triangles"] == 128
+        call("terrain.save", True, revision=proposed_chunk["revision"], **chunk)
+        call("terrain.save", True, revision=proposed_chunk["revision"], preview=True,
+             **dict(chunk, column=2))
+        baked = edit("terrain.save", confirm=True, **chunk)
+        assert baked["asset"] == proposed_chunk["asset"]
+        assert call("asset.inspect", asset=baked["asset"])["type"] == "mesh"
+        assert terrain() == raised
+        edit("object.update", id=pine, properties=dict(x=1, z=0, y=8))
+        snap = dict(ids=[pine], align=True)
+        proposed_snap = edit("terrain.snap", **snap, preview=True)
+        assert call("object.inspect", id=pine)["y"] == 8
+        call("terrain.snap", True, ids=[pine, tid], revision=proposed_snap["revision"])
+        assert edit("terrain.snap", **snap)["objects"] == proposed_snap["objects"]
+        aligned = call("object.inspect", id=pine)
+        assert aligned["y"] < 1 and (aligned["pitch"] or aligned["roll"])
+        edit("studio.undo")
+        assert call("object.inspect", id=pine)["y"] == 8
+        edit("studio.undo")
         saved_land = edit("terrain.save", id=tid, name=name, confirm=True)["asset"]
         assert call("asset.inspect", asset=saved_land)["terrain"] == raised
         edit("scene.save", overwrite=True)

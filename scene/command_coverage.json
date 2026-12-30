@@ -93,7 +93,7 @@
     "Edit › Undo history…": {"id": "edit.undo-history", "tools": ["studio.history", "studio.undo", "studio.redo"]},
     "Edit › Repeat last action": {"id": "edit.repeat-last-action", "tools": ["studio.repeat"]},
     "Edit › Command palette…": {"id": "edit.command-palette", "tools": ["studio.commands", "studio.coverage"]},
-    "Terrain › Terrain Editor…": {"id": "terrain.terrain-editor", "tools": ["studio.panels", "terrain.inspect", "terrain.generate", "terrain.sculpt", "terrain.scatter", "terrain.save"]},
+    "Terrain › Terrain Editor…": {"id": "terrain.terrain-editor", "tools": ["studio.panels", "terrain.inspect", "terrain.generate", "terrain.sculpt", "terrain.scatter", "terrain.save", "terrain.snap"]},
     "City › Open full PicoGTA map…": {"id": "city.open-full-picogta-map", "tools": ["city.inspect", "city.full"]},
     "City › Generate PicoGTA block…": {"id": "city.generate-picogta-block", "tools": ["city.inspect", "city.place"]},
     "City › Add road segment…": {"id": "city.add-road-segment", "tools": ["city.inspect", "city.place"]},
@@ -155,7 +155,7 @@
     "Design › Object Nodes": {"id": "design.object-nodes", "tools": ["studio.panels", "object.inspect", "object.event", "object.behavior", "graph.add_step"]},
     "Design › Reset Direction": {"id": "design.reset-direction", "tools": ["scene.player"]},
     "Design › Generate": {"id": "design.generate", "tools": ["studio.panels", "terrain.generate"]},
-    "Design › Sculpt": {"id": "design.sculpt", "tools": ["studio.panels", "terrain.sculpt"]},
+    "Design › Sculpt": {"id": "design.sculpt", "tools": ["studio.panels", "terrain.sculpt", "terrain.snap", "terrain.save"]},
     "Design › Scatter": {"id": "design.scatter", "tools": ["studio.panels", "terrain.scatter"]},
     "Design › Save Terrain to Library…": {"id": "design.save-terrain-to-library", "tools": ["terrain.save"]}
   },

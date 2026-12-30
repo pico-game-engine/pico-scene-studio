@@ -25,6 +25,13 @@
 <li>Choose <b>Along Z</b> and <b>Hill</b>, then confirm. The dashed center line on the layout follows the segment toward the next intersection.</li>
 <li>Right-click the road and choose <b>Placement</b> to change its profile or address. Place the player start near the road and press Play to walk up the grade.</li>
 </ol>
+<h2 id="grading">Check the ground before placing a road</h2>
+<ol>
+<li>On a <a href="33-terrain.html">Rolling hills terrain</a> at height 0, choose <b>City → Add road segment…</b>. Set both grid coordinates to 0.</li>
+<li>Read the terrain numbers and sample counts in <b>Road segment</b>. Change <b>Street direction</b> to compare the affected ground. If a change would level locked terrain, choose another location or unlock the terrain first.</li>
+<li>Choose <b>OK</b> to level the corners of cells covered by the road and resnap grounded props. <b>Edit → Undo</b> restores the road and ground together. <b>Cancel</b> keeps the scene unchanged.</li>
+</ol>
+<p>Building lots and blocks follow the same rules. Moving a terrain across a road in one drag levels it at the final position. Moving the road away later does not restore previously leveled heights.</p>
 <h2>Place one building</h2>
 <ol>
 <li>Choose <b>City → Add building lot…</b>. Set a block column and row from −5 through 4.</li>

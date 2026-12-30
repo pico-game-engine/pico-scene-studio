@@ -93,6 +93,11 @@ QJsonObject Editor::cityMcp(const QString &name,const QJsonObject &args,const QS
     if(!issue.isEmpty()) return error(issue);
     Obj result{{"added",updated.objects.size()-scene.objects.size()},{"objects",updated.objects.size()}};
     if(last>=0) {
+        Arr affected;
+        auto issue=gradePlacement(updated,index<0 ? scene.objects.size() : index,
+                                  index<0 ? updated.objects.size() : index+1,affected);
+        if(!issue.isEmpty()) return error(issue);
+        result["terrainChanges"]=affected;
         result["id"]=updated.objects.at(last).id.toString(QUuid::WithoutBraces);
         if(!preview) applyCity(std::move(updated),last,block);
     }

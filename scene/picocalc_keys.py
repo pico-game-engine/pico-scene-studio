@@ -5,6 +5,8 @@ _player_run, _player_stop = run, stop
 _read_fifo = _polling = None
 _ctrl_down = False
 _held_codes = {}
+# Standalone adventures use this adapter without gameplay.py or a beat map.
+_beat = None
 
 
 def _open_keyboard(vm):
@@ -26,11 +28,13 @@ def _open_keyboard(vm):
 
 def _close_keyboard():
     global _read_fifo, _polling, _ctrl_down
-    if _polling:
-        _polling(True)
-    _read_fifo = _polling = None
-    _ctrl_down = False
-    _held_codes.clear()
+    try:
+        if _polling:
+            _polling(True)
+    finally:
+        _read_fifo = _polling = None
+        _ctrl_down = False
+        _held_codes.clear()
 
 
 def _keyboard_event(vm):
@@ -105,5 +109,7 @@ def run(vm, event=None):
 
 
 def stop(vm):
-    _close_keyboard()
-    _player_stop(vm)
+    try:
+        _close_keyboard()
+    finally:
+        _player_stop(vm)

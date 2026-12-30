@@ -73,6 +73,7 @@ def controls(probe=None):
               (samples[29]+samples[30])//2, samples[56], samples[-1])
     # Separate back-to-back decoded inputs from the deliberately forced ticks.
     gc.collect()
+    print("Active free after collection", gc.mem_free())
     last = ticks_us()
     gap = 0
     for i in range(30):

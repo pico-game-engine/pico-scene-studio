@@ -132,7 +132,7 @@ _fx_until = {}
 _original_volume = None
 
 
-def _begin_music(value, once=False, paused=False):
+def _begin_music(value, once=False, paused=False, track=None):
     global _music
     for key in ("queued","marker","fade","gain"):
         _mix.pop(key,None)
@@ -145,7 +145,7 @@ def _begin_music(value, once=False, paused=False):
             track = prepared[1]
             track[3] = ticks_ms()
             _beat["prepared"] = None
-        else:
+        elif track is None:
             track = _track_data(value)
         _tracks["music"] = track
         _audio_clock["music"] = [track[3], 0, track[0], len(track[1]) if track[0] else track[4], once, paused]
@@ -304,45 +304,6 @@ def _notice(text):
     _message, _deadline = text, ticks_add(ticks_ms(),2500)
 
 
-def _write_save(path, data):
-    import os
-    value = json.dumps(data,separators=(",",":")).encode()
-    if len(value)>65536:
-        raise ValueError()
-    with open(path+".tmp", "wb") as file:
-        if file.write(value)!=len(value):
-            raise OSError()
-    # FAT may refuse to replace an existing file. Keep the last complete
-    # save recoverable until the replacement has been renamed.
-    try:
-        os.remove(path+".bak")
-    except OSError:
-        pass
-    try:
-        os.rename(path, path+".bak")
-    except OSError:
-        pass
-    os.rename(path+".tmp", path)
-    try:
-        os.remove(path+".bak")
-    except OSError:
-        pass
-
-
-def _read_save(path):
-    try:
-        file = open(path, "rb")
-    except OSError:
-        file = open(path+".bak", "rb")
-    with file:
-        # Avoid allocating the full slot limit for small games.
-        file.seek(0, 2)
-        if file.tell()>65536:
-            raise ValueError()
-        file.seek(0)
-        return json.load(file)
-
-
 def _progress(vm, action, slot, items):
     global _tracked
     global _checkpoint, _restored, _hp, _max_hp, _music, _remember
@@ -370,24 +331,37 @@ def _progress(vm, action, slot, items):
         data = _checkpoint if action=="respawn" else _read_save(path)
         if not data or data["version"]!=1 or data["game"]!=_game_id():
             raise ValueError()
-        seed = int(data["seed"]) & 65535
+        seed = data["seed"]
+        if type(seed)!=int or not 0<=seed<=65535:
+            raise ValueError()
         # A disk load owns its decoded dictionary. Keep checkpoints independent
         # so live changes cannot alter the next respawn.
         counts = data["counters"]
         if action=="respawn":
             counts = dict(counts)
-        for k,v in counts.items():
-            counts[k] = int(v)
-        bag = {k:int(v) for k,v in data["bag"].items()}
-        solid = {int(k):bool(v) for k,v in data["solid"]}
-        values = [set(data[k]) for k in ("flags","zones","hidden","disabled")]
+        bag = data["bag"]
+        if (any(type(v)!=int for v in counts.values())
+                or any(type(v)!=int or not 1<=v<=999999 for v in bag.values())):
+            raise ValueError()
+        solid = {}
+        for k,v in data["solid"]:
+            if type(k)!=int or type(v)!=bool:
+                raise ValueError()
+            solid[k] = v
+        values = []
+        for field in ("flags","zones","hidden","disabled"):
+            seq = data[field]
+            kind = str if field in ("flags","zones") else int
+            if type(seq)!=list or any(type(v)!=kind for v in seq):
+                raise ValueError()
+            values.append(set(seq))
         timers = data["timers"]
         for k, (remaining, interval) in timers.items():
             if k.startswith("@"):
                 owner,event = k[1:].split(".",1)
                 if not event or int(owner)<0:
                     raise ValueError()
-            if not (1<=remaining<=3600000 and 0<=interval<=3600000):
+            if type(remaining)!=int or type(interval)!=int or not (1<=remaining<=3600000 and 0<=interval<=3600000):
                 raise ValueError()
         maximum = max(1,min(9999,int(data.get("maximum",100))))
         hp = max(0,min(maximum,int(data.get("hp",100))))
@@ -395,30 +369,44 @@ def _progress(vm, action, slot, items):
         for widget in widgets.values():
             label,kind,key,x,y = widget.split("|")
             int(x),int(y)
+        # A bad optional field must not leave the player in a new room
+        # with the previous inventory, bindings or timers.
+        visits = data.get("visits",{})
+        bindings = data.get("bindings",{})
+        objectives = data.get("objectives",{})
+        tracked = data.get("tracked","")
+        remember = data.get("remember",False)
+        keep = data.get("roomMusic",-1)
+        mode = data.get("musicMode",[False,False])
         music = data.get("music","")
-        if music:
-            _track_data(music)
+        if (type(remember)!=bool or type(tracked)!=str or type(music)!=str
+                or type(keep)!=int or keep not in (-1,0,1)
+                or type(mode)!=list or len(mode)!=2 or any(type(v)!=bool for v in mode)
+                or any(type(v)!=str for v in bindings.values())
+                or any(type(v)!=str for v in objectives.values())
+                or any(type(v)!=dict or "dynamic" not in v for v in visits.values())):
+            raise ValueError()
+        track = _track_data(music) if music else None
         _restore(data["level"],vm)
         _visits.clear()
-        _visits.update(data.get("visits",{}))
-        _remember = data.get("remember",False)
+        _visits.update(visits)
+        _remember = remember
         _bindings.clear()
-        _bindings.update(data.get("bindings",{}))
+        _bindings.update(bindings)
         _hp, _max_hp, _music = hp,maximum,music
         _hud.clear()
         _hud.update(widgets)
         _objectives.clear()
-        _objectives.update(data.get("objectives",{}))
-        _tracked = data.get("tracked","")
+        _objectives.update(objectives)
+        _tracked = tracked
         _quiet(vm)
         _mix.clear()
         _fx_until.clear()
-        _mix["keep"] = data.get("roomMusic",-1)
+        _mix["keep"] = keep
         _tracks.clear()
         _audio_clock.clear()
         if music:
-            mode = data.get("musicMode", [False,False])
-            _begin_music(music, bool(mode[0]), bool(mode[1]))
+            _begin_music(music, mode[0], mode[1], track)
         _reset_after_load(items, seed, counts, bag, solid, values)
         now = ticks_ms()
         for k, (remaining, interval) in timers.items():

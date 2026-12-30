@@ -18,6 +18,7 @@
 #include <QTemporaryDir>
 #include <QStandardPaths>
 #include <QTest>
+#include <QThread>
 #include <QToolTip>
 #include <QContextMenuEvent>
 #include <QWheelEvent>
@@ -306,6 +307,11 @@ struct StudioTest
             CHECK(host.save(false));
             saved = read(room);
             CHECK(host.save(false) && saved == read(room));
+            CHECK(writeBytesToFile(room, saved + " ").isEmpty());
+            CHECK(!host.save(false) && host.lastFailure.contains("changed on disk"));
+            CHECK(read(room) == saved + " ");
+            CHECK(writeBytesToFile(room, saved).isEmpty());
+            CHECK(host.save(false) && host.lastFailure.isEmpty());
             CHECK(host.writeProjectArchive(zip, projectScenes(host.project), false).isEmpty());
             host.beforeEdit("Move player again");
             host.scene.spawn += QPointF(.1, 0);
@@ -4805,6 +4811,11 @@ struct StudioTest
         CHECK(game_input::resolve(migrated, "3").value(73) == "Jump");
         CHECK(game_input::resolve(migrated, "device").value(73) == "Jump");
         CHECK(game_input::resolve(migrated, "desktop").value(Qt::Key_Backspace) == "Jump");
+        const QJsonObject repeated{{"Jump", QJsonObject{{"device", QJsonArray{"J", "J"}}}}};
+        CHECK(game_input::validate(repeated).contains("listed twice"));
+        const QJsonObject conflict{{"Jump", QJsonObject{{"device", QJsonArray{"J"}}}},
+                                   {"Talk", QJsonObject{{"3", QJsonArray{"J"}}}}};
+        CHECK(game_input::validate(conflict).contains("both Jump and Talk"));
         CHECK(game_input::resolve(mappings, "9").value(4) == "Jump");
         CHECK(game_input::resolve(mappings, "3").value(15) == "Inventory");
         host.editInputs("Inventory");
@@ -4848,6 +4859,13 @@ struct StudioTest
         CHECK(view->liveState()->controls.active() == QStringList{"Jump"});
         QTest::keyRelease(view, Qt::Key_Space);
         CHECK(view->liveState()->controls.active().isEmpty());
+        QEvent deactivate(QEvent::WindowDeactivate);
+        QTest::keyPress(view, Qt::Key_J);
+        QTest::keyPress(view, Qt::Key_Space);
+        QApplication::sendEvent(view, &deactivate);
+        CHECK(view->liveState()->controls.active().isEmpty());
+        QTest::keyRelease(view, Qt::Key_J);
+        QTest::keyRelease(view, Qt::Key_Space);
         QTest::qWait(65);
         capture(view, "board-play");
         QString error;
@@ -4944,6 +4962,8 @@ fi
         QTest::keyClick(board, Qt::Key_Return);
         QTest::keyPress(board, Qt::Key_I);
         CHECK(host.tileWorkspace->liveState() && host.tileWorkspace->liveState()->controls.active() == QStringList{"Inventory"});
+        QApplication::sendEvent(board, &deactivate);
+        CHECK(host.tileWorkspace->liveState()->controls.active().isEmpty());
         QTest::keyRelease(board, Qt::Key_I);
         CHECK(host.tileWorkspace->liveState()->controls.active().isEmpty());
         host.stop->click();
@@ -5677,6 +5697,17 @@ fi
 
     static void dockDividers(const QDir &root)
     {
+        // Measuring a canvas must not replace the host's custom menu widget.
+        {
+            QMainWindow host;
+            QPointer<QWidget> menu = new QLabel("Workspace");
+            host.setMenuWidget(menu);
+            auto *panel = new CanvasPanel(&host, "Tools", "Panel", new QWidget, CanvasPanel::Position::Inspector);
+            panel->open();
+            panel->fitToCanvas();
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            CHECK(menu && host.menuWidget() == menu);
+        }
         loadEditorAppearance();
         Editor w;
         w.resize(1320, 700);
@@ -5823,12 +5854,24 @@ fi
             auto fields = form->findChildren<QSpinBox *>();
             CHECK(fields.size() == 2);
             fields.first()->setValue(2);
-            form->accept();
+            auto *buttons = form->findChild<QDialogButtonBox *>();
+            CHECK(buttons && buttons->button(QDialogButtonBox::Ok));
+            buttons->button(QDialogButtonBox::Ok)->click();
             const auto placed = w.scene.objects.first();
-            CHECK(placed.id == item.id && placed.placement->col == 2 && placed.instanceName == "Main" &&
+            CHECK(placed.id == item.id && placed.placement && placed.placement->col == 2 && placed.instanceName == "Main" &&
                   placed.tags == "street" && placed.layer == "Roads");
             w.history.undo();
             CHECK(w.scene.objects.first().id == item.id && w.scene.objects.first().placement->col == 0);
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            w.cityDialog(Editor::CityTool::Road, 0);
+            form = tool(w, "Road segment");
+            w.scene.objects.first().instanceName = "Renamed";
+            form->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
+            bool warning = false;
+            for (auto *label : form->findChildren<QLabel *>())
+                if (label->text().contains("Reopen Edit grid placement") && label->isVisibleTo(form)) warning = true;
+            CHECK(warning && w.scene.objects.first().instanceName == "Renamed");
+            form->reject();
         }
         w.newProject(false, Starter::Exploration, root.filePath("Wheels"));
         QTest::qWait(70);
@@ -6718,6 +6761,21 @@ fi
             QTest::qWait(60);
             CHECK(w.selected == (inspect ? door : crate) && w.history.index() == history && w.scene.objects[crate].event.openTarget.isNull());
         }
+        // A cloned room can have the same object UUID before the queued refresh.
+        w.select(door);
+        QTest::qWait(60);
+        auto *oldName = panel->findChild<QLineEdit *>("InstanceName");
+        oldName->setText("Previous room draft");
+        oldName->setModified(true);
+        panel->schedule();
+        w.scene.objects[door].instanceName = "Other room";
+        w.resetScene();
+        w.select(door);
+        oldName->editingFinished();
+        QTest::qWait(60);
+        CHECK(w.scene.objects[door].instanceName == "Other room");
+        CHECK(oldName->text() == "Other room" && !oldName->isModified());
+        CHECK(w.history.index() == 0);
     }
 
     static void workflow(const QDir &root)
@@ -6754,9 +6812,14 @@ fi
             QTest::qWait(80);
         };
         open();
+        QPointer<QComboBox> picker;
+        for(auto *choice:w.dashboardView->findChildren<QComboBox*>())
+            if(choice->accessibleName()=="Workflow stage")picker=choice;
+        CHECK(picker && !picker->isVisible());
         capture("dashboard-start");
         CHECK(button("New Game…") && button("Examples…"));
         click("Back to editor");
+        CHECK(!picker);
         w.newProject(false, Starter::Exploration, root.filePath("Beacon Run"));
         w.select(-1);
         QTest::qWait(100);
@@ -6931,6 +6994,30 @@ fi
             w.resize(desktop);
             w.show();
             QTest::qWait(50);
+            const bool quad = w.quad->isChecked(), map = w.mapDock->isHidden();
+            const auto ribbon = w.ribbon->state();
+            const QString name = "Restart test";
+            CHECK(w.useLayout(name, true).isEmpty());
+            auto titleIcons = [&] {
+                QList<qint64> keys;
+                for (auto *dock : {w.mapDock, w.previewDock})
+                    for (auto *button : dock->findChildren<QAbstractButton *>(QString(), Qt::FindDirectChildrenOnly))
+                        keys.append(button->icon().cacheKey());
+                return keys;
+            };
+            const auto icons = titleIcons();
+            CHECK(w.useLayout(name, false).isEmpty() && titleIcons() == icons);
+            w.quad->setChecked(!quad);
+            CHECK(w.useLayout(name, false).isEmpty());
+            CHECK(w.quad->isChecked() == quad && w.mapDock->isHidden() == map);
+            QSettings layouts("PicoGameEngine", "SceneStudio");
+            const auto prefix = "workspaces/" + studio_commands::key(name) + "/";
+            layouts.setValue(prefix + "state", QByteArray("broken"));
+            layouts.setValue(prefix + "quad", !quad);
+            CHECK(!w.useLayout(name, false).isEmpty());
+            CHECK(w.quad->isChecked() == quad && w.mapDock->isHidden() == map && w.ribbon->state() == ribbon);
+            CHECK(!w.useLayout("Unavailable", false).isEmpty());
+            CHECK(w.useLayout(name, true).isEmpty());
             auto *objects = dock(w.panels.first(), "Dock Left");
             auto *library = dock(w.libraryPanel, "Dock Left");
             auto *inspector = dock(w.inspectorPanel, "Dock Right");
@@ -7803,6 +7890,16 @@ fi
             recipe[g.fields.first().key] = 100000;
             CHECK(!generatorFor(recipe));
         }
+        auto source = generators().first().defaults(17);
+        source["uv"] = false;
+        source["locks"] = QJsonArray{"seed"};
+        auto graph = graphEdit(source, {{"op","create"}});
+        CHECK(graph["locks"] == source["locks"] && generate(graph).compile("Tree", false).uv.isEmpty());
+        graph = graphEdit(graph, {{"op","add"},{"source","Group"},{"values",QJsonObject{{"copies",3}}}});
+        graph = graphEdit(graph, {{"op","edit"},{"index",1},{"values",QJsonObject{{"parent",2},{"copies",2}}}});
+        const auto repeated = generate(graph).compile("Trees", false);
+        CHECK(repeated.faces.size() == 6 * generate(source).mesh.size());
+        CHECK(generate(Document::fromAsset(repeated).generator).compile("Trees", false).pack() == repeated.pack());
         // openAsset queues startGenerator after constructing the workspace.
         // On slower runners a timer started before construction can fire first.
         auto runGenerator = [&host](auto exercise) {
@@ -8273,6 +8370,38 @@ fi
     {
         QSettings settings("PicoGameEngine", "SceneStudio");
         settings.setValue(Blender::setting, QCoreApplication::applicationFilePath());
+        for (auto mode : {"exit", "stale", "send"}) {
+            qputenv("STUDIO_TEST_BRIDGE", mode);
+            author::Workspace draft(&host, host.library, "crate", 0);
+            bool current = true;
+            draft.targetCurrent = [&] { return current; };
+            if (QByteArray(mode) == "send")
+                draft.state.doc = author::generate(author::generators().first().defaults(17));
+            const auto before = draft.state.doc.compile("Draft", false).pack();
+            QTimer watchdog;
+            watchdog.setSingleShot(true);
+            QObject::connect(&watchdog, &QTimer::timeout, &draft, [&] {
+                if (draft.cancelBlender) draft.cancelBlender->click();
+            });
+            watchdog.start(6000);
+            QString issue;
+            if (QByteArray(mode) == "stale")
+                QTimer::singleShot(50, &draft, [&] { current = false; });
+            if (QByteArray(mode) == "send") {
+                draft.editInBlender();
+                CHECK(draft.past.size() == 1 && draft.state.doc.generator.isEmpty());
+                CHECK(draft.state.doc.compile("Draft", false).pack()["mesh"] == before["mesh"]);
+                draft.history(false);
+            } else {
+                try { draft.waitForBlender(); }
+                catch (const QString &error) { issue = error; }
+            }
+            qunsetenv("STUDIO_TEST_BRIDGE");
+            CHECK(watchdog.isActive() && !draft.cancelBlender && !draft.findChild<QDockWidget *>("BlenderExchange"));
+            CHECK(draft.state.doc.compile("Draft", false).pack() == before && draft.past.isEmpty());
+            if (QByteArray(mode) == "exit") CHECK(issue.contains("exited before sending"));
+            else if (QByteArray(mode) == "stale") CHECK(issue.contains("target changed"));
+        }
         host.resize(900, 650);
         QTimer::singleShot(50, [&]
                            {
@@ -8547,6 +8676,107 @@ fi
         CHECK(buildPicoCalcApp(world, library, error).isEmpty() && error.contains("PicoGTA roads"));
     }
 
+    static void terrainEdits()
+    {
+        Terrain t;
+        t.cells=32;
+        t.generate();
+        // Compare dirty chunks with a full rebuild, including shared corners.
+        for (auto brush : {Terrain::Raise, Terrain::Lower, Terrain::Smooth, Terrain::Flatten, Terrain::Paint, Terrain::Stamp}) {
+            Terrain next=t;
+            CHECK(next.sculpt({0,0},brush,4,1,7,5));
+            CHECK(next.chunks.at(0).constData()==t.chunks.at(0).constData());
+            auto mesh=next.packed();
+            next.rebuild();
+            CHECK(next.packed()==mesh);
+        }
+        Object surface{"terrain",{42,0},45};
+        surface.terrain=std::make_shared<Terrain>(t);
+        Object road{"road"};
+        applyCityPlacement(road,{pico_studio::GridKind::Road,0,0,1,1});
+        Scene room;
+        room.objects={surface,road};
+        QJsonArray affected;
+        CHECK(gradePlacement(room,1,2,affected).isEmpty() && affected.size()==1);
+        CHECK(room.objects.at(0).terrain->height({20,20})==t.height({20,20}));
+        CHECK(room.ground({42,0})==0);
+        auto unchanged=room.objects.at(0).terrain;
+        affected={};
+        CHECK(gradePlacement(room,1,2,affected).isEmpty() && affected.isEmpty());
+        CHECK(room.objects.at(0).terrain==unchanged);
+        room.objects[0]=surface;
+        room.objects[0].editor->locked=true;
+        CHECK(!gradePlacement(room,1,2,affected).isEmpty() && room.objects.at(0).terrain==surface.terrain);
+        room.objects[0].editor->locked=false;
+        for (auto kind : {pico_studio::GridKind::Road,pico_studio::GridKind::Lot}) {
+            applyCityPlacement(room.objects[1],{kind,0,0,1,kind==pico_studio::GridKind::Road?4:1});
+            room.objects[0].position=room.objects.at(1).position;
+            room.objects[0].scale={2,1,1.5};
+            room.objects[0].terrain=surface.terrain;
+            CHECK(gradePlacement(room,1,2,affected).isEmpty());
+            CHECK(room.objects.at(0).terrain->height({0,0})==0);
+            CHECK(room.objects.at(0).terrain->height({24,24})==t.height({24,24}));
+        }
+
+        Editor host;
+        host.resize(900,650);
+        host.setDocument(Scene{}, {}, {});
+        host.show();
+        host.showTerrain();
+        auto *panel=host.terrainPanel;
+        panel->add(t);
+        auto *tabs=panel->editorTabs();
+        auto *seed=tabs->widget(0)->findChild<QSpinBox*>("TerrainSeed");
+        CHECK(seed);
+        seed->setValue(7654);
+        panel->hide();
+        host.showTerrain();
+        CHECK(seed->value()==7654);
+        CHECK(host.placeAsset("crate",{1,0,0}));
+        CHECK(seed->value()==7654);
+        panel->snap(true);
+        CHECK(host.scene.objects.at(1).rotationX || host.scene.objects.at(1).rotationZ);
+        host.undo->trigger();
+        CHECK(!host.scene.objects.at(1).rotationX && !host.scene.objects.at(1).rotationZ);
+        host.select(0);
+        panel->add(t);
+        CHECK(seed->value()==t.seed);
+        host.select(0);
+        CHECK(seed->value()==7654);
+        for (bool bake : {false,true}) {
+            if (bake) {
+                tabs->setCurrentIndex(1);
+                for (auto *button : panel->findChildren<QPushButton*>())
+                    if (button->text()=="Bake Chunk to Library…") button->click();
+            } else panel->promptSave();
+            auto *form=visibleTool("DraftInput");
+            const auto count=host.library.size();
+            t.seed++;
+            t.generate();
+            panel->replace(t,false,true);
+            form->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Apply)->click();
+            CHECK(form->isVisible() && host.library.size()==count);
+            submitDraft("Cancelled",false);
+        }
+        tabs->setCurrentIndex(0);
+        panel->promptSave();
+        submitDraft("Terrain from current grid");
+        CHECK(host.library.value(host.scene.objects.at(0).asset).terrain->seed==t.seed);
+        host.undo->trigger();
+        CHECK(host.scene.objects.at(0).asset=="terrain");
+        // An invalid mesh must not shift later entity slots or start Play.
+        Scene bad;
+        bad.objects={{"crate"},{"empty"},{"crate"}};
+        host.library.insert("empty",Asset{"empty"});
+        Preview view(bad,host.library);
+        view.resetScene();
+        CHECK(view.previewError.contains("#2"));
+        CHECK(view.setMode(Preview::Playing).has_value() && !view.isPlaying());
+        bad.objects.removeAt(1);
+        view.rebuild(bad);
+        CHECK(view.previewError.isEmpty());
+    }
+
     static void terrainWorkflow()
     {
         Terrain t;
@@ -8586,7 +8816,7 @@ fi
         auto bytes = serialize(sample);
         CHECK(deserialize(bytes, library, restored, error) && serialize(restored) == bytes);
         auto app = buildPicoCalcApp(restored, library, error);
-        CHECK(app.count("#@terrain ") == 1 && app.count("#@land ") == 16 && !app.contains("#@mesh "));
+        CHECK(app.count("\n#@terrain ") == 1 && app.count("\n#@land ") == 16 && !app.contains("\n#@mesh "));
         auto header = generateHeader(sample, library, "Island");
         CHECK(header.contains("terrainHeight(") && header.count("level->markRoad(") == 16);
         auto invalid = QJsonDocument::fromJson(bytes).object();
@@ -8646,7 +8876,7 @@ fi
         CHECK(host.scene.ground({0, 0}) == 0);
         CHECK(playerStartError(host.scene, host.library).isEmpty());
         auto copies = buildPicoCalcApp(host.scene, host.library, error);
-        CHECK(copies.count("#@terrain ") == 2 && copies.count("#@grid ") == 1 && copies.count("#@land ") == 16);
+        CHECK(copies.count("\n#@terrain ") == 2 && copies.count("\n#@grid ") == 1 && copies.count("\n#@land ") == 16);
         auto changed = t;
         CHECK(changed.sculpt({4, 0}, Terrain::Raise, 2, 3, 0, 0));
         panel->replace(changed, true, false);
@@ -8668,7 +8898,7 @@ fi
         CHECK(deserialize(placed, clean, restored, error));
         CHECK(clean.value(key).terrain && serialize(restored, clean) == placed);
         CHECK(restored.objects[1].terrain->paint == t.paint && restored.ground({32, 8}) == host.scene.ground({32, 8}));
-        CHECK(buildPicoCalcApp(restored, clean, error).count("#@grid ") == 2);
+        CHECK(buildPicoCalcApp(restored, clean, error).count("\n#@grid ") == 2);
         CHECK(generateHeader(restored, clean, "Ranges").count("level->markRoad(") == 32);
     }
 
@@ -8758,6 +8988,22 @@ fi
 
     static void streamedEdits(Editor &host)
     {
+        {
+            Scene edge;
+            edge.objects = {{"crate", {416, -419}}, {"crate", {419, -417}}};
+            host.setDocument(edge, {}, {});
+            host.refreshList({-1, 0, 1, 2});
+            CHECK(host.selection.size() == 2 && host.selection.contains(host.selected));
+            host.moveSelection(0, {420, -420}, 0, false);
+            CHECK(host.scene.objects[0].position == QPointF(417, -420));
+            CHECK(host.scene.objects[1].position == QPointF(420, -418));
+            Scene saved;
+            QString issue;
+            CHECK(deserialize(serialize(host.scene, host.library), host.library, saved, issue));
+            CHECK(saved.objects[1].position == host.scene.objects[1].position);
+            host.history.undo();
+            CHECK(serialize(host.scene) == serialize(edge));
+        }
         Scene room;
         room.spawn = {0, 0};
         room.objects = {{"crate", {84, 0}}, {"crate", {3, 0}}};
@@ -8952,11 +9198,13 @@ fi
             CHECK(block.startsWith("#") || block.startsWith("def "));
             decoded += block;
         }
+        QFile slot(":/scene/save_slot.py");
+        CHECK(slot.open(QIODevice::ReadOnly));
         QFile logic(":/scene/gameplay.py"), actors(":/scene/actors.py");
         CHECK(logic.open(QIODevice::ReadOnly) && actors.open(QIODevice::ReadOnly));
         QFile profile(":/scene/frame_profile.py");
         CHECK(profile.open(QIODevice::ReadOnly));
-        CHECK(decoded == logic.readAll() + actors.readAll() + profile.readAll());
+        CHECK(decoded == slot.readAll() + "\n" + logic.readAll() + actors.readAll() + profile.readAll());
         CHECK(decoded.contains("class _Profile") && !decoded.contains("class _RoomTools"));
         QTemporaryDir target;
         CHECK(target.isValid());
@@ -9508,6 +9756,7 @@ fi
         }
         textureExport();
         terrainWorkflow();
+        terrainEdits();
         Editor w;
         w.setDocument(starterScene(), {}, {});
         w.resize(1280, 720);
@@ -9733,9 +9982,20 @@ fi
 
 int main(int argc, char **argv)
 {
-    // The cancel test launches this binary as a disposable Blender stand-in.
-    if (argc > 1 && QByteArray(argv[1]) == "--factory-startup")
+    // The bridge tests launch this binary as a disposable Blender stand-in.
+    if (argc > 1 && QByteArray(argv[1]) == "--factory-startup") {
+        const auto mode = qgetenv("STUDIO_TEST_BRIDGE");
+        if (mode.isEmpty()) return 0;
+        const auto dir = QFileInfo(QString::fromLocal8Bit(argv[argc-1])).absoluteDir();
+        CHECK(QFile(dir.filePath("opened")).open(QIODevice::WriteOnly));
+        QThread::msleep(350);
+        if (mode == "exit") return 1;
+        CHECK(QFile::copy(dir.filePath("draft.sprite3d"), dir.filePath("edited.sprite3d")));
+        if (dir.exists("draft.sprite3d.uv"))
+            CHECK(QFile::copy(dir.filePath("draft.sprite3d.uv"), dir.filePath("edited.uv")));
+        CHECK(QFile(dir.filePath("ready")).open(QIODevice::WriteOnly));
         return 0;
+    }
     // Match the canonical project paths returned by the editor even when TMPDIR is a symlink.
     QTemporaryDir tmp(QDir(QDir::temp().canonicalPath()).filePath("studio-tests-XXXXXX"));
     CHECK(tmp.isValid());
@@ -9752,6 +10012,11 @@ int main(int argc, char **argv)
     StudioLog::start(tmp.path());
     if (app.arguments().size() == 3 && app.arguments().at(1) == "--midi-input")
         return StudioTest::keyboard(QDir(tmp.path()), app.arguments().at(2));
+    if (app.arguments().contains("--terrain")) {
+        StudioTest::terrainWorkflow();
+        StudioTest::terrainEdits();
+        return 0;
+    }
     if (app.arguments().contains("--settings"))
         StudioTest::editorSettings();
     else if (app.arguments().contains("--rhythm"))

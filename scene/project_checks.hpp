@@ -11,7 +11,8 @@ struct Issue {
     QString id, path;
     QStringList cycle;
 };
-QList<Issue> graphIssues(const logic::Graph &graph,const Scene &scene);
+QList<Issue> graphIssues(const logic::Graph &graph,const Scene &scene,
+                         const QJsonArray *validatedRows=nullptr);
 QList<Issue> projectIssues(const QString &project,const QString &file,const Scene &scene,
                            Library assets,const QJsonObject *draft);
 }

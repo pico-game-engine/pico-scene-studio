@@ -54,7 +54,7 @@ protected:
         closeLoopNotes();
         for(int id:pending.keys()) while(pending.contains(id))
             closeNote(id,positionTick(),QByteArray(1,char(128+id/128))+char(id%128)+char(0));
-        held.clear();pedal.clear();monitorVoices.clear();backingVoices.clear();
+        held.clear();olderStrikes.clear();pedal.clear();monitorVoices.clear();backingVoices.clear();
     }
     double beatMs=500;
     bool waitKey=false,click=false;
@@ -136,6 +136,9 @@ protected:
     // same input without repeatedly sorting or copying the whole song.
     QList<NoteSpan> liveNotes;
     QMap<int,QList<int>> held; // channel * 128 + key -> velocities, oldest first
+    // Display a bounded tail of velocities even when an input repeats Note On
+    // without Note Off. Count older strikes so releases still pair in order.
+    QMap<int,qint64> olderStrikes;
     QMap<int,QList<int>> pending;
     QMap<int,int> passes;
     // Bound the number of desktop voices, independently of captured polyphony.
@@ -256,11 +259,25 @@ protected:
         if((status&240)==176 && key==64) {
             if(bytes[2]>=64) pedal.insert(channel);else pedal.remove(channel);
         }
-        if(silence) held.removeIf([channel](auto it){return it.key()/128==channel;});
-        if(down) held[id].append(int(bytes[2]));
-        else if(note && held.contains(id)) {
-            held[id].removeFirst();
-            if(held[id].isEmpty()) held.remove(id);
+        if(silence) {
+            const auto matches=[channel](auto it){return it.key()/128==channel;};
+            held.removeIf(matches);
+            olderStrikes.removeIf(matches);
+        }
+        if(down) {
+            auto &velocities=held[id];
+            if(velocities.size()==128) {
+                velocities.removeFirst();
+                ++olderStrikes[id];
+            }
+            velocities.append(int(bytes[2]));
+        } else if(note && held.contains(id)) {
+            if(olderStrikes.contains(id)) {
+                if(!--olderStrikes[id])olderStrikes.remove(id);
+            } else {
+                held[id].removeFirst();
+                if(held[id].isEmpty()) held.remove(id);
+            }
         }
         if(!recording || beatsLeft()) return;
         if(waitKey) {
@@ -308,18 +325,23 @@ protected:
     }
     void halt(bool clockOut=false) {
         if(playing && clockOut) portsIO.send(QByteArray(1,char(252)));
-        if(playing || recording) portsIO.panic();
+        if(playing || recording || !held.isEmpty() || !pedal.isEmpty()) portsIO.panic();
         backingVoices.clear();
-        playing=recording=false;held.clear();pedal.clear();monitorVoices.clear();
+        playing=recording=false;held.clear();olderStrikes.clear();pedal.clear();monitorVoices.clear();
         if(player) {player->stop();player->setSourceDevice(nullptr);}
         pcm.close();
+        pcm.setData({});
+        playback={};
+        next=0;
     }
     QString playSong(int track,int channel,const QString &chip,bool desktop,bool clockOut=false,
                      int from=0,const QSet<int> &mute={}) {
         if(song.events.isEmpty() || (song.format==2 && track<0) || track< -1 || track>=song.tracks ||
            channel< -1 || channel>15 || from<0 || from>=0x0fffffff) return "Choose a valid sequence, channel and playback start.";
-        playback=song;playFrom=from;
-        playback.events.clear();
+        Song filtered;
+        filtered.format=song.format;
+        filtered.tracks=song.tracks;
+        filtered.division=song.division;
         bool content=false;
         for(auto e:std::as_const(song.events)) {
             const auto s=quint8(e.data[0]);
@@ -329,17 +351,17 @@ protected:
             if(e.tick<from && (s&224)==128) continue;
             if(e.tick>=from && s<240) content=true;
             e.tick=qMax(0,e.tick-from);
-            playback.events.append(e);
+            filtered.events.append(e);
         }
-        for(auto n:song.notes()) if(n.start<from && n.end>from && !mute.contains(n.track) &&
+        if(from) for(auto n:song.notes()) if(n.start<from && n.end>from && !mute.contains(n.track) &&
              (track<0 || n.track==track) && (channel<0 || n.channel==channel)) {
-            auto e=song.events[n.on];e.tick=0;playback.events.append(e);content=true;
+            auto e=song.events[n.on];e.tick=0;filtered.events.append(e);content=true;
         }
         if(!content) return "No events to play at this position.";
-        auto why=playback.prepare();
+        auto why=filtered.prepare();
         if(!why.isEmpty()) return why;
         if(desktop) {
-            auto bytes=playback.render(track,channel,chip);
+            auto bytes=filtered.render(track,channel,chip);
             if(bytes.isEmpty()) return "Select up to three minutes to preview.";
             pcm.setData(bytes);pcm.open(QIODevice::ReadOnly);
             if(!player) {
@@ -355,6 +377,8 @@ protected:
             if(pos && !portsIO.send(QByteArray(1,char(242))+char(pos&127)+char(pos>>7)))return "Cannot send song position.";
             if(!portsIO.send(QByteArray(1,char(pos?251:250))))return "Cannot start MIDI clock.";
         }
+        playback=std::move(filtered);
+        playFrom=from;
         readTempo(playback);
         next=pulses=0;elapsed.start();playing=true;
         return {};
@@ -365,7 +389,10 @@ protected:
         if(external && clockOut && !(song.division&32768)) {
             int due=int(tickAt(now)*24/song.division);
             if(due>pulses+48) pulses=due-48;
-            while(pulses<due) {portsIO.send(QByteArray(1,char(248)));++pulses;}
+            while(pulses<due) {
+                if(!portsIO.send(QByteArray(1,char(248))))return "MIDI clock output lost. Refresh ports.";
+                ++pulses;
+            }
         }
         while(next<playback.events.size() && playback.events[next].ms<=now) {
             const auto &e=playback.events[next++];

@@ -1,6 +1,8 @@
 """Opt-in PicoCalc Pico 2 W test using a dedicated USB connection and temporary SD games.
 
-Use Python with mpremote installed. Run creator_release.py first, or
+Use Python with mpremote installed. For --only King, export examples/King
+as King-PicoCalc.zip for the standalone input and heap checks.
+For other games run creator_release.py first, or
 rebuild_village.py for --only Village or check_relay.py for --only Relay. Set --uid to the USB serial and --port
 to the corresponding device. Each test interrupts and restarts Picoware. Use
 only trusted packages produced locally. No installation or existing save is used.
@@ -77,7 +79,7 @@ def test(args, name):
     app = "StTest"+secrets.token_hex(5)
     base = "/sd/picoware/apps/games/"+app
     print(name, "temporary slot", base, flush=True)
-    save = ".sav" if name == "KingRebuilt" else ".flow.sav"
+    save = ".sav" if name in ("King", "KingRebuilt") else ".flow.sav"
     files = [base+ext for ext in (".mpy", ".dat", save, save+".bak", save+".tmp")]
     with zipfile.ZipFile(args.packages/(name+"-PicoCalc.zip")) as z:
         bundle = {}
@@ -175,8 +177,13 @@ game = sys.modules['%s']
 gc.collect()
 print('Loaded us', elapsed, machine.freq(), vm.draw.get_mode(), gc.mem_free())
 """ % (app, app))
-        if name == "KingRebuilt":
+        if name in ("King", "KingRebuilt"):
             run(Path(__file__).with_name("creator_inputs.py").read_text())
+            if name == "King":
+                run("controls()", 120)
+                require(t.fs_exists(base+save), "Missing test save")
+                run(Path(__file__).with_name("king_input_cycles.py").read_text(), 180)
+                return
             if args.king_timing:
                 run(Path(__file__).with_name("king_io.py").read_text())
                 run("controls(measure_io)")
@@ -231,17 +238,19 @@ if __name__ == "__main__":
     parser.add_argument("--full", action="store_true", help="Draw every key and release in the extended replay")
     parser.add_argument("--log-backup", type=Path, help="Copy available Picoware logs before starting")
     parser.add_argument("--king-timing", action="store_true", help="Only run King controls, frame timing and Continue")
-    parser.add_argument("--silent", action="store_true", help="Disable the speaker for King timing or the Relay route")
+    parser.add_argument("--silent", action="store_true", help="Disable the speaker for King inputs, King timing or the Relay route")
     parser.add_argument("--speaker", action="store_true", help="Enable native audio for a Gem Trail or Beat Foundry budget run")
-    parser.add_argument("--only", choices=["KingRebuilt", "MoonVault", "Village", "Relay"])
+    parser.add_argument("--only", choices=["King", "KingRebuilt", "MoonVault", "Village", "Relay"])
     parser.add_argument("--budget", choices=["BeatFoundry","GemTrail","Beacon","LoadProbe","Sensors","RoadProbe"])
     args = parser.parse_args()
     if args.speaker and args.budget not in ("GemTrail", "BeatFoundry"):
         parser.error("--speaker requires --budget GemTrail or BeatFoundry")
     if args.only=="Relay" and (not args.silent or not args.log_backup):
         parser.error("Relay requires --silent and --log-backup")
-    if args.silent and not args.king_timing and args.only!="Relay":
-        parser.error("--silent requires --king-timing or --only Relay")
+    if args.only=="King" and args.full:
+        parser.error("Use --only KingRebuilt for the extended replay")
+    if args.silent and not args.king_timing and args.only not in ("King", "Relay"):
+        parser.error("--silent requires --king-timing, --only King or --only Relay")
     if args.budget and (args.only or args.full or args.king_timing or not args.log_backup):
         parser.error("--budget requires --log-backup and is a standalone workload")
     if args.king_timing and (args.only != "KingRebuilt" or args.full):

@@ -189,10 +189,13 @@ Workspace::Workspace(QWidget *host,const Model &m) : QWidget(host),priorFocus(QA
     grid->setSpacing(16);
     body->addLayout(grid);
     body->addStretch();
+    // Only one navigation control joins the grid at a time. Own both
+    // even if the workspace never crosses the narrow breakpoint.
     rail=card();
+    rail->setParent(paper);
     auto *nav=column(rail,10,4);
     auto *group=new QButtonGroup(this);
-    auto *choice=new QComboBox;
+    auto *choice=new QComboBox(paper);
     choice->setAccessibleName("Workflow stage");
     picker=choice;
     pages=new QWidget;

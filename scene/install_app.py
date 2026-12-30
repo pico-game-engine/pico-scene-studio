@@ -68,13 +68,32 @@ def identity(base):
     return hashlib.sha256((ext + module + data).encode()).digest().hex()
 
 
-def install(folder):
+def retire_legacy(old, saved):
+    if not exists(old):
+        return
+    if not LEGACY_APPROVED or checksum(old) != LEGACY_APPROVED or exists(saved):
+        raise ValueError("The Apps copy changed. Check the SD card and retry.")
+    os.rename(old, saved)
+    try:
+        sync()
+    except BaseException:
+        os.rename(saved, old)
+        raise
+
+
+def install(folder, old, saved):
     base = folder + "/" + APP_NAME
     target, data = base + EXT, base + ".dat"
     paths = (base + ".py", base + ".mpy", data)
     # Back up the module first and publish it last. A missing module means
     # a transfer was interrupted before the data and player were both live.
     if not exists(paths[0]) and not exists(paths[1]):
+        # A first install or an upgrade from a single-file player has no
+        # data backup. Recognize only our exact interrupted pair on retry.
+        if (exists(data) and not exists(data + ".studio-old") and
+                not exists(data + ".studio-new") and exists(target + ".studio-new") and
+                checksum(data) == DATA_HASH and checksum(target + ".studio-new") == MODULE_HASH):
+            os.rename(data, data + ".studio-new")
         for path in (data, paths[0], paths[1]):
             if exists(path + ".studio-old"):
                 discard(path)
@@ -82,6 +101,7 @@ def install(folder):
         sync()
     current = identity(base)
     if current == EXPECTED:
+        retire_legacy(old, saved)
         for path in paths:
             discard(path + ".studio-new")
             discard(path + ".studio-old")
@@ -110,10 +130,14 @@ def install(folder):
                 sync()
             if identity(base) != EXPECTED:
                 raise ValueError("The installed files did not match the build.")
-        except Exception:
-            for path in promoted:
-                discard(path)
-            for path in paths:
+            # The legacy module shadows the new player. Keep both backups
+            # until it has been moved successfully.
+            retire_legacy(old, saved)
+        except BaseException:
+            for path in (target, data):
+                if path in promoted:
+                    discard(path)
+            for path in (data, paths[0], paths[1]):
                 if exists(path + ".studio-old"):
                     os.rename(path + ".studio-old", path)
             sync()
@@ -163,14 +187,9 @@ def main():
         if previous != LEGACY_APPROVED:
             raise ValueError("The previous Apps copy changed. Check the SD card and retry.")
 
-    conflict = install(games)
+    conflict = install(games, old, saved)
     if conflict:
         return "CONFLICT " + conflict
-    if exists(old):
-        if not LEGACY_APPROVED or checksum(old) != LEGACY_APPROVED or exists(saved):
-            raise ValueError("The Apps copy changed. Check the SD card and retry.")
-        os.rename(old, saved)
-        sync()
 
 
 conflict = True  # Never request a reboot on a failed transfer.

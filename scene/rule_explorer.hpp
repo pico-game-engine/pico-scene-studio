@@ -35,19 +35,36 @@ struct RuleIndex {
 
     const Branch &branch(int node) const { return branches[owner[node]]; }
 
-    bool matches(const Entry &entry,const QStringList &terms) const {
-        const auto text=entry.label+" "+branch(entry.node).keywords;
-        for(const auto &word:terms) {
+    // A branch can contain thousands of actions. Search its common text once
+    // per query, then test only the remaining words against each entry.
+    struct Filter {
+        QStringList terms;
+        QHash<int,QStringList> remaining;
+        explicit Filter(const QString &query) : terms(query.simplified().split(' ',Qt::SkipEmptyParts)) {}
+    };
+    bool matches(const Entry &entry,Filter &filter) const {
+        if(filter.terms.isEmpty())return true;
+        const int key=owner[entry.node];
+        auto it=filter.remaining.constFind(key);
+        if(it==filter.remaining.cend()) {
+            QStringList local;
+            for(const auto &word:filter.terms)
+                if((word.startsWith('#') && word.mid(1).toInt()>0) ||
+                   !branches[key].keywords.contains(word,Qt::CaseInsensitive))
+                    local<<word;
+            it=filter.remaining.insert(key,local);
+        }
+        for(const auto &word:*it) {
             if(word.startsWith('#') && word.mid(1).toInt()>0) {
                 if(!entry.label.startsWith(word+" "))return false;
-            } else if(!text.contains(word,Qt::CaseInsensitive))return false;
+            } else if(!entry.label.contains(word,Qt::CaseInsensitive))return false;
         }
         return true;
     }
     QJsonArray results(const QString &query) const {
-        const auto terms=query.simplified().split(' ',Qt::SkipEmptyParts);
+        Filter filter(query);
         QJsonArray found;
-        for(auto &entry:entries)if(matches(entry,terms))found.append(entry.node);
+        for(auto &entry:entries)if(matches(entry,filter))found.append(entry.node);
         return found;
     }
     RuleIndex(const Graph &graph,const Scene &scene,bool adventure=false) : owner(graph.size(),-1) {
@@ -264,18 +281,18 @@ class RuleExplorer final : public QWidget {
         rows.clear();
         matches.clear();
         QHash<QString,QTreeWidgetItem*> groups;
-        const auto terms=search->text().simplified().split(' ',Qt::SkipEmptyParts);
+        RuleIndex::Filter filter(search->text());
         for (const auto &entry:index.entries) {
             const auto &part=index.branch(entry.node);
             if (!current.prop.isNull() && !part.props.contains(current.prop)) continue;
-            if(!index.matches(entry,terms))continue;
+            if(!index.matches(entry,filter))continue;
             matches<<entry.node;
             auto *&group=groups[part.trigger];
             if (!group) {
                 group=new QTreeWidgetItem(tree,{part.heading});
                 group->setToolTip(0,part.heading);
                 group->setData(0,Qt::UserRole,part.trigger);
-                group->setExpanded(!terms.isEmpty() || expanded.contains(part.trigger));
+                group->setExpanded(!filter.terms.isEmpty() || expanded.contains(part.trigger));
                 auto font=group->font(0);
                 font.setBold(true);
                 group->setFont(0,font);
@@ -289,7 +306,7 @@ class RuleExplorer final : public QWidget {
             group->setText(1,QString::number(group->childCount()));
         }
         for(auto *action:{previousMatch,nextMatch})if(action) {
-            action->setVisible(!terms.isEmpty());
+            action->setVisible(!filter.terms.isEmpty());
             action->setEnabled(!matches.isEmpty());
         }
         if (rows.isEmpty()) {

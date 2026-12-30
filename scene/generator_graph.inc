@@ -110,7 +110,7 @@ bool validGraph(const QJsonObject &r) {
         double extent=25;
         for (int at=i+1;at!=0;) {
             if (at<1 || at>nodes.size() || ++depth>12) return false;
-            auto p=nodes[at-1].toObject();
+            const auto p=nodes[at-1].toObject();
             int count=p["copies"].toInt(-1);
             if (count<1 || count>12 || (copies*=count)>128) return false;
             extent=extent*std::max({p["width"].toDouble(),p["height"].toDouble(),p["depth"].toDouble()})
@@ -160,13 +160,21 @@ QJsonObject graphEdit(const QJsonObject &recipe, const QJsonObject &command) {
     auto kind=generatorFor(recipe);
     require(kind,"Invalid source recipe.");
     const auto op=command["op"].toString();
+    for (auto it=command.begin(); it!=command.end(); ++it) {
+        const auto key=it.key();
+        require(key=="op" || (op=="add" && (key=="source" || key=="parent")) ||
+                ((op=="edit" || op=="remove") && key=="index") ||
+                ((op=="add" || op=="edit") && key=="values"),
+                "Unexpected graph command field: "+key);
+    }
     if (op=="create") {
+        require(kind->build!=graphMesh,"This recipe already has a graph. Edit its components instead.");
         auto r=generators().last().defaults(recipe["seed"].toInt());
-        if (kind->build!=graphMesh) {
-            auto n=component(kind->name,0,1);
-            n["recipe"]=recipe;
-            r["nodes"]=QJsonArray{n};
-        }
+        r["uv"]=recipe["uv"];
+        if (recipe["locks"].toArray().contains("seed")) r["locks"]=QJsonArray{"seed"};
+        auto n=component(kind->name,0,1);
+        n["recipe"]=recipe;
+        r["nodes"]=QJsonArray{n};
         return styledRecipe(r,recipe["style"].toInt(),recipe["colors"].toArray());
     }
     require(kind->build==graphMesh,"Open a custom generator graph.");
@@ -177,8 +185,10 @@ QJsonObject graphEdit(const QJsonObject &recipe, const QJsonObject &command) {
     if (op=="add") {
         int p=command.value("parent").toInt(command.contains("parent")?-1:0);
         require(p>=0 && p<=nodes.size(),"Choose an existing parent.");
-        auto n=component(command["source"].toString(),p,nodes.size()+1);
-        auto parent=nodes.at(p-1).toObject();
+        const auto source=command["source"].toString();
+        require(componentSources().contains(source),"Choose an existing component source.");
+        auto n=component(source,p,nodes.size()+1);
+        const auto parent=p ? nodes.at(p-1).toObject() : QJsonObject{};
         n["px"]=parent["px"].toDouble()+220;
         double top=parent["py"].toDouble();
         bool occupied;
@@ -210,9 +220,12 @@ QJsonObject graphEdit(const QJsonObject &recipe, const QJsonObject &command) {
         auto n=nodes.at(index-1).toObject();
         require(!command.contains("values") || command["values"].isObject(),"Supply node values as an object.");
         auto values=command["values"].toObject();
+        require(op!="edit" || !values.isEmpty(),"Supply component settings in values.");
+        require(op!="add" || (!values.contains("source") && !values.contains("parent")),
+                "Specify source and parent directly on the add command.");
+        if (values.contains("source") && n["source"]!=values["source"]) n["recipe"]=QJsonObject{};
         for (auto it=values.begin();it!=values.end();++it) {
             require(n.contains(it.key()),"Unknown component setting.");
-            if (it.key()=="source" && n["source"]!=it.value()) n["recipe"]=QJsonObject{};
             n[it.key()]=it.value();
         }
         nodes[index-1]=n;

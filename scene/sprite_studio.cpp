@@ -240,7 +240,7 @@ class Animator final : public SpritePage {
     void showPose() {
         preview->setPixmap(thumbnail(seq.frames[pose],previewSize));
         counter->setText(QString("%1 / %2   ·   %3 ms").arg(pose+1).arg(seq.frames.size()).arg(seq.holds[pose]*120));
-        if(isVisible() && play->isChecked())timer.start(seq.holds[pose]*120);else timer.stop();
+        if(isVisible() && play->isChecked() && seq.frames.size()>1)timer.start(seq.holds[pose]*120);else timer.stop();
     }
     void select(int i) {
         if(i<0 || i>=seq.frames.size())return;
@@ -1067,7 +1067,7 @@ static void chooseSource(QWidget *parent,const Library &library,Apply apply,QStr
     auto show=[=,&current,&draft,&animation,&d]{
         if(draft.frames.isEmpty())return;
         preview->setPixmap(thumbnail(draft.frames[current],168));
-        if(d.isVisible())animation.start(120*draft.holds[current]);
+        if(d.isVisible() && draft.frames.size()>1)animation.start(120*draft.holds[current]);
     };
     d.visibility=[show,&animation](bool visible){if(visible)show();else animation.stop();};
     QObject::connect(&animation,&QTimer::timeout,&d,[show,&draft,&current]{
@@ -1107,7 +1107,7 @@ static void chooseSource(QWidget *parent,const Library &library,Apply apply,QStr
         if(kind==5 && recovered.isEmpty())issue="Choose a draft. Recover fixed gameplay poses from Sheet in the matching editor.";
         ok->setEnabled(issue.isEmpty());
         if(!issue.isEmpty()) {
-            preview->clear();summary->clear();hint->setText(issue);return;
+            draft={};preview->clear();summary->clear();hint->setText(issue);return;
         }
         auto frame=draft.frames.first();
         summary->setText(QString("%1 × %2 pixels\n%3 frame%4").arg(frame.width()).arg(frame.height())
@@ -1119,7 +1119,8 @@ static void chooseSource(QWidget *parent,const Library &library,Apply apply,QStr
                               "Start with transparent frames. Add or duplicate frames as you draw.");
         show();
     };
-    auto changed=[=,&debounce]{
+    auto changed=[=,&debounce,&animation]{
+        animation.stop();
         const int kind=source->currentIndex();
         const bool three=kind==2,turn=mode->currentData()=="turntable";
         form->setRowVisible(load,kind==1 || kind>=3);
@@ -1162,9 +1163,15 @@ static void chooseSource(QWidget *parent,const Library &library,Apply apply,QStr
         } catch(const QString &) { /* The preview reports the model error. */ }
         changed();
     };
-    auto readSheet=[=,&animated,&document,&png](const QString &path){
+    auto readSheet=[=,&animated,&document,&png,&draft,&animation,&debounce](const QString &path){
         QFile f(path);
         if(f.fileName().isEmpty())return;
+        // A failed replacement must never offer Edit frames for the old file.
+        debounce.stop();animation.stop();draft={};
+        if(source->currentIndex()==4)document={};
+        else if(source->currentIndex()==3)animated.clear();
+        else png.clear();
+        ok->setEnabled(false);preview->clear();summary->clear();load->setToolTip({});
         if(source->currentIndex()==4) {
             if(!f.open(QIODevice::ReadOnly) || f.size()>16*1024*1024) {
                 hint->setText("Choose a sprite up to 16 MB.");return;
@@ -1200,6 +1207,9 @@ static void chooseSource(QWidget *parent,const Library &library,Apply apply,QStr
         int kind=source->currentIndex();
         if(kind==5) {
             chooseDraft(&d,[=,&recovered](const Obj &row){
+                if(source->currentIndex()!=5) {
+                    hint->setText("Source type changed. Choose the draft again.");return;
+                }
                 if(row["kind"]!="prop") {
                     hint->setText("Open the matching gameplay sprite and choose Sheet → Recover draft…");return;
                 }

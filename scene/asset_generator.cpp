@@ -79,7 +79,7 @@ const Generator *generatorFor(const QJsonObject &r) {
             if (style < 0 || style >= generatorStyles().size() || !r["colors"].isArray()) return nullptr;
             auto custom = r["colors"].toArray();
             if (custom.size() != (style == generatorStyles().size()-1 ? 6 : 0)) return nullptr;
-            static const QRegularExpression rgb("^#[a-fA-F0-9]{6}$");
+            static const QRegularExpression rgb("^#[a-fA-F0-9]{6}\\z");
             for (auto color : custom) if (!rgb.match(color.toString()).hasMatch()) return nullptr;
         }
         if (g.build == graphMesh) {

@@ -1,5 +1,6 @@
 #pragma once
 #include "gizmo.hpp"
+#include "cutscene_playback.hpp"
 #include "gameplay.hpp"
 #include "actors.hpp"
 #include "play_media.hpp"
@@ -109,11 +110,12 @@ class Preview : public SelectionView {
     TransformGizmo gizmo;
     void rebuild(const Scene &scene);
     void resetScene();
-    void scrubCut(Scene &copy,const Scene &source,const QJsonObject &data,int at);
+    void scrubCut(Scene &copy,const Scene &source,const cutscene::Playback &plan,int at);
     PlayWorld world;
     QString currentRoom;
     std::function<void(QString,bool)> levelEnded;
     bool failed = false;
+    QString previewError;
     bool visiting() const { return isPlaying() && currentRoom != world.entry; }
     void endSession() { clock.stop(); changed = {}; }
     void frameScene();
@@ -238,6 +240,7 @@ class Preview : public SelectionView {
     void step(qint64 frameMs = -1);
     void stepCut(int ms,bool skip);
     std::unique_ptr<Preview> setView;
+    cutscene::Playback cutPlayback;
     QMap<QUuid,Object> cutOrigins;
     void render();
     const Scene &visibleScene() const;

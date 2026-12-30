@@ -63,8 +63,12 @@ def relay(game, vm):
         tap({"L":game.BUTTON_LEFT, "R":game.BUTTON_RIGHT,
              "U":game.BUTTON_UP, "D":game.BUTTON_DOWN}[step])
     assert game._mode == "won" and game._score == 2
-    tap(ok)
+    game.run(vm, (1, ok, ok))
     stage("Lumen")
+    # A repeat before release belongs to the previous level.
+    game.run(vm, (1, ok, ok))
+    assert not game.adv_game.menu and not game.adv_game.pages
+    game.run(vm, (3, ok, ok))
     tap(ok)
     assert game.adv_game.menu[0] == "Report back"
     print("Relay route passed")

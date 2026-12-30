@@ -428,15 +428,30 @@ void Preview::buildLevel(const Scene &s) {
     level->setClearAllowed(false);
     billboardData.clear();
     eventObjects.clear();
+    previewError.clear();
     for (int i = 0; i < s.objects.size(); ++i) {
         const auto &obj = s.objects[i];
+        const auto model=library.constFind(obj.asset);
+        if (model==library.cend() || !addSceneObject(*level,obj,model.value())) {
+            // Entity slots are scene indices. Never slide later objects into a
+            // failed slot or allow playback against an incomplete level.
+            previewError=QString("Cannot build preview for object #%1 (%2). Check the asset and available memory.")
+                .arg(i+1).arg(obj.asset);
+            qWarning().noquote()<<previewError;
+            break;
+        }
+        const auto &asset=model.value();
         if (!obj.event.trigger.isEmpty()) eventObjects.append(i);
-        const Asset &asset = library.constFind(obj.asset).value();
-        if (!addSceneObject(*level, obj, asset)) continue;
         if (!asset.billboard.isEmpty()) billboardData.insert(i, asset.billboard);
         else applyMaterial(*level->getEntity(level->getEntityCount()-1)->sprite_3d, asset);
     }
     game->start();
+    if (!previewError.isEmpty()) {
+        eventObjects.clear();
+        billboardData.clear();
+        update();
+        return;
+    }
     if (isPlaying()) restoreHidden();
     else syncVisibility();
     render();
@@ -447,6 +462,7 @@ QQuaternion Preview::viewRotation() const {
            QQuaternion::fromAxisAndAngle(0, 1, 0, camera.heading);
 }
 void Preview::syncObject(int index, const Object &obj) {
+    if (!previewError.isEmpty()) return;
     auto *entity = game->current_level->getEntity(index);
     const Asset &asset = library.constFind(obj.asset).value();
     if (!asset.billboard.isEmpty()) {
@@ -483,6 +499,7 @@ static int mappedIndex(const Scene &from, const Scene &to, int index) {
 void Preview::updateObjects(const QSet<int> &indices) {
     if (!game || visiting())
         return;
+    if (!previewError.isEmpty()) { rebuild(scene); return; }
     if (mode!=Editing && actors && currentRoom==world.entry &&
         actors->updateObjects(scene,indices,isPaused() ? pausedPlayer.eye : camera.eye) && isPlaying()) {
         buildLevel(actors->level);
@@ -510,6 +527,7 @@ void Preview::resetNavigation() {
     }
 }
 void Preview::resetScene() {
+    cutPlayback={};cutOrigins.clear();setView.reset();
     mode = Editing;
     actors.reset();
     world={}; currentRoom.clear();
@@ -669,10 +687,11 @@ std::optional<int> Preview::setMode(Mode next) {
             buildLevel(visibleScene());
             mode=Paused;
         }
+        if (!previewError.isEmpty()) return -1;
         const auto &candidate = actors ? actors->level : currentRoom==world.entry ? scene : world.rooms.constFind(currentRoom).value();
-        auto blocker = blockerAt(mode == Editing ? scene.spawn : pausedPlayer.eye, &candidate);
-        if(mode==Editing && !candidate.rules.isEmpty())
-            blocker=startBlocker(candidate,library,*editorLevel(),completed.value(currentRoom));
+        auto blocker = mode==Editing
+            ? startBlocker(candidate,library,*editorLevel(),completed.value(currentRoom))
+            : blockerAt(pausedPlayer.eye,&candidate);
         if (blocker) {
             if (actors) {
                 const auto &authored=currentRoom==world.entry ? scene : world.rooms.constFind(currentRoom).value();
@@ -711,8 +730,8 @@ std::optional<int> Preview::setMode(Mode next) {
         carry={};
         runRules("start");
     }
-    if(next!=Playing)setView.reset();
-    if (next!=Playing && (currentRoom!=world.entry || actors)) buildLevel(scene);
+    if(next!=Playing){setView.reset();cutPlayback={};cutOrigins.clear();}
+    if (next!=Playing && (currentRoom!=world.entry || actors || !previewError.isEmpty())) buildLevel(scene);
     if (next==Editing) actors.reset();
     if (next!=Playing) {
         tracks.stop();
@@ -729,6 +748,7 @@ std::optional<int> Preview::setMode(Mode next) {
 }
 
 std::optional<int> Preview::blockerAt(QPointF p, const Scene *candidate) const {
+    if (!previewError.isEmpty()) return -1;
     return playerBlocker(candidate ? *candidate : visibleScene(), library, *editorLevel(), p,
                          completed.value(currentRoom), openTargets,-1,state.solidity,&state.room);
 }
@@ -740,22 +760,19 @@ bool Preview::walkable(QPointF p) const {
 }
 // The edit preview and live player use the same interpolation. The source
 // stays immutable so seeking backwards never accumulates a transform.
-static Object cutPose(const Object &origin,const QString &path,int at) {
-    QStringList ignored;
-    const auto key=KeyPose::sample(path,at,at,ignored);
+static Object cutPose(const Object &origin,const QList<KeyPose> &path,int at) {
+    const auto key=cutscene::Playback::sample(path,at);
     auto obj=origin;
     obj.position+=key.point;obj.angle+=key.yaw;obj.height+=key.height;
     for(auto &s:obj.scale) s*=key.scale;
     return obj;
 }
 
-void Preview::scrubCut(Scene &copy,const Scene &source,const QJsonObject &data,int at) {
-    const cutscene::Plan plan(data);
+void Preview::scrubCut(Scene &copy,const Scene &source,const cutscene::Playback &plan,int at) {
     camera={source.spawn,source.heading,source.eyeHeight,0};
     for(auto i=plan.tracks.begin();i!=plan.tracks.end();++i) {
         if(i.key()=="camera") {
-            QStringList ignored;
-            auto key=KeyPose::sample(*i,at,at,ignored);
+            auto key=cutscene::Playback::sample(*i,at);
             camera={key.point,key.yaw,key.height,0};
         } else {
             const int index=source.objectIndex(QUuid(i.key()));
@@ -769,7 +786,7 @@ void Preview::scrubCut(Scene &copy,const Scene &source,const QJsonObject &data,i
 
 void Preview::stepCut(int ms,bool skip) {
     auto &room=state.room;
-    const cutscene::Plan plan(room.cut);
+    const auto &plan=cutPlayback.load(room.cut);
     const int before=room.cutTime;
     const int at=skip?plan.duration:qMin(plan.duration,qMax(0,before)+ms);
     room.cutTime=at;
@@ -807,14 +824,16 @@ void Preview::stepCut(int ms,bool skip) {
         setView.reset();
         room.cut={};room.cutTime=-1;cutOrigins.clear();
         state.counters[plan.name+"Skipped"]=int(skip);
-        runRules("signal:"+plan.name+"Done");
+        const auto done="signal:"+plan.name+"Done";
+        cutPlayback={};
+        runRules(done);
     }
     render();
     if(changed) changed();
 }
 
 void Preview::step(qint64 frameMs) {
-    if(debugger && debugger->paused) return;
+    if(!previewError.isEmpty() || (debugger && debugger->paused)) return;
     if(frameMs<0) frameMs=elapsed.restart();
     const double dt = std::min<qint64>(frameMs, 50) / 1000.;
     if (isPlaying() && (!ending.isEmpty() || !state.dialogue.isEmpty() || !state.room.panel.isEmpty())) {
@@ -956,6 +975,11 @@ void Preview::render() {
         if(!setView || &setView->scene!=&stage) {
             setView=std::make_unique<Preview>(stage,library);
             setView->buildLevel(stage);
+            if (!setView->previewError.isEmpty()) {
+                previewError=setView->previewError;
+                update();
+                return;
+            }
             setView->editorLevel()->hiddenObjects.clear();
         }
     } else setView.reset();
@@ -971,11 +995,10 @@ void Preview::render() {
         camera.height=visibleScene().eyeHeight+floor;
         auto pose=state.room.view({camera.eye,camera.height,camera.heading});
         if(!state.room.cut.isEmpty()) {
-            const auto path=cutscene::Plan(state.room.cut).tracks.value("camera");
-            if(!path.isEmpty()) {
-                QStringList ignored;
-                int at=qMax(0,state.room.cutTime);
-                auto key=KeyPose::sample(path,at,at,ignored);
+            const auto &paths=cutPlayback.load(state.room.cut).tracks;
+            auto path=paths.constFind("camera");
+            if(path!=paths.cend()) {
+                auto key=cutscene::Playback::sample(*path,qMax(0,state.room.cutTime));
                 pose={key.point,key.height,key.yaw};
             }
         }
@@ -1530,6 +1553,11 @@ std::optional<GizmoFrame> Preview::gizmoFrame() const {
 void Preview::paintEvent(QPaintEvent *) {
     QPainter p(this);
     p.fillRect(rect(), QColor("#152026"));
+    if (!previewError.isEmpty()) {
+        p.setPen(Qt::white);
+        p.drawText(rect().adjusted(12,12,-12,-12),Qt::AlignCenter|Qt::TextWordWrap,previewError);
+        return;
+    }
     if (!game)
         return;
     if (isPlaying()) {
@@ -1580,6 +1608,10 @@ void Preview::paintEvent(QPaintEvent *) {
     drawSelectionRegion(p);
 }
 bool Preview::event(QEvent *e) {
+    if(e->type()==QEvent::WindowDeactivate && isPlaying()) {
+        keys.clear();
+        releaseInputs();
+    }
     if(isPlaying() && (e->type()==QEvent::ShortcutOverride || e->type()==QEvent::KeyPress)) {
         auto *key=static_cast<QKeyEvent*>(e);
         if(state.controls.mapped(key->key())) {
@@ -1669,7 +1701,11 @@ void Preview::keyReleaseEvent(QKeyEvent *e) {
     if(isPlaying() && e->key()==Qt::Key_E && !e->isAutoRepeat() && actors && !actors->watches.isEmpty())collisions();
 }
 void Preview::releaseInputs() {
-    if(!isPlaying() || (debugger && debugger->paused)) return;
+    if(!isPlaying()) return;
+    if(debugger && debugger->paused) {
+        state.controls.held.clear();
+        return;
+    }
     for(const auto &name:state.controls.releaseAll()) runRules("released:"+name);
 }
 void Preview::focusOutEvent(QFocusEvent *e) {
@@ -1786,7 +1822,7 @@ void Preview::advanceTargets(int ms) {
         it.value()=qMax(0,it.value()-ms);
         if (it.value()>0) { ++it; continue; }
         const int i=visibleScene().objectIndex(it.key());
-        if (i>=0 && playerBlocker(visibleScene(),library,*editorLevel(),camera.eye,
+        if (i>=0 && previewError.isEmpty() && playerBlocker(visibleScene(),library,*editorLevel(),camera.eye,
                                   completed.value(currentRoom),{},i,state.solidity)) {
             ++it;
             continue;
@@ -1897,6 +1933,7 @@ void Preview::restartGame() {
 }
 
 void Preview::updateFeedback(bool interact) {
+    if (!previewError.isEmpty()) return;
     if (!ending.isEmpty() || !state.dialogue.isEmpty()) return;
     if (!state.room.panel.isEmpty()) return;
     restored=false;
@@ -2254,6 +2291,7 @@ void Preview::stepActors(double dt) {
 }
 
 void Preview::collisions() {
+    if (!previewError.isEmpty()) return;
     auto &room=*actors;
     QSet<QString> now;
     const int dt=sensorDelta;

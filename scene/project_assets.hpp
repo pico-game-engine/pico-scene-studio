@@ -6,6 +6,7 @@
 class QWidget;
 
 namespace project_assets {
+QString recoverPublish(const QString &manifest);
 QString moveUnused(const QString &manifest,const QString &relative,bool level,bool preview,QJsonObject &result);
 struct Entry {
     QString id,kind,name,path;

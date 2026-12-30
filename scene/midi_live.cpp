@@ -76,7 +76,10 @@ class Session final : public LiveSession, private Transport {
                 disconnected=true;
                 lastError="Input disconnected. Stop or cancel the take, then close and reopen the port.";
                 if(playing) halt(clockOut);
-                if(recording) releaseInput();
+                if(thru)portsIO.panic();
+                releaseInput();
+                controls.clear();
+                timer.stop();
             }
         }
         if(disconnected) return;
@@ -103,6 +106,7 @@ class Session final : public LiveSession, private Transport {
         for(auto it=held.cbegin();it!=held.cend();++it)
             for(int velocity:it.value()) keys.append(QJsonObject{{"channel",it.key()/128},{"key",it.key()%128},{"velocity",velocity}});
         result["held"]=keys;
+        result["heldTruncated"]=!olderStrikes.isEmpty();
         result["monitorKeys"]=monitorKeys;
         result["learnTargets"]=QJsonArray::fromStringList(targets().mid(1));
         result["bindings"]=mappings;result["learning"]=learn;result["lastTarget"]=lastTarget;
@@ -241,7 +245,7 @@ public:
         } else if(op=="stop" || op=="cancel" || op=="panic" || op=="close") {
             if(op=="close" && recording) return error("Stop or cancel the take before closing.");
             if((op=="stop" || op=="panic") && recording) poll(4096);
-            if(op=="panic" && !playing && !recording) portsIO.panic();
+            if(op=="panic" && !playing && !recording && held.isEmpty() && pedal.isEmpty()) portsIO.panic();
             const bool commit=recording && !take.isEmpty() && op!="cancel";
             halt(clockOut);
             if(commit) {
@@ -260,12 +264,17 @@ public:
                 mappings={};controls.clear();learn.clear();exclusive.clear();lastTarget.clear();repeatPlay={};
                 thru=loop=metronomeEnabled=receiveSysEx=clockOut=false;blocked=0;echoes.clear();
                 received=sent=0;lastError.clear();full=false;
-                song={};past.clear();future.clear();
+                song={};past={};future={};backingMute.clear();
+                tempoMap={};take={};liveNotes={};
+                backingNotes=clockLosses=0;maxPollGap=0;
+                player.reset();audio.reset();
             }
             return status(op!="close");
         } else if(recording || playing) return error("Stop playback or recording first.");
         else if(op=="record") {
             poll(4096);
+            if(disconnected)return error(lastError);
+            if(recording || playing)return error("Stop playback or recording first.");
             backingMute.clear();
             for(auto item:args["mute"].toArray()) {
                 const int track=item.toInt(-1);

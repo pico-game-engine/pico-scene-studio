@@ -49,6 +49,34 @@ def _step_cut(vm,skip):
         _complete_cut(vm,name,skip,ticks_diff(now,start))
 
 
+def _validate_map():
+    rows = GAME.get("rows")
+    if not isinstance(rows,list) or not 3 <= len(rows) <= 64 or not isinstance(rows[0],str):
+        raise ValueError("Invalid tile map")
+    width = len(rows[0])
+    if not 3 <= width <= 64:
+        raise ValueError("Invalid tile width")
+    if len(GAME.get("frames",())) != 4 or ("art" in GAME and len(GAME["art"]) != 14):
+        raise ValueError("Invalid tile frame count")
+    for key, marks in (("rows",".#*P"),("layer0",".12345678"),("layer1",".12345678"),("layer2",".#")):
+        if key not in GAME:
+            continue
+        layer = GAME[key]
+        if not isinstance(layer,list) or len(layer) != len(rows):
+            raise ValueError("Invalid tile layer " + key)
+        if key in ("layer0","layer1") and "art" not in GAME:
+            raise ValueError("Missing tile art")
+        for row in layer:
+            if not isinstance(row,str) or len(row) != width or row.strip(marks):
+                raise ValueError("Invalid tile data in " + key)
+    if sum(row.count("P") for row in rows) != 1:
+        raise ValueError("Expected one Player start")
+    if "layer2" in GAME and not GAME.get("beatmap"):
+        for y,row in enumerate(rows):
+            if "P" in row and GAME["layer2"][y][row.index("P")] == "#":
+                raise ValueError("Collision at Player start")
+
+
 def _restart():
     global _tile_view, _tile_cut
     _tile_view = None
@@ -90,8 +118,9 @@ def _capture():
 
 
 def _restore(data, vm):
-    global _tile_view
-    _tile_view = None
+    global _tile_view, _tile_cut
+    if len(data) not in (4,5):
+        raise ValueError()
     global _player, _gems, _score
     global _motion,_last_motion
     global _actors
@@ -115,13 +144,30 @@ def _restore(data, vm):
     x, y = player
     rows = GAME["rows"]
     left = {tuple(p) for p in gems}
-    if not (0<=y<len(rows) and 0<=x<len(rows[y])) or rows[y][x]=="#" or len(left)+score!=_total:
+    if (type(x)!=int or type(y)!=int or type(score)!=int or score<0 or _blocked_cell(x,y)
+            or len(left)!=len(gems) or len(left)+score!=_total):
         raise ValueError()
     for a,b in left:
-        if a<0 or b<0 or rows[b][a]!="*":
+        if (type(a)!=int or type(b)!=int or not 0<=b<len(rows)
+                or not 0<=a<len(rows[b]) or rows[b][a]!="*"):
             raise ValueError()
-    if not isinstance(motion,dict) or not 50<=motion.get("zoom",0)<=300 or _blocked_cell(x,y):
+    from math import isfinite
+    if (not isinstance(motion,dict) or not 50<=motion["zoom"]<=300
+            or type(motion["physics"])!=bool or type(motion["ground"])!=bool
+            or any(not isfinite(motion[k]) for k in ("v0","v1","r0","r1","a0","a1","gravity","friction"))
+            or any(type(motion[k])!=int for k in ("zoom","pan","shake","stride","poseTime"))
+            or (motion["shake"] and type(motion["power"])!=int)
+            or (motion["poseTime"] and type(motion["pose"])!=str)
+            or (motion["pan"] and not 0<motion["pan"]<=motion["duration"])):
         raise ValueError()
+    for key in ("focus","from","target") if motion["pan"] else ("focus",):
+        point = motion[key]
+        if point is None and key=="focus" and not motion["pan"]:
+            continue
+        if len(point)!=2 or not all(isfinite(n) for n in point):
+            raise ValueError()
+    _tile_view = _tile_cut = None
+    _pending_tile.clear()
     _actors = fresh
     _motion = dict(motion)
     _last_motion = ticks_ms()
@@ -153,6 +199,8 @@ def _trigger(vm, event):
 
 def _spans(frame):
     # Draw runs of identical pixels with one LCD call per run.
+    if len(frame) != 64 or frame.strip("0123"):
+        raise ValueError("Invalid tile pixels")
     spans = []
     for y in range(8):
         x = 0
@@ -186,9 +234,9 @@ def _sprite_spans(sprite, files):
             if i:
                 _recent_frames.insert(0,_recent_frames.pop(i))
             return entry[1]
-    # A layered map can use a dozen different sprites in the same frame.
-    # Rotate existing entries at low heap instead of growing the cache.
-    if len(_recent_frames)>=16 or (len(_recent_frames)>=4 and mem_free()<=65536):
+    # Shed cold frames if free heap fell after a large map warmed the cache.
+    limit = 4 if len(_recent_frames)>=4 and mem_free()<=65536 else 16
+    while len(_recent_frames)>=limit:
         _recent_frames.pop()
     if not files:
         files.append(open(_DATA_FILE,"rb"))
@@ -275,7 +323,10 @@ def _cell(draw,files,x,y,sx,sy,ox,oy,cell,bg,fg,pose):
 
 def _paint_tiles(vm, files):
     global _tile_view
+    # Commit the view only after a successful swap. A failed SD read or
+    # display update must force a complete redraw on the next attempt.
     previous, _tile_view = _tile_view, None
+    current = None
     draw = _DisplayInk(vm.draw) if _levels else vm.draw
     left,top,width,height = _safe
     mid = top+height//2-(4 if height<100 else 7)
@@ -305,9 +356,10 @@ def _paint_tiles(vm, files):
         # can remove a gem, so repaint the entire board on a pickup.
         if not (_hud or _actors or _dialogue or _tile_cut):
             layout = (sx,sy,w,h,cell,label,_score)
-            _tile_view = (layout,_player,pose,_frame)
+            current = (layout,_player,pose,_frame)
             if previous and previous[0] == layout:
-                if previous == _tile_view:
+                if previous == current:
+                    _tile_view = previous
                     return
                 if previous[1] != _player:
                     x,y = previous[1]
@@ -321,6 +373,7 @@ def _paint_tiles(vm, files):
                 if sx<=x<sx+w and sy<=y<sy+h:
                     _cell(draw,files,x,y,sx,sy,ox,oy,cell,bg,fg,pose)
                 draw.swap()
+                _tile_view = current
                 return
         draw.fill_screen(0 if plain else 0x1146)
         _center(draw,label,top+2,0xffff)
@@ -335,10 +388,12 @@ def _paint_tiles(vm, files):
         _draw_hud(draw,_items)
     _draw_dialogue(draw)
     draw.swap()
+    _tile_view = current
 
 
 def start(vm, in_flow=False):
     global _mode, _frame, _last_frame, _center_held, _sprites
+    _validate_map()
     _configure_display(vm.draw)
     _mode, _frame, _last_frame = "title", 0, ticks_ms()
     _center_held = False
@@ -436,12 +491,10 @@ def stop(vm):
     global _tile_view
     _tile_view = None
     _quiet(vm)
-    global _sprites, _gems
-    _timers.clear()
-    _tracks.clear()
-    _audio_clock.clear()
-    _mix.clear()
-    _fx_until.clear()
+    global _sprites, _gems, _actors, _motion, _tile_cut, _pending_tile, _items
+    _actors, _motion, _tile_cut, _pending_tile, _items = [], None, None, [], set()
+    _reset_logic()
+    _index_rules(())
     _sprites = []
     _recent_frames.clear()
     _gems = set()

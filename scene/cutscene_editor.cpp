@@ -78,7 +78,7 @@ class CutscenePane::Workspace final : public QWidget {
     int origin=0,previous=-1;
     TrackPlayer player;
     PlayState mix;
-    Data baked;
+    Playback plan;
     QString issue;
     std::function<QString(logic::Graph)> apply;
     std::function<void()> updateCommands;
@@ -102,18 +102,17 @@ class CutscenePane::Workspace final : public QWidget {
         strip->playhead=at;strip->viewport()->update();
         time->setText(QString::number(at/1000.,'f',3)+" s");
         if(!issue.isEmpty())return;
-        if(tiles)scrubTileCut(tiles,baked,at);
+        if(tiles)scrubTileCut(tiles,plan,at);
         else {
             copy=scene;
-            monitor->scrubCut(copy,scene,baked,at);
+            monitor->scrubCut(copy,scene,plan,at);
             path->shot=monitor->view();
             if(!animated.isEmpty())path->updateObjects(animated);
             else path->update();
         }
         line->clear();
         if(timer.isActive())mix.advance(qMax(0,at-previous),[](const QString &){});
-        const Plan plan(baked);
-        for(auto &cue:plan.cues) {
+        for(const auto &cue:std::as_const(plan.cues)) {
             int tick=cue[0].toInt();
             if(tick>at)break;
             if(cue[1]=="message") {
@@ -128,13 +127,14 @@ class CutscenePane::Workspace final : public QWidget {
     }
     void refresh() {
         halt();
-        baked=d.data();
+        auto baked=d.data();
         bool changed=baked!=initial.data();
         if(changed!=dirty) {
             dirty=changed;
             if(pane->modified)pane->modified();
         }
         issue=locationError.isEmpty()?prepare(scene,baked):locationError;
+        plan.load(issue.isEmpty()?baked:Data{});
         play->setEnabled(issue.isEmpty());
         status->setText(issue.isEmpty()?QString():issue);
         if(path && !issue.isEmpty())path->path.clear();
@@ -583,6 +583,7 @@ void CutscenePane::Workspace::arrange(const Library &assets) {
         d.duration=length->value();scrub->setMaximum(d.duration);strip->updateRange();refresh();
     });
     connect(scrub,&QSlider::sliderPressed,this,[this]{halt();});
+    connect(scrub,&QSlider::actionTriggered,this,[this]{halt();});
     connect(scrub,&QSlider::valueChanged,this,[this]{sample();});
     connect(&timer,&QTimer::timeout,this,[this] {
         scrub->setValue(qMin<qint64>(origin+clock.elapsed(),d.duration));
@@ -762,10 +763,9 @@ void CutscenePane::Workspace::addKey(QString k,bool record,QString value) {
         if(tiles)r={0,k,scene.tiles->start().x(),scene.tiles->start().y(),0,0,1};
         else if(k=="camera")r={0,k,pose.eye.x(),pose.eye.y(),pose.height,pose.heading,1};
         if(!record && issue.isEmpty()) {
-            auto track=Plan(baked).tracks.value(k);
-            if(!track.isEmpty()) {
-                QStringList ignored;
-                auto p=KeyPose::sample(track,at,at,ignored);
+            auto track=plan.tracks.constFind(k);
+            if(track!=plan.tracks.cend()) {
+                auto p=Playback::sample(*track,at);
                 r={0,k,p.point.x(),p.point.y(),p.height,p.yaw,p.scale};
             }
         }

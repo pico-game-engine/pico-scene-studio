@@ -46,6 +46,106 @@ def reject(studio, tool, **args):
     assert studio.call("studio.status") == before
 
 
+def layout_session(work):
+    # QSettings uses XDG_CONFIG_HOME for native storage on Linux.
+    if not sys.platform.startswith("linux"):
+        return
+    folder = work/"layout-session"
+    folder.mkdir()
+    with editor(folder) as s:
+        s.call("studio.view", view="Split")
+        saved = s.call("studio.layout", operation="save", name="Split test", confirm=True)
+        s.call("studio.view", view="3D View")
+    with editor(folder) as s:
+        restored = s.call("studio.layout", operation="restore", name="Split test", confirm=True)
+        assert restored["view"] == "Split" and restored["ribbon"] == saved["ribbon"]
+
+    # A directory in place of the settings file forces a write error even as root.
+    blocked = work/"blocked-settings"
+    (blocked/"PicoGameEngine"/"SceneStudio.conf").mkdir(parents=True)
+    with editor(blocked) as s:
+        before = s.call("studio.layout")["layouts"]
+        reject(s, "studio.layout", operation="save", name="Unavailable", confirm=True)
+        assert s.call("studio.layout")["layouts"] == before
+
+
+def graph_session(work):
+    folder = work/"graph-session"
+    folder.mkdir()
+    target = folder/"Rules.picoscene"
+    trigger = dict(type="trigger", op="start")
+    action = dict(type="action", op="add", value="coins=1", name="Same", input=0, note="keep")
+    with editor(folder) as s:
+        proc = s.process
+        # A partial line, an invalid request and a notification must not consume
+        # the following reply or cause the tool to run twice.
+        proc.stdin.write('{"jsonrpc":"2.0",')
+        proc.stdin.flush()
+        proc.stdin.write('"method":"ping","id":[]}\n')
+        s.send(dict(method="ping", id="bad", params=[]))
+        s.send(dict(method="notifications/initialized"))
+        s.send(dict(method="ping", id="ready"))
+        invalid, params, ready = [json.loads(proc.stdout.readline()) for _ in range(3)]
+        assert invalid["id"] is None and invalid["error"]["code"] == -32600
+        assert params["id"] == "bad" and params["error"]["code"] == -32602
+        assert ready["id"] == "ready" and ready["result"] == {}
+
+        before = s.call("studio.status")["revision"]
+        s.edit("graph.apply", nodes=[trigger, action])
+        original = s.call("graph.list")
+        root, leaf = original["nodes"]
+        reject(s, "graph.append", revision=before, nodes=[action])
+        for bad in (dict(x="wrong"), dict(group=0.5), dict(value=7), dict(join="maybe"),
+                    dict(input=99), dict(nodeId=root["nodeId"]), dict(inputId=leaf["nodeId"])):
+            reject(s, "graph.check", nodes=[root, dict(leaf, **bad)])
+        for field in ("cue", "dialogue"):
+            reject(s, "graph.update_node", revision=original["revision"], nodeId=leaf["nodeId"], **{field: {}})
+        extra = dict(action, value="coins=2", inputId=root["nodeId"])
+        plan = s.edit("graph.append", nodes=[extra], preview=True)
+        assert s.call("graph.list") == original
+        s.edit("graph.append", nodes=[extra])
+        graph = s.call("graph.list", search="Same")
+        assert graph["nodes"][:2] == original["nodes"] and graph["rules"] == plan["rules"]
+        assert graph["matches"] == [1, 2]
+        assert s.call("graph.list", search="#2 Same")["matches"] == [2]
+        assert not s.call("graph.list", search="Same missing")["matches"]
+        s.edit("graph.reorder", nodeId=graph["nodes"][2]["nodeId"], direction="earlier")
+        assert s.call("graph.check")["rules"] == graph["rules"][::-1]
+        s.edit("studio.undo")
+        assert s.call("graph.list")["nodes"] == graph["nodes"]
+        s.edit("studio.redo")
+        s.edit("scene.save", path=target.name)
+        saved = target.read_bytes()
+        s.edit("graph.append", nodes=[extra])
+        # Drop a client during a save request, before the delimiter.
+        proc.stdin.write(json.dumps(dict(jsonrpc="2.0", id=91, method="tools/call",
+            params=dict(name="scene.save", arguments=dict(overwrite=True,
+                revision=s.call("studio.status")["revision"])))))
+        proc.stdin.flush()
+    assert proc.returncode == 0 and target.read_bytes() == saved
+    stripped = json.loads(saved)
+    del stripped["nodeLayout"]
+    (folder/"Legacy.picoscene").write_text(json.dumps(stripped))
+    with editor(folder) as fresh:
+        fresh.call("scene.open", path=target.name)
+        assert fresh.call("graph.list")["nodes"][1]["nodeId"] == graph["nodes"][2]["nodeId"]
+        for path in (target.name, "Legacy.picoscene"):
+            fresh.call("scene.open", path=path)
+            assert fresh.call("graph.check")["rules"] == stripped["rules"]
+        assert target.read_bytes() == saved
+
+    # If the first response fails, never dispatch a queued write for that client.
+    with editor(folder) as s:
+        proc = s.process
+        rev = s.call("studio.status")["revision"]
+        proc.stdout.close()
+        batch = [dict(id=1, method="ping"), dict(id=2, method="tools/call",
+                 params=dict(name="scene.save", arguments=dict(path="Unexpected.picoscene", revision=rev)))]
+        proc.stdin.write("".join(json.dumps(dict(item, jsonrpc="2.0"))+"\n" for item in batch))
+        proc.stdin.flush()
+    assert proc.returncode == 0 and not (folder/"Unexpected.picoscene").exists()
+
+
 def inspect(s):
     info = s.call("project.inspect")
     rooms = {}
@@ -201,6 +301,81 @@ def snapshots(work):
     print("Snapshot cancel, stale and damaged input, save to a new name and reopened Play passed")
 
 
+def interrupted_publish(work):
+    # Recreate an interrupted shared update with the first file committed.
+    project = shutil.copytree(work/"copy", work/"interrupted")
+    backup = ".studio/recovery/5c94b728-290c-4dd1-ac8a-a92d3d831572"
+    marker = project/".studio/recovery/pending.json"
+    files = {}
+    original = hashes(project)
+    for name in ("copy.picoproject", "rooms/entry.picoscene"):
+        path = project/name
+        prior = path.read_bytes()
+        (project/backup/name).parent.mkdir(exist_ok=True, parents=True)
+        (project/backup/name).write_bytes(prior)
+        files[name] = dict(before=hashlib.sha256(prior).hexdigest(),
+                           after=hashlib.sha256(prior + b" ").hexdigest())
+    manifest = project/"copy.picoproject"
+    manifest.write_bytes(manifest.read_bytes() + b" ")
+    marker.write_text(json.dumps(dict(backup=backup.split("/")[-1], files=files)))
+    with editor(work) as s:
+        room = project/"rooms/entry.picoscene"
+        saved = room.read_bytes()
+        room.write_bytes(saved + b"  ")
+        pending = hashes(project)
+        reject(s, "project.open", path=str(manifest))
+        assert hashes(project) == pending
+        room.write_bytes(saved)
+        s.call("project.open", path=str(manifest))
+        restored = hashes(project)
+        assert not marker.exists() and all(restored[path] == value for path, value in original.items())
+        saved = manifest.read_bytes()
+        doc = json.loads(saved)
+        doc["sharedClips"] = {}
+        manifest.write_text(json.dumps(doc))
+        findings = s.call("studio.problems")["issues"]
+        assert {i["path"] for i in findings if "shared clip" in i["message"]} == {
+            "rooms/entry.picoscene", "rooms/vault.picoscene"}
+        manifest.write_bytes(saved)
+        assert not s.call("studio.problems")["issues"]
+        links(s)
+        play(s)
+    print("Interrupted project publish restored, conflicting external change preserved")
+
+
+def external_changes(work):
+    with editor(work) as s:
+        s.call("project.create", path="external", preset="room")
+        base = work/"external"
+        main = s.call("project.inspect")["currentRoom"]
+        for command in ("studio.undo", "studio.redo"):
+            reject(s, command, revision=s.call("studio.status")["revision"])
+        s.edit("project.create_level", name="Extra")
+        extra = s.call("project.inspect")["currentRoom"]
+        s.edit("project.open_level", room=main)
+        moved = "scenes/Moved.picoscene"
+        (base/extra).rename(base/moved)
+        reject(s, "project.organize", revision=s.call("studio.status")["revision"],
+               operation="rename", room=extra, name="Ghost", confirm=True)
+        info = s.call("project.inspect")
+        assert set(info["rooms"]) == set(info["explorer"]["levels"]) == {main, moved}
+        s.edit("project.organize", operation="rename", room=moved, name="Moved level", confirm=True)
+        s.edit("project.remove_level", room=moved, confirm=True)
+        assert moved not in json.loads((base/"external.picoproject").read_text())["explorer"]["levels"]
+        file = base/main
+        saved = file.read_bytes()
+        s.edit("scene.place", asset="crate", x=1, z=2)
+        edited = s.call("scene.inspect")["document"]
+        file.write_bytes(saved + b" ")
+        assert any("changed on disk" in i["message"] for i in s.call("studio.problems")["issues"])
+        reject(s, "scene.save", revision=s.call("studio.status")["revision"], overwrite=True)
+        assert file.read_bytes() == saved + b" " and s.call("scene.inspect")["document"] == edited
+        file.write_bytes(saved)
+        s.edit("scene.save", overwrite=True)
+        assert not s.call("studio.status")["modified"]
+    print("Explorer refresh, stale target, removal and external scene write conflict passed")
+
+
 def sprites(work):
     # Generate a multi-room inline project from real Sprite Animator output.
     with editor(work) as s:
@@ -254,5 +429,5 @@ def sprites(work):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder:
-        for test in (migrate, damaged, snapshots, sprites):
+        for test in (migrate, damaged, snapshots, interrupted_publish, external_changes, sprites, graph_session, layout_session):
             test(Path(folder))

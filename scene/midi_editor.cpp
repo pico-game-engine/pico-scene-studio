@@ -1120,7 +1120,7 @@ class Sequencer : public Editor, private Transport {
             meter->setValue(peak);
         }
         sustain->setVisible(!pedal.isEmpty());
-        if((s&224)==128 || ((s&240)==176 && (bytes[1]==120 || bytes[1]==123))) {
+        if((s&224)==128 || ((s&240)==176 && (bytes[1]==64 || bytes[1]==120 || bytes[1]==123))) {
             displayKeys(down?int(bytes[1]):-1);
             if(recording) updateTake();
             monitorInput(bytes,chip->currentData().toString(),
@@ -1172,7 +1172,11 @@ public:
         if(!isVisible()) {
             deviceWatch.stop();
             portsIO.connect({},{});
+            // Resetting the controls must not reconnect or restart hot-plug polling.
+            const QSignalBlocker in(input),out(output);
             input->setCurrentIndex(0);output->setCurrentIndex(0);
+            player.reset();audio.reset();
+            echoes.clear();thru->setChecked(false);allowSysEx->setChecked(false);exclusive->clear();
             resetLearn();
         }
     }
