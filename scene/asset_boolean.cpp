@@ -161,6 +161,7 @@ Mesh booleanMesh(const Mesh &mesh, const QSet<int> &selected, const QString &op)
         }
     }
     require(!out.isEmpty(), "The boolean result is empty.");
+    stitchSolid(out);
     return out;
 }
 } // namespace author

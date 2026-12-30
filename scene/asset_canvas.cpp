@@ -12,6 +12,7 @@
 #include <QMouseEvent>
 #include <QAction>
 #include <QMenu>
+#include <QPushButton>
 #include <QRegion>
 #include <QtMath>
 
@@ -136,6 +137,8 @@ void Canvas::drawModel(QPainter &p, QRect area, int index, int kind, const Mesh 
     }
     p.setRenderHint(QPainter::Antialiasing);
     QList<QLineF> markedEdges;
+    QList<QPair<QLineF,QColor>> findings;
+    QList<QPointF> duplicateMarkers;
     QList<QPointF> markedVertices;
     for (int i : visible) {
         auto &t = m[i];
@@ -151,6 +154,17 @@ void Canvas::drawModel(QPainter &p, QRect area, int index, int kind, const Mesh 
         for (int j = 0; j < 3; j++) {
             auto a = t.v[j].p, b = t.v[(j + 1) % 3].p;
             auto u = project(a), v = project(b);
+            if (w.mode()==ModelMode && w.diagnostics->isChecked() && !s.generating()) {
+                const auto &report=w.report;
+                if (j==0 && (report.duplicates.contains(i) || report.degenerate.contains(i)))
+                    duplicateMarkers << project((a+b+t.v[2].p)/3);
+                QColor issue;
+                if (report.boundary.contains(3*i+j) || report.nonManifold.contains(3*i+j)) issue=QColor("#ff4040");
+                else if (report.degenerate.contains(i) || report.duplicates.contains(i)) issue=QColor("#ff60db");
+                else if (report.inverted.contains(i)) issue=QColor("#ff8b20");
+                else if (report.detached.contains(i)) issue=QColor("#42eaff");
+                if (issue.isValid()) findings.append({QLineF(u,v),issue});
+            }
             bool corner = pick.mode == Vertices || pick.mode == Edges;
             bool marked = corner ? pick.items.contains(i * 3 + j) : chosen && pick.mode != Model;
             bool front = w.xray->isChecked() ||
@@ -164,7 +178,7 @@ void Canvas::drawModel(QPainter &p, QRect area, int index, int kind, const Mesh 
                 p.setPen(Qt::white);
                 p.drawText((u + v) * .5, QString::number((b - a).length(), 'g', 3));
             }
-            if (pick.mode == Vertices &&
+            if ((pick.mode == Vertices || w.pickVertex->isChecked()) &&
                 (w.xray->isChecked() || cam.toView(a).z() <= r.depthAt(u.toPoint()) + size * .01)) {
                 if (marked) markedVertices << u;
                 p.setPen(QColor("#152026"));
@@ -174,7 +188,7 @@ void Canvas::drawModel(QPainter &p, QRect area, int index, int kind, const Mesh 
                     p.setPen(Qt::white);
                     p.drawText(
                         u + QPointF(6, -6),
-                        QString("(%1, %2, %3)").arg(a.x(), 0, 'g', 4).arg(a.y(), 0, 'g', 4).arg(a.z(), 0, 'g', 4));
+                        QString("#%4 (%1, %2, %3)").arg(a.x(), 0, 'g', 4).arg(a.y(), 0, 'g', 4).arg(a.z(), 0, 'g', 4).arg(i*3+j));
                 }
             }
         }
@@ -191,7 +205,16 @@ void Canvas::drawModel(QPainter &p, QRect area, int index, int kind, const Mesh 
         p.setBrush(QColor("#ffd061"));
         for (auto point : markedVertices) p.drawEllipse(point, 5, 5);
     }
-    if (shaping && !w.orbit->isChecked() && !w.panView->isChecked()) {
+    for (const auto &finding:findings) {
+        p.setPen(QPen(finding.second,2.5));
+        p.drawLine(finding.first);
+    }
+    if (!duplicateMarkers.isEmpty()) {
+        p.setPen(QPen(QColor("#142331"),1.5));
+        p.setBrush(QColor("#ff60db"));
+        for (auto center:duplicateMarkers) p.drawEllipse(center,4,4);
+    }
+    if (shaping && !booleanTool(w.shape->tool) && !w.orbit->isChecked() && !w.panView->isChecked()) {
         auto focus = w.shape->target.center(s.doc.mesh);
         if (!selected.isEmpty() && w.shape->error.isEmpty()) focus = pick.center(m);
         if (cam.toView(focus).z() >= cam.nearDepth) {
@@ -475,15 +498,16 @@ void Canvas::mousePressEvent(QMouseEvent *e) {
             }
             if (dragButton != Qt::LeftButton) return;
             if (w.showingShape()) {
+                if (booleanTool(w.shape->tool)) return;
                 gesture = Shape;
                 shapeMoved = false;
                 initialAmount = w.amount->value();
                 const auto depth = pane.camera.toView(w.state.pick.center(w.state.doc.mesh)).z();
-                dragScale = pane.camera.unitsPerPixel(qMax(depth, pane.camera.nearDepth));
+                dragScale = w.shape->tool=="Decimate" ? .5 : pane.camera.unitsPerPixel(qMax(depth, pane.camera.nearDepth));
                 setCursor(Qt::SizeVerCursor);
                 return;
             }
-            if (pane.frame && gizmo.press(*pane.frame, 0, Object{}, local)) {
+            if (!w.pickVertex->isChecked() && pane.frame && gizmo.press(*pane.frame, 0, Object{}, local)) {
                 gesture = Handle;
                 before = w.state;
                 return;
@@ -493,7 +517,8 @@ void Canvas::mousePressEvent(QMouseEvent *e) {
             auto &cam = pane.camera;
             auto &pick = w.currentPick();
             int face = pane.renderer.pick(local), corner = 0;
-            if (pick.mode >= Edges) {
+            const bool targeting=w.pickVertex->isChecked();
+            if (targeting || pick.mode >= Edges) {
                 face = -1;
                 float best = 12;
                 for (int k = 0; k < m.size() * 3; k++) {
@@ -502,7 +527,7 @@ void Canvas::mousePressEvent(QMouseEvent *e) {
                     if (a.z() < cam.nearDepth || b.z() < cam.nearDepth) continue;
                     QPointF u = cam.project(a), ab = cam.project(b) - u;
                     double t =
-                        pick.mode == Vertices
+                        targeting || pick.mode == Vertices
                             ? 0
                             : qBound(0., QPointF::dotProduct(local - u, ab) / qMax(1e-8, QPointF::dotProduct(ab, ab)),
                                      1.);
@@ -515,6 +540,13 @@ void Canvas::mousePressEvent(QMouseEvent *e) {
                     face = k / 3;
                     corner = k % 3;
                 }
+            }
+            if (targeting) {
+                if (face<0) { w.message("Click a visible vertex or press Esc."); return; }
+                w.precisionValue->setValue(face*3+corner);
+                w.pickVertex->setChecked(false);
+                w.message("Target vertex selected. Choose Apply precision to snap.");
+                return;
             }
             pick.select(m, face, corner, e->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier));
             w.updateUi();
@@ -574,7 +606,7 @@ void Canvas::dragShape(QMouseEvent *event) {
     shapeMoved = true;
     const bool fine = event->modifiers().testFlag(Qt::ShiftModifier);
     double value = initialAmount + dy * dragScale * (fine ? .1 : 1.);
-    if (!fine && w.snapStep > 0) value = std::round(value/w.snapStep) * w.snapStep;
+    if (!fine && w.shape->tool!="Decimate" && w.snapStep > 0) value = std::round(value/w.snapStep) * w.snapStep;
     w.amount->setValue(value);
 }
 void Canvas::mouseMoveEvent(QMouseEvent *e) {

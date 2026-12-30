@@ -93,6 +93,8 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
             controls.append(spec);
         }
         return {{"primitives",Arr::fromStringList(author::primitives)},
+                {"selections",Arr::fromStringList(author::meshSelections)},
+                {"precisionTools",Arr::fromStringList(author::precisionTools)},
                 {"meshOperations",Arr::fromStringList(author::meshOperationNames())},{"profiles",Arr::fromStringList(author::detailProfiles())},{"styles",styles},{"sources",Arr::fromStringList(author::componentSources())},{"componentFields",controls},
                 {"graphOperations",Arr{"create","add","edit","remove"}},{"generators",entries},{"modes",Arr::fromStringList(author::variationModes())},{"maxCount",author::variationCount.maximum},{"commonFields",common},{"revision",revision}};
     }
@@ -128,12 +130,14 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
                 result["recipe"]=document.generator;
                 result["triangles"]=document.mesh.size();
                 result["animation"]=document.animation();
+                result["budget"]=author::budget(document,"Standard");
                 if(args["texture"].toBool()) result["texture"]=Obj{{"width",a.textureWidth()},{"height",a.textureHeight()},
                     {"rgb565le",QString::fromLatin1(a.texture.toHex())}};
                 if(args["geometry"].toBool() || args.contains("pose")) {
                     int pose=args["pose"].toInt(-1);
                     if(args.contains("pose") && (pose<0 || pose>=document.clip.poses.size())) return error("Unknown pose.");
                     const auto mesh=pose<0?document.mesh:document.posed(pose);
+                    result["diagnostics"]=author::inspectMesh(mesh).json();
                     Arr faces;
                     for(const auto &face:mesh) {
                         Arr vertices,uv;
@@ -141,7 +145,7 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
                             vertices.append(Arr{v.p.x(),v.p.y(),v.p.z()});
                             uv.append(Arr{v.uv.x(),v.uv.y()});
                         }
-                        faces.append(Obj{{"vertices",vertices},{"uv",uv},{"color",QColor::fromRgb(author::unpack565(face.color)).name()}});
+                        faces.append(Obj{{"vertices",vertices},{"mate",face.mate},{"uv",uv},{"color",QColor::fromRgb(author::unpack565(face.color)).name()}});
                     }
                     result["faces"]=faces;
                 }
@@ -181,6 +185,7 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
             }
             return {{"variations",items},{"revision",revision}};
         }
+        Obj selectionInfo;
         if(generate) doc=author::generate(draft);
         else {
             if (create) {
@@ -204,9 +209,9 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
                 }
                 if(pick.items.isEmpty()) return error("Choose at least one face.");
             } else pick.all(doc.mesh);
-            if (args.contains("operation")) {
+            if (args.contains("operation") || args.contains("selection") || args.contains("precision")) {
                 const auto op=args["operation"].toString();
-                if (!author::meshOperationNames().contains(op)) return error("Choose a mesh operation from asset.generators.");
+                if (args.contains("operation") && !author::meshOperationNames().contains(op)) return error("Choose a mesh operation from asset.generators.");
                 const int axis=args["axis"].toInt(-1);
                 const double amount=args["amount"].toDouble(10001);
                 if ((args.contains("axis") && (axis<0 || axis>2)) ||
@@ -229,9 +234,33 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
                 }
             } else if (args.contains("edges") || args.contains("vertices") || args.contains("axis") || args.contains("amount"))
                 return error("Supply a mesh operation.");
-            if(!create && !args.contains("operation") && !args.contains("scale") && !args.contains("offset") && !args.contains("color") &&
+            if(args.contains("selection")) author::extendSelection(doc.mesh,pick,args["selection"].toString());
+            if(args.contains("precision")) {
+                if(args.contains("operation") || !args.contains("amount"))
+                    return error("Use precision with amount and without operation.");
+                author::preciseTransform(doc,pick,args["linked"].toBool(true),args["precision"].toString(),
+                                         args["axis"].toInt(0),args["amount"].toDouble());
+            } else if(args.contains("linked") || (!args.contains("operation") && (args.contains("axis") || args.contains("amount"))))
+                return error("Use linked with precision and axis or amount with a transform or operation.");
+            if(args.contains("selection") || args.contains("precision")) {
+                auto sorted=pick.items.values();
+                std::sort(sorted.begin(),sorted.end());
+                Arr indices;
+                for(int i:sorted) indices.append(i);
+                auto size=author::dimensions(doc.mesh,pick);
+                selectionInfo={{"mode",pick.mode==author::Vertices?"vertices":pick.mode==author::Edges?"edges":"faces"},
+                               {"indices",indices},{"dimensions",Arr{size.x(),size.y(),size.z()}}};
+            }
+            if(!args.contains("precision") && !args.contains("operation") && !args.contains("scale") && !args.contains("offset") && !args.contains("color") &&
                !args.contains("removePart") && !args.contains("animation") && !args.contains("texture") && !args.contains("projectUV") && !args["bakeBillboard"].toBool())
-                return error("Supply a model edit or request a billboard bake.");
+            {
+                if(args.contains("selection")) {
+                    if(!preview || args.contains("id") || args.contains("all") || args.contains("saveToLibrary"))
+                        return error("Selection alone requires preview without assignment or saving.");
+                    return {{"selection",selectionInfo},{"revision",revision},{"triangles",doc.mesh.size()}};
+                }
+                if(!create) return error("Supply a model edit or request a billboard bake.");
+            }
             if(args.contains("scale") || args.contains("offset")) {
                 if(doc.clip.active()) return error("Use part transforms for animated models.");
                 auto vector=[&](const QString &field,double low,double high,author::V fallback) {
@@ -284,21 +313,13 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
         std::optional<Asset> source;
         if(generate && bake) source=doc.compile(checked.name+" source",false);
         const auto saved=checked.key();
-        const int index=scene.objectIndex(QUuid(args["id"].toString()));
-        const bool all=args["all"].toBool();
+        QList<int> rows;
         Arr affected;
-        if(args.contains("id") || all) {
-            if(index<0 || scene.objects.at(index).asset!=key || scene.objects.at(index).placement ||
-               !scene.objects.at(index).selectable() || (scene.arena && key=="humanoid"))
-                return error("Choose an unlocked instance of this model.");
-            for(int i=0;i<scene.objects.size();++i) {
-                const auto &o=scene.objects.at(i);
-                if((i==index || all) && !o.placement && !o.editor->locked && o.asset==key && saved!=key)
-                {
-                    if(bake && (o.rotationX || o.rotationZ)) return error("Clear pitch and roll before assigning a billboard.");
-                    affected.append(o.id.toString(QUuid::WithoutBraces));
-                }
-            }
+        if(args.contains("id") || args["all"].toBool()) {
+            auto problem=modelTargets(key,QUuid(args["id"].toString()),args["all"].toBool(),bake,rows);
+            if(!problem.isEmpty())return error(problem);
+            if(saved==key)rows.clear();
+            for(int i:rows) affected.append(scene.objects.at(i).id.toString(QUuid::WithoutBraces));
         }
         if(!preview) {
             if(args["saveToLibrary"].toBool()) {
@@ -321,9 +342,11 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
                 library.insert(saved,checked);
             }
             refreshAssets(saved);
-            if(!affected.isEmpty()) assignModel(key,saved,index,all);
+            if(!affected.isEmpty()) assignModel(saved,rows);
         }
         auto result=info(saved,checked);
+        if(!selectionInfo.isEmpty()) result["selection"]=selectionInfo;
+        if(!generate && !bake) result["budget"]=author::budget(doc,"Standard");
         if(generate) {
             result["recipe"]=draft;
             result["budget"]=author::budget(doc,profile);
@@ -334,6 +357,7 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
             result["exposed"]=exposed;
         }
         if (name=="asset.edit" && args["geometry"].toBool() && !bake) {
+            result["diagnostics"]=author::inspectMesh(doc.mesh).json();
             Arr faces;
             for (const auto &face : doc.mesh) {
                 Arr vertices;

@@ -86,7 +86,7 @@ void Workspace::beginShape(const QString &tool) {
         message("Choose Edges (2) and select one shared edge to bevel.");
         return;
     }
-    if (tool != "Bevel" && (state.pick.mode >= Edges || !flatRegion(state.doc.mesh, state.pick.faces(state.doc.mesh)))) {
+    if ((tool=="Extrude" || tool=="Inset") && (state.pick.mode >= Edges || !flatRegion(state.doc.mesh, state.pick.faces(state.doc.mesh)))) {
         message("Choose Quads (3) or Triangles (4) and select a flat region.");
         return;
     }
@@ -119,15 +119,45 @@ void Workspace::previewShape() {
     syncShape();
 }
 
+void Workspace::syncMeshInfo() {
+    if (mode()!=ModelMode || state.generating()) return;
+    const bool preview=showingShape() && shape->error.isEmpty();
+    const auto &m=preview ? shape->mesh : state.doc.mesh;
+    const auto &pick=preview ? shape->result : state.pick;
+    auto size=dimensions(m,pick);
+    measurements->setText(QString("X %1 · Y %2 · Z %3").arg(size.x(),0,'g',5).arg(size.y(),0,'g',5).arg(size.z(),0,'g',5));
+    auto doc=state.doc;
+    doc.mesh=m;
+    const auto cost=budget(doc,detailProfile);
+    stats->setText((preview ? QString("Preview · %1 → ").arg(state.doc.mesh.size()) : QString()) +
+        QString("%1 / 2048 triangles · %2 KiB · %3 selected").arg(m.size())
+            .arg(cost["geometryBytes"].toInt()/1024.,0,'f',2).arg(pick.faces(m).size()));
+    stats->setToolTip(QString("PicoCalc mesh estimate · %1 bytes native · %2 bytes packed. Excludes scene, cache and shadows. "
+                              "Editor UVs %3 bytes · texture %4 bytes.")
+        .arg(cost["geometryBytes"].toInt()).arg(cost["packedFaceBytes"].toInt())
+        .arg(cost["uvBytes"].toInt()).arg(cost["textureBytes"].toInt()));
+    diagnosticText->setVisible(diagnostics->isChecked());
+    if (!diagnostics->isChecked()) return;
+    report=inspectMesh(m);
+    diagnosticText->setText(QString("Red · %1 open, %2 non-manifold edges\nOrange · %3 reversed\n"
+                                    "Pink · %4 duplicate, %5 flat faces\nCyan · extra islands (%6 total)")
+        .arg(report.boundary.size()).arg(report.nonManifold.size()).arg(report.inverted.size())
+        .arg(report.duplicates.size()).arg(report.degenerate.size()).arg(report.islands));
+}
+
 void Workspace::syncShape() {
     const bool active = mode() == ModelMode && shapeTargetValid();
     shapeBar->setVisible(active);
     for (auto *action : meshActions)
         if (action->isCheckable()) action->setChecked(active && action->text() == shape->tool);
+    syncMeshInfo();
     if (!active) return;
     const bool visible = showingShape();
     const bool valid = shape->error.isEmpty();
-    shapeName->setText(shape->tool);
+    const bool solid=booleanTool(shape->tool);
+    shapeName->setText(shape->tool=="Decimate" ? "Keep %" : shape->tool);
+    shapeAmount->setVisible(!solid);
+    shapeAmount->setToolTip(shape->tool=="Decimate" ? "Percentage to keep (1–99)" : "Drag up or down or enter an exact amount");
     shapeAmount->setEnabled(visible);
     if (operation->currentText() == shape->tool) {
         QSignalBlocker block(shapeAmount);
@@ -137,11 +167,9 @@ void Workspace::syncShape() {
     applyShape->setEnabled(!visible || valid);
     applyShape->setToolTip(visible ? "Keep the preview as one edit · Enter" : "Return to the shape preview");
     message(!visible ? "Preview paused. Resume it before changing the selection."
-            : !valid ? shape->error + " Adjust Amount or Esc to reselect."
+            : !valid ? shape->error + (solid ? " Esc to reselect." : " Adjust Amount or Esc to reselect.")
+            : solid ? "Review the result · Enter to apply · Esc to cancel"
             : "Drag up or down to adjust · Shift for fine movement · Release or Enter to apply · Esc to cancel");
-    if (visible && valid)
-        stats->setText(QString("Preview · %1 → %2 triangles").arg(state.doc.mesh.size()).arg(shape->mesh.size()));
-    else stats->setText(QString("%1 / 2048 triangles").arg(state.doc.mesh.size()));
     canvas->update();
 }
 
@@ -154,9 +182,16 @@ void Workspace::finishShape(bool apply) {
     }
     const auto tool = shape->tool;
     const auto previous = shape->originalAmount;
-    shape.reset();
-    if (apply) useTool(tool);
-    else {
+    if (apply) {
+        // Commit exactly the geometry shown, without repeating a costly BSP.
+        auto before=state;
+        state.doc.mesh=std::move(shape->mesh);
+        state.pick=std::move(shape->result);
+        state.uvPick.reset();
+        shape.reset();
+        record(std::move(before));
+    } else {
+        shape.reset();
         if (operation->currentText()==tool) amount->setValue(previous);
         updateUi();
     }

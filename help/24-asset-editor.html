@@ -35,7 +35,7 @@
 <li>Select <b>Apply to this object</b>, then choose <b>File → Save to Library and Return to Scene</b>. The <b>Save to Library</b> toolbar button and <b>Ctrl+Shift+S</b> do the same thing. You return to the scene. The first crate has an orange side. The other crate keeps its original appearance. The scene’s <b>Undo</b> restores the first crate too.</li>
 </ol>
 <p><img src="images/asset-model.png" width="640" alt="Asset Editor with a painted quad, Move gizmo and Apply to this object selected"></p>
-<p><b>Apply to all matching objects</b> changes unlocked free props using the same asset in the current scene. Position, scale, rotation and events stay with each prop. <b>Save as new asset</b> keeps the scene unchanged. Arena rivals and city placements keep their special identities. To turn a selected model into a billboard, choose <a href="27-billboards.html">Animation → Bake in Studio</a>, then <b>Apply to this object</b> and <b>Save Billboard</b>.</p>
+<p><b>Apply to all matching objects</b> changes unlocked free props using the same asset in the current scene. Position, scale, rotation and events stay with each prop. <b>Save as new asset</b> keeps the scene unchanged. Arena rivals and city placements keep their special identities. To turn a selected model into a billboard, choose <a href="27-billboards.html">Animation → Bake in Studio</a>, then <b>Apply to this object</b> and <b>Save Billboard</b>. Clear pitch and roll on each target first. If any target is tilted, the editor leaves the draft open. Choose <b>Save as new asset</b> to keep the billboard without replacing a prop.</p>
 <h2>Build and reshape a model</h2>
 <ol>
 <li>Choose a primitive and <b>Size</b>. <b>Replace</b> starts over. <b>Add</b> appends geometry at the X, Y, Z values in <b>Inspector</b>. Height is Y.</li>
@@ -44,7 +44,28 @@
 <li>Select a flat quad. Under <b>Modify</b>, choose <b>Mesh tools → Extrude</b>. In <b>Tools</b>, set <b>Amount</b> to 0.1 and click <b>Apply tool</b>. The face moves out and new side faces connect it to the model.</li>
 </ol>
 <p>The magnet under <b>Modify</b> opens <b>Snapping</b>. Choose a distance to move in steps when dragging an axis. Rotation rings snap to 15° increments. Choose <b>Off</b> to move freely. The neighboring <b>Mesh tools</b> menu also offers <b>Selection</b> and <b>Pivot</b> commands.</p>
-<p>For <b>Bevel</b> pick one shared edge. <b>Fill Hole</b> needs one boundary loop and <b>Bridge</b> needs two with equal edge counts. For <b>Union</b>, <b>Difference</b> or <b>Intersection</b>, select one closed solid. The remaining faces form the second solid. Difference subtracts the second from the first. <b>Decimate</b> uses Amount as the percentage to keep and stops if further collapses are unsafe. <b>Cleanup</b> removes duplicate and degenerate faces.</p>
+<p>For <b>Bevel</b> pick one shared edge. Both Bevel and <b>Subdivide</b> split neighboring triangles where necessary to keep edges joined. <b>Cleanup</b> removes duplicate and degenerate faces within the selection. If a duplicate also exists outside it, the unselected copy stays.</p>
+<h2 id="diagnostics">Find and close a hole</h2>
+<ol>
+<li>Add a box, press <b>3</b> and click one side. Press Delete to remove that quad.</li>
+<li>Choose <b>Mesh diagnostics</b> on the Mesh ribbon or under <b>Modify → Mesh tools</b>. In <b>Tools</b> look for four open edges. Red also marks edges shared by too many faces. Orange marks reversed faces, pink marks duplicates or zero-area faces and cyan marks islands outside the largest connected piece.</li>
+<li>Choose <b>Selection → Boundary</b> in Mesh tools to select all open edges. For this single loop choose <b>Fill Hole</b> on the ribbon. The opening closes and the open edge count returns to zero. Use <b>Bridge</b> for two loops with equal edge counts.</li>
+</ol>
+<p><img src="images/mesh-diagnostics.png" width="780" alt="Mesh diagnostics reports four open edges around the missing side of a box. Boundary selects them in Edges mode."></p>
+<p>On a fresh box press <b>2</b>, pick a perimeter edge and choose <b>Edge ring</b> to select opposite sides across paired quads. On a regular quad strip <b>Edge loop</b> follows the unique continuation at each vertex and stops at a fork. <b>Grow</b> adds adjacent elements and <b>Shrink</b> removes the outer layer. These commands also appear in <b>Mesh tools → Selection</b>.</p>
+<h2 id="precision">Set an exact size and position</h2>
+<ol>
+<li>Select the whole box in <b>Model</b> and choose <b>Precision</b> on the Mesh ribbon. In <b>Inspector</b> choose <b>Set dimension</b>, X and a <b>Value</b> of 2. Click <b>Apply precision</b>. The X measurement becomes 2 and the center stays in place.</li>
+<li>Choose <b>Align minimum</b>, Y and 0, then apply. The base now rests at Y = 0. <b>Align center</b> and <b>Align maximum</b> position the midpoint or far side of the bounds.</li>
+<li>For <b>Snap to grid</b> enter the step, such as 0.25, and apply to move the selection center on all three axes. For <b>Snap to vertex</b>, select only the moving part, click <b>Pick target vertex</b> and click a vertex outside it. Check its ID in Value, then apply to move the nearest selected corner onto that vertex. Esc cancels the pick. Ctrl+Z reverses an applied edit.</li>
+</ol>
+<h2 id="solids">Preview solid operations and mesh size</h2>
+<ol>
+<li>Add a unit box and select it. In <b>Tools</b> choose <b>Duplicate</b>, X and an <b>Amount</b> of 0.3. Click <b>Apply tool</b>. Select one box with <b>Islands</b>.</li>
+<li>On the Mesh ribbon choose <b>Difference</b>. The preview cuts the remaining box from the selected box. Press Esc to cancel. Try <b>Intersection</b> to keep the overlap or <b>Union</b> to combine both. Both operands must be closed. Press Enter or click <b>Apply</b> to keep the preview as one edit.</li>
+<li>On a new pyramid select the whole model and choose <b>Decimate</b>. At <b>Keep %</b> 50, six triangles become four. The tool stops early if it cannot safely remove more. Compare the preview triangle count and KiB before applying. Hover over the count for the PicoCalc mesh estimate, packed bytes, UVs and texture size. Scene data, caches and shadows cost extra.</li>
+</ol>
+<p>With <b>Tools → Apply tool</b>, solid operations and Decimate open the same preview. Hiding Tools or switching to Texture keeps the preview. Changing the selection or editing the original mesh cancels it.</p>
 <p>Choose <b>File → New</b> for an empty model or <b>File → Open Library Asset…</b> to open the <b>Library</b> dock. Search the same previews and Favorites as in the scene. Select an entry and click <b>Open</b> to load a copy. Right-click a result to <a href="01-assets.html#menu">manage library entries</a>. <b>Delete from Library…</b> always asks for confirmation and keeps the current draft. Use <b>Edit → Undo</b> and <b>Edit → Redo</b> while editing. <b>Return to Scene</b> leaves without applying the draft. <a href="06-files.html">File → Save Project…</a> writes editable source. Continue with <a href="25-textures.html">Texture</a> or <a href="26-animation.html">Animation</a>.</p>
 <h2>Check an edit before saving</h2>
 <ol>

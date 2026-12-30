@@ -6101,9 +6101,9 @@ fi
         asset.updateUi();
         choose(asset.canvas, "Bevel");
         keyboard(asset.canvas);
-        CHECK(asset.shape && asset.shape->mesh.size() == beforeMesh + 4);
+        CHECK(asset.shape && asset.shape->mesh.size() == beforeMesh + 8 && author::inspectMesh(asset.shape->mesh).closed());
         dragShape(5);
-        CHECK(!asset.shape && asset.state.doc.mesh.size() == beforeMesh + 4);
+        CHECK(!asset.shape && asset.state.doc.mesh.size() == beforeMesh + 8 && author::inspectMesh(asset.state.doc.mesh).closed());
         asset.history(false);
         QTest::keyClick(asset.canvas, Qt::Key_1);
         choose(asset.canvas, "", {"Merge", "Make face", "Delete faces"});

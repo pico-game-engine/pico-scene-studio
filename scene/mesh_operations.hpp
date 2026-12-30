@@ -28,8 +28,13 @@ inline constexpr MeshOperation meshOperations[] = {
     {"Solids", "Difference", "Cut the remaining solid from the selection"},
     {"Solids", "Intersection", "Keep the overlap of two solids"},
 };
+inline const QStringList meshSelections{"Edge loop","Edge ring","Boundary","Grow","Shrink"};
+inline const QStringList precisionTools{"Set dimension","Align minimum","Align center","Align maximum","Snap to grid","Snap to vertex"};
+inline bool booleanTool(const QString &op) {
+    return op=="Union" || op=="Difference" || op=="Intersection";
+}
 inline bool interactiveShape(const QString &op) {
-    return op=="Extrude" || op=="Inset" || op=="Bevel";
+    return booleanTool(op) || op=="Decimate" || op=="Extrude" || op=="Inset" || op=="Bevel";
 }
 inline const QStringList primitives{"Box", "Plane", "Triangle", "Pyramid", "Cone", "Torus", "Sphere", "Cylinder",
                                     "Capsule", "Wedge", "Octahedron"};

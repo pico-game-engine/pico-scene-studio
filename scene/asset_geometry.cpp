@@ -1,6 +1,8 @@
 #include "asset_document.hpp"
 #include <QtMath>
+#include <algorithm>
 #include <map>
+#include "mesh_operations.hpp"
 #include <set>
 #include <tuple>
 
@@ -368,9 +370,35 @@ namespace {
 Corner mix(Corner a, Corner b, float amount = .5f) {
     return {a.p + (b.p - a.p) * amount, a.uv + (b.uv - a.uv) * amount};
 }
-void clean(Mesh &m, bool duplicates) {
-    QSet<int> keep;
+// A cut made on one triangle must also split its neighbour. Interpolate
+// corners on the neighbour itself so UV seams and face materials survive.
+void splitEdge(Mesh &m, int index, int j, V point) {
+    require(m.size() < 2048, "Operation exceeds the 2,048 triangle limit.");
+    auto other = m[index];
+    const int next = (j + 1) % 3;
+    auto a = other.v[j], b = other.v[next];
+    auto cut = mix(a,b,(point-a.p).length()/(b.p-a.p).length());
+    cut.p = point;
+    m[index].v[next] = other.v[j] = cut;
+    m[index].mate = other.mate = -1;
+    require(!other.normal().isNull() && !m[index].normal().isNull(), "Cut would create a degenerate triangle.");
+    m.append(other);
+}
+using Cuts = std::map<Edge,V>;
+void conform(Mesh &m, const Cuts &cuts) {
+    for (int i=0; i<m.size(); ++i)
+        for (int j=0; j<3; ++j) {
+            auto it=cuts.find(edge(m,3*i+j));
+            if (it==cuts.end()) continue;
+            splitEdge(m,i,j,it->second);
+            j=-1;
+        }
+}
+
+void clean(Mesh &m, const QSet<int> &ids, bool duplicates) {
+    auto keep = every(m) - ids;
     for (int i = 0; i < m.size(); i++) {
+        if (!ids.contains(i)) continue;
         auto &t = m[i];
         if (t.normal().isNull()) continue;
         bool found = false;
@@ -479,8 +507,10 @@ void bevel(Mesh &m, const Pick &pick, float amount) {
     for (int k : pick.items)
         selected.insert(edge(m, k));
     require(selected.size() == 1, "Select one shared edge to bevel.");
+    Cuts cuts;
     auto e = *selected.begin();
     auto adjacent = links[e];
+    std::sort(adjacent.begin(),adjacent.end());
     require(adjacent.size() == 2 && amount > 0, "Bevel needs two adjacent faces and a positive width.");
     // Cut each incident triangle at both ends and close the ends of the chamfer.
     Corner l[2], r[2], a, b;
@@ -497,6 +527,8 @@ void bevel(Mesh &m, const Pick &pick, float amount) {
             require(a.p == q.p && b.p == p.p, "Fix face winding before beveling.");
         l[i] = mix(i ? q : p, h, f);
         r[i] = mix(i ? p : q, h, f);
+        cuts.emplace(Edge(a.p,h.p),l[i].p);
+        cuts.emplace(Edge(b.p,h.p),r[i].p);
         m[k / 3].v[k % 3] = i ? r[i] : l[i];
         m[k / 3].v[(k + 1) % 3] = i ? l[i] : r[i];
     }
@@ -504,6 +536,7 @@ void bevel(Mesh &m, const Pick &pick, float amount) {
     quad(m, r[0], l[0], l[1], r[1], c);
     append(m, a, l[1], l[0], c);
     append(m, b, r[0], r[1], c);
+    conform(m,cuts);
 }
 void decimate(Mesh &m, QSet<int> ids, float percent) {
     require(percent > 0 && percent < 100, "Enter the percentage to keep (1–99).");
@@ -522,15 +555,29 @@ void decimate(Mesh &m, QSet<int> ids, float percent) {
             edges.emplace_back((e.a - e.b).lengthSquared(), e);
     }
     std::sort(edges.begin(), edges.end());
+    const auto original = ids;
+    const bool solid = inspectMesh(m).closed();
     int left = ids.size();
     for (auto &[cost, e] : edges) {
-        if (left <= target) break;
+        if (left - 2 < target) break;
         if (fixed.count(e.a) || fixed.count(e.b)) continue;
         V mid = (e.a + e.b) * .5;
         bool valid = true;
         QList<int> removed;
+        Points neighboursA, neighboursB, opposite;
         for (int i : ids) {
             auto t = m[i];
+            bool touchesA=false, touchesB=false;
+            for (auto v : t.v) {
+                touchesA |= v.p == e.a;
+                touchesB |= v.p == e.b;
+            }
+            for (auto v : t.v) {
+                if (v.p == e.a || v.p == e.b) continue;
+                if (touchesA) neighboursA.insert(v.p);
+                if (touchesB) neighboursB.insert(v.p);
+                if (touchesA && touchesB) opposite.insert(v.p);
+            }
             int count = 0;
             for (auto &v : t.v)
                 if (v.p == e.a || v.p == e.b) {
@@ -542,7 +589,13 @@ void decimate(Mesh &m, QSet<int> ids, float percent) {
             else if (count == 1 && V::dotProduct(t.normal(), m[i].normal()) <= 0)
                 valid = false;
         }
-        if (!valid || removed.size() != 2 || left <= 2) continue;
+        // Link condition. Do not join unrelated fans or flatten the last
+        // tetrahedron of a component into a pair of coincident faces.
+        if (!valid || removed.size()!=2 || opposite.size()!=2 ||
+            (neighboursA.size()==3 && neighboursB.size()==3)) continue;
+        for (auto v : neighboursA)
+            if (neighboursB.count(v) && !opposite.count(v)) valid=false;
+        if (!valid) continue;
         for (int i : ids)
             for (auto &v : m[i].v)
                 if (v.p == e.a || v.p == e.b) v.p = mid;
@@ -552,11 +605,15 @@ void decimate(Mesh &m, QSet<int> ids, float percent) {
         fixed.insert(e.a);
         fixed.insert(e.b);
     }
-    int old = m.size();
-    clean(m, true);
-    require(m.size() < old, "No safe edge collapse. Select more faces.");
+    require(left < original.size(), "No safe edge collapse. Select more faces or keep a smaller percentage.");
+    Mesh kept;
+    copyFaces(kept,m,(every(m)-original) | ids);
+    require(!solid || inspectMesh(kept).closed(), "Decimation would open the solid.");
+    m=std::move(kept);
 }
 } // namespace
+#include "mesh_topology.inc"
+
 bool flatRegion(const Mesh &mesh, const QSet<int> &faces) {
     if (faces.isEmpty()) return false;
     const V normal = mesh[*faces.begin()].normal();
@@ -629,7 +686,7 @@ void modelTool(Document &doc, Pick &pick, const QString &op, double amount, int 
     if (op == "Union" || op == "Difference" || op == "Intersection")
         m = booleanMesh(m, ids, op);
     else if (op == "Cleanup")
-        clean(m, true);
+        clean(m, ids, true);
     else if (op == "Decimate")
         decimate(m, ids, amount);
     else if (op == "Face from vertices" || op == "Merge Vertices") {
@@ -653,7 +710,7 @@ void modelTool(Document &doc, Pick &pick, const QString &op, double amount, int 
                 p += v.p;
             for (int k : pick.corners(m, true))
                 m[k / 3].v[k % 3].p = p / pts.size();
-            clean(m, false);
+            clean(m, ids, false);
         }
     } else if (op == "Fill Hole" || op == "Bridge" || op == "Bevel") {
         require(pick.mode == Edges, "Use Edges selection.");
@@ -663,15 +720,24 @@ void modelTool(Document &doc, Pick &pick, const QString &op, double amount, int 
             boundaries(m, pick, op == "Bridge", color);
     } else if (op == "Subdivide") {
         copyFaces(out, m, rest);
-        for (int i : ids) {
+        Cuts cuts;
+        auto midpoint = [&](Corner a, Corner b) {
+            auto v=mix(a,b);
+            v.p=cuts.emplace(Edge(a.p,b.p),(a.p+b.p)*.5f).first->second;
+            return v;
+        };
+        // Face ordering is part of the asset key and the MCP selection API.
+        for (int i=0; i<m.size(); ++i) {
+            if (!ids.contains(i)) continue;
             auto &t = m[i];
-            auto a = t.v[0], b = t.v[1], c = t.v[2], x = mix(a, b), y = mix(b, c), z = mix(c, a);
+            auto a = t.v[0], b = t.v[1], c = t.v[2], x = midpoint(a,b), y = midpoint(b,c), z = midpoint(c,a);
             for (auto tri : {Triangle{{a, x, z}}, Triangle{{x, b, y}}, Triangle{{z, y, c}}, Triangle{{x, y, z}}}) {
                 tri.color = t.color;
                 tri.wire = t.wire;
                 out << tri;
             }
         }
+        conform(out,cuts);
         m = out;
     } else if (op == "Extrude" || op == "Inset") {
         require(amount != 0, "Enter an amount.");

@@ -91,6 +91,18 @@ void transform(Mesh &mesh, const Pick &pick, bool linked, V center, V offset, QQ
 void primitive(Mesh &mesh, const QString &kind, double size, V position, quint16 color);
 bool flatRegion(const Mesh &mesh, const QSet<int> &faces);
 void modelTool(Document &doc, Pick &pick, const QString &op, double amount, int axis, quint16 color);
+// Triangle corners use 3*face + local index for both the canvas and MCP.
+struct MeshReport {
+    QSet<int> boundary, nonManifold, duplicates, degenerate, inverted, detached;
+    int islands = 0;
+    bool closed() const;
+    QJsonObject json() const;
+};
+MeshReport inspectMesh(const Mesh &mesh);
+void extendSelection(const Mesh &mesh, Pick &pick, const QString &command);
+V dimensions(const Mesh &mesh, const Pick &pick);
+void preciseTransform(Document &doc, const Pick &pick, bool linked, const QString &command, int axis, double value);
+void stitchSolid(Mesh &mesh);
 void inferPairs(Mesh &mesh);
 void repairPairs(Mesh &mesh);
 Mesh booleanMesh(const Mesh &mesh, const QSet<int> &selected, const QString &op);

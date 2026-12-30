@@ -61,6 +61,7 @@ class Workspace : public QMainWindow {
     GeneratorSession *session = nullptr;
     std::function<bool(const Asset &, bool)> placeGenerated;
     Apply scope = LibraryOnly;
+    std::function<QString(bool,bool)> validateAssignment;
 
   private:
     friend class Canvas;
@@ -118,6 +119,13 @@ class Workspace : public QMainWindow {
     QString paintTool() const;
     double snapStep = 0;
     CanvasPanel *toolsPanel, *inspector, *guide = nullptr;
+    QPushButton *pickVertex;
+    QAction *diagnostics;
+    MeshReport report;
+    QLabel *diagnosticText, *measurements;
+    QComboBox *precision, *precisionAxis;
+    QDoubleSpinBox *precisionValue;
+    void syncMeshInfo();
     QAction *orbit, *panView, *orientation, *vertexInfo, *undo, *redo, *frameSelection, *grid, *normals, *lengths,
         *culling, *uvOverlay, *strip;
     QComboBox *selection, *camera, *direction, *primitiveType, *operation, *axis, *part, *parentPart, *motion,

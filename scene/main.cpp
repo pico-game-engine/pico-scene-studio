@@ -223,7 +223,8 @@ class Editor : public QMainWindow {
     QMap<QString,QMenu*> preferenceChoices;
     std::function<void(QWidget*)> editShortcuts;
     EditorSettings editorSettings() const {return {preferenceFlags,preferenceChoices,ribbon,audio,editShortcuts};}
-    void assignModel(const QString &key,const QString &saved,int instance,bool all);
+    QString modelTargets(const QString &key, QUuid target, bool all, bool billboard, QList<int> &rows) const;
+    void assignModel(const QString &saved,const QList<int> &rows);
     void replaceTerrain(int index,Terrain next,bool stroke,bool frame,bool gesture);
     QString saveTerrain(int index,const QString &name,QString &key);
     QString scatterTerrain(int index,const QString &key,bool category,int seed,int count,double low,double high,double slope,
@@ -2547,6 +2548,10 @@ void Editor::releasePlayWindow() {
 void Editor::openAsset(QString key, int instance, AssetTool tool) {
     if (tileWorkspace || !applyNodes()) return;
     if (playView()->isPlaying() || playView()->isPaused()) changeMode(Preview::Editing);
+    if (instance >= scene.objects.size()) {
+        statusBar()->showMessage("The selected object no longer exists.", 5000);
+        return;
+    }
     if (instance >= 0 && scene.arena && key == "humanoid") instance = -1;
     if (key=="terrain" || library.value(key).terrain) {
         if (scene.arena || tool==AssetTool::Blender) return;
@@ -2560,6 +2565,12 @@ void Editor::openAsset(QString key, int instance, AssetTool tool) {
     }
     author::Workspace workspace(this, library, key, instance);
     workspace.session = &generatorSession;
+    const auto target = instance>=0 ? scene.objects.at(instance).id : QUuid{};
+    workspace.validateAssignment = [this,key,target,stamp=revision](bool all,bool billboard) -> QString {
+        if (stamp!=revision) return "The scene changed. Save as a new asset or reopen the original object.";
+        QList<int> rows;
+        return modelTargets(key,target,all,billboard,rows);
+    };
     if (!kingWorkspace && !scene.tiles && scene.adventure.isEmpty()) {
         workspace.placeGenerated = [this, &workspace, original=project, stamp=revision](const Asset &asset, bool drag) {
             if (project != original || stamp != revision || tileWorkspace || kingWorkspace ||
@@ -2606,17 +2617,29 @@ void Editor::openAsset(QString key, int instance, AssetTool tool) {
         else libraryPanel->open();
         return;
     }
-    assignModel(key,saved,instance,workspace.scope==author::All);
+    QList<int> rows;
+    auto issue=modelTargets(key,target,workspace.scope==author::All,!library.value(saved).billboard.isEmpty(),rows);
+    if (!issue.isEmpty()) { statusBar()->showMessage("Saved to library only. "+issue,6000); return; }
+    assignModel(saved,rows);
 }
 
-void Editor::assignModel(const QString &key,const QString &saved,int instance,bool all) {
-    beforeEdit("edit asset");
-    for (int i = 0; i < scene.objects.size(); ++i) {
-        auto &object = scene.objects[i];
-        if (object.asset == key && !object.placement && !object.editor->locked &&
-            (i == instance || all))
-            object.asset = saved;
+QString Editor::modelTargets(const QString &key, QUuid target, bool all, bool billboard, QList<int> &rows) const {
+    int index=scene.objectIndex(target);
+    if (index<0 || scene.objects[index].asset!=key || scene.objects[index].placement ||
+        !scene.objects[index].selectable() || (scene.arena && key=="humanoid"))
+        return "Choose an unlocked instance of this model.";
+    for (int i=0;i<scene.objects.size();++i) {
+        const auto &o=scene.objects.at(i);
+        if ((!all && i!=index) || o.placement || o.editor->locked || o.asset!=key) continue;
+        if (billboard && (o.rotationX || o.rotationZ)) return "Clear pitch and roll before assigning a billboard.";
+        rows << i;
     }
+    return {};
+}
+
+void Editor::assignModel(const QString &saved,const QList<int> &rows) {
+    beforeEdit("edit asset");
+    for (int i:rows) scene.objects[i].asset=saved;
     refreshList(selection);
     edit(true);
 }

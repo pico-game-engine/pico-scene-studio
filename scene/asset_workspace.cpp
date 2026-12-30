@@ -703,6 +703,10 @@ bool Workspace::eventFilter(QObject *o, QEvent *e) {
             if (!k->isAutoRepeat()) finishShape(true);
             return true;
         }
+        if (pickVertex->isChecked() && k->key()==Qt::Key_Escape) {
+            pickVertex->setChecked(false);
+            return true;
+        }
         if (shape && mode()==ModelMode && k->key()==Qt::Key_Escape && !orbit->isChecked() &&
             !panView->isChecked() && widget->objectName()!="MeshCommandSearch" && !k->isAutoRepeat()) {
             finishShape(false);
@@ -830,6 +834,7 @@ void Workspace::load(const Asset *asset, QString key) {
     resetNavigation();
     playback.stop();
     shape.reset();
+    pickVertex->setChecked(false);
     state = State{};
     displayedPart = -1;
     canvas->zoom = 1;
@@ -1130,7 +1135,8 @@ void Workspace::modelUi(QHBoxLayout *page, QVBoxLayout *l, QVBoxLayout *r) {
         if (tool=="Duplicate") run->setToolTip(run->toolTip() + ". Ctrl+D also duplicates.");
         if (interactiveShape(tool)) {
             run->setCheckable(true);
-            run->setToolTip(run->toolTip() + ". Drag to adjust, Enter to apply or Esc to cancel.");
+            run->setToolTip(run->toolTip() + (booleanTool(tool) ? ". Enter to apply or Esc to cancel."
+                                                                  : ". Drag to adjust, Enter to apply or Esc to cancel."));
         }
         connect(run, &QAction::triggered, this, [this, tool] {
             if (mode()!=ModelMode || canvas->gesture!=Canvas::Idle) return;
@@ -1156,6 +1162,55 @@ void Workspace::modelUi(QHBoxLayout *page, QVBoxLayout *l, QVBoxLayout *r) {
         connect(mesh, &QMenu::aboutToShow, action,
                 [this, i, action] { action->setChecked(operation->currentIndex() == i); });
     }
+    auto *selectGroup=meshRibbon->group(0,"Selection");
+    using Mark=studio_icons::Mark;
+    auto extra=[&](SceneRibbon::Group *group, QMenu *menu, const QString &name, Mark mark, const QString &hint) {
+        auto *action=new QAction(studio_icons::glyph(mark),name,meshRibbon);
+        action->setProperty("commandName",name);
+        action->setToolTip(name+" · "+hint);
+        menu->addAction(action);
+        commands << action;
+        group->action(action,name,action->icon());
+        return action;
+    };
+    const Mark marks[]={Mark::Loop,Mark::Link,Mark::Isolate,Mark::Up,Mark::Down};
+    const QStringList hints{"Follow an edge through regular vertices","Cross opposite sides of paired quads",
+                            "Select open edges","Include adjacent elements","Remove the outer selection layer"};
+    for (int i=0;i<meshSelections.size();++i) {
+        const auto cmd=meshSelections[i];
+        auto *action=extra(selectGroup,selectionMenu,cmd,marks[i],hints[i]);
+        connect(action,&QAction::triggered,this,[this,cmd] {
+            if (canvas->gesture!=Canvas::Idle) return;
+            try {
+                extendSelection(state.doc.mesh,state.pick,cmd);
+                updateUi();
+                if (state.pick.items.isEmpty()) message(cmd+" · No matching geometry.");
+                canvas->setFocus();
+            } catch (const QString &issue) { message(issue); }
+        });
+    }
+    mesh->addSeparator();
+    auto *inspectGroup=meshRibbon->group(0,"Inspect");
+    diagnostics=extra(inspectGroup,mesh,"Mesh diagnostics",Mark::Issues,"Highlight defects and separate islands in Model");
+    diagnostics->setCheckable(true);
+    connect(diagnostics,&QAction::toggled,this,[this](bool on) {
+        if (on) {
+            toolsPanel->open();
+            if (auto *scroll=qobject_cast<QScrollArea *>(left->currentWidget())) scroll->verticalScrollBar()->setValue(0);
+        }
+        syncMeshInfo();
+        canvas->update();
+    });
+    diagnosticText=label(l,{});
+    diagnosticText->setObjectName("MeshReport");
+    l->insertWidget(0,diagnosticText);
+    auto *precise=extra(inspectGroup,mesh,"Precision",Mark::AlignX,"Set dimensions, align or snap in Inspector");
+    connect(precise,&QAction::triggered,this,[this] {
+        inspector->open();
+        precision->setFocus();
+        if (auto *scroll=qobject_cast<QScrollArea *>(right->currentWidget()))
+            scroll->ensureWidgetVisible(precision,0,120);
+    });
     meshRibbon->finish(commands);
     if (!QSettings("PicoGameEngine","SceneStudio").contains("mesh/ribbon/state"))
         meshRibbon->setMode(SceneRibbon::Compact);
@@ -1174,17 +1229,20 @@ void Workspace::modelUi(QHBoxLayout *page, QVBoxLayout *l, QVBoxLayout *r) {
         if (op == "Bridge" || op == "Fill Hole") text = "Select complete boundary loops using Edges.";
         if (op == "Union" || op == "Intersection" || op == "Difference")
             text = "Select solid A. The remaining faces form B. Difference cuts B from A.";
+        if (op=="Decimate") text = "Amount is the percentage to keep.";
         if (shape && shape->tool == op)
             amount->setValue(shapeAmount->value());
-        else if (op == "Decimate") {
-            text = "Amount is the percentage to keep.";
-            amount->setValue(50);
-        } else if (amount->value() == 50)
+        else if (op == "Decimate") amount->setValue(50);
+        else if (amount->value() == 50)
             amount->setValue(.1);
         hint->setText(text);
         if (shape) syncShape();
     });
-    button(l, "Apply tool", [this] { useTool(operation->currentText()); });
+    button(l, "Apply tool", [this] {
+        auto op=operation->currentText();
+        if ((booleanTool(op) || op=="Decimate") && (!shape || shape->tool!=op)) meshActions[op]->trigger();
+        else useTool(op);
+    });
     l->addStretch();
     title(r, "Transform selection");
 
@@ -1209,6 +1267,34 @@ void Workspace::modelUi(QHBoxLayout *page, QVBoxLayout *l, QVBoxLayout *r) {
             transform(d.mesh, state.pick, linked->isChecked(), d.pivot.value_or(state.pick.center(d.mesh)),
                       i == 1 ? v : V(), i == 2 ? QQuaternion::fromEulerAngles(v) : QQuaternion(),
                       i == 3 ? v : V(1, 1, 1));
+        });
+    });
+    title(r, "Precision");
+    measurements=label(r,{});
+    precision=combo(r,precisionTools,"Precision tool");
+    precisionAxis=combo(r,axes,"Dimension or alignment axis");
+    precisionValue=number(r,"Value",1,-10000,10000,5);
+    pickVertex=button(r,"Pick target vertex",[this]{canvas->setFocus();});
+    pickVertex->setCheckable(true);
+    connect(pickVertex,&QPushButton::toggled,canvas,qOverload<>(&QWidget::update));
+    pickVertex->setToolTip("Click a vertex on the canvas to set its ID. Escape cancels the pick.");
+    auto *precisionHint=label(r,{});
+    auto explain=[this,precisionHint] {
+        const auto cmd=precision->currentText();
+        precisionAxis->setEnabled(!cmd.startsWith("Snap"));
+        pickVertex->setVisible(cmd=="Snap to vertex");
+        pickVertex->setChecked(false);
+        precisionHint->setText(cmd=="Snap to vertex" ? "Nearest selected corner to vertex ID. See Display → Vertex info."
+            : cmd=="Snap to grid" ? "Move the selection center to a multiple of Value on each axis."
+            : cmd=="Set dimension" ? "Resize around the selection center." : "Move the selected bounds to this coordinate.");
+    };
+    connect(precision,&QComboBox::currentTextChanged,this,explain);
+    explain();
+    button(r,"Apply precision",[this] {
+        pickVertex->setChecked(false);
+        change([&] {
+            preciseTransform(state.doc,state.pick,linked->isChecked(),precision->currentText(),
+                             precisionAxis->currentIndex(),precisionValue->value());
         });
     });
     title(r, "Pivot");
@@ -1777,11 +1863,13 @@ void Workspace::updateUi() {
     orbit->setVisible(!bb && (mode() != TextureMode || !d.mesh.isEmpty()));
     frameSelection->setVisible(!bb);
     limitSelection();
+    if (shape || mode()!=ModelMode || generating || d.mesh.isEmpty()) pickVertex->setChecked(false);
     const bool lostTarget = shape && !shapeTargetValid();
     if (lostTarget) {
         shape.reset();
         if (canvas->gesture==Canvas::Shape) canvas->stopGesture();
     }
+    pickVertex->setEnabled(!shape && !d.mesh.isEmpty());
     emptyBar->setVisible(mode()==ModelMode && !generating && d.mesh.isEmpty());
     frameSelection->setEnabled(!currentPick().items.isEmpty());
     bool frames = b.count() > 0;
@@ -1877,6 +1965,7 @@ void Workspace::updateUi() {
                                   : "Empty");
     int bytes = 24 + c.views * (c.animated ? c.poses.size() : 1) * c.side * c.side * 9 / 8;
     auto cost=generating && !d.generator.isEmpty()?budget(d,detailProfile):QJsonObject{};
+    stats->setToolTip({});
     stats->setText(generating && d.generator.isEmpty() ? "Empty model" : generating?QString("%1%2 / %3 triangles · %4 KiB")
                      .arg(cost["overTarget"].toBool()?"Over target · ":"").arg(d.mesh.size()).arg(cost["target"].toInt())
                      .arg((cost["geometryBytes"].toInt()+cost["uvBytes"].toInt())/1024.,0,'f',1)
@@ -2000,6 +2089,10 @@ void Workspace::saveAsset() {
         if (!keepStaleBake()) return;
         auto asset = state.doc.compile(name->text(), bb);
         scope = apply->isEnabled() ? Apply(apply->currentIndex()) : LibraryOnly;
+        if (scope!=LibraryOnly && validateAssignment) {
+            auto issue=validateAssignment(scope==All,bb);
+            if (!issue.isEmpty()) throw issue;
+        }
         QString error;
         if (bb && (state.baked || state.modelEdited) && !state.doc.mesh.isEmpty()) {
             auto source = state.doc.compile(asset.name + " source", false);

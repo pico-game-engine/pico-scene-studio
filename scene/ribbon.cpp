@@ -607,8 +607,9 @@ void SceneRibbon::keyTips(bool commands) {
         }
     } else {
         auto add=[&](QAbstractButton *b){
-            if(!b->isVisible() || !b->isEnabled() || keys.size()>=26)return;
-            badge(b,{b->width()/2,0},QChar('A'+int(keys.size())),[b]{
+            static const QString letters="ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890";
+            if(!b->isVisible() || !b->isEnabled() || keys.size()>=letters.size())return;
+            badge(b,{b->width()/2,0},letters.at(keys.size()),[b]{
                 auto *tool=qobject_cast<QToolButton*>(b);
                 if(tool && tool->menu())tool->showMenu();else b->click();
             });
