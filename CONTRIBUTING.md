@@ -52,6 +52,13 @@ cmake --install build --config Release --prefix dist/stage
 `start-editor.sh` (and the Windows launcher) detect the build directory and
 parallel level automatically; do not hardcode a job count.
 
+Use a separate build directory for unoptimized test builds. If you have
+overridden compiler flags in an existing build, configure a fresh Release
+directory before timing the CPU viewport. A cached build type alone cannot
+verify the flags used for previously compiled objects. On Linux and macOS,
+`PICOWARE_STUDIO_BUILD_DIR="$PWD/build-release" ./start-editor.sh` builds and
+runs the editor there.
+
 ## Optional dependencies
 
 - **RtMidi** — Windows and macOS live MIDI. CMake looks for its package, header

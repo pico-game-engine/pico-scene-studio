@@ -2,6 +2,7 @@
 #include "asset_workspace.hpp"
 #include "canvas_panel.hpp"
 #include "editor_view.hpp"
+#include "viewport.hpp"
 #include "tool_form.hpp"
 #include <QPlainTextEdit>
 #include <QPainter>
@@ -16,6 +17,7 @@
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QThreadPool>
 
 #define CHECK(test) do { if (!(test)) qFatal("Mesh check %d: %s", __LINE__, #test); } while (false)
 using namespace author;
@@ -53,6 +55,105 @@ struct StudioTest {
         camera.orthographic=true;
         camera.span=3;
         CHECK(draw(1)!=draw(0));
+        camera={{400,4,0},{1,0,0},{0,0,-1},{0,-1,0},{1920,1080},1,true,.05f};
+        for (float x : {-400.f,400.f}) {
+            camera.eye.setX(x);
+            for (float span : {1.f,2.f}) {
+                camera.span=span;
+                const auto grid=draw(1);
+                const int center=grid.width()/2;
+                CHECK(qGreen(grid.pixel(center,290))>56);
+                CHECK(qGreen(grid.pixel(center-1,290))>56);
+                CHECK(qGreen(grid.pixel(center+3,290))==56);
+            }
+        }
+    }
+    static void checkSceneFrames(const Library &library) {
+        Scene scene;
+        scene.objects={{"crate",{0,0}},{"crate",{.9,.7}},{"tree",{-2,1}},{"crate",{3,-1}}};
+        Preview view(scene,library);
+        view.resize(640,360);
+        view.show();
+        view.resetScene();
+        view.setSelected(0,{0});
+        auto capture=[&] { return view.grab().toImage(); };
+        auto before=capture();
+        CHECK(before==capture());
+        const auto ground=view.groundAt({260,170});
+        auto *pool=QThreadPool::globalInstance();
+        const int threads=pool->maxThreadCount();
+        pool->setMaxThreadCount(1);
+        view.refreshFrame();
+        CHECK(before==capture() && ground==view.groundAt({260,170}));
+        pool->setMaxThreadCount(threads);
+        // Every partial shadow update must equal a fresh rebuild, including
+        // removal of the old caster and receiver when an object moves away.
+        for (double x : {1., 2.5, -1.5, 0.}) {
+            scene.objects[0].position.setX(x);
+            view.updateObjects({0});
+            auto partial=capture();
+            view.syncVisibility();
+            view.refreshFrame();
+            CHECK(partial==capture());
+        }
+        CHECK(before==capture());
+        const auto start=view.rect().center();
+        QTest::mousePress(&view,Qt::RightButton,Qt::NoModifier,start);
+        view.lastRenderMs=-1;
+        const double heading=view.view().heading;
+        for (int i=1;i<=6;++i) {
+            QPoint pos=start+QPoint(i*10,0);
+            QMouseEvent move(QEvent::MouseMove,pos,view.mapToGlobal(pos),Qt::NoButton,
+                             Qt::RightButton,Qt::NoModifier);
+            QApplication::sendEvent(&view,&move);
+        }
+        CHECK(view.view().heading!=heading && view.lastRenderMs==-1);
+        view.groundAt(start);
+        CHECK(view.lastRenderMs>=0);
+        QTest::mouseRelease(&view,Qt::RightButton,Qt::NoModifier,start+QPoint(80,0));
+        auto finalFrame=capture();
+        view.refreshFrame();
+        CHECK(finalFrame!=before && finalFrame==capture());
+    }
+    static void checkEdgeVisibility(Workspace &w) {
+        w.load(nullptr);
+        auto *c=w.canvas;
+        w.grid->setChecked(false);
+        w.culling->setChecked(false);
+        w.tools->button(0)->setChecked(true);
+        for (bool perspective : {false,true}) {
+            Triangle rear,front;
+            rear.v[0].p={-2,0,0}; rear.v[1].p={2,0,0}; rear.v[2].p={0,-1,0};
+            front.v[0].p={.5f,-.5f,1}; front.v[1].p={1.5f,-.5f,1}; front.v[2].p={1,.6f,1};
+            if (perspective) {
+                rear.v[0].p={-.7f,0,2};
+                rear.v[1].p={1.5f,0,-2};
+            }
+            w.state.doc.mesh=perspective ? Mesh{rear} : Mesh{rear,front};
+            w.camera->setCurrentIndex(perspective ? Canvas::Perspective : Canvas::Orthographic);
+            c->yaw=c->pitch=0;
+            c->span=4;
+            c->center={};
+            c->shading=ViewportShading::Solid;
+            const QPoint center(c->width()/2,c->height()/2);
+            const QPoint point=center+QPoint(perspective ? 0 : c->height()/4,0);
+            for (bool xray : {false,true}) {
+                w.xray->setChecked(xray);
+                w.state.pick={Edges,{0}};
+                w.updateUi();
+                const auto frame=c->grab().toImage();
+                auto highlighted=[&](QPoint p) {
+                    return frame.pixelColor(p*frame.devicePixelRatio())==QColor("#ffd061");
+                };
+                CHECK(highlighted(center));
+                CHECK(highlighted(point)==(xray || perspective));
+                w.state.pick.items.clear();
+                w.updateUi();
+                c->repaint();
+                QTest::mouseClick(c,Qt::LeftButton,Qt::NoModifier,point);
+                CHECK(w.state.pick.items.contains(0)==(xray || perspective));
+            }
+        }
     }
     static void checkPaneLifetime(Workspace &w) {
         auto *canvas=w.canvas;
@@ -111,6 +212,7 @@ struct StudioTest {
         host.resize(1320,820);
         host.show();
         auto library=readLibrary();
+        checkSceneFrames(library);
         Workspace w(&host,library,"crate",0);
         auto &doc=w.state.doc;
         auto &pick=w.state.pick;
@@ -377,6 +479,8 @@ struct StudioTest {
             auto size=library.size();
             w.saveAsset();
             CHECK(w.status->text().contains("Target changed") && w.savedKey.isEmpty() && library.size()==size);
+            w.tabs->setCurrentIndex(ModelMode);
+            checkEdgeVisibility(w);
             w.loop.quit();
         });
         CHECK(w.run(library).isEmpty());

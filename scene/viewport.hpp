@@ -200,6 +200,8 @@ class Preview : public SelectionView {
     void setEye(QVector3D eye);
     void snapView(int axis, int sign);
     void cameraChanged();
+    bool cameraPending = false;
+    void flushCamera() const;
     void frameObjects(const QSet<int> *items);
     QRect navigationRect() const;
     void frameBounds(QVector3D low, QVector3D high, double minimumDistance, bool selection = false);
@@ -239,7 +241,7 @@ class Preview : public SelectionView {
     void stepCut(int ms,bool skip);
     std::unique_ptr<Preview> setView;
     QMap<QUuid,Object> cutOrigins;
-    void render();
+    void render(bool schedulePaint = true);
     const Scene &visibleScene() const;
     void buildLevel(const Scene &s);
     void updateFeedback(bool interact);

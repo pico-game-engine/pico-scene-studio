@@ -488,11 +488,13 @@ void Preview::updateObjects(const QSet<int> &indices) {
         buildLevel(actors->level);
         return;
     }
-    editorLevel()->invalidateShadows();
     for (int index : indices) {
         const auto &obj=scene.objects.at(index);
         const int slot=mappedIndex(scene,visibleScene(),index);
-        if (slot>=0) syncObject(slot,obj);
+        if (slot>=0) {
+            editorLevel()->invalidateObjectShadow(slot);
+            syncObject(slot,obj);
+        }
     }
     render();
 }
@@ -553,8 +555,17 @@ void Preview::setEye(QVector3D eye) {
     camera.eye = {eye.x(), eye.z()};
     camera.height = eye.y();
 }
+void Preview::flushCamera() const {
+    // Const picking and placement queries also need the latest depth buffer.
+    if (cameraPending) const_cast<Preview *>(this)->render(false);
+}
 void Preview::cameraChanged() {
-    render();
+    // Qt combines update requests. Defer the expensive raster pass as well
+    // during navigation, but keep the pose and linked layout current.
+    if (!isPlaying() && (orbitMouse || liftY || looking)) {
+        cameraPending = true;
+        update();
+    } else render();
     if (changed)
         changed();
 }
@@ -946,7 +957,8 @@ void Preview::step(qint64 frameMs) {
     if (changed)
         changed();
 }
-void Preview::render() {
+void Preview::render(bool schedulePaint) {
+    cameraPending = false;
     if (!game || game->current_level->getEntityCount() != visibleScene().objects.size() || imageRect().isEmpty())
         return;
     // Keep the live level, player pose and actors intact behind a separate camera.
@@ -1001,7 +1013,7 @@ void Preview::render() {
         setView?QSet<int>{}:selection,isPlaying(),gridVisible,shading,world.target.display.monochrome());
     if (isPlaying() && arena) editorLevel()->drawArena(*arena,library);
     lastRenderMs = timer.nsecsElapsed()/1e6;
-    update();
+    if (schedulePaint) update();
 }
 void Preview::resizeEvent(QResizeEvent *event) {
     QWidget::resizeEvent(event);
@@ -1022,6 +1034,7 @@ QRect Preview::imageRect() const {
     return world.target.display.fit(rect());
 }
 QPoint Preview::framePixel(QPointF pixel) const {
+    flushCamera();
     const QRect target = imageRect();
     if (!target.contains(pixel.toPoint()))
         return {-1, -1};
@@ -1079,6 +1092,7 @@ int Preview::objectAt(QPointF pixel) const {
     return hit >= 0 && scene.objects[hit].selectable() ? hit : -2;
 }
 QSet<int> Preview::objectsInRegion(const QPainterPath &path) const {
+    flushCamera();
     QSet<int> hits;
     const QRect target = imageRect();
     if (visiting() || !game || target.isEmpty()) return hits;
@@ -1317,6 +1331,7 @@ void Preview::dragTo(QPointF pixel) {
     moveObject(d.index, {bound(pos.x()), bound(pos.y())}, std::clamp(height, -double(heightLimit), double(heightLimit)));
 }
 void Preview::wheelEvent(QWheelEvent *e) {
+    flushCamera();
     if (isPlaying() && !ending.isEmpty()) { e->accept(); return; }
     if (isPlaying() || startDrag || drag || gizmo.active() || lookPress || liftY || orbitMouse || !game) {
         e->ignore();
@@ -1357,7 +1372,7 @@ void Preview::liftCamera(double y) {
     if (dy == 0)
         return;
     camera.height += 8.0 * dy / imageRect().height();
-    render();
+    cameraChanged();
 }
 void Preview::orbitTo(QPointF pixel) {
     const auto delta = pixel - *orbitMouse;
@@ -1368,6 +1383,7 @@ void Preview::orbitTo(QPointF pixel) {
         const double before=orbitDistance;
         zoomAt(std::exp(std::clamp(delta.y()*.012,-2.,2.)),zoomAnchor,zoomDepth);
         if (pane==Pane::Free) zoomDepth*=orbitDistance/before;
+        return; // zoomAt already notified the linked view.
     } else if (navigation==Navigation::Pan) {
         setEye(view.eye + (-view.right * delta.x() + view.up * delta.y()) * view.unitsPerPixel(orbitDistance));
     } else {
@@ -1430,6 +1446,7 @@ void Preview::mouseReleaseEvent(QMouseEvent *e) {
     }
     if (orbitMouse && e->button() == Qt::MiddleButton) {
         orbitTo(e->position());
+        flushCamera();
         orbitMouse.reset();
         update();
         unsetCursor();
@@ -1438,6 +1455,7 @@ void Preview::mouseReleaseEvent(QMouseEvent *e) {
     }
     if (liftY && (e->button() == Qt::LeftButton || e->button() == Qt::RightButton)) {
         liftCamera(e->position().y());
+        flushCamera();
         liftY.reset();
         unsetCursor();
         e->accept();
@@ -1445,13 +1463,13 @@ void Preview::mouseReleaseEvent(QMouseEvent *e) {
     }
     if (lookPress && e->button() == Qt::RightButton) {
         lookTo(e->position());
+        flushCamera();
         const bool click = !looking;
         lookPress.reset();
         looking = false;
         unsetCursor();
-        const int hit = hitAt(e->position());
         if (click && assetMenu)
-            assetMenu(hit, e->globalPosition().toPoint());
+            assetMenu(hitAt(e->position()), e->globalPosition().toPoint());
         e->accept();
         return;
     }
@@ -1528,6 +1546,7 @@ std::optional<GizmoFrame> Preview::gizmoFrame() const {
     return frame;
 }
 void Preview::paintEvent(QPaintEvent *) {
+    flushCamera();
     QPainter p(this);
     p.fillRect(rect(), QColor("#152026"));
     if (!game)

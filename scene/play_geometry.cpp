@@ -216,6 +216,16 @@ QString encodePlayMesh(const QByteArray &bytes)
     return QString::fromLatin1(qCompress(bytes, 9).toBase64());
 }
 
+QRectF shadowFootprint(QVector3D low, QVector3D high)
+{
+    const auto a = low - sunlight * low.y(), b = low - sunlight * high.y();
+    const auto c = high - sunlight * low.y(), d = high - sunlight * high.y();
+    // Include touching and edge-on bounds in the broad phase.
+    return QRectF(QPointF(std::min(a.x(), b.x()), std::min(a.z(), b.z())),
+                  QPointF(std::max(c.x(), d.x()), std::max(c.z(), d.z())))
+        .adjusted(-epsilon, -epsilon, epsilon, epsilon);
+}
+
 QVector<ShadowPatch> meshShadows(const QVector<PlayFace> &faces)
 {
     QVector<ShadowPatch> result;

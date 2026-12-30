@@ -16,12 +16,22 @@
 #include <QRegion>
 #include <QtMath>
 #include <map>
+#include <set>
 #include <tuple>
+#include <utility>
 
 namespace author {
 struct Canvas::Pane {
-    EditorCamera camera;
+    EditorCamera camera{};
     EditorView renderer;
+    // Keep the existing color, depth and pick buffers together. The mesh and
+    // sets share Qt storage with the document until an edit detaches them.
+    Mesh mesh;
+    QSet<int> marks, isolation;
+    QList<int> visible;
+    qint64 textureKey = 0;
+    ViewportShading shading{};
+    bool grid = false, culling = false;
     QRect bounds;
     QQuaternion orientation;
     int kind = Perspective;
@@ -87,6 +97,50 @@ QPointF Canvas::viewAngles(int kind) const {
         return {yaw, pitch};
     }
 }
+// A projected edge is linear in reciprocal depth in perspective. Use the
+// same sample position, tolerance and interpolation for ink and picking.
+static bool edgeVisible(const EditorCamera &cam, const EditorView &r, QPointF pixel,
+                        float a, float b, double t, double tolerance) {
+    const double z = cam.orthographic ? a*(1-t) + b*t : 1 / ((1-t)/a + t/b);
+    return z <= r.depthAt(pixel.toPoint()) + tolerance;
+}
+
+static bool clipNear(V &a, V &b, float nearDepth) {
+    if (a.z() < nearDepth && b.z() < nearDepth) return false;
+    if (a.z() < nearDepth || b.z() < nearDepth) {
+        V cut = a + (b-a)*((nearDepth-a.z())/(b.z()-a.z()));
+        cut.setZ(nearDepth);
+        if (a.z() < nearDepth) a = cut;
+        else b = cut;
+    }
+    return true;
+}
+
+template<class Draw>
+static void visibleSpans(const EditorCamera &cam, const EditorView &r, QPointF u, QPointF v,
+                         float a, float b, double tolerance, bool xray, Draw draw) {
+    const QPointF delta = v-u;
+    double enter, leave;
+    if (!cam.clipLine(u,delta,enter,leave)) return;
+    if (xray) {
+        draw(QLineF(u+enter*delta,u+leave*delta));
+        return;
+    }
+    // Sample at most one pixel apart, and batch consecutive visible samples.
+    const int count = qMax(1, qCeil((leave-enter)*qMax(std::abs(delta.x()),std::abs(delta.y()))));
+    const double step = (leave-enter)/count;
+    int first = -1;
+    for (int i=0; i<=count; ++i) {
+        const double t = enter + (i+.5)*step;
+        if (i<count && edgeVisible(cam,r,u+t*delta,a,b,t,tolerance)) {
+            if (first<0) first=i;
+        } else if (first>=0) {
+            draw(QLineF(u+(enter+first*step)*delta,u+(enter+i*step)*delta));
+            first=-1;
+        }
+    }
+}
+
 void Canvas::drawModel(QPainter &p, QRect area, int index, int kind, const Mesh &m, const QImage &tex) {
     if (area.width() < 2 || area.height() < 2) return;
     if (!panes[index]) panes[index] = std::make_shared<Pane>();
@@ -100,8 +154,7 @@ void Canvas::drawModel(QPainter &p, QRect area, int index, int kind, const Mesh 
     auto q = QQuaternion::fromEulerAngles(-angles.y(), angles.x(), 0);
     V forward = q.rotatedVector({0, 0, -1}), right = q.rotatedVector({1, 0, 0}), up = q.rotatedVector({0, 1, 0});
     float size = span * qMax(1., double(area.height()) / area.width());
-    auto &cam = pane.camera;
-    cam = {center - forward * size * 1.35, right,     up,          forward, area.size(),
+    const EditorCamera cam = {center - forward * size * 1.35, right,     up,          forward, area.size(),
            kind ? size : 1.f / 1.35f,      kind != 0, size * .001f};
     auto project = [&](V pt) { return cam.project(cam.toView(pt)); };
     const bool shaping = w.showingShape();
@@ -111,33 +164,51 @@ void Canvas::drawModel(QPainter &p, QRect area, int index, int kind, const Mesh 
     p.setClipRect(area);
     p.translate(area.topLeft());
     float unit = std::pow(10., std::round(std::log10(span / 24)));
-    r.beginAsset(cam, shading, w.grid->isChecked() ? unit : 0);
-    QList<int> visible;
-    visible.reserve(m.size());
-    for (int i = 0; i < m.size(); i++) {
-        if (w.mode() == ModelMode && !s.isolation.isEmpty() && !s.isolation.contains(i)) continue;
-        auto &t = m[i];
-        V a = t.v[0].p, b = t.v[1].p, c = t.v[2].p;
-        if (w.culling->isChecked() && V::dotProduct(t.normal(), cam.orthographic ? -forward : cam.eye - a) <= 0)
-            continue;
-        float uv[6];
-        for (int j = 0; j < 3; j++) {
-            uv[j * 2] = t.v[j].uv.x();
-            uv[j * 2 + 1] = t.v[j].uv.y();
+    const bool grid = w.grid->isChecked(), cull = w.culling->isChecked();
+    const auto isolation = w.mode()==ModelMode ? s.isolation : QSet<int>{};
+    QSet<int> marks;
+    if (w.mode()==AnimationMode) {
+        if (s.part>0)
+            for (int i=0; i<m.size(); ++i)
+                if (m[i].owner==s.part) marks.insert(i);
+    } else if (w.mode()==ModelMode && pick.mode!=Model && pick.mode<Edges) marks=selected;
+
+    // A format conversion can create a new QImage on every paint. Track the
+    // source revision so unchanged textured meshes also reuse the raster.
+    const auto textureKey = tex.isNull() ? 0 : s.doc.texture.cacheKey();
+    const bool reuse = pane.camera==cam && pane.mesh.isSharedWith(m) &&
+        pane.shading==shading && pane.grid==grid && pane.culling==cull &&
+        pane.isolation==isolation && pane.marks==marks && pane.textureKey==textureKey;
+    if (!reuse) {
+        pane.camera=cam;
+        pane.mesh=m;
+        pane.shading=shading;
+        pane.grid=grid;
+        pane.culling=cull;
+        pane.isolation=isolation;
+        pane.marks=marks;
+        pane.textureKey=textureKey;
+        r.beginAsset(cam, shading, grid ? unit : 0);
+        pane.visible.clear();
+        pane.visible.reserve(m.size());
+        for (int i=0; i<m.size(); ++i) {
+            if (!isolation.isEmpty() && !isolation.contains(i)) continue;
+            const auto &t=m[i];
+            V a=t.v[0].p, b=t.v[1].p, c=t.v[2].p;
+            if (cull && V::dotProduct(t.normal(),cam.orthographic ? -forward : cam.eye-a)<=0) continue;
+            float uv[6];
+            for (int j=0; j<3; ++j) {
+                uv[j*2]=t.v[j].uv.x();
+                uv[j*2+1]=t.v[j].uv.y();
+            }
+            pane.visible.append(i);
+            r.assetFace(i,a,b,c,uv,t.color,tex,marks.contains(i));
         }
-        visible.append(i);
-        bool mark = w.mode() == AnimationMode ? t.owner == s.part && s.part > 0
-                                              : selected.contains(i) && pick.mode != Model && pick.mode < Edges && w.mode() != TextureMode;
-        r.assetFace(i, a, b, c, uv, t.color, tex, mark);
+        r.finishWireframe();
     }
-    r.finishWireframe();
-    p.drawImage(0, 0, r.image());
-    if(w.mode()==ModelMode && pick.mode<Edges)r.paintSelection(p,r.image().rect(),selected,true);
-    if(w.mode()==AnimationMode && s.part>0) {
-        QSet<int> faces;
-        for(int i:visible)if(m[i].owner==s.part)faces.insert(i);
-        r.paintSelection(p,r.image().rect(),faces,true);
-    }
+    p.drawImage(0,0,r.image());
+    if (w.mode()==ModelMode && pick.mode<Edges) r.paintSelection(p,r.image().rect(),selected,true);
+    if (w.mode()==AnimationMode && s.part>0) r.paintSelection(p,r.image().rect(),marks,true);
     p.setRenderHint(QPainter::Antialiasing);
     // A vertex can occur in many triangle corners, including UV seams.
     // Merge only the display records. Picking still uses the original IDs.
@@ -145,28 +216,49 @@ void Canvas::drawModel(QPainter &p, QRect area, int index, int kind, const Mesh 
     using Position=std::tuple<float,float,float>;
     auto position=[](V v) { return Position{v.x(),v.y(),v.z()}; };
     std::map<Position,Marker> markers;
-    std::map<std::pair<Position,Position>,QLineF> markedEdges;
+    std::set<std::pair<Position,Position>> markedEdges;
+    QList<QLineF> lines;
     const bool vertices=pick.mode==Vertices || w.pickVertex->isChecked();
     QList<QPair<QLineF,QColor>> findings;
     QList<QPointF> duplicateMarkers;
-    for (int i : visible) {
-        auto &t = m[i];
-        if (std::any_of(std::begin(t.v), std::end(t.v),
-                        [&](Corner v) { return cam.toView(v.p).z() < cam.nearDepth; }))
-            continue;
-        if (w.normals->isChecked()) {
-            V mid = (t.v[0].p + t.v[1].p + t.v[2].p) / 3;
-            p.setPen(QPen(QColor("#50e4ff"), 1.4));
-            p.drawLine(project(mid), project(mid + t.normal() * size * .07));
+    const bool diagnostics = w.mode()==ModelMode && w.diagnostics->isChecked() && !s.generating();
+    const bool normals = w.normals->isChecked(), lengths = w.lengths->isChecked();
+    const bool xray = w.xray->isChecked();
+    for (int i : std::as_const(pane.visible)) {
+        const auto &t=m[i];
+        const bool chosen=selected.contains(i);
+        const bool edges=t.wire || pick.mode==Edges || (chosen && pick.mode!=Model && pick.mode!=Vertices);
+        if (!vertices && !edges && !normals && !diagnostics && !(lengths && chosen)) continue;
+        V view[3];
+        for (int j=0;j<3;++j) view[j]=cam.toView(t.v[j].p);
+        if (normals) {
+            V mid=(t.v[0].p+t.v[1].p+t.v[2].p)/3;
+            V start=cam.toView(mid), end=cam.toView(mid+t.normal()*size*.07);
+            if (clipNear(start,end,cam.nearDepth)) {
+                p.setPen(QPen(QColor("#50e4ff"),1.4));
+                p.drawLine(cam.project(start),cam.project(end));
+            }
         }
-        bool chosen = selected.contains(i);
-        for (int j = 0; j < 3; j++) {
-            auto a = t.v[j].p, b = t.v[(j + 1) % 3].p;
-            auto u = project(a), v = project(b);
-            if (w.mode()==ModelMode && w.diagnostics->isChecked() && !s.generating()) {
+        for (int j=0;j<3;++j) {
+            auto a=t.v[j].p, b=t.v[(j+1)%3].p;
+            const bool corner = pick.mode==Vertices || pick.mode==Edges;
+            const bool marked = corner ? pick.items.contains(i*3+j) : chosen && pick.mode!=Model;
+            V start=view[j], end=view[(j+1)%3];
+            if (vertices && start.z()>=cam.nearDepth) {
+                const auto pixel=cam.project(start);
+                if (xray || start.z()<=r.depthAt(pixel.toPoint())+span*.01) {
+                    auto &marker=markers.try_emplace(position(a),Marker{pixel}).first->second;
+                    if (marked && marker.selected<0) marker.selected=i*3+j;
+                }
+            }
+            if (!(edges || diagnostics || (lengths && chosen)) || !clipNear(start,end,cam.nearDepth)) continue;
+            const auto u=cam.project(start), v=cam.project(end);
+            if (diagnostics) {
                 const auto &report=w.report;
-                if (j==0 && (report.duplicates.contains(i) || report.degenerate.contains(i)))
-                    duplicateMarkers << project((a+b+t.v[2].p)/3);
+                if (j==0 && (report.duplicates.contains(i) || report.degenerate.contains(i))) {
+                    auto mid=cam.toView((a+b+t.v[2].p)/3);
+                    if (mid.z()>=cam.nearDepth) duplicateMarkers << cam.project(mid);
+                }
                 QColor issue;
                 if (report.boundary.contains(3*i+j) || report.nonManifold.contains(3*i+j)) issue=QColor("#ff4040");
                 else if (report.degenerate.contains(i) || report.duplicates.contains(i)) issue=QColor("#ff60db");
@@ -174,35 +266,26 @@ void Canvas::drawModel(QPainter &p, QRect area, int index, int kind, const Mesh 
                 else if (report.detached.contains(i)) issue=QColor("#42eaff");
                 if (issue.isValid()) findings.append({QLineF(u,v),issue});
             }
-            bool corner = pick.mode == Vertices || pick.mode == Edges;
-            bool marked = corner ? pick.items.contains(i * 3 + j) : chosen && pick.mode != Model;
-            bool front = w.xray->isChecked() ||
-                         cam.toView((a + b) * .5).z() <= r.depthAt(((u + v) * .5).toPoint()) + size * .01;
-            if (front && (t.wire || (marked && pick.mode != Vertices) || pick.mode == Edges)) {
-                if (marked && pick.mode==Edges) {
+            if (edges) {
+                const bool highlight=marked && pick.mode==Edges;
+                bool draw=true;
+                if (highlight) {
                     auto first=position(a),last=position(b);
                     if (first>last) std::swap(first,last);
-                    markedEdges.emplace(std::make_pair(first,last),QLineF(u,v));
-                } else {
-                    p.setPen(QPen(marked ? QColor("#ffc24a") : QColor("#446679"), marked ? 2 : 1));
-                    p.drawLine(u,v);
-                }
+                    draw=markedEdges.emplace(first,last).second;
+                } else p.setPen(QPen(marked ? QColor("#ffc24a") : QColor("#446679"),marked ? 2 : 1));
+                if (draw) visibleSpans(cam,r,u,v,start.z(),end.z(),span*.01,xray,[&](QLineF line) {
+                    if (highlight) lines.append(line);
+                    else p.drawLine(line);
+                });
             }
-            if (front && w.lengths->isChecked() && chosen) {
+            if (lengths && chosen && (xray || edgeVisible(cam,r,(u+v)*.5,start.z(),end.z(),.5,span*.01))) {
                 p.setPen(Qt::white);
-                p.drawText((u + v) * .5, QString::number((b - a).length(), 'g', 3));
-            }
-            if (vertices && (w.xray->isChecked() ||
-                    cam.toView(a).z()<=r.depthAt(u.toPoint())+size*.01)) {
-                auto &marker=markers.try_emplace(position(a),Marker{u}).first->second;
-                if (marked && marker.selected<0) marker.selected=i*3+j;
+                p.drawText((u+v)*.5,QString::number((b-a).length(),'g',3));
             }
         }
     }
-    if (!markedEdges.empty()) {
-        QList<QLineF> lines;
-        lines.reserve(markedEdges.size());
-        for (const auto &entry:markedEdges) lines.append(entry.second);
+    if (!lines.isEmpty()) {
         p.setPen(QPen(QColor("#142331"),5,Qt::SolidLine,Qt::RoundCap));
         p.drawLines(lines);
         p.setPen(QPen(QColor("#ffd061"),3,Qt::SolidLine,Qt::RoundCap));
@@ -419,7 +502,9 @@ void Canvas::paintEvent(QPaintEvent *) {
     auto &doc = w.state.doc;
     auto m = w.mode() == AnimationMode ? doc.posed(w.state.pose)
            : w.showingShape() && w.shape->error.isEmpty() ? w.shape->mesh : doc.mesh;
-    QImage tex = doc.texture.convertToFormat(QImage::Format_RGB16);
+    QImage tex;
+    if (shading==ViewportShading::Textured || shading==ViewportShading::TexturedEdges)
+        tex=doc.texture.convertToFormat(QImage::Format_RGB16);
     if (view == Quad) {
         for (int i = 0; i < 4; i++) {
             int x = area.width() / 2, y = area.height() / 2;
@@ -561,8 +646,12 @@ void Canvas::mousePressEvent(QMouseEvent *e) {
                 float best = 12;
                 for (int k = 0; k < m.size() * 3; k++) {
                     if (w.mode() == ModelMode && !s.isolation.isEmpty() && !s.isolation.contains(k / 3)) continue;
-                    V a = cam.toView(m[k / 3].v[k % 3].p), b = cam.toView(m[k / 3].v[(k + 1) % 3].p);
-                    if (a.z() < cam.nearDepth || b.z() < cam.nearDepth) continue;
+                    const auto &faceData = m.at(k / 3);
+                    V a = cam.toView(faceData.v[k % 3].p), b = cam.toView(faceData.v[(k + 1) % 3].p);
+                    if (targeting || pick.mode==Vertices) {
+                        if (a.z()<cam.nearDepth) continue;
+                        b=a;
+                    } else if (!clipNear(a,b,cam.nearDepth)) continue;
                     QPointF u = cam.project(a), ab = cam.project(b) - u;
                     double t =
                         targeting || pick.mode == Vertices
@@ -572,8 +661,7 @@ void Canvas::mousePressEvent(QMouseEvent *e) {
                     auto p = u + t * ab;
                     float dist = QLineF(p, local).length();
                     if (dist >= best) continue;
-                    float z = cam.orthographic ? a.z() * (1 - t) + b.z() * t : 1 / ((1 - t) / a.z() + t / b.z());
-                    if (!w.xray->isChecked() && z > pane.renderer.depthAt(p.toPoint()) + span * .01) continue;
+                    if (!w.xray->isChecked() && !edgeVisible(cam,pane.renderer,p,a.z(),b.z(),t,span*.01)) continue;
                     best = dist;
                     face = k / 3;
                     corner = k % 3;

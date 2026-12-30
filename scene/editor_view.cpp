@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <utility>
 
 namespace {
 QRgb rgb565(quint16 v) { return qRgb((v >> 11) * 255 / 31, ((v >> 5) & 63) * 255 / 63, (v & 31) * 255 / 31); }
@@ -95,7 +96,7 @@ void EditorView::grid(bool visible, bool backgroundOnly) {
             const float depth = -originY / dy;
             if (depth < camera.nearDepth)
                 continue;
-            auto world = camera.eye + (camera.orthographic ? ray + camera.forward * (depth - 1) : ray * depth);
+            const auto origin = camera.eye + (camera.orthographic ? ray + camera.forward * (depth - 1) : ray * depth);
             const float pixel = camera.unitsPerPixel(depth);
             const auto step = camera.right * pixel;
             const auto across =
@@ -107,7 +108,9 @@ void EditorView::grid(bool visible, bool backgroundOnly) {
             const float rowWidthX = footprint(step.x(), across.x());
             const float rowWidthZ = footprint(step.z(), across.z());
             const float shearPerPixel = unit * camera.up.y() * pixel / dy;
-            for (int x = 0; x < width; ++x, world += step) {
+            for (int x = 0; x < width; ++x) {
+                // Adding tiny steps to a large world coordinate drifts at high zoom.
+                const auto world = origin + step * float(x);
                 if (std::abs(world.x()) > worldRadius || std::abs(world.z()) > worldRadius)
                     continue;
                 if (groundDepth) groundDepth[x] = floorDepth;
@@ -129,11 +132,11 @@ void EditorView::grid(bool visible, bool backgroundOnly) {
             }
         }
     };
-    if (!backgroundOnly || width*height<120000) {
+    if (qint64(width)*height < 120000) {
         drawRows(0,height);
         return;
     }
-    // Render perspective construction grids in bands. Keep drawing on
+    // Render color and ground depth in disjoint row bands. Keep drawing on
     // this thread if the pool is busy. No work outlives the current pane.
     auto *pool=QThreadPool::globalInstance();
     const int limit=qMin(8,pool->maxThreadCount());
@@ -152,10 +155,10 @@ void EditorView::grid(bool visible, bool backgroundOnly) {
     done.acquire(workers);
 }
 
-void EditorView::wireEdge(QPointF a, QPointF b, bool selected) const {
-    // Limit projected coordinates before handing near-camera geometry to the Qt rasterizer.
-    const QPointF delta = b - a;
-    double enter = 0., leave = 1.;
+bool EditorCamera::clipLine(QPointF a, QPointF delta, double &enter, double &leave) const {
+    // Limit projected coordinates before rasterizing or sampling near-camera geometry.
+    enter = 0.;
+    leave = 1.;
     auto clip = [&](double start, double step, int extent) {
         if (step == 0.) return start >= 0. && start <= extent;
         double low = -start / step, high = (extent - start) / step;
@@ -164,7 +167,13 @@ void EditorView::wireEdge(QPointF a, QPointF b, bool selected) const {
         leave = std::min(leave, high);
         return enter <= leave;
     };
-    if (clip(a.x(), delta.x(), color.width()) && clip(a.y(), delta.y(), color.height()))
+    return clip(a.x(), delta.x(), size.width()) && clip(a.y(), delta.y(), size.height());
+}
+
+void EditorView::wireEdge(QPointF a, QPointF b, bool selected) const {
+    const QPointF delta = b - a;
+    double enter, leave;
+    if (camera.clipLine(a, delta, enter, leave))
         (selected ? selectedLines : wireLines).append(QLineF(a + enter * delta, a + leave * delta));
 }
 
@@ -218,6 +227,7 @@ void EditorView::raster(Vertex a, Vertex b, Vertex c, const Surface &s, FaceEdge
     const auto [top, bottom] = bounds(p.y(), ab.y(), ac.y(), color.height());
     if (left >= right || top >= bottom) return;
     if (assetBounds) *assetBounds |= QRect(left,top,right-left,bottom-top);
+    else if (s.selected) selectedBounds |= QRect(left,top,right-left,bottom-top);
     const bool outline = shading == ViewportShading::TexturedEdges && !s.shadow;
     // Screen-space barycentric weights give a constant-width ink line inside a visible face.
     double edgeA = -1., edgeB = -1., edgeC = -1.;
@@ -241,13 +251,19 @@ void EditorView::raster(Vertex a, Vertex b, Vertex c, const Surface &s, FaceEdge
                          left, top, right, bottom);
         return;
     }
+    // Reject samples outside each edge before dividing by the triangle area.
+    const double sign = area < 0 ? -1. : 1.;
+    const double tolerance = -1e-7 * std::abs(area);
     for (int y = top; y < bottom; ++y) {
         auto *row = reinterpret_cast<QRgb *>(color.scanLine(y));
         const int base = y * color.width();
+        const double dy = y + .5 - p.y();
+        const double bx = dy * ac.x(), cx = dy * ab.x();
         for (int x = left; x < right; ++x) {
-            const double dx = x + .5 - p.x(), dy = y + .5 - p.y();
-            double wb = (dx * ac.y() - dy * ac.x()) / area, wc = (ab.x() * dy - ab.y() * dx) / area,
-                   wa = 1 - wb - wc;
+            const double dx = x + .5 - p.x();
+            const double bWeight = dx * ac.y() - bx, cWeight = cx - dx * ab.y();
+            if (sign*bWeight < tolerance || sign*cWeight < tolerance) continue;
+            double wb = bWeight / area, wc = cWeight / area, wa = 1 - wb - wc;
             if (std::min({wa, wb, wc}) < -1e-7)
                 continue;
             const bool edgePixel = outline && (wa <= edgeA || wb <= edgeB || wc <= edgeC);
@@ -277,6 +293,12 @@ void EditorView::raster(Vertex a, Vertex b, Vertex c, const Surface &s, FaceEdge
             }
             if (depth >= depths[i])
                 continue;
+            // Wireframe needs coverage and depth for picking, including sprite masks.
+            if (wire && !s.sprite) {
+                ids[i] = s.object;
+                depths[i] = depth;
+                continue;
+            }
             QRgb rgb = s.tint;
             if (s.texture || s.sprite) {
                 const QPointF uv = a.uv * wa + b.uv * wb + c.uv * wc;
@@ -338,6 +360,8 @@ void EditorView::drawFace(QVector3D a, QVector3D b, QVector3D c, const float *uv
 }
 
 void EditorView::beginLayout(const EditorCamera &view, ViewportShading mode) {
+    outline.reset();
+    selectedBounds = {};
     assetBounds.reset();
     camera = view;
     shading = mode;
@@ -361,10 +385,7 @@ void EditorView::beginAsset(const EditorCamera &view, ViewportShading mode, floa
     if (camera.orthographic) camera.span /= gridUnit;
     // Grid pixels depend only on the pane camera in grid units. Keep the
     // pick and depth buffers fresh even when the background is unchanged.
-    const bool sameView=camera.size==gridCamera.size && camera.eye==gridCamera.eye &&
-        camera.forward==gridCamera.forward && camera.right==gridCamera.right && camera.up==gridCamera.up &&
-        camera.orthographic==gridCamera.orthographic && camera.span==gridCamera.span &&
-        camera.nearDepth==gridCamera.nearDepth;
+    const bool sameView = camera == gridCamera;
     if (sameView && !assetGrid.isNull()) {
         std::memcpy(color.bits(),assetGrid.constBits(),color.sizeInBytes());
     } else {
@@ -448,27 +469,30 @@ void EditorView::paint(Game *, Polygon &p) const {
 void EditorView::paintSelection(QPainter &p,const QRect &target,const QSet<int> &items,bool merge) const {
     const int w=color.width(),h=color.height();
     if(items.isEmpty() || target.isEmpty() || !w || !h || ids.size()!=w*h)return;
-    const int last=*std::max_element(items.begin(),items.end());
-    if(last<0)return;
-    QBitArray chosen(last+1);
-    for(int id:items)if(id>=0)chosen.setBit(id);
-    QVector<QLine> edges;
-    // Include a sentinel row and column so silhouettes touching a bound close.
-    const QRect scan=assetBounds.value_or(color.rect());
-    if (scan.isEmpty()) return;
-    QVector<int> above(w,-1);
-    for(int y=scan.top();y<=scan.bottom()+1;++y) {
-        int left=-1;
-        for(int x=scan.left();x<=scan.right()+1;++x) {
-            const int id=x<=scan.right() && y<=scan.bottom()?ids.at(y*w+x):-1;
-            const int here=id>=0 && id<=last && chosen.testBit(id)?(merge?0:id):-1;
-            if(here!=left)edges.append(QLine(x,y,x,y+1));
-            if(x<=scan.right() && here!=above[x]) {
-                edges.append(QLine(x,y,x+1,y));
-                above[x]=here;
+    if (!outline || outline->merge != merge || outline->items != items) {
+        const int last=*std::max_element(items.begin(),items.end());
+        if(last<0)return;
+        QBitArray chosen(last+1);
+        for(int id:items)if(id>=0)chosen.setBit(id);
+        QVector<QLine> edges;
+        // Include a sentinel row and column so silhouettes touching a bound close.
+        const QRect scan=assetBounds.value_or(items == selection ? selectedBounds : color.rect());
+        if (scan.isEmpty()) return;
+        QVector<int> above(w,-1);
+        for(int y=scan.top();y<=scan.bottom()+1;++y) {
+            int left=-1;
+            for(int x=scan.left();x<=scan.right()+1;++x) {
+                const int id=x<=scan.right() && y<=scan.bottom()?ids.at(y*w+x):-1;
+                const int here=id>=0 && id<=last && chosen.testBit(id)?(merge?0:id):-1;
+                if(here!=left)edges.append(QLine(x,y,x,y+1));
+                if(x<=scan.right() && here!=above[x]) {
+                    edges.append(QLine(x,y,x+1,y));
+                    above[x]=here;
+                }
+                left=here;
             }
-            left=here;
         }
+        outline.emplace(Outline{items,merge,std::move(edges)});
     }
     p.save();
     p.translate(target.topLeft());
@@ -476,7 +500,7 @@ void EditorView::paintSelection(QPainter &p,const QRect &target,const QSet<int> 
     for(bool shadow:{true,false}) {
         QPen pen(shadow?QColor("#101b22"):canvas_feedback::selected,shadow?4:2);
         pen.setCosmetic(true);
-        p.setPen(pen);p.drawLines(edges);
+        p.setPen(pen);p.drawLines(outline->edges);
     }
     p.restore();
 }
@@ -494,32 +518,53 @@ void EditorView::update(Game *game) {
 }
 
 void EditorView::prepareRoomShadows(const Scene &scene, const Library &library) {
+    const bool incremental = !shadowsDirty && useRoomShadows;
     shadowsDirty = false;
-    roomShadows.clear();
+    auto changed = std::exchange(changedShadows, {});
     useRoomShadows = std::all_of(scene.objects.cbegin(), scene.objects.cend(), [&](const Object &object) {
         return object.terrain || library.constFind(object.asset)->roomMesh();
     });
+    if (!incremental || !useRoomShadows) roomShadows.clear();
     if (!useRoomShadows) return;
+
+    // Drop both sides of old interactions. Only objects overlapping the moved
+    // geometry in sunlight space can participate in new ones, even off camera.
+    auto affected = [&](const ShadowPatch &patch) {
+        return changed.contains(patch.caster) || changed.contains(patch.receiver);
+    };
+    auto footprint = [&](int i) {
+        const auto *e = getEntity(i);
+        return shadowFootprint(point(e->aabb_min), point(e->aabb_max));
+    };
+    QRectF region;
+    if (incremental) {
+        roomShadows.removeIf(affected);
+        for (int i : changed) region |= footprint(i);
+    }
     QVector<PlayFace> faces;
-    QVector<int> owners;
     for (int i = 0; i < scene.objects.size(); ++i) {
         if (hiddenObjects.contains(i) || scene.objects[i].terrain) continue;
+        if (incremental && !region.intersects(footprint(i))) continue;
         const auto *mesh = getEntity(i)->sprite_3d;
         for (int t = 0; t < mesh->getTriangleCount(); ++t) {
             Triangle3D f;
             if (!mesh->getWorldTriangle(t, f)) continue;
             faces.append({{QVector3D(f.x1,f.y1,f.z1), QVector3D(f.x2,f.y2,f.z2),
-                           QVector3D(f.x3,f.y3,f.z3)}, f.color});
-            owners.append(i);
+                           QVector3D(f.x3,f.y3,f.z3)}, f.color, i});
         }
     }
-    roomShadows = meshShadows(faces);
-    for (auto &patch : roomShadows)
-        if (patch.receiver >= 0) patch.receiver = owners[patch.receiver];
+    auto patches = meshShadows(faces);
+    for (auto &patch : patches)
+        if (patch.receiver >= 0) patch.receiver = faces.at(patch.receiver).owner;
+    if (!incremental) roomShadows = std::move(patches);
+    else for (const auto &patch : std::as_const(patches))
+        if (affected(patch)) roomShadows.append(patch);
 }
 
 void EditorView::drawScene(Game &game, const Scene &scene, const Library &library, const EditorCamera &view,
                            const QSet<int> &selected, bool playing, bool gridVisible, ViewportShading display, bool monochrome) {
+    outline.reset();
+    selectedBounds = {};
     assetBounds.reset();
     shading = playing ? ViewportShading::Textured : display;
     const bool shadows = scene.shadows && shading != ViewportShading::Wireframe;
@@ -545,7 +590,7 @@ void EditorView::drawScene(Game &game, const Scene &scene, const Library &librar
     }
     if (GpuRaster::enabled() && GpuRaster::instance().begin(camera.size))
         gpuFrame = &GpuRaster::instance();
-    if (shadows && shadowsDirty) prepareRoomShadows(scene, library);
+    if (shadows && (shadowsDirty || !changedShadows.isEmpty())) prepareRoomShadows(scene, library);
     if (shadows && !useRoomShadows) {
         for (int i = 0; i < scene.objects.size(); ++i) {
             if (hiddenObjects.contains(i)) continue;

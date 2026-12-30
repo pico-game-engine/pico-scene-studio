@@ -1,5 +1,6 @@
 #pragma once
 #include <QTextStream>
+#include <QRectF>
 #include <QVector3D>
 #include <QVector>
 #include <array>
@@ -20,5 +21,6 @@ QString encodePlayMesh(const QByteArray &bytes);
 void writePageShape(QTextStream &out,const QVector3D &low,const QVector3D &high,const QByteArray &faces);
 void writeCollider(QTextStream &out,float x,float z,float height,const QVector3D &low,
                    const QVector3D &high,const QByteArray &faces);
+QRectF shadowFootprint(QVector3D low, QVector3D high);
 QVector<ShadowPatch> meshShadows(const QVector<PlayFace> &faces);
 void writePlayGeometry(QTextStream &out, const QVector<PlayFace> &faces, bool shadows);

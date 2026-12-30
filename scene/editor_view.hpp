@@ -19,6 +19,11 @@ struct EditorCamera {
     float span; // Vertical span at the orbit pivot (orthographic), or depth multiplier (perspective).
     bool orthographic;
     float nearDepth = .05f;
+    bool operator==(const EditorCamera &other) const {
+        return size==other.size && eye==other.eye && forward==other.forward && right==other.right &&
+               up==other.up && orthographic==other.orthographic && span==other.span && nearDepth==other.nearDepth;
+    }
+    bool clipLine(QPointF start, QPointF delta, double &enter, double &leave) const;
     QVector3D toView(QVector3D point) const;
     QPointF project(QVector3D view) const;
     float unitsPerPixel(float depth) const;
@@ -30,7 +35,10 @@ class EditorView : public pico_studio::v4::ShadowLevel {
     using ShadowLevel::ShadowLevel;
     void update(Game *game) override;
     QSet<int> hiddenObjects;
-    void invalidateShadows() { shadowsDirty = true; }
+    void invalidateShadows() { shadowsDirty = true; changedShadows.clear(); }
+    void invalidateObjectShadow(int index) {
+        if (!shadowsDirty) changedShadows.insert(index);
+    }
     void drawScene(Game &game, const Scene &scene, const Library &library, const EditorCamera &camera,
                    const QSet<int> &selected, bool playing, bool gridVisible,
                    ViewportShading shading = ViewportShading::Textured, bool monochrome = false);
@@ -75,6 +83,7 @@ class EditorView : public pico_studio::v4::ShadowLevel {
     void prepareRoomShadows(const Scene &scene, const Library &library);
     bool shadowsDirty = true;
     bool useRoomShadows = false;
+    QSet<int> changedShadows;
     QVector<ShadowPatch> roomShadows;
     mutable QBitArray shadedPixels;
     EditorCamera camera;
@@ -82,6 +91,13 @@ class EditorView : public pico_studio::v4::ShadowLevel {
     QImage assetGrid;
     // Unset for scene and layout rendering, which also draw non-mesh objects.
     mutable std::optional<QRect> assetBounds;
+    mutable QRect selectedBounds;
+    struct Outline {
+        QSet<int> items;
+        bool merge;
+        QVector<QLine> edges;
+    };
+    mutable std::optional<Outline> outline;
     QSet<int> selection;
     GpuRaster *gpuFrame = nullptr;
     bool playCamera = false;
