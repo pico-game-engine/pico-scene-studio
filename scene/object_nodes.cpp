@@ -26,12 +26,12 @@
 
 using namespace studio_nodes;
 
-static QString propLabel(const Scene &scene, int i)
+static QString propLabel(const Scene &scene, const Library &library, int i)
 {
     if (i < 0 || i >= scene.objects.size())
         return "Missing prop";
     const auto &o = scene.objects.at(i);
-    return QString("%1 #%2").arg(o.instanceName.isEmpty() ? o.asset : o.instanceName).arg(i + 1);
+    return QString("%1 #%2").arg(asset_names::object(library,o)).arg(i + 1);
 }
 
 struct ObjectNodes::Projection
@@ -59,7 +59,7 @@ struct ObjectNodes::Projection
     }
 };
 
-QString itemWarning(const Scene &scene, const QJsonArray &rules, bool standalone)
+QString itemWarning(const Scene &scene, const QJsonArray &rules, bool standalone, const Library &library)
 {
     const auto issue = scene.checkTargets(rules);
     if (!issue.isEmpty())
@@ -87,9 +87,9 @@ QString itemWarning(const Scene &scene, const QJsonArray &rules, bool standalone
     {
         const auto &ev = scene.objects[i].event;
         if (standalone && !ev.destination.isEmpty())
-            return QString("Standalone scene · clear Go to scene on %1 #%2").arg(scene.objects[i].asset).arg(i + 1);
+            return QString("Standalone scene · clear Go to scene on %1 #%2").arg(asset_names::object(library,scene.objects[i])).arg(i + 1);
         if (!ev.trigger.isEmpty() && !ev.required.isEmpty() && !sources.contains(ev.required))
-            return QString("No local source for “%1” · needed by %2 #%3").arg(ev.required, scene.objects[i].asset).arg(i + 1);
+            return QString("No local source for “%1” · needed by %2 #%3").arg(ev.required, asset_names::object(library,scene.objects[i])).arg(i + 1);
     }
     for (int i = 0; i < rules.size(); ++i)
     {
@@ -508,7 +508,7 @@ void ObjectNodes::updateLinks()
         if (!source && !consumer)
             continue;
         QString label = source ? "Given by " : "Used by ";
-        label += propLabel(scene, i);
+        label += propLabel(scene, library, i);
         menu->addAction(label, this, [this, i]
                         {if (selectObject) selectObject(i); });
         linkedIndex = i;
@@ -630,8 +630,8 @@ void ObjectNodes::updateState()
     finish->setEnabled(active && event.openTarget.isNull());
     message->setEnabled(active);
     if (projection && !projection->warning)
-        projection->warning = itemWarning(scene, scene.rules, manifest.isEmpty());
-    QString hint = projection ? *projection->warning : itemWarning(scene, scene.rules, manifest.isEmpty());
+        projection->warning = itemWarning(scene, scene.rules, manifest.isEmpty(), library);
+    QString hint = projection ? *projection->warning : itemWarning(scene, scene.rules, manifest.isEmpty(), library);
     if (!event.destination.isEmpty() && manifest.isEmpty())
         hint = "Standalone scene · choose Stay here to remove the project link.";
     if (hint.isEmpty())
@@ -671,7 +671,7 @@ bool ObjectNodes::install(ObjectEvent next, const QJsonObject &data)
                             "Replace this prop’s event and its linked rules? " + behaviorSummary(plan),
                             QMessageBox::Ok | QMessageBox::Cancel, this);
         confirm.setDefaultButton(QMessageBox::Cancel);
-        confirm.setDetailedText(next.trigger + " " + next.prompt + " " + next.message + "\n" + behaviorDetails(scene, plan));
+        confirm.setDetailedText(next.trigger + " " + next.prompt + " " + next.message + "\n" + behaviorDetails(scene, library, plan));
         if (confirm.exec() != QMessageBox::Ok || !original.lock() || original.lock() != target.lock())
             return false;
     }
@@ -796,7 +796,7 @@ void ObjectNodes::refreshGraph(bool reset)
         if (!event.openTarget.isNull())
         {
             const int i = scene.objectIndex(event.openTarget);
-            add("open", i < 0 ? "Missing target" : propLabel(scene, i) + QString(" · %1 s").arg(event.openSeconds));
+            add("open", i < 0 ? "Missing target" : propLabel(scene, library, i) + QString(" · %1 s").arg(event.openSeconds));
         }
         if (scene.arena)
         {
@@ -856,7 +856,7 @@ void ObjectNodes::refreshGraph(bool reset)
                 header.group = 0;
                 QStringList labels;
                 for (auto prop : prop_refs::targets(source.op, source.value))
-                    labels << propLabel(scene, scene.objectIndex(prop));
+                    labels << propLabel(scene, library, scene.objectIndex(prop));
                 header.value = labels.join(" / ");
                 if (source.op == "watch")
                 {
@@ -895,7 +895,7 @@ void ObjectNodes::refreshGraph(bool reset)
                 {
                     const int targetIndex = scene.objectIndex(QUuid(n.value.section('|', 0, 0)));
                     const auto tail = n.value.section('|', 1);
-                    n.value = propLabel(scene, targetIndex) + " " + (QUuid(tail).isNull() ? tail : propLabel(scene, scene.objectIndex(QUuid(tail))));
+                    n.value = propLabel(scene, library, targetIndex) + " " + (QUuid(tail).isNull() ? tail : propLabel(scene, library, scene.objectIndex(QUuid(tail))));
                 }
                 if (musicClip(n.op) || effectClip(n.op))
                     n.value = n.value.section('|', 0, 0);
@@ -1274,7 +1274,7 @@ void ObjectNodes::useOnProp(const Preset &preset, std::function<void()> done)
         const auto &obj = scene.objects.at(i);
         if (!obj.selectable() || obj.placement || obj.terrain || (scene.arena && obj.asset == "humanoid"))
             continue;
-        QString label = obj.asset + " #" + QString::number(i + 1);
+        QString label = propLabel(scene, library, i);
         if (!obj.event.trigger.isEmpty() || contacts.contains(obj.id))
             label += "  (replace behavior)";
         choices << label;

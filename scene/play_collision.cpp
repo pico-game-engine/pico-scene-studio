@@ -1,3 +1,4 @@
+#include "asset_names.hpp"
 #include "play_collision.hpp"
 #include "scene_shadows.hpp"
 #include <QPainterPath>
@@ -112,5 +113,5 @@ QString playerStartError(const Scene &room, const Library &library, const QSet<Q
     const auto blocker = startBlocker(room, library, level, completed);
     if (!blocker) return {};
     return QString("Player start overlaps object %1 (%2). Move Player start or the object.")
-        .arg(*blocker + 1).arg(library.constFind(room.objects.at(*blocker).asset)->name);
+        .arg(*blocker + 1).arg(asset_names::object(library,room.objects.at(*blocker)));
 }

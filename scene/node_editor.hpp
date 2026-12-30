@@ -15,7 +15,7 @@ struct ObjectEvent;
 namespace king {class Workspace;}
 namespace logic {struct Graph;}
 namespace studio_nodes {
-QJsonArray searchRules(const Scene &scene,const logic::Graph &graph,const QString &query);
+QJsonArray searchRules(const Scene &scene,const logic::Graph &graph,const QString &query,const Library &library={});
 QJsonArray searchAdventure(const Scene &scene,const QJsonArray &rows,const QString &query);
 }
 class QMenu;

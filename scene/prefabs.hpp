@@ -1,3 +1,4 @@
+#include "asset_names.hpp"
 #pragma once
 #include "document.hpp"
 #include "prop_trigger.hpp"
@@ -257,7 +258,7 @@ inline QString behaviorSummary(const QJsonObject &plan) {
         .arg(plan["retained"].toArray().size()).arg(plan["shared"].toArray().size());
 }
 
-inline QString behaviorDetails(const Scene &scene,const QJsonObject &plan) {
+inline QString behaviorDetails(const Scene &scene,const Library &library,const QJsonObject &plan) {
     const auto ids=plan["ids"].toObject();
     QHash<QString,QString> originals;
     for(auto it=ids.begin();it!=ids.end();++it)originals.insert(it.value().toString(),it.key());
@@ -266,7 +267,7 @@ inline QString behaviorDetails(const Scene &scene,const QJsonObject &plan) {
         int i=scene.objectIndex(QUuid(src));
         if(i<0)return id;
         const auto &obj=scene.objects[i];
-        return QString("%1 #%2%3").arg(obj.instanceName.isEmpty()?obj.asset:obj.instanceName)
+        return QString("%1 #%2%3").arg(asset_names::object(library,obj))
             .arg(i+1).arg(src==id?"":" (copy)");
     };
     QStringList lines;

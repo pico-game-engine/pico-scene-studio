@@ -13,6 +13,7 @@ struct Entry {
     bool duplicate=false;
     QString issue;
     QStringList parents;
+    bool namedModel=false;
 };
 QString projectId(const QString &manifest);
 QString manifestFor(const QString &path,const QString &id);

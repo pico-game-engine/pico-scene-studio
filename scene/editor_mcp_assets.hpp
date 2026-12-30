@@ -124,7 +124,7 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
     const auto key=args["asset"].toString();
     const bool preview=args["preview"].toBool();
     auto info=[&](const QString &id,const Asset &a) {
-        return Obj{{"asset",id},{"name",a.name},{"category",assets->categories.get(id)},
+        return Obj{{"asset",id},{"name",a.name},{"displayName",asset_names::label(id,a)},{"category",assets->categories.get(id)},
             {"favorite",assets->isFavorite(id)},{"triangles",a.faces.size()},{"animated",a.animatedMesh},
             {"type",a.terrain?"terrain":a.billboard.isEmpty()?"mesh":"billboard"},{"textured",!a.texture.isEmpty()}};
     };
@@ -179,18 +179,25 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
         return error("Size requires a new primitive.");
     if(!generate && !create && !library.contains(key)) return error("Unknown asset.");
     if(name=="asset.organize") {
-        if(assets->removed.contains(key) || (!args.contains("category") && !args.contains("favorite")))
-            return error("Choose a library asset and specify category or favorite.");
+        if(assets->removed.contains(key) || (!args.contains("label") && !args.contains("category") && !args.contains("favorite")))
+            return error("Choose a library asset and specify label, category or favorite.");
         const auto group=args["category"].toString(assets->categories.get(key)).trimmed();
         if(group.size()>80 || group.contains('\n')) return error("Choose a short category name.");
         const auto favorite=args["favorite"].toBool(assets->isFavorite(key));
+        if(!preview && !args["confirm"].toBool())return error("Saving library preferences requires confirm=true.");
+        auto label=asset_names::label(library,key);
+        if(args.contains("label")) {
+            label=args["label"].toString().trimmed();
+            const auto issue=asset_names::organize(library,assets->removed,key,label,false,preview);
+            if(!issue.isEmpty())return error(issue);
+        }
         if(!preview) {
-            if(!args["confirm"].toBool()) return error("Saving library preferences requires confirm=true.");
             if(args.contains("category")) assets->categories.assign(key,group);
             if(args.contains("favorite")) assets->setFavorite(key,favorite);
             refreshAssets(key);
+            if(args.contains("label"))assetBrowser->labelChanged();
         }
-        return {{"asset",key},{"category",group},{"favorite",favorite},{"revision",revision}};
+        return {{"asset",key},{"displayName",label},{"category",group},{"favorite",favorite},{"revision",revision}};
     }
     try {
         if(name=="asset.inspect") {
@@ -260,6 +267,8 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
             return {{"variations",items},{"revision",revision}};
         }
         Obj selectionInfo;
+        bool nameOnly=false;
+        const auto title=args["name"].toString().trimmed();
         if(generate) doc=author::generate(draft);
         else {
             if (create) {
@@ -339,7 +348,12 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
                         return error("Selection alone requires preview without assignment or saving.");
                     return {{"selection",selectionInfo},{"revision",revision},{"triangles",doc.mesh.size()}};
                 }
-                if(!create) return error("Supply a model edit or request a billboard bake.");
+                if(!create) {
+                    const auto &base=library.constFind(key).value();
+                    if(args.contains("faces") || title==base.name || !asset_names::valid(title))
+                        return error("Supply a different single-line name, a model edit or a billboard bake.");
+                    nameOnly=base.imported();
+                }
             }
             if(args.contains("scale") || args.contains("offset")) {
                 if(doc.clip.active()) return error("Use part transforms for animated models.");
@@ -376,20 +390,22 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
                     return error("An empty draft cannot be saved or assigned.");
                 }
             }
-            if (uvChanged || !uvEdit || args.contains("texture") || args.contains("operation") ||
+            if (!nameOnly && (uvChanged || !uvEdit || args.contains("texture") || args.contains("operation") ||
                 args.contains("precision") || args.contains("scale") || args.contains("offset") ||
-                args.contains("color") || args.contains("animation") || args.contains("removePart"))
+                args.contains("color") || args.contains("animation") || args.contains("removePart")))
                 doc.generator = {};
         }
         const bool bake=args["bakeBillboard"].toBool();
         if(bake && generate)author::generatedBoard(doc,args["walk"].toBool(),args["directions"].toInt(8),args["size"].toInt(16));
         else if(bake) doc.bake(0);
-        const auto compiled=doc.compile(args["name"].toString(),bake);
+        // A pure rename preserves the original mesh, recipe, UVs and animation bytes.
+        auto compiled=nameOnly?library.value(key):doc.compile(title,bake);
+        if(nameOnly)compiled.name=title;
         Asset checked;
         QString issue;
         if(!unpackAsset(compiled.pack(),checked,issue)) return error(issue);
         std::optional<Asset> source;
-        if(generate && bake) source=doc.compile(checked.name+" source",false);
+        if(generate && bake) source=doc.compile(asset_names::suffixed(checked.name," source"),false);
         const auto saved=checked.key();
         QList<int> rows;
         Arr affected;

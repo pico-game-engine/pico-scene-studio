@@ -187,6 +187,8 @@ def exercise(studio):
     assert edit(asset=key, selection="Boundary", preview=True)["selection"]["indices"] == []
     recipe = catalog["generators"][0]["recipe"]
     tree = studio.edit("asset.generate", name="Tree", recipe=recipe)["asset"]
+    renamed = studio.edit("asset.edit", asset=tree, name="Orchard tree")["asset"]
+    assert studio.call("asset.inspect", asset=renamed)["recipe"] == recipe
     before = studio.call("asset.list")
     blocked(asset=tree, selection="Shrink", faces=[0], offset=[2, 0, 0], saveToLibrary=isolated_library)
     blocked(asset=key, selection="Boundary", projectUV=1)
@@ -249,3 +251,115 @@ with TemporaryDirectory() as tmp:
         assert [f["vertices"] for f in model["faces"]] == [f["vertices"] for f in wide["faces"]]
         other = session.edit("asset.edit", name="Panel", primitive="Box", operation="Subdivide", preview=True)
         assert subdivided == other["asset"]
+
+
+def naming(work):
+    with editor(work) as studio:
+        project = studio.call("project.create", path="names", preset="room")["project"]
+        root = (work / project).parent
+        original = studio.edit("asset.edit", primitive="Box", name="Copper Box",
+                               texture={"fill": "#eeddaa"})["asset"]
+        for x in (2, 4):
+            studio.edit("scene.place", asset=original, x=x, z=2)
+
+        def objects():
+            return studio.call("scene.objects")["objects"]
+
+        first, second = [o["id"] for o in objects()]
+        studio.edit("object.update", id=second, properties={"name": "Custom door"})
+        if isolated_library:
+            label = dict(asset=original, label="Local crate")
+            studio.edit("asset.organize", preview=True, **label)
+            assert objects()[0]["displayName"] == "Copper Box"
+            studio.edit("asset.organize", confirm=True, **label)
+            assert [o["displayName"] for o in objects()] == ["Local crate", "Custom door"]
+            assert studio.call("asset.inspect", asset=original)["name"] == "Copper Box"
+        for invalid in ("   ", "two\nlines", "x"*256):
+            reject(studio, "asset.edit", revision=studio.call("studio.status")["revision"],
+                   asset=original, name=invalid, preview=True)
+        copy = dict(asset=original, name="New crate", id=first)
+        predicted = studio.edit("asset.edit", preview=True, **copy)["asset"]
+        assert objects()[0]["asset"] == original
+        assert studio.edit("asset.edit", **copy)["asset"] == predicted != original
+        assert [o["asset"] for o in objects()] == [predicted, original]
+        studio.edit("studio.undo")
+        assert [o["asset"] for o in objects()] == [original, original]
+        studio.edit("scene.save", overwrite=True)
+        studio.edit("project.create_level", name="Other", duplicate=True)
+        studio.call("scene.select", id=objects()[1]["id"])
+        studio.edit("scene.visibility", operation="lock")
+        assert objects()[1]["locked"]
+
+        def models():
+            return {a["name"]: a for a in studio.call("project.inspect")["assets"] if a["canRenameModel"]}
+
+        old = models()["Copper Box"]
+        assert len(old["uses"]) == 2
+        rename = dict(operation="renameModel", id=old["id"], name="Crimson Box")
+        before = {p: p.read_bytes() for p in root.rglob("*.pico*") if p.is_file()}
+        review = studio.edit("project.asset", preview=True, **rename)
+        assert set(old["uses"]+[old["path"]]) <= set(review["files"])
+        reject(studio, "project.asset", revision=review["revision"], confirm=True, digest="stale", **rename)
+        assert all(p.read_bytes() == data for p, data in before.items())
+        result = studio.edit("project.asset", confirm=True, digest=review["digest"], **rename)
+        for file in review["files"]:
+            assert (root / result["backup"] / file).read_bytes() == before[root / file]
+        assert objects()[1]["locked"]
+        assert set(models()) == {"Crimson Box"}
+        names = {a["name"] for a in studio.call("project.inspect")["assets"]}
+        assert {"Crimson Box-uv", "Crimson Box-texture", "Crimson Box-editor"} <= names
+        assert models()["Crimson Box"]["path"] == old["path"]
+        assert [o["displayName"] for o in objects()] == ["Crimson Box", "Custom door"]
+        current = objects()[0]["asset"]
+        assert current != original and studio.call("asset.inspect", asset=current)["textured"]
+        # The second room now uses both versions. Replacing the first with the
+        # second must merge the import slots without merging their instances.
+        replacement = studio.edit("asset.edit", asset=current, name="New crate", id=objects()[0]["id"])["asset"]
+        assert replacement == predicted
+        studio.edit("scene.save", overwrite=True)
+        entries = models()
+        reject(studio, "project.asset", revision=studio.call("studio.status")["revision"],
+               operation="renameModel", id=entries["Crimson Box"]["id"], name="NEW CRATE", preview=True)
+        change = dict(operation="replace", id=entries["Crimson Box"]["id"], replacement=entries["New crate"]["id"])
+        review = studio.edit("project.asset", preview=True, **change)
+        studio.edit("project.asset", confirm=True, digest=review["digest"], **change)
+
+    with editor(work) as studio:
+        studio.call("project.open", path=project)
+        info = studio.call("project.inspect")
+        assert {"New crate-uv", "New crate-texture", "New crate-editor"} <= {a["name"] for a in info["assets"]}
+        for room in info["rooms"]:
+            studio.edit("project.open_level", room=room)
+            props = objects()
+            assert [o["asset"] for o in props] == [replacement, replacement]
+            assert [o["displayName"] for o in props] == ["New crate", "Custom door"]
+            if room == info["openingRoom"]:
+                assert [o["id"] for o in props] == [first, second]
+
+
+with TemporaryDirectory() as tmp:
+    naming(Path(tmp))
+
+
+# Nested texture replacements change the containing model's identity, too.
+with TemporaryDirectory() as tmp:
+    with editor(Path(tmp)) as session:
+        session.call("project.create", path="dependencies", preset="room")
+        for i, color in enumerate(("#ffcc11", "#113355")):
+            asset = session.edit("asset.edit", primitive="Box", name=f"Box{i}", texture={"fill": color})
+            session.edit("scene.place", asset=asset["asset"], x=2+i, z=2)
+        board = session.edit("asset.edit", primitive="Box", name="Side View", bakeBillboard=True)
+        session.edit("scene.place", asset=board["asset"], x=4, z=3)
+        session.edit("scene.save", overwrite=True)
+        session.edit("project.create_level", name="Other", duplicate=True)
+        entries = {item["name"]: item["id"] for item in session.call("project.inspect")["assets"]}
+        before = [o["asset"] for o in session.call("scene.objects")["objects"]]
+        session.edit("project.asset", operation="replace", confirm=True,
+                     id=entries["Box0-texture"], replacement=entries["Box1-texture"])
+        session.edit("project.asset", operation="renameModel", confirm=True,
+                     id=entries["Side View"], name="Moved billboard")
+        for room in session.call("project.inspect")["rooms"]:
+            session.edit("project.open_level", room=room)
+            after = [o["asset"] for o in session.call("scene.objects")["objects"]]
+            assert after[0] != before[0] and after[1] == before[1] and after[2] != before[2]
+            assert session.call("asset.inspect", asset=after[2])["name"] == "Moved billboard"

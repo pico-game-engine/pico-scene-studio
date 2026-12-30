@@ -604,6 +604,61 @@ struct StudioTest
         CHECK(replay.flow == graph);
         CHECK(host.updateManifest(manifest, "flow", graph));
         CHECK(project_assets::sources(dir).filter("assets/ui/").size() == 1);
+        host.projectAssetsAction->trigger();
+        browser=tool(host,"Project Assets");
+        tree=browser->findChild<QTreeWidget *>("ProjectAssetList");
+        auto openRename=[&](bool keyboard) {
+            auto rows=tree->findItems("Painted Box",Qt::MatchExactly);
+            CHECK(rows.size()==1);
+            host.toolShelf->showForm(browser);
+            tree->window()->activateWindow();
+            tree->setFocus();
+            QTest::qWait(80);
+            tree->scrollToItem(rows.first(),QAbstractItemView::PositionAtCenter);
+            if(keyboard) {
+                CHECK(tree->hasFocus() && tree->currentItem()==rows.first());
+                QTest::keyClick(tree,Qt::Key_F10,Qt::ShiftModifier);
+            } else {
+                const auto point=tree->visualItemRect(rows.first()).intersected(tree->viewport()->rect()).center();
+                CHECK(tree->itemAt(point)==rows.first());
+                tree->customContextMenuRequested(point);
+            }
+            auto *menu=qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            CHECK(menu && tree->currentItem()==rows.first());
+            menu->hide();
+            for(auto *action:menu->actions())if(action->text()=="Rename in Project…") {
+                action->trigger();
+                return;
+            }
+            qFatal("Missing Rename in Project action");
+        };
+        openRename(false);
+        auto *draft=visibleTool("DraftInput");
+        auto *field=draft->findChild<QLineEdit *>("DraftValue");
+        field->setText("Temporary draft");
+        host.toolShelf->panel->toggleAction()->setChecked(false);
+        host.toolShelf->showForm(browser);
+        tree->setCurrentItem(tree->findItems("Harbor",Qt::MatchExactly).first());
+        host.toolShelf->showForm(draft);
+        CHECK(field->text()=="Temporary draft");
+        draft->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Apply)->click();
+        CHECK(draft->isVisible());
+        submitDraft("Cancelled",false);
+        tree->setCurrentItem(tree->findItems("Painted Box",Qt::MatchExactly).first());
+        openRename(true);
+        QTimer::singleShot(40,[]{
+            auto *box=qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+            CHECK(box && box->detailedText().count(".picoscene")==2);
+            box->button(QMessageBox::Ok)->click();
+        });
+        submitDraft("Crimson Box");
+        CHECK(tree->findItems("Crimson Box",Qt::MatchExactly).size()==1);
+        CHECK(host.library.value(host.scene.objects.last().asset).name=="Crimson Box");
+        for(const auto &room:projectScenes(manifest)) {
+            CHECK(readSceneFile(dir.filePath(room),assets,restored).isEmpty());
+            CHECK(assets.value(restored.objects.last().asset).name=="Crimson Box");
+        }
+        browser->reject();
         CHECK(QFile::rename(moved, root.filePath("Missing.picoasset")));
         CHECK(readSceneFile(path, assets, restored).contains("Missing project asset"));
         CHECK(!GamePackage::archiveProject(zip, manifest, projectScenes(manifest)).isEmpty());
@@ -7524,7 +7579,7 @@ fi
         auto flat = doc.compile("Mapped", false);
         CHECK(flat.texture.isEmpty() && flat.uv.size() == 12 * 24);
         QStringList errors;
-        auto path = root.filePath("Mapped.sprite3d");
+        auto path = root.filePath("different-file.sprite3d");
         CHECK(author::exportAsset(flat, path, true).isEmpty());
         CHECK(importAssets({path}, library, errors) == QStringList{flat.key()} && errors.isEmpty());
         CHECK(author::Document::fromAsset(library[flat.key()]).compile("Mapped", false).uv == flat.uv);
@@ -7646,7 +7701,7 @@ fi
         CHECK(rejected);
         sheet.frames[0].setPixel(1, 1, qRgb(0, 0, 0)); // black is opaque, blank poses are intentional
         auto board = doc.compile("Beacon", true);
-        auto path = root.filePath("Beacon.bin");
+        auto path = root.filePath("beacon-file.bin");
         CHECK(author::exportAsset(board, path, false).isEmpty());
         Asset copy;
         QString error;
@@ -8159,6 +8214,9 @@ fi
         QTest::keyClick(list, Qt::Key_F2);
         submitDraft("Library crate");
         CHECK(list->currentName() == "Library crate" && list->currentKey() == key);
+        host.assetBrowser->findAsset(key);
+        CHECK(list->currentKey() == key && host.library.value(key).name == "Menu crate");
+        host.refreshAssets(key);
         QTimer::singleShot(40, [&]
                            { activate("Asset Details…"); });
         QTest::keyClick(list, Qt::Key_F10, Qt::ShiftModifier);
@@ -8174,6 +8232,7 @@ fi
         QTest::keyClick(list, Qt::Key_F10, Qt::ShiftModifier);
         CHECK(list->favorite());
         CHECK(host.placeAsset(key, {1, 0, 1}));
+        CHECK(host.list->item(host.selected+1)->text().contains("Library crate"));
         const auto snapshot = serialize(host.scene, host.library);
         auto confirm = [](bool erase)
         {

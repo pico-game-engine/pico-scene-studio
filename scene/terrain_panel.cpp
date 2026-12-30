@@ -1,3 +1,4 @@
+#include "asset_names.hpp"
 #include "terrain_panel.hpp"
 #include "selection_view.hpp"
 #include <QComboBox>
@@ -210,7 +211,7 @@ void TerrainPanel::sync(int selected) {
         const auto &obj=scene.objects[i];
         if (!obj.terrain || !obj.selectable()) continue;
         const auto name=obj.asset=="terrain" ? Terrain::presets().at(obj.terrain->preset)
-                                            : library.value(obj.asset).name;
+                                            : asset_names::object(library,obj);
         instances->addItem(QString("%1  #%2").arg(name).arg(i+1),i);
         if (index<0 || obj.editor==prior) index=i;
     }

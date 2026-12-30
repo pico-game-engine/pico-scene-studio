@@ -1,3 +1,4 @@
+#include "asset_names.hpp"
 #include "cutscene.hpp"
 #include "prop_references.hpp"
 #include "project_assets.hpp"
@@ -174,9 +175,9 @@ static logic::Graph adventureGraph(const QJsonArray &rows)
     }
     return graph;
 }
-QJsonArray studio_nodes::searchRules(const Scene &scene, const logic::Graph &graph, const QString &query)
+QJsonArray studio_nodes::searchRules(const Scene &scene, const logic::Graph &graph, const QString &query, const Library &library)
 {
-    return RuleIndex(graph, scene).results(query);
+    return RuleIndex(graph, scene, false, library).results(query);
 }
 QJsonArray studio_nodes::searchAdventure(const Scene &scene, const QJsonArray &rows, const QString &query)
 {
@@ -294,9 +295,7 @@ namespace
             if (i < 0)
                 return "Missing prop";
             const auto &obj = scene.objects[i];
-            const auto asset = assets.constFind(obj.asset);
-            const auto label = !obj.instanceName.isEmpty() ? obj.instanceName : asset != assets.end() ? asset->name
-                                                                                                      : obj.asset;
+            const auto label = asset_names::object(assets,obj);
             return QString("%1 · %2").arg(i + 1).arg(label);
         }
         bool eligible(int node, int i) const
@@ -392,7 +391,7 @@ namespace
         CodePanel *codePanel = new CodePanel;
         QStackedWidget *ruleStack = new QStackedWidget;
         bool codePending() const override { return ruleStack->currentWidget() == codePanel && codePanel->dirty(); }
-        RuleExplorer *explorer = new RuleExplorer(*canvas, scene);
+        RuleExplorer *explorer = new RuleExplorer(*canvas, scene, assets);
         SubgraphMenu *subgraphMenu = new SubgraphMenu(*canvas, *explorer, this);
         InterfaceDesigner *designer;
         QLabel *status = new QLabel;
@@ -465,10 +464,10 @@ namespace
             return matches;
         }
 
-        static QJsonArray describeNodes(const QString &path, const Scene &level, const Graph &graph)
+        static QJsonArray describeNodes(const QString &path, const Scene &level, const Graph &graph, const Library &library)
         {
             const bool room = !level.adventure.isEmpty();
-            const RuleIndex index(graph, level, room);
+            const RuleIndex index(graph, level, room, library);
             const auto name = level.adventure["name"].toString(QFileInfo(path).completeBaseName());
             QJsonArray rows;
             int order = 0;
@@ -521,9 +520,9 @@ namespace
                     continue;
                 Scene disk;
                 Graph saved;
+                auto copy = assets;
                 if (path != active)
                 {
-                    auto copy = assets;
                     auto issue = readSceneFile(folder.filePath(path), copy, disk);
                     if (!issue.isEmpty())
                     {
@@ -546,7 +545,7 @@ namespace
                                            disk.tiles ? GameKind::Tiles : disk.arena ? GameKind::Arena
                                                                                      : GameKind::Room);
                 }
-                const auto rows = path == active ? describeNodes(path, scene, canvas->graph) : describeNodes(path, disk, saved);
+                const auto rows = path == active ? describeNodes(path, scene, canvas->graph, assets) : describeNodes(path, disk, saved, copy);
                 for (auto result : matchingNodes(rows, query))
                     results.append(result);
             }
@@ -576,7 +575,7 @@ namespace
             if (!revealRoom || !revealRoom(path))
                 return;
             if (!currentRoom || currentRoom() != path || index < 0 || index >= canvas->graph.size() ||
-                describeNodes(path, scene, canvas->graph).at(index) != chosen)
+                describeNodes(path, scene, canvas->graph, assets).at(index) != chosen)
                 return stale();
             selectLinked(index, "only", false);
             if (debug && canvas->chain && canvas->chain->debug)
@@ -1379,7 +1378,7 @@ namespace
                 issue = check.error.isEmpty() ? check.warning : check.error;
             }
             if (issue.isEmpty())
-                issue = itemWarning(scene, rows, standalone);
+                issue = itemWarning(scene, rows, standalone, assets);
             return issue.isEmpty() ? QString("Rules checked · %1").arg(rows.size()) : issue;
         }
 
@@ -1505,7 +1504,7 @@ namespace
             }
             if (issue.isEmpty())
             {
-                const auto warning = itemWarning(scene, rows, standalone);
+                const auto warning = itemWarning(scene, rows, standalone, assets);
                 if (!warning.isEmpty())
                     text = warning;
                 if (dirty && !live)
@@ -3327,7 +3326,7 @@ namespace
             canvas->undo.clear();
             canvas->redo.clear();
             canvas->refresh();
-            const auto warning = itemWarning(scene, rows, standalone);
+            const auto warning = itemWarning(scene, rows, standalone, assets);
             status->setText(warning.isEmpty() ? "Applied to scene" : warning);
             return true;
         }

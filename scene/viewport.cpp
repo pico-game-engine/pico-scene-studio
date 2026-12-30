@@ -1,3 +1,4 @@
+#include "asset_names.hpp"
 #include "cutscene.hpp"
 #include "asset_document.hpp"
 #include "gameplay.hpp"
@@ -1727,7 +1728,7 @@ void Preview::restoreHidden() {
     level->invalidateShadows();
 }
 
-static QJsonObject enemyHealth(const ActorRoom &actors,const PlayState &state) {
+static QJsonObject enemyHealth(const ActorRoom &actors,const PlayState &state,const Library &library) {
     QMap<QUuid,int> targets;
     for(const auto &value:actors.level.rules) {
         const auto row=value.toArray();
@@ -1741,7 +1742,7 @@ static QJsonObject enemyHealth(const ActorRoom &actors,const PlayState &state) {
         const int initial=targets.value(actors.prototypes.value(prop.id,prop.id));
         if(!initial) continue;
         auto id=prop.id.toString(QUuid::WithoutBraces);
-        result[id]=QJsonObject{{"name",prop.instanceName.isEmpty()?prop.asset:prop.instanceName},
+        result[id]=QJsonObject{{"name",asset_names::object(library,prop)},
                                {"hp",state.counters.value("@"+id+".$hp",initial)},{"maximum",initial}};
     }
     return result;
@@ -1760,11 +1761,11 @@ QString Preview::inspectPlay() const {
     if (arena) lines<<QString("Score %1    Shield %2").arg(arena->score).arg(arena->shield);
     for (auto it=openTargets.cbegin();it!=openTargets.cend();++it) {
         const int i=room.objectIndex(it.key());
-        if (i>=0) lines<<QString("Open   %1 #%2   %3").arg(library.constFind(room.objects[i].asset)->name).arg(i+1)
+        if (i>=0) lines<<QString("Open   %1 #%2   %3").arg(asset_names::object(library,room.objects[i])).arg(i+1)
             .arg(it.value() ? QString::number(it.value()/1000.,'f',1)+" s" : "Waiting for player");
     }
     if (actors) {
-        const auto enemies=enemyHealth(*actors,state);
+        const auto enemies=enemyHealth(*actors,state,library);
         for(auto it=enemies.begin();it!=enemies.end();++it) {
             auto value=it.value().toObject();
             lines<<QString("%1 %2 · HP %3/%4").arg(value["name"].toString(),propLabel(QUuid(it.key())))
@@ -1792,7 +1793,7 @@ QString Preview::inspectPlay() const {
     auto detail=state.describe(inventory);
     if (detail.contains('-')) for (int i=0;i<room.objects.size();++i) {
         const auto &obj=room.objects[i];
-        detail.replace(obj.id.toString(QUuid::WithoutBraces),QString("%1 #%2").arg(obj.asset).arg(i+1));
+        detail.replace(obj.id.toString(QUuid::WithoutBraces),QString("%1 #%2").arg(asset_names::object(library,obj)).arg(i+1));
     }
     lines<<detail;
     return lines.join('\n');
@@ -1867,7 +1868,7 @@ bool Preview::runRules(const QString &trigger) {
 
 QJsonObject Preview::flowState() const {
     auto data=state.snapshot(inventory);
-    if(actors) data["enemies"]=enemyHealth(*actors,state);
+    if(actors) data["enemies"]=enemyHealth(*actors,state,library);
     if(arena) {
         QJsonObject hp;
         for(int i=0;i<arena->rivals.size();++i) hp[arena->names[i]]=arena->rivals[i].hp;
@@ -1976,7 +1977,10 @@ void Preview::updateFeedback(bool interact) {
     bool passed=rule.required.isEmpty() || inventory.contains(rule.required);
     if (!passed || !rule.message.isEmpty()) message=passed ? rule.message : rule.otherwise;
     messageTime.start();
-    state.record(QString("%1 #%2  %3%4").arg(library.constFind(objects[chosen].asset)->name).arg(chosen+1)
+    const auto &prop=objects[chosen];
+    auto label=asset_names::label(library,prop.asset);
+    if(!prop.instanceName.isEmpty() && prop.instanceName!=label)label=prop.instanceName+" · "+label;
+    state.record(QString("%1 #%2  %3%4").arg(label).arg(chosen+1)
                  .arg(rule.trigger,passed ? QString() : " · needs "+rule.required+" × 1 · actual "+QString::number(state.quantity(inventory,rule.required))));
     if (!passed) {dispatch("denied");return;}
     // A live edit can obstruct the return door after Play's initial checks.

@@ -1,3 +1,4 @@
+#include "asset_names.hpp"
 #include "asset_document.hpp"
 #include "asset_generator.hpp"
 #include "editor_view.hpp"
@@ -337,7 +338,7 @@ Document Document::fromAsset(const Asset &asset) {
 Asset Document::compile(const QString &name, bool billboard) const {
     Asset a;
     a.name = name.trimmed();
-    require(!a.name.isEmpty() && a.name.size() <= 255, "Enter an asset name (1–255 characters).");
+    require(asset_names::valid(a.name), "Enter a single-line asset name (1–255 characters).");
     if (billboard) {
         const auto &b = sheet;
         int n = b.side(), pixels = n * n;
@@ -519,6 +520,39 @@ void Document::bake(int pose) {
 }
 
 // Stage the complete set on the destination filesystem. Restore companions on failure.
+// Source exports can use an arbitrary filename. Keep the optional name in
+// v3's JSON extension area and remove it before hashing an imported asset.
+static bool exportName(Asset &asset,bool writing) {
+    auto &data=asset.editor;
+    auto word=[&](qsizetype offset){return qFromLittleEndian<quint32>(data.constData()+offset);};
+    if(data.size()<41 || !data.startsWith("S3QE") || word(4)!=3)return true;
+    // Header, mate pairs, pivot flag and three single-precision coordinates.
+    const qint64 offset=20+8LL*word(16)+13;
+    if(offset+8>data.size() || offset+8+word(offset)!=data.size() ||
+       word(data.size()-4)!=crc(data.chopped(4)))return !writing;
+    auto json=QJsonDocument::fromJson(data.mid(offset+4,word(offset))).object();
+    if(json.isEmpty())return !writing;
+    if(writing)json["studioAssetName"]=asset.name;
+    else {
+        const auto name=json.take("studioAssetName").toString();
+        if(!asset_names::valid(name))return true;
+        asset.name=name;
+    }
+    const auto body=QJsonDocument(json).toJson(QJsonDocument::Compact);
+    if(body.size()>65536 || offset+8+body.size()>74000)return false;
+    data.truncate(offset);
+    QDataStream out(&data,QIODevice::Append);
+    setup(out);
+    out<<quint32(body.size());
+    out.writeRawData(body.constData(),body.size());
+    out<<crc(data);
+    return true;
+}
+
+void restoreExportName(Asset &asset) {
+    exportName(asset,false);
+}
+
 QString exportAsset(const Asset &asset, const QString &path, bool source) {
     QFileInfo file(path);
     auto dir = file.dir();
@@ -526,14 +560,18 @@ QString exportAsset(const Asset &asset, const QString &path, bool source) {
     QMap<QString, QByteArray> files;
     if (!asset.billboard.isEmpty()) {
         files[file.fileName()] = asset.billboard;
-        QJsonObject info{{"format", "picoware-rgb332-mask"}, {"width", asset.resolution},
+        QJsonObject info{{"studioAssetName",asset.name},{"format", "picoware-rgb332-mask"}, {"width", asset.resolution},
                          {"height", asset.resolution},       {"poses", asset.poses},
                          {"directions", asset.directions},   {"forward_axis", "POS_X"},
                          {"azimuth", -asset.viewZeroDegrees}};
         files[file.fileName() + ".json"] = QJsonDocument(info).toJson();
     } else {
         files[file.fileName()] = asset.mesh;
-        if (source) files[file.fileName() + ".editor"] = asset.editor;
+        if (source) {
+            auto copy=asset;
+            if(!exportName(copy,true))return "Cannot store the model name in Sprite3D metadata. Check the source and its size.";
+            files[file.fileName() + ".editor"] = copy.editor;
+        }
         if (!asset.uv.isEmpty()) files[base + ".uv"] = asset.uv;
         if (!asset.texture.isEmpty()) {
             files[base + ".rgb565"] = asset.texture;

@@ -3,6 +3,14 @@
 <title>Project Assets, shared files, unused assets, duplicates and Upgrade Project</title></head>
 <body>
 <h1>Organize and share project assets</h1>
+<h2 id="rename">Rename a model across saved levels</h2>
+<ol>
+<li>Stop Play and save your edits. In <b>Project Assets</b>, select a model or billboard. Check <b>Used in</b> for the affected levels.</li>
+<li>Choose <b>Manage → Rename in Project…</b> or right-click the row and choose <b>Rename in Project…</b>. You can also press <b>Shift+F10</b>. Enter <b>Crimson Box</b> in <b>Tools</b> and click <b>Apply</b>.</li>
+<li>Review the saved files under Details. Choose <b>Cancel</b> to leave the project unchanged. Choose <b>OK</b> to update every saved use, including locked objects. The current level reloads if affected and its Undo history resets. Originals go to <code>.studio/recovery</code>.</li>
+</ol>
+<p>Objects with their own names keep them. Other instances show <b>Crimson Box</b> in every level. The project filename and separate library copies stay unchanged. Use <b>Rename file…</b> for a filename or <a href="01-assets.html#menu">Rename in Library…</a> for a local label.</p>
+<p>With MCP, use <code>project.inspect</code> to find the asset ID and check <code>canRenameModel</code>. Call <code>project.asset</code> with <code>operation=renameModel</code>, <code>id</code>, <code>name</code> and <code>preview=true</code>. Check <code>files</code>, then send the same change with the returned <code>digest</code> and <code>confirm=true</code> instead of preview. Use the returned <code>replacement</code> ID for later operations. The <code>rename</code> operation changes only the filename.</p>
 <h2>Open a model or PNG as a sprite</h2>
 <ol>
 <li>Find a model in Project Assets, right-click it and choose <b>Create 2D animation…</b>. For a PNG, GIF, APNG or .picosprite source choose <b>Open in Sprite Animator…</b>. Menu or Shift+F10 opens the same choices.</li>

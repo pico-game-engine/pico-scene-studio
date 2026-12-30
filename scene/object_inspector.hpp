@@ -490,11 +490,10 @@ inline void ObjectInspector::setupIdentity() {
     bindings<<[=]{
         if(!appearance->available) return;
         replace->clear();
-        QHash<QString,int> names;
-        for(const auto &a:std::as_const(e.library))++names[a.name];
+        const auto names=asset_names::choices(e.library,e.assets->removed);
         for(auto it=e.library.cbegin();it!=e.library.cend();++it) {
             if(it.key()=="terrain" || it->terrain || e.assets->removed.contains(it.key()) || (e.scene.arena && it.key()=="humanoid" && object().asset!="humanoid"))continue;
-            replace->addItem(names[it->name]>1?it->name+" · "+it.key():it->name,it.key());
+            replace->addItem(names.value(it.key()),it.key());
         }
         replace->setCurrentIndex(replace->findData(object().asset));replace->setEnabled(freeProp());
     };

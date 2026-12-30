@@ -1,3 +1,4 @@
+#include "asset_names.hpp"
 #include "saved_items.hpp"
 #include "tool_form.hpp"
 #include "studio_icons.hpp"
@@ -866,7 +867,7 @@ void Workspace::load(const Asset *asset, QString key) {
     currentKey = key;
     lastScope = 1;
     conversionScope = 0;
-    savedName = asset ? asset->name + " copy" : "New asset";
+    savedName = asset ? asset_names::suffixed(asset_names::label(key,*asset)," copy") : "New asset";
     state.suggestedName = savedName;
     name->setText(savedName);
     tools->button(0)->setChecked(true);
@@ -2150,7 +2151,7 @@ void Workspace::saveAsset() {
         }
         QString error;
         if (bb && (state.baked || state.modelEdited) && !state.doc.mesh.isEmpty()) {
-            auto source = state.doc.compile(asset.name + " source", false);
+            auto source = state.doc.compile(asset_names::suffixed(asset.name," source"), false);
             if (!storeAsset(source, *destination, error)) throw error;
             companionKey=source.key();
         }
@@ -2158,7 +2159,7 @@ void Workspace::saveAsset() {
             !confirm(this, "Save only the model and discard the billboard draft?"))
             return;
         if (!bb && state.baked && state.doc.sheet.count()) {
-            auto board = state.doc.compile(asset.name + " billboard", true);
+            auto board = state.doc.compile(asset_names::suffixed(asset.name," billboard"), true);
             if (!storeAsset(board, *destination, error)) throw error;
             companionKey=board.key();
         }

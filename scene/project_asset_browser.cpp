@@ -124,37 +124,44 @@ class Browser final : public ToolForm {
         populate(preferred);
         if (!error.isEmpty()) detail->setText(error);
     }
-    void execute(QJsonObject request,bool review=true) {
+    QString execute(QJsonObject request,bool review=true) {
         QJsonObject result;
         if(review) {
             request["preview"]=true;
             auto issue=command(request,result);
-            if(!issue.isEmpty()){detail->setText(issue);return;}
+            if(!issue.isEmpty()){detail->setText(issue);return issue;}
             auto files=result["files"].toVariant().toStringList();
             QString text=request["operation"]=="removeSource" ?
                 "Move "+request["source"].toString()+" to .studio/recovery? Check external projects before continuing." :
                 request["operation"]=="delete" ? "Move the unused file to .studio/recovery?" :
                 request["operation"]=="restore" ? "Restore the original asset from this file?" :
                 QString("Replace references in %1 saved files? Affected scenes reload and their Undo history resets. Originals go to .studio/recovery.").arg(files.size());
+            if(request["operation"]=="renameModel")
+                text=QString("Rename to “%1” in %2 saved files? Affected scenes reload and their Undo history resets. Originals go to .studio/recovery.").arg(request["name"].toString()).arg(files.size());
+            if(result.contains("digest"))request["digest"]=result["digest"];
             if(request["operation"]=="cleanup") {
-                if(files.isEmpty()) {detail->setText("No unused assets eligible for recovery.");return;}
-                request["digest"]=result["digest"];
+                if(files.isEmpty()) {detail->setText("No unused assets eligible for recovery.");return {};}
                 text=QString("Move %1 unused assets and dependencies (%2 bytes) to .studio/recovery? Review the file list under Details. Loose sources and reusable presets stay in the project.")
                     .arg(files.size()).arg(result["bytes"].toInteger());
             }
             QMessageBox box(QMessageBox::Question,"Project Assets",text,QMessageBox::Ok|QMessageBox::Cancel,this);
             box.setDefaultButton(QMessageBox::Cancel);
             box.setDetailedText(files.join('\n'));
-            if(box.exec()!=QMessageBox::Ok)return;
+            if(box.exec()!=QMessageBox::Ok)return {};
         }
         request["preview"]=false;
         request["confirm"]=true;
+        QPointer<Browser> self(this);
+        setProperty("reloadingScene",true);
         auto issue=command(request,result);
-        if(!issue.isEmpty()){detail->setText(issue);return;}
+        if(!self)return issue;
+        setProperty("reloadingScene",false);
+        if(!issue.isEmpty()){detail->setText(issue);return issue;}
         search->clear();
         filter->setCurrentIndex(0);
         refresh(result["path"].toString());
         if(result.contains("backup"))detail->setText("Original files saved in "+result["backup"].toString());
+        return {};
     }
     void manageSelected(QString op) {
         if(!selected())return;
@@ -194,6 +201,16 @@ class Browser final : public ToolForm {
                 add("Move Source to Recovery…",[this]{manageSelected("removeSource");});
             return;
         }
+        if(e->namedModel && e->issue.isEmpty())add("Rename in Project…",[this,entry=*e]{
+            draft_input::text(this,"Rename in Project","Name in all saved levels",entry.name,
+                [this,entry](QString name)->QString{
+                    if(!selected() || selected()->id!=entry.id || selected()->path!=entry.path)
+                        return "Reselect the original asset or cancel.";
+                    name=name.trimmed();
+                    if(name==entry.name)return {};
+                    return execute({{"operation","renameModel"},{"id",entry.id},{"name",name}});
+                });
+        });
         if(!e->issue.isEmpty())add("Restore Original…",[this]{manageSelected("restore");});
         if(!e->uses.isEmpty() || !e->parents.isEmpty())add("Replace References…",[this]{manageSelected("replace");});
         else if(e->issue.isEmpty())add("Delete Unused…",[this]{manageSelected("delete");});
@@ -287,7 +304,7 @@ public:
         auto *manage=new QToolButton;
         auto *menu=new QMenu(manage);
         manage->setMenu(menu);manage->setText("Manage");
-        manage->setToolTip("Replace saved references, restore missing files or remove unused assets.");
+        manage->setToolTip("Rename a model in the project, replace saved references, restore missing files or remove unused assets.");
         manage->setPopupMode(QToolButton::InstantPopup);
         connect(menu,&QMenu::aboutToShow,this,[this,menu]{
             menu->clear();

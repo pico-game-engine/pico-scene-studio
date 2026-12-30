@@ -1,3 +1,4 @@
+#include "asset_names.hpp"
 #include "document.hpp"
 #include "asset_document.hpp"
 #include "asset_storage.hpp"
@@ -363,6 +364,10 @@ Library readLibrary(QStringList *warnings)
 
 bool storeAsset(const Asset &asset, Library &library, QString &error)
 {
+    if(!asset_names::valid(asset.name)) {
+        error="Enter a single-line asset name (1–255 characters).";
+        return false;
+    }
     Asset checked;
     const auto record = asset.pack();
     if (!unpackAsset(record, checked, error))
@@ -476,6 +481,8 @@ bool readBillboard(const QString &path, Asset &asset, QString &error, QStringLis
                 m["width"].toInt() == asset.resolution && m["height"].toInt() == asset.resolution &&
                 m["directions"].toInt() == asset.directions && m["poses"].toInt() == asset.poses)
             {
+                const auto name=m["studioAssetName"].toString();
+                if(asset_names::valid(name))asset.name=name;
                 asset.viewZeroDegrees = std::remainder(axis.value() - m["azimuth"].toDouble(), 360.);
                 return true;
             }
@@ -541,8 +548,9 @@ QStringList importAssets(const QStringList &paths, Library &library, QStringList
         errors << "Could not create the user asset library.";
         return loaded;
     }
-    auto store = [&](const Asset &asset, QString &error)
+    auto store = [&](Asset asset, QString &error)
     {
+        author::restoreExportName(asset);
         if (persist)
         {
             if (!storeAsset(asset, library, error))

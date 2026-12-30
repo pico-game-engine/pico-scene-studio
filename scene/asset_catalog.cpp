@@ -109,27 +109,17 @@ void AssetCatalog::manage(bool duplicate) {
     const auto original = target->value(key);
     const auto display = assets->currentName();
     draft_input::text(this,duplicate ? "Duplicate Asset" : "Rename in Library",
-        duplicate ? "Name for the new library copy" : "Library name only. Scene objects and source files keep their names.",
-        duplicate ? display.left(250) + " copy" : display,
+        duplicate ? "Name for the new library copy" : "Local label only. Custom object names and saved files stay unchanged.",
+        duplicate ? asset_names::suffixed(display," copy") : display,
         [this,duplicate,key,display,original](QString name)->QString {
             if (assets->currentKey()!=key || !target->contains(key) || assets->currentName()!=display)
                 return "The selected asset changed. Reselect it or cancel.";
-            if (name.size()>255) return "Enter a name between 1 and 255 characters.";
-            for (int i = 0; i < assets->count(); ++i) {
-                const auto *item = assets->item(i);
-                if (!duplicate && item->data(Qt::UserRole).toString() == key) continue;
-                if (item->text().section('\n', 0, 0).compare(name, Qt::CaseInsensitive) == 0) {
-                    return "That name is already in the library.";
-                }
-            }
+            name=name.trimmed();
+            const auto issue=asset_names::organize(*target,assets->removed,key,name,duplicate,false);
+            if(!issue.isEmpty())return issue;
             if (!duplicate) {
-                // Asset names are part of the content hash. A local label must never
-                // change references in a scene, project, undo record or grid placement.
-                QSettings settings("PicoGameEngine", "SceneStudio");
-                if (name == original.name) settings.remove("library/names/" + key);
-                else settings.setValue("library/names/" + key, name);
-                settings.sync();
                 refresh(*target, key);
+                if(labelChanged)labelChanged();
                 return {};
             }
             try {

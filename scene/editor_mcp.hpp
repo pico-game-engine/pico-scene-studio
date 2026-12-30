@@ -917,7 +917,7 @@ QJsonObject Editor::tool(const QString &name, const QJsonObject &args, const QSt
         for (int i = 0; i < list.size(); ++i)
         {
             const auto &o = list[i];
-            props.append(Obj{{"id", o.id.toString(QUuid::WithoutBraces)}, {"asset", o.asset}, {"name", o.instanceName}, {"x", o.position.x()}, {"y", o.height}, {"z", o.position.y()}, {"pitch", o.rotationX}, {"yaw", o.angle}, {"roll", o.rotationZ}, {"scale", Arr{o.scale[0], o.scale[1], o.scale[2]}}, {"prefabOverrides", prefabOverrides(o)}, {"prefabSource", o.prefab.value("source").toString()}, {"hidden", o.editor->hidden}, {"locked", o.editor->locked}, {"grid", bool(o.placement)}, {"selected", selection.contains(i)}, {"active", i == selected}});
+            props.append(Obj{{"id", o.id.toString(QUuid::WithoutBraces)}, {"asset", o.asset}, {"name", o.instanceName}, {"displayName", asset_names::object(library,o)}, {"x", o.position.x()}, {"y", o.height}, {"z", o.position.y()}, {"pitch", o.rotationX}, {"yaw", o.angle}, {"roll", o.rotationZ}, {"scale", Arr{o.scale[0], o.scale[1], o.scale[2]}}, {"prefabOverrides", prefabOverrides(o)}, {"prefabSource", o.prefab.value("source").toString()}, {"hidden", o.editor->hidden}, {"locked", o.editor->locked}, {"grid", bool(o.placement)}, {"selected", selection.contains(i)}, {"active", i == selected}});
         }
         return Obj{{"revision", revision}, {"objects", props}};
     };
@@ -1331,7 +1331,7 @@ QJsonObject Editor::tool(const QString &name, const QJsonObject &args, const QSt
                 return error(issue);
             Arr data;
             for (const auto &r : records)
-                data.append(Obj{{"id", r.id}, {"path", r.path}, {"kind", r.kind}, {"name", r.name}, {"issue", r.issue}, {"duplicate", r.duplicate}, {"parents", Arr::fromStringList(r.parents)}, {"uses", Arr::fromStringList(r.uses)}});
+                data.append(Obj{{"id", r.id}, {"path", r.path}, {"kind", r.kind}, {"name", r.name}, {"canRenameModel",r.namedModel}, {"issue", r.issue}, {"duplicate", r.duplicate}, {"parents", Arr::fromStringList(r.parents)}, {"uses", Arr::fromStringList(r.uses)}});
             return {{"assets", data}, {"revision", revision}};
         }
         auto request = args;
@@ -1917,7 +1917,7 @@ QJsonObject Editor::tool(const QString &name, const QJsonObject &args, const QSt
         }
         Obj result{{"objectTriggers", kind == GameKind::Room ? studio_nodes::triggerChoices() : Arr{}}, {"catalog", catalog}, {"revision", revision}, {"nodes", nodes}, {"rules", rows}, {"triggers", Arr::fromStringList(v.triggers)}, {"conditions", Arr::fromStringList(v.tests)}, {"actions", Arr::fromStringList(v.actions)}};
         if (args.contains("search"))
-            result["matches"] = studio_nodes::searchRules(scene, graph, args["search"].toString());
+            result["matches"] = studio_nodes::searchRules(scene, graph, args["search"].toString(), library);
         return result;
     }
     if (name == "graph.presets" && !args.contains("nodeId") && !args.contains("index"))

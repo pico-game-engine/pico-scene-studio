@@ -1,3 +1,4 @@
+#include "asset_names.hpp"
 #include "tool_form.hpp"
 #include "interaction_fields.hpp"
 #include "event_dialog.hpp"
@@ -56,7 +57,7 @@ void editOpenTarget(QWidget *parent,const ObjectEvent &event,const Scene &scene,
     for (int i=0;i<scene.objects.size();++i) {
         if (!scene.canOpen(source,i)) continue;
         const auto &obj=scene.objects[i];
-        target.addItem(QString("%1 #%2").arg(library.constFind(obj.asset)->name).arg(i+1),obj.id);
+        target.addItem(QString("%1 #%2").arg(asset_names::object(library,obj)).arg(i+1),obj.id);
     }
     target.setCurrentIndex(qMax(0,target.findData(event.openTarget)));
     auto &duration=dialog.control<QSpinBox>();

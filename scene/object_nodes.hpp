@@ -14,7 +14,7 @@ class QToolButton;
 class QScrollArea;
 namespace studio_nodes { class Canvas; struct Preset; }
 
-QString itemWarning(const Scene &scene,const QJsonArray &rules,bool standalone);
+QString itemWarning(const Scene &scene,const QJsonArray &rules,bool standalone,const Library &library={});
 
 // One prop owns one event. The graph and the inspector edit that same record.
 class ObjectNodes final : public QWidget {

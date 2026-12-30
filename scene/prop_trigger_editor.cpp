@@ -1,3 +1,4 @@
+#include "asset_names.hpp"
 #include "prop_trigger_editor.hpp"
 #include "node_commands.hpp"
 #include "node_choices.hpp"
@@ -126,7 +127,7 @@ void triggerEditor(QWidget *parent,const Scene &scene,const Library &library,QUu
     auto *partner=combo("Other prop");
     for(int i=0;i<scene.objects.size();++i)if(scene.canOpen(-1,i)) {
         const auto &obj=scene.objects[i];
-        const auto text=QString("%1 · #%2").arg(obj.instanceName.isEmpty()?library.value(obj.asset).name:obj.instanceName).arg(i+1);
+        const auto text=QString("%1 · #%2").arg(asset_names::object(library,obj)).arg(i+1);
         target->addItem(text,obj.id.toString(QUuid::WithoutBraces));
     }
     target->setCurrentIndex(target->findData(initial.owner));

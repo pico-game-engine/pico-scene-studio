@@ -1,3 +1,4 @@
+#include "asset_names.hpp"
 #include "tool_form.hpp"
 #include "asset_document.hpp"
 #include "world_editor.hpp"
@@ -74,9 +75,9 @@ QStringList resourceBudget(const Scene &room,const Library &assets,qint64 *peak,
         } else if(asset!=assets.end()) {
             if(!asset->billboard.isEmpty()) {
                 const qint64 frame=asset->resolution*asset->resolution*9/8;
-                if(++directions[o.asset]<=asset->directions) costs[asset->name]+=frame;
+                if(++directions[o.asset]<=asset->directions) costs[asset_names::label(o.asset,*asset)]+=frame;
                 scratch=qMax(scratch,frame*2);
-                if(!sprites.contains(o.asset)) costs[asset->name]+=asset->directions*asset->poses*4;
+                if(!sprites.contains(o.asset)) costs[asset_names::label(o.asset,*asset)]+=asset->directions*asset->poses*4;
                 sprites.insert(o.asset);
                 continue;
             }
@@ -102,13 +103,13 @@ QStringList resourceBudget(const Scene &room,const Library &assets,qint64 *peak,
                 auto k=QJsonDocument(QJsonArray{o.asset,o.angle,o.rotationX,o.rotationZ,o.scale[0],o.scale[1],o.scale[2]}).toJson();
                 if(shapes.contains(k)) continue;
                 shapes.insert(k);
-                costs[asset->name]+=bytes*2;
+                costs[asset_names::label(o.asset,*asset)]+=bytes*2;
                 scratch=qMax(scratch,bytes*2);
                 continue;
             }
             // Static collision data stays on SD. Include it in the source
             // asset breakdown, but count only the live directory and cache.
-            costs[asset->name]+=bytes;
+            costs[asset_names::label(o.asset,*asset)]+=bytes;
             staticFaces+=asset->faces.size();
             if(staticFaces<=liveLimit) {
                 const auto rotation=o.orientation();
@@ -306,7 +307,7 @@ void editWorld(QWidget *parent,const QString &manifest,const QString &file,const
     for(int i=0;i<current.objects.size();++i) {
         const auto &o=current.objects[i];
         if(worldDoor(current,i))
-            door.addItem(QString("%1 · %2").arg(i+1).arg(o.asset),i);
+            door.addItem(QString("%1 · %2").arg(i+1).arg(asset_names::object(assets,o)),i);
     }
     door.setPlaceholderText("Select a door");
     door.setAccessibleName("Door prop");

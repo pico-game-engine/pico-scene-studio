@@ -1,3 +1,4 @@
+#include "asset_names.hpp"
 #include "king.hpp"
 #include "adventure_debug.hpp"
 #include "sprite_studio.hpp"
@@ -863,13 +864,13 @@ Editor::Editor() {
         for(int i=0;i<scene.objects.size();++i) {
             const auto &obj=scene.objects[i];
             if(!ids.contains(obj.id.toString(QUuid::WithoutBraces)))continue;
-            auto text=QString("%1 #%2").arg(obj.instanceName.isEmpty()?obj.asset:obj.instanceName).arg(i+1);
+            auto text=QString("%1 #%2").arg(asset_names::object(library,obj)).arg(i+1);
             if(!obj.event.trigger.isEmpty())text+=" · "+obj.event.trigger+" "+obj.event.prompt;
             if(!obj.event.openTarget.isNull())text+=QString(" → open #%1%2").arg(scene.objectIndex(obj.event.openTarget)+1)
                 .arg(ids.contains(obj.event.openTarget.toString(QUuid::WithoutBraces))?" (copy)":" (original)");
             props<<text;
         }
-        review.setDetailedText(props.join('\n')+"\n"+behaviorDetails(scene,plan));
+        review.setDetailedText(props.join('\n')+"\n"+behaviorDetails(scene,library,plan));
         auto chosen=selection;
         if(review.exec()==QMessageBox::Ok && revision==plan["revision"].toInt() && selection==chosen)
             duplicateAction->trigger();
@@ -1063,6 +1064,10 @@ Editor::Editor() {
     catalog->setContentsMargins(6, 8, 6, 8);
     assetBrowser = new AssetCatalog(true, libraryWarnings);
     assets = assetBrowser->assets;
+    assetBrowser->labelChanged=[this] {
+        refreshList(selection);
+        if(explorer->isVisible())updateRooms();
+    };
     catalog->addWidget(assetBrowser, 1);
     catalog->setSpacing(4);
     auto *importButton = new CompactCommand(author::icon(author::Icon::Import), "Import assets…");
@@ -2606,7 +2611,9 @@ void Editor::openAsset(QString key, int instance, AssetTool tool) {
     }
     if (tool == AssetTool::Generate) QTimer::singleShot(0, &workspace, &author::Workspace::startGenerator);
     if (tool == AssetTool::Blender) QTimer::singleShot(0, &workspace, &author::Workspace::editInBlender);
+    const auto priorLabels=asset_names::aliases();
     const auto saved = workspace.run(library);
+    if(priorLabels!=asset_names::aliases())assetBrowser->labelChanged();
     arrangePanels();
     if (saved.isEmpty()) {
         refreshAssets();
@@ -2754,7 +2761,7 @@ void Editor::updateContextTools() {
         if (selected >= 0) {
             const auto &active = scene.objects[selected];
             tool = active.placement ? "Placement" : lastTransformTool->text();
-            item = active.instanceName.isEmpty()?library.constFind(active.asset)->name:active.instanceName;
+            item = asset_names::object(library,active);
             if (selection.size() > 1 && !active.placement && preview->gizmo.currentTool() == TransformTool::Move)
                 item = QString("%1 selected").arg(selection.size());
         }
@@ -2902,9 +2909,10 @@ void Editor::showAssetMenu(int index, QPoint global) {
     menu.addMenu(visibilityMenu);
     auto *replace = menu.addMenu("Replace sprite");
     replace->menuAction()->setVisible(!terrain);
+    const auto titles=asset_names::choices(library,assets->removed);
     for (const QString &asset : library.keys()) {
         if (terrain || asset=="terrain" || library.constFind(asset)->terrain || assets->removed.contains(asset)) continue;
-        auto *action = replace->addAction(library.constFind(asset)->name);
+        auto *action = replace->addAction(titles.value(asset));
         action->setData(asset);
         action->setCheckable(true);
         action->setChecked(asset == scene.objects[index].asset);
@@ -3375,7 +3383,7 @@ void Editor::resetTransform(ResetPart part) {
 
 void Editor::editTransform(int index) {
     auto &dialog=*new ToolForm(this);
-    dialog.setWindowTitle("Edit transform · " + library.constFind(scene.objects[index].asset)->name);
+    dialog.setWindowTitle("Edit transform · " + asset_names::object(library,scene.objects[index]));
     auto *form = new QFormLayout(&dialog);
     auto addField = [&](const QString &name, const QDoubleSpinBox *source) {
         auto *box = field(source->minimum(), source->maximum(), source->singleStep());
@@ -3568,7 +3576,7 @@ void Editor::refreshList(QSet<int> objects) {
     const auto contacts=physicalRuleTargets(scene.rules);
     for (const auto &obj : std::as_const(scene.objects)) {
         const auto name = obj.terrain && obj.asset=="terrain" ?
-            Terrain::presets().at(obj.terrain->preset)+" terrain" : library.constFind(obj.asset)->name;
+            Terrain::presets().at(obj.terrain->preset)+" terrain" : asset_names::label(library,obj.asset);
         const auto label = obj.placement ? cityLabel(*obj.placement) + " · " + name :
                            scene.arena && obj.asset=="humanoid" ? name+" · Rival" : name;
         QString text = QString("%1  #%2").arg(obj.instanceName.isEmpty()?label:obj.instanceName).arg(list->count());
@@ -4056,7 +4064,7 @@ void Editor::changeMode(Preview::Mode next) {
         if (view->isPaused() && view->currentRoom!=view->world.entry) {
             const auto &room = view->world.rooms.constFind(view->currentRoom).value();
             warnBlocked(QString("The paused player overlaps %1 in the destination room. Stop and edit that room.")
-                            .arg(room.objects.at(*blocker).asset));
+                            .arg(asset_names::object(library,room.objects.at(*blocker))));
             return;
         }
         const QString name = list->item(*blocker + 1)->text();
@@ -4832,7 +4840,7 @@ void Editor::shareGraphDialog() {
 QString Editor::manageAsset(const QString &source,const QJsonObject &request,QJsonObject &result) {
     const bool current=!project.isEmpty() && QFileInfo(project).canonicalPath()==QFileInfo(source).canonicalPath();
     if(stop->isEnabled() || projectPlayer)return "Stop Play first.";
-    const bool replace=request["operation"]=="replace";
+    const bool replace=request["operation"]=="replace" || request["operation"]=="renameModel";
     if(current && (replace || request["operation"]=="removeSource" || request["operation"]=="cleanup") && (nodeEditor->flowEditor->pending() || isWindowModified() || nodeEditor->pending() || nodeEditor->designerPending()))
         return "Save scene and editor drafts before replacing references.";
     auto issue=project_assets::manage(source,request,result);
@@ -4844,11 +4852,19 @@ QString Editor::manageAsset(const QString &source,const QJsonObject &request,QJs
             auto assets=library;
             issue=readSceneFile(file,assets,level);
             if(!issue.isEmpty())return "Saved. Reload failed. "+issue;
+            // A reference update reloads the same level. Keep session-only
+            // visibility and locks attached to the original object IDs.
+            QHash<QUuid,Object::EditorState> states;
+            for(const auto &obj:std::as_const(scene.objects))states.insert(obj.id,*obj.editor);
+            for(auto &obj:level.objects)if(states.contains(obj.id))*obj.editor=states.value(obj.id);
             library=std::move(assets);
             refreshAssets();
             setDocument(std::move(level),file,project);
-        } else if(replace || (request["operation"]=="restore" && !nodeEditor->flowEditor->pending()))
-            nodeEditor->flowEditor->reset(project);
+        } else {
+            if(replace || (request["operation"]=="restore" && !nodeEditor->flowEditor->pending()))
+                nodeEditor->flowEditor->reset(project);
+            if(explorer->isVisible())updateRooms();
+        }
     }
     return {};
 }
@@ -4872,7 +4888,7 @@ void Editor::showProjectAssets(const QString &source,QString preferred) {
             library.insert(asset.key(),asset);
             refreshAssets(asset.key());
             openLibrary();
-            assetBrowser->findAsset(asset.name);
+            assetBrowser->findAsset(asset.key());
         }
     },[this,source](const QJsonObject &request,QJsonObject &result)->QString {
         if(request["operation"]=="sharedClips") {

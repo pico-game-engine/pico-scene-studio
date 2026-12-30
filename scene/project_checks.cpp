@@ -1,3 +1,4 @@
+#include "asset_names.hpp"
 #include "project_assets.hpp"
 #include "adventure_items.hpp"
 #include "project_checks.hpp"
@@ -212,7 +213,7 @@ QList<Issue> projectIssues(const QString &project,const QString &file,const Scen
         for(int i=0;i<room.objects.size();++i) {
             const auto &obj=room.objects[i];
             const auto &e=obj.event;
-            auto place=path+QString(" · %1 #%2").arg(obj.asset).arg(i+1);
+            auto place=path+QString(" · %1 #%2").arg(asset_names::object(assets,obj)).arg(i+1);
             if(!e.destination.isEmpty()) {
                 doors[path]<<e.destination;
                 if(project.isEmpty() || !rooms.contains(e.destination))

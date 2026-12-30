@@ -1,3 +1,4 @@
+#include "asset_names.hpp"
 #include "project_assets.hpp"
 #include "studio_tools.hpp"
 #include "gameplay.hpp"
@@ -250,7 +251,7 @@ QString loadPlayWorld(const QString &manifest, const QString &entryPath, const S
             if (manifest.isEmpty() || relativeProjectScene(manifest, path) != dest)
                 return QString("%1, object %2 (%3): destination '%4' is missing or outside the project. "
                                "Open the object in the Node Editor and choose its Go to scene again.")
-                    .arg(name).arg(i+1).arg(library.value(o.asset).name, dest);
+                    .arg(name).arg(i+1).arg(asset_names::object(library,o), dest);
             if (world.rooms.contains(dest)) continue;
             Scene next;
             if (QFileInfo(path) == QFileInfo(editedPath)) next = edited;

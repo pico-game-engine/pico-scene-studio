@@ -1,3 +1,4 @@
+#include "asset_names.hpp"
 #include "sprite_grid.hpp"
 #include "asset_generator.hpp"
 #include "sprite_file.hpp"
@@ -1021,7 +1022,7 @@ static void chooseSource(QWidget *parent,const Library &library,Apply apply,QStr
     mesh->setAccessibleName("3D asset");
     for(auto it=library.cbegin();it!=library.cend();++it) {
         if(it.key()=="terrain" || it->terrain || !it->billboard.isEmpty())continue;
-        mesh->addItem(it->name==it.key()?it.key():it->name+"  ·  "+it.key(),it.key());
+        mesh->addItem(asset_names::label(it.key(),*it)==it.key()?it.key():asset_names::label(it.key(),*it)+"  ·  "+it.key(),it.key());
     }
     if(!asset.isEmpty())mesh->setCurrentIndex(mesh->findData(asset));
     else if(mesh->findData("crate")>=0)mesh->setCurrentIndex(mesh->findData("crate"));

@@ -1,3 +1,4 @@
+#include "asset_names.hpp"
 #include "project_explorer.hpp"
 #include "sprite_studio.hpp"
 #include "canvas_feedback.hpp"
@@ -332,7 +333,7 @@ QJsonArray ProjectExplorer::levelItems(const QString &room,const Scene &level,co
     for(int i=0;i<level.objects.size();++i) {
         const auto &obj=level.objects[i];
         if(obj.terrain || obj.placement)continue;
-        const auto name=obj.instanceName.isEmpty()?assets.value(obj.asset).name:obj.instanceName;
+        const auto name=asset_names::object(assets,obj);
         const bool actor=obj.asset=="humanoid" || obj.tags.contains("character",Qt::CaseInsensitive);
         Obj prop{{"room",room},{"index",i},{"objectId",obj.id.toString(QUuid::WithoutBraces)},
                  {"selectable",obj.selectable()},{"objectNodes",!(level.arena && obj.asset=="humanoid")}};

@@ -50,7 +50,7 @@ struct RuleIndex {
         for(auto &entry:entries)if(matches(entry,terms))found.append(entry.node);
         return found;
     }
-    RuleIndex(const Graph &graph,const Scene &scene,bool adventure=false) : owner(graph.size(),-1) {
+    RuleIndex(const Graph &graph,const Scene &scene,bool adventure=false,const Library &assets={}) : owner(graph.size(),-1) {
         QVector<QList<int>> links(graph.size());
         for (int i=0;i<graph.size();++i) {
             const int parent=graph[i].input;
@@ -86,7 +86,7 @@ struct RuleIndex {
                     const int index=scene.objectIndex(id);
                     if (id.isNull() || index<0) { names<<"Missing prop"; continue; }
                     const auto &obj=scene.objects[index];
-                    const auto name=(obj.instanceName.isEmpty()?obj.asset:obj.instanceName)+" #"+QString::number(index+1);
+                    const auto name=asset_names::object(assets,obj)+" #"+QString::number(index+1);
                     part.keywords+=" "+obj.asset;
                     objects[index]=name;
                     names<<name;
@@ -148,6 +148,7 @@ struct RuleIndex {
 class RuleExplorer final : public QWidget {
     Canvas &canvas;
     const Scene &scene;
+    const Library &assets;
     RuleIndex index;
     QJsonArray lastLayout;
     QTreeWidget *tree=new QTreeWidget;
@@ -350,7 +351,7 @@ class RuleExplorer final : public QWidget {
         selectTab();
     }
 public:
-    RuleExplorer(Canvas &graph,const Scene &source) : canvas(graph),scene(source),index(graph.graph,source) {
+    RuleExplorer(Canvas &graph,const Scene &source,const Library &library) : canvas(graph),scene(source),assets(library),index(graph.graph,source,false,assets) {
         setMinimumSize(180,96);
         setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Ignored);
         layout->setContentsMargins(0,0,0,0);
@@ -576,7 +577,7 @@ public:
         int tab=1;
         for (auto it=index.objects.cbegin();it!=index.objects.cend();++it,++tab) {
             if (it.key()>=scene.objects.size() || scene.objects[it.key()].id!=tabs->tabData(tab).toUuid() ||
-                it.value()!=scene.objects[it.key()].asset+" #"+QString::number(it.key()+1)) {
+                it.value()!=asset_names::object(assets,scene.objects[it.key()])+" #"+QString::number(it.key()+1)) {
                 sync(encode(canvas.graph),false,true);
                 return;
             }
@@ -596,7 +597,7 @@ public:
         }
         if (changed) {
             lastLayout=layout;
-            index=RuleIndex(graph,scene,canvas.chain.has_value());
+            index=RuleIndex(graph,scene,canvas.chain.has_value(),assets);
             rebuildTabs();
         }
         const int chosen=canvas.selected.isEmpty() ? -1 : *std::min_element(canvas.selected.begin(),canvas.selected.end());

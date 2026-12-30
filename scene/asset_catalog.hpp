@@ -1,3 +1,4 @@
+#include "asset_names.hpp"
 #pragma once
 #include "studio_icons.hpp"
 #include "editor_view.hpp"
@@ -67,10 +68,12 @@ class AssetList final : public QListWidget {
         const auto keys = settings.childKeys();
         removed = QSet<QString>(keys.begin(), keys.end());
         settings.endGroup();
+        asset_names::load(settings);
+        const auto titles=asset_names::choices(library,removed);
         for (auto it = library.cbegin(); it != library.cend(); ++it) {
             if (it.key()=="terrain" || (!showTerrain && it->terrain) || removed.contains(it.key())) continue;
-            auto name = settings.value("library/names/" + it.key(), it->name).toString();
-            addItem(new Entry(it.key(), it.value(), name));
+            auto name = asset_names::label(it.key(),*it);
+            addItem(new Entry(it.key(), it.value(), name,titles.value(it.key())));
         }
         sortItems();
     }
@@ -194,7 +197,7 @@ class AssetList final : public QListWidget {
 
     class Entry final : public QListWidgetItem {
       public:
-        Entry(const QString &key, const Asset &asset, const QString &name)
+        Entry(const QString &key, const Asset &asset, const QString &name,const QString &title)
             : asset(asset), displayName(name), bundled(bundledAsset(key)) {
             const bool board = !asset.billboard.isEmpty();
             QString type = asset.terrain ? "Terrain" : board ? "Billboard" : asset.texture.isEmpty() ? "Model" : "Textured model";
@@ -208,9 +211,9 @@ class AssetList final : public QListWidget {
                             .arg(asset.faces.size())
                             .arg(asset.texture.isEmpty() ? "Face colors"
                                                          : QString("%1×%2 RGB565").arg(asset.textureWidth()).arg(asset.textureHeight()));
-            search = displayName + " " + asset.name + " " + type + " " + source + " " + detail;
+            search = key + " " + displayName + " " + asset.name + " " + type + " " + source + " " + detail;
             setData(Qt::UserRole, key);
-            setText(displayName + "\n" +
+            setText(title + "\n" +
                     (board ? type + " · " + QString::number(asset.resolution) + " px"
                            : QString("%1 · %2 triangles")
                                  .arg(asset.terrain ? "Terrain" : asset.texture.isEmpty() ? "Model" : "Textured")
@@ -406,7 +409,7 @@ class AssetCatalog final : public QWidget {
         });
     }
     bool showingFavorites() const {return assetType->currentIndex()==AssetList::Favorites;}
-    std::function<void()> filterChanged;
+    std::function<void()> filterChanged, labelChanged;
     void favoriteAssets() {
         category->setCurrentIndex(0);
         assetFilter->clear();
@@ -417,6 +420,7 @@ class AssetCatalog final : public QWidget {
         assetType->setCurrentIndex(AssetList::All);
         category->setCurrentIndex(0);
         assetFilter->setText(key);
+        filterAssets(key);
         focusSearch();
     }
     void focusSearch() {

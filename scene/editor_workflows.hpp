@@ -258,7 +258,7 @@ void Editor::batchProps() {
         "Replace the behavior on "+QString::number(names.size())+" props with "+
         list->item(source+1)->text()+"? "+behaviorSummary(plan),
         QMessageBox::Ok|QMessageBox::Cancel,this);
-    confirm.setDetailedText(names.join('\n')+"\n"+event.trigger+" "+event.prompt+" "+event.message+"\n"+behaviorDetails(scene,plan));
+    confirm.setDetailedText(names.join('\n')+"\n"+event.trigger+" "+event.prompt+" "+event.message+"\n"+behaviorDetails(scene,library,plan));
     confirm.setDefaultButton(QMessageBox::Cancel);
     if(confirm.exec()!=QMessageBox::Ok) return;
     const auto issue=copyBehavior(source,false);

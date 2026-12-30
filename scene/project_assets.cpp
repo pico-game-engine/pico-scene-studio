@@ -1,3 +1,4 @@
+#include "asset_names.hpp"
 #include "score.hpp"
 #include "project_assets.hpp"
 #include "shared_audio.hpp"
@@ -432,6 +433,8 @@ QString Store::inspect(const QStringList &scenes,QList<Entry> &entries) {
     entries.clear();
     QMap<QString,QStringList> users,parents;
     QMap<QString,QSet<QString>> children;
+    QMap<QString,QString> modelNames;
+    QMap<QString,QStringList> owners;
     QSet<QString> known;
     auto documents=scenes;
     documents.append(root.entryList({"*.picoproject"},QDir::Files|QDir::NoSymLinks));
@@ -452,6 +455,14 @@ QString Store::inspect(const QStringList &scenes,QList<Entry> &entries) {
             if(!entry.issue.isEmpty()){entries.append(entry);continue;}
             entry.name=item["name"].toString();
             const auto data=item.value("data");
+            entry.namedModel=entry.kind=="model" || (entry.kind=="sprite" && data.toObject().contains("billboard"));
+            if(entry.namedModel) {
+                modelNames.insert(entry.id,entry.name);
+                for(const auto field:{"texture","uv","editor"}) {
+                    const auto child=data.toObject().value(field).toObject()["$asset"].toString();
+                    if(!child.isEmpty())owners[child]<<entry.id;
+                }
+            }
             fingerprint=entry.id;
             if(entry.kind=="music" || entry.kind=="sound")fingerprint=identity(entry.kind,data.toString().section('|',1));
             if(data.isObject()) {
@@ -503,6 +514,21 @@ QString Store::inspect(const QStringList &scenes,QList<Entry> &entries) {
     for(auto &entry:entries)if(!entry.id.isEmpty()) {
         entry.uses=users.value(entry.id);
         entry.parents=parents.value(entry.id);
+        // A shared sidecar keeps its original record. Show the models that
+        // actually use it, even when the first model is no longer placed.
+        const auto models=owners.value(entry.id);
+        if(models.size()<2)continue;
+        const auto suffix=entry.name.mid(entry.name.lastIndexOf('-'));
+        if(suffix!="-texture" && suffix!="-uv" && suffix!="-editor")continue;
+        QStringList active,all;
+        for(const auto &model:models) {
+            all<<modelNames.value(model);
+            if(!users.value(model).isEmpty())active<<modelNames.value(model);
+        }
+        auto labels=active.isEmpty()?all:active;
+        labels.removeDuplicates();
+        labels.sort(Qt::CaseInsensitive);
+        entry.name=labels.join(" / ")+suffix;
     }
     return {};
 }
@@ -682,6 +708,43 @@ QString shareRules(const QString &manifest,const QString &source,const QJsonObje
     return publishFiles(root,original,changed,result);
 }
 
+// Project IDs refer to external records. Scene import keys fingerprint the
+// expanded model, so replacing even a nested texture can change both IDs.
+static QString relinkImports(Store &store,const QByteArray &before,QByteArray &after) {
+    auto scene=QJsonDocument::fromJson(after).object();
+    const auto previous=QJsonDocument::fromJson(before).object()["imports"].toObject();
+    const auto imports=scene.value("imports").toObject();
+    QJsonObject next;
+    QMap<QString,QString> keys;
+    for(auto it=imports.begin();it!=imports.end();++it) {
+        auto key=it.key();
+        if(previous.value(key)!=it.value()) {
+            QJsonValue expanded;
+            auto issue=store.read(it.value().toObject()["$asset"].toString(),expanded);
+            if(!issue.isEmpty())return issue;
+            Asset model;
+            if(!unpackAsset(expanded.toObject(),model,issue))return issue;
+            key=model.key();
+            keys.insert(it.key(),key);
+        }
+        if(next.contains(key) && next.value(key)!=it.value())return "Conflicting model identities.";
+        next[key]=it.value();
+    }
+    if(keys.isEmpty())return {};
+    scene["imports"]=next;
+    auto objects=scene.value("objects").toArray();
+    for(int i=0;i<objects.size();++i) {
+        auto obj=objects.at(i).toObject();
+        const auto key=obj.value("asset").toString();
+        if(!keys.contains(key))continue;
+        obj["asset"]=keys.value(key);
+        objects[i]=obj;
+    }
+    scene["objects"]=objects;
+    after=QJsonDocument(scene).toJson();
+    return after.size()>limit ? "Scene exceeds 32 MiB." : QString();
+}
+
 QString manage(const QString &manifest,const QJsonObject &request,QJsonObject &result) {
     const auto root=QFileInfo(manifest).absoluteDir();
     if(projectId(manifest).isEmpty())return "Open a shared asset project.";
@@ -820,24 +883,66 @@ QString manage(const QString &manifest,const QJsonObject &request,QJsonObject &r
         if(!ensure(root,QFileInfo(dest).path()) || !QFile::rename(root.filePath(path),root.filePath(dest)))return "Cannot move this asset.";
         return {};
     }
-    if(op!="replace")return "Choose import, restore, rename, delete or replace.";
+    const bool renameModel=op=="renameModel";
+    if(!renameModel && op!="replace")return "Choose import, restore, rename, renameModel, delete or replace.";
     for(const auto &file:root.entryList({"*.picoproject"},QDir::Files|QDir::NoSymLinks)) {
         const auto header=QJsonDocument::fromJson(readBytes(root.filePath(file))).object();
         if(references(header["sharedClips"]).contains(id))
             return "This content belongs to a shared clip. Update it through Shared clips instead.";
     }
-    const auto replacement=request["replacement"].toString();
-    const auto other=assets.value(replacement);
-    if(other.path.isEmpty() || !other.issue.isEmpty() || replacement==id || duplicates.contains(replacement) ||
-       (selected.kind!="missing" && selected.kind!=other.kind))return "Choose a different intact asset of the same kind.";
-    if(selected.uses.isEmpty() && selected.parents.isEmpty())return "No saved references to replace.";
-    QJsonValue target;
-    issue=store.read(replacement,target);
-    if(!issue.isEmpty())return issue;
+    QMap<QString,QByteArray> original,changed;
+    auto replacement=request["replacement"].toString();
+    if(renameModel) {
+        const auto name=request["name"].toString().trimmed();
+        if(!asset_names::valid(name))return "Enter a single-line name between 1 and 255 characters.";
+        if(!selected.namedModel || !selected.issue.isEmpty())return "Choose an intact model or billboard.";
+        if(selected.name==name)return "Choose a different name.";
+        for(const auto &entry:entries)
+            if(entry.id!=id && entry.namedModel && entry.name.compare(name,Qt::CaseInsensitive)==0)
+                return "That name is already in the project.";
+        QJsonValue expanded;
+        issue=store.read(id,expanded);
+        if(!issue.isEmpty())return issue;
+        Asset asset;
+        if(!unpackAsset(expanded.toObject(),asset,issue))return issue;
+        original[path]=readBytes(root.filePath(path));
+        auto record=QJsonDocument::fromJson(original.value(path)).object();
+        auto data=record["data"].toObject();
+        if(record["assetId"]!=id || identity(selected.kind,data)!=id)return "Asset changed. Refresh Project Assets.";
+        // Dependent records are content addressed. Only their generated labels
+        // belong to this model, and only while they have a single owner.
+        for(const auto field:{"texture","uv","editor"}) {
+            const auto child=assets.value(data.value(field).toObject()["$asset"].toString());
+            const QString suffix=QString("-")+field;
+            if(child.parents!=QStringList{path} || child.name!=asset.name+suffix ||
+               !child.issue.isEmpty() || duplicates.contains(child.id))continue;
+            original[child.path]=readBytes(root.filePath(child.path));
+            auto item=QJsonDocument::fromJson(original.value(child.path)).object();
+            if(item["assetId"]!=child.id || item["name"]!=child.name)return "Dependency changed. Refresh Project Assets.";
+            item["name"]=name+suffix;
+            changed[child.path]=QJsonDocument(item).toJson(QJsonDocument::Compact);
+        }
+        data["name"]=name;
+        replacement=identity(selected.kind,data);
+        if(assets.contains(replacement))return "That model already exists.";
+        record["assetId"]=replacement;
+        record["name"]=name;
+        record["data"]=data;
+        changed[path]=QJsonDocument(record).toJson(QJsonDocument::Compact);
+        result["name"]=name;
+        result["path"]=path;
+    } else {
+        const auto other=assets.value(replacement);
+        if(other.path.isEmpty() || !other.issue.isEmpty() || replacement==id || duplicates.contains(replacement) ||
+           (selected.kind!="missing" && selected.kind!=other.kind))return "Choose a different intact asset of the same kind.";
+        if(selected.uses.isEmpty() && selected.parents.isEmpty())return "No saved references to replace.";
+        QJsonValue target;
+        issue=store.read(replacement,target);
+        if(!issue.isEmpty())return issue;
+    }
 
     // Rehash every parent after its children, then relink all saved documents.
     QMap<QString,QString> mapped{{id,replacement}};
-    QMap<QString,QByteArray> original,changed;
     QMap<QString,QJsonObject> parents;
     QSet<QString> affected{id};
     QStringList todo{id};
@@ -893,6 +998,13 @@ QString manage(const QString &manifest,const QJsonObject &request,QJsonObject &r
         else if(!QFile::copy(root.filePath(relative),draft.filePath(relative)))issue="Cannot stage "+relative;
         if(!issue.isEmpty())return issue;
     }
+    if(renameModel && selected.uses.isEmpty()) {
+        QJsonValue expanded;
+        issue=Store(draft).read(replacement,expanded);
+        if(!issue.isEmpty())return issue;
+        Asset model;
+        if(!unpackAsset(expanded.toObject(),model,issue))return issue;
+    }
     auto library=readLibrary();
     for(const auto &doc:selected.uses) {
         auto bytes=changed.value(doc);
@@ -902,13 +1014,27 @@ QString manage(const QString &manifest,const QJsonObject &request,QJsonObject &r
             issue=staged.decodeFlow(graph);
             if(issue.isEmpty() && !graph.isEmpty())issue=flow::validate(graph);
         } else {
-            if(QJsonDocument::fromJson(bytes).object()["version"]==11)issue=staged.decodeScene(bytes);
+            if(QJsonDocument::fromJson(bytes).object()["version"]==11) {
+                issue=relinkImports(staged,original.value(doc),bytes);
+                if(issue.isEmpty()) {
+                    changed[doc]=bytes;
+                    issue=staged.decodeScene(bytes);
+                }
+            }
             Scene level;
             if(issue.isEmpty() && !deserialize(bytes,library,level,issue) && issue.isEmpty())issue="Invalid scene.";
         }
         if(!issue.isEmpty())return doc+" · "+issue;
     }
+    QCryptographicHash digest(QCryptographicHash::Sha256);
+    for(auto it=changed.cbegin();it!=changed.cend();++it) {
+        digest.addData(it.key().toUtf8());
+        digest.addData(QCryptographicHash::hash(original.value(it.key()),QCryptographicHash::Sha256));
+        digest.addData(QCryptographicHash::hash(it.value(),QCryptographicHash::Sha256));
+    }
+    result["digest"]=QString::fromLatin1(digest.result().toHex());
     if(preview)return {};
+    if(request.contains("digest") && request["digest"]!=result["digest"])return "Project changed. Preview the files again.";
     return publishFiles(root,original,changed,result);
 }
 
