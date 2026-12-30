@@ -130,7 +130,13 @@ void Workspace::previewShape() {
 }
 
 void Workspace::syncMeshInfo() {
-    if (mode()!=ModelMode || state.generating()) return;
+    const bool model = mode() == ModelMode && !state.generating();
+    if (!model || !diagnostics->isChecked()) {
+        // Drop the shared snapshot as well as the report so edits can reuse the mesh storage.
+        inspectedMesh = Mesh{};
+        report = MeshReport{};
+    }
+    if (!model) return;
     const bool preview=showingShape() && shape->error.isEmpty();
     const auto &m=preview ? shape->mesh : state.doc.mesh;
     const auto &pick=preview ? shape->result : state.pick;

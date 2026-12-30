@@ -359,8 +359,15 @@ void Canvas::drawPixels(QPainter &p, QRect area) {
 void Canvas::paintEvent(QPaintEvent *) {
     QPainter p(this);
     p.fillRect(rect(), QColor("#30383c"));
-    for (auto &pane : panes)
-        if (pane) pane->bounds = {};
+    const bool pixelsOnly = w.mode() == BillboardMode || (w.mode() == TextureMode && w.state.doc.mesh.isEmpty());
+    const int paneCount = pixelsOnly ? 0 : (view == Quad ? 4 : 1);
+    for (int i = 0; i < int(panes.size()); ++i) {
+        // A drag still needs its original pane until stopGesture schedules the next paint.
+        if (i >= paneCount && (gesture == Idle || i != activePane))
+            panes[i].reset();
+        else if (panes[i])
+            panes[i]->bounds = {};
+    }
     pixels = {};
     imageArea = {};
     QRect area = rect();

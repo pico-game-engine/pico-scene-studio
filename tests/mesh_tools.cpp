@@ -52,6 +52,37 @@ struct StudioTest {
         camera.span=3;
         CHECK(draw(1)!=draw(0));
     }
+    static void checkPaneLifetime(Workspace &w) {
+        auto *canvas=w.canvas;
+        auto view=[&](int index) {
+            w.camera->setCurrentIndex(index);
+            canvas->repaint();
+        };
+        view(Canvas::Quad);
+        for (const auto &pane:canvas->panes) CHECK(pane);
+        view(Canvas::Perspective);
+        CHECK(canvas->panes[0]);
+        for (int i=1;i<4;++i) CHECK(!canvas->panes[i]);
+
+        // A camera change during a pan must keep its source alive until release.
+        view(Canvas::Quad);
+        QPoint start(canvas->width()*3/4,canvas->height()*3/4);
+        QTest::mousePress(canvas,Qt::MiddleButton,Qt::NoModifier,start);
+        CHECK(canvas->gesture==Canvas::Pan && canvas->activePane==3);
+        view(Canvas::Front);
+        CHECK(canvas->panes[3]);
+        QTest::mouseRelease(canvas,Qt::MiddleButton,Qt::NoModifier,start+QPoint(5,2));
+        canvas->repaint();
+        CHECK(canvas->gesture==Canvas::Idle && !canvas->panes[3]);
+        view(Canvas::Perspective);
+        w.tabs->setCurrentIndex(BillboardMode);
+        canvas->repaint();
+        CHECK(!canvas->panes[0]);
+        w.tabs->setCurrentIndex(ModelMode);
+        canvas->fit();
+        canvas->repaint();
+        CHECK(canvas->panes[0]);
+    }
     static void run() {
         checkGrid();
         QMainWindow host;
@@ -82,6 +113,7 @@ struct StudioTest {
             w.updateUi();
         };
         QTimer::singleShot(100,&w,[&] {
+            checkPaneLifetime(w);
             shot("asset-tools");
             w.orbit->trigger();
             shot("asset-orbit");
@@ -131,6 +163,10 @@ struct StudioTest {
             action("Boundary")->trigger();
             CHECK(w.report.boundary.size()==4 && pick.items.size()==4);
             shot("mesh-diagnostics");
+            w.diagnostics->trigger();
+            CHECK(!w.inspectedMesh.capacity() && w.report.boundary.isEmpty() && !w.report.islands);
+            w.diagnostics->trigger();
+            CHECK(w.report.boundary.size()==4);
             action("Fill Hole")->trigger();
             CHECK(w.report.closed());
             w.history(false);
@@ -249,7 +285,15 @@ struct StudioTest {
             QTest::keyClick(w.canvas,Qt::Key_Escape);
             QTest::qWait(10);
             CHECK(!w.shape && doc.mesh.size()==2048);
+            w.diagnostics->trigger();
+            CHECK(w.inspectedMesh.size()==2048);
+            w.tabs->setCurrentIndex(TextureMode);
+            CHECK(!w.inspectedMesh.capacity());
+            w.tabs->setCurrentIndex(ModelMode);
+            CHECK(w.inspectedMesh.size()==2048);
             w.load(nullptr);
+            CHECK(!w.inspectedMesh.capacity() && !w.report.islands);
+            w.diagnostics->trigger();
             w.primitiveType->setCurrentText("Pyramid");
             w.addPrimitive->click();
             host.resize(920,680);
