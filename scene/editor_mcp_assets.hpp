@@ -1,5 +1,6 @@
 #pragma once
 #include "asset_generator.hpp"
+#include "asset_uv.hpp"
 #include "mesh_operations.hpp"
 #include <QPainter>
 
@@ -34,13 +35,85 @@ inline void paintTexture(author::Document &doc,const QJsonObject &spec) {
     }
     painter.end();
     doc.texture=author::quantize(image,false);
-    if(!doc.mapped) {
-        author::Pick all;
-        all.mode=author::Triangles;
-        all.all(doc.mesh);
-        author::project(doc.mesh,all.faces(doc.mesh));
-        doc.mapped=true;
+    author::ensureMapping(doc);
+}
+inline QJsonObject uvDiagnostics(const author::Document &doc) {
+    auto result = doc.mapped ? author::inspectUVs(doc.mesh).json() : QJsonObject{};
+    result["mapped"] = doc.mapped;
+    return result;
+}
+inline bool editUV(author::Document &doc, author::Pick pick, const QJsonObject &args) {
+    using namespace author;
+    UVEdit edit;
+    if (args.contains("projectUV")) {
+        require(!args.contains("uv"), "Choose projectUV or uv.");
+        edit.action = UVAction::Project;
+        edit.axis = args["projectUV"].toInt(-2);
+    } else {
+        const auto spec = args["uv"].toObject();
+        const auto op = spec["action"].toString();
+        QSet<QString> fields{"action", "pins"};
+        auto ids = [&](QString key) {
+            require(spec[key].isArray(), "Use an array for " + key + ".");
+            QSet<int> result;
+            for (auto v : spec[key].toArray()) {
+                const int id = v.toInt(-1);
+                require(id >= 0 && id < doc.mesh.size() * 3, "Unknown UV corner or edge.");
+                result.insert(id);
+            }
+            return result;
+        };
+        if (op == "transform") {
+            fields.unite({"u", "v", "degrees", "scale"});
+            auto number = [&](QString key, double fallback = 0.) {
+                require(!spec.contains(key) || spec[key].isDouble(), "Use a number for " + key + ".");
+                return spec[key].toDouble(fallback);
+            };
+            edit.u = number("u");
+            edit.v = number("v");
+            edit.degrees = number("degrees");
+            edit.scale = number("scale", 1.);
+        } else if (op == "snap") {
+            edit.action = UVAction::Snap;
+            if (doc.texture.isNull()) {
+                fields.unite({"width", "height"});
+                edit.resolution = {spec.value("width").toInt(spec.contains("width") ? -1 : 64),
+                                   spec.value("height").toInt(spec.contains("height") ? -1 : 64)};
+            }
+        } else if (op == "unwrap" || op == "pack") {
+            edit.action = op == "unwrap" ? UVAction::Unwrap : UVAction::Pack;
+            fields.insert("seams");
+        } else if (op == "stitch") {
+            edit.action = UVAction::Stitch;
+            fields.insert("edges");
+        } else if (op == "clearTint" || op == "bake") {
+            edit.action = op == "clearTint" ? UVAction::ClearTint : UVAction::Bake;
+            fields.remove("pins");
+            require(op != "bake" || (!args.contains("faces") && !args.contains("selection")),
+                    "Bake applies to the whole model.");
+        } else require(false, "Choose transform, snap, unwrap, pack, stitch, clearTint or bake.");
+        if (op == "transform" || op == "snap") fields.unite({"corners", "edges", "island", "seams"});
+        if (spec.contains("pins")) edit.pins = ids("pins");
+        if (spec.contains("seams")) {
+            require(op == "unwrap" || op == "pack" || spec.contains("island"), "Use seams with islands or unwrap.");
+            edit.seams = ids("seams");
+        }
+        for (auto key : {"corners", "edges", "island"}) {
+            if (!spec.contains(key)) continue;
+            require(!args.contains("faces") && !args.contains("selection") &&
+                    spec.contains("corners") + spec.contains("edges") + spec.contains("island") == 1,
+                    "Use one UV selection.");
+            if (spec.contains("island")) {
+                require(doc.mapped, "Project UVs before selecting an island.");
+                pick = {Triangles, uvIsland(doc.mesh, spec["island"].toInt(-1), edit.seams)};
+            } else {
+                pick = {spec.contains("corners") ? Vertices : Edges, ids(key)};
+                require(!pick.items.isEmpty(), "Choose a UV corner or edge.");
+            }
+        }
+        for (const auto &key : spec.keys()) require(fields.contains(key), "Unexpected UV field " + key + ".");
     }
+    return applyUVEdit(doc, pick, edit);
 }
 }
 
@@ -138,6 +211,7 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
                     if(args.contains("pose") && (pose<0 || pose>=document.clip.poses.size())) return error("Unknown pose.");
                     const auto mesh=pose<0?document.mesh:document.posed(pose);
                     result["diagnostics"]=author::inspectMesh(mesh).json();
+                    result["uvDiagnostics"]=studio_mcp::uvDiagnostics(document);
                     Arr faces;
                     for(const auto &face:mesh) {
                         Arr vertices,uv;
@@ -199,6 +273,10 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
                 if(!base.picoCalcMesh()) return error("Choose a model with editable triangles.");
                 doc=author::Document::fromAsset(base);
             }
+            const bool uvEdit = args.contains("projectUV") || args.contains("uv");
+            if (args.contains("uv") && (args.contains("operation") || args.contains("precision") ||
+                                       args["bakeBillboard"].toBool()))
+                return error("Apply UV and geometry or billboard operations separately.");
             author::Pick pick;
             pick.mode=author::Triangles;
             if(args.contains("faces")) {
@@ -235,7 +313,7 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
             } else if (args.contains("edges") || args.contains("vertices") || args.contains("axis") || args.contains("amount"))
                 return error("Supply a mesh operation.");
             if(args.contains("selection")) author::extendSelection(doc.mesh,pick,args["selection"].toString());
-            if (pick.items.isEmpty() && (args.contains("scale") || args.contains("offset") || args.contains("projectUV")))
+            if (pick.items.isEmpty() && (args.contains("scale") || args.contains("offset") || uvEdit))
                 return error("The selection is empty. Select geometry before transforming or projecting UVs.");
             if(args.contains("precision")) {
                 if(args.contains("operation") || !args.contains("amount"))
@@ -254,7 +332,7 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
                                {"indices",indices},{"dimensions",Arr{size.x(),size.y(),size.z()}}};
             }
             if(!args.contains("precision") && !args.contains("operation") && !args.contains("scale") && !args.contains("offset") && !args.contains("color") &&
-               !args.contains("removePart") && !args.contains("animation") && !args.contains("texture") && !args.contains("projectUV") && !args["bakeBillboard"].toBool())
+               !args.contains("removePart") && !args.contains("animation") && !args.contains("texture") && !uvEdit && !args["bakeBillboard"].toBool())
             {
                 if(args.contains("selection")) {
                     if(!preview || args.contains("id") || args.contains("all") || args.contains("saveToLibrary"))
@@ -288,12 +366,7 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
             if(args.contains("animation")) doc.setAnimation(args["animation"].toObject());
             if(args.contains("removePart"))doc.removePart(args["removePart"].toInt(-1));
             if(args.contains("texture")) studio_mcp::paintTexture(doc,args["texture"].toObject());
-            if(args.contains("projectUV")) {
-                const int axis=args["projectUV"].toInt(-2);
-                if(axis< -1 || axis>2) return error("Choose -1 for automatic projection or axis 0–2.");
-                author::project(doc.mesh,pick.faces(doc.mesh),axis);
-                doc.mapped=true;
-            }
+            const bool uvChanged = uvEdit && studio_mcp::editUV(doc, pick, args);
             if (args.contains("operation")) {
                 const auto op=args["operation"].toString();
                 author::modelTool(doc,pick,op,args["amount"].toDouble(op=="Decimate" ? 50 : .1),args["axis"].toInt(0),0xffff);
@@ -303,7 +376,10 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
                     return error("An empty draft cannot be saved or assigned.");
                 }
             }
-            doc.generator={};
+            if (uvChanged || !uvEdit || args.contains("texture") || args.contains("operation") ||
+                args.contains("precision") || args.contains("scale") || args.contains("offset") ||
+                args.contains("color") || args.contains("animation") || args.contains("removePart"))
+                doc.generator = {};
         }
         const bool bake=args["bakeBillboard"].toBool();
         if(bake && generate)author::generatedBoard(doc,args["walk"].toBool(),args["directions"].toInt(8),args["size"].toInt(16));
@@ -358,13 +434,20 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
                 exposed[f.key]=Obj{{"label",f.label},{"value",author::fieldValue(draft,f.key)}};
             result["exposed"]=exposed;
         }
+        if (name=="asset.edit" && !bake && (args["geometry"].toBool() || args.contains("uv") || args.contains("projectUV")))
+            result["uvDiagnostics"] = studio_mcp::uvDiagnostics(doc);
         if (name=="asset.edit" && args["geometry"].toBool() && !bake) {
             result["diagnostics"]=author::inspectMesh(doc.mesh).json();
             Arr faces;
             for (const auto &face : doc.mesh) {
-                Arr vertices;
-                for (const auto &v : face.v) vertices.append(Arr{v.p.x(),v.p.y(),v.p.z()});
-                faces.append(Obj{{"vertices",vertices},{"mate",face.mate}});
+                Arr vertices, uv;
+                for (const auto &v : face.v) {
+                    vertices.append(Arr{v.p.x(),v.p.y(),v.p.z()});
+                    uv.append(Arr{v.uv.x(),v.uv.y()});
+                }
+                Obj item{{"vertices",vertices},{"mate",face.mate}};
+                if (doc.mapped) item["uv"] = uv;
+                faces.append(item);
             }
             result["faces"]=faces;
         }

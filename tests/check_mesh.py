@@ -43,6 +43,40 @@ def exercise(studio):
             assert len(shape["diagnostics"]["boundaryEdges"]) in (3, 4)
         else:
             closed(shape)
+    preview = edit(asset="crate", faces=[0], projectUV=-1, preview=True)
+    assert preview["uvDiagnostics"]["collapsed"] == []
+    projected = edit(asset="crate", faces=[0], projectUV=-1)
+    assert projected["faces"] == preview["faces"]
+    model = projected["asset"]
+    painted = edit(asset=model, texture={"fill": "#ffffff"}, saveToLibrary=isolated_library)
+    assert painted["uvDiagnostics"]["collapsed"] == []
+    baked = edit(asset=painted["asset"], uv={"action": "bake"}, preview=True)
+    assert not baked["textured"] and baked["faces"] == projected["faces"]
+    unwrapped = edit(asset=model, uv={"action": "unwrap"})
+    assert unwrapped["uvDiagnostics"] == {"mapped": True, "outside": [], "collapsed": [], "overlap": []}
+    target = unwrapped["asset"]
+    def uv(action, **options):
+        return edit(asset=target, preview=True, uv=dict(action=action, **options))
+    corners = [pair for face in unwrapped["faces"] for pair in face["uv"]]
+    result = uv("transform", corners=[0, 1], pins=[1], u=.25)
+    moved = [pair for face in result["faces"] for pair in face["uv"]]
+    assert moved[1:] == corners[1:] and abs(moved[0][0] - corners[0][0] - .25) < 1e-6
+    island = uv("transform", island=0, v=.125)
+    assert sum(a != b for a, b in zip(island["faces"], unwrapped["faces"])) == 2
+    assert uv("pack")["uvDiagnostics"]["overlap"] == []
+    assert uv("snap", width=128)["faces"][0]["uv"][0][0] * 128 % 1 == 0
+    assert uv("stitch", edges=[0])["faces"][0] != unwrapped["faces"][0]
+    assert uv("clearTint")["faces"] == unwrapped["faces"]
+    inspected = studio.call("asset.inspect", asset=target, geometry=True)
+    assert inspected["uvDiagnostics"] == unwrapped["uvDiagnostics"]
+    assert [f["uv"] for f in inspected["faces"]] == [f["uv"] for f in unwrapped["faces"]]
+    for spec in ({"action":"bogus"}, {"action":"snap", "width": 100},
+                 {"action":"transform", "pins":[-1]}, {"action":"transform", "corners":[36]},
+                 {"action":"transform", "scale":0}, {"action":"transform", "move":1},
+                 {"action":"stitch", "edges":[0,1]}):
+        blocked(asset=target, uv=spec, preview=True)
+    blocked(asset=target, faces=[1], uv={"action":"transform", "corners":[0]})
+    blocked(asset=target, uv={"action":"pack"}, projectUV=0)
     box = edit(primitive="Box")
     key = box["asset"]
     assert box["budget"]["geometryBytes"] == 480
@@ -183,12 +217,12 @@ def exercise(studio):
     assert studio.call("object.inspect", id=first)["asset"] == key
     studio.edit("studio.redo")
     studio.edit("scene.save", path="result.picoscene")
-    return wide, edit(asset=key, operation="Subdivide", preview=True)["asset"], fixed["asset"]
+    return wide, edit(asset=key, operation="Subdivide", preview=True)["asset"], fixed["asset"], painted
 
 
 with TemporaryDirectory() as tmp:
     with editor(Path(tmp)) as session:
-        wide, subdivided, hollow = exercise(session)
+        wide, subdivided, hollow, painted = exercise(session)
     if isolated_library:
         # Create malformed and mismatched siblings only in the isolated test library.
         saved = next(Path(tmp).rglob(hollow + ".json"))
@@ -199,6 +233,9 @@ with TemporaryDirectory() as tmp:
     with editor(Path(tmp)) as session:
         if isolated_library:
             listing = session.call("asset.list")
+            reopened = session.call("asset.inspect", asset=painted["asset"], geometry=True)
+            assert reopened["textured"] and reopened["uvDiagnostics"]["collapsed"] == []
+            assert [f["uv"] for f in reopened["faces"]] == [f["uv"] for f in painted["faces"]]
             assert hollow in listing["assets"]
             for file in (broken, mismatch):
                 assert any(file.name in issue for issue in listing["warnings"])

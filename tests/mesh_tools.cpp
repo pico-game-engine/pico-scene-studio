@@ -1,5 +1,6 @@
 #include "appearance.hpp"
 #include "asset_workspace.hpp"
+#include "asset_generator.hpp"
 #include "canvas_panel.hpp"
 #include "editor_view.hpp"
 #include "viewport.hpp"
@@ -9,10 +10,12 @@
 #include "offscreen.hpp"
 #include "ribbon.hpp"
 #include <QButtonGroup>
+#include <QActionGroup>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QLabel>
+#include <QMenu>
 #include <QPushButton>
 #include <QSettings>
 #include <QTemporaryDir>
@@ -206,6 +209,188 @@ struct StudioTest {
         }
         w.libraryWarnings.clear();
     }
+    static void checkTexture(Workspace &w, const std::function<void(QString)> &shot) {
+        auto click = [&](QString name) {
+            for (auto *button : w.findChildren<QPushButton *>())
+                if (button->text() == name || button->accessibleName() == name) {
+                    button->click();
+                    return;
+                }
+            qFatal("Missing UV command %s", qPrintable(name));
+        };
+        auto brush = [&](QString name) {
+            for (auto *action : w.brush->actions())
+                if (action->text() == name) {
+                    action->trigger();
+                    return;
+                }
+            qFatal("Missing brush");
+        };
+        auto &doc = w.state.doc;
+        auto *c = w.canvas;
+        w.primitiveType->setCurrentText("Box");
+        w.load(nullptr);
+        w.tabs->setCurrentIndex(TextureMode);
+        w.chooseColor(qRgb(255,255,255));
+        click("New Texture");
+        w.tabs->setCurrentIndex(ModelMode);
+        w.addPrimitive->click();
+        w.tabs->setCurrentIndex(TextureMode);
+        CHECK(doc.mapped);
+        w.uvMove[0]->setValue(.125);
+        click("Apply UV transform");
+        auto mapped = doc.compile("Box", false).uv;
+        CHECK(mapped.size() == 288);
+        click("Bake to face colors");
+        CHECK(doc.texture.isNull() && doc.compile("Box", false).uv == mapped);
+        w.undo->trigger();
+        CHECK(!doc.texture.isNull());
+        w.tabs->setCurrentIndex(TextureMode);
+        w.undo->trigger();
+        auto revision = w.revision;
+        brush("Fill");
+        c->repaint();
+        QTest::mouseClick(c, Qt::LeftButton, {}, c->pixels.center().toPoint());
+        CHECK(w.revision == revision && w.redo->isEnabled());
+        w.load(nullptr);
+        w.startGenerator();
+        for (auto &g : generators())
+            if (g.defaults()["kind"] == "Building") {
+                w.regenerate(styledRecipe(g.defaults(), generatorStyles().size()-1,
+                                         {"#ffffff","#ffffff","#ffffff","#ffffff","#ffffff","#ffffff"}));
+                break;
+            }
+        w.tabs->setCurrentIndex(TextureMode);
+        const auto recipe = doc.generator;
+        CHECK(!recipe.isEmpty() && doc.mesh.at(0).color == 0xffff);
+        w.currentPick().items = {0};
+        revision = w.revision;
+        click("Clear face tint");
+        CHECK(w.revision == revision && doc.generator == recipe);
+
+        w.load(nullptr);
+        w.chooseColor(qRgb(255,255,255));
+        w.addPrimitive->click();
+        w.tabs->setCurrentIndex(TextureMode);
+        w.chooseColor(qRgb(0,148,133));
+        click("New Texture");
+        w.resetPanels();
+        w.parentWidget()->resize(1320, 900);
+        w.camera->setCurrentIndex(Canvas::Perspective);
+        w.grid->setChecked(false);
+        c->shading = ViewportShading::TexturedEdges;
+        c->yaw = 34;
+        c->pitch = 24;
+        c->fit();
+        QTest::qWait(50);
+        auto at = [&](double u, double v) {
+            return (c->pixels.topLeft() + QPointF(u*c->pixels.width(), v*c->pixels.height())).toPoint();
+        };
+        auto drag = [&](QPoint a, QPoint b) {
+            QTest::mousePress(c, Qt::LeftButton, {}, a);
+            QTest::mouseMove(c, b);
+            QTest::mouseRelease(c, Qt::LeftButton, {}, b);
+        };
+        const Mesh original = doc.mesh;
+        w.chooseColor(qRgb(255,204,64));
+        brush("Rectangle");
+        drag(at(.12,.12), at(.88,.88));
+        brush("Brush");
+        w.brushSize->setValue(5);
+        drag(at(.17,.3), at(.83,.7));
+        c->repaint();
+        CHECK(original.isSharedWith(doc.mesh) && w.past.last().doc.mesh.isSharedWith(doc.mesh));
+        shot("asset-texture");
+        CHECK(!c->convertedTexture.isNull());
+        const auto textureKey = c->convertedTexture.cacheKey();
+        c->repaint();
+        CHECK(textureKey == c->convertedTexture.cacheKey());
+        click("Select UV issues");
+        CHECK(w.currentPick().items.size() == 2);
+        w.currentPick().items.clear();
+        click("Unwrap UVs");
+        CHECK(checkUVs(doc.mesh).contains("passed"));
+        const auto texture = doc.texture;
+        const auto unwrapped = doc.compile("Box", false).uv;
+        c->setFocus();
+        QTest::keyClick(c, Qt::Key_4);
+        CHECK(w.uvTool->currentIndex() == 4 && !w.brush->checkedAction());
+        w.tabs->setCurrentIndex(BillboardMode);
+        CHECK(w.brush->checkedAction() && w.paintTool() == "Brush");
+        w.tabs->setCurrentIndex(TextureMode);
+        CHECK(!w.brush->checkedAction());
+        c->repaint();
+        const auto &face = doc.mesh.at(0);
+        const UV mid = (face.v[0].uv + face.v[1].uv + face.v[2].uv) / 3;
+        const QPoint start = at(mid.x(), mid.y()), end = start + QPoint(18, 12);
+        w.currentPick().items = uvIsland(doc.mesh, 0, {});
+        w.updateUi();
+        shot("asset-uv-layout");
+        w.currentPick().items.clear();
+        QTest::mousePress(c, Qt::LeftButton, {}, start);
+        QTest::mouseMove(c, end);
+        CHECK(w.currentPick().items.size() == 2 && doc.compile("Box", false).uv != unwrapped);
+        QTest::keyClick(c, Qt::Key_Escape);
+        QTest::mouseRelease(c, Qt::LeftButton, {}, end);
+        CHECK(doc.compile("Box", false).uv == unwrapped);
+        drag(start, end);
+        CHECK(doc.compile("Box", false).uv != unwrapped && doc.texture == texture);
+        w.undo->trigger();
+        CHECK(doc.compile("Box", false).uv == unwrapped);
+        QTest::keyClick(c, Qt::Key_2);
+        UV vertex = doc.mesh.at(0).v[0].uv;
+        auto pos = at(vertex.x(), vertex.y());
+        QTest::mouseClick(c, Qt::LeftButton, {}, pos);
+        CHECK(w.currentPick().mode == Vertices && w.currentPick().items.size() == 1);
+        click("Pin UVs");
+        drag(pos, pos + QPoint(24,18));
+        CHECK(doc.compile("Box", false).uv == unwrapped && !w.state.pins.isEmpty());
+        click("Clear pins");
+        drag(pos, pos + QPoint(24,18));
+        CHECK(doc.compile("Box", false).uv != unwrapped);
+        w.undo->trigger();
+        QTest::keyClick(c, Qt::Key_3);
+        UV edge = (doc.mesh.at(0).v[0].uv + doc.mesh.at(0).v[1].uv) / 2;
+        pos = at(edge.x(), edge.y());
+        QTest::mouseClick(c, Qt::LeftButton, {}, pos);
+        CHECK(w.currentPick().mode == Edges && w.currentPick().items.size() == 1);
+        click("Mark UV seam");
+        CHECK(w.state.seams == w.currentPick().items);
+        click("Clear seams");
+        CHECK(w.state.seams.isEmpty());
+        c->zoom = 2;
+        c->pan = {14,11};
+        w.inspector->toggleAction()->setChecked(false);
+        w.tabs->setCurrentIndex(ModelMode);
+        w.tabs->setCurrentIndex(TextureMode);
+        click("Show UV Inspector");
+        CHECK(c->zoom == 2 && c->pan == QPointF(14,11) && doc.texture == texture);
+        QTest::keyClick(c, Qt::Key_0);
+        CHECK(w.brush->checkedAction() && w.paintTool() == "Brush");
+        QTest::keyClick(c, Qt::Key_1);
+        brush("Pencil");
+        CHECK(w.uvTool->currentIndex() == 0 && w.paintTool() == "Pencil");
+        c->repaint();
+        const auto imagePoint = c->imageArea.center();
+        QTest::mousePress(c, Qt::LeftButton, {}, imagePoint);
+        CHECK(c->before.has_value());
+        w.tabs->setCurrentIndex(BillboardMode);
+        QTest::mouseRelease(c, Qt::LeftButton, {}, imagePoint);
+        CHECK(!c->before && doc.texture == texture);
+        w.tabs->setCurrentIndex(TextureMode);
+        w.parentWidget()->resize(920, 680);
+        QTest::qWait(50);
+        QMenu *menu = nullptr;
+        for (auto *candidate : w.findChildren<QMenu *>())
+            if (candidate->title() == "UV mapping") menu = candidate;
+        CHECK(menu && menu->title() == "UV mapping");
+        for (auto *item : menu->actions())
+            if (item->text() == "Snap to texels") item->trigger();
+        CHECK(doc.compile("Box", false).uv != unwrapped);
+        w.undo->trigger();
+        CHECK(doc.compile("Box", false).uv == unwrapped);
+    }
+
     static void run() {
         checkGrid();
         QMainWindow host;
@@ -481,6 +666,7 @@ struct StudioTest {
             CHECK(w.status->text().contains("Target changed") && w.savedKey.isEmpty() && library.size()==size);
             w.tabs->setCurrentIndex(ModelMode);
             checkEdgeVisibility(w);
+            checkTexture(w, shot);
             w.loop.quit();
         });
         CHECK(w.run(library).isEmpty());

@@ -213,54 +213,6 @@ void project(Mesh &m, const QSet<int> &faces, int axis) {
         }
     }
 }
-QString checkUVs(const Mesh &mesh) {
-    if (mesh.isEmpty()) return "Create a mesh first.";
-    // Strict interior intersection: touching at a shared seam is not overlap.
-    auto side = [](UV a, UV b, UV p) {
-        return (double(b.x()) - a.x()) * (double(p.y()) - a.y()) -
-               (double(b.y()) - a.y()) * (double(p.x()) - a.x());
-    };
-    auto separated = [&](const Triangle &a, const Triangle &b) {
-        for (int i = 0; i < 3; ++i) {
-            UV p = a.v[i].uv, q = a.v[(i + 1) % 3].uv;
-            const double sign = side(p, q, a.v[(i + 2) % 3].uv) > 0 ? 1 : -1;
-            if (std::none_of(std::begin(b.v), std::end(b.v),
-                             [&](const Corner &v) { return sign * side(p, q, v.uv) > 1e-12; }))
-                return true;
-        }
-        return false;
-    };
-    struct Face { const Triangle *t; QRectF box; };
-    QVector<Face> faces;
-    int collapsed = 0, outside = 0;
-    bool overlap = false;
-    for (const auto &t : mesh) {
-        UV lo = t.v[0].uv, hi = lo;
-        for (auto &v : t.v)
-            for (int i = 0; i < 2; ++i) {
-                lo[i] = qMin(lo[i], v.uv[i]);
-                hi[i] = qMax(hi[i], v.uv[i]);
-            }
-        if (lo.x() < -1e-6 || lo.y() < -1e-6 || hi.x() > 1.000001 || hi.y() > 1.000001) ++outside;
-        if (qAbs(side(t.v[0].uv, t.v[1].uv, t.v[2].uv)) <= 1e-12) {
-            ++collapsed;
-        } else if (!overlap) {
-            QRectF box(lo.toPointF(), hi.toPointF());
-            for (const auto &other : faces)
-                if (box.intersects(other.box) && !separated(t, *other.t) && !separated(*other.t, t)) {
-                    overlap = true;
-                    break;
-                }
-            faces.append(Face{&t, box});
-        }
-    }
-    QStringList issues;
-    if (collapsed) issues << QString("%1 collapsed").arg(collapsed);
-    if (outside) issues << QString("%1 outside image").arg(outside);
-    if (overlap) issues << "overlap (normal for Box)";
-    return issues.isEmpty() ? "UV check passed." : "UV check · " + issues.join(" · ");
-}
-
 void colorsFromTexture(Mesh &m, const QImage &texture) {
     require(!texture.isNull(), "Create a texture first.");
     for (auto &t : m) {

@@ -23,10 +23,26 @@
 <ol>
 <li>Open an untextured box. In <b>Texture → Inspector</b>, choose <b>Box</b> and click <b>Project UVs</b>. The checkerboard shows the UV outlines before you add an image.</li>
 <li>Click a triangle on the model. Set <b>Scale</b> to 0.5 and click <b>Apply UV transform</b>. Its gold outline shrinks.</li>
-<li>Click <b>Check UVs</b>. Read the result in the status bar. Overlap is normal when several faces share a pattern. Collapsed triangles sample a line or point. Coordinates outside the image use the nearest edge pixel. Select the affected faces and use <b>Project UVs</b> to reset them.</li>
+<li>Click <b>Check UVs</b>. Read the result in the status bar. Overlap is normal when several faces share a pattern. Collapsed triangles sample a line or point. Coordinates outside the image use the nearest edge pixel. Choose <b>Select UV issues</b> to highlight collapsed and outside triangles plus the first overlapping pair in gold. Check which faces should share a pattern before you use <b>Project UVs</b>.</li>
 <li>Choose <b>File → Save Project…</b> and keep the <b>.uv</b> and <b>.sprite3d.editor</b> files with the mesh. Reopen it and choose <b>New Texture</b> or <b>Import image…</b>. The smaller triangle keeps its mapping. You can also <a href="31-blender.html#uv">edit the map in Blender</a>.</li>
 </ol>
 <p>If you see “Create a mesh first.”, add a shape in <b>Model</b> before projecting or checking UVs. Repeating an unchanged projection or transform keeps the <a href="32-generator.html">generator settings</a> and undo history. Studio cancels transforms that would exceed the file coordinate limit. Reduce <b>Scale</b> or the movement and try again.</p>
+<h2 id="layout">Edit UV islands on the texture</h2>
+<ol>
+<li>Start with a textured box and no selected faces. In <b>Inspector → UV layout</b>, choose <b>Unwrap UVs</b>. The six sides appear as separate squares. Scroll the Inspector or use <b>Image → UV mapping</b> to find the same commands.</li>
+<li>In <b>Tools</b>, change <b>Paint pixels</b> to <b>UV islands</b>. Drag one square across the image. Both triangles move together and the pattern changes on the model. Press Escape during a drag to cancel it. After releasing, use Undo to restore the previous layout.</li>
+<li>Choose <b>UV vertices</b> to move one triangle corner or <b>UV edges</b> to move both ends of a side. Shift-click to toggle additional items. If several faces share a pattern, pick the intended triangle in the model first. <b>Snap to texels</b> aligns the selected coordinates to the pixel grid.</li>
+<li>Click empty space with a UV tool to clear the selection. Choose <b>Pack UV islands</b> to fit the islands into separate padded cells. Check the result with <b>Check UVs</b>. Choose <b>Paint pixels</b> or a paint tool to paint again.</li>
+</ol>
+<p><img src="images/asset-uv-layout.png" width="640" alt="The Texture workspace with six unwrapped box sides and a selected UV island"></p>
+<p>With the canvas focused, press <b>0</b> for painting, <b>1</b> for <b>UV faces</b>, <b>2</b> for <b>UV vertices</b>, <b>3</b> for <b>UV edges</b> or <b>4</b> for <b>UV islands</b>. These choices are also in <b>Image → UV mapping → Texture tool</b>. Middle-drag pans the image. Right-drag still paints white. Switching tabs preserves the texture zoom and pan for this asset.</p>
+<h2>Separate or join faces</h2>
+<ol>
+<li>Choose <b>UV edges</b>, select a shared edge and choose <b>Mark UV seam</b>. A dashed red line marks the cut. Clear the selection and choose <b>Unwrap UVs</b>. Studio groups connected triangles by their main facing direction and projects each group separately, stopping at marked edges. Use <b>Clear seams</b> to remove all guides.</li>
+<li>Choose one split edge and click <b>Stitch UV edge</b>. Its endpoints move onto the matching edge of the neighboring triangle. A boundary edge has no matching neighbor. Check for overlaps after stitching.</li>
+<li>Choose <b>UV vertices</b>, select a corner and click <b>Pin UVs</b>. The marked corner stays fixed during UV edits. Choose <b>Clear pins</b> to free all corners.</li>
+</ol>
+<p>Pins and seam marks are temporary guides for this draft. Editing geometry can clear them. Saving keeps the resulting coordinates. Packing uses the selected faces and can overlap unselected or pinned UVs. Always check the layout after making a partial change. <b>Bake to face colors</b> replaces the image with face colors and keeps the UV coordinates.</p>
 <h2>Reuse an image</h2>
 <ol>
 <li>Choose 64 × 64, 128 × 64 or 128 × 128, then <b>Import image…</b>. PNG images resize to the chosen dimensions. Raw <b>.rgb565</b> files set the size automatically. Undo and Redo restore the image size.</li>

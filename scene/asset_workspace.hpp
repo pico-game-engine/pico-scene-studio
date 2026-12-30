@@ -1,5 +1,5 @@
 #pragma once
-#include "asset_document.hpp"
+#include "asset_uv.hpp"
 #include "gizmo.hpp"
 #include "viewport_shading.hpp"
 #include <QMainWindow>
@@ -39,6 +39,7 @@ struct State {
     QSet<int> isolation;
     Pick pick;
     std::optional<Pick> uvPick;
+    QSet<int> pins, seams;
     int part = 0, pose = 0, frame = 0, direction = 0;
 };
 class Canvas;
@@ -178,9 +179,15 @@ class Workspace : public QMainWindow {
     void newSheet();
     void syncSheetControls();
     void syncTextureSize();
-    QSet<int> uvFaces();
-    void editUVs(const std::function<bool(Mesh &, const QSet<int> &)> &edit);
-    void reportUVs();
+    QComboBox *uvTool = nullptr;
+    Mesh checkedUVs;
+    UVReport uvReport;
+    double textureZoom = 1;
+    QPointF texturePan;
+    Mode lastMode = ModelMode;
+    void editUVs(UVAction action);
+    void reportUVs(bool select = false);
+    void markUVs(bool seam, bool clear);
     void bakeBillboard(bool blender);
     bool keepStaleBake();
     bool discard();
@@ -217,7 +224,7 @@ class Canvas : public QWidget {
     QRectF pixels;
     QRect imageArea;
     int activePane = 0;
-    enum Gesture { Idle, PendingOrbit, Orbit, Pan, Zoom, Paint, PanImage, Handle, Shape } gesture = Idle;
+    enum Gesture { Idle, PendingOrbit, Orbit, Pan, Zoom, Paint, PanImage, Handle, Shape, MoveUV } gesture = Idle;
     Qt::MouseButton dragButton = Qt::NoButton;
     int snapAxis = 0;
     double initialAmount = 0, dragScale = 0;
@@ -244,6 +251,10 @@ class Canvas : public QWidget {
     void wheelEvent(QWheelEvent *) override;
     void keyPressEvent(QKeyEvent *) override;
     void stroke(QPoint point, bool erase);
+    void pickUV(QMouseEvent *event);
+    void dragUV(QPointF position);
+    qint64 convertedKey = 0;
+    QImage convertedTexture;
     void contextMenuEvent(QContextMenuEvent *) override;
     void pie(QPoint point);
 };

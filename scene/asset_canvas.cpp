@@ -56,7 +56,7 @@ Canvas::Canvas(Workspace *workspace) : QWidget(workspace), w(*workspace) {
     };
 }
 void Canvas::fit(bool selection) {
-    auto &mesh = w.state.doc.mesh;
+    const auto &mesh = w.state.doc.mesh;
     Pick pick = w.currentPick();
     if (!selection || pick.items.isEmpty()) {
         pick = {};
@@ -411,10 +411,13 @@ void Canvas::drawPixels(QPainter &p, QRect area) {
     pixels = QRectF(QPointF(), QSizeF(img) * scale);
     pixels.moveCenter(area.center() + pan);
     auto point = [&](double x, double y) { return pixels.topLeft() + QPointF(x, y) * scale; };
-    p.fillRect(pixels, QColor("#5d6b73"));
-    for (int y = 0; y < img.height(); y++)
-        for (int x = y % 2; x < img.width(); x += 2)
-            p.fillRect(QRectF(point(x, y), point(x + 1, y + 1)), QColor("#48575e"));
+    // RGB565 is opaque. Only empty maps and masked billboard frames need backing.
+    if (uvOnly || w.mode() == BillboardMode) {
+        p.fillRect(pixels, QColor("#5d6b73"));
+        for (int y = 0; y < img.height(); y++)
+            for (int x = y % 2; x < img.width(); x += 2)
+                p.fillRect(QRectF(point(x, y), point(x + 1, y + 1)), QColor("#48575e"));
+    }
     if (!uvOnly) p.drawImage(pixels, image());
     if (w.grid->isChecked() && scale >= 6) {
         p.setPen(QColor(0, 0, 0, 65));
@@ -424,18 +427,32 @@ void Canvas::drawPixels(QPainter &p, QRect area) {
             p.drawLine(point(0, y), point(img.width(), y));
     }
     if (w.mode() == TextureMode && w.uvOverlay->isChecked()) {
-        auto &m = w.state.doc.mesh;
-        auto ids = w.currentPick().faces(m);
+        const auto &m = w.state.doc.mesh; // Writable indexing detaches the cached 3D mesh.
+        const auto &pick = w.currentPick();
+        const auto ids = pick.faces(m);
+        auto at = [&](int k) {
+            const auto uv = m[k / 3].v[k % 3].uv;
+            return point(uv.x() * img.width(), uv.y() * img.height());
+        };
         for (int pass = 0; pass < 2; pass++) {
+            if (pass && ids.isEmpty()) break;
             p.setPen(QPen(pass ? QColor("#ffb833") : QColor(50, 173, 226, 150), pass ? 2 : 1));
             for (int i = 0; i < m.size(); i++)
                 if (ids.contains(i) == bool(pass)) {
-                    QPolygonF polygon;
-                    for (auto &v : m[i].v)
-                        polygon << point(v.uv.x() * img.width(), v.uv.y() * img.height());
-                    p.drawPolygon(polygon);
+                    const QPointF polygon[] = {at(i * 3), at(i * 3 + 1), at(i * 3 + 2)};
+                    p.drawPolygon(polygon, 3);
                 }
         }
+        auto edge = [&](int k) { p.drawLine(at(k), at(k / 3 * 3 + (k + 1) % 3)); };
+        p.setPen(QPen(QColor("#ff6684"), 2, Qt::DashLine));
+        for (int k : w.state.seams) edge(k);
+        p.setPen(QPen(QColor("#ffe998"), 3));
+        if (pick.mode == Edges)
+            for (int k : pick.items) edge(k);
+        if (pick.mode == Vertices)
+            for (int k : pick.items) p.drawEllipse(at(k), 3, 3);
+        p.setPen(QPen(QColor("#ec62ff"), 2));
+        for (int k : w.state.pins) p.drawRect(QRectF(at(k) - QPointF(3,3), QSizeF(6,6)));
     }
     p.restore();
 }
@@ -503,8 +520,13 @@ void Canvas::paintEvent(QPaintEvent *) {
     auto m = w.mode() == AnimationMode ? doc.posed(w.state.pose)
            : w.showingShape() && w.shape->error.isEmpty() ? w.shape->mesh : doc.mesh;
     QImage tex;
-    if (shading==ViewportShading::Textured || shading==ViewportShading::TexturedEdges)
-        tex=doc.texture.convertToFormat(QImage::Format_RGB16);
+    if (shading==ViewportShading::Textured || shading==ViewportShading::TexturedEdges) {
+        if (convertedKey != doc.texture.cacheKey()) {
+            convertedTexture = doc.texture.convertToFormat(QImage::Format_RGB16);
+            convertedKey = doc.texture.cacheKey();
+        }
+        tex = convertedTexture;
+    }
     if (view == Quad) {
         for (int i = 0; i < 4; i++) {
             int x = area.width() / 2, y = area.height() / 2;
@@ -557,6 +579,73 @@ void Canvas::stroke(QPoint pt, bool erase) {
     previous = pt;
     update();
 }
+void Canvas::pickUV(QMouseEvent *e) {
+    const auto &mesh = w.state.doc.mesh;
+    if (!w.state.doc.mapped) {
+        w.message("Choose Project UVs first.");
+        return;
+    }
+    const int tool = w.uvTool->currentIndex();
+    const auto mode = tool == 2 ? Vertices : tool == 3 ? Edges : Triangles;
+    auto &pick = w.currentPick();
+    const auto prior = pick.faces(mesh);
+    const auto pos = e->position();
+    int hit = -1;
+    double best = 9;
+    // Prefer the triangle picked in 3D when several faces share a pattern.
+    for (int i = 0; i < mesh.size(); ++i) {
+        QPointF tri[3];
+        for (int j = 0; j < 3; ++j) {
+            auto uv = mesh[i].v[j].uv;
+            tri[j] = pixels.topLeft() + QPointF(uv.x() * pixels.width(), uv.y() * pixels.height());
+        }
+        if (mode == Triangles) {
+            if (!QPolygonF{tri[0], tri[1], tri[2]}.containsPoint(pos, Qt::OddEvenFill)) continue;
+            if (hit < 0 || prior.contains(i)) hit = i;
+            if (prior.contains(i)) break;
+        } else {
+            for (int j = 0; j < 3; ++j) {
+                const auto ab = tri[(j + 1) % 3] - tri[j];
+                const double t = mode == Vertices ? 0 : qBound(0., QPointF::dotProduct(pos - tri[j], ab)
+                                                            / qMax(1e-12, QPointF::dotProduct(ab, ab)), 1.);
+                const double distance = QLineF(tri[j] + t * ab, pos).length();
+                if (distance < best || (distance == best && prior.contains(i))) {
+                    hit = 3 * i + j;
+                    best = distance;
+                }
+            }
+        }
+    }
+    const bool toggle = e->modifiers() & (Qt::ShiftModifier | Qt::ControlModifier);
+    if (pick.mode != mode || (hit < 0 && !toggle)) pick = {mode, {}};
+    if (hit >= 0) {
+        const auto group = tool == 4 ? uvIsland(mesh, hit, w.state.seams) : QSet<int>{hit};
+        if (toggle && pick.items.contains(hit)) pick.items.subtract(group);
+        else if (toggle) pick.items.unite(group);
+        else if (!pick.items.contains(group)) pick.items = group;
+        if (pick.items.contains(hit)) {
+            before = w.state;
+            gesture = MoveUV;
+        }
+    }
+    w.updateUi();
+}
+void Canvas::dragUV(QPointF position) {
+    const auto delta = position - start;
+    w.state.doc = before->doc;
+    if (!pixels.isEmpty() && delta.manhattanLength() >= QApplication::startDragDistance()) {
+        UVEdit edit;
+        edit.u = delta.x() / pixels.width();
+        edit.v = delta.y() / pixels.height();
+        edit.pins = w.state.pins;
+        try {
+            applyUVEdit(w.state.doc, w.currentPick(), edit);
+        } catch (const QString &error) {
+            w.message("Blocked · " + error);
+        }
+    }
+    update();
+}
 void Canvas::mousePressEvent(QMouseEvent *e) {
     if (gesture != Idle) return;
     setFocus();
@@ -572,7 +661,13 @@ void Canvas::mousePressEvent(QMouseEvent *e) {
             gesture = PanImage;
             return;
         }
-        if (!pixels.contains(start) || (dragButton == Qt::LeftButton && w.orbit->isChecked())) return;
+        if (dragButton == Qt::LeftButton && w.orbit->isChecked()) return;
+        if (dragButton == Qt::LeftButton && w.mode() == TextureMode && w.uvTool->currentIndex()) {
+            if (!pixels.isEmpty()) pickUV(e);
+            else w.message("Choose Project UVs first.");
+            return;
+        }
+        if (!pixels.contains(start)) return;
         if (image().isNull()) {
             w.message("UV map only. Choose New Texture or Import image… to paint.");
             return;
@@ -641,6 +736,7 @@ void Canvas::mousePressEvent(QMouseEvent *e) {
             auto &pick = w.currentPick();
             int face = pane.renderer.pick(local), corner = 0;
             const bool targeting=w.pickVertex->isChecked();
+            if (w.mode() == TextureMode && pick.mode >= Edges) pick = {Triangles, {}};
             if (targeting || pick.mode >= Edges) {
                 face = -1;
                 float best = 12;
@@ -741,6 +837,10 @@ void Canvas::mouseMoveEvent(QMouseEvent *e) {
         dragShape(e);
         return;
     }
+    if (gesture == MoveUV) {
+        dragUV(e->position());
+        return;
+    }
     if (gesture == Paint) {
         if (!imageArea.contains(e->pos()) || pixels.isEmpty()) return;
         stroke(pixel(e->position()), dragButton == Qt::RightButton);
@@ -772,12 +872,28 @@ void Canvas::mouseReleaseEvent(QMouseEvent *e) {
         if (shapeMoved && w.showingShape() && w.shape->error.isEmpty()) w.finishShape(true);
         return;
     }
+    if (gesture == MoveUV) {
+        dragUV(e->position());
+        const bool changed = !w.state.doc.mesh.isSharedWith(before->doc.mesh);
+        stopGesture();
+        if (changed) w.record(std::move(*before));
+        before.reset();
+        if (changed) w.reportUVs();
+        return;
+    }
     if (gesture == Paint) {
         // Qt can coalesce the final move. Do not start a second flood fill.
         const bool erase = dragButton == Qt::RightButton;
         if (imageArea.contains(e->pos()) && !pixels.isEmpty() && (erase || w.paintTool() != "Fill")) {
             const auto end = pixel(e->position());
             if (end != previous) stroke(end, erase);
+        }
+        const auto &original = w.mode() == BillboardMode
+            ? before->doc.sheet.frames.at(w.state.frame * before->doc.sheet.views + w.state.direction)
+            : before->doc.texture;
+        if (image() == original) {
+            image() = original;
+            before.reset();
         }
     } else if (gesture != Handle)
         navigate(e->position());
@@ -838,6 +954,10 @@ void Canvas::keyPressEvent(QKeyEvent *e) {
             fitActive();
         else
             fit(true);
+        return;
+    }
+    if (w.mode() == TextureMode && !e->modifiers() && e->key() >= Qt::Key_0 && e->key() <= Qt::Key_4) {
+        w.uvTool->setCurrentIndex(e->key() - Qt::Key_0);
         return;
     }
     if (w.mode() != ModelMode) {

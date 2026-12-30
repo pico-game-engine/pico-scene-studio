@@ -62,14 +62,6 @@
 
 namespace author {
 namespace {
-void ensureMapping(Document &doc) {
-    if (doc.mesh.isEmpty() || doc.mapped || !doc.texture.isNull()) return;
-    Pick all;
-    all.all(doc.mesh);
-    project(doc.mesh, all.items);
-    doc.mapped = true;
-}
-
 QHBoxLayout *row(QBoxLayout *parent) {
     auto *r = new QHBoxLayout;
     r->setSpacing(4);
@@ -429,18 +421,12 @@ Workspace::Workspace(QWidget *host, const Library &source, QString key, int obje
                     button->setChecked(false);
                     tools->setExclusive(true);
                 }
-                if (auto *action = brush->checkedAction()) {
-                    suspendedBrush = action;
-                    action->setChecked(false);
-                }
             } else {
                 if (!tools->checkedButton() && suspendedTool >= 0) {
                     QSignalBlocker blocker(tools);
                     tools->button(suspendedTool)->setChecked(true);
                 }
-                if (!brush->checkedAction() && suspendedBrush) suspendedBrush->setChecked(true);
                 suspendedTool = -1;
-                suspendedBrush = nullptr;
             }
             updateContext();
             canvas->update();
@@ -540,8 +526,19 @@ Workspace::Workspace(QWidget *host, const Library &source, QString key, int obje
         resetNavigation();
         playback.stop();
         canvas->imageActive = mode() == TextureMode || mode() == BillboardMode;
-        canvas->zoom = 1;
-        canvas->pan = {};
+        // An unfinished gesture belongs to the old pane, including its image and frame.
+        if ((canvas->gesture == Canvas::MoveUV || canvas->gesture == Canvas::Paint) && canvas->before) {
+            state = *canvas->before;
+            canvas->before.reset();
+            canvas->stopGesture();
+        }
+        if (lastMode == TextureMode) {
+            textureZoom = canvas->zoom;
+            texturePan = canvas->pan;
+        }
+        lastMode = mode();
+        canvas->zoom = lastMode == TextureMode ? textureZoom : 1;
+        canvas->pan = lastMode == TextureMode ? texturePan : QPointF{};
         chooseColor(ink);
         if (hasTarget) {
             const bool convert = mode() == BillboardMode && library.value(initialKey).billboard.isEmpty();
@@ -571,6 +568,17 @@ void Workspace::resetNavigation() {
     panView->setChecked(false);
 }
 void Workspace::updateContext() {
+    // Brush actions are shared with Billboard. Restore the last brush on return to painting.
+    const bool editingUVs = mode() == TextureMode && uvTool && uvTool->currentIndex();
+    if (editingUVs || orbit->isChecked() || panView->isChecked()) {
+        if (auto *action = brush->checkedAction()) {
+            suspendedBrush = action;
+            action->setChecked(false);
+        }
+    } else if (suspendedBrush) {
+        if (!brush->checkedAction()) suspendedBrush->setChecked(true);
+        suspendedBrush = nullptr;
+    }
     QString tool = mode() == ModelMode       ? (tools->checkedButton() ? tools->checkedButton()->text() : "Select")
                    : mode() == AnimationMode ? state.doc.clip.parts[state.part].name
                                              : paintTool();
@@ -582,6 +590,9 @@ void Workspace::updateContext() {
         context->setIcon(tools->checkedButton() ? tools->checkedButton()->icon() : viewportIcon(ViewportIcon::Box));
     } else if (mode()==AnimationMode) {
         context->setIcon(icon(Icon::Part));
+    } else if (editingUVs) {
+        tool = uvTool->currentText();
+        context->setIcon(icon(Icon::UV));
     } else {
         context->setIcon((brush->checkedAction() ? brush->checkedAction() : suspendedBrush)->icon());
     }
@@ -837,6 +848,12 @@ void Workspace::load(const Asset *asset, QString key) {
     pickVertex->setChecked(false);
     state = State{};
     displayedPart = -1;
+    canvas->before.reset();
+    canvas->stopGesture();
+    checkedUVs = {};
+    textureZoom = 1;
+    texturePan = {};
+    uvTool->setCurrentIndex(0);
     canvas->zoom = 1;
     canvas->pan = {};
     past.clear();
@@ -874,8 +891,9 @@ void Workspace::leave() {
 }
 void Workspace::message(const QString &s) {
     status->setTextFormat(Qt::PlainText);
-    status->setStyleSheet(s.startsWith("Blocked") || s.startsWith("Could not") ?
-        "color:#ffe0cc;background:#672e2a;padding:4px" : "");
+    const QString style = s.startsWith("Blocked") || s.startsWith("Could not") ?
+        "color:#ffe0cc;background:#672e2a;padding:4px" : "";
+    if (status->styleSheet() != style) status->setStyleSheet(style);
     status->setText(s);
     status->setToolTip(s);
 }
@@ -886,7 +904,13 @@ void Workspace::record(State before, bool generated) {
         state.doc.generator = {};
     }
     else if (generated && name->text() == before.suggestedName) name->setText(state.suggestedName);
-    if (before.doc.mesh.size() != state.doc.mesh.size()) state.uvPick.reset();
+    if (!state.doc.texture.isNull()) ensureMapping(state.doc);
+    if (before.doc.mesh.size() != state.doc.mesh.size() ||
+        (mode() == ModelMode && !before.doc.mesh.isSharedWith(state.doc.mesh))) {
+        state.pins.clear();
+        state.seams.clear();
+        if (before.doc.mesh.size() != state.doc.mesh.size()) state.uvPick.reset();
+    }
     if (mode() != BillboardMode) {
         state.modelEdited = true;
         if (state.baked) state.staleBake = true;
@@ -949,7 +973,8 @@ void Workspace::chooseColor(QRgb c) {
     tint.fillRect(paint.rect(),foreground);
     tint.end();
     swatch->setIcon(QIcon(paint));
-    swatch->setStyleSheet("background:" + QColor(preview).name() + "; color:" + foreground.name() + ";");
+    const QString style = "background:" + QColor(preview).name() + "; color:" + foreground.name() + ";";
+    if (swatch->styleSheet() != style) swatch->setStyleSheet(style);
     swatch->setText(QString(bb ? "RGB332 · %1" : "RGB565 · %1").arg(code, bb ? 2 : 4, 16, QChar('0')).toUpper());
     swatch->setToolTip("Choose paint color");
 }
@@ -1336,6 +1361,7 @@ void Workspace::pixelsUi(QHBoxLayout *page, QVBoxLayout *l, QVBoxLayout *r, bool
         brush->actions().first()->setChecked(true);
         connect(brush, &QActionGroup::triggered, this, [this] {
             resetNavigation();
+            if (mode() == TextureMode) uvTool->setCurrentIndex(0);
             updateContext();
         });
     }
@@ -1351,6 +1377,28 @@ void Workspace::pixelsUi(QHBoxLayout *page, QVBoxLayout *l, QVBoxLayout *r, bool
     if (!billboard) {
         brushSize = size;
         button(l, "Show UV Inspector", [this] { inspector->open(); });
+        uvTool = combo(l, {"Paint pixels", "UV faces", "UV vertices", "UV edges", "UV islands"}, "Texture tool");
+        uvTool->setToolTip("Left-drag UVs to move. Shift-click to toggle. Right-drag still paints white.");
+        auto *toolsMenu = more->addMenu("Texture tool");
+        auto *modes = new QActionGroup(toolsMenu);
+        for (int i = 0; i < uvTool->count(); ++i) {
+            auto *action = toolsMenu->addAction(uvTool->itemText(i), this, [this, i] { uvTool->setCurrentIndex(i); });
+            action->setCheckable(true);
+            modes->addAction(action);
+        }
+        modes->actions().first()->setChecked(true);
+        connect(uvTool, &QComboBox::currentIndexChanged, this, [this, modes](int i) {
+            modes->actions().at(i)->setChecked(true);
+            resetNavigation();
+            if (i) uvOverlay->setChecked(true);
+            if (mode() == TextureMode)
+                message(i ? "Drag UVs to move. Shift-click to toggle. Escape cancels a drag."
+                          : "Paint in 2D and inspect the result on the model.");
+            if (state.uvPick && state.uvPick->mode >= Edges)
+                state.uvPick = Pick{Triangles, state.uvPick->faces(state.doc.mesh)};
+            updateContext();
+            canvas->update();
+        });
         title(l, "RGB565 texture");
         textureSize = combo(create, {"64 × 64", "128 × 64", "128 × 128"}, "Texture size");
         textureSize->setItemData(0, QSize(64, 64));
@@ -1370,59 +1418,31 @@ void Workspace::pixelsUi(QHBoxLayout *page, QVBoxLayout *l, QVBoxLayout *r, bool
         });
 
         title(r, "UV mapping");
-        label(r, "Pick faces on the model. Shift-click to add. An empty selection maps the whole mesh.");
+        label(r, "Pick on the model or use a UV tool. Shift-click to add. Empty selection maps the whole mesh.");
         projection = combo(r, {"Box", "Planar X", "Planar Y", "Planar Z"}, "Projection");
-        panelCommand(more, r, "Project UVs", [this] {
-            editUVs([this](Mesh &mesh, const QSet<int> &selected) {
-                project(mesh, selected, projection->currentIndex() - 1);
-                return true;
-            });
-        });
+        panelCommand(more, r, "Project UVs", [this] { editUVs(UVAction::Project); });
         uvMove[0] = number(r, "Move U", 0, -100, 100);
         uvMove[1] = number(r, "Move V", 0, -100, 100);
         uvAngle = number(r, "Rotate °", 0, -360, 360);
         uvScale = number(r, "Scale", 1, .001, 100);
-        panelCommand(more, r, "Apply UV transform", [this] {
-            editUVs([this](Mesh &mesh, const QSet<int> &selected) {
-                // Even subtracting and adding the center can round a float UV.
-                const double degrees = std::remainder(uvAngle->value(), 360.);
-                if (uvScale->value() == 1 && degrees == 0 &&
-                    uvMove[0]->value() == 0 && uvMove[1]->value() == 0) return true;
-                UV center;
-                for (int i : selected)
-                    for (auto &v : mesh[i].v)
-                        center += v.uv;
-                center /= 3 * selected.size();
-                double a = qDegreesToRadians(degrees);
-                for (int i : selected)
-                    for (auto &v : mesh[i].v) {
-                        UV p = (v.uv - center) * uvScale->value();
-                        v.uv = center + UV(cos(a) * p.x() - sin(a) * p.y() + uvMove[0]->value(),
-                                           sin(a) * p.x() + cos(a) * p.y() + uvMove[1]->value());
-                        if (!(qAbs(v.uv.x()) <= 1e6f && qAbs(v.uv.y()) <= 1e6f)) {
-                            message("Blocked · UV transform cancelled. Reduce Scale or Move to keep coordinates within ±1,000,000.");
-                            return false;
-                        }
-                    }
-                return true;
-            });
-        });
+        panelCommand(more, r, "Apply UV transform", [this] { editUVs(UVAction::Transform); });
         panelCommand(more, r, "Check UVs", [this] { reportUVs(); });
-        panelCommand(more, r, "Clear face tint", [this] {
-            change([&] {
-                for (int i : uvFaces())
-                    state.doc.mesh[i].color = 0xffff;
-            });
-        });
+        panelCommand(more, r, "Select UV issues", [this] { reportUVs(true); });
+        panelCommand(more, r, "Clear face tint", [this] { editUVs(UVAction::ClearTint); });
+        title(r, "UV layout");
+        panelCommand(more, r, "Snap to texels", [this] { editUVs(UVAction::Snap); });
+        panelCommand(more, r, "Unwrap UVs", [this] { editUVs(UVAction::Unwrap); });
+        panelCommand(more, r, "Pack UV islands", [this] { editUVs(UVAction::Pack); });
+        panelCommand(more, r, "Stitch UV edge", [this] { editUVs(UVAction::Stitch); });
+        label(r, "Pins and seams are draft guides. Model edits can clear them.");
+        auto *pinRow = row(r);
+        panelCommand(more, pinRow, "Pin UVs", [this] { markUVs(false, false); });
+        panelCommand(more, pinRow, "Clear pins", [this] { markUVs(false, true); });
+        panelCommand(more, r, "Mark UV seam", [this] { markUVs(true, false); });
+        panelCommand(more, r, "Clear seams", [this] { markUVs(true, true); });
         title(r, "PicoCalc");
-        button(r, "Bake to face colors", [this] {
-            change([&] {
-                require(!state.doc.mesh.isEmpty(), "Create a model first.");
-                colorsFromTexture(state.doc.mesh, state.doc.texture);
-                state.doc.texture = {};
-                tabs->setCurrentIndex(ModelMode);
-            });
-        })->setToolTip("Replace the draft texture with average face colors. Use Undo to restore it.");
+        button(r, "Bake to face colors", [this] { editUVs(UVAction::Bake); })
+            ->setToolTip("Replace the draft texture with average face colors. Use Undo to restore it.");
         label(r, "PicoCalc builds bake a copy automatically. This button changes your draft.");
     } else {
         connect(brushSize, &QDoubleSpinBox::valueChanged, size, &QDoubleSpinBox::setValue);
@@ -1516,33 +1536,66 @@ void Workspace::pixelsUi(QHBoxLayout *page, QVBoxLayout *l, QVBoxLayout *r, bool
     l->addStretch();
     r->addStretch();
 }
-QSet<int> Workspace::uvFaces() {
-    auto pick = currentPick();
-    if (pick.items.isEmpty()) pick.all(state.doc.mesh);
-    return pick.faces(state.doc.mesh);
+void Workspace::markUVs(bool seam, bool clear) {
+    auto &marks = seam ? state.seams : state.pins;
+    const auto &pick = currentPick();
+    if (clear) marks.clear();
+    else {
+        if (!state.doc.mapped || pick.items.isEmpty() || (seam && pick.mode != Edges)) {
+            message(seam ? "Select an edge with UV edges first." : "Select mapped UVs to pin first.");
+            return;
+        }
+        marks.unite(seam ? pick.items : pick.corners(state.doc.mesh, false));
+        uvOverlay->setChecked(true);
+    }
+    canvas->update();
+    message(QString("%1 pinned corners · %2 marked edges").arg(state.pins.size()).arg(state.seams.size()));
 }
-void Workspace::editUVs(const std::function<bool(Mesh &, const QSet<int> &)> &edit) {
+void Workspace::editUVs(UVAction action) {
+    UVEdit edit;
+    edit.action = action;
+    edit.axis = projection->currentIndex() - 1;
+    edit.u = uvMove[0]->value();
+    edit.v = uvMove[1]->value();
+    edit.degrees = uvAngle->value();
+    edit.scale = uvScale->value();
+    edit.resolution = textureSize->currentData().toSize();
+    edit.pins = state.pins;
+    edit.seams = state.seams;
+    State old = state;
+    try {
+        if (applyUVEdit(state.doc, currentPick(), edit)) {
+            if (action == UVAction::Stitch) state.seams.subtract(currentPick().items);
+            record(std::move(old));
+            if (action == UVAction::Bake) tabs->setCurrentIndex(ModelMode);
+        }
+        if (action != UVAction::Bake && action != UVAction::ClearTint) reportUVs();
+    } catch (const QString &error) {
+        message("Blocked · " + error);
+    }
+}
+void Workspace::reportUVs(bool select) {
     const auto &doc = state.doc;
-    const auto selected = uvFaces();
-    if (selected.isEmpty()) {
-        message("Create a mesh first.");
+    if (doc.mesh.isEmpty() || !doc.mapped) {
+        message(!doc.texture.isNull() ? "Texture ready. Add a mesh to map it."
+                : doc.mesh.isEmpty() ? "Create a mesh first." : "Choose Project UVs or create a texture first.");
         return;
     }
-    // Stage edits so a rejected transform or unchanged projection keeps the
-    // generator recipe, undo history and any pending redo intact.
-    auto draft = doc;
-    ensureMapping(draft);
-    if (!edit(draft.mesh, selected)) return;
-    bool changed = draft.mapped != doc.mapped;
-    for (int i : selected)
-        for (int j = 0; j < 3; ++j)
-            changed |= draft.mesh.at(i).v[j].uv != doc.mesh[i].v[j].uv;
-    if (changed) change([&] { state.doc = std::move(draft); });
-    reportUVs();
-}
-void Workspace::reportUVs() {
-    const auto &doc = state.doc;
-    message(doc.mapped || doc.mesh.isEmpty() ? checkUVs(doc.mesh) : "Choose Project UVs or create a texture first.");
+    if (!checkedUVs.isSharedWith(doc.mesh)) {
+        uvReport = inspectUVs(doc.mesh);
+        checkedUVs = doc.mesh;
+    }
+    if (select) {
+        QSet<int> ids;
+        for (const auto *list : {&uvReport.collapsed, &uvReport.outside, &uvReport.overlap})
+            for (int i : *list) ids.insert(i);
+        if (!ids.isEmpty()) {
+            currentPick() = Pick{Triangles, ids};
+            uvOverlay->setChecked(true);
+            updateUi();
+        }
+    }
+    message(uvReport.summary());
 }
 void Workspace::syncTextureSize() {
     textureSize->setCurrentIndex(qMax(0, textureSize->findData(state.doc.texture.size())));
@@ -1981,6 +2034,8 @@ void Workspace::updateUi() {
             : bb && hasTarget ? "Choose Save as new asset or apply the billboard to scene objects."
             : bb ? "Save Billboard adds the frames to the library. Export… writes PWBB."
             : a ? "Select faces in Model to make a moving part. Save Project… keeps the poses."
+            : mode() == TextureMode && uvTool->currentIndex()
+                ? "Drag UVs to move. Shift-click to toggle. Escape cancels a drag."
             : mode() == TextureMode
                 ? "Paint in 2D and inspect the result on the model."
                 : "Right-drag orbits. Middle-drag pans. F frames the selection.");
