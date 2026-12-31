@@ -1794,7 +1794,7 @@ Editor::Editor() {
     frame3DSelection = cameraAction(viewportIcon(ViewportIcon::Selection), "Frame Selection",
                                     [](Preview &view) { view.frameSelection(); });
     auto *viewScene = cameraAction(zoomToSceneIcon(), "Frame Scene", [](Preview &view) { view.frameScene(); });
-    viewScene->setToolTip("Frame Scene · Double-click middle mouse\nMiddle-drag to pan · Shift + middle-drag to orbit · Scroll to zoom");
+    viewScene->setToolTip(QString("Frame Scene · Double-click middle mouse\n") + view_nav::hint + "\nAlt+right-drag to look around");
     auto *viewBounds = cameraAction(viewportIcon(ViewportIcon::Bounds), "Frame World", [](Preview &view) { view.frameWorld(); });
     viewTools->addSeparator();
     auto *viewGrid = viewTools->addAction(viewportIcon(ViewportIcon::Grid), "Show Grid");

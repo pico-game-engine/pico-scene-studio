@@ -448,8 +448,8 @@ Workspace::Workspace(QWidget *host, const Library &source, QString key, int obje
             canvas->setFocus();
         });
     }
-    orbit->setToolTip("Orbit · Left-drag in 3D or hold Shift and middle-drag. Esc returns to editing.");
-    panView->setToolTip("Pan · Left-drag or middle-drag. Esc returns to editing.");
+    orbit->setToolTip("Orbit · Left-drag in 3D or middle-drag. Esc returns to editing.");
+    panView->setToolTip("Pan · Left-drag or Shift+middle-drag. Esc returns to editing.");
     connect(tools, &QButtonGroup::idClicked, this, &Workspace::resetNavigation);
     connect(tools, &QButtonGroup::idToggled, this, [this](int, bool checked) {
         if (checked) resetNavigation();
@@ -2019,14 +2019,14 @@ void Workspace::updateUi() {
                              .arg(currentPick().faces(d.mesh).size()));
     message(generating && d.generator.isEmpty() ? "Choose a generator or preset in Generate → Generators."
             : useRecipe && generating ? "Choose Generate → Use Model to return to the original draft."
-            : generating ? "Right-drag to orbit. Save to keep settings. Manual edits bake the mesh."
+            : generating ? "Middle-drag to orbit. Save to keep settings. Manual edits bake the mesh."
             : state.staleBake ? "Source changed since baking. Review the frames or bake again in Animation."
             : bb && hasTarget ? "Choose Save as new asset or apply the billboard to scene objects."
             : bb ? "Save Billboard adds the frames to the library. Export… writes PWBB."
             : a ? "Select faces in Model to make a moving part. Save Project… keeps the poses."
             : mode() == TextureMode
                 ? "Paint in 2D and inspect the result on the model."
-                : "Right-drag orbits. Middle-drag pans. F frames the selection.");
+                : view_nav::hint);
     const QString label = bb ? "Save Billboard" : "Save to Library";
     libraryAction->setText(label + " and Return to Scene");
     const QString target = bb ? "Store these billboard frames in the library and return to the scene."

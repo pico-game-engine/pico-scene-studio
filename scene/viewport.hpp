@@ -7,7 +7,7 @@
 #include "arena.hpp"
 #include "project.hpp"
 #include "selection_view.hpp"
-#include "editor_view.hpp"
+#include "view_navigation.hpp"
 #include <QCache>
 #include <QElapsedTimer>
 #include <QPainterPath>
@@ -153,6 +153,7 @@ class Preview : public SelectionView {
     bool isPaused() const { return mode == Paused; }
     bool isPlaying() const { return mode == Playing; }
     struct Framing {ViewPose pose;double distance;bool parallel;};
+    bool navigateView(view_nav::Motion motion, QPointF delta, bool dryRun);
     Framing framing() const {return {camera,orbitDistance,orthographic};}
     void restoreFraming(Framing state) {
         camera=state.pose;orbitDistance=state.distance;orthographic=state.parallel;
@@ -211,7 +212,8 @@ class Preview : public SelectionView {
     bool orthographic = true;
     double orbitDistance = 12;
     std::optional<QPointF> orbitMouse;
-    enum class Navigation { Pan, Orbit, Zoom };
+    using Navigation = view_nav::Motion;
+    void moveCamera(Navigation motion, QPointF delta);
     Navigation navigation = Navigation::Pan;
     QPointF zoomAnchor;
     float zoomDepth = 0;
@@ -287,7 +289,7 @@ class Preview : public SelectionView {
     QPointF lastLook;
     std::optional<QPointF> lookPress;
     std::optional<double> liftY;
-    bool looking = false;
+    bool looking = false, rightOrbit = false;
     const Library &library;
     const Scene &scene;
     Draw draw;

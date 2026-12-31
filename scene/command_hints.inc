@@ -70,7 +70,7 @@
 {"Wireframe","Draw edges so you can inspect geometry behind the front faces."},
 {"Textured + Edges","Overlay mesh edges on the textured model to check face boundaries."},
 {"2D Layout","Place objects from above and check their footprints and collision boxes."},
-{"3D View","Inspect the room in three dimensions. Drag with the middle button to pan."},
+{"3D View","Middle-drag to orbit the room. Hold Shift to pan or Ctrl to zoom."},
 {"Footprints","Show the area each object occupies on the ground."},
 {"Tile Map","Paint walkable tiles, obstacles and pickups and choose where the player begins."},
 {"Floor","Paint walkable tiles. Use this brush to remove walls or gems."},

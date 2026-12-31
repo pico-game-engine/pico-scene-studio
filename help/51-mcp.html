@@ -265,7 +265,12 @@ The result includes the complete graph recipe and an <code>exposed</code> entry 
 <p>Use these keys for <a href="16-appearance.html">Editor Settings</a>. Send just the values you want to change.</p>
 <ul>
 <li><b>Appearance and Workspace</b> use <code>theme</code>, <code>ribbonMode</code>, <code>welcome</code> and <code>expandPlay</code>. Ribbon size preserves command pins and group order.</li>
-<li><b>Display</b> uses <code>renderer</code>, <code>shading</code>, <code>layout</code>, <code>grid2D</code> and <code>grid3D</code>. Use <code>studio.view</code> to switch views.</li>
+<li><b>Display</b> uses <code>renderer</code>, <code>shading</code>, <code>layout</code>, <code>grid2D</code> and <code>grid3D</code>. Use <code>studio.view</code> to switch views and navigate the <a href="02-navigation.html">3D viewport</a>.
+<ol>
+<li>Call <code>studio.view</code> with <code>view="3D View"</code>. The result lists <code>motions</code> and the current <code>camera</code>.</li>
+<li>In a separate call, use <code>target="scene"</code>, <code>motion="orbit"</code>, <code>dx=40</code> and <code>preview=true</code>. This checks the drag and returns the unchanged camera. Use <code>asset</code> for an open model or <code>path</code> for an open cutscene path.</li>
+<li>Repeat without <code>preview</code>. The scene turns 12 degrees around the pivot. Orbit and pan use logical pixels, positive to the right and down. Zoom and dolly use only <code>dy</code>. Try <code>motion="zoom"</code> with <code>dy=-20</code> to move closer at the center. Navigation leaves the scene and Undo history unchanged.</li>
+</ol></li>
 <li><b>Nodes and checks</b> uses <code>liveNodes</code>, <code>snapLayers</code>, <code>autoCheck</code>, <code>previewLinkedChanges</code> and <code>relinkItems</code>.</li>
 <li><b>Audio Studio</b> uses <code>musicChip</code>, <code>fxChip</code> and <code>previewEdits</code>. Use the chip IDs in <code>choices</code>.</li>
 <li><b>MIDI and Tracker</b> uses <code>midiGrid</code>, <code>midiVelocity</code> (1–127), <code>monitorKeys</code> and <code>midiVoice</code> (high, low or arp). Supply the conversion mode explicitly for scripted conversions.</li>

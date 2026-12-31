@@ -17,12 +17,53 @@ QJsonObject Editor::designTool(const QString &name,const QJsonObject &args) {
     if(name=="studio.view") {
         QStringList views;
         for(int i=0;i<viewChoice->count();++i) views<<viewChoice->itemText(i);
-        if(args.contains("view")) {
+        const auto target = args["target"].toString("scene");
+        using Motion = view_nav::Motion;
+        const QMap<QString,Motion> motions{{"orbit",Motion::Orbit},{"pan",Motion::Pan},
+                                            {"zoom",Motion::Zoom},{"dolly",Motion::Dolly}};
+        if (args.contains("view")) {
             int index=views.indexOf(args["view"].toString());
             if(index<0) return error("Choose a listed viewport.");
-            changeView(index);
+            if(args.contains("target") || args.contains("motion") || args.contains("dx") || args.contains("dy"))
+                return error("Switch views and navigate in separate calls.");
+            if(!preview) changeView(index);
         }
-        return {{"view",viewChoice->currentText()},{"views",Arr::fromStringList(views)}};
+        Obj result{{"view",viewChoice->currentText()},{"views",Arr::fromStringList(views)},
+                   {"target",target},{"motions",Arr::fromStringList(motions.keys())}};
+        Preview *sceneView = this->preview;
+        author::Canvas *asset = nullptr;
+        if (target=="asset") {
+            asset = dynamic_cast<author::Canvas *>(findChild<QWidget *>("AssetCanvas"));
+            if (!asset || !asset->isVisible()) return error("Open a 3D model in the Asset Editor first.");
+        } else if (target=="path") {
+            sceneView = dynamic_cast<Preview *>(findChild<QWidget *>("CameraPath"));
+            if (!sceneView || !sceneView->isVisible()) return error("Open the 3D camera path first.");
+        } else if (target!="scene") return error("Choose scene, asset or path.");
+        if (args.contains("motion") || args.contains("dx") || args.contains("dy")) {
+            const auto operation = motions.constFind(args["motion"].toString());
+            if (operation==motions.cend()) return error("Choose orbit, pan, zoom or dolly.");
+            const auto motion = operation.value();
+            for (auto key : {"dx","dy"})
+                if (args.contains(key) && (!args[key].isDouble() || !std::isfinite(args[key].toDouble()) ||
+                                           std::abs(args[key].toDouble()) > 10000))
+                    return error("Use a pixel distance between -10000 and 10000.");
+            const QPointF delta(args["dx"].toDouble(),args["dy"].toDouble());
+            if(delta.isNull() || ((motion==Motion::Zoom || motion==Motion::Dolly) && delta.x()!=0))
+                return error("Use a nonzero drag. Zoom and dolly take dy only.");
+            if (!(asset ? asset->navigateView(motion,delta,preview)
+                        : sceneView->navigateView(motion,delta,preview)))
+                return error("Finish the current interaction and open an editable 3D view.");
+        }
+        if (asset) {
+            const auto f = asset->framing();
+            result["camera"] = Obj{{"center",Arr{f.center.x(),f.center.y(),f.center.z()}},
+                {"yaw",f.yaw},{"pitch",f.pitch},{"span",f.span}};
+        } else {
+            const auto f = sceneView->framing();
+            result["camera"] = Obj{{"eye",Arr{f.pose.eye.x(),f.pose.height,f.pose.eye.y()}},
+                {"heading",f.pose.heading},{"pitch",f.pose.pitch},{"distance",f.distance},{"parallel",f.parallel}};
+        }
+        return result;
     }
     if(name=="scene.player") {
         Scene draft=scene;

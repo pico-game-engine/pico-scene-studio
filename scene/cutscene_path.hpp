@@ -52,7 +52,8 @@ public:
     std::function<void(QPoint)> popup;
     PathView(const Scene &scene,const Library &library,Draft &draft):Preview(scene,library),d(draft) {
         setObjectName("CameraPath");setAccessibleName("3D camera path");
-        setToolTip("Drag a key or axis. Shift-drag for height. Right-click a key to edit. Right-drag looks around, middle pans, Shift+middle orbits. WASD and Q/E fly.");
+        setToolTip(QString("Drag a key or axis. Shift-drag for height. Right-click a key to edit.\n") +
+                   view_nav::hint + "\nAlt+right-drag to look around. WASD and Q/E fly.");
         assetMenu=[this](int,QPoint p){context(p,false);};
     }
     void fit() {
@@ -162,6 +163,8 @@ public:
         Preview::mousePressEvent(e);
     }
     void mouseDoubleClickEvent(QMouseEvent *e) override {
+        if (e->button() == Qt::MiddleButton) { fit(); e->accept(); return; }
+        if (e->button() != Qt::LeftButton) { e->accept(); return; }
         for(auto m:markers)if(!m.part && QLineF(m.screen,e->position()).length()<9) {
             active.reset();choose(m.s,false);edit();return;
         }

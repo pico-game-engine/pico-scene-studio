@@ -3889,6 +3889,21 @@ with tempfile.TemporaryDirectory() as work:
         assert call("studio.settings")["settings"] == flags
         for view in ["Quad View", "2D Layout", "Split", "3D View"]:
             assert call("studio.view", view=view)["view"] == view
+        view = call("studio.view")
+        assert set(view["motions"]) == {"orbit", "pan", "zoom", "dolly"}
+        camera = view["camera"]
+        assert call("studio.view", motion="orbit", dx=20, preview=True)["camera"] == camera
+        call("studio.view", True, motion="zoom", dx=5)
+        call("studio.view", True, target="missing", motion="pan", dx=5)
+        call("studio.view", True, motion="spin", dy=10)
+        assert call("studio.view")["camera"] == camera
+        orbit = call("studio.view", motion="orbit", dx=20)["camera"]
+        assert orbit["heading"] != camera["heading"]
+        pan = call("studio.view", motion="pan", dx=30)["camera"]
+        assert pan["eye"] != orbit["eye"] and pan["heading"] == orbit["heading"]
+        dolly = call("studio.view", motion="dolly", dy=-10)["camera"]
+        assert dolly["eye"] != pan["eye"] and dolly["distance"] == camera["distance"]
+        assert call("studio.view", motion="zoom", dy=-10)["camera"]["distance"] < camera["distance"]
         catalog = call("asset.generators")
         assert {"Extrude", "Inset", "Bevel", "Mirror"} <= set(catalog["meshOperations"])
         assert (
@@ -4861,6 +4876,12 @@ with tempfile.TemporaryDirectory() as work:
             dock["cutscene"]["nodeId"] == node["nodeId"]
             and not dock["cutscene"]["pending"]
         )
+        scene_camera = call("studio.view")["camera"]
+        path_camera = call("studio.view", target="path")["camera"]
+        turned = call("studio.view", target="path", motion="orbit", dx=30)["camera"]
+        assert turned["heading"] != path_camera["heading"]
+        assert call("studio.view")["camera"] == scene_camera
+        assert not call("studio.panels")["cutscene"]["pending"]
         assert not call("studio.panels", panel="cutscene", toggle=True)["panels"][
             "cutscene"
         ]
@@ -4868,6 +4889,7 @@ with tempfile.TemporaryDirectory() as work:
             call("studio.panels", panel="cutscene", open=True)["cutscene"]["name"]
             == "Tower"
         )
+        assert call("studio.view", target="path")["camera"] == turned
         assert not call("studio.panels", panel="cutscene", open=False)["panels"][
             "cutscene"
         ]

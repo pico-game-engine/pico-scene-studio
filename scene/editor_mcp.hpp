@@ -1200,6 +1200,9 @@ QJsonObject Editor::tool(const QString &name, const QJsonObject &args, const QSt
             return report;
         return status();
     }
+    // Camera motion leaves the current graph and any editor drafts intact.
+    if (name == "studio.view" && !args.contains("view") && !stop->isEnabled())
+        return designTool(name, args);
     if (const auto issue = graphDraftIssue(); !issue.isEmpty())
         return error(issue);
     if (name == "play.focus")

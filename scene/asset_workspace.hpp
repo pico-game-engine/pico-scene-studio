@@ -2,6 +2,7 @@
 #include "asset_document.hpp"
 #include "gizmo.hpp"
 #include "viewport_shading.hpp"
+#include "view_navigation.hpp"
 #include <QMainWindow>
 #include <QEventLoop>
 #include <QTimer>
@@ -206,6 +207,9 @@ class Canvas : public QWidget {
     ViewportShading shading = ViewportShading::TexturedEdges;
     bool imageActive = false;
     void fitActive();
+    struct Framing { V center; double yaw, pitch, span; };
+    Framing framing() const { return {center, yaw, pitch, span}; }
+    bool navigateView(view_nav::Motion motion, QPointF delta, bool dryRun);
     double zoom = 1;
     QPointF pan;
 
@@ -218,7 +222,10 @@ class Canvas : public QWidget {
     QRectF pixels;
     QRect imageArea;
     int activePane = 0;
-    enum Gesture { Idle, PendingOrbit, Orbit, Pan, Zoom, Paint, PanImage, Handle, Shape } gesture = Idle;
+    enum Gesture { Idle, PendingOrbit, Navigate, Paint, PanImage, Handle, Shape } gesture = Idle;
+    using Navigation = view_nav::Motion;
+    Navigation navigation = Navigation::Orbit;
+    void moveCamera(Navigation motion, QPointF delta, int index, V anchor);
     Qt::MouseButton dragButton = Qt::NoButton;
     int snapAxis = 0;
     double initialAmount = 0, dragScale = 0;

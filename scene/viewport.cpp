@@ -266,9 +266,7 @@ void LayoutView::frameBounds(const QRectF &bounds, double minimumSpan) {
 void LayoutView::wheelEvent(QWheelEvent *e) {
     if (gizmo.active() || drag || panButton != Qt::NoButton)
         return;
-    const double steps =
-        e->pixelDelta().y() ? e->pixelDelta().y() / 100. : e->angleDelta().y() / 120.;
-    zoomAt(std::pow(1.25, steps), e->position());
+    zoomAt(view_nav::magnification(*e), e->position());
     e->accept();
 }
 void LayoutView::zoomBy(double factor) {
@@ -846,7 +844,7 @@ void Preview::step(qint64 frameMs) {
         stepCut(int(qMin<qint64>(60000,frameMs)),false);
         return;
     }
-    if (drawingRegion() || startDrag || drag || gizmo.active() || liftY || orbitMouse)
+    if (drawingRegion() || startDrag || drag || gizmo.active() || liftY || orbitMouse || (looking && rightOrbit))
         return; // Hold the view steady while positioning an instance.
     const int turn = int(keys.contains(Qt::Key_Right)) - int(keys.contains(Qt::Key_Left));
     camera.heading = std::remainder(camera.heading + turn * 100 * dt, 360.);
@@ -1220,13 +1218,11 @@ void Preview::mousePressEvent(QMouseEvent *e) {
         endDrag();
         setFocus();
         orbitMouse = e->position();
-        navigation=Navigation::Pan;
-        if (e->modifiers().testFlags(Qt::ShiftModifier|Qt::ControlModifier) && game) {
-            navigation=Navigation::Zoom;
-            zoomAnchor=e->position();
-            zoomDepth=editorLevel()->depthAt(framePixel(zoomAnchor));
-        } else if (pane==Pane::Free && e->modifiers().testFlag(Qt::ShiftModifier))
-            navigation=Navigation::Orbit;
+        navigation = view_nav::middle(e->modifiers(), pane == Pane::Free);
+        if (navigation == Navigation::Zoom && game) {
+            zoomAnchor = e->position();
+            zoomDepth = editorLevel()->depthAt(framePixel(zoomAnchor));
+        }
         setCursor(navigation==Navigation::Zoom ? Qt::SizeVerCursor : Qt::ClosedHandCursor);
         update();
         e->accept();
@@ -1253,6 +1249,7 @@ void Preview::mousePressEvent(QMouseEvent *e) {
     if (e->button() == Qt::RightButton) {
         setFocus();
         lookPress = lastLook = e->position();
+        rightOrbit = !isPlaying() && pane == Pane::Free && !e->modifiers().testFlag(Qt::AltModifier);
         looking = false;
         e->accept();
         return;
@@ -1347,13 +1344,12 @@ void Preview::wheelEvent(QWheelEvent *e) {
         e->ignore();
         return;
     }
-    const double steps = e->pixelDelta().y() ? e->pixelDelta().y() / 100. : e->angleDelta().y() / 120.;
-    if (steps == 0) {
+    const double factor = view_nav::magnification(*e);
+    if (factor == 1) {
         e->ignore();
         return;
     }
-    zoomAt(std::pow(1.25, std::clamp(steps, -8., 8.)), e->position(),
-           editorLevel()->depthAt(e->position().toPoint()));
+    zoomAt(1 / factor, e->position(), editorLevel()->depthAt(framePixel(e->position())));
     e->accept();
 }
 void Preview::zoomBy(double factor) {
@@ -1388,18 +1384,33 @@ void Preview::orbitTo(QPointF pixel) {
     const auto delta = pixel - *orbitMouse;
     if (delta.isNull()) return;
     orbitMouse = pixel;
+    moveCamera(navigation, delta);
+}
+bool Preview::navigateView(Navigation motion, QPointF delta, bool dryRun) {
+    if (!game || isPlaying() || imageRect().isEmpty() || drawingRegion() || startDrag || drag ||
+        gizmo.active() || orbitMouse || liftY || lookPress || pane != Pane::Free) return false;
+    if (!dryRun) {
+        zoomAnchor = QRectF(imageRect()).center();
+        zoomDepth = orbitDistance;
+        moveCamera(motion, delta);
+    }
+    return true;
+}
+void Preview::moveCamera(Navigation motion, QPointF delta) {
+    if (motion == Navigation::Zoom) {
+        const double before = orbitDistance;
+        zoomAt(view_nav::zoomFactor(delta.y()), zoomAnchor, zoomDepth);
+        if (pane == Pane::Free) zoomDepth *= orbitDistance / before;
+        return;
+    }
     const auto view = viewCamera();
-    if (navigation==Navigation::Zoom) {
-        const double before=orbitDistance;
-        zoomAt(std::exp(std::clamp(delta.y()*.012,-2.,2.)),zoomAnchor,zoomDepth);
-        if (pane==Pane::Free) zoomDepth*=orbitDistance/before;
-    } else if (navigation==Navigation::Pan) {
-        setEye(view.eye + (-view.right * delta.x() + view.up * delta.y()) * view.unitsPerPixel(orbitDistance));
-    } else {
+    if (motion == Navigation::Orbit) {
         const auto pivot = orbitPivot();
-        camera.heading = std::remainder(camera.heading - delta.x() * .3, 360.);
-        camera.pitch = std::clamp(camera.pitch + delta.y() * .3, -90., 90.);
+        camera.heading = std::remainder(camera.heading - delta.x() * view_nav::degreesPerPixel, 360.);
+        camera.pitch = std::clamp(camera.pitch + delta.y() * view_nav::degreesPerPixel, -90., 90.);
         setEye(pivot - viewCamera().forward * orbitDistance);
+    } else {
+        setEye(view.eye + view_nav::translation(motion, view, orbitDistance, delta));
     }
     cameraChanged();
 }
@@ -1413,9 +1424,10 @@ void Preview::lookTo(QPointF pixel) {
     if (isPlaying() || pane != Pane::Free || pixel == lastLook) return;
     setCursor(Qt::ClosedHandCursor);
     const auto delta = pixel - lastLook;
+    lastLook = pixel;
+    if (rightOrbit) return moveCamera(Navigation::Orbit, delta);
     camera.heading = std::remainder(camera.heading + delta.x() * .3, 360.);
     camera.pitch = std::clamp(camera.pitch - delta.y() * .3, -89., 89.);
-    lastLook = pixel;
     cameraChanged();
 }
 void Preview::mouseMoveEvent(QMouseEvent *e) {
@@ -1474,9 +1486,9 @@ void Preview::mouseReleaseEvent(QMouseEvent *e) {
         lookPress.reset();
         looking = false;
         unsetCursor();
-        const int hit = hitAt(e->position());
+        update();
         if (click && assetMenu)
-            assetMenu(hit, e->globalPosition().toPoint());
+            assetMenu(hitAt(e->position()), e->globalPosition().toPoint());
         e->accept();
         return;
     }
@@ -1577,7 +1589,7 @@ void Preview::paintEvent(QPaintEvent *) {
     p.drawImage(target, editorLevel()->image());
     if(cleanPreview)return;
     editorLevel()->paintSelection(p,target,selectedObjects);
-    if (orbitMouse && navigation==Navigation::Orbit) {
+    if ((orbitMouse && navigation == Navigation::Orbit) || (looking && rightOrbit)) {
         p.setPen(QPen(QColor("#123429"),1.5));
         p.setBrush(QColor("#63edb0"));
         p.drawEllipse(rect().center(),4,4);

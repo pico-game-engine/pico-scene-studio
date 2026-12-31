@@ -121,6 +121,25 @@ static void choose(const QString &path, int *count = nullptr)
 
 struct StudioTest
 {
+    template<class Canvas, class Angle>
+    static void checkOrbit(Editor &host, Canvas *canvas, Angle angle)
+    {
+        CHECK(canvas);
+        const auto revision = host.revision;
+        const double initial = angle(canvas->framing());
+        CHECK(canvas->navigateView(view_nav::Motion::Orbit, {30,0}, true));
+        CHECK(angle(canvas->framing()) == initial);
+        auto point = canvas->rect().center();
+        QTest::mousePress(canvas, Qt::MiddleButton, {}, point);
+        CHECK(!canvas->navigateView(view_nav::Motion::Orbit, {30,0}, false));
+        QTest::mouseRelease(canvas, Qt::MiddleButton, {}, point + QPoint(30,0));
+        CHECK(angle(canvas->framing()) != initial);
+        CHECK(canvas->navigateView(view_nav::Motion::Orbit, {-30,0}, false));
+        CHECK(qAbs(angle(canvas->framing()) - initial) < .001);
+        CHECK(host.revision == revision);
+        canvas->repaint();
+    }
+
     static void choosePopup(QString text)
     {
         auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
@@ -2595,6 +2614,7 @@ struct StudioTest
                 {
                     // Release the pie gesture before exercising single-button drags.
                     QTest::mouseRelease(path, Qt::RightButton, {}, point);
+                    checkOrbit(host, dynamic_cast<Preview *>(path), [](auto f) { return f.pose.heading; });
                     capture("cutscene", dialog);
                     QListWidget *bin = nullptr;
                     for (auto *list : dialog->findChildren<QListWidget *>())
@@ -6631,6 +6651,7 @@ fi
         asset.show();
         QTest::qWait(70);
         CHECK(asset.mode() == author::ModelMode && !asset.state.doc.mesh.isEmpty());
+        checkOrbit(w, asset.canvas, [](auto f) { return f.yaw; });
         asset.state.pick.items.clear();
         asset.updateUi();
         CHECK(asset.meshActions.size() == 21);

@@ -257,7 +257,7 @@ void Canvas::drawModel(QPainter &p, QRect area, int index, int kind, const Mesh 
     }
     // The scene gizmo takes +X forward, +Z right. This camera uses -Z forward, +X right.
     pane.orientation = QQuaternion::fromAxisAndAngle(0, 1, 0, -90) * q.conjugated();
-    if (gesture == Orbit && index == activePane) {
+    if (gesture == Navigate && navigation == Navigation::Orbit && index == activePane) {
         p.setPen(QPen(QColor("#123429"), 1.5));
         p.setBrush(QColor("#63edb0"));
         p.drawEllipse(QRect(QPoint(), area.size()).center(), 4, 4);
@@ -484,16 +484,12 @@ void Canvas::mousePressEvent(QMouseEvent *e) {
             if (dragButton == Qt::MiddleButton ||
                 (dragButton == Qt::LeftButton && (w.orbit->isChecked() || w.panView->isChecked()))) {
                 const bool middle = dragButton == Qt::MiddleButton;
-                if (middle && e->modifiers().testFlags(Qt::ShiftModifier | Qt::ControlModifier)) {
-                    gesture = Zoom;
-                    zoomAnchor = anchorAt(i, e->position());
-                } else {
-                    const bool orbit = middle ? e->modifiers().testFlag(Qt::ShiftModifier) : w.orbit->isChecked();
-                    if (orbit && !free) activePane = 3;
-                    gesture = orbit ? Orbit : Pan;
-                }
-                setCursor(gesture == Zoom ? Qt::SizeVerCursor : Qt::ClosedHandCursor);
-                update();
+                navigation = middle ? view_nav::middle(e->modifiers(), free)
+                                    : w.orbit->isChecked() ? Navigation::Orbit : Navigation::Pan;
+                if (navigation == Navigation::Orbit && !free) activePane = 3;
+                if (navigation == Navigation::Zoom) zoomAnchor = anchorAt(i, e->position());
+                gesture = Navigate;
+                setCursor(navigation == Navigation::Zoom ? Qt::SizeVerCursor : Qt::ClosedHandCursor);
                 return;
             }
             if (dragButton != Qt::LeftButton) return;
@@ -573,10 +569,26 @@ void Canvas::navigate(QPointF position) {
     if (gesture == PendingOrbit) {
         if (delta.manhattanLength() < QApplication::startDragDistance()) return;
         if (view == Quad) activePane = 3;
-        gesture = Orbit;
+        gesture = Navigate;
+        navigation = Navigation::Orbit;
         setCursor(Qt::ClosedHandCursor);
     }
-    if (gesture == Orbit) {
+    if (gesture == PanImage) {
+        pan += delta;
+        update();
+    } else if (gesture == Navigate)
+        moveCamera(navigation, delta, activePane, zoomAnchor);
+    lastPosition = position;
+}
+bool Canvas::navigateView(Navigation motion, QPointF delta, bool dryRun) {
+    const int index = view == Quad ? 3 : 0;
+    if (gesture != Idle || w.mode() == BillboardMode || !panes[index] || panes[index]->bounds.isEmpty()) return false;
+    if (!dryRun) moveCamera(motion, delta, index, center);
+    return true;
+}
+void Canvas::moveCamera(Navigation motion, QPointF delta, int index, V anchor) {
+    if (motion == Navigation::Zoom) return zoomAt(view_nav::zoomFactor(delta.y()), anchor);
+    if (motion == Navigation::Orbit) {
         // Leave an aligned single view at its current angle. The three
         // drafting views in Quad stay aligned while the fourth rotates.
         if (view != Quad && view != Perspective && view != Orthographic) {
@@ -587,16 +599,12 @@ void Canvas::navigate(QPointF position) {
         }
         // Scene heading and pitch describe the look direction. The asset
         // stores the inverse rotation of the camera around its target.
-        yaw = std::remainder(yaw + delta.x() * .3, 360.);
-        pitch = qBound(-90., pitch - delta.y() * .3, 90.);
-    } else if (gesture == Pan) {
-        const auto &c = panes[activePane]->camera;
-        center += (c.up * delta.y() - c.right * delta.x()) * c.unitsPerPixel(c.toView(center).z());
-    } else if (gesture == PanImage)
-        pan += delta;
-    else if (gesture == Zoom)
-        zoomAt(std::exp(qBound(-2., delta.y() * .012, 2.)), zoomAnchor);
-    lastPosition = position;
+        yaw = std::remainder(yaw + delta.x() * view_nav::degreesPerPixel, 360.);
+        pitch = qBound(-90., pitch - delta.y() * view_nav::degreesPerPixel, 90.);
+    } else {
+        const auto &c = panes[index]->camera;
+        center += view_nav::translation(motion, c, c.toView(center).z(), delta);
+    }
     update();
 }
 void Canvas::dragShape(QMouseEvent *event) {
@@ -677,19 +685,19 @@ void Canvas::mouseReleaseEvent(QMouseEvent *e) {
 }
 void Canvas::wheelEvent(QWheelEvent *e) {
     if (gesture != Idle) return;
-    const double steps = e->pixelDelta().y() ? e->pixelDelta().y() / 100. : e->angleDelta().y() / 120.;
-    if (!steps) return;
+    const double factor = view_nav::magnification(*e);
+    if (factor == 1) return;
     if (w.mode() == BillboardMode || (w.mode() == TextureMode && imageArea.contains(e->position().toPoint()))) {
         imageActive = true;
         const double old = zoom;
-        zoomBy(std::pow(.8, qBound(-8., steps, 8.)), true);
+        zoomBy(factor, true);
         pan += (e->position() - pixels.center()) * (1 - zoom / old);
         return;
     }
     for (int i = 0; i < 4; i++)
         if (panes[i] && panes[i]->bounds.contains(e->position().toPoint())) {
             imageActive = false;
-            zoomAt(std::pow(1.25, qBound(-8., steps, 8.)), anchorAt(i, e->position()));
+            zoomAt(1 / factor, anchorAt(i, e->position()));
             return;
         }
 }

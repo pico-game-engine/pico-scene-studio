@@ -48,6 +48,34 @@ struct StudioTest {
         };
         QTimer::singleShot(100,&w,[&] {
             shot("asset-tools");
+            {
+                auto *canvas = w.canvas;
+                const auto initial = canvas->framing();
+                const auto pos = canvas->rect().center();
+                auto dragView = [&](Qt::KeyboardModifiers mods) {
+                    QTest::mousePress(canvas,Qt::MiddleButton,mods,pos);
+                    QTest::mouseRelease(canvas,Qt::MiddleButton,mods,pos+QPoint(36,-18));
+                    return canvas->framing();
+                };
+                const auto orbit = dragView({});
+                CHECK(orbit.yaw != initial.yaw && orbit.center == initial.center && orbit.span == initial.span);
+                canvas->repaint();
+                const auto pan = dragView(Qt::ShiftModifier);
+                CHECK(pan.yaw == orbit.yaw && pan.center != orbit.center);
+                const auto dolly = dragView(Qt::ControlModifier|Qt::ShiftModifier);
+                CHECK(dolly.center != pan.center && dolly.span == initial.span);
+                const auto close = dragView(Qt::ControlModifier);
+                CHECK(close.span < initial.span);
+                QWheelEvent wheel(pos,canvas->mapToGlobal(pos),{},{0,120},Qt::NoButton,{},Qt::NoScrollPhase,false);
+                QApplication::sendEvent(canvas,&wheel);
+                CHECK(canvas->span < close.span);
+                CHECK(!canvas->before && canvas->gesture == Canvas::Idle);
+                canvas->center = initial.center;
+                canvas->span = initial.span;
+                canvas->yaw = initial.yaw;
+                canvas->pitch = initial.pitch;
+                canvas->update();
+            }
             w.orbit->trigger();
             shot("asset-orbit");
             w.orbit->trigger();

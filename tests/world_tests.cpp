@@ -838,6 +838,35 @@ int main(int argc, char **argv)
     preview.resize(560, 480);
     preview.show();
     preview.resetScene();
+    {
+        const auto initial = preview.framing();
+        const auto pos = preview.rect().center();
+        int menus = 0;
+        preview.assetMenu = [&](int, QPoint) { ++menus; };
+        auto dragView = [&](Qt::KeyboardModifiers mods, Qt::MouseButton button = Qt::MiddleButton) {
+            preview.restoreFraming(initial);
+            QTest::mousePress(&preview,button,mods,pos);
+            QTest::mouseRelease(&preview,button,mods,pos+QPoint(36,-18));
+            return preview.framing();
+        };
+        const auto orbit = dragView({});
+        CHECK(orbit.pose.heading != initial.pose.heading && orbit.distance == initial.distance);
+        CHECK(dragView({},Qt::RightButton).pose.eye == orbit.pose.eye && menus == 0);
+        const auto look = dragView(Qt::AltModifier,Qt::RightButton);
+        CHECK(look.pose.eye == initial.pose.eye && look.pose.heading != initial.pose.heading);
+        QTest::mouseClick(&preview,Qt::RightButton,{},pos);
+        CHECK(menus == 1);
+        preview.assetMenu = {};
+        const auto pan = dragView(Qt::ShiftModifier);
+        CHECK(pan.pose.heading == initial.pose.heading && pan.pose.eye != initial.pose.eye);
+        CHECK(dragView(Qt::ControlModifier).distance < initial.distance);
+        const auto dolly = dragView(Qt::ControlModifier|Qt::ShiftModifier);
+        CHECK(dolly.distance == initial.distance && dolly.pose.eye != initial.pose.eye);
+        QWheelEvent wheel(pos,preview.mapToGlobal(pos),{},{0,120},Qt::NoButton,{},Qt::NoScrollPhase,false);
+        QApplication::sendEvent(&preview,&wheel);
+        CHECK(preview.framing().distance < initial.distance);
+        preview.restoreFraming(initial);
+    }
     preview.world = world;
     CHECK(!preview.setMode(Preview::Playing));
     auto key = [&](Qt::Key k)
