@@ -23,6 +23,12 @@ inline void ObjectInspector::referenceMenu(QComboBox *box,bool asset) {
         if(row<0)return;
         const auto key=box->itemData(row).toString();
         if(key.isEmpty())return;
+        if(asset && e.library.contains(key) && !e.library.value(key).terrain && e.library.value(key).billboard.isEmpty())
+            menu->addAction("Edit UVs…",this,[this,box,key,id=bound,rev=e.revision]{
+                if(e.revision!=rev || !current() || !single() || bound!=id)return;
+                box->hidePopup();
+                e.openAsset(key,key==object().asset?e.selected:-1,Editor::AssetTool::UV);
+            });
         const auto label=(asset?"Edit asset · ":"Object Properties · ")+box->itemText(row);
         menu->addAction(label,this,[this,box,key,asset,id=bound,rev=e.revision]{
             if(e.revision!=rev || !current() || !single() || bound!=id)return;

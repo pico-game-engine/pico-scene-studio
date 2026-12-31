@@ -1,7 +1,41 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Paint RGB565 textures and adjust UV mapping</title></head>
+<html lang="en"><head><meta charset="utf-8"><title>Unwrap UVs with seams and paint RGB565 textures</title></head>
 <body>
-<h1>Paint a texture on a box</h1>
+<h1>Unwrap a model and paint its texture</h1>
+<h2 id="unwrap">Unwrap a cylinder</h2>
+<ol>
+<li>Open <b>Asset Editor</b>, choose <b>File → New</b> and add a white <b>Cylinder</b> in <b>Model</b>. To start from an existing mesh, right-click the asset or placed object and choose <b>Edit UVs…</b>. Menu or Shift+F10 opens the item menu from a focused list.</li>
+<li>Choose <b>UV</b>. Leave <b>Whole mesh</b> and <b>Sharp edges</b> selected. Click <b>Auto Unwrap</b>. The preview shows a strip and two caps. Red lines mark cuts. Click the strip to highlight the sides in both views.</li>
+<li>Choose <b>Check UVs</b>. Problem faces are selected and framed. In <b>Tools</b>, scroll to <b>Inspect</b> to filter the results. <b>Checker</b> reveals distortion without changing paint. <b>Stretch</b> shows unequal edge scaling and <b>Area density</b> shows how much image space each surface receives.</li>
+<li>Click <b>Apply</b> to keep the preview as one undoable edit. Choose <b>Paint</b> and <b>New Texture</b>. Paint a dot inside one cap. Only that cap should change. Use <b>Save to Library</b> to return to the scene.</li>
+</ol>
+<p><img src="images/asset-uv.png" width="740" alt="Cylinder with the side strip selected in gold, two caps, red cuts and the UV preview controls"></p>
+<p>The UV tab leaves painting to <b>Texture</b>. Drag the divider to resize the views or switch <b>Split</b> to <b>UV only</b> or <b>3D only</b>. Scroll to zoom. Middle-drag pans the map or orbits the model. Shift+middle-drag pans the model.</p>
+<h2 id="repair">When unwrapping is blocked</h2>
+<ol>
+<li>Right-click <b>house</b> and choose <b>Edit UVs…</b>. The UV canvas explains that unwrapping is blocked. <b>Check UVs</b> selects the affected faces with the default filter.</li>
+<li>Choose <b>Repair Mesh</b> on the UV ribbon or in <b>Tools</b>, or press <b>Ctrl+Shift+R</b> over the canvas. Check the <a href="24-asset-editor.html#repair">whole-mesh repair</a>. The preview shows 16 triangles. Check the back of two-sided artwork before accepting any removals.</li>
+<li>Choose <b>Whole mesh</b>, <b>Sharp edges</b> and <b>Auto Unwrap</b>. The UV islands appear. If islands overlap, this mode can add cuts around affected movable faces. Use <b>Undo</b> to step back through the preview, <b>Cancel</b> to discard it or <b>Apply</b> to keep the repair and unwrap in one edit.</li>
+</ol>
+<p><img src="images/uv-invalid.png" width="740" alt="House in the UV editor with the blocked unwrap message and the Repair Mesh button in Tools"></p>
+<h2 id="seams">Choose your own seams</h2>
+<ol>
+<li>Start with a fresh cylinder. Click <b>Seams</b>. Alt-click a rim edge to follow the loop. Orbit the model and repeat on the other rim. Click one long edge between them. The 17 cuts turn red. Drag to draw several edges, Shift-drag to erase, or Ctrl-click to connect the last edge to another. <b>Apply</b> can save cuts alone.</li>
+<li>Press <b>U</b> for <b>Unwrap</b>. If a surface cannot open, the status line explains why and keeps your previous preview. Add a cut or use <b>Suggest seams</b> and try again. <b>Live unwrap after cuts</b> repeats this after each stroke.</li>
+<li>Try a new box. <b>Fewer cuts</b> with <b>Auto Unwrap</b> creates one connected net. <b>Sharp edges</b> creates six islands. Both keep your existing seams. To start from the edges of an existing map, choose <b>Seams from UVs</b>. This replaces your seam marks. <b>Clear seam</b> removes a cut mark. Use <b>Stitch</b> to join the UVs themselves.</li>
+</ol>
+<p>Choose <b>Selection</b> for a partial unwrap, projection or pack. Map the whole model first. <b>Cut selection boundary</b> allows a partial unwrap to separate selected faces from their neighbors. Otherwise include the entire connected surface or mark its border first. Projection can intentionally overlap faces.</p>
+<h2 id="islands">Edit, reuse and pack islands</h2>
+<ol>
+<li>Use <b>1</b> through <b>4</b> for Vertex, Edge, Face and Island. Shift-click toggles items. <b>Box</b> and <b>Lasso</b> select multiple items on the map. <b>A</b> selects all and Shift+A deselects. <b>L</b> expands to linked islands and <b>F</b> frames them. Click a shared region to choose a face or island. <b>From Model</b> brings in your model selection.</li>
+<li>Choose <b>Move</b>, <b>Rotate</b> or <b>Scale</b> and drag on the map. Or press G, R or S, move the pointer and click to finish. X or Y constrains movement or scale. Esc stops the gesture. Use <b>Inspector</b> for exact pixel offsets, scale, angle, pivot or snapping. Choose <b>Cursor</b> and click the map to set the pivot.</li>
+<li>Use <b>Pin</b> and <b>Unpin</b> for anchors, then <b>Relax</b> to reduce stretch. Use <b>Split</b> to cut around faces. Choose a row of vertices before <b>Straighten</b> or <b>Align U</b> and <b>Align V</b>. Check for collapsed triangles afterwards.</li>
+<li>Set the image size and <b>Margin (px)</b> before <b>Pack</b>. The packer normalizes density, rotates islands by quarter turns and leaves pinned and locked islands in place. <b>More detail</b> gives selected islands a higher density on the next pack. Choose <b>Normal density</b> to reset it.</li>
+<li>Select matching islands with the same triangle and corner order. <b>Stack</b> shares paint, <b>Copy shape</b> preserves each first corner’s position and <b>Unstack</b> packs the selection separately. The lowest indexed island supplies the shape. <b>Mirror U</b> and <b>Mirror V</b> flip a selection. Use <b>Save outline…</b> for a transparent PNG template.</li>
+</ol>
+<p>Use <b>More…</b> or Ctrl+Shift+P to find commands. On a painted model, moving UVs normally leaves the pixels where they are. Enable <b>Transfer paint (lossy)</b> before the edit to resample existing paint. Fine details can disappear. <b>Pad paint</b> extends edge colors into one adjacent pixel. Inspect the result before applying.</p>
+<p>Undo and Redo step through the preview. Switch tabs or hide a panel to pause. <b>Cancel</b> discards the preview. Changing the source while it is paused invalidates Apply. Applying a change to a generated asset bakes its generator settings. Keep the editable project for seams, pins, locks and density. Topology changes or importing a replacement mesh can clear these marks. Runtime files need only the ordinary UV coordinates and texture. See <a href="51-mcp.html#uv">MCP UV commands</a>.</p>
+<h2>Paint a texture on a box</h2>
 <ol>
 <li>In <a href="24-asset-editor.html">Asset Editor</a>, open a white box. Choose <b>Texture</b>, pick a teal swatch in <b>Tools</b> and click <b>New Texture</b>. The initial box projection maps the texture to each side.</li>
 <li>Choose a yellow swatch and select <b>Rectangle</b> under <b>Paint</b> on the toolbar. Drag a rectangle on the left. The model on the right shows the border immediately. Switch to <b>Brush</b> to paint a stripe.</li>
@@ -17,12 +51,12 @@
 <li>Move a floating panel. The texture and model fit into the available space. In a tall, narrow gap the texture appears above the model. To return both panels to the edges, choose <b>View → Panels → Restore Default Layout</b> in the Asset Editor.</li>
 </ol>
 <p>The <b>UV mapping</b> menu under <b>Image</b> uses the current settings in <b>Inspector</b>. Opening an asset or choosing <b>File → New</b> resets the controls to <b>Box</b>, zero movement, zero rotation and <b>Scale</b> 1. Existing UVs stay intact until you apply a change.</p>
-<p>The Texture tab starts with no selection and picks one triangle per click, even if you used <b>Islands</b> or <b>Quads</b> in <b>Model</b>. Returning to <b>Model</b> restores the components and isolated faces you were editing.</p>
-<p>A face color tints the texture. Use <b>Clear face tint</b> for unmodified colors. Use <b>Project UVs</b> with <b>Box</b> or a planar axis to reset mapping. Empty selection applies to the whole model. <b>Move U</b> and <b>Move V</b> use fractions of the image width and height.</p>
+<p>On a newly opened model, the Texture tab starts with no selection and picks one triangle per click, even if you used <b>Islands</b> or <b>Quads</b> in <b>Model</b>. Returning to <b>Model</b> restores the components and isolated faces you were editing.</p>
+<p>A face color tints the texture. Use <b>Clear face tint</b> for unmodified colors. Use <b>Project UVs</b> with <b>Box</b> or a planar axis to reset mapping. Select faces or check <b>Whole mesh</b> explicitly. An empty selection alone leaves the mesh unchanged. <b>Move U</b> and <b>Move V</b> use fractions of the image width and height.</p>
 <h2>Map a model before painting</h2>
 <ol>
-<li>Open an untextured box. In <b>Texture → Inspector</b>, choose <b>Box</b> and click <b>Project UVs</b>. The checkerboard shows the UV outlines before you add an image.</li>
-<li>Click a triangle on the model. Set <b>Scale</b> to 0.5 and click <b>Apply UV transform</b>. Its gold outline shrinks.</li>
+<li>Open an untextured box. In <b>Texture → Inspector</b>, check <b>Whole mesh</b>, choose <b>Box</b> and click <b>Project UVs</b>. The checkerboard shows the UV outlines before you add an image.</li>
+<li>Uncheck <b>Whole mesh</b> and click a triangle on the model. Set <b>Scale</b> to 0.5 and click <b>Apply UV transform</b>. Its gold outline shrinks.</li>
 <li>Click <b>Check UVs</b>. Read the result in the status bar. Overlap is normal when several faces share a pattern. Collapsed triangles sample a line or point. Coordinates outside the image use the nearest edge pixel. Select the affected faces and use <b>Project UVs</b> to reset them.</li>
 <li>Choose <b>File → Save Project…</b> and keep the <b>.uv</b> and <b>.sprite3d.editor</b> files with the mesh. Reopen it and choose <b>New Texture</b> or <b>Import image…</b>. The smaller triangle keeps its mapping. You can also <a href="31-blender.html#uv">edit the map in Blender</a>.</li>
 </ol>

@@ -334,6 +334,10 @@ inline QIcon meshIcon(const QString &tool) {
     } else if (tool == "Bridge") {
         for (int x : {2,16}) p.drawEllipse(x,4,6,16);
         for (int y : {4,12,20}) p.drawLine(5,y,19,y);
+    } else if (tool == "Repair Mesh") {
+        line({{3,5},{10,2},{16,5},{9,9},{3,5},{3,14},{9,18},{9,9}});
+        p.drawLine(16,5,16,8);
+        line({{12,16},{15,19},{22,11}});
     } else if (tool == "Cleanup") {
         line({{21,3},{13,11},{9,9},{2,17},{13,21},{16,14},{13,11}});
         p.drawLine(7,18,10,14);

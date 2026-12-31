@@ -1,7 +1,9 @@
 #pragma once
 #include "asset_generator.hpp"
+#include "uv_tools.hpp"
 #include "mesh_operations.hpp"
 #include <QPainter>
+#include <QBuffer>
 
 namespace studio_mcp {
 inline void paintTexture(author::Document &doc,const QJsonObject &spec) {
@@ -92,7 +94,7 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
             spec["name"]=f.label;
             controls.append(spec);
         }
-        return {{"primitives",Arr::fromStringList(author::primitives)},
+        return {{"uvOperations",Arr::fromStringList(author::uv::commands())},{"primitives",Arr::fromStringList(author::primitives)},
                 {"selections",Arr::fromStringList(author::meshSelections)},
                 {"precisionTools",Arr::fromStringList(author::precisionTools)},
                 {"meshOperations",Arr::fromStringList(author::meshOperationNames())},{"profiles",Arr::fromStringList(author::detailProfiles())},{"styles",styles},{"sources",Arr::fromStringList(author::componentSources())},{"componentFields",controls},
@@ -127,6 +129,19 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
             if(a.terrain) result["terrain"]=a.terrain->json();
             else if(a.billboard.isEmpty()) {
                 auto document=author::Document::fromAsset(a);
+                if(args["outline"].toBool()){
+                    if(!document.mapped)return error("Map the mesh before exporting its outline.");
+                    QByteArray data;
+                    QBuffer png(&data);
+                    png.open(QIODevice::WriteOnly);
+                    if(!author::uv::outline(document,document.texture.isNull()?QSize(64,64):document.texture.size()).save(&png,"PNG"))
+                        return error("Could not encode UV outline.");
+                    result["outlinePNG"]=QString::fromLatin1(data.toBase64());
+                }
+                if(args["uv"].toBool()){
+                    auto size=document.texture.isNull()?QSize(64,64):document.texture.size();
+                    result["uv"]=author::uv::describe(document,size);
+                }
                 result["recipe"]=document.generator;
                 result["triangles"]=document.mesh.size();
                 result["animation"]=document.animation();
@@ -185,7 +200,7 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
             }
             return {{"variations",items},{"revision",revision}};
         }
-        Obj selectionInfo;
+        Obj selectionInfo,repairInfo;
         if(generate) doc=author::generate(draft);
         else {
             if (create) {
@@ -199,6 +214,7 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
                 if(!base.picoCalcMesh()) return error("Choose a model with editable triangles.");
                 doc=author::Document::fromAsset(base);
             }
+            const auto original=args.contains("uv") ? doc : author::Document{};
             author::Pick pick;
             pick.mode=author::Triangles;
             if(args.contains("faces")) {
@@ -252,7 +268,7 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
                                {"indices",indices},{"dimensions",Arr{size.x(),size.y(),size.z()}}};
             }
             if(!args.contains("precision") && !args.contains("operation") && !args.contains("scale") && !args.contains("offset") && !args.contains("color") &&
-               !args.contains("removePart") && !args.contains("animation") && !args.contains("texture") && !args.contains("projectUV") && !args["bakeBillboard"].toBool())
+               !args.contains("removePart") && !args.contains("animation") && !args.contains("texture") && !args.contains("projectUV") && !args.contains("uv") && !args["bakeBillboard"].toBool())
             {
                 if(args.contains("selection")) {
                     if(!preview || args.contains("id") || args.contains("all") || args.contains("saveToLibrary"))
@@ -288,20 +304,32 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
             if(args.contains("texture")) studio_mcp::paintTexture(doc,args["texture"].toObject());
             if(args.contains("projectUV")) {
                 const int axis=args["projectUV"].toInt(-2);
-                if(axis< -1 || axis>2) return error("Choose -1 for automatic projection or axis 0–2.");
-                author::project(doc.mesh,pick.faces(doc.mesh),axis);
-                doc.mapped=true;
+                author::uv::execute(doc,{{"op","project"},{"axis",axis},{"faces",author::uv::ids(pick.faces(doc.mesh))}},{64,64});
+            }
+            if(args.contains("uv")) {
+                for(auto field:{"precision","selection","scale","offset","color","animation","removePart","texture"})
+                    if(args.contains(field))return error("Submit UV edits separately from other asset edits.");
+                if(!args["uv"].isObject() || args.contains("operation") || args.contains("projectUV") || args["bakeBillboard"].toBool())
+                    return error("Supply uv separately from mesh operations, projection and billboard baking.");
+                auto spec=args["uv"].toObject();
+                if(!spec.contains("faces")&&args.contains("faces"))spec["faces"]=args["faces"];
+                author::uv::execute(doc,spec,{spec.value("width").toInt(64),spec.value("height").toInt(64)});
             }
             if (args.contains("operation")) {
                 const auto op=args["operation"].toString();
-                author::modelTool(doc,pick,op,args["amount"].toDouble(op=="Decimate" ? 50 : .1),args["axis"].toInt(0),0xffff);
+                if(op=="Repair Mesh") {
+                    for(auto field:{"faces","edges","vertices","selection","amount","axis","precision","scale","offset",
+                                    "color","animation","removePart","texture","projectUV","uv","bakeBillboard"})
+                        if(args.contains(field))return error("Repair Mesh operates on the whole model. Submit it separately.");
+                    repairInfo=author::repairMesh(doc).json();
+                } else author::modelTool(doc,pick,op,args["amount"].toDouble(op=="Decimate" ? 50 : .1),args["axis"].toInt(0),0xffff);
                 if (doc.mesh.isEmpty()) {
                     if (preview && !args["bakeBillboard"].toBool() && !args.contains("id") && !args.contains("all"))
                         return {{"recipe",Obj{}},{"triangles",0},{"revision",revision}};
                     return error("An empty draft cannot be saved or assigned.");
                 }
             }
-            doc.generator={};
+            if(!args.contains("uv") || !author::uv::equal(doc,original))doc.generator={};
         }
         const bool bake=args["bakeBillboard"].toBool();
         if(bake && generate)author::generatedBoard(doc,args["walk"].toBool(),args["directions"].toInt(8),args["size"].toInt(16));
@@ -345,6 +373,12 @@ QJsonObject Editor::assetTool(const QString &name,const QJsonObject &args) {
             if(!affected.isEmpty()) assignModel(saved,rows);
         }
         auto result=info(saved,checked);
+        if(!repairInfo.isEmpty())result["repair"]=repairInfo;
+        if(args.contains("uv")||args.contains("projectUV")){
+            auto spec=args["uv"].toObject();
+            auto size=doc.texture.isNull()?QSize(spec.value("width").toInt(64),spec.value("height").toInt(64)):doc.texture.size();
+            result["uv"]=author::uv::describe(doc,size);
+        }
         if(!selectionInfo.isEmpty()) result["selection"]=selectionInfo;
         if(!generate && !bake) result["budget"]=author::budget(doc,"Standard");
         if(generate) {

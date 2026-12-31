@@ -10,6 +10,7 @@
 #include "node_canvas.hpp"
 #include "node_code_panel.hpp"
 #include "pie_layout.hpp"
+#include "mesh_operations.hpp"
 #include "event_dialog.hpp"
 #include <QPlainTextEdit>
 #include <QTableWidget>
@@ -6654,7 +6655,8 @@ fi
         checkOrbit(w, asset.canvas, [](auto f) { return f.yaw; });
         asset.state.pick.items.clear();
         asset.updateUi();
-        CHECK(asset.meshActions.size() == 21);
+        CHECK(asset.meshActions.size() == author::meshOperationNames().size());
+        CHECK(asset.meshActions.contains("Repair Mesh"));
         for (auto *action : asset.meshActions)
             CHECK(!action->icon().isNull() && !action->toolTip().isEmpty());
         choose(asset.canvas, "", {"Duplicate", "Delete", "Extrude", "Inset", "Bevel"});
@@ -8149,6 +8151,7 @@ fi
         CHECK(!recipe.isEmpty() && doc.mapped);
         const auto originalUVs = doc.compile("Tree", false).uv;
         const auto generatedRevision = w.revision;
+        w.wholeUV->setChecked(true);
         w.uvMove[0]->setValue(.125);
         click("Apply UV transform");
         CHECK(doc.generator.isEmpty());
@@ -8183,7 +8186,18 @@ fi
         w.state.pick.all(doc.mesh);
         w.tabs->setCurrentIndex(author::TextureMode);
         click("Apply UV transform");
+        CHECK(!doc.mapped && w.revision == 0);
+        click("Project UVs");
+        CHECK(!doc.mapped && w.revision == 0);
+        w.wholeUV->setChecked(true);
+        click("Project UVs");
         CHECK(doc.mapped && w.revision == 1);
+        w.undo->trigger();
+        CHECK(!doc.mapped && w.redo->isEnabled());
+        click("Apply UV transform");
+        click("Clear face tint");
+        CHECK(!doc.mapped && w.redo->isEnabled());
+        w.redo->trigger();
         click("Project UVs");
         CHECK(w.revision == 1);
         CHECK(author::checkUVs(doc.mesh).contains("overlap"));

@@ -1,4 +1,5 @@
 #include "asset_workspace.hpp"
+#include "uv_editor.hpp"
 #include "mesh_operations.hpp"
 #include "editor_view.hpp"
 #include "pie_menu.hpp"
@@ -26,6 +27,7 @@ struct Canvas::Pane {
     std::optional<GizmoFrame> frame;
 };
 Canvas::Canvas(Workspace *workspace) : QWidget(workspace), w(*workspace) {
+    setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
     setMinimumSize(260, 240);
     setObjectName("AssetCanvas");
@@ -158,6 +160,7 @@ void Canvas::drawModel(QPainter &p, QRect area, int index, int kind, const Mesh 
                 const auto &report=w.report;
                 if (j==0 && (report.duplicates.contains(i) || report.degenerate.contains(i)))
                     duplicateMarkers << project((a+b+t.v[2].p)/3);
+                if (report.splitVertices.contains(3*i+j)) duplicateMarkers << u;
                 QColor issue;
                 if (report.boundary.contains(3*i+j) || report.nonManifold.contains(3*i+j)) issue=QColor("#ff4040");
                 else if (report.degenerate.contains(i) || report.duplicates.contains(i)) issue=QColor("#ff60db");
@@ -193,6 +196,7 @@ void Canvas::drawModel(QPainter &p, QRect area, int index, int kind, const Mesh 
             }
         }
     }
+    if(w.mode()==UVMode) w.uv->drawModel(p,cam,r);
     // Shared corners and edges can be drawn again by an unselected neighbor.
     if (w.mode() == ModelMode) {
         for (auto line : markedEdges) {
@@ -214,7 +218,7 @@ void Canvas::drawModel(QPainter &p, QRect area, int index, int kind, const Mesh 
         p.setBrush(QColor("#ff60db"));
         for (auto center:duplicateMarkers) p.drawEllipse(center,4,4);
     }
-    if (shaping && !booleanTool(w.shape->tool) && !w.orbit->isChecked() && !w.panView->isChecked()) {
+    if (shaping && !fixedPreview(w.shape->tool) && !w.orbit->isChecked() && !w.panView->isChecked()) {
         auto focus = w.shape->target.center(s.doc.mesh);
         if (!selected.isEmpty() && w.shape->error.isEmpty()) focus = pick.center(m);
         if (cam.toView(focus).z() >= cam.nearDepth) {
@@ -333,7 +337,8 @@ void Canvas::paintEvent(QPaintEvent *) {
     pixels = {};
     imageArea = {};
     QRect area = rect();
-    if (w.mode() == TextureMode) {
+    const bool editing=w.mode()==UVMode;
+    if (editing || w.mode() == TextureMode) {
         area.adjust(0, 38, 0, -56);
         QRegion freeColumns(area);
         for (auto *panel : {w.toolsPanel, w.inspector}) {
@@ -349,22 +354,28 @@ void Canvas::paintEvent(QPaintEvent *) {
             if (gap.width() > next.width()) next = gap;
         }
         if (widest.width() >= 96) area = widest;
-        if (w.state.doc.mesh.isEmpty()) {
-            drawPixels(p, area);
+        if(editing) w.uv->divider={};
+        if (w.state.doc.mesh.isEmpty() || (editing && w.uv->pane==1)) {
+            if(editing) w.uv->draw(p,area); else drawPixels(p, area);
             return;
         }
-        QRect texture = area;
-        if (next.width() > area.width() / 2) {
-            texture = next;
-            if (texture.left() > area.left()) std::swap(texture, area);
-        } else if (area.height() > area.width() * 1.5) {
-            texture.setBottom(area.center().y());
-            area.setTop(texture.bottom() + 2);
-        } else {
-            texture.setRight(area.center().x());
-            area.setLeft(texture.right() + 2);
+        if(!editing || !w.uv->pane) {
+            QRect texture = area;
+            const auto ratio=editing?w.uv->split:.5;
+            if (next.width() > area.width() / 2) {
+                texture = next;
+                if (texture.left() > area.left()) std::swap(texture, area);
+            } else if (area.height() > area.width() * 1.5) {
+                texture.setBottom(area.top()+int(ratio*area.height()));
+                area.setTop(texture.bottom() + (editing?7:2));
+                if(editing)w.uv->divider={area.x(),texture.bottom()+1,area.width(),6};
+            } else {
+                texture.setRight(area.left()+int(ratio*area.width()));
+                area.setLeft(texture.right() + (editing?7:2));
+                if(editing)w.uv->divider={texture.right()+1,area.y(),6,area.height()};
+            }
+            if(editing) w.uv->draw(p,texture); else drawPixels(p, texture);
         }
-        drawPixels(p, texture);
     } else if (w.mode() == BillboardMode || view == Quad) {
         for (auto *panel : {w.toolsPanel, w.inspector}) {
             if (!panel->isExpandedOverlay()) continue;
@@ -378,10 +389,10 @@ void Canvas::paintEvent(QPaintEvent *) {
             return;
         }
     }
-    auto &doc = w.state.doc;
+    const auto &doc = editing ? w.uv->doc() : w.state.doc;
     auto m = w.mode() == AnimationMode ? doc.posed(w.state.pose)
            : w.showingShape() && w.shape->error.isEmpty() ? w.shape->mesh : doc.mesh;
-    QImage tex = doc.texture.convertToFormat(QImage::Format_RGB16);
+    QImage tex = editing && !w.uv->checker.isNull() ? w.uv->checker : doc.texture.convertToFormat(QImage::Format_RGB16);
     if (view == Quad) {
         for (int i = 0; i < 4; i++) {
             int x = area.width() / 2, y = area.height() / 2;
@@ -441,6 +452,13 @@ void Canvas::mousePressEvent(QMouseEvent *e) {
     lastPosition = e->position();
     dragButton = e->button();
     snapAxis = 0;
+    if (w.mode()==UVMode && (w.uv->divider.contains(start) || imageArea.contains(start)) &&
+        dragButton!=Qt::MiddleButton && !w.panView->isChecked()) {
+        imageActive=true;
+        if(dragButton==Qt::LeftButton) w.uv->press(start,e->modifiers());
+        if(dragButton==Qt::RightButton) w.uv->menu(start);
+        return;
+    }
     // A zoomed texture can extend beyond its pane. Keep the 3D half pickable.
     if (imageArea.contains(start)) {
         imageActive = !w.orbit->isChecked();
@@ -449,6 +467,7 @@ void Canvas::mousePressEvent(QMouseEvent *e) {
             gesture = PanImage;
             return;
         }
+        if (w.mode()==UVMode) return;
         if (!pixels.contains(start) || (dragButton == Qt::LeftButton && w.orbit->isChecked())) return;
         if (image().isNull()) {
             w.message("UV map only. Choose New Texture or Import image… to paint.");
@@ -493,8 +512,12 @@ void Canvas::mousePressEvent(QMouseEvent *e) {
                 return;
             }
             if (dragButton != Qt::LeftButton) return;
+            if (w.mode()==UVMode) {
+                w.uv->pressModel(start,pane.renderer.pick(local),pane.camera,local,pane.renderer,e->modifiers());
+                return;
+            }
             if (w.showingShape()) {
-                if (booleanTool(w.shape->tool)) return;
+                if (fixedPreview(w.shape->tool)) return;
                 gesture = Shape;
                 shapeMoved = false;
                 initialAmount = w.amount->value();
@@ -618,6 +641,13 @@ void Canvas::dragShape(QMouseEvent *event) {
     w.amount->setValue(value);
 }
 void Canvas::mouseMoveEvent(QMouseEvent *e) {
+    if (w.mode()==UVMode && gesture==Idle && !w.uv->move(e->position())) {
+        for(auto &pane:panes) if(pane && pane->bounds.contains(e->pos())) {
+            auto pt=e->pos()-pane->bounds.topLeft();
+            w.uv->hoverModel(pt,pane->renderer.pick(pt),pane->camera,pane->renderer);
+            break;
+        }
+    }
     if (gesture == Idle) return;
     if (gesture == Shape) {
         dragShape(e);
@@ -646,6 +676,10 @@ void Canvas::mouseDoubleClickEvent(QMouseEvent *e) {
         QWidget::mouseDoubleClickEvent(e);
 }
 void Canvas::mouseReleaseEvent(QMouseEvent *e) {
+    if (w.mode()==UVMode && gesture==Idle && e->button()==Qt::LeftButton && w.uv->gestures()) {
+        w.uv->release(e->position());
+        return;
+    }
     if (gesture == Idle || dragButton != e->button()) return;
     if (gesture == Shape) {
         dragShape(e);
@@ -687,7 +721,7 @@ void Canvas::wheelEvent(QWheelEvent *e) {
     if (gesture != Idle) return;
     const double factor = view_nav::magnification(*e);
     if (factor == 1) return;
-    if (w.mode() == BillboardMode || (w.mode() == TextureMode && imageArea.contains(e->position().toPoint()))) {
+    if (w.mode() == BillboardMode || ((w.mode() == TextureMode || w.mode()==UVMode) && imageArea.contains(e->position().toPoint()))) {
         imageActive = true;
         const double old = zoom;
         zoomBy(factor, true);

@@ -2,6 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><title>Asset Editor • Create a model and edit placed objects</title></head>
 <body>
 <h1>Model a prop in the scene editor</h1>
+<p><a href="25-textures.html#unwrap">Unwrap UVs with seams</a> in the <b>UV</b> tab. Right-click a model and choose <b>Edit UVs…</b> to go directly to its map.</p>
 <p>Choose <b>Design → Asset Editor</b> beside <b>Add Asset</b>. A single selected free prop opens as a copy. With no prop selected you start with an empty canvas. Click <b>Add Box</b> on the grid, or choose another primitive in <b>Create</b> to change the button. The ribbon’s <b>Add</b> command does the same thing. You can also use <b>New Asset…</b> or <b>Edit Asset…</b> in the <a href="01-assets.html">Asset Library</a>.</p>
 <p>Choose <a href="32-generator.html">File → Generate Asset…</a> to browse the model catalog. Choose <a href="32-generator.html#graph">Build with Nodes</a> to combine components and expose settings. Select a thumbnail, set locks and click <b>Generate Batch</b>. Drag a variation into the scene or choose <b>Save to Library</b>. Choose <b>Bake to Mesh</b> to switch to the modeling tools below.</p>
 <p><img src="images/mesh-empty.png" width="780" alt="Empty Model canvas with Add Box and Generate Asset shortcuts"></p>
@@ -52,10 +53,19 @@
 </ol>
 <p>The magnet under <b>Modify</b> opens <b>Snapping</b>. Choose a distance to move in steps when dragging an axis. Rotation rings snap to 15° increments. Choose <b>Off</b> to move freely. The neighboring <b>Mesh tools</b> menu also offers <b>Selection</b> and <b>Pivot</b> commands.</p>
 <p>For <b>Bevel</b> pick one shared edge. Both Bevel and <b>Subdivide</b> split neighboring triangles where necessary to keep edges joined. <b>Cleanup</b> removes duplicate and degenerate faces within the selection. If a duplicate also exists outside it, the unselected copy stays.</p>
+<h2 id="repair">Repair a non-manifold mesh</h2>
+<ol>
+<li>Open <b>house</b> from the Asset Library with <b>Edit Asset…</b>. In <b>Model</b>, choose <b>Repair Mesh</b> in <b>Tools</b> or press <b>Ctrl+Shift+R</b> over the canvas. The same action appears on the Mesh ribbon and under <b>Modify → Mesh tools</b>. It checks the entire model, even with no selection.</li>
+<li>Orbit the preview and read <b>Mesh diagnostics</b> in Tools. The roof base and ceiling occupy the same plane. Removing four internal triangles leaves 16 triangles and zero open edges. Switch tabs and return to resume the preview.</li>
+<li>Choose <b>Cancel</b> or press Esc to keep the original. Choose <b>Apply</b> or press Enter to keep the repair. <b>Undo</b> restores the previous geometry and UVs. You can now <a href="25-textures.html#repair">unwrap the repaired model</a> or save a copy.</li>
+</ol>
+<p><img src="images/mesh-repair.png" width="780" alt="Repair Mesh preview for house with four internal triangles removed and Apply and Cancel above the model"></p>
+<p>The tool removes zero-area faces, keeps the first copy of a repeated triangle, removes matching opposing internal quad caps and corrects reversed faces. Check both sides if the preview reports backfaces. A model may use those duplicates for two-sided artwork. To separate surfaces meeting at a point or sharing a crowded edge, Studio can move corners apart by up to 0.008% of the shortest adjacent edge. It keeps paint, UVs and seam and pin assignments on surviving corners.</p>
+<p>Open edges can be intentional. Use <a href="#diagnostics">Fill Hole</a> for an unwanted opening. For an ambiguous junction, separate the parts manually or remove extra faces and retry. Work on a static mesh without parts or poses. For generated assets choose <b>Bake to Mesh</b> first.</p>
 <h2 id="diagnostics">Find and close a hole</h2>
 <ol>
 <li>Add a box, press <b>3</b> and click one side. Press Delete to remove that quad.</li>
-<li>Choose <b>Mesh diagnostics</b> on the Mesh ribbon or under <b>Modify → Mesh tools</b>. In <b>Tools</b> look for four open edges. Red also marks edges shared by too many faces. Orange marks reversed faces, pink marks duplicates or zero-area faces and cyan marks islands outside the largest connected piece.</li>
+<li>Choose <b>Mesh diagnostics</b> on the Mesh ribbon or under <b>Modify → Mesh tools</b>. In <b>Tools</b> look for four open edges. Red also marks edges shared by too many faces. Orange marks reversed faces, pink marks disconnected vertices, duplicates or zero-area faces and cyan marks islands outside the largest connected piece.</li>
 <li>Choose <b>Selection → Boundary</b> in Mesh tools to select all open edges. For this single loop choose <b>Fill Hole</b> on the ribbon. The opening closes and the open edge count returns to zero. Use <b>Bridge</b> for two loops with equal edge counts.</li>
 </ol>
 <p><img src="images/mesh-diagnostics.png" width="780" alt="Mesh diagnostics reports four open edges around the missing side of a box. Boundary selects them in Edges mode."></p>

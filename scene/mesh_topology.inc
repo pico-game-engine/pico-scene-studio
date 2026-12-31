@@ -1,7 +1,7 @@
 // Shared by the editor and MCP. Edge IDs identify the first corner of a
 // directed triangle edge. Face IDs and edge IDs are always zero-based.
 bool MeshReport::closed() const {
-    return islands && boundary.isEmpty() && nonManifold.isEmpty() && duplicates.isEmpty() &&
+    return islands && boundary.isEmpty() && nonManifold.isEmpty() && splitVertices.isEmpty() && duplicates.isEmpty() &&
            degenerate.isEmpty() && inverted.isEmpty();
 }
 QJsonObject MeshReport::json() const {
@@ -13,7 +13,7 @@ QJsonObject MeshReport::json() const {
         return out;
     };
     return {{"closed",closed()},{"islands",islands},{"boundaryEdges",indices(boundary)},
-            {"nonManifoldEdges",indices(nonManifold)},{"duplicateFaces",indices(duplicates)},
+            {"nonManifoldEdges",indices(nonManifold)},{"nonManifoldVertices",indices(splitVertices)},{"duplicateFaces",indices(duplicates)},
             {"degenerateFaces",indices(degenerate)},{"invertedFaces",indices(inverted)},
             {"detachedFaces",indices(detached)}};
 }
@@ -24,17 +24,14 @@ MeshReport inspectMesh(const Mesh &m) {
     std::map<V,int,Less> vertices;
     for (int i=0;i<m.size();++i) {
         if (m[i].normal().isNull()) result.degenerate.insert(i);
-        std::array<int,3> ids;
-        for (int j=0;j<3;++j)
-            ids[j]=vertices.emplace(m[i].v[j].p,int(vertices.size())).first->second;
-        std::sort(ids.begin(),ids.end());
-        auto [it,unique]=faces.emplace(ids,i);
+        auto [it,unique]=faces.emplace(faceKey(m[i],vertices),i);
         if (!unique) result.duplicates << i << it->second;
     }
     for (const auto &[e,uses]:links) {
         if (uses.size()==1) result.boundary << uses.front();
         if (uses.size()>2) for (int k:uses) result.nonManifold << k;
     }
+    result.splitVertices=disconnectedFans(m,links);
     // Propagate winding over each connected component. For an open sheet
     // there is no absolute outside, so report the smaller reversed subset.
     struct Shell {

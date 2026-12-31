@@ -27,7 +27,7 @@ class QPushButton;
 class EditorView;
 struct StudioTest;
 namespace author {
-enum Mode { ModelMode, TextureMode, AnimationMode, BillboardMode };
+enum Mode { ModelMode, TextureMode, AnimationMode, BillboardMode, UVMode };
 enum Apply { LibraryOnly, One, All };
 struct State {
     bool blankGenerator = false;
@@ -42,12 +42,14 @@ struct State {
     std::optional<Pick> uvPick;
     int part = 0, pose = 0, frame = 0, direction = 0;
 };
+class UVEditor;
 class Canvas;
 class Workspace : public QMainWindow {
   public:
     Workspace(QWidget *host, const Library &library, QString key, int instance);
     QString run(Library &target);
     void editInBlender();
+    void openUV();
     QJsonObject dockCommand(const QJsonObject &args);
     void startGenerator();
     std::function<void(QJsonObject)> useRecipe;
@@ -68,7 +70,9 @@ class Workspace : public QMainWindow {
 
   private:
     friend class Canvas;
+    UVEditor *uv = nullptr;
     friend struct ::StudioTest;
+    friend class UVEditor;
     const Library &library;
     Library *destination = nullptr;
     QString initialKey, savedKey, currentKey;
@@ -83,6 +87,8 @@ class Workspace : public QMainWindow {
         Mesh mesh;
         Pick result;
         QString error;
+        UVMarks marks;
+        QString review;
     };
     std::optional<ShapePreview> shape;
     QWidget *shapeBar, *emptyBar;
@@ -181,7 +187,8 @@ class Workspace : public QMainWindow {
     void syncSheetControls();
     void syncTextureSize();
     QSet<int> uvFaces();
-    void editUVs(const std::function<bool(Mesh &, const QSet<int> &)> &edit);
+    QCheckBox *wholeUV;
+    void editUVs(QJsonObject request);
     void reportUVs();
     void bakeBillboard(bool blender);
     bool keepStaleBake();
@@ -196,6 +203,7 @@ class Workspace : public QMainWindow {
 class Canvas : public QWidget {
     friend class Workspace;
     friend struct ::StudioTest;
+    friend class UVEditor;
 
   public:
     explicit Canvas(Workspace *workspace);

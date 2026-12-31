@@ -222,7 +222,7 @@ class Editor : public QMainWindow {
     bool canAddRivals(int count);
     void openNodes();
     void playGame();
-    enum class AssetTool { Edit, Blender, Generate };
+    enum class AssetTool { Edit, Blender, Generate, UV };
     QMap<QString,QAction*> preferenceFlags;
     QMap<QString,QMenu*> preferenceChoices;
     std::function<void(QWidget*)> editShortcuts;
@@ -1114,6 +1114,8 @@ Editor::Editor() {
     assetBrowser->enableMenu(library, [this, editAsset, blender, generateAsset, menuButtonAction](QMenu &menu, const QString &key) {
         menu.setDefaultAction(menuButtonAction(menu, addToScene));
         menuButtonAction(menu, editAsset);
+        if(library.contains(key) && !library.value(key).terrain && library.value(key).billboard.isEmpty())
+            menu.addAction("Edit UVs…",this,[this,key]{openAsset(key,-1,AssetTool::UV);});
         menuButtonAction(menu, blender);
         if(!library.value(key).terrain && library.value(key).billboard.isEmpty())
             menu.addAction("Create 2D animation…",this,[this,key]{sprites::start(this,library,{},key);});
@@ -2567,6 +2569,7 @@ void Editor::releasePlayWindow() {
 }
 
 void Editor::openAsset(QString key, int instance, AssetTool tool) {
+    if (tool==AssetTool::UV && (!library.contains(key)||library.value(key).terrain||!library.value(key).billboard.isEmpty()))return;
     if (tileWorkspace || !applyNodes()) return;
     if (playView()->isPlaying() || playView()->isPaused()) changeMode(Preview::Editing);
     if (instance >= scene.objects.size()) {
@@ -2630,6 +2633,7 @@ void Editor::openAsset(QString key, int instance, AssetTool tool) {
             return placed;
         };
     }
+    if (tool == AssetTool::UV) QTimer::singleShot(0, &workspace, &author::Workspace::openUV);
     if (tool == AssetTool::Generate) QTimer::singleShot(0, &workspace, &author::Workspace::startGenerator);
     if (tool == AssetTool::Blender) QTimer::singleShot(0, &workspace, &author::Workspace::editInBlender);
     const auto saved = workspace.run(library);
@@ -2924,6 +2928,8 @@ void Editor::showAssetMenu(int index, QPoint global) {
     auto *transform = menu.addAction("Edit transform…");
     const bool terrain=bool(scene.objects[index].terrain);
     menu.addAction(terrain ? "Terrain Editor…" : "Edit Asset…",this,[this,index]{openAsset(scene.objects[index].asset,index);});
+    if(!terrain && library.value(scene.objects[index].asset).billboard.isEmpty())
+        menu.addAction("Edit UVs…",this,[this,index]{openAsset(scene.objects[index].asset,index,AssetTool::UV);});
     if(!terrain && library.value(scene.objects[index].asset).billboard.isEmpty())
         menu.addAction("Create 2D animation…",this,[this,key=scene.objects[index].asset]{sprites::start(this,library,{},key);});
     if (terrain) menu.addAction("Save Terrain to Library…",terrainPanel,&TerrainPanel::promptSave);

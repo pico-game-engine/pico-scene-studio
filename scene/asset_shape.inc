@@ -77,8 +77,17 @@ void Workspace::beginShape(const QString &tool) {
         message("Choose Bake to Mesh before editing individual faces.");
         return;
     }
-    if (state.pick.items.isEmpty() || !state.isolation.isEmpty() || state.doc.clip.active()) {
-        message(state.pick.items.isEmpty() ? "Select geometry first." : !state.isolation.isEmpty()
+    const bool repair=tool=="Repair Mesh";
+    if(repair && uv->pending()) {
+        message("Finish the UV preview first or use Repair Mesh in UV.");
+        return;
+    }
+    if(repair && shape && shape->tool!=tool) {
+        message("Apply or cancel the current preview before repairing.");
+        return;
+    }
+    if ((!repair && state.pick.items.isEmpty()) || !state.isolation.isEmpty() || state.doc.clip.active()) {
+        message(!repair && state.pick.items.isEmpty() ? "Select geometry first." : !state.isolation.isEmpty()
                 ? "Show all faces before changing topology." : "Clear parts and poses before changing topology.");
         return;
     }
@@ -94,7 +103,19 @@ void Workspace::beginShape(const QString &tool) {
     tools->button(0)->setChecked(true);
     const double original = shape ? shape->originalAmount : amount->value();
     shape = ShapePreview{tool, revision, state.pick, original, {}, {}, {}};
+    if (repair) {
+        diagnostics->setChecked(true);
+        toolsPanel->open();
+        if(auto *scroll=qobject_cast<QScrollArea *>(left->currentWidget()))scroll->verticalScrollBar()->setValue(0);
+    }
     previewShape();
+    if (repair && shape && !shape->error.isEmpty()) {
+        const auto issue = shape->error;
+        shape.reset();
+        updateUi();
+        message(issue);
+        return;
+    }
     updateUi();
 }
 
@@ -103,7 +124,13 @@ void Workspace::previewShape() {
     auto doc = state.doc;
     auto pick = shape->target;
     try {
-        modelTool(doc, pick, shape->tool, amount->value(), axis->currentIndex(), pack565(ink));
+        if (shape->tool=="Repair Mesh") {
+            auto result=repairMesh(doc);
+            shape->marks=doc.marks;
+            shape->review=result.summary();
+            pick={Triangles,result.flipped};
+            for(int k:result.separated)pick.items.insert(k/3);
+        } else modelTool(doc, pick, shape->tool, amount->value(), axis->currentIndex(), pack565(ink));
         if (shape->tool=="Bevel") {
             // Highlight the new chamfer rather than its two original faces.
             const int strip = state.doc.mesh.size();
@@ -113,6 +140,8 @@ void Workspace::previewShape() {
         shape->result = std::move(pick);
         shape->error.clear();
     } catch (const QString &error) {
+        if(shape->tool=="Repair Mesh" && !error.startsWith("No mesh repairs"))
+            qWarning().noquote()<<"Repair Mesh blocked"<<currentKey<<state.doc.mesh.size()<<"triangles ·"<<error;
         shape->mesh.clear();
         shape->error = error;
     }
@@ -139,10 +168,15 @@ void Workspace::syncMeshInfo() {
     diagnosticText->setVisible(diagnostics->isChecked());
     if (!diagnostics->isChecked()) return;
     report=inspectMesh(m);
-    diagnosticText->setText(QString("Red · %1 open, %2 non-manifold edges\nOrange · %3 reversed\n"
+    QSet<int> affected;
+    for (int k : report.nonManifold) affected << k/3;
+    auto text=QString("Red · %1 open edges, %2 faces at non-manifold edges\nOrange · %3 reversed\n"
                                     "Pink · %4 duplicate, %5 flat faces\nCyan · extra islands (%6 total)")
-        .arg(report.boundary.size()).arg(report.nonManifold.size()).arg(report.inverted.size())
-        .arg(report.duplicates.size()).arg(report.degenerate.size()).arg(report.islands));
+        .arg(report.boundary.size()).arg(affected.size()).arg(report.inverted.size())
+        .arg(report.duplicates.size()).arg(report.degenerate.size()).arg(report.islands);
+    if(!report.splitVertices.isEmpty())text+=QString("\n%1 disconnected vertices").arg(report.splitVertices.size());
+    if(preview && !shape->review.isEmpty())text=shape->review+"\n"+text;
+    diagnosticText->setText(text);
 }
 
 void Workspace::syncShape() {
@@ -154,7 +188,7 @@ void Workspace::syncShape() {
     if (!active) return;
     const bool visible = showingShape();
     const bool valid = shape->error.isEmpty();
-    const bool solid=booleanTool(shape->tool);
+    const bool solid=fixedPreview(shape->tool);
     shapeName->setText(shape->tool=="Decimate" ? "Keep %" : shape->tool);
     shapeAmount->setVisible(!solid);
     shapeAmount->setToolTip(shape->tool=="Decimate" ? "Percentage to keep (1–99)" : "Drag up or down or enter an exact amount");
@@ -167,6 +201,7 @@ void Workspace::syncShape() {
     applyShape->setEnabled(!visible || valid);
     applyShape->setToolTip(visible ? "Keep the preview as one edit · Enter" : "Return to the shape preview");
     message(!visible ? "Preview paused. Resume it before changing the selection."
+            : shape->tool=="Repair Mesh" ? (valid ? shape->review : shape->error)
             : !valid ? shape->error + (solid ? " Esc to reselect." : " Adjust Amount or Esc to reselect.")
             : solid ? "Review the result · Enter to apply · Esc to cancel"
             : "Drag up or down to adjust · Shift for fine movement · Release or Enter to apply · Esc to cancel");
@@ -180,12 +215,18 @@ void Workspace::finishShape(bool apply) {
         message("Check the original selection and preview amount before applying.");
         return;
     }
+    if(apply && shape->tool=="Repair Mesh" && hasTarget && targetCurrent && !targetCurrent()) {
+        message("Blocked · Original target changed. Cancel and reopen Repair Mesh.");
+        return;
+    }
     const auto tool = shape->tool;
     const auto previous = shape->originalAmount;
     if (apply) {
         // Commit exactly the geometry shown, without repeating a costly BSP.
         auto before=state;
         state.doc.mesh=std::move(shape->mesh);
+        state.doc.marks=std::move(shape->marks);
+        if(tool=="Repair Mesh")qInfo().noquote()<<"Repair Mesh applied"<<currentKey<<shape->review;
         state.pick=std::move(shape->result);
         state.uvPick.reset();
         shape.reset();

@@ -22,6 +22,7 @@ inline constexpr MeshOperation meshOperations[] = {
     {"Faces", "Wireframe", "Toggle wireframe for selected faces"},
     {"Faces", "Flip winding", "Reverse selected faces"},
     {"Faces", "Recalculate normals", "Correct face orientation"},
+    {"Optimize", "Repair Mesh", "Preview whole-mesh repairs for non-manifold geometry, duplicates and winding", "Ctrl+Shift+R"},
     {"Optimize", "Cleanup", "Clean selected geometry"},
     {"Optimize", "Decimate", "Keep Amount percent of the selection"},
     {"Solids", "Union", "Combine the selected and remaining solids"},
@@ -33,8 +34,11 @@ inline const QStringList precisionTools{"Set dimension","Align minimum","Align c
 inline bool booleanTool(const QString &op) {
     return op=="Union" || op=="Difference" || op=="Intersection";
 }
+inline bool fixedPreview(const QString &op) {
+    return booleanTool(op) || op=="Repair Mesh";
+}
 inline bool interactiveShape(const QString &op) {
-    return booleanTool(op) || op=="Decimate" || op=="Extrude" || op=="Inset" || op=="Bevel";
+    return fixedPreview(op) || op=="Decimate" || op=="Extrude" || op=="Inset" || op=="Bevel";
 }
 inline const QStringList primitives{"Box", "Plane", "Triangle", "Pyramid", "Cone", "Torus", "Sphere", "Cylinder",
                                     "Capsule", "Wedge", "Octahedron"};

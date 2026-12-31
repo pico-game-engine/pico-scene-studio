@@ -3916,6 +3916,22 @@ with tempfile.TemporaryDirectory() as work:
         )
         box = edit("asset.edit", **create)
         assert box["triangles"] == 12 and len(box["faces"]) == 12
+        assert {"markSeam", "unwrap", "autoUnwrap", "pack", "relax"} <= set(catalog["uvOperations"])
+        revision = call("studio.status")["revision"]
+        net = edit("asset.edit", **create, uv=dict(op="autoUnwrap", whole=True))
+        assert len(net["uv"]["islands"]) == 1 and len(net["uv"]["seams"]) == 14
+        assert net["uv"]["overlap"] == [] and net["uv"]["outside"] == []
+        assert call("studio.status")["revision"] == revision
+        for spec in (dict(op="unwrap", whole=True), dict(op="markSeam", edges=[36]),
+                     dict(op="pack"), dict(op="autoUnwrap", whole=True, margin=-1)):
+            call("asset.edit", True, **create, uv=spec, revision=revision)
+        saved_net = edit("asset.edit", **dict(create, name="UV cube", preview=False),
+                         uv=dict(op="autoUnwrap", whole=True, sharp=True))
+        inspected = call("asset.inspect", asset=saved_net["asset"], uv=True, outline=True)
+        assert inspected["outlinePNG"].startswith("iVBORw0KGgo")
+        restored = inspected["uv"]
+        assert len(restored["islands"]) == 6 and restored["seams"] == saved_net["uv"]["seams"]
+        assert restored["uv"] == saved_net["uv"]["uv"]
         face = [0, box["faces"][0]["mate"]]
         raised_box = dict(create, operation="Extrude", faces=face, amount=0.2)
         preview_box = edit("asset.edit", **raised_box)

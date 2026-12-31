@@ -5,6 +5,8 @@
 #include "blender.hpp"
 #include "studio_log.hpp"
 #include "asset_workspace.hpp"
+#include "uv_editor.hpp"
+#include "asset_controls.hpp"
 #include "sprite_studio.hpp"
 #include "asset_generator.hpp"
 #include "generator_nodes.hpp"
@@ -70,18 +72,7 @@ void ensureMapping(Document &doc) {
     doc.mapped = true;
 }
 
-QHBoxLayout *row(QBoxLayout *parent) {
-    auto *r = new QHBoxLayout;
-    r->setSpacing(4);
-    parent->addLayout(r);
-    return r;
-}
-template <class F> QPushButton *button(QBoxLayout *layout, QString text, F fn) {
-    auto *b = new QPushButton(text);
-    layout->addWidget(b);
-    QObject::connect(b, &QPushButton::clicked, b, fn);
-    return b;
-}
+using namespace controls;
 // Keep the transform labels visible before secondary commands expand.
 template <class F> QPushButton *command(QBoxLayout *row, const QIcon &glyph, QString text, int expandAt, F fn) {
     auto *b = new CompactCommand(glyph, text);
@@ -112,61 +103,6 @@ template <class F> QAction *panelCommand(QMenu *menu, QBoxLayout *row, QString t
     auto *action = menu->addAction(text, b, &QPushButton::click);
     QObject::connect(action, &QAction::changed, b, [action, b] { b->setEnabled(action->isEnabled()); });
     return action;
-}
-QLabel *label(QBoxLayout *layout, QString text) {
-    auto *l = new QLabel(text);
-    l->setWordWrap(true);
-    l->setTextFormat(Qt::PlainText);
-    layout->addWidget(l);
-    return l;
-}
-void title(QVBoxLayout *layout, QString text) {
-    auto *l = label(layout, text);
-    auto f = l->font();
-    f.setBold(true);
-    l->setFont(f);
-    l->setContentsMargins(0, 5, 0, 1);
-}
-QComboBox *combo(QBoxLayout *layout, QStringList items, QString name) {
-    auto *c = new QComboBox;
-    c->addItems(items);
-    layout->addWidget(c);
-    c->setAccessibleName(name);
-    c->setToolTip(name);
-    c->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-    c->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    c->setFocusPolicy(Qt::StrongFocus);
-    return c;
-}
-QCheckBox *check(QBoxLayout *layout, QString name, bool active = false) {
-    auto *c = new QCheckBox(name);
-    layout->addWidget(c);
-    c->setChecked(active);
-    c->setFocusPolicy(Qt::StrongFocus);
-    return c;
-}
-QDoubleSpinBox *numberBox(QString text, double initial, double min, double max, int decimals) {
-    auto *s = new QDoubleSpinBox;
-    s->setDecimals(decimals);
-    s->setRange(min, max);
-    s->setValue(initial);
-    s->setSingleStep(decimals ? .1 : 1);
-    s->setMinimumWidth(75);
-    s->setMaximumWidth(110);
-    s->setKeyboardTracking(false);
-    s->setAccessibleName(text);
-    s->setFocusPolicy(Qt::StrongFocus);
-    return s;
-}
-QDoubleSpinBox *number(QBoxLayout *layout, QString text, double initial = 0, double min = -1000000,
-                       double max = 1000000, int decimals = 3) {
-    auto *h = row(layout);
-    auto *l = label(h, text);
-    l->setWordWrap(false);
-    h->addStretch();
-    auto *s = numberBox(text,initial,min,max,decimals);
-    h->addWidget(s);
-    return s;
 }
 QVBoxLayout *panel(QStackedWidget *stack) {
     auto *scroll = new QScrollArea;
@@ -233,10 +169,18 @@ Workspace::Workspace(QWidget *host, const Library &source, QString key, int obje
             browser->enableMenu(*destination, [this,&dialog](QMenu &menu, const QString &key) {
                 menu.setDefaultAction(menu.addAction(icon(Icon::Open), "Open", &dialog, &QDialog::accept));
                 if(key!="terrain" && destination->contains(key) && !destination->value(key).terrain &&
-                   destination->value(key).billboard.isEmpty())
+                   destination->value(key).billboard.isEmpty()) {
+                    menu.addAction("Edit UVs…",&dialog,[this,&dialog,key]{
+                        auto it=library.constFind(key);
+                        if(it==library.cend() || !discard())return;
+                        dialog.reject();
+                        load(&it.value(),key);
+                        openUV();
+                    });
                     menu.addAction("Create 2D animation…",&dialog,[this,&dialog,key]{
                         sprites::start(&dialog,*destination,{},key);
                     });
+                }
             });
         }
         connect(browser->assets, &QListWidget::currentItemChanged, accept,
@@ -338,7 +282,7 @@ Workspace::Workspace(QWidget *host, const Library &source, QString key, int obje
         canvas->update();
     });
     auto *pages = commandTabs(bar, tabs);
-    for (auto text : {"Model", "Texture", "Animation", "Billboard"})
+    for (auto text : {"Model", "Texture", "Animation", "Billboard", "UV"})
         tabs->addTab(text);
     bar->addStretch();
     bar->addWidget(commandDivider());
@@ -412,6 +356,7 @@ Workspace::Workspace(QWidget *host, const Library &source, QString key, int obje
     nav->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
     canvasOverlays(canvas, context, nav);
     shapeControls(generate);
+    uv = new UVEditor(*this,commandPage(pages),panel(left),panel(right));
     orbit = nav->addAction(icon(Icon::Orbit), "Orbit");
     panView = nav->addAction(icon(Icon::Pan), "Pan");
     auto *navigation = new QActionGroup(this);
@@ -540,9 +485,14 @@ Workspace::Workspace(QWidget *host, const Library &source, QString key, int obje
     connect(tabs, &QTabBar::currentChanged, this, [this](int) {
         resetNavigation();
         playback.stop();
-        canvas->imageActive = mode() == TextureMode || mode() == BillboardMode;
-        canvas->zoom = 1;
-        canvas->pan = {};
+        if (uv->visible) {
+            uv->savedZoom = canvas->zoom;
+            uv->savedPan = canvas->pan;
+        }
+        canvas->imageActive = mode() == TextureMode || mode() == BillboardMode || mode()==UVMode;
+        canvas->zoom = mode()==UVMode ? uv->savedZoom : 1;
+        canvas->pan = mode()==UVMode ? uv->savedPan : QPointF{};
+        if(mode()==UVMode) canvas->setFocus();
         chooseColor(ink);
         if (hasTarget) {
             const bool convert = mode() == BillboardMode && library.value(initialKey).billboard.isEmpty();
@@ -571,10 +521,14 @@ void Workspace::resetNavigation() {
     orbit->setChecked(false);
     panView->setChecked(false);
 }
+void Workspace::openUV() {
+    tabs->setCurrentIndex(UVMode);
+    canvas->setFocus();
+}
 void Workspace::updateContext() {
     QString tool = mode() == ModelMode       ? (tools->checkedButton() ? tools->checkedButton()->text() : "Select")
                    : mode() == AnimationMode ? state.doc.clip.parts[state.part].name
-                                             : paintTool();
+                                             : mode()==UVMode ? "UV" : paintTool();
     if (orbit->isChecked() || panView->isChecked()) {
         auto *action=orbit->isChecked() ? orbit : panView;
         tool=action->text();
@@ -583,14 +537,16 @@ void Workspace::updateContext() {
         context->setIcon(tools->checkedButton() ? tools->checkedButton()->icon() : viewportIcon(ViewportIcon::Box));
     } else if (mode()==AnimationMode) {
         context->setIcon(icon(Icon::Part));
+    } else if (mode()==UVMode) {
+        context->setIcon(icon(Icon::UV));
     } else {
         context->setIcon((brush->checkedAction() ? brush->checkedAction() : suspendedBrush)->icon());
     }
     context->setText(tool + "  ·  " + fontMetrics().elidedText(name->text(), Qt::ElideRight, 140) + "  ▾");
 }
 void Workspace::sizePanels() {
-    static constexpr int toolHeights[] = {486, 264, 532, 382};
-    static constexpr int inspectorHeights[] = {368, 524, 504, 390};
+    static constexpr int toolHeights[] = {486, 264, 532, 382, 515};
+    static constexpr int inspectorHeights[] = {368, 524, 504, 390, 525};
     toolsPanel->setDefaultSize({244, mode()==ModelMode && state.generating()?570:toolHeights[mode()]});
     inspector->setDefaultSize(mode() == ModelMode && state.generating()
                                   ? QSize(282, 522) : QSize(248, inspectorHeights[mode()]));
@@ -726,6 +682,8 @@ bool Workspace::eventFilter(QObject *o, QEvent *e) {
     }
     if (e->type() == QEvent::KeyPress && widget && (widget == this || isAncestorOf(widget))) {
         auto *k = static_cast<QKeyEvent *>(e);
+        if (mode()==UVMode && QKeySequence(k->keyCombination())==QKeySequence("Ctrl+Shift+P"))
+            return uv->key(k);
         if (mode() == ModelMode && canvas->gesture==Canvas::Idle &&
             QKeySequence(k->keyCombination()) == QKeySequence("Ctrl+Shift+P")) {
             (state.generating() ? searchGenerator : searchMesh)();
@@ -746,6 +704,11 @@ bool Workspace::eventFilter(QObject *o, QEvent *e) {
             if (!k->isAutoRepeat()) finishShape(true);
             return true;
         }
+        if (mode()==UVMode && k->key()==Qt::Key_Escape && widget->objectName()=="UVCommandSearch") {
+            widget->hide();canvas->setFocus();return true;
+        }
+        if (mode()==UVMode && canvas->gesture==Canvas::Idle &&
+            (widget==canvas || k->key()==Qt::Key_Escape || k->key()==Qt::Key_F10) && uv->key(k)) return true;
         if (pickVertex->isChecked() && k->key()==Qt::Key_Escape) {
             pickVertex->setChecked(false);
             return true;
@@ -877,6 +840,8 @@ void Workspace::load(const Asset *asset, QString key) {
     resetNavigation();
     playback.stop();
     shape.reset();
+    uv->reset();
+    wholeUV->setChecked(false);
     pickVertex->setChecked(false);
     state = State{};
     displayedPart = -1;
@@ -910,7 +875,7 @@ void Workspace::load(const Asset *asset, QString key) {
     updateUi();
 }
 bool Workspace::discard() {
-    return (!shape && revision == clean && name->text() == savedName) || confirm(this, "Discard unsaved asset changes?");
+    return (!shape && !uv->pending() && revision == clean && name->text() == savedName) || confirm(this, "Discard unsaved asset changes?");
 }
 void Workspace::leave() {
     if ((useRecipe && state.generating()) || discard()) loop.quit();
@@ -930,6 +895,8 @@ void Workspace::record(State before, bool generated) {
     }
     else if (generated && name->text() == before.suggestedName) name->setText(state.suggestedName);
     if (before.doc.mesh.size() != state.doc.mesh.size()) state.uvPick.reset();
+    if (generated) state.doc.marks = {};
+    if (uv->pending()) uv->invalidate();
     if (mode() != BillboardMode) {
         state.modelEdited = true;
         if (state.baked) state.staleBake = true;
@@ -961,6 +928,10 @@ void Workspace::change(const std::function<void()> &fn) {
     }
 }
 void Workspace::history(bool forward) {
+    if (uv->pending()) {
+        if (mode()==UVMode) { uv->history(forward); return; }
+        uv->invalidate();
+    }
     if (shape) { finishShape(false); return; }
     playback.stop();
     auto &src = forward ? future : past;
@@ -997,7 +968,7 @@ void Workspace::chooseColor(QRgb c) {
     swatch->setToolTip("Choose paint color");
 }
 Pick &Workspace::currentPick() {
-    if (mode() != TextureMode) return state.pick;
+    if (mode() != TextureMode && mode()!=UVMode) return state.pick;
     if (!state.uvPick) state.uvPick = Pick{Triangles, {}};
     return *state.uvPick;
 }
@@ -1041,6 +1012,7 @@ void Workspace::useTool(const QString &type) {
 }
 
 void Workspace::modelUi(QHBoxLayout *page, QVBoxLayout *l, QVBoxLayout *r) {
+    button(l, "Edit UVs…", [this]{openUV();});
     auto *create = commandGroup(page, "Create");
     primitiveType = combo(create, primitives, "Primitive");
     primitiveType->setFixedWidth(fontMetrics().horizontalAdvance("Octahedron") + 34);
@@ -1056,6 +1028,7 @@ void Workspace::modelUi(QHBoxLayout *page, QVBoxLayout *l, QVBoxLayout *r) {
                         require(state.isolation.isEmpty(), "Show all faces before adding geometry.");
                         if (replace) {
                             m.clear();
+                            state.doc.marks = {};
                             state.uvPick.reset();
                             state.doc.pivot.reset();
                         }
@@ -1178,11 +1151,15 @@ void Workspace::modelUi(QHBoxLayout *page, QVBoxLayout *l, QVBoxLayout *r) {
         if (tool=="Duplicate") run->setToolTip(run->toolTip() + ". Ctrl+D also duplicates.");
         if (interactiveShape(tool)) {
             run->setCheckable(true);
-            run->setToolTip(run->toolTip() + (booleanTool(tool) ? ". Enter to apply or Esc to cancel."
+            run->setToolTip(run->toolTip() + (fixedPreview(tool) ? ". Enter to apply or Esc to cancel."
                                                                   : ". Drag to adjust, Enter to apply or Esc to cancel."));
         }
         connect(run, &QAction::triggered, this, [this, tool] {
             if (mode()!=ModelMode || canvas->gesture!=Canvas::Idle) return;
+            if(tool=="Repair Mesh" && shape && shape->tool!=tool) {
+                message("Finish the current preview before repairing the mesh.");
+                return;
+            }
             operation->setCurrentText(tool);
             if (interactiveShape(tool)) {
                 beginShape(tool);
@@ -1194,6 +1171,15 @@ void Workspace::modelUi(QHBoxLayout *page, QVBoxLayout *l, QVBoxLayout *r) {
         commands << run;
         group->action(run, tool, image, i < 3);
         operation->setItemIcon(i, image);
+        if(tool=="Repair Mesh"){
+            mesh->addAction(run);
+            auto *repair=button(l,tool,[run]{run->trigger();});
+            repair->setIcon(image);
+            repair->setToolTip(run->toolTip());
+            l->insertWidget(0,repair);
+            connect(run,&QAction::changed,repair,[repair,run]{repair->setEnabled(run->isEnabled());});
+            continue;
+        }
         auto *action = mesh->addAction(image, tool, this, [this, i] {
             operation->setCurrentIndex(i);
             toolsPanel->open();
@@ -1272,6 +1258,7 @@ void Workspace::modelUi(QHBoxLayout *page, QVBoxLayout *l, QVBoxLayout *r) {
         if (op == "Bridge" || op == "Fill Hole") text = "Select complete boundary loops using Edges.";
         if (op == "Union" || op == "Intersection" || op == "Difference")
             text = "Select solid A. The remaining faces form B. Difference cuts B from A.";
+        if (op=="Repair Mesh") text = "Preview repairs to the whole mesh. Open borders stay open.";
         if (op=="Decimate") text = "Amount is the percentage to keep.";
         if (shape && shape->tool == op)
             amount->setValue(shapeAmount->value());
@@ -1283,7 +1270,7 @@ void Workspace::modelUi(QHBoxLayout *page, QVBoxLayout *l, QVBoxLayout *r) {
     });
     button(l, "Apply tool", [this] {
         auto op=operation->currentText();
-        if ((booleanTool(op) || op=="Decimate") && (!shape || shape->tool!=op)) meshActions[op]->trigger();
+        if ((fixedPreview(op) || op=="Decimate") && (!shape || shape->tool!=op)) meshActions[op]->trigger();
         else useTool(op);
     });
     l->addStretch();
@@ -1393,6 +1380,8 @@ void Workspace::pixelsUi(QHBoxLayout *page, QVBoxLayout *l, QVBoxLayout *r, bool
     page->addStretch();
     if (!billboard) {
         brushSize = size;
+        button(l, "Edit UVs…", [this]{openUV();});
+        more->addAction("Edit UVs…", this, &Workspace::openUV);
         button(l, "Show UV Inspector", [this] { inspector->open(); });
         title(l, "RGB565 texture");
         textureSize = combo(create, {"64 × 64", "128 × 64", "128 × 128"}, "Texture size");
@@ -1413,49 +1402,30 @@ void Workspace::pixelsUi(QHBoxLayout *page, QVBoxLayout *l, QVBoxLayout *r, bool
         });
 
         title(r, "UV mapping");
-        label(r, "Pick faces on the model. Shift-click to add. An empty selection maps the whole mesh.");
+        label(r, "Pick faces on the model. Shift-click to add.");
+        wholeUV = new QCheckBox("Whole mesh");
+        wholeUV->setObjectName("WholeUV");
+        r->addWidget(wholeUV);
         projection = combo(r, {"Box", "Planar X", "Planar Y", "Planar Z"}, "Projection");
         panelCommand(more, r, "Project UVs", [this] {
-            editUVs([this](Mesh &mesh, const QSet<int> &selected) {
-                project(mesh, selected, projection->currentIndex() - 1);
-                return true;
-            });
+            editUVs({{"op","project"},{"axis",projection->currentIndex()-1}});
         });
         uvMove[0] = number(r, "Move U", 0, -100, 100);
         uvMove[1] = number(r, "Move V", 0, -100, 100);
         uvAngle = number(r, "Rotate °", 0, -360, 360);
         uvScale = number(r, "Scale", 1, .001, 100);
         panelCommand(more, r, "Apply UV transform", [this] {
-            editUVs([this](Mesh &mesh, const QSet<int> &selected) {
-                // Even subtracting and adding the center can round a float UV.
-                const double degrees = std::remainder(uvAngle->value(), 360.);
-                if (uvScale->value() == 1 && degrees == 0 &&
-                    uvMove[0]->value() == 0 && uvMove[1]->value() == 0) return true;
-                UV center;
-                for (int i : selected)
-                    for (auto &v : mesh[i].v)
-                        center += v.uv;
-                center /= 3 * selected.size();
-                double a = qDegreesToRadians(degrees);
-                for (int i : selected)
-                    for (auto &v : mesh[i].v) {
-                        UV p = (v.uv - center) * uvScale->value();
-                        v.uv = center + UV(cos(a) * p.x() - sin(a) * p.y() + uvMove[0]->value(),
-                                           sin(a) * p.x() + cos(a) * p.y() + uvMove[1]->value());
-                        if (!(qAbs(v.uv.x()) <= 1e6f && qAbs(v.uv.y()) <= 1e6f)) {
-                            message("Blocked · UV transform cancelled. Reduce Scale or Move to keep coordinates within ±1,000,000.");
-                            return false;
-                        }
-                    }
-                return true;
-            });
+            auto size=textureSize->currentData().toSize();
+            editUVs({{"op","transform"},{"degrees",std::remainder(uvAngle->value(),360.)},
+                {"dx",uvMove[0]->value()*size.width()},{"dy",uvMove[1]->value()*size.height()},
+                {"sx",uvScale->value()},{"sy",uvScale->value()}});
         });
         panelCommand(more, r, "Check UVs", [this] { reportUVs(); });
         panelCommand(more, r, "Clear face tint", [this] {
-            change([&] {
-                for (int i : uvFaces())
-                    state.doc.mesh[i].color = 0xffff;
-            });
+            auto faces=uvFaces();
+            if (faces.isEmpty()) { message("Select faces or check Whole mesh."); return; }
+            faces.removeIf([&](int i){return state.doc.mesh.at(i).color==0xffff;});
+            if (!faces.isEmpty()) change([&] { for (int i : faces) state.doc.mesh[i].color=0xffff; });
         });
         title(r, "PicoCalc");
         button(r, "Bake to face colors", [this] {
@@ -1561,31 +1531,23 @@ void Workspace::pixelsUi(QHBoxLayout *page, QVBoxLayout *l, QVBoxLayout *r, bool
 }
 QSet<int> Workspace::uvFaces() {
     auto pick = currentPick();
-    if (pick.items.isEmpty()) pick.all(state.doc.mesh);
+    if (wholeUV->isChecked()) pick.all(state.doc.mesh);
     return pick.faces(state.doc.mesh);
 }
-void Workspace::editUVs(const std::function<bool(Mesh &, const QSet<int> &)> &edit) {
-    const auto &doc = state.doc;
-    const auto selected = uvFaces();
-    if (selected.isEmpty()) {
-        message("Create a mesh first.");
-        return;
-    }
-    // Stage edits so a rejected transform or unchanged projection keeps the
-    // generator recipe, undo history and any pending redo intact.
-    auto draft = doc;
-    ensureMapping(draft);
-    if (!edit(draft.mesh, selected)) return;
-    bool changed = draft.mapped != doc.mapped;
-    for (int i : selected)
-        for (int j = 0; j < 3; ++j)
-            changed |= draft.mesh.at(i).v[j].uv != doc.mesh[i].v[j].uv;
-    if (changed) change([&] { state.doc = std::move(draft); });
-    reportUVs();
+void Workspace::editUVs(QJsonObject request) {
+    request["faces"]=uv::ids(uvFaces());
+    auto draft=state.doc;
+    try {
+        uv::execute(draft,request,textureSize->currentData().toSize());
+        if (!uv::equal(draft,state.doc)) change([&]{state.doc=std::move(draft);});
+        reportUVs();
+    } catch (const QString &error) { message("Blocked · "+error); }
 }
 void Workspace::reportUVs() {
     const auto &doc = state.doc;
-    message(doc.mapped || doc.mesh.isEmpty() ? checkUVs(doc.mesh) : "Choose Project UVs or create a texture first.");
+    if (doc.mesh.isEmpty()) message("Create a mesh first.");
+    else if (!doc.mapped) message("Choose UV → Auto Unwrap or Project UVs first.");
+    else message(uv::inspect(doc,textureSize->currentData().toSize()).summary());
 }
 void Workspace::syncTextureSize() {
     textureSize->setCurrentIndex(qMax(0, textureSize->findData(state.doc.texture.size())));
@@ -1902,7 +1864,7 @@ void Workspace::updateUi() {
     bool generating = mode() == ModelMode && state.generating();
     meshBar->setVisible(mode() == ModelMode && !generating);
     for (auto *action : meshActions) action->setEnabled(!d.mesh.isEmpty());
-    colors->setVisible(!a && !generating);
+    colors->setVisible(!a && !generating && mode()!=UVMode);
     orbit->setVisible(!bb && (mode() != TextureMode || !d.mesh.isEmpty()));
     frameSelection->setVisible(!bb);
     limitSelection();
@@ -1944,8 +1906,8 @@ void Workspace::updateUi() {
     for (auto *action : {orientation, vertexInfo, normals, lengths, culling})
         action->setVisible(!bb);
     updateContext();
-    left->setCurrentIndex(generating ? 4 : int(mode()));
-    right->setCurrentIndex(generating ? (d.generator.isEmpty() ? 5 : 4) : int(mode()));
+    left->setCurrentIndex(generating ? 5 : int(mode()));
+    right->setCurrentIndex(generating ? (d.generator.isEmpty() ? 6 : 5) : int(mode()));
     if(!generating)libraryAction->setVisible(true);
     syncGenerator(generating);
     strip->setVisible(a || bb);
@@ -2038,6 +2000,7 @@ void Workspace::updateUi() {
     syncShape();
     if (lostTarget) message("Selection or model changed. The previous preview was cancelled.");
     else if (shape && mode()!=ModelMode) message("A shape preview is paused. Return to Model to apply or cancel.");
+    uv->sync();
     canvas->update();
     syncing = false;
 }
@@ -2115,6 +2078,7 @@ void Workspace::editInBlender() {
         change([&] {
             auto edited = Document::fromAsset(*result);
             state.doc.mesh = std::move(edited.mesh);
+            state.doc.marks = {};
             state.doc.mapped = edited.mapped;
             state.isolation.clear();
             state.uvPick.reset();

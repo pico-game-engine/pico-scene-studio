@@ -229,7 +229,7 @@ QByteArray Document::metadata(const QByteArray &geometry) const {
     for (int i = 0; i < mesh.size(); i++)
         count += mesh[i].mate > i;
     s.writeRawData("S3QE", 4);
-    s << quint32(3) << quint32(geometry.size()) << crc(geometry) << quint32(count);
+    s << quint32(marks.empty() ? 3 : 4) << quint32(geometry.size()) << crc(geometry) << quint32(count);
     for (int i = 0; i < mesh.size(); i++)
         if (mesh[i].mate > i) s << quint32(i) << quint32(mesh[i].mate);
     V p = pivot.value_or(V());
@@ -237,6 +237,18 @@ QByteArray Document::metadata(const QByteArray &geometry) const {
     auto data = encode(*this);
     s << quint32(data.size());
     s.writeRawData(data.constData(), data.size());
+    if (!marks.empty()) {
+        for (auto *set : {&marks.seams,&marks.pins,&marks.locked,&marks.stacked,&marks.detail}) {
+            const int count = mesh.size() * ((set==&marks.seams || set==&marks.pins) ? 3 : 1);
+            QByteArray bits((count+7)/8,0);
+            for (int i:*set) {
+                require(i>=0 && i<count,"UV marks no longer match the mesh.");
+                bits[i/8] |= char(1<<(i%8));
+            }
+            s.writeRawData(bits.constData(),bits.size());
+        }
+        require(out.size()+4<=74000,"Too much editor metadata for UV marks.");
+    }
     s << crc(out);
     return out;
 }
@@ -250,7 +262,7 @@ void Document::readMetadata(QByteArray data, const QByteArray &geometry) {
     s.skipRawData(4);
     quint32 version, size, sum, count;
     s >> version >> size >> sum >> count;
-    require(version >= 1 && version <= 3 && size == geometry.size() && sum == crc(geometry) &&
+    require(version >= 1 && version <= 4 && size == geometry.size() && sum == crc(geometry) &&
                 count <= mesh.size() / 2,
             bad);
     for (quint32 i = 0; i < count; i++) {
@@ -272,11 +284,20 @@ void Document::readMetadata(QByteArray data, const QByteArray &geometry) {
         require(present <= 1 && qAbs(x) <= 1e12 && qAbs(y) <= 1e12 && qAbs(z) <= 1e12, bad);
         if (present) pivot = V(x, y, z);
     }
-    if (version == 3) {
+    marks = {};
+    if (version >= 3) {
         quint32 n;
         s >> n;
-        require(n <= 65536 && s.device()->bytesAvailable() == n + 4, bad);
+        require(n <= 65536 && s.device()->bytesAvailable() >= n + 4, bad);
         decode(*this, QJsonDocument::fromJson(s.device()->read(n)).object());
+    }
+    if (version==4) {
+        for (auto *set : {&marks.seams,&marks.pins,&marks.locked,&marks.stacked,&marks.detail}) {
+            const int count = mesh.size() * ((set==&marks.seams || set==&marks.pins) ? 3 : 1);
+            const auto bits = s.device()->read((count+7)/8);
+            require(bits.size()==(count+7)/8,bad);
+            for(int i=0;i<count;++i) if(bits[i/8] & (1<<(i%8))) set->insert(i);
+        }
     }
     require(s.status() == QDataStream::Ok && s.device()->bytesAvailable() == 4, bad);
 }

@@ -44,6 +44,22 @@ def exercise(studio):
     assert flipped["diagnostics"]["invertedFaces"] == [0]
     copy = edit(asset=key, operation="Duplicate", faces=[0], amount=0)
     assert copy["diagnostics"]["duplicateFaces"] == [0, 12]
+    assert "Repair Mesh" in catalog["meshOperations"]
+    revision = studio.call("studio.status")["revision"]
+    preview = edit(asset=copy["asset"], operation="Repair Mesh", preview=True)
+    assert studio.call("studio.status")["revision"] == revision
+    assert preview["repair"]["removed"] == [12] and preview["repair"]["after"]["closed"]
+    assert preview["faces"] == box["faces"]
+    closed(edit(asset=copy["asset"], operation="Repair Mesh"))
+    blocked(asset=key, operation="Repair Mesh")
+    blocked(asset=copy["asset"], operation="Repair Mesh", faces=[0], preview=True)
+    house = edit(asset="house", operation="Repair Mesh", preview=True)
+    assert house["repair"]["internalFaces"] == 4 and house["triangles"] == 16
+    closed(house)
+    fixed = edit(asset="house", operation="Repair Mesh")
+    assert fixed["repair"] == house["repair"]
+    uv = edit(asset=fixed["asset"], uv={"op":"autoUnwrap", "whole":True, "sharp":True}, preview=True)
+    assert uv["uv"]["invalid"] == [] and uv["uv"]["overlap"] == []
     assert edit(asset=copy["asset"], operation="Cleanup", faces=[6])["faces"] == copy["faces"]
     assert edit(asset=copy["asset"], operation="Cleanup", faces=[12])["faces"] == box["faces"]
     blocked(asset=copy["asset"], operation="Decimate", faces=[6])
@@ -101,6 +117,15 @@ def exercise(studio):
     studio.edit("studio.undo")
     assert studio.call("object.inspect", id=first)["asset"] == key
     studio.edit("studio.redo")
+    studio.edit("scene.place", asset="house", x=3, z=3)
+    target = studio.call("scene.objects")["objects"][-1]["id"]
+    replace = dict(asset="house", operation="Repair Mesh", id=target)
+    assert edit(**replace, preview=True)["affected"] == [target]
+    assert studio.call("object.inspect", id=target)["asset"] == "house"
+    edit(**replace)
+    assert studio.call("object.inspect", id=target)["asset"] == fixed["asset"]
+    studio.edit("studio.undo")
+    assert studio.call("object.inspect", id=target)["asset"] == "house"
     studio.edit("scene.save", path="result.picoscene")
     return wide, edit(asset=key, operation="Subdivide", preview=True)["asset"]
 

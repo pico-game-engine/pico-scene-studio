@@ -47,7 +47,12 @@ struct Sheet {
     int side() const { return frames.isEmpty() ? 0 : frames.first().width(); }
     int bytes() const { return 24 + frames.size() * side() * side() * 9 / 8; }
 };
+struct UVMarks {
+    QSet<int> seams, pins, locked, stacked, detail;
+    bool empty() const {return seams.isEmpty() && pins.isEmpty() && locked.isEmpty() && stacked.isEmpty() && detail.isEmpty();}
+};
 struct Document {
+    UVMarks marks;
     QJsonObject generator; // Present until the first manual edit or explicit bake.
     Mesh mesh;
     std::optional<V> pivot;
@@ -93,12 +98,20 @@ bool flatRegion(const Mesh &mesh, const QSet<int> &faces);
 void modelTool(Document &doc, Pick &pick, const QString &op, double amount, int axis, quint16 color);
 // Triangle corners use 3*face + local index for both the canvas and MCP.
 struct MeshReport {
-    QSet<int> boundary, nonManifold, duplicates, degenerate, inverted, detached;
+    QSet<int> boundary, nonManifold, splitVertices, duplicates, degenerate, inverted, detached;
     int islands = 0;
     bool closed() const;
     QJsonObject json() const;
 };
 MeshReport inspectMesh(const Mesh &mesh);
+struct RepairReport {
+    MeshReport before, after;
+    QSet<int> removed, flipped, separated;
+    int partitions = 0, backfaces = 0;
+    QString summary() const;
+    QJsonObject json() const;
+};
+RepairReport repairMesh(Document &doc);
 void extendSelection(const Mesh &mesh, Pick &pick, const QString &command);
 V dimensions(const Mesh &mesh, const Pick &pick);
 void preciseTransform(Document &doc, const Pick &pick, bool linked, const QString &command, int axis, double value);

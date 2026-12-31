@@ -300,6 +300,8 @@ void Editor::setupCommands(QMenu *files,QMenu *projects,QMenu *editMenu,QMenu *v
         if(obj.placement)add(editGrid->text(),[this]{editGrid->trigger();});
         else add(obj.terrain?"Terrain Editor…":"Edit Asset…",[this,index]{openAsset(scene.objects[index].asset,index);});
         if(!obj.placement && !obj.terrain && library.value(obj.asset).billboard.isEmpty())
+            add("Edit UVs…",[this,index]{openAsset(scene.objects[index].asset,index,AssetTool::UV);});
+        if(!obj.placement && !obj.terrain && library.value(obj.asset).billboard.isEmpty())
             add("Create 2D animation…",[this,key=obj.asset]{sprites::start(this,library,{},key);});
         if(objectNodes->isEnabled())add("Open Node Editor",[this]{openNodes();});
         if(world && world->isEnabled() && worldDoor(scene,index))

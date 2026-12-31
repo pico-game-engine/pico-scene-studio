@@ -220,6 +220,8 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
                     if(library.contains(key)) openAsset(key);
                 });
                 if(library.contains(key) && library.value(key).billboard.isEmpty())
+                    add("Edit UVs…",[this,gallery,key]{gallery->close();openAsset(key,-1,AssetTool::UV);});
+                if(library.contains(key) && library.value(key).billboard.isEmpty())
                     add("Create 2D animation…",[this,gallery,key]{
                         gallery->close();
                         if(library.contains(key))sprites::start(this,library,{},key);

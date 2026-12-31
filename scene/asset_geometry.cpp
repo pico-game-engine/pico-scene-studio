@@ -1,4 +1,5 @@
 #include "asset_document.hpp"
+#include "uv_tools.hpp"
 #include <QtMath>
 #include <algorithm>
 #include <map>
@@ -215,50 +216,14 @@ void project(Mesh &m, const QSet<int> &faces, int axis) {
 }
 QString checkUVs(const Mesh &mesh) {
     if (mesh.isEmpty()) return "Create a mesh first.";
-    // Strict interior intersection: touching at a shared seam is not overlap.
-    auto side = [](UV a, UV b, UV p) {
-        return (double(b.x()) - a.x()) * (double(p.y()) - a.y()) -
-               (double(b.y()) - a.y()) * (double(p.x()) - a.x());
-    };
-    auto separated = [&](const Triangle &a, const Triangle &b) {
-        for (int i = 0; i < 3; ++i) {
-            UV p = a.v[i].uv, q = a.v[(i + 1) % 3].uv;
-            const double sign = side(p, q, a.v[(i + 2) % 3].uv) > 0 ? 1 : -1;
-            if (std::none_of(std::begin(b.v), std::end(b.v),
-                             [&](const Corner &v) { return sign * side(p, q, v.uv) > 1e-12; }))
-                return true;
-        }
-        return false;
-    };
-    struct Face { const Triangle *t; QRectF box; };
-    QVector<Face> faces;
-    int collapsed = 0, outside = 0;
-    bool overlap = false;
-    for (const auto &t : mesh) {
-        UV lo = t.v[0].uv, hi = lo;
-        for (auto &v : t.v)
-            for (int i = 0; i < 2; ++i) {
-                lo[i] = qMin(lo[i], v.uv[i]);
-                hi[i] = qMax(hi[i], v.uv[i]);
-            }
-        if (lo.x() < -1e-6 || lo.y() < -1e-6 || hi.x() > 1.000001 || hi.y() > 1.000001) ++outside;
-        if (qAbs(side(t.v[0].uv, t.v[1].uv, t.v[2].uv)) <= 1e-12) {
-            ++collapsed;
-        } else if (!overlap) {
-            QRectF box(lo.toPointF(), hi.toPointF());
-            for (const auto &other : faces)
-                if (box.intersects(other.box) && !separated(t, *other.t) && !separated(*other.t, t)) {
-                    overlap = true;
-                    break;
-                }
-            faces.append(Face{&t, box});
-        }
-    }
-    QStringList issues;
-    if (collapsed) issues << QString("%1 collapsed").arg(collapsed);
-    if (outside) issues << QString("%1 outside image").arg(outside);
-    if (overlap) issues << "overlap (normal for Box)";
-    return issues.isEmpty() ? "UV check passed." : "UV check · " + issues.join(" · ");
+    Document d;
+    d.mesh=mesh;
+    d.mapped=true;
+    auto r=uv::inspect(d,{64,64});
+    // The legacy API only checks UV coordinates, without texture size or topology.
+    r.bad.clear();
+    r.tiny.clear();
+    return r.summary();
 }
 
 void colorsFromTexture(Mesh &m, const QImage &texture) {
@@ -612,6 +577,7 @@ void decimate(Mesh &m, QSet<int> ids, float percent) {
     m=std::move(kept);
 }
 } // namespace
+#include "mesh_repair.inc"
 #include "mesh_topology.inc"
 
 bool flatRegion(const Mesh &mesh, const QSet<int> &faces) {
@@ -626,6 +592,8 @@ void modelTool(Document &doc, Pick &pick, const QString &op, double amount, int 
     auto ids = pick.faces(m);
     require(!ids.isEmpty(), "Select geometry first.");
     if (op == "Paint faces" || op == "Wireframe" || op == "Flip winding" || op == "Recalculate normals") {
+        const bool winding=(op=="Recalculate normals" || op=="Flip winding") && !doc.marks.empty();
+        const Mesh original=winding?m:Mesh{};
         if (op == "Recalculate normals")
             orient(m, ids);
         else
@@ -634,6 +602,18 @@ void modelTool(Document &doc, Pick &pick, const QString &op, double amount, int 
                 if (op == "Wireframe") m[i].wire = !m[i].wire;
                 if (op == "Flip winding") m[i].flip();
             }
+        if(winding){
+            // Triangle::flip exchanges local corners 1 and 2, reversing the edge order.
+            auto swapMark=[](QSet<int> &items,int a,int b){
+                if(items.contains(a)==items.contains(b))return;
+                if(items.remove(a))items.insert(b);
+                else {items.remove(b);items.insert(a);}
+            };
+            for(int i=0;i<m.size();i++)if(original[i].v[1].p!=m[i].v[1].p){
+                swapMark(doc.marks.seams,3*i,3*i+2);
+                swapMark(doc.marks.pins,3*i+1,3*i+2);
+            }
+        }
         repairPairs(m);
         return;
     }
@@ -655,6 +635,7 @@ void modelTool(Document &doc, Pick &pick, const QString &op, double amount, int 
                 }
         return;
     }
+    doc.marks={};
     auto rest = every(m) - ids;
     Mesh out;
     if (op == "Delete") {
