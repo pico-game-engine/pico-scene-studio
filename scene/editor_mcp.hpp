@@ -2016,7 +2016,9 @@ QJsonObject Editor::tool(const QString &name, const QJsonObject &args, const QSt
                 result[types.at(it.key())] = Arr::fromStringList(it.value());
             return result;
         };
-        wires["stepActions"] = Arr::fromStringList(studio_nodes::stepActions(graph, targetIndex, 0, studio_nodes::Catalog(kind)));
+        const auto steps = n.type < logic::Action ? options.addOperations.value(logic::Action)
+                                                  : studio_nodes::stepActions(graph, targetIndex, 0, studio_nodes::Catalog(kind));
+        wires["stepActions"] = Arr::fromStringList(steps);
         wires["addOperations"] = operations(options.addOperations);
         wires["inputOperations"] = operations(options.inputOperations);
         if (options.inputOperations.value(logic::Trigger).contains("watch"))
@@ -2194,7 +2196,7 @@ QJsonObject Editor::tool(const QString &name, const QJsonObject &args, const QSt
         if (part.isEmpty())
             return error("Cannot read the preset.");
         const int base = graph.size();
-        studio_nodes::appendGroup(graph, std::move(part), it->name);
+        studio_nodes::appendGroup(graph, std::move(part), it->name, {}, kind);
         details["firstIndex"] = base;
     }
     else if (name == "graph.place_clip")
@@ -2280,7 +2282,7 @@ QJsonObject Editor::tool(const QString &name, const QJsonObject &args, const QSt
                 if (!issue.isEmpty())
                     return error(issue);
             }
-            const auto part = logic::subgraphs::groupRules(graph, indices);
+            const auto part = logic::subgraphs::groupRules(graph, indices, kind);
             if (part.isEmpty())
                 return error("Select a connected rule to save.");
             auto issue = logic::compile(part, kind, rows);

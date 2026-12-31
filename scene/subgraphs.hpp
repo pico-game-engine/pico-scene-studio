@@ -1,6 +1,7 @@
 #pragma once
 #include "node_graph.hpp"
 #include "rule_callbacks.hpp"
+#include "node_operands.hpp"
 #include <QRegularExpression>
 
 // A subgraph is the set of rows for one function. Keep authoring operations
@@ -63,21 +64,26 @@ inline QSet<QString> reserved(const Graph &g) {
 }
 // Follow complete handlers, including callbacks reached by Else branches.
 // Keep trigger namespaces distinct and preserve the original execution order.
-inline Graph groupRules(const Graph &graph,const QSet<int> &selection) {
+inline Graph groupRules(const Graph &graph,const QSet<int> &selection,GameKind kind=GameKind::Room) {
     const auto selected=selectedRules(graph,selection);
     if(selection.isEmpty() || selected.isEmpty())return selected;
-    auto key=[](const Node &n){return callbackKey(n.op+":"+n.value);};
+    auto key=[&](const Node &n){return triggerKey(graph,n,kind);};
     QHash<QString,QList<int>> bodies;
+    QHash<int,QString> triggers;
     for(int i=0;i<graph.size();++i) {
         const auto trigger=root(graph,i);
-        if(trigger>=0)bodies[key(graph[trigger])]<<i;
+        if(trigger<0)continue;
+        if(!triggers.contains(trigger))triggers.insert(trigger,key(graph[trigger]));
+        bodies[triggers.value(trigger)]<<i;
     }
     QSet<QUuid> keep;
     QSet<QString> needed;
     auto include=[&](const Node &n) {
         keep.insert(n.id);
-        if(n.op=="function")needed.insert(key(n));
-        if(n.type==Action || n.type==Else)collectRuleCallbacks(n.op,n.value,needed);
+        if(n.type==Trigger) {
+            const auto event=key(n);
+            if(event.startsWith("function:"))needed.insert(event);
+        } else nodeCallbacks(graph,n,kind,needed);
     };
     for(const auto &n:selected)include(n);
     QSet<QString> seen;
@@ -187,58 +193,48 @@ inline void relinkSkipped(const Graph &before,Graph &after) {
 
 // Rename bundled senders and receivers together. A listener without a
 // sender (for example Signal or timeout) still listens to the room.
-inline void isolateCallbacks(Graph &part,const Graph &existing) {
-    auto keys=[](const Graph &nodes,QSet<QString> &sent,QSet<QString> &received) {
-        for(const auto &n:nodes) {
-            if(n.op=="signal" || n.op=="choice")received.insert(callbackKey(n.op+":"+n.value));
-            if(n.type==Action || n.type==Else)collectRuleCallbacks(n.op,n.value,sent);
-        }
+inline void isolateCallbacks(Graph &part,const Graph &existing,GameKind kind) {
+    QSet<QString> sent,received,used,taken;
+    auto keys=[&](const Graph &nodes,QSet<QString> &senders,QSet<QString> &listeners,QSet<QString> &references) {
+        for(auto node:nodes)mapOperands(nodes,node,kind,[&](Type type,const QString &op,const QString &value){
+            if(type==Trigger) {
+                const auto key=listenerKey(op+":"+value);
+                listeners.insert(key);
+                // An explicit timer or function definition is private to the group.
+                if(op=="timer" || op=="function")senders.insert(key);
+            } else collectOperandCallbacks(type,node.join,op,value,senders);
+            if(timerOperand(op))references.insert("timer:"+value.section('=',0,0));
+            return value;
+        });
     };
-    QSet<QString> sent,received,used;
-    keys(existing,used,used);
-    keys(part,sent,received);
-    auto taken=used+sent+received;
+    keys(existing,used,used,used);
+    keys(part,sent,received,taken);
+    taken.unite(used).unite(sent).unite(received);
     auto local=(sent & received & used).values();
     local.sort();
-    QHash<QString,QString> aliases;
+    CallbackAliases aliases;
     for(const auto &key:local) {
         const auto prefix=key.section(':',0,0)+":";
         QSet<QString> names;
         for(const auto &other:taken)if(other.startsWith(prefix))names.insert(other.mid(prefix.size()));
-        const auto fresh=uniqueCallback(key.mid(prefix.size()),names);
+        const auto fresh=prefix=="signal:"?uniqueCallback(key.mid(prefix.size()),names):unique(key.mid(prefix.size()),names);
         aliases.insert(key,fresh);
         taken.insert(prefix+fresh);
     }
     if(aliases.isEmpty())return;
     const auto before=part;
-    auto signalName=[&](const QString &key){return aliases.value("signal:"+key,key);};
-    for(auto &n:part) {
-        if(n.op=="signal")n.value=signalName(n.value);
-        else if(n.op=="choice" || n.op=="ask") {
-            const auto key=n.value.section(n.op=="ask"?'|':'=',0,0);
-            n.value=aliases.value("choice:"+key,key)+n.value.mid(key.size());
-        } else if(n.type==Action || n.type==Else)n.value=mapRuleSignals(n.op,n.value,signalName);
-    }
+    for(auto &n:part)mapOperands(part,n,kind,[&](Type,const QString &op,const QString &value){
+        return remapCallback(op,value,aliases);
+    });
     relinkSkipped(before,part);
 }
 // Only definitions brought by a preset get new names. A call to an existing
 // definition without an embedded body is deliberately a link.
-inline void isolate(Graph &part,const Graph &existing) {
-    isolateCallbacks(part,existing);
-    auto used=reserved(existing);
-    auto taken=reserved(part)+used;
-    QSet<QString> timers,definitions,gates;
+inline void isolate(Graph &part,const Graph &existing,GameKind kind=GameKind::Room) {
+    isolateCallbacks(part,existing,kind);
+    QSet<QString> gates;
     for(const auto &n:existing) {
         if(n.op=="once")gates.insert(n.value);
-        if(n.op=="timer" || n.op=="after" || n.op=="every" || n.op=="cooldown" || n.op=="running" || n.op=="cancel")
-            timers.insert(n.value.section('=',0,0));
-    }
-    for(auto &n:part) {
-        if(n.op=="timer")definitions.insert(n.value);
-        if(n.op!="function" || !used.contains(name(n)))continue;
-        const auto fn=name(n),fresh=unique(fn,taken);
-        taken.insert(fresh);
-        rename(part,fn,fresh);
     }
     for(auto &n:part) {
         if(n.op!="once" || !n.value.startsWith("local.") || !gates.contains(n.value))continue;
@@ -251,14 +247,6 @@ inline void isolate(Graph &part,const Graph &existing) {
                      other.op=="atleast" || other.op=="below") && other.value.startsWith(key+"="))
                 other.value=fresh+other.value.mid(key.size());
         }
-    }
-    for(auto key:definitions) {
-        if(!timers.contains(key))continue;
-        auto fresh=unique(key,timers+definitions);
-        timers.insert(fresh);
-        for(auto &n:part)
-            if((n.op=="timer" || n.op=="running" || n.op=="after" || n.op=="every" || n.op=="cancel") &&
-               n.value.section('=',0,0)==key)n.value=fresh+n.value.mid(key.size());
     }
 }
 inline QString extractionIssue(const Graph &g,const QSet<int> &selection) {

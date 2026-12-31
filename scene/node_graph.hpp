@@ -844,6 +844,27 @@ namespace logic
         return result;
     }
 
+    struct RulePaths
+    {
+        QList<int> actions;
+        QMultiHash<int, int> alternatives;
+        explicit RulePaths(const Graph &graph)
+        {
+            for (int i = 0; i < graph.size(); ++i)
+                if (graph[i].type == Action)
+                    actions.append(i);
+                else if (graph[i].type == Else)
+                    alternatives.insert(graph[i].input, i);
+        }
+        QList<int> path(const Graph &graph, int action) const
+        {
+            auto result = alternatives.values(graph[action].input);
+            for (int i = action; i >= 0 && i < graph.size() && !result.contains(i); i = graph[i].input)
+                result.append(i);
+            return result;
+        }
+    };
+
     // Rule order follows Action nodes, including when several actions share a wire.
     inline Graph ruleSubset(const Graph &graph, const QSet<int> &rows)
     {
@@ -915,6 +936,12 @@ namespace logic
         const bool valid = compile(graph, kind, check).isEmpty();
         if (valid && check == rows)
             return graph;
+        auto key = [](QJsonValue v)
+        { return QJsonDocument(v.toArray()).toJson(QJsonDocument::Compact); };
+        QHash<QByteArray, QList<int>> matches;
+        if (valid)
+            for (int i = 0; i < check.size(); ++i)
+                matches[key(check[i])].append(i);
         // Keep an edited operand's annotation only if the corresponding operation
         // and trigger still match. Never promote a stale rule into the scene.
         if (valid && check.size() == rows.size())
@@ -924,7 +951,7 @@ namespace logic
             {
                 if (check[i] == rows[i])
                     continue;
-                if (check[i].toArray()[0] != rows[i].toArray()[0] || check.contains(rows[i]))
+                if (check[i].toArray()[0] != rows[i].toArray()[0] || matches.contains(key(rows[i])))
                 {
                     compatible = false;
                     break;
@@ -943,26 +970,24 @@ namespace logic
             rebuilt[i].id = QUuid::createUuidV5(ns, QByteArray::number(i));
         if (!valid || graph.isEmpty())
             return rebuilt;
-        // Added, removed or reordered rows: reclaim metadata for exact matches.
-        QHash<QByteArray, QList<int>> matches;
-        auto key = [](QJsonValue v)
-        { return QJsonDocument(v.toArray()).toJson(QJsonDocument::Compact); };
-        for (int i = 0; i < check.size(); ++i)
-            matches[key(check[i])].append(i);
+        // Reclaim metadata in occurrence order, including repeated identical rules.
+        const RulePaths paths(graph);
         QSet<QUuid> used;
         int offset = 0;
         for (const auto &row : rows)
         {
             auto &old = matches[key(row)];
-            auto path = fromRules(QJsonArray{row});
-            if (!old.isEmpty())
+            const auto r = row.toArray();
+            const int size = 2 + (r[1] == "chain" ? r[2].toArray().size() : 1) + (r.size() == 7);
+            if (!old.isEmpty() && old.first() < paths.actions.size())
             {
-                auto prior = ruleSubset(graph, {old.takeFirst()});
-                for (int j = 0; j < path.size(); ++j)
+                auto prior = paths.path(graph, paths.actions[old.takeFirst()]);
+                std::sort(prior.begin(), prior.end());
+                for (int j = 0; j < size; ++j)
                 {
                     auto &n = rebuilt[offset + j];
-                    for (const auto &p : prior)
-                        if (p.type == n.type && p.op == n.op && p.value == n.value && !used.contains(p.id))
+                    for (int index : prior)
+                        if (const auto &p = graph.at(index); p.type == n.type && p.op == n.op && p.value == n.value && !used.contains(p.id))
                         {
                             n.pos = p.pos;
                             n.note = p.note;
@@ -973,7 +998,7 @@ namespace logic
                         }
                 }
             }
-            offset += path.size();
+            offset += size;
         }
         return rebuilt;
     }
@@ -999,18 +1024,13 @@ namespace logic
     inline Graph selectedRules(const Graph &graph, const QSet<int> &selected)
     {
         QSet<int> keep;
-        for (int i = 0; i < graph.size(); ++i)
+        const RulePaths paths(graph);
+        for (int action : paths.actions)
         {
-            if (graph[i].type != Action)
-                continue;
-            QSet<int> path;
-            for (int n = i; n >= 0 && !path.contains(n); n = graph[n].input)
-                path.insert(n);
-            for (int j = 0; j < graph.size(); ++j)
-                if (graph[j].type == Else && graph[j].input == graph[i].input)
-                    path.insert(j);
-            if (selected.isEmpty() || path.intersects(selected))
-                keep.unite(path);
+            const auto path = paths.path(graph, action);
+            if (selected.isEmpty() || std::any_of(path.cbegin(), path.cend(), [&](int i) { return selected.contains(i); }))
+                for (int i : path)
+                    keep.insert(i);
         }
         QList<int> order;
         for (int i = 0; i < graph.size(); ++i)

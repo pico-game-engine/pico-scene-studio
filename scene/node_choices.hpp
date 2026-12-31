@@ -1,10 +1,18 @@
 #pragma once
 #include "node_graph.hpp"
+#include <QMenu>
 
 struct Scene;
 class QComboBox;
 
 namespace studio_nodes {
+// QMenu::clear removes actions but leaves child menus alive. Shared menus
+// such as Subgraphs are parented to the workspace and must survive a rebuild.
+inline void clearNodeMenu(QMenu *menu) {
+    menu->clear();
+    qDeleteAll(menu->findChildren<QMenu *>(QString(),Qt::FindDirectChildrenOnly));
+}
+
 struct ValueChoice {
     QString label,value,source;
 };

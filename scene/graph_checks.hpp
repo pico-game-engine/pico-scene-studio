@@ -2,9 +2,50 @@
 #include "cutscene.hpp"
 #include "node_graph.hpp"
 #include "document.hpp"
+#include "rule_callbacks.hpp"
 
 namespace logic {
 struct Finding { int row; QString message; };
+
+// Iterative Kosaraju traversal. Long signal chains must not consume the C++
+// call stack. Only immediate edges participate, including single-node loops.
+inline QSet<QString> cyclicHandlers(const QHash<QString,QStringList> &edges) {
+    QHash<QString,QStringList> incoming;
+    QSet<QString> seen,cyclic;
+    QStringList order;
+    struct Frame {QString event; int next=0;};
+    for(auto it=edges.cbegin();it!=edges.cend();++it) {
+        if(seen.contains(it.key()))continue;
+        seen.insert(it.key());
+        QList<Frame> stack{{it.key()}};
+        while(!stack.isEmpty()) {
+            auto &top=stack.last();
+            const auto links=edges.constFind(top.event);
+            if(links==edges.cend() || top.next>=links->size()) {
+                order.append(top.event);
+                stack.removeLast();
+                continue;
+            }
+            const auto next=links->at(top.next++);
+            incoming[next].append(top.event);
+            if(next==top.event)cyclic.insert(next);
+            if(seen.contains(next))continue;
+            seen.insert(next);
+            stack.append(Frame{next});
+        }
+    }
+    while(!order.isEmpty()) {
+        const auto root=order.takeLast();
+        if(!seen.remove(root))continue;
+        QStringList component{root};
+        for(int i=0;i<component.size();++i)
+            for(const auto &from:incoming.value(component.at(i)))
+                if(seen.remove(from))component.append(from);
+        if(component.size()>1)
+            for(const auto &event:component)cyclic.insert(event);
+    }
+    return cyclic;
+}
 
 // Check compiled action order. Timer, input and panel callbacks are deferred
 // edges: they can make a handler reachable, but cannot recurse in this tick.
@@ -12,7 +53,7 @@ inline QList<Finding> inspectGraph(const QJsonArray &rows,const Scene &scene,int
     struct Edge {QString from,to;int row;bool immediate;};
     QList<Edge> edges;
     QList<Finding> issues;
-    QSet<QString> events,reachable,stopped;
+    QSet<QString> events,reachable,stopped,callbacks;
     // TileBoard dispatches contacts directly, without an Emit node.
     if(scene.tiles) for(const auto &actor:scene.tiles->actors)
         reachable.insert("signal:"+actor.name);
@@ -29,6 +70,7 @@ inline QList<Finding> inspectGraph(const QJsonArray &rows,const Scene &scene,int
         const auto row=rows[n].toArray();
         const auto event=handler(row[0].toString());
         events.insert(event);
+        if(event.startsWith("function:") && row[0]==event)callbacks.insert(event);
         if(!entryRows.contains(event))entryRows[event]=n+1;
         if(!QStringList{"function","signal","timer","choice"}.contains(event.section(':',0,0))) reachable.insert(event);
         auto warn=[&](QString message){issues.append({n+1,message});};
@@ -38,8 +80,7 @@ inline QList<Finding> inspectGraph(const QJsonArray &rows,const Scene &scene,int
         };
         if(event.startsWith("watch:")) {
             target(event.mid(6).section('|',0,0));
-            const auto source=event.section('|',1,1);
-            if(source=="signal" || source=="timer")events.insert(source+":"+event.section('|',2,2));
+            events.insert(listenerKey(event));
             auto partner=event.section('|',2,2);
             if(!QUuid(partner).isNull())target(partner);
         }
@@ -48,21 +89,19 @@ inline QList<Finding> inspectGraph(const QJsonArray &rows,const Scene &scene,int
         auto link=[&](QString key,bool immediate=false) {
             if(!key.endsWith(":-")) edges.append({event,key,n+1,immediate});
         };
+        forEachTest(row,[&](const QString &op,const QString &value,bool inverted){
+            if(op=="cooldown" && !inverted)link("timer:"+value.section('=',0,0));
+        });
         for(int i=3;i<row.size();i+=2) {
             const auto op=row[i].toString(),v=row[i+1].toString(),key=v.section('|',0,0);
             if(objectAction(op)) target(key);
-            if(op=="call") link("function:"+key,true);
-            if(op=="invoke") link("function:"+v.section('|',1),true);
-            if(op=="strike" && v.section(',',-1)!="-") link("signal:"+v.section(',',-1),true);
-            if(op=="emit") link("signal:"+v,true);
-            if(op=="after" || op=="every") link("timer:"+v.section('=',0,0));
-            if(op=="panel") for(auto label:v.split('|').mid(5)) link("signal:"+label.section('=',1));
-            if(op=="ask") for(int j=1;j<=v.count('|')-1;++j) link("choice:"+key+"="+QString::number(j));
-            if(op=="guard") for(int j:{4,5}) link("signal:"+v.section(';',0,0).section(',',j,j));
-            if(op=="machine") for(auto line:v.split(';').mid(1)) link("function:"+line.section(',',3,3));
-            if(op=="lob") {link("signal:"+v.section(',',7,7));link("signal:"+v.section(',',8,8));}
-            if(op=="cutscene") link("signal:"+cutscene::read(v)["name"].toString()+"Done");
-            if(op=="timeline" || op=="cameraPath") for(auto line:v.split(';')) link("signal:"+line.section(',',6,6));
+            if(op=="ask") {
+                for(int j=1;j<=v.count('|')-1;++j) link("choice:"+key+"="+QString::number(j));
+            } else {
+                QSet<QString> refs;
+                collectRuleCallbacks(op,v,refs);
+                for(const auto &ref:refs)link(ref,op=="call" || op=="invoke" || op=="emit" || op=="strike");
+            }
             if(row[1]!="always") continue;
             if(QStringList{"finish","fail","return","panel","ask","checkpoint","save","load","respawn"}.contains(op))
                 stopped.insert(event);
@@ -83,7 +122,9 @@ inline QList<Finding> inspectGraph(const QJsonArray &rows,const Scene &scene,int
         all[e.from]<<e.to;
         if(e.immediate) sync[e.from]<<e.to;
         if(e.immediate)immediate[e.from][e.row]<<e.to;
-        if(!events.contains(e.to) && e.immediate) issues.append({e.row,"Missing handler for "+e.to});
+        if((e.immediate && !events.contains(e.to)) ||
+           (!e.immediate && e.to.startsWith("function:") && !callbacks.contains(e.to)))
+            issues.append({e.row,"Missing handler for "+e.to});
     }
     // Calls and queued signals have separate budgets but share the same
     // triggering event. Count the more expensive arm per row for each limit.
@@ -127,21 +168,14 @@ inline QList<Finding> inspectGraph(const QJsonArray &rows,const Scene &scene,int
         auto event=queue.takeLast();
         for(const auto &to:all.value(event)) if(!reachable.contains(to)) {reachable.insert(to);queue.append(to);}
     }
+    const auto cyclic=cyclicHandlers(sync);
     QSet<QString> checked;
     for(int n=0;n<rows.size();++n) {
         auto event=handler(rows[n].toArray()[0].toString());
         if(checked.contains(event)) continue;
         checked.insert(event);
         if(!reachable.contains(event)) issues.append({n+1,"Unreachable handler · "+event});
-        QSet<QString> visited;
-        auto pending=sync.value(event);
-        while(!pending.isEmpty()) {
-            auto next=pending.takeLast();
-            if(next==event) {issues.append({n+1,"Possible immediate cycle · "+event});break;}
-            if(visited.contains(next)) continue;
-            visited.insert(next);
-            pending+=sync.value(next);
-        }
+        if(cyclic.contains(event))issues.append({n+1,"Possible immediate cycle · "+event});
     }
     return issues;
 }

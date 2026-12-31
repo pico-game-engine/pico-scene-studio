@@ -196,17 +196,11 @@ class TileBoard : public QWidget {
         auto &room=state.room;
         const auto &plan=cutPlayback.load(room.cut);
         const int before=room.cutTime;
-        const int at=skip?plan.duration:qMin(plan.duration,qMax(0,before)+ms);
+        const int at=plan.advance(before,ms,skip);
         if(before<0) {beforeCut=state.motion;state.controls.held.clear();}
         room.cutTime=at;
         seekCut(plan,at);
-        if(ms && (state.audioActive() || !state.effectCooldowns.isEmpty())) state.advance(ms,[](const QString &){});
-        if(!skip) for(const auto &cue:plan.cues) if(cue[0].toInt()>before && cue[0].toInt()<=at) {
-            const auto value=cue[2].toString();
-            if(cue[1]=="message") {notice=value;noticeTime.start();}
-            else if(cue[1]=="music") state.startMusic(value);
-            else {state.requestEffect(value,false);++state.counters[plan.name+"Sounds"];}
-        }
+        plan.playCues(state,ms,before,at,skip,notice,noticeTime);
         tracks.sync(state);
         if(at>=plan.duration) {
             state.motion=beforeCut;
@@ -674,10 +668,7 @@ class TileBoard : public QWidget {
             e->accept();return;
         }
         if (!state.dialogue.isEmpty()) {
-            const int count=state.dialogue.size()-2;
-            if (e->key()==Qt::Key_Up || e->key()==Qt::Key_Left) state.choice=(state.choice+count-1)%count;
-            if (e->key()==Qt::Key_Down || e->key()==Qt::Key_Right) state.choice=(state.choice+1)%count;
-            if (!e->isAutoRepeat() && (e->key()==Qt::Key_Return || e->key()==Qt::Key_Enter)) {
+            if (state.dialogueKey(e->key(),e->isAutoRepeat())) {
                 runRules(state.answer());
                 resumeStep();
             }

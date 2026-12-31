@@ -24,15 +24,18 @@ struct KeyPose {
     QPointF point;
     double height=0, yaw=0, scale=1;
     QString cue;
+    static QList<KeyPose> decode(const QString &keys);
+    static KeyPose sample(const QList<KeyPose> &path,int before,int now,QStringList &events);
     static KeyPose sample(const QString &keys,int before,int now,QStringList &events);
 };
 struct RoomTools {
     QJsonObject cut;
     int cutTime=-1;
     QString cameraKeys;
+    QList<KeyPose> cameraPath;
     int cameraTime=0;
     QStringList cues;
-    void startCamera(QString keys) {cameraKeys=keys;cameraTime=0;remaining=0;}
+    void startCamera(QString keys) {cameraKeys=keys;cameraPath=KeyPose::decode(keys);cameraTime=0;remaining=0;}
     struct Pose {QPointF eye; double y=0,yaw=0;};
     struct Machine {QString graph,state; int pose=0;};
     QMap<QUuid,Machine> machines;

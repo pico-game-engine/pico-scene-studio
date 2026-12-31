@@ -9,13 +9,13 @@
 // Follow outbound callbacks by row so identical actions remain distinct.
 inline QSet<int> linkedRows(const QJsonArray &rows,QSet<int> roots) {
     QMultiHash<QString,int> handlers;
-    for(int i=0;i<rows.size();++i)handlers.insert(callbackKey(rows[i].toArray()[0].toString()),i);
+    for(int i=0;i<rows.size();++i)handlers.insert(listenerKey(rows[i].toArray()[0].toString()),i);
     auto queue=roots.values();
     QSet<QString> seen;
     while(!queue.isEmpty()) {
         const auto row=rows[queue.takeLast()].toArray();
         QSet<QString> callbacks;
-        for(int i=3;i<row.size();i+=2)collectRuleCallbacks(row[i].toString(),row[i+1].toString(),callbacks);
+        collectRowCallbacks(row,callbacks);
         for(const auto &key:callbacks) {
             if(seen.contains(key))continue;
             seen.insert(key);
@@ -72,17 +72,16 @@ inline QSet<QString> callbackNames(const QJsonArray &rows) {
     QSet<QString> names;
     for(const auto &v:rows) {
         const auto r=v.toArray();
-        const auto event=r[0].toString();
-        if(event.startsWith("function:") || event.startsWith("timer:") ||
-           event.startsWith("signal:") || event.startsWith("choice:")) names.insert(callbackKey(event).section(':',1));
+        const auto key=listenerKey(r[0].toString());
+        if(key.startsWith("timer:") || key.startsWith("signal:") || key.startsWith("function:") || key.startsWith("choice:"))
+            names.insert(key.section(':',1));
         QSet<QString> refs;
-        for(int i=3;i<r.size();i+=2) {
-            collectRuleCallbacks(r[i].toString(),r[i+1].toString(),refs);
-            if(r[i]=="cancel")names.insert(r[i+1].toString());
-        }
+        collectRowCallbacks(r,refs);
         for(const auto &ref:refs)names.insert(ref.section(':',1));
-        if(r[1]=="running")names.insert(r[2].toString());
-        if(r[1]=="chain")for(auto entry:r[2].toArray())if(entry.toArray()[1]=="running")names.insert(entry.toArray()[2].toString());
+        for(int i=3;i<r.size();i+=2)if(r[i]=="cancel")names.insert(r[i+1].toString());
+        forEachTest(r,[&](const QString &op,const QString &value,bool){
+            if(timerOperand(op))names.insert(value.section('=',0,0));
+        });
     }
     return names;
 }
@@ -90,28 +89,32 @@ inline QSet<QString> callbackNames(const QJsonArray &rows) {
 inline QJsonArray instanceRules(const QJsonArray &rules,const QMap<QUuid,QUuid> &ids,QSet<QString> &reserved) {
     // Allocate from the destination namespace, including names already issued
     // in this batch. The same preview and edit yield the same aliases.
-    QMap<QString,QString> names;
+    CallbackAliases names;
     reserved.unite(callbackNames(rules));
-    auto localize=[&](const QString &key) {
-        if(key.isEmpty() || names.contains(key))return;
+    auto localize=[&](const QString &reference) {
+        const auto key=reference.section(':',1);
+        if(key.isEmpty() || names.contains(reference))return;
         const auto alias=logic::subgraphs::uniqueCallback(key,reserved);
-        names.insert(key,alias);
+        names.insert(reference,alias);
         reserved.insert(alias);
     };
     for(const auto &v:rules) {
         const auto r=v.toArray();
-        if(r[0].toString().startsWith("function:"))localize(callbackKey(r[0].toString()).section(':',1));
+        forEachTest(r,[&](const QString &op,const QString &value,bool inverted){
+            if(op=="cooldown" && !inverted)localize("timer:"+value.section('=',0,0));
+        });
+        if(r[0].toString().startsWith("function:"))localize(callbackKey(r[0].toString()));
         for(int i=3;i<r.size();i+=2) {
             QSet<QString> refs;
             collectRuleCallbacks(r[i].toString(),r[i+1].toString(),refs);
             // An unconnected defeat signal is an output to the receiving scene.
             // Only rename it when copying a bundled handler with the enemy.
             if(r[i]=="strike" && std::none_of(rules.begin(),rules.end(),[&](const auto &v){
-                return refs.contains(v.toArray()[0].toString());
+                return refs.contains(listenerKey(v.toArray()[0].toString()));
             })) continue;
             auto sorted=refs.values();
             sorted.sort();
-            for(const auto &ref:sorted)localize(ref.section(':',1));
+            for(const auto &ref:sorted)localize(ref);
         }
     }
     auto link=[&](QString value) {
@@ -123,24 +126,16 @@ inline QJsonArray instanceRules(const QJsonArray &rules,const QMap<QUuid,QUuid> 
     for (auto v:rules) {
         auto row=v.toArray();
         const auto trigger=row[0].toString(),event=trigger.section(':',0,0),arg=trigger.section(':',1);
-        if (event=="watch" || interactionTrigger(event) || event=="contact" || event=="collision") row[0]=event+":"+link(arg);
-        if(event=="watch" && (arg.section('|',1,1)=="signal" || arg.section('|',1,1)=="timer")){
-            auto parts=link(arg).split('|');
-            if(parts.size()==8) {
-                parts[2]=names.value(parts[2],parts[2]);
-                row[0]="watch:"+parts.join('|');
-            }
-        }
-        if (event=="signal" || event=="timer" || event=="choice" || event=="function") {
-            auto key=arg.section('=',0,0).section('|',0,0);
-            row[0]=event+":"+names.value(key,key)+arg.mid(key.size());
-        }
-        if (row[1]=="running") row[2]=names.value(row[2].toString(),row[2].toString());
+        if(event=="watch" || interactionTrigger(event) || event=="contact" || event=="collision")
+            row[0]=event+":"+remapCallback(event,link(arg),names);
+        else if(event=="signal" || event=="timer" || event=="choice" || event=="function")
+            row[0]=event+":"+remapCallback(event,arg,names);
+        if(timerOperand(row[1].toString()))row[2]=remapCallback(row[1].toString(),row[2].toString(),names);
         if (row[1]=="chain") {
             QJsonArray chain;
             for (auto condition:row[2].toArray()) {
                 auto test=condition.toArray();
-                if (test[1]=="running") test[2]=names.value(test[2].toString(),test[2].toString());
+                if (timerOperand(test[1].toString()))test[2]=remapCallback(test[1].toString(),test[2].toString(),names);
                 chain.append(test);
             }
             row[2]=chain;
@@ -149,28 +144,7 @@ inline QJsonArray instanceRules(const QJsonArray &rules,const QMap<QUuid,QUuid> 
             auto op=row[i].toString(),value=row[i+1].toString();
             if (objectAction(op)) row[i+1]=link(value);
             if (op=="cutscene") row[i+1]=cutscene::remapTargets(value,ids);
-            row[i+1]=mapRuleSignals(op,row[i+1].toString(),[&](const QString &cue){return names.value(cue,cue);});
-            if(op=="call") {
-                const auto fn=value.section('|',0,0);
-                row[i+1]=names.value(fn,fn)+value.mid(fn.size());
-            }
-            if(op=="invoke") {
-                auto fn=value.section('|',1);
-                row[i+1]=link(value).section('|',0,0)+"|"+names.value(fn,fn);
-            }
-            if(op=="machine") {
-                auto rows=link(value).split(';');
-                for(int k=1;k<rows.size();k++) {
-                    auto fields=rows[k].split(',');
-                    if(fields.size()==5) fields[3]=names.value(fields[3],fields[3]);
-                    rows[k]=fields.join(',');
-                }
-                row[i+1]=rows.join(';');
-            }
-            if (op=="after" || op=="every" || op=="ask" || op=="cancel") {
-                auto key=value.section(op=="ask" ? '|' : '=',0,0);
-                row[i+1]=names.value(key,key)+value.mid(key.size());
-            }
+            row[i+1]=remapCallback(op,row[i+1].toString(),names);
         }
         extra.append(row);
     }

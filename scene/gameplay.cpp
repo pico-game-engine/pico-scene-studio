@@ -669,6 +669,8 @@ namespace
         }
         else if (event != r[0])
             return "Unexpected trigger value.";
+        if (usesAction(row, "allow") && event != "object")
+            return "Allow requires an object event.";
         if (usesAction(row, "remember") && (event != "start" || r[1] != "always"))
             return "Remember room requires Game starts → Always.";
         if ((usesAction(row, "stream") || usesAction(row, "budget")) && (event != "start" || r[1] != "always"))
@@ -1147,7 +1149,8 @@ bool RuleContext::run(const QJsonArray &rules, const QString &trigger, PlayState
             events.prepend("function:" + fn);
     }
     const int initial = events.size() - 1;
-    bool allowed = true, overflow = false;
+    bool allowed = true, overflow = false, asking = false;
+    QString question;
     auto enqueue = [&](const QString &event)
     {
         if (events.size() < initial + 1 + 32)
@@ -1173,6 +1176,8 @@ bool RuleContext::run(const QJsonArray &rules, const QString &trigger, PlayState
         if (notifyProp && (event == "start" || event == "revisit" || event.startsWith("timer:") || event.startsWith("signal:")))
             notifyProp(event.section(':', 0, 0), event.startsWith("timer:") ? instance : QUuid(), event.section(':', 1));
         const auto indices = state.byTrigger.value(event);
+        if (indices.isEmpty() && event.startsWith("function:"))
+            state.record("Missing handler for " + event);
         for (int index : indices)
         {
             const auto r = rules.at(index - 1).toArray();
@@ -1376,7 +1381,7 @@ bool RuleContext::run(const QJsonArray &rules, const QString &trigger, PlayState
                 if (action == "rig")
                 {
                     state.room.from = state.room.view(state.playerPose);
-                    state.room.cameraKeys.clear();
+                    state.room.startCamera({});
                 }
                 state.room.command(action, arg);
                 if (action == "panel")
@@ -1405,17 +1410,7 @@ bool RuleContext::run(const QJsonArray &rules, const QString &trigger, PlayState
                 }
                 else
                 {
-                    const auto head = "function:" + arg.section('|', 0, 0) + "|";
-                    QString signature;
-                    for (auto candidate : rules)
-                    {
-                        const auto name = candidate.toArray()[0].toString();
-                        if (name.startsWith(head))
-                        {
-                            signature = name;
-                            break;
-                        }
-                    }
+                    const auto signature = state.functionSignatures.value(arg.section('|', 0, 0));
                     const auto names = signature.section('|', 1, 1).split(',');
                     const auto expressions = arg.section('|', 1, 1).split(',');
                     if (signature.isEmpty() || names.size() != expressions.size())
@@ -1479,8 +1474,11 @@ bool RuleContext::run(const QJsonArray &rules, const QString &trigger, PlayState
             }
             else if (action == "ask")
             {
-                state.dialogue = arg.split('|');
-                state.choice = 0;
+                asking = true;
+                if (question.isEmpty())
+                    question = arg;
+                else
+                    state.record("Question already pending");
                 return false;
             }
             else if (action == "seed")
@@ -1696,13 +1694,20 @@ bool RuleContext::run(const QJsonArray &rules, const QString &trigger, PlayState
     };
     for (int n = 0; n < events.size(); ++n)
     {
-        if (n == initial)
-        {
-            if (!dispatch(dispatch, trigger, true, parameters, output, clips))
-                return false;
-        }
-        else if (!dispatch(dispatch, events[n], false))
+        // Ask stops this call chain. Drain events already queued before pausing.
+        if (n == initial && !question.isEmpty())
+            continue;
+        asking = false;
+        const bool ok = n == initial ? dispatch(dispatch, trigger, true, parameters, output, clips)
+                                     : dispatch(dispatch, events[n], false);
+        if (!ok && !asking)
             return false;
+    }
+    if (!question.isEmpty())
+    {
+        state.dialogue = question.split('|');
+        state.choice = 0;
+        return false;
     }
     if (!state.hp && ending.isEmpty())
     {
@@ -1768,11 +1773,14 @@ void PlayState::indexRules(const QJsonArray &rules)
         return;
     indexedRows = rules;
     byTrigger.clear();
+    functionSignatures.clear();
     zoneRows = {};
     for (int i = 0; i < rules.size(); ++i)
     {
         const auto t = rules[i].toArray()[0].toString();
         byTrigger[t].append(i + 1);
+        if (t.startsWith("function:") && t.contains('|'))
+            functionSignatures.insert(t.section('|', 0, 0).mid(9), t);
         if (t.startsWith("enter:") || t.startsWith("leave:"))
             zoneRows.append(rules[i]);
     }
@@ -1799,6 +1807,15 @@ QStringList PlayState::zoneEvents(const QJsonArray &rules, QPointF p)
     }
     zones = now;
     return events;
+}
+
+bool PlayState::dialogueKey(int key,bool repeat)
+{
+    const int count=dialogue.size()-2;
+    if(count<=0)return false;
+    if(key==Qt::Key_Up || key==Qt::Key_Left)choice=(choice+count-1)%count;
+    if(key==Qt::Key_Down || key==Qt::Key_Right)choice=(choice+1)%count;
+    return !repeat && (key==Qt::Key_Return || key==Qt::Key_Enter);
 }
 
 QString PlayState::answer()

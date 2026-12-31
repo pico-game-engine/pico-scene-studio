@@ -51,6 +51,34 @@ for op in ("follow","chase","flee","wander"):
 env["_rules"](None,"contact:0",[["contact:0","always","","destroy",[0,""]]],0,set(),instance=2)
 assert 2 in env["_hidden"] and 0 not in env["_hidden"]
 
+# Reuse the firing copy itself, without the optional room tools.
+env["_timers"].update({"global":(100,100),"@2.tick":(100,100),"@20.tick":(100,100)})
+env["_counters"]["@2.calls"] = 1
+act("duplicate",2,"1,0")
+assert env["_copies"]=={2:0} and env["_models"][2]==0 and 2 not in env["_hidden"]
+assert "@2.calls" not in env["_counters"] and set(env["_timers"])=={"global","@20.tick"}
+env["_timers"].clear()
+items=set()
+for n in (1,2):
+    env["_timers"]["@2.tick"]=(100,100)
+    env["_strike"](2,"1,1,Coin,-",items,[],[32,32,True])
+    assert 2 in env["_destroyed"] and not env["_timers"] and env["_quantity"](items,"Coin")==n
+    act("spawn",1,"1,0")
+    assert "@2.$hp" not in env["_counters"] and env["_copies"][2]==1
+env["_billboards"][1] = [0,2,0,0,0,1,1,1]
+env["_events"][1] = {"id":"source"}
+act("destroy",2,"")
+act("spawn",1,"0,0")
+for _ in range(31):
+    act("duplicate",0,"1,0")
+for _ in range(3):
+    act("destroy",2,"")
+    act("spawn",2,"4,3")
+    assert len(env["_copies"])==32 and env["_billboards"][2][1:3]==[4,3]
+    assert env["_events"][2]["id"]=="source@2"
+env["_billboards"].clear()
+env["_events"].clear()
+
 # A note is scheduled once per deadline. Effects briefly take precedence.
 audio = types.ModuleType("picoware.system.audio")
 audio.AudioNote = lambda hz,unused,ms:(hz,ms)
@@ -124,8 +152,17 @@ for _ in range(2):
     assert env["_rules"](vm,"contact:0",rules,0,set(),instance=0)
 assert env["_counters"]=={"@0.calls":2,"@1.calls":1}
 assert rt.machines[0][2]==2
-rt.copy(0,1)
+env["_copies"][1]=0
+objects.append(objects[0])
+act("destroy",1,"")
+act("duplicate",0,"0,0")
 assert rt.machines[1][1]=="idle" and "@1.calls" not in env["_counters"]
+act("destroy",1,"")
+act("duplicate",1,"0,0")
+assert rt.machines[1][1]=="idle" and rt.boxes[1]==rt.boxes[0]
+rt.attach("machine",1,"idle;idle,use,active,missing,0")
+env["_rules"](vm,"start",[["start","always","","notify",[1,"use"]]],0,set())
+assert env["_message"]=="Missing handler for function:missing"
 rt.boxes.pop(1)
 rt.command("body","18,4,22,18")
 rt.command("leap","7")

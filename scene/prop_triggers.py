@@ -18,11 +18,10 @@ def _fire_prop(s,key,i):
     if not l[3] and not (s[7] and l[1]):
         # A signal handler can emit its own signal more than once. Coalesce
         # repeats at saturation while retaining each distinct subscription.
-        entry = (s[0],i)
-        if l[1] and len(_pending_props)>=64 and entry in _pending_props:
+        if l[1] and len(_pending_props)>=64 and (s[0],i) in _pending_props:
             return
-        l[1],l[3] = True,s[6]
-        _pending_props.append(entry)
+        if _queue_prop(s[0],i):
+            l[1],l[3] = True,s[6]
 
 
 def _notify_prop(kind,i=None,arg=""):
@@ -38,7 +37,7 @@ def _notify_prop(kind,i=None,arg=""):
                     _fire_prop(s,(s[0],j,-1),j)
 
 
-def _sense(s,i,j,dt):
+def _sense(s,i,j,dt,hits):
     event,owner,k,arg,radius,ms,wait,once,limit,other,yaw = s
     key = event,i,j
     l = _edges.get(key)
@@ -58,7 +57,7 @@ def _sense(s,i,j,dt):
             hit = (dx*cos(angle)+dz*sin(angle)>=sqrt(d2)*limit-.0000001 and
                    _clear_segment((_x,_z),(x,z),True))
     else:
-        hit = j not in _hidden and _intersects(i,j)
+        hit = j not in _hidden and _overlap(i,j,hits)
     fire = hit and not l[0]
     if k in ("leave","exit","lost","separate"):
         fire = not hit and l[0]
@@ -81,7 +80,7 @@ def _sense(s,i,j,dt):
         _fire_prop(s,key,i)
 
 
-def _poll_props():
+def _poll_props(hits):
     global _sensor_time
     now = ticks_ms()
     dt = max(0,min(250,ticks_diff(now,_sensor_time)))
@@ -97,7 +96,7 @@ def _poll_props():
                 if i in _hidden:
                     continue
                 for j in _instances(s[9]):
-                    _sense(s,i,j,dt)
+                    _sense(s,i,j,dt,hits)
 
 
 _sensors = {}

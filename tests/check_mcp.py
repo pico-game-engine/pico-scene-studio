@@ -883,6 +883,20 @@ def node_regressions(edit):
 
     for field in range(6):
         call("graph.check", True, nodes=[start, lob(field)])
+    call("graph.check", True, nodes=[start, action("allow", "")])
+    machine = action("machine", source + "|idle;idle,use,active,missing,0")
+    issues = call("graph.check", nodes=[start, machine])["issues"]
+    assert "Missing handler for function:missing" in str(issues), issues
+    callback = dict(type="trigger", op="function", value="missing")
+    assert not call("graph.check", nodes=[start, machine, callback, action("add", "used=1", 2)])["issues"]
+    cooldown = [
+        start,
+        dict(type="condition", op="cooldown", value="gate=500", input=0),
+        action("add", "hit=1", 1),
+        dict(type="trigger", op="timer", value="gate"),
+        action("add", "bonus=1", 3),
+    ]
+    assert not call("graph.check", nodes=cooldown)["issues"]
     typed = [
         dict(type="trigger", op="function", value="shoot|distance:int|int"),
         lob(0),
@@ -908,6 +922,19 @@ def node_regressions(edit):
         edit("graph.apply", nodes=nodes)
         assert call("play.start")["state"]["counters"]["received"] == 32
         call("play.stop")
+    edit("graph.apply", nodes=cooldown)
+    original = call("graph.list")["rules"]
+    save = dict(name="Independent cooldown", indices=[1])
+    assert edit("graph.save_group", preview=True, **save)["rules"] == original
+    saved = edit("graph.save_group", confirm=True, **save)
+    assert saved["rules"] == original
+    preview = edit("graph.insert_preset", key=saved["key"], preview=True)["rules"]
+    assert preview[2][2] == "gate_2=500" and preview[3][0] == "timer:gate_2"
+    assert call("graph.list")["rules"] == original
+    edit("graph.insert_preset", key=saved["key"])
+    assert call("graph.list")["rules"] == preview
+    edit("studio.undo")
+    assert call("graph.list")["rules"] == original
     # Saving a sequence brings its completion logic. A second copy must
     # isolate both the implicit signal and the corresponding skip check.
     name = "LongIntroName"

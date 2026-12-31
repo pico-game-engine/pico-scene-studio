@@ -61,7 +61,7 @@
 // A wire can offer the entire action catalog. Keep it in one scrolling column.
 void studio_nodes::showWirePicker(QMenu *menu, QPoint pos, QString hint, QList<WireChoice> rows)
 {
-    menu->clear();
+    clearNodeMenu(menu);
     auto *panel = new QWidget;
     auto *layout = new QVBoxLayout(panel);
     layout->setContentsMargins(6, 6, 6, 6);
@@ -236,12 +236,20 @@ namespace
             if (state && !dirty && canvas->isVisible())
             {
                 const auto owner = explorer->activeProp();
-                for (int i = 0; i < canvas->graph.size(); ++i)
+                auto collect = [&](int i)
                 {
+                    if (i < 0 || i >= canvas->graph.size())
+                        return;
                     auto value = liveValue(canvas->graph.at(i), *state, owner);
                     if (!value.isEmpty())
                         live.insert(i, value);
-                }
+                };
+                if (canvas->visibleNodes.isEmpty())
+                    for (int i = 0; i < canvas->graph.size(); ++i)
+                        collect(i);
+                else
+                    for (int i : std::as_const(canvas->visibleNodes))
+                        collect(i);
             }
             if (canvas->breakpoint != breakpoint || canvas->live != live)
             {
@@ -251,21 +259,13 @@ namespace
             }
             QSet<int> path;
             const auto &graph = canvas->graph;
-            int n = 0;
-            if (row && !dirty)
-                for (int i = 0; i < graph.size(); ++i)
-                {
-                    if (graph[i].type != Action || ++n != std::abs(row))
-                        continue;
-                    int leaf = i;
-                    if (row < 0)
-                        for (int k = 0; k < graph.size(); ++k)
-                            if (graph[k].type == Else && graph[k].input == graph[i].input)
-                                leaf = k;
-                    for (int k = leaf; k >= 0 && k < graph.size() && !path.contains(k); k = graph[k].input)
-                        path.insert(k);
-                    break;
-                }
+            if (row && !dirty && paths && std::abs(qint64(row)) <= paths->actions.size())
+            {
+                const int action = paths->actions.at(std::abs(row) - 1);
+                const int leaf = row < 0 ? paths->alternatives.value(graph.at(action).input, action) : action;
+                for (int k = leaf; k >= 0 && k < graph.size() && !path.contains(k); k = graph[k].input)
+                    path.insert(k);
+            }
             object->trace(path);
             if (!path.isEmpty())
             {
@@ -1291,7 +1291,7 @@ namespace
         }
         void saveGroup()
         {
-            const auto part = subgraphs::groupRules(canvas->graph, canvas->selected);
+            const auto part = subgraphs::groupRules(canvas->graph, canvas->selected, kind);
             QJsonArray rows;
             if (part.isEmpty())
             {
@@ -1427,7 +1427,30 @@ namespace
             dialog.present();
         }
 
-        void describeRules(const QJsonArray *compiled = nullptr)
+        // The canvas also refreshes on selection and focus changes. Compare all
+        // editable fields so Undo, direct edits and shared code cannot reuse stale rows.
+        Graph described;
+        std::optional<RulePaths> paths;
+        QJsonArray describedRows;
+        QString describedWarning;
+        bool sameGraph() const
+        {
+            const auto &graph = std::as_const(canvas->graph);
+            if (!paths || described.isEmpty() || graph.size() != described.size() || graph.definitions != described.definitions)
+                return false;
+            auto fields = [](const Node &n)
+            {
+                return std::tie(n.type, n.op, n.value, n.pos, n.input, n.group, n.name, n.join,
+                                n.sharedValue, n.id, n.note, n.code);
+            };
+            for (int i = 0; i < graph.size(); ++i)
+                if (fields(graph.at(i)) != fields(described.at(i)))
+                    return false;
+            return true;
+        }
+
+        enum class Description { Refresh, GraphEdit, Selection };
+        void describeRules(Description change = Description::Refresh, const QJsonArray *compiled = nullptr)
         {
             if (adventure)
             {
@@ -1437,10 +1460,27 @@ namespace
             const auto &graph = canvas->graph;
             QJsonArray rows;
             QString issue;
-            if (compiled)
-                rows = *compiled;
+            if (change == Description::Selection)
+                rows = describedRows;
             else
-                issue = compile(graph, kind, rows);
+            {
+                if (compiled)
+                    rows = *compiled;
+                else
+                    issue = compile(graph, kind, rows);
+                paths.emplace(graph);
+                if (change == Description::GraphEdit && !dirty && issue.isEmpty())
+                {
+                    described = graph;
+                    described.detach();
+                    describedRows = rows;
+                }
+                else
+                {
+                    described.clear();
+                    describedRows = {};
+                }
+            }
             QString text;
             if (!issue.isEmpty())
                 text = issue;
@@ -1463,13 +1503,7 @@ namespace
                         chosen |= selected.contains(trigger);
                         trigger = graph[trigger].input;
                     }
-                    int alt = -1;
-                    for (int k = 0; k < graph.size(); ++k)
-                        if (graph[k].type == Else && graph[k].input == n.input)
-                        {
-                            alt = k;
-                            break;
-                        }
+                    const int alt = paths->alternatives.value(n.input, -1);
                     if (!selected.isEmpty() && !selected.contains(i) && !selected.contains(alt) &&
                         !chosen && !selected.contains(trigger))
                         continue;
@@ -1505,9 +1539,10 @@ namespace
             }
             if (issue.isEmpty())
             {
-                const auto warning = itemWarning(scene, rows, standalone);
-                if (!warning.isEmpty())
-                    text = warning;
+                if (change != Description::Selection)
+                    describedWarning = itemWarning(scene, rows, standalone);
+                if (!describedWarning.isEmpty())
+                    text = describedWarning;
                 if (dirty && !live)
                     text += "   ·   Unapplied changes";
             }
@@ -1519,6 +1554,13 @@ namespace
         {
             if (adventure)
                 return;
+            if (!dirty && sceneIssue.isEmpty() && sameGraph())
+            {
+                explorer->sync(initial);
+                describeRules(Description::Selection);
+                showFeedback();
+                return;
+            }
             const auto layout = encode(canvas->graph);
             explorer->sync(layout);
             const bool previous = dirty;
@@ -1549,7 +1591,7 @@ namespace
                     }
                 }
             }
-            describeRules(validated ? &rows : nullptr);
+            describeRules(Description::GraphEdit, validated ? &rows : nullptr);
             showFeedback();
             if (graphChanged && (dirty || previous))
                 graphChanged();
@@ -3154,14 +3196,13 @@ namespace
 
         void reloadGraph()
         {
+            paths.reset();
             ruleStack->setCurrentIndex(0);
             kind = scene.tiles ? GameKind::Tiles : scene.arena ? GameKind::Arena
                                                                : GameKind::Room;
             canvas->finishEdit(true);
             canvas->catalog = Catalog(kind);
-            menu->clear();
-            // Subgraphs is owned by this workspace, the generated submenus by Add Node.
-            qDeleteAll(menu->findChildren<QMenu *>(QString(), Qt::FindDirectChildrenOnly));
+            clearNodeMenu(menu);
             if (adventure)
             {
                 dirty = false;
@@ -3230,6 +3271,7 @@ namespace
 
         void sync() override
         {
+            described.clear();
             if (adventure)
             {
                 loadAdventure(false);

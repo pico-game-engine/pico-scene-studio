@@ -552,7 +552,9 @@ struct StudioTest
         QJsonArray example{QJsonArray{"start", "always", "", "call", "reward"},
                            QJsonArray{"function:reward", "always", "", "emit", "paid"},
                            QJsonArray{"signal:paid", "always", "", "after", "paid=100"},
-                           QJsonArray{"timer:paid", "always", "", "add", "coins=1"}};
+                           QJsonArray{"timer:paid", "always", "", "add", "coins=1"},
+                           QJsonArray{"signal:paid", "cooldown", "gate=500", "add", "starts=1"},
+                           QJsonArray{"timer:gate", "always", "", "add", "bonuses=1"}};
         auto source = example;
         source.append(QJsonArray{"signal:unrelated", "always", "", "message", "Skip"});
         canvas->graph = logic::fromRules(source);
@@ -1078,6 +1080,18 @@ struct StudioTest
         action(menu, "Split branches")->trigger();
         CHECK(g[2].op == "call" && g[3].op == "call" && g[2].value != g[3].value);
         CHECK(subgraphs::entry(g, g[2].value) >= 0 && subgraphs::entry(g, g[3].value) >= 0);
+        // Reopening a picker must release the previous generated submenus.
+        auto menuCount = [&] {
+            menu->aboutToShow();
+            canvas->editNode(0);
+            if (auto *popup = QApplication::activePopupWidget())
+                QTest::keyClick(popup, Qt::Key_Escape);
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            return w.nodeEditor->findChildren<QMenu *>().size();
+        };
+        const auto opened = menuCount();
+        for (int n = 0; n < 5; ++n)
+            CHECK(menuCount() == opened);
         QJsonArray expanded;
         CHECK(compile(g, GameKind::Room, expanded).isEmpty() && expanded.size() == 3);
         CHECK(expanded[0].toArray()[1] == "chance" && expanded[1].toArray()[3] == "chime");

@@ -1,3 +1,4 @@
+#include "rule_items.hpp"
 #include "project_assets.hpp"
 #include "tool_form.hpp"
 #include "interaction_fields.hpp"
@@ -68,21 +69,7 @@ QString itemWarning(const Scene &scene, const QJsonArray &rules, bool standalone
     for (const auto &obj : scene.objects)
         if (!obj.event.trigger.isEmpty())
             sources.insert(obj.event.give);
-    for (const auto &row : rules)
-    {
-        const auto r = row.toArray();
-        for (int i = 3; i < r.size(); i += 2)
-        {
-            const auto arg = r.at(i + 1).toString();
-            if (r.at(i) == "give")
-                sources.insert(arg);
-            if (r.at(i) == "grant" || r.at(i) == "trade")
-                sources.insert(arg.section('|', -1).section('=', 0, 0));
-            if (r.at(i) == "loot")
-                for (const auto &name : arg.split('|'))
-                    sources.insert(name);
-        }
-    }
+    ruleItems(rules, [&](const QString &item) { sources.insert(item); });
     for (int i = 0; i < scene.objects.size(); ++i)
     {
         const auto &ev = scene.objects[i].event;
@@ -168,7 +155,7 @@ ObjectNodes::ObjectNodes(const Scene &source, const Library &assets) : scene(sou
         auto *popup = new QMenu(b);
         b->setMenu(popup);
         connect(popup, &QMenu::aboutToShow, this, [this, popup, op]
-                {popup->clear();outcomeMenu(popup,op); });
+                {clearNodeMenu(popup);outcomeMenu(popup,op); });
         branches->addWidget(b);
     }
     branches->addStretch();
@@ -1054,7 +1041,7 @@ static void clearField(ObjectEvent &event, const QString &op)
 
 void ObjectNodes::chooseNode(int i, QPoint where)
 {
-    menu->clear();
+    clearNodeMenu(menu);
     if (ports.contains(i))
     {
         outcomeMenu(menu, ports[i]);

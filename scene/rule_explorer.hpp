@@ -68,6 +68,7 @@ struct RuleIndex {
         return found;
     }
     RuleIndex(const Graph &graph,const Scene &scene,bool adventure=false) : owner(graph.size(),-1) {
+        const auto kind=scene.tiles?GameKind::Tiles:scene.arena?GameKind::Arena:GameKind::Room;
         QVector<QList<int>> links(graph.size());
         for (int i=0;i<graph.size();++i) {
             const int parent=graph[i].input;
@@ -121,15 +122,14 @@ struct RuleIndex {
             if (n.type==Trigger) {
                 part.heading=adventure?n.name+" · "+n.value:labels[i];
                 part.trigger=adventure?QString::number(i):n.op+":"+n.value;
-                auto key=part.trigger.section('|',0,0);
-                if (n.op=="choice") key=key.section('=',0,0);
+                const auto key=adventure?part.trigger:subgraphs::triggerKey(graph,n,kind);
                 destinations[key]<<owner[i];
             }
             if(adventure) {
                 if(part.first<0)part.first=i;
                 entries.append({i,QString("#%1  ").arg(i+1)+labels[i]});
-            } else if (n.type>=Action) {
-                collectRuleCallbacks(n.op,n.value,part.callbacks);
+            } else if (n.type!=Trigger) {
+                subgraphs::nodeCallbacks(graph,n,kind,part.callbacks);
                 if (n.type==Action) {
                     if (part.first<0) part.first=i;
                     entries.append({i,QString("#%1  ").arg(++order)+labels[i]});

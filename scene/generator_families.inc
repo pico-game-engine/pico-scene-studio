@@ -372,14 +372,14 @@ Mesh familyParts(const QJsonObject &r, Clip *rig) {
 }
 Mesh familyMesh(const QJsonObject &r) { return familyParts(r,nullptr); }
 
-Mesh graphMesh(const QJsonObject &r) {
+Mesh buildGraph(const QJsonObject &r,QVector<Mesh> snapshots) {
     const auto nodes=r["nodes"].toArray();
     Builder out(r["seed"].toInt());
     const auto palette=styleColors(0);
     // Keep sibling and random draw order. Primitives vary in tint only, and
     // embedded recipes share a seed. Other catalog parts get a seed per copy.
     QVector<QVector<int>> children(nodes.size()+1);
-    QVector<Mesh> snapshots(nodes.size());
+    snapshots.resize(nodes.size());
     for (int i=0;i<nodes.size();++i) {
         const auto n=nodes.at(i).toObject();
         children[n["parent"].toInt()].append(i);
@@ -393,7 +393,7 @@ Mesh graphMesh(const QJsonObject &r) {
         }
         if (sub.isEmpty()) continue;
         sub["seed"]=r["seed"];
-        part=g->build(sub);
+        if(part.isEmpty())part=g->build(sub);
         if (sub.value("finish").toInt()) {
             sub["style"]=0;
             applyStyle(part,sub);
@@ -436,4 +436,7 @@ Mesh graphMesh(const QJsonObject &r) {
     base.scale(float(r["scale"].toDouble()));
     emitChildren(0,base);
     return std::move(out.mesh);
+}
+Mesh graphMesh(const QJsonObject &r) {
+    return buildGraph(r,{});
 }

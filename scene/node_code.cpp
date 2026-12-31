@@ -1,4 +1,5 @@
 #include "node_graph.hpp"
+#include "node_operands.hpp"
 #include <QRegularExpression>
 
 // Code is compiled entirely in Studio. The player gets ordinary, validated
@@ -21,6 +22,9 @@ class Compiler {
     QJsonArray helpers;
     QString error;
     int line=1;
+    const OperandMap *map=nullptr;
+    QStringList sourceLines;
+    QString replacement;
 
     Step fail(QString message) {
         if(error.isEmpty())error=QString("Line %1 · %2").arg(line).arg(message);
@@ -65,6 +69,21 @@ class Compiler {
         } else {
             const auto issue=operandIssue(result.op,result.value);
             if(!issue.isEmpty())return fail(issue);
+        }
+        if(map && error.isEmpty()) {
+            const auto next=(*map)(type,result.op,result.value);
+            if(next!=result.value) {
+                // In a multi-step override another operation may also use value.
+                // Keep its operand intact when localizing a callback.
+                if(text=="original()" || (sourceLines.size()==1 && call.match(text).captured(2).trimmed()=="value"))
+                    replacement=next;
+                else {
+                    auto &raw=sourceLines[line-1];
+                    const auto literal=QJsonDocument(QJsonArray{next}).toJson(QJsonDocument::Compact);
+                    const int start=raw.indexOf('(')+1;
+                    raw.replace(start,raw.lastIndexOf(')')-start,QString::fromUtf8(literal.mid(1,literal.size()-2)));
+                }
+            }
         }
         return result;
     }
@@ -124,6 +143,16 @@ class Compiler {
 
   public:
     explicit Compiler(GameKind kind):vocabulary(kind){}
+    void operands(Node &n,const QString &body,const OperandMap &fn) {
+        map=&fn;
+        sourceLines=body.split('\n');
+        replacement=n.value;
+        program(n,body);
+        if(!error.isEmpty())return;
+        n.value=replacement;
+        const auto updated=sourceLines.join('\n');
+        if(updated!=body)n.code=updated;
+    }
     QString lower(const Graph &graph,Graph &native) {
         native=graph;
         for(const auto &n:graph)if(n.op=="function" || n.op=="call")reserved.insert(n.value.section('|',0,0));
@@ -145,6 +174,10 @@ class Compiler {
     int problem=-1;
     const QJsonArray &extra() const {return helpers;}
 };
+}
+
+void mapCode(Node &node,const QString &body,GameKind kind,const OperandMap &fn) {
+    Compiler(kind).operands(node,body,fn);
 }
 
 QString compile(const Graph &graph,GameKind kind,QJsonArray &rows,int *problem) {

@@ -264,7 +264,7 @@ class Canvas final : public QWidget, public audio_studio::ClipTarget {
         if (part.isEmpty()) return;
         checkpoint();
         const int base=graph.size();
-        appendGroup(graph,std::move(part),name,drop);
+        appendGroup(graph,std::move(part),name,drop,catalog.kind);
         selected.clear();
         for(int i=base;i<graph.size();++i)selected.insert(i);
         refresh();
@@ -409,7 +409,7 @@ class Canvas final : public QWidget, public audio_studio::ClipTarget {
                 return i<graph.size() && current()==i && graph[i].id==node.id &&
                        graph[i].op==node.op && graph[i].value==node.value;
             };
-            picker->clear();
+            clearNodeMenu(picker);
             QString section;
             for(const auto &choice:choices(i)) {
                 if(section!=choice.source) picker->addSection(section=choice.source);
@@ -543,7 +543,7 @@ class Canvas final : public QWidget, public audio_studio::ClipTarget {
     void pickOperation(int i) {
         if(chain){chain->edit(i);return;}
         if (eventTools) {eventTools->menu(i,mapToGlobal(last.toPoint()));return;}
-        picker->clear();
+        clearNodeMenu(picker);
         const auto &n=graph[i];
         for (const auto &op:catalog.operations(n.type)) {
             auto *action=picker->addAction(caption(op),this,[this,i,op]{changeOperation(i,op);});
@@ -804,9 +804,13 @@ private:
         }
         p.setRenderHint(QPainter::Antialiasing);
         p.translate(offset); p.scale(zoom,zoom);
+        // Include socket halos, selection and screen-space drag outlines.
+        const auto margin=16.+6./zoom;
+        const auto visible=QRectF(world(rect().topLeft()),world(rect().bottomRight()))
+            .adjusted(-margin,-margin,margin,margin);
         const auto frames=groupFrames();
         QMap<int,QString> labels;
-        for (const auto &n:graph) if (n.group) labels[n.group]=n.name;
+        for (const auto &n:std::as_const(graph)) if (n.group) labels[n.group]=n.name;
         for (auto it=frames.cbegin();it!=frames.cend();++it) {
             const auto r=it.value();
             p.setBrush(QColor(87,118,144,36));p.setPen(QColor("#53697b"));
@@ -817,6 +821,8 @@ private:
         }
         auto link=[&](QPointF a,QPointF b,QColor color,bool active=false) {
             const QPointF tangent(std::max(35.,std::abs(a.x()-b.x())*.5),0);
+            // The curve stays inside the bounds of its control points.
+            if (!visible.intersects(QRectF(a,b).normalized().adjusted(-tangent.x(),-1,tangent.x(),1))) return;
             QPainterPath path(a);path.cubicTo(a+tangent,b-tangent,b);
             p.setBrush(Qt::NoBrush);p.setPen(QPen(color,miniature() ? 0. : 2.4));p.drawPath(path);
             if(active) {
@@ -844,22 +850,23 @@ private:
                 path.lineTo(x,b.y()+16);
                 path.quadTo(b+QPointF(0,16),b);
             } else path.cubicTo(a+QPointF(0,28),b+QPointF(0,28),b);
+            if (!visible.intersects(path.controlPointRect().adjusted(-1,-1,1,1))) return;
             p.setBrush(Qt::NoBrush);
             p.setPen(QPen(color,2,Qt::DashLine));p.drawPath(path);
         };
         QHash<QUuid,int> sources;
-        for(int i=0;i<graph.size();++i) if(shown(i) && !graph[i].sharedValue.isNull()) {
-            auto id=graph[i].sharedValue;
+        for(int i=0;i<graph.size();++i) if(shown(i) && !graph.at(i).sharedValue.isNull()) {
+            auto id=graph.at(i).sharedValue;
             if(sources.contains(id)) valueLink(valueSocket(sources[id]),valueSocket(i),QColor("#73dcd0"));
             sources.insert(id,i);
         }
         if(sharing) valueLink(valueSocket(valueWire),snap?valueSocket(dest):pt,
             QColor(snap?"#83f3c1":rejected?"#ff8e86":"#73dcd0"));
         for (int i=0;i<graph.size();++i) {
-            int from=graph[i].input;
+            int from=graph.at(i).input;
             if (from<0 || !shown(i) || !shown(from)) continue;
             connected.insert(from);
-            auto color=colors[graph[i].type==Else ? Else : graph[from].type];
+            auto color=colors[graph.at(i).type==Else ? Else : graph.at(from).type];
             if (drag) color.setAlpha(90);
             link(socket(from,false),socket(i,true),color,executing.contains(from) && executing.contains(i));
         }
@@ -871,12 +878,13 @@ private:
         }
         int order=0;
         for (int i=0;i<graph.size();++i) {
-            const auto &n=graph[i];
+            const auto &n=graph.at(i);
             if (n.type==Action) ++order;
             if (!shown(i)) continue;
+            const QRectF box(n.pos,QSizeF(widthNode,heightNode));
+            if (!visible.intersects(box)) continue;
             const auto family=n.type>=Action ? audioFamily(n.op) : QString();
             const auto color=family=="Music" ? QColor("#77d7ff") : family=="Sound FX" ? QColor("#ffa8dc") : colors[n.type];
-            const QRectF box(n.pos,QSizeF(widthNode,heightNode));
             if (miniature()) {
                 p.fillRect(box,executing.contains(i) ? QColor("#49f7b2") : color);
                 if (selected.contains(i)) {
@@ -909,7 +917,7 @@ private:
             if(outcome(i))heading="OUTCOME";
             if(generatorGraph)heading=i?"COMPONENT":"ROOT";
             if (!eventTools && n.type==Condition) {
-                if (n.input>=0 && graph[n.input].type==Condition) heading=n.join+" "+heading;
+                if (n.input>=0 && graph.at(n.input).type==Condition) heading=n.join+" "+heading;
                 else if (n.join.endsWith("NOT")) heading="NOT "+heading;
             }
             if(!eventTools && (!graph.source(n).isEmpty() || n.op=="code")) {
@@ -990,7 +998,7 @@ private:
                     p.drawLine(center-QPointF(0,3.5),center+QPointF(0,3.5));
                 }
             };
-            if (n.type!=Trigger) drawSocket(true,n.input<0 ? color : colors[graph[n.input].type],n.input<0);
+            if (n.type!=Trigger) drawSocket(true,n.input<0 ? color : colors[graph.at(n.input).type],n.input<0);
             if (chain || n.type<Action) drawSocket(false,color,!connected.contains(i));
             else if(eventTools && connected.contains(i)) {
                 p.setPen(Qt::NoPen);p.setBrush(color);p.drawEllipse(socket(i,false),4,4);
@@ -1021,7 +1029,7 @@ private:
         }
         if(minimap && width()>=340 && height()>=150) {
             QRectF extent;
-            for(int i=0;i<graph.size();++i) if(shown(i)) extent|=QRectF(graph[i].pos,QSizeF(widthNode,heightNode));
+            for(int i=0;i<graph.size();++i) if(shown(i)) extent|=QRectF(graph.at(i).pos,QSizeF(widthNode,heightNode));
             if(!extent.isEmpty()) {
                 p.save();p.resetTransform();
                 mapArea=QRectF(width()-148,height()-100,138,90);
@@ -1031,7 +1039,7 @@ private:
                 mapTransform=QTransform::fromTranslate(mapArea.center().x(),mapArea.center().y());
                 mapTransform.scale(scale,scale);mapTransform.translate(-extent.center().x(),-extent.center().y());
                 for(int i=0;i<graph.size();++i)if(shown(i)) {
-                    const auto &n=graph[i];
+                    const auto &n=graph.at(i);
                     auto box=mapTransform.mapRect(QRectF(n.pos,QSizeF(widthNode,heightNode)));
                     p.fillRect(box,executing.contains(i)?QColor("#49f7b2"):selected.contains(i)?QColor("#ffffff"):colors[n.type]);
                 }
@@ -1042,14 +1050,14 @@ private:
         }
         if(drag && rect().contains(last.toPoint()) && (last-press).manhattanLength()>=QApplication::startDragDistance()) {
             QString hint;
-            if(rejected)hint=sharing ? "Needs "+valueType(graph[origin].op) : "Cannot connect";
+            if(rejected)hint=sharing ? "Needs "+valueType(graph.at(origin).op) : "Cannot connect";
             else if(snap && sharing) {
-                const auto id=graph[origin].sharedValue;
-                hint=!id.isNull() && id==graph[dest].sharedValue?"Already shared":"Share "+valueType(graph[origin].op);
+                const auto id=graph.at(origin).sharedValue;
+                hint=!id.isNull() && id==graph.at(dest).sharedValue?"Already shared":"Share "+valueType(graph.at(origin).op);
             } else if(snap) {
-                const int existing=graph[fromInput?origin:dest].input;
+                const int existing=graph.at(fromInput?origin:dest).input;
                 hint=existing<0?"Connect":existing==(fromInput?dest:origin)?"Already connected":"Replace input";
-            } else if(dest<0)hint=sharing?"Find "+valueType(graph[origin].op)+" connections":"Add node";
+            } else if(dest<0)hint=sharing?"Find "+valueType(graph.at(origin).op)+" connections":"Add node";
             if(!hint.isEmpty()) {
                 p.save();p.resetTransform();
                 const QColor stroke(rejected?"#ff8e86":snap?"#83f3c1":"#d4e6fb");
@@ -1058,7 +1066,7 @@ private:
                 const auto pos=last.toPoint();
                 QRect badge(qBound(4,pos.x()+14,width()-w-4),pos.y()>h+18?pos.y()-h-14:pos.y()+14,w,h);
                 if(dest>=0) {
-                    const auto top=(offset+zoom*graph[dest].pos).toPoint();
+                    const auto top=(offset+zoom*graph.at(dest).pos).toPoint();
                     const int above=top.y()-h-8,below=top.y()+qRound(heightNode*zoom)+16;
                     if(above>=4 || below+h<=height()-4) {
                         badge.moveLeft(qBound(4,top.x()+(qRound(widthNode*zoom)-w)/2,width()-w-4));
@@ -1150,7 +1158,7 @@ private:
     }
   private:
     void addAt(Type type,QPointF point) {
-        picker->clear();
+        clearNodeMenu(picker);
         const auto pos=freePosition(world(point)-QPointF(widthNode/2,heightNode/2));
         for (const auto &op:catalog.operations(type))
             picker->addAction(caption(op),this,[=]{addNode(type,op,pos,-1);})->setToolTip(studio_hints::operation(op));

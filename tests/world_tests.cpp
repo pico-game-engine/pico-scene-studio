@@ -12,6 +12,8 @@
 #include "function_design.hpp"
 #include "route_editor.hpp"
 #include "node_editor.hpp"
+#include "rule_explorer.hpp"
+#include "object_nodes.hpp"
 #include "first_game.hpp"
 #include "adventure_design.hpp"
 #include <QApplication>
@@ -310,6 +312,109 @@ int main(int argc, char **argv)
     RuleContext ctx{bag, notice, ending};
     CHECK(ctx.run(typed, "start", calc) && calc.counters.value("points") == 10 && calc.counters.value("rich") == 1);
     CHECK(logic::inspectGraph(typed, harbor).isEmpty());
+    {
+        const QJsonArray ask{
+            QJsonArray{"start", "always", "", "call", "prompt"},
+            QJsonArray{"start", "always", "", "add", "skipped=1"},
+            QJsonArray{"function:prompt", "always", "", "emit", "done"},
+            QJsonArray{"function:prompt", "always", "", "ask", "shop|Go?|Yes|No"},
+            QJsonArray{"signal:done", "always", "", "add", "seen=1"},
+            QJsonArray{"choice:shop=1", "always", "", "add", "answered=1"}};
+        RuleContext context{bag, notice, ending};
+        CHECK(!context.run(ask, "start", calc));
+        CHECK(calc.functionSignatures.isEmpty() && calc.counters.value("seen") == 1);
+        CHECK(!calc.counters.contains("skipped") && !calc.dialogue.isEmpty());
+        CHECK(context.run(ask, calc.answer(), calc) && calc.counters.value("answered") == 1);
+        CHECK(calc.counters.value("seen") == 1);
+        CHECK(!validateRules(QJsonArray{QJsonValue(QJsonArray{"start", "always", "", "allow", ""})}, GameKind::Room).isEmpty());
+        QJsonArray delay{QJsonArray{"start", "cooldown", "gate=500", "add", "hit=1"},
+                         QJsonArray{"timer:gate", "always", "", "add", "bonus=1"}};
+        CHECK(logic::inspectGraph(delay, harbor).isEmpty());
+        QJsonArray chain{QJsonArray{"AND", "flag", "ready"}, QJsonArray{"AND", "cooldown", "gate=500"}};
+        delay[0] = QJsonArray{"start", "chain", chain, "add", "hit=1"};
+        CHECK(logic::inspectGraph(delay, harbor).isEmpty());
+        chain[1] = QJsonArray{"AND NOT", "cooldown", "gate=500"};
+        delay[0] = QJsonArray{"start", "chain", chain, "add", "hit=1"};
+        CHECK(!logic::inspectGraph(delay, harbor).isEmpty());
+        CHECK(logic::subgraphs::groupRules(logic::fromRules(delay), {0}).size() == 4);
+        const auto cycles = logic::cyclicHandlers({{"entry", {"a"}}, {"a", {"b"}}, {"b", {"a", "end"}}, {"self", {"self"}}});
+        CHECK(cycles == QSet<QString>({"a", "b", "self"}));
+    }
+    {
+        using namespace logic;
+        Scene scene;
+        Object prop;
+        prop.asset = "tree";
+        scene.objects.append(prop);
+        const auto id = prop.id.toString(QUuid::WithoutBraces);
+        for (bool chained : {false, true})
+        {
+            QJsonArray rows{QJsonArray{"contact:" + id, "cooldown", "gate=500", "add", "hit=1"},
+                            QJsonArray{"timer:gate", "always", "", "add", "bonus=1"}};
+            if (chained)
+                rows[0] = QJsonArray{"contact:" + id, "chain", QJsonArray{QJsonArray{"AND", "flag", "ready"},
+                                                                           QJsonArray{"AND", "cooldown", "gate=500"}}, "add", "hit=1"};
+            scene.rules = rows;
+            for (const auto &layout : {QJsonArray{}, encode(fromRules(rows))})
+            {
+                scene.nodeLayout = layout;
+                auto g = sceneGraph(layout, rows, GameKind::Room);
+                CHECK(studio_nodes::RuleIndex(g, scene).branch(g.size() - 1).props.contains(prop.id));
+                auto group = subgraphs::groupRules(g, {0});
+                CHECK(group.size() == g.size());
+                QJsonArray ownedLayout;
+                CHECK(ownedRules(scene, {prop.id}, true, &ownedLayout) == rows);
+                auto names = callbackNames(rows);
+                Graph instance;
+                CHECK(appendInstance(instance, rows, ownedLayout, {}, names, GameKind::Room).isEmpty());
+                CHECK(instance[chained ? 2 : 1].value == "gate_2=500" && instance[instance.size() - 3].value == "gate_2");
+                studio_nodes::appendGroup(g, group, "Bonus");
+                QJsonArray both;
+                CHECK(compile(g, GameKind::Room, both).isEmpty() && both.size() == 4);
+                PlayState state;
+                state.flags.insert("ready");
+                RuleContext run{bag, notice, ending};
+                run.instance = prop.id;
+                run.run(both, "contact:" + id, state);
+                CHECK(state.timers.size() == 2);
+                state.advance(500, [](QString) {}, [&](QString event, QUuid owner) {
+                    RuleContext callback{bag, notice, ending};
+                    callback.instance = owner;
+                    callback.run(both, event, state);
+                });
+                CHECK(state.counters["bonus"] == 2 && state.counters["hit"] == 2);
+            }
+        }
+        QSet<QString> reserved;
+        const auto instance = instanceRules({QJsonArray{"signal:gate", "cooldown", "gate=500", "message", "gate"},
+                                             QJsonArray{"timer:gate", "always", "", "add", "bonus=1"}}, {}, reserved);
+        CHECK(instance[0].toArray()[0] == "signal:gate" && instance[0].toArray()[2] == "gate_2=500");
+        CHECK(instance[0].toArray()[4] == "gate" && instance[1].toArray()[0] == "timer:gate_2");
+        for (auto event : QStringList{"signal:go", "watch:" + id + "|signal|go|0|0|0|0|0"})
+        {
+            const QJsonArray rows{QJsonArray{"contact:" + id, "always", "", "message", "go"},
+                                  QJsonArray{event, "always", "", "add", "bonus=1"}};
+            auto g = fromRules(rows);
+            g[2].code = "message(\"go\")\nemit(\"go\")";
+            auto part = subgraphs::groupRules(g, {2});
+            CHECK(part.size() == 6);
+            studio_nodes::appendGroup(g, part, "Signal");
+            CHECK(g[8].code == "message(\"go\")\nemit(\"go_2\")");
+            CHECK(g[9].value.contains("go_2"));
+            QJsonArray compiled;
+            CHECK(compile(g, GameKind::Room, compiled).isEmpty());
+        }
+        for (auto op : QStringList{"quest", "strike"})
+        {
+            const auto arg = op == "quest" ? QString("courier|0|1|Done|Token") : id + "|1,1,Token,-";
+            scene.rules = {QJsonArray{"start", "always", "", op, arg}, QJsonArray{"start", "has", "Token", "add", "got=1"}};
+            CHECK(itemWarning(scene, scene.rules, true).isEmpty());
+            auto g = fromRules(scene.rules);
+            g[4].value = "Elsewhere";
+            const auto choices = studio_nodes::valueChoices(g, 4, "", &scene, false);
+            CHECK(std::any_of(choices.begin(), choices.end(), [](const auto &option) { return option.value == "Token"; }));
+        }
+    }
     const QJsonArray audioCalls{
         QJsonArray{"pickup", "always", "", "call", "rewardAudio|music@Loop@125@262.0.330.392,fx@Coin@80@784.1047|local.played"},
         QJsonArray{"function:rewardAudio|theme:music,jingle:fx|bool", "always", "", "music", "arg.theme"},
@@ -489,6 +594,46 @@ int main(int argc, char **argv)
     ActorRoom actors;
     CHECK(actors.start(lookout, assets));
     const auto id = lookout.objects[2].id.toString(QUuid::WithoutBraces);
+    {
+        ActorRoom copies;
+        PlayState life;
+        const QJsonArray machine{QJsonArray{"start", "always", "", "machine", id + "|idle;idle,use,active,missing,0"},
+                                 QJsonArray{"start", "always", "", "notify", id + "|use"}};
+        const auto issues = logic::inspectGraph(machine, lookout);
+        CHECK(issues.size() == 1 && issues.first().message == "Missing handler for function:missing");
+        PlayState transition;
+        RuleContext notify{bag, notice, ending};
+        CHECK(notify.run(machine, "start", transition));
+        CHECK(transition.executionLog.contains(issues.first().message));
+        CHECK(copies.start(lookout, assets));
+        CHECK(copies.command("duplicate", id + "|1,0", life));
+        life.timers["global"] = {100, 100};
+        for (int n = 0; n < 100; ++n)
+        {
+            const auto prior = copies.prototypes.firstKey();
+            const auto prefix = PlayState::timerKey({}, prior);
+            life.timers[prefix + "pulse"] = {100, 100};
+            life.counters[prefix + "$hp"] = 0;
+            life.room.machines[prior] = {"idle;idle,use,active,-,0", "active", 1};
+            copies.command("destroy", prior.toString() + "|", life);
+            CHECK(life.timers.size() == 1 && life.timers.contains("global"));
+            CHECK(copies.command("duplicate", prior.toString() + "|1,0", life));
+            const auto next = copies.prototypes.firstKey();
+            CHECK(next != prior && copies.prototypes.value(next) == QUuid(id));
+            CHECK(life.room.machines.size() == 1 && life.room.machines.value(next).state == "idle");
+            CHECK(life.counters.isEmpty() && copies.prototypes.size() == 1);
+        }
+        for (int n = 0; n < ActorRoom::pendingLimit; ++n)
+            CHECK(copies.enqueue(QString::number(n), QUuid(id)));
+        CHECK(!copies.enqueue("extra", QUuid(id)) && copies.pendingOverflow);
+        auto saved = copies.save();
+        auto pending = saved["pending"].toArray();
+        pending.append(QJsonArray{"extra", id});
+        saved["pending"] = pending;
+        ActorRoom restored;
+        CHECK(restored.start(lookout, assets) && restored.restore(saved));
+        CHECK(restored.pendingOverflow && restored.pending == copies.pending);
+    }
     actors.command("guard", id + "|5,90,90,1,seen,lost", state);
     actors.advance(.2, {3, -6});
     CHECK(actors.cues.isEmpty());
@@ -523,6 +668,18 @@ int main(int argc, char **argv)
     CHECK(resumed.start(tower, assets) && resumed.restore(animated.save()));
     resumed.advance(.75, {});
     CHECK(resumed.cues.isEmpty() && resumed.level.objects[1].angle == 360);
+    CHECK(!resumed.renderDirty.isEmpty() && !resumed.changed.isEmpty());
+    resumed.renderDirty.clear();
+    resumed.command("move", resumed.level.objects.at(0).id.toString() + "|1,0", state);
+    CHECK(resumed.renderDirty.size() == 1 && resumed.changed.size() >= 2);
+    RoomTools cameraTrack;
+    cameraTrack.startCamera("0,0,0,0,0,1,-;500,1,0,1,45,1,mid;1000,2,0,2,90,1,end");
+    cameraTrack.tick(500);
+    CHECK(cameraTrack.cues == QStringList{"mid"} && cameraTrack.view({}).eye.x() == 1);
+    RoomTools reloaded;
+    reloaded.load(cameraTrack.save());
+    reloaded.tick(500);
+    CHECK(reloaded.cues == QStringList{"end"} && reloaded.view({}).eye.x() == 2);
     CHECK(!validateRules(QJsonArray{QJsonValue(QJsonArray{"start", "always", "", "guard", id + "|1,361,0,1,a,b"})}, GameKind::Room).isEmpty());
     CHECK(!validateRules(QJsonArray{QJsonValue(QJsonArray{"start", "always", "", "cameraPath", "0,0,0,0,0,1,-;0,1,0,0,0,1,-"})}, GameKind::Room).isEmpty());
     CHECK(!validateRules(QJsonArray{QJsonValue(QJsonArray{"start", "always", "", "quest", "q|1|1|Loop|Coin"})}, GameKind::Room).isEmpty());

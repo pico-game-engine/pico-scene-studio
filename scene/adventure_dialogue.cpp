@@ -260,22 +260,19 @@ QString catalog(const QString &manifest,const Obj &room,const Obj &args,Obj &res
         int r=0;
         for(auto rule:raw.toObject()["rules"].toArray()) {
             const auto record=read(rule.toArray());
-            for(auto page:record["pages"].toArray()) {
-                auto p=page.toObject();
+            const auto query=args["search"].toString();
+            auto append=[&](QJsonObject p) {
+                if(!p.value("text").toString().contains(query,Qt::CaseInsensitive) &&
+                   !p.value("key").toString().contains(query,Qt::CaseInsensitive) &&
+                   !speakerName(room,p.value("speaker").toInt(-1),royal).contains(query,Qt::CaseInsensitive))return;
                 p["spot"]=s;p["rule"]=r;
-                auto query=args["search"].toString();
-                if(p.value("text").toString().contains(query,Qt::CaseInsensitive) ||
-                   p.value("key").toString().contains(query,Qt::CaseInsensitive) ||
-                   speakerName(room,p.value("speaker").toInt(-1),royal).contains(query,Qt::CaseInsensitive))lines.append(p);
-            }
+                lines.append(p);
+            };
+            for(auto page:record["pages"].toArray())append(page.toObject());
             if(record.contains("repeat")) {
                 auto p=record["pages"].toArray().at(0).toObject();
                 p["key"]=record["id"].toString()+".repeat";p["text"]=record["repeat"];
-                p["spot"]=s;p["rule"]=r;
-                auto query=args["search"].toString();
-                if(p.value("text").toString().contains(query,Qt::CaseInsensitive) ||
-                   p.value("key").toString().contains(query,Qt::CaseInsensitive) ||
-                   speakerName(room,p.value("speaker").toInt(-1),royal).contains(query,Qt::CaseInsensitive))lines.append(p);
+                append(p);
             }
             ++r;
         }

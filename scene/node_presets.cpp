@@ -1,3 +1,4 @@
+#include "rule_items.hpp"
 #include "score.hpp"
 #include "studio_icons.hpp"
 #include "node_presets.hpp"
@@ -197,22 +198,17 @@ namespace studio_nodes
             {
                 if (choiceType(n.op) == type)
                     add(n.value, "Scene");
-                if ((type == "Timer" && (n.op == "after" || n.op == "every")) ||
-                    (type == "Input" && (n.op == "bind" || n.op == "cooldown")) ||
-                    (type == "Item" && (n.op == "count" || (n.op == "grant" && !n.value.contains("=arg.")) || n.op == "consume")) ||
+                if ((type == "Timer" && (n.op == "after" || n.op == "every" || n.op == "cooldown")) ||
+                    (type == "Input" && n.op == "bind") ||
+                    (type == "Item" && (n.op == "count" || n.op == "consume" || n.op == "trade")) ||
                     (type == "Quest" && n.op == "stage"))
                     add(n.value.section('=', 0, 0), "Scene");
                 if (type == "HUD" && n.op == "hud")
                     add(n.value.section('|', 0, 0), "Scene");
                 if (type == "Quest" && n.op == "quest")
                     add(n.value.section('|', 0, 0), "Scene");
-                if (type == "Item" && n.op == "loot")
-                    for (auto item : n.value.split('|'))
-                        add(item, "Scene");
-                if (type == "Item" && n.op == "call")
-                    for (auto arg : n.value.section('|', 1, 1).split(','))
-                        if (arg.startsWith("item@"))
-                            add(arg.mid(5), "Scene");
+                if (type == "Item" && n.type >= Action)
+                    ruleItems(n.op, n.value, [&](const QString &item) { add(item, "Scene"); }, true);
             }
             if (scene && type == "Item")
             {

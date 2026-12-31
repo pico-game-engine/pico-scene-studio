@@ -58,8 +58,21 @@
 <li>Select just the outer <code>pickupReward</code> call. Choose <b>Save Group…</b> and give it a new project name such as <b>Delayed reward</b>. Studio includes the nested functions, exits, signal handlers, timers and answer handlers they use.</li>
 <li>In another Gem Trail level in the same project, open <b>Project groups</b> in the Node Library, select <b>Delayed reward</b> and click <b>Insert Group</b>. Apply and play. The first pickup plays the same effect and shows <b>Bonus paid</b> half a second later.</li>
 </ol>
-<p>Functions return to their caller immediately. Signals sent during that event wait until its actions finish, then run in the order sent. A return keeps pending signals. Desktop Play and the SD player use this order.</p>
+<p>Functions return to their caller immediately. Signals sent during that event wait until its actions finish, then run in the order sent. A return keeps pending signals. <b>Ask question</b> stops the current action chain. Desktop Play and the SD player run queued signals before showing the question.</p>
+<ol>
+<li>Connect <b>Game starts</b> to <b>Send signal</b> with the value <code>ready</code>, then add <b>Ask question</b> to the same trigger.</li>
+<li>Connect <b>Signal received</b> for <code>ready</code> to <b>Add to counter</b> with <code>visits=1</code>.</li>
+<li>Apply and start Play. When the question opens, the counter already reads 1. Answering the question leaves it at 1.</li>
+</ol>
 <p>When the new level already uses the same signal or timer name, Studio gives the copied sender and its handler a matching unused name. A signal listener with no sender in the group still listens to the room. See the <a href="51-mcp.html#integer">MCP example</a>.</p>
+<h3 id="copy-cooldown">Copy a cooldown and its timer</h3>
+<ol>
+<li>Connect <b>Game starts</b> to <b>Cooldown ready</b> with <code>gate=500</code>, then to <b>Add to counter</b> with <code>hit=1</code>.</li>
+<li>Connect <b>Timer expires</b> to <b>Add to counter</b> with <code>bonus=1</code>. Choose <code>gate</code> in the timer list.</li>
+<li>Select the cooldown and choose <b>Save Group…</b>. Insert the saved group into the same scene. The copied cooldown and timer share a fresh name, such as <code>gate_2</code>.</li>
+<li>Apply and start Play. With just these two groups, <code>hit</code> reaches 2 immediately and <code>bonus</code> reaches 2 after half a second.</li>
+</ol>
+<p>Save Group also follows matching object signal and timer subscriptions and callbacks in node code. A negated cooldown never starts a timer.</p>
 <h2 id="outcomes">Split branches into editable sequences</h2>
 <ol>
 <li>In the Node Library, insert <b>Mechanics → Branch</b>. Select the <b>Chance (%)</b> condition between the trigger and the two calls.</li>
@@ -98,7 +111,7 @@
 <p>To start from scratch, choose <b>New subgraph…</b>, enter a unique name in <b>Tools</b>, click <b>Apply</b> and replace the initial <b>Play chime</b> action. Use <b>Rename subgraph…</b> to update the definition and its callers together. To change only one call, select it and choose <b>Detach copy</b>. The copy still calls the same nested functions and uses the same named counters.</p>
 <h2>Inputs, results and object state</h2>
 <p>Select <b>Function entry → Function parameters…</b> for integer or Boolean inputs and a return type. In the definition, read <code>arg.hp</code> and <code>arg.damage</code> with <b>Return value</b>. Include an unconditional return for the default case. In the calling rule, use <b>Call arguments…</b> to replace the initial zeros and choose a <b>Result counter</b>. See the <a href="40-studio-workflows.html#functions">typed reward example</a>.</p>
-<p>In Shield Practice, <code>subtractHP</code> takes <code>self.hp</code> and <code>1</code> and puts the result back in <code>self.hp</code>. The <code>self.</code> prefix follows the current prop through nested calls. Use <b>Run prop function</b> to choose an owner explicitly. Use <code>local.</code> for a counter shared across the room. A timer fires later as a scene event and does not inherit the prop.</p>
+<p>In Shield Practice, <code>subtractHP</code> takes <code>self.hp</code> and <code>1</code> and puts the result back in <code>self.hp</code>. The <code>self.</code> prefix follows the current prop through nested calls. Use <b>Run prop function</b> to choose an owner explicitly. Use <code>local.</code> for a counter shared across the room. A timer started by a prop runs as that prop when it expires. Destroying the prop cancels its timers.</p>
 <p>The named outcomes <code>blocked</code>, <code>hurt</code> and <code>defeated</code> are ordinary calls. Open them to edit what happens on each path. Switch between the two humanoid tabs to inspect the same shared definition for either prop.</p>
 <p>Use <b>Check rules</b> to find missing handlers and cycles. The call estimate includes the trigger, direct calls and calls made by queued signal handlers. For each limit, Studio counts the larger branch of each Action and Else pair and assumes separate conditions can all pass. State changes can trigger additional work. Use <a href="40-studio-workflows.html#checks">breakpoints</a> on actions and select a prop tab to inspect its counters. The trigger and its function calls share a limit of 32. A separate queue accepts up to 32 events per trigger, including signals sent by handlers. On overflow the player drops excess events and processes the accepted ones. Desktop Play records the limit. Use <b>Start timer</b> to continue work in a new event.</p>
 <h2>Start with a working pattern</h2>

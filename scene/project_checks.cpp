@@ -1,3 +1,5 @@
+#include "rule_items.hpp"
+#include "flow_checks.hpp"
 #include "project_assets.hpp"
 #include "shared_audio.hpp"
 #include "adventure_items.hpp"
@@ -78,42 +80,22 @@ static void checkLinks(const QJsonObject &graph,const QMap<QString,QStringList> 
         auto label=flow::name(n["kind"].toString())+" "+id;
         out.append(Issue{Issue::Flow,label,message,false,port,id,{},cycle});
     };
-    if(graph.size()>128 || graph["start"].toObject()["kind"]!="start")issue("start","Use one Game Start and up to 128 nodes.");
-    static const QRegularExpression validId("^(start|n[0-9]{1,6})$");
+    for(const auto &problem:flow::problems(graph))
+        issue(problem.node,problem.message,problem.port,problem.cycle);
+    // Project checks add room and door reachability to the shared flow checks.
     for(auto it=graph.begin();it!=graph.end();++it) {
         const auto n=it.value().toObject();
         const auto id=it.key(),kind=n["kind"].toString(),room=n["scene"].toString();
-        if(flow::name(kind).isEmpty() || !validId.match(id).hasMatch() || (kind=="start")!=(id=="start"))
-            issue(id,"Invalid node type or ID. Replace this screen.");
-        const auto lines=n["title"].toString().split('\n');
-        if(lines.size()>(kind=="credits"?32:1) || std::any_of(lines.begin(),lines.end(),[](QString line){return line.size()>32;}))
-            issue(id,"Shorten the title to 32 characters per line. Only credits support multiple lines.");
-        if((kind=="splash" || kind=="fade" || kind=="credits") && (n["ms"].toInt()<100 || n["ms"].toInt()>60000))
-            issue(id,"Choose a duration between 100 and 60000 ms.");
-        if(n.contains("art") && flow::picture(n).isNull())issue(id,"Replace the invalid image.");
         if(kind=="level") {
-            if(!rooms.contains(room)) issue(id,"Choose a project scene. Missing level "+room);
-            if(levels.contains(room)) issue(id,"Duplicate level. Connect to "+levels[room]+" instead.");
+            if(!rooms.contains(room))issue(id,"Choose a project scene. Missing level "+room);
             levels[room]=id;
         }
-        if(kind=="branch") {
-            const auto problem=flow::branchIssue(n);
-            if(!problem.isEmpty())issue(id,problem);
-        }
         const auto ports=flow::outputs(n);
-        if((kind=="menu" || kind=="over") && (ports.isEmpty() || ports.size()>6))issue(id,"Add one to six buttons.");
-        if(n["to"].toArray().size()!=ports.size())issue(id,"Reconnect the outputs for this screen.");
         for(int p=0;p<ports.size();++p) {
-            if(ports[p].trimmed().isEmpty() || ports[p].size()>26 || ports[p].contains('\n'))
-                issue(id,"Give each button a single line of up to 26 characters.",p);
             const auto dest=flow::destination(n,p);
-            if(kind=="level" && dest.isEmpty()) continue;
-            if(!graph.contains(dest) || dest=="start")
-                issue(id,"Connect “"+ports[p]+"” to a destination.",p);
-            else edges[id]<<dest;
+            if(graph.contains(dest) && dest!="start")edges[id]<<dest;
         }
     }
-    if(levels.isEmpty())issue("start","Add a Level to the game.");
     for(auto it=levels.cbegin();it!=levels.cend();++it) {
         QStringList queue{it.key()};
         QSet<QString> seen;
@@ -125,8 +107,6 @@ static void checkLinks(const QJsonObject &graph,const QMap<QString,QStringList> 
             queue+=doors.value(path);
         }
     }
-    const auto cycle=flow::automaticLoop(graph);
-    if(!cycle.isEmpty())issue(cycle.first(),"Automatic loop through "+cycle.join(" → ")+". Connect to a menu, level or exit.",-1,cycle);
     QStringList pending{"start"};
     QSet<QString> reachable;
     while(!pending.isEmpty()) {
@@ -136,10 +116,6 @@ static void checkLinks(const QJsonObject &graph,const QMap<QString,QStringList> 
         pending+=edges.value(id);
     }
     for(const auto &id:graph.keys()) if(!reachable.contains(id)) issue(id,"Unreachable. Connect a path from Game Start.");
-    if(out.isEmpty()) {
-        const auto error=flow::validate(graph);
-        if(!error.isEmpty()) issue("start",error);
-    }
 }
 
 QList<Issue> projectIssues(const QString &project,const QString &file,const Scene &scene,
@@ -203,17 +179,7 @@ QList<Issue> projectIssues(const QString &project,const QString &file,const Scen
                 auto result=row.at(4).toObject()["result"].toString();
                 if(king::itemToken(result))items.insert(result);
             }
-        for(auto value:room.tiles?room.tiles->rules:room.rules) {
-            const auto row=value.toArray();
-            for(int i=3;i+1<row.size();i+=2) {
-                auto op=row[i].toString(),arg=row[i+1].toString();
-                if(op=="give") items.insert(arg);
-                if((op=="grant" && !arg.contains("=arg.")) || op=="trade") items.insert(arg.section('|',-1).section('=',0,0));
-                if(op=="call") for(auto value:arg.section('|',1,1).split(','))
-                    if(value.startsWith("item@")) items.insert(value.mid(5));
-                if(op=="loot") for(const auto &item:arg.split('|')) items.insert(item);
-            }
-        }
+        ruleItems(room.tiles?room.tiles->rules:room.rules,[&](const QString &item){items.insert(item);},true);
         if(room.tiles) {
             // The open scene is already checked against its live graph draft.
             if(path!=here) {

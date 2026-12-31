@@ -1338,7 +1338,7 @@ namespace
             removeNode->setToolTip("Remove the selected node. Game Start is required.");
             connect(popup, &QMenu::aboutToShow, this, [this, popup]
                     {
-            popup->clear();
+            studio_nodes::clearNodeMenu(popup);
             populate(popup,position(canvas->graph[canvas->current].toObject())+QPointF(230,0)); });
             auto *tools = new QToolButton;
             auto *commands = new QMenu(tools);

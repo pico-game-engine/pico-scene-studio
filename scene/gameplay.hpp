@@ -99,8 +99,10 @@ struct PlayState {
     // so edits, Undo and room switches invalidate the index automatically.
     QJsonArray indexedRows,zoneRows;
     QHash<QString,QList<int>> byTrigger;
+    QHash<QString,QString> functionSignatures;
     void indexRules(const QJsonArray &rules);
     QStringList zoneEvents(const QJsonArray &rules,QPointF position);
+    bool dialogueKey(int key,bool repeat);
     QString answer();
     QJsonObject snapshot(const QSet<QString> &items) const;
     bool restore(const QJsonObject &data,QSet<QString> &items);

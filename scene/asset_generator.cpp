@@ -16,7 +16,7 @@ namespace {
 Mesh treeMesh(const QJsonObject &), rockMesh(const QJsonObject &), buildingMesh(const QJsonObject &);
 Mesh familyMesh(const QJsonObject &), graphMesh(const QJsonObject &);
 QJsonObject component(QString source,int parent,int index);
-bool validGraph(const QJsonObject &r);
+bool validGraph(const QJsonObject &r,QVector<Mesh> *snapshots);
 void addFamilies(QVector<Generator> &list);
 }
 const QVector<Generator> &generators() {
@@ -61,7 +61,7 @@ QJsonObject Generator::defaults(int seed) const {
     for (const auto &field : fields) result.insert(field.key, field.initial);
     return result;
 }
-const Generator *generatorFor(const QJsonObject &r) {
+static const Generator *checkedGenerator(const QJsonObject &r,QVector<Mesh> *snapshots) {
     // Recipes also arrive from imported projects. Unknown settings leave a usable static mesh.
     int version = r["version"].toInt();
     if ((version < 1 || version > 3) || r["seed"].toInt(-1) < 0 ||
@@ -84,7 +84,7 @@ const Generator *generatorFor(const QJsonObject &r) {
         }
         if (g.build == graphMesh) {
             ++expected;
-            if (!validGraph(r)) return nullptr;
+            if (!validGraph(r,snapshots)) return nullptr;
             for (const auto &p : exposedFields(r)) {
                 keys.insert(p.key);
                 if (!ranges.contains(p.key)) continue;
@@ -114,6 +114,10 @@ const Generator *generatorFor(const QJsonObject &r) {
         return &g;
     }
     return nullptr;
+}
+
+const Generator *generatorFor(const QJsonObject &r) {
+    return checkedGenerator(r,nullptr);
 }
 
 QJsonObject editableRecipe(const QJsonObject &r) {
@@ -330,10 +334,11 @@ Mesh buildingMesh(const QJsonObject &r) {
 } // namespace
 
 Document generate(const QJsonObject &r) {
-    auto g = generatorFor(r);
+    QVector<Mesh> snapshots;
+    auto g = checkedGenerator(r,&snapshots);
     require(g, "Invalid procedural asset settings.");
     Document doc;
-    doc.mesh = g->build(r);
+    doc.mesh = g->build==graphMesh ? buildGraph(r,std::move(snapshots)) : g->build(r);
     applyStyle(doc.mesh, r);
     doc.generator = r;
     doc.mapped = r["uv"].toBool();

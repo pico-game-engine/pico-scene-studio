@@ -127,6 +127,45 @@ _rules(None,"signal:echo",_logic,0,_inventory)
 for _ in range(10):
     poll()
 assert len(_pending_props)==64
+# Bound old snapshots and new bursts at ingestion, retaining FIFO order.
+_clear_actors()
+_logic = [["contact:0","always","","add","accepted=1"]]
+_restore_actors([[],[],[],[["contact:0",0]]*512+[["extra",0]]])
+assert len(_pending_props)==512 and _pending_overflow
+assert not _queue_prop("extra",0)
+for _ in range(8):
+    poll()
+assert count("accepted")==512 and not _pending_props and not _pending_overflow
+assert _message=="Object event limit reached"
+assert _queue_prop("contact:0",0)
+poll()
+assert count("accepted")==513
+# Multiple subscriptions share geometry only within the current poll.
+_clear_actors()
+_rt = _RoomTools()
+_logic = []
+_x = 5
+_pairs.append(("contact:0",0,-1))
+listen("exit")
+listen("stay",ms=200)
+samples = []
+def _ground_at(x,z):
+    samples.append(x)
+    return 0
+poll()
+assert not samples
+_x = 0
+poll()
+assert samples==[0]
+poll()
+assert samples==[0,0]
+_rt.gravity = 1
+_rt.feet = 3
+before = count("exit")
+poll()
+assert count("exit")==before+1 and len(samples)==2
+_rt = None
+_ground_at = lambda x,z:0
 print("Object trigger branches and simultaneous contacts passed")
 if "--profile" in sys.argv:
     _clear_actors()

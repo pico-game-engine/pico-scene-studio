@@ -50,6 +50,11 @@ void resetLayout(Obj &room,int spot) {
 
 Obj graph(const Obj &room,const Array &rooms) {
     Array result,types;
+    QHash<int,QString> destinations;
+    for(const auto &v:rooms) {
+        const auto r=v.toObject();
+        if(r["id"].isDouble())destinations.insert(r["id"].toInt(),r["name"].toString());
+    }
     for(auto op:catalog) types.append(Obj{{"op",op.op},{"title",op.title},{"field",op.field}});
     const auto spots=room["spots"].toArray();
     for(int s=0;s<spots.size();++s) {
@@ -71,8 +76,7 @@ Obj graph(const Obj &room,const Array &rooms) {
                     auto op=catalog[kind];
                     value.remove(0,int(strlen(op.prefix)));
                     auto display=value;
-                    if(kind==7) for(auto v:rooms)
-                        if(v.toObject()["id"]==value.toInt()) display=v.toObject()["name"].toString();
+                    if(kind==7)display=destinations.value(value.toInt(),value);
                     if(kind==8) display="Completed";
                     if(kind==4 && display.isEmpty()) display="No speech";
                     int index=result.size();

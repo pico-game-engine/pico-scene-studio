@@ -138,7 +138,7 @@ namespace studio_nodes
         }
         void rebuild()
         {
-            clear();
+            clearNodeMenu(this);
             canvas.finishEdit();
             const int i = canvas.current();
             const bool call = i >= 0 && (graph[i].op == "call" || graph[i].op == "invoke");

@@ -1,3 +1,4 @@
+#include "flow_checks.hpp"
 #include "project_assets.hpp"
 #include "game_flow.hpp"
 #include "flow_progress.hpp"
@@ -149,115 +150,142 @@ namespace flow
         return {};
     }
 
-    QString validate(const QJsonObject &graph)
+    static QString fieldIssue(const QString &id, const QJsonObject &n)
     {
-        if (graph.size() > 128 || graph["start"].toObject()["kind"] != "start")
-            return "Use one Game Start and up to 128 nodes.";
-        QSet<QString> scenes;
         static const QRegularExpression idPattern("^(start|n[0-9]{1,6})$");
+        auto kind = n["kind"].toString();
+        const auto label = name(kind);
+        if (!idPattern.match(id).hasMatch() || label.isEmpty() || (kind == "start") != (id == "start"))
+            return "Unknown Game Flow node or invalid ID.";
+        const bool menu = kind == "menu" || kind == "over";
+        const bool timed = kind == "splash" || kind == "fade" || kind == "credits";
+        if (!n["to"].isArray())
+            return label + " needs an array of output IDs.";
+        for (auto target : n["to"].toArray())
+            if (!target.isString())
+                return label + " needs text output IDs.";
+        if (menu)
+        {
+            if (!n["choices"].isArray())
+                return label + " needs button labels.";
+            for (auto choice : n["choices"].toArray())
+                if (!choice.isString())
+                    return label + " needs text button labels.";
+        }
+        if ((n.contains("x") && !n["x"].isDouble()) || (n.contains("y") && !n["y"].isDouble()) ||
+            qAbs(n["x"].toDouble()) > 1000000 || qAbs(n["y"].toDouble()) > 1000000)
+            return label + " has invalid coordinates.";
+        if (n.contains("checkpoint") && (kind != "level" || !n["checkpoint"].isBool()))
+            return "Only a Level accepts a checkpoint switch.";
+        if (n.contains("resume") && (kind != "menu" || n["resume"].toInt() < 1 ||
+                                     n["resume"].toInt() > n["choices"].toArray().size()))
+            return "Choose an existing Main Menu button for Continue.";
+        if (n.contains("carry"))
+        {
+            static const QRegularExpression allowed(R"(\A(?:(flag|counter|quest):[A-Za-z_][A-Za-z0-9_]{0,19}|item:[^,\s:][^,\r\n:]{0,27})\z)");
+            if (kind != "level" || !n["carry"].isString())
+                return "Only a Level accepts a carry list.";
+            QSet<QString> entries;
+            for (auto entry : n["carry"].toString().split(',', Qt::SkipEmptyParts))
+            {
+                entry = entry.trimmed();
+                if (entries.size() >= 32 || entries.contains(entry) || !allowed.match(entry).hasMatch())
+                    return "Use up to 32 unique entries such as item:Key, flag:ready, counter:gold, quest:courier.";
+                entries.insert(entry);
+            }
+        }
+        if ((!menu && n.contains("choices")) || (!timed && (n.contains("ms") || n.contains("skip"))) ||
+            (n.contains("skip") && !n["skip"].isBool()) || (n.contains("title") && !n["title"].isString()) ||
+            (kind != "level" && n.contains("scene")) || n.contains("condition") ||
+            (kind != "branch" && (n.contains("test") || n.contains("value"))))
+            return label + " has invalid fields. Use Branch for conditions and timed screens for duration or skip.";
+        if (kind == "branch")
+        {
+            const auto issue = branchIssue(n);
+            if (!issue.isEmpty())
+                return issue;
+        }
+        if (n.contains("music") || n.contains("sound") || (n.contains("clip") && kind != "music" && kind != "sound"))
+            return "Use a separate Music or Sound FX node with a clip.";
+        if (kind == "music" || kind == "sound")
+        {
+            const auto clip = n["clip"].toString();
+            const auto issue = validateRules(QJsonArray{QJsonValue(QJsonArray{"start", "always", "", kind, clip})}, GameKind::Room);
+            if (!issue.isEmpty() || clip.startsWith("arg."))
+                return label + " needs a valid clip. " + issue;
+        }
+        return {};
+    }
+
+    QList<Problem> problems(const QJsonObject &graph)
+    {
+        QList<Problem> issues;
+        if (graph.size() > 128 || graph["start"].toObject()["kind"] != "start")
+            issues.append(Problem{"start", "Use one Game Start and up to 128 nodes."});
+        if (graph.size() > 128)
+            return issues;
+        QSet<QString> scenes;
         for (auto it = graph.begin(); it != graph.end(); ++it)
         {
-            auto n = it.value().toObject();
-            auto kind = n["kind"].toString();
+            const auto n = it.value().toObject();
+            const auto kind = n["kind"].toString();
             const auto label = name(kind);
-            if (!idPattern.match(it.key()).hasMatch() || label.isEmpty() || (kind == "start") != (it.key() == "start"))
-                return "Unknown Game Flow node or invalid ID.";
-            const bool menu = kind == "menu" || kind == "over";
-            const bool timed = kind == "splash" || kind == "fade" || kind == "credits";
-            if (!n["to"].isArray())
-                return label + " needs an array of output IDs.";
-            for (auto target : n["to"].toArray())
-                if (!target.isString())
-                    return label + " needs text output IDs.";
-            if (menu)
+            auto report = [&](QString message, int port = -1)
             {
-                if (!n["choices"].isArray())
-                    return label + " needs button labels.";
-                for (auto choice : n["choices"].toArray())
-                    if (!choice.isString())
-                        return label + " needs text button labels.";
-            }
-            if ((n.contains("x") && !n["x"].isDouble()) || (n.contains("y") && !n["y"].isDouble()) ||
-                qAbs(n["x"].toDouble()) > 1000000 || qAbs(n["y"].toDouble()) > 1000000)
-                return label + " has invalid coordinates.";
-            if (n.contains("checkpoint") && (kind != "level" || !n["checkpoint"].isBool()))
-                return "Only a Level accepts a checkpoint switch.";
-            if (n.contains("resume") && (kind != "menu" || n["resume"].toInt() < 1 ||
-                                         n["resume"].toInt() > n["choices"].toArray().size()))
-                return "Choose an existing Main Menu button for Continue.";
-            if (n.contains("carry"))
-            {
-                static const QRegularExpression allowed(R"(\A(?:(flag|counter|quest):[A-Za-z_][A-Za-z0-9_]{0,19}|item:[^,\s:][^,\r\n:]{0,27})\z)");
-                if (kind != "level" || !n["carry"].isString())
-                    return "Only a Level accepts a carry list.";
-                QSet<QString> entries;
-                for (auto entry : n["carry"].toString().split(',', Qt::SkipEmptyParts))
-                {
-                    entry = entry.trimmed();
-                    if (entries.size() >= 32 || entries.contains(entry) || !allowed.match(entry).hasMatch())
-                        return "Use up to 32 unique entries such as item:Key, flag:ready, counter:gold, quest:courier.";
-                    entries.insert(entry);
-                }
-            }
-            if ((!menu && n.contains("choices")) || (!timed && (n.contains("ms") || n.contains("skip"))) ||
-                (n.contains("skip") && !n["skip"].isBool()) || (n.contains("title") && !n["title"].isString()) ||
-                (kind != "level" && n.contains("scene")) || n.contains("condition") ||
-                (kind != "branch" && (n.contains("test") || n.contains("value"))))
-                return label + " has invalid fields. Use Branch for conditions and timed screens for duration or skip.";
-            if (kind == "branch")
-            {
-                const auto issue = branchIssue(n);
-                if (!issue.isEmpty())
-                    return issue;
-            }
-            if (n.contains("music") || n.contains("sound") || (n.contains("clip") && kind != "music" && kind != "sound"))
-                return "Use a separate Music or Sound FX node with a clip.";
-            if (kind == "music" || kind == "sound")
-            {
-                const auto clip = n["clip"].toString();
-                const auto issue = validateRules(QJsonArray{QJsonValue(QJsonArray{"start", "always", "", kind, clip})}, GameKind::Room);
-                if (!issue.isEmpty() || clip.startsWith("arg."))
-                    return label + " needs a valid clip. " + issue;
-            }
+                issues.append(Problem{it.key(), message, port});
+            };
+            const auto error = fieldIssue(it.key(), n);
+            if (!error.isEmpty())
+                report(error);
             if (kind == "level")
             {
                 const auto path = n["scene"].toString();
                 if (path.isEmpty())
-                    return "Choose a scene for each Level.";
-                if (scenes.contains(path))
-                    return "Use one Level per scene. Reconnect to the existing node for " + path;
+                    report("Choose a scene for each Level.");
+                else if (scenes.contains(path))
+                    report("Use one Level per scene. Reconnect to the existing node for " + path);
                 scenes.insert(path);
             }
             const auto ports = outputs(n);
             if ((kind == "menu" || kind == "over") && (ports.isEmpty() || ports.size() > 6))
-                return label + " needs 1–6 buttons.";
+                report(label + " needs 1–6 buttons.");
             if (n["to"].toArray().size() != ports.size())
-                return label + " has invalid outputs.";
+                report(label + " has invalid outputs.");
             for (int i = 0; i < ports.size(); ++i)
             {
                 if (ports[i].trimmed().isEmpty() || ports[i].size() > 26 || ports[i].contains('\n'))
-                    return label + " needs a short name for each button.";
+                    report(label + " needs a short name for each button.", i);
                 const auto next = destination(n, i);
                 if (kind == "level" && next.isEmpty())
                     continue;
                 if (!graph.contains(next) || next == "start")
-                    return QString("%1 · %2 — connect %3.").arg(label, n["title"].toString(), ports[i]);
+                    report(QString("%1 · %2 — connect %3.").arg(label, n["title"].toString(), ports[i]), i);
             }
             const auto lines = n["title"].toString().split('\n');
             if (lines.size() > (kind == "credits" ? 32 : 1))
-                return label + " has too many lines.";
+                report(label + " has too many lines.");
             for (auto &line : lines)
                 if (line.size() > 32)
-                    return label + " allows 32 characters per line.";
+                    { report(label + " allows 32 characters per line."); break; }
             if ((kind == "splash" || kind == "fade" || kind == "credits") &&
                 (n["ms"].toInt() < 100 || n["ms"].toInt() > 60000))
-                return label + " needs a duration of 100–60000 ms.";
+                report(label + " needs a duration of 100–60000 ms.");
             if (n.contains("art") && picture(n).isNull())
-                return label + " has an invalid image.";
+                report(label + " has an invalid image.");
         }
-        if (!automaticLoop(graph).isEmpty())
-            return "An automatic screen loop never reaches a menu, level or exit.";
-        return scenes.isEmpty() ? "Add a Level to the game." : QString();
+        const auto cycle = automaticLoop(graph);
+        if (!cycle.isEmpty())
+            issues.append(Problem{cycle.first(), "Automatic loop through " + cycle.join(" → ") +
+                                  ". Connect to a menu, level or exit.", -1, cycle});
+        if (scenes.isEmpty())
+            issues.append(Problem{"start", "Add a Level to the game."});
+        return issues;
+    }
+
+    QString validate(const QJsonObject &graph)
+    {
+        const auto issues = problems(graph);
+        return issues.isEmpty() ? QString() : issues.first().message;
     }
 
     // Validate the open ports of a reusable group against a temporary level.

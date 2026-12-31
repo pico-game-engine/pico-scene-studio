@@ -30,7 +30,9 @@
 <li>Find <b>Object event → Always → Spawn prop</b>. The trigger targets the switch and the action targets the brass key. The key starts hidden with interaction turned off.</li>
 <li>Set the action’s <b>Value</b> to <code>1,0</code> and play. Press E at the switch. The new key appears one unit beyond the gate and has its own pickup event.</li>
 </ol>
-<p><b>Spawn prop</b> takes an absolute position. <b>Duplicate prop</b> uses an offset from the target. Each copy inherits the source event and motion. Self-targeted actions on an object event apply to the copy that fired it. <b>Destroy prop</b> removes the target from play, including collision and interaction. The room allows 32 runtime copies. Destroying a copy frees its slot for reuse. Saving stores transforms, motion and copies.</p>
+<p><b>Spawn prop</b> takes an absolute position. <b>Duplicate prop</b> uses an offset from the target. Each copy inherits the source event and motion. Self-targeted actions on an object event apply to the copy that fired it. <b>Destroy prop</b> removes the target from play, including collision and interaction. The room allows 32 runtime copies. Destroying a copy cancels its own timers and frees its slot for reuse. The next copy starts with fresh health and self variables. Scene timers keep running. Saving stores transforms, motion and copies.</p>
+
+<p>The room processes up to 64 object events per poll and holds up to 512 pending events in order. When the queue fills, Desktop Play records <b>Object event limit reached</b> and the SD player shows the same message. New events are dropped until space opens. Reduce simultaneous contacts or add a cooldown to repeated object triggers.</p>
 
 <h2 id="prefab">Reuse props and their node logic</h2>
 <ol>

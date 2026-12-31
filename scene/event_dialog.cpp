@@ -1,3 +1,4 @@
+#include "rule_items.hpp"
 #include "tool_form.hpp"
 #include "interaction_fields.hpp"
 #include "event_dialog.hpp"
@@ -15,6 +16,7 @@
 void itemChoices(QComboBox &box, const Scene &scene, const QString &value) {
     QStringList names;
     for (const auto &obj : scene.objects) names << obj.event.required << obj.event.give;
+    ruleItems(scene.tiles?scene.tiles->rules:scene.rules,[&](const QString &item){names<<item;},true);
     names << scene.hud.item << value;
     names.removeAll(""); names.removeDuplicates(); names.sort(Qt::CaseInsensitive);
     box.clear(); box.setEditable(true);

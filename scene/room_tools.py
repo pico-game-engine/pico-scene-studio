@@ -31,16 +31,13 @@ class _RoomTools:
         self.last = ticks_ms()
 
     def copy(self,i,j):
-        self.machines.pop(j,None)
-        self.boxes.pop(j,None)
+        if i!=j:
+            self.machines.pop(j,None)
+            self.boxes.pop(j,None)
         if i in self.boxes:
             self.boxes[j] = self.boxes[i]
         if i in self.machines:
             self.attach("machine",j,self.machines[i][0])
-        prefix = "@%d."%j
-        for k in list(_counters):
-            if k.startswith(prefix):
-                del _counters[k]
 
     def attach(self,op,i,param):
         if op=="box":

@@ -60,7 +60,17 @@ _destroyed, _contacts, _changed = set(), set(), set()
 _pairs, _cues, _scale = [], [], {}
 _children = {}
 _pending_props, _edges, _instances_by_source = [], {}, {}
+_pending_overflow = False
 _sensor_time = 0
+
+
+def _queue_prop(event,i):
+    global _pending_overflow
+    if len(_pending_props)>=512:
+        _pending_overflow = True
+        return False
+    _pending_props.append((event,i))
+    return True
 
 
 def _instances(source):
@@ -79,6 +89,8 @@ _page_origin = None
 
 
 def _clear_actors():
+    global _pending_overflow
+    _pending_overflow = False
     global _radius, _budget, _page_origin, _actor_time, _frame_cost
     if _sensors:
         _sensors.clear()
@@ -238,6 +250,13 @@ def _pose(i,x,z,turn=0,height=None,size=None,inherit=True):
     _changed.add(i)
 
 
+def _clear_owned(table,i):
+    prefix = _timer_key("",i)
+    for key in list(table):
+        if key.startswith(prefix):
+            del table[key]
+
+
 def _copy_actor(i,x,z,slot=None):
     if slot is None:
         for j in _copies:
@@ -251,11 +270,16 @@ def _copy_actor(i,x,z,slot=None):
         _objects.append(None)
     elif slot not in _copies:
         raise ValueError()
-    for table in (_events,_models,_billboards,_solid,_yaw,_motions):
-        table.pop(slot,None)
+    # A Destroy followed by Duplicate can reuse its own source slot.
+    if slot!=i:
+        for table in (_events,_models,_billboards,_yaw,_motions):
+            table.pop(slot,None)
+    _solid.pop(slot,None)
     for group in (_destroyed,_disabled,_invisible,_hidden):
         group.discard(slot)
     if slot in _copies:
+        _clear_owned(_timers,slot)
+        _clear_owned(_counters,slot)
         for key in list(_edges):
             if key[1]==slot or key[2]==slot:
                 del _edges[key]
@@ -279,7 +303,7 @@ def _copy_actor(i,x,z,slot=None):
         _yaw[slot] = _yaw.get(i,0)
     if i in _events:
         event = dict(_events[i])
-        event["id"] = event["id"]+"@"+str(slot)
+        event["id"] = _events[_copies[slot]]["id"]+"@"+str(slot)
         _done.discard((_room,event["id"]))
         _events[slot] = event
     if i in _motions:
@@ -327,6 +351,7 @@ def _actor(action,i,arg):
     elif action=="rotate":
         _pose(i,x,z,radians(args[0]))
     elif action=="destroy":
+        _clear_owned(_timers,i)
         _destroyed.add(i)
         if _sensors:
             _notify_prop("destroy",i)
@@ -403,26 +428,48 @@ def _advance_actors():
             del _motions[i]
 
 
+_poll_ground = None
+
 def _intersects(i,j):
+    global _poll_ground
     if _rt:
         x,z,a,b,h,layer,mask = _rt.bounds(i)
-        u,v,c,d,y,other,bits = _rt.bounds(j)
-        return bool(layer&bits and other&mask and x+a[0]<=u+d[0] and x+b[0]>=u+c[0] and
-                    z+a[2]<=v+d[2] and z+b[2]>=v+c[2] and h+a[1]<=y+d[1] and h+b[1]>=y+c[1])
-    x,z,a,b,h,_ = _objects[i]
+        if j>=0:
+            u,v,c,d,y,other,bits = _rt.bounds(j)
+            return bool(layer&bits and other&mask and x+a[0]<=u+d[0] and x+b[0]>=u+c[0] and
+                        z+a[2]<=v+d[2] and z+b[2]>=v+c[2] and h+a[1]<=y+d[1] and h+b[1]>=y+c[1])
+        if not (layer&255 and mask&1):
+            return False
+    else:
+        x,z,a,b,h,_ = _objects[i]
     if j<0:
-        # Reject distant contacts before sampling terrain under the player.
         if x+a[0]>_x+.25 or x+b[0]<_x-.25 or z+a[2]>_z+.25 or z+b[2]<_z-.25:
             return False
-        ground = _ground_at(_x,_z)
-        return h+a[1]<=ground+1.4 and h+b[1]>=ground
+        if _poll_ground is None:
+            _poll_ground = _rt.feet if _rt and _rt.gravity else _ground_at(_x,_z)
+        return h+a[1]<=_poll_ground+1.4 and h+b[1]>=_poll_ground
     u,v,c,d,y,_ = _objects[j]
     return (x+a[0]<=u+d[0] and x+b[0]>=u+c[0] and z+a[2]<=v+d[2] and
             z+b[2]>=v+c[2] and h+a[1]<=y+d[1] and h+b[1]>=y+c[1])
 
 
+# Only latches survive the poll. Bound scratch storage even for many copies.
+def _overlap(i,j,hits):
+    if hits is None:
+        return _intersects(i,j)
+    key = i*(len(_objects)+1)+j+1
+    hit = hits.get(key)
+    if hit is None:
+        hit = _intersects(i,j)
+        if len(hits)<512:
+            hits[key] = hit
+    return hit
+
+
 def _collisions(vm):
-    global _contacts
+    global _contacts, _pending_overflow, _poll_ground
+    _poll_ground = None
+    hits = {} if _sensors else None
     now = set()
     for name,left,right in _pairs:
         others = _instances(right) if right>=0 else None
@@ -430,22 +477,27 @@ def _collisions(vm):
             if i in _hidden:
                 continue
             if others is None:
-                if _intersects(i,-1):
+                if _overlap(i,-1,hits):
                     key = (name,i,-1)
                     now.add(key)
                     if key not in _contacts:
-                        _pending_props.append((name,i))
+                        _queue_prop(name,i)
                 continue
             for j in others:
-                if j in _hidden or not _intersects(i,j):
+                if j in _hidden or not _overlap(i,j,hits):
                     continue
                 key = (name,i,j)
                 now.add(key)
                 if key not in _contacts:
-                    _pending_props.append((name,i))
+                    _queue_prop(name,i)
     _contacts = now
     if _sensors:
-        _poll_props()
+        _poll_props(hits)
+    hits = None
+    _poll_ground = None
+    if _pending_overflow:
+        _notice("Object event limit reached")
+        _pending_overflow = False
     count = min(64,len(_pending_props))
     for _ in range(count):
         # A spawn can reuse a destroyed slot and retire its pending events.
@@ -468,6 +520,7 @@ def _actor_snapshot():
 
 
 def _restore_actors(value):
+    global _pending_overflow
     for row in value[0]:
         i,base,x,z,angle,dead,motion = row[:7]
         if base>=0:
@@ -481,11 +534,14 @@ def _restore_actors(value):
         if i in _events and _events[i]["remove"] and (_room,_events[i]["id"]) in _done:
             _hidden.add(i)
     _pending_props.clear()
+    _pending_overflow = False
     _edges.clear()
     if len(value)>3:
         for key,latch in value[2]:
             _edges[tuple(key)] = list(latch)
-        _pending_props.extend(value[3])
+        for event,i in value[3]:
+            if not _queue_prop(event,i):
+                break
     for key in value[1]:
         _contacts.add(tuple(key))
     _stream()

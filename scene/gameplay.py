@@ -220,6 +220,7 @@ def _give(items, name, count=1):
 # Keep original row numbers for profiling. Do not retain the previous room.
 _indexed_rows = None
 _by_trigger = {}
+_function_signatures = {}
 _zone_rows = []
 
 
@@ -227,6 +228,7 @@ def _index_rules(rows):
     global _indexed_rows
     _indexed_rows = None
     _by_trigger.clear()
+    _function_signatures.clear()
     _zone_rows.clear()
     if len(rows)<24:
         return
@@ -236,6 +238,8 @@ def _index_rules(rows):
         if event not in _by_trigger:
             _by_trigger[event] = []
         _by_trigger[event].append(i)
+        if event.startswith("function:") and "|" in event:
+            _function_signatures[event.split("|",1)[0][9:]] = event
         if event.startswith(("enter:","leave:")):
             _zone_rows.append(row)
 
@@ -652,7 +656,7 @@ def _enqueue(events, budget, event):
 
 
 def _rules(vm, trigger, rows, score, items, arena=None, instance=None):
-    global _restored, _ending, _failed
+    global _restored, _ending, _failed, _dialogue, _asked, _answer
     _restored = False
     if _dialogue or (_rt and _rt.panel):
         return False
@@ -663,13 +667,27 @@ def _rules(vm, trigger, rows, score, items, arena=None, instance=None):
         if fn:
             events.insert(0,"function:"+fn)
     allowed = True
-    budget = [32,len(events)+32,True]
-    for event in events:
+    # Ask stops its call chain, but earlier events still run before the pause.
+    initial = len(events)-1
+    question = None
+    budget = [32,len(events)+32,True,None]
+    for n,event in enumerate(events):
+        if n==initial and question is not None:
+            continue
         result = _dispatch(vm,event,rows,score,items,arena,events,instance,budget)
         if result is False:
-            return False
+            if budget[3] is None:
+                return False
+            if question is None:
+                question = budget[3]
+            else:
+                _notice("Question already pending")
+            budget[3] = None
         if result is None:
             allowed = False
+    if question is not None:
+        _dialogue, _answer, _asked = question.split("|"), 0, ticks_ms()
+        return False
     if not _hp and not _ending:
         _ending, _failed = "Game over", True
         _timers.clear()
@@ -686,8 +704,11 @@ def _call(vm,arg,rows,score,items,arena,events,instance,budget,args):
             return False
     else:
         name,values,target = arg.split("|")
-        head = "function:"+name+"|"
-        signature = next(r[0] for r in rows if r[0].startswith(head))
+        if rows is _indexed_rows:
+            signature = _function_signatures[name]
+        else:
+            head = "function:"+name+"|"
+            signature = next(r[0] for r in rows if r[0].startswith(head))
         params = {}
         for spec,expr in zip(signature.split("|")[1].split(","),values.split(",")):
             key,kind = spec.split(":")
@@ -847,7 +868,7 @@ def _inventory_action(action,arg,items,args):
 
 def _dispatch(vm, trigger, rows, score, items, arena, events, instance, budget, args=None):
     global _hp, _max_hp, _music, _profile, _remember
-    global _ending, _failed, _random, _dialogue, _asked, _answer
+    global _ending, _failed, _random
     allowed = True
     admitted = None
     if _sensors:
@@ -857,10 +878,12 @@ def _dispatch(vm, trigger, rows, score, items, arena, events, instance, budget, 
             kind,name = trigger.split(":",1)
             _notify_prop(kind,instance if kind=="timer" else None,name)
     indices = _by_trigger.get(trigger,()) if rows is _indexed_rows else range(len(rows))
+    matched = False
     for index in indices:
         row = rows[index]
         if trigger != row[0]:
             continue
+        matched = True
         gate = None
         if row[1]=="once":
             gate = _scoped(row[2],instance)
@@ -981,7 +1004,7 @@ def _dispatch(vm, trigger, rows, score, items, arena, events, instance, budget, 
             elif action=="emit":
                 _enqueue(events,budget,"signal:"+arg)
             elif action=="ask":
-                _dialogue, _answer, _asked = arg.split("|"), 0, ticks_ms()
+                budget[3] = arg
                 return False
             elif action=="seed":
                 _random = int(arg)
@@ -1017,6 +1040,8 @@ def _dispatch(vm, trigger, rows, score, items, arena, events, instance, budget, 
         finally:
             if profile:
                 profile.action(index+1,started)
+    if not matched and trigger.startswith("function:"):
+        _notice("Missing handler for "+trigger)
     return allowed
 
 

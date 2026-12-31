@@ -17,6 +17,8 @@ struct ActorRoom {
         QPointF leg;
         double retry=0;
         QString track;
+        QList<KeyPose> path;
+        bool finished() const {return mode=="timeline" && (path.isEmpty() || phase>=path.last().ms);}
         double height=0,yaw=0;
         std::array<double,3> scale{1,1,1};
     };
@@ -28,13 +30,23 @@ struct ActorRoom {
     void inherit(const Object &before);
     QMap<QUuid,QUuid> prototypes;
     QSet<QUuid> destroyed, changed;
+    // Snapshot history outlives the transforms waiting for the next render.
+    QSet<QUuid> renderDirty;
+    int indexOf(QUuid id) const {
+        const int i=indices.value(id,-1);
+        return i>=0 && i<level.objects.size() && level.objects.at(i).id==id ? i : level.objectIndex(id);
+    }
     QSet<QString> contacts;
     QStringList triggers, cues;
     struct Watch {QString event;prop_trigger::Spec spec; QUuid owner,other;};
     struct Latch { bool inside=false,used=false; int elapsed=0,wait=0; };
     QList<Watch> watches;
     QHash<QString,Latch> latches;
+    // Eight 64-event batches, including bursts from simultaneous contacts.
+    static constexpr int pendingLimit=512;
     QList<QPair<QString,QUuid>> pending;
+    bool pendingOverflow=false;
+    bool enqueue(const QString &event,QUuid owner);
     void subscribe(const Scene &room,const Library &library);
     void notify(const QString &kind,QUuid id={},const QString &arg={});
     void fire(const Watch &watch,QUuid id,const QString &key);

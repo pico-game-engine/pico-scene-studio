@@ -13,13 +13,20 @@ void ActorRoom::reindex() {
         instances[prototypes.value(id,id)].append(id);
     }
 }
+bool ActorRoom::enqueue(const QString &event,QUuid id) {
+    if(pending.size()>=pendingLimit) {
+        pendingOverflow=true;
+        return false;
+    }
+    pending.append({event,id});
+    return true;
+}
 void ActorRoom::fire(const Watch &watch,QUuid id,const QString &key) {
     auto &l=latches[key];
     if(l.wait || (watch.spec.once && l.used))return;
     // Keep signal feedback bounded across ticks, as in _fire_prop.
     if(l.used && pending.size()>=64 && pending.contains({watch.event,id}))return;
-    l.used=true;l.wait=watch.spec.cooldown;
-    pending.append({watch.event,id});
+    if(enqueue(watch.event,id)) {l.used=true;l.wait=watch.spec.cooldown;}
 }
 void ActorRoom::notify(const QString &kind,QUuid id,const QString &arg) {
     for(const auto &w:watches) {
@@ -149,23 +156,23 @@ bool ActorRoom::stream(QPointF eye,bool force) {
 }
 
 void ActorRoom::inherit(const Object &before) {
-    const auto &after=level.objects.at(level.objectIndex(before.id));
+    const auto &after=level.objects.at(indexOf(before.id));
     const auto turn=after.angle-before.angle,a=qDegreesToRadians(turn);
     for(const auto &id:children.values(before.id)) {
-        const int index=level.objectIndex(id);
+        const int index=indexOf(id);
         if(index<0 || destroyed.contains(id)) continue;
         auto &child=level.objects[index];
         auto d=child.position-before.position;
         child.position=after.position+QPointF(d.x()*cos(a)-d.y()*sin(a),d.x()*sin(a)+d.y()*cos(a));
         child.height+=after.height-before.height;
         child.angle+=turn;
-        changed.insert(id);
+        changed.insert(id);renderDirty.insert(id);
     }
 }
 
 bool ActorRoom::command(const QString &action,const QString &arg,PlayState &state) {
     const QUuid id(arg.section('|',0,0));
-    const auto index=level.objectIndex(id);
+    const auto index=indexOf(id);
     if (index<0) return false;
     auto &obj=level.objects[index];
     if(action=="attach") {
@@ -173,34 +180,45 @@ bool ActorRoom::command(const QString &action,const QString &arg,PlayState &stat
         if(!children.contains(parent,id)) children.insert(parent,id);
         return false;
     }
-    const auto before=children.contains(id)?std::optional<Object>(obj):std::nullopt;
-    auto sync=qScopeGuard([&]{if(before) inherit(*before);});
+    auto cancelTimers=[&](QUuid owner) {
+        const auto prefix=PlayState::timerKey({},owner);
+        state.timers.removeIf([&](auto it){return it.key().startsWith(prefix);});
+    };
     const auto args=arg.section('|',1).split(',');
     const QPointF delta(args.value(0).toDouble(),args.value(1).toDouble());
     if (action=="duplicate" || action=="spawn") {
+        const auto source=prototypes.value(id,id);
+        QUuid retired;
         Object copy=obj;
         copy.id=QUuid::createUuid();
         copy.position=action=="spawn" ? delta : obj.position+delta;
         if (!copy.event.trigger.isEmpty()) copy.event.id=copy.id.toString();
         int slot=-1;
         for (auto old:prototypes.keys()) if (destroyed.contains(old)) {
+            retired=old;
             slot=level.objectIndex(old);
+            cancelTimers(old);
             pending.removeIf([&](const auto &e){return e.second==old;});
+            contacts.removeIf([&](const auto &key){return key.contains(old.toString());});
             latches.removeIf([&](auto it){return it.key().contains(old.toString());});
-            destroyed.remove(old);prototypes.remove(old);changed.remove(old);
-            state.room.machines.remove(old);state.room.boxes.remove(old);
-            const auto prefix="@"+old.toString(QUuid::WithoutBraces)+".";
+            destroyed.remove(old);prototypes.remove(old);changed.remove(old);renderDirty.remove(old);
+            const auto prefix=PlayState::timerKey({},old);
             state.counters.removeIf([&](auto it){return it.key().startsWith(prefix);});
             state.hidden.remove(old);state.disabled.remove(old);state.solidity.remove(old);
             break;
         }
         if (slot<0 && prototypes.size()>=32) {state.record("Instance limit reached");return false;}
-        prototypes[copy.id]=prototypes.value(id,id);
+        prototypes[copy.id]=source;
         changed.insert(copy.id);
         if(state.room.boxes.contains(id)) state.room.boxes[copy.id]=state.room.boxes[id];
         if(state.room.machines.contains(id)) {
             auto graph=state.room.machines[id].graph;
             state.room.machines[copy.id]={graph,graph.section(';',0,0),0};
+        }
+        // Destroy followed by Duplicate can recycle the source itself.
+        if(!retired.isNull()) {
+            state.room.machines.remove(retired);
+            state.room.boxes.remove(retired);
         }
         if (motion.contains(id)) {
             auto m=motion[id];
@@ -214,8 +232,12 @@ bool ActorRoom::command(const QString &action,const QString &arg,PlayState &stat
         return true;
     }
     if (destroyed.contains(id)) return false;
+    const auto before=children.contains(id)?std::optional<Object>(obj):std::nullopt;
+    auto sync=qScopeGuard([&]{if(before) inherit(*before);});
     changed.insert(id);
+    if(action=="move" || action=="rotate")renderDirty.insert(id);
     if (action=="destroy") {
+        cancelTimers(id);
         destroyed.insert(id);notify("destroy",id);
         state.hidden.insert(id); state.disabled.insert(id); state.solidity[id]=false;
         motion.remove(id);
@@ -226,6 +248,7 @@ bool ActorRoom::command(const QString &action,const QString &arg,PlayState &stat
         Motion m;
         m.mode=action;m.home=obj.position;m.height=obj.height;m.yaw=obj.angle;m.scale=obj.scale;
         m.track=arg.section('|',1);
+        if(action=="timeline")m.path=KeyPose::decode(m.track);
         if(action=="guard") {
             m.radius=args[0].toDouble();m.speed=args[3].toDouble();
             for(auto point:m.track.split(';').mid(1))
@@ -246,26 +269,48 @@ bool ActorRoom::command(const QString &action,const QString &arg,PlayState &stat
 
 void ActorRoom::advance(double dt,QPointF player) {
     for (auto it=motion.begin();it!=motion.end();++it) {
-        const int i=level.objectIndex(it.key());
+        const int i=indexOf(it.key());
         if (i<0) continue;
         auto &obj=level.objects[i];
+        const auto pos=obj.position;
         const auto before=children.contains(obj.id)?std::optional<Object>(obj):std::nullopt;
-        auto sync=qScopeGuard([&]{if(before) inherit(*before);});
+        auto sync=qScopeGuard([&]{
+            if(obj.position!=pos || it->mode=="timeline") {
+                renderDirty.insert(obj.id);
+                if(before)inherit(*before);
+            }
+        });
         auto &m=it.value();
         QPointF goal=player;
         const double distance=QLineF(obj.position,player).length();
         if(m.mode=="timeline") {
-            if(m.phase>=m.track.section(';',-1).section(',',0,0).toInt()) continue;
+            if(m.finished()) continue;
             const int next=qMin(60000,int(m.phase)+qRound(dt*1000));
-            auto key=KeyPose::sample(m.track,int(m.phase),next,cues);
+            auto key=KeyPose::sample(m.path,int(m.phase),next,cues);
             m.phase=next;
-            if(next>=m.track.section(';',-1).section(',',0,0).toInt())notify("animated",it.key());
+            if(m.finished())notify("animated",it.key());
             obj.position=m.home+key.point;
             obj.angle=m.yaw+key.yaw;
             obj.height=m.height+key.height;
             for(int j=0;j<3;++j) obj.scale[j]=m.scale[j]*key.scale;
             continue;
         }
+        auto waypoint=[&] {
+            goal=m.route[m.waypoint];
+            if(QLineF(obj.position,goal).length()<.001) {
+                notify("waypoint",it.key());
+                m.waypoint=(m.waypoint+1)%m.route.size();
+                goal=m.route[m.waypoint];m.retry=0;
+            }
+        };
+        auto followLeg=[&] {
+            m.retry-=dt;
+            if(m.retry<=0 || QLineF(obj.position,m.leg).length()<.001) {
+                m.leg=navigation::next(obj.position,goal,obstacles);
+                m.retry=.5;
+            }
+            goal=m.leg;
+        };
         if(m.mode=="guard") {
             const auto fields=m.track.section(';',0,0).split(',');
             if(fields.size()<6) continue;
@@ -283,38 +328,17 @@ void ActorRoom::advance(double dt,QPointF player) {
                 goal=m.end;
                 m.phase=qMax(0.,m.phase-dt);
                 expires=m.phase==0;
-            } else if(!m.route.isEmpty()) {
-                goal=m.route[m.waypoint];
-                if(QLineF(obj.position,goal).length()<.001) {
-                    notify("waypoint",it.key());
-                    m.waypoint=(m.waypoint+1)%m.route.size();
-                    goal=m.route[m.waypoint];m.retry=0;
-                }
-            } else goal=m.home;
+            } else if(!m.route.isEmpty()) waypoint();
+            else goal=m.home;
             if(QLineF(obj.position,goal).length()<.001) continue;
-            m.retry-=dt;
-            if(m.retry<=0 || QLineF(obj.position,m.leg).length()<.001) {
-                m.leg=navigation::next(obj.position,goal,obstacles);
-                m.retry=.5;
-            }
+            followLeg();
             if(expires) m.retry=0;
-            goal=m.leg;
         } else if(m.mode=="route" || m.mode=="navigate") {
             if(m.mode=="route") {
                 if(m.route.isEmpty()) continue;
-                goal=m.route[m.waypoint];
-                if(QLineF(obj.position,goal).length()<.001) {
-                    notify("waypoint",it.key());
-                    m.waypoint=(m.waypoint+1)%m.route.size();
-                    goal=m.route[m.waypoint];m.retry=0;
-                }
+                waypoint();
             } else if(distance<.45) continue;
-            m.retry-=dt;
-            if(m.retry<=0 || QLineF(obj.position,m.leg).length()<.001) {
-                m.leg=navigation::next(obj.position,goal,obstacles);
-                m.retry=.5;
-            }
-            goal=m.leg;
+            followLeg();
         } else if (m.mode=="patrol") {
             goal=m.returning ? m.home : m.end;
             if (QLineF(obj.position,goal).length()<=dt*m.speed) {m.returning=!m.returning;notify("moved",it.key());}
@@ -370,7 +394,9 @@ bool ActorRoom::restore(const QJsonObject &data) {
             o.height=r[23].toDouble();o.scale={r[24].toDouble(),r[25].toDouble(),r[26].toDouble()};
             if(motion.contains(id)) {
                 auto &m=motion[id];
-                m.track=r[17].toString();m.height=r[18].toDouble();m.yaw=r[19].toDouble();
+                m.track=r[17].toString();
+                if(m.mode=="timeline")m.path=KeyPose::decode(m.track);
+                m.height=r[18].toDouble();m.yaw=r[19].toDouble();
                 m.scale={r[20].toDouble(),r[21].toDouble(),r[22].toDouble()};
             }
         }
@@ -390,7 +416,7 @@ bool ActorRoom::restore(const QJsonObject &data) {
     for(auto v:data["pending"].toArray()) {
         auto r=v.toArray();
         if(r.size()!=2)return false;
-        pending.append({r[0].toString(),QUuid(r[1].toString())});
+        if(!enqueue(r[0].toString(),QUuid(r[1].toString())))break;
     }
     for (auto value:data["contacts"].toArray()) contacts.insert(value.toString());
     return true;

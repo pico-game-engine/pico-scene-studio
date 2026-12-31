@@ -41,24 +41,27 @@ void RoomTools::command(const QString &op,const QString &arg) {
     } else if(op=="panel") {panel=arg;selected=0;}
 }
 // Absolute camera poses and relative prop poses share the same key format.
-KeyPose KeyPose::sample(const QString &keys,int before,int now,QStringList &events) {
-    KeyPose a;
+QList<KeyPose> KeyPose::decode(const QString &keys) {
+    QList<KeyPose> path;
     for(const auto &row:keys.split(';')) {
-        auto f=row.split(',');
+        const auto f=row.split(',');
         if(f.size()!=7) break;
-        KeyPose b{f[0].toInt(),{f[1].toDouble(),f[2].toDouble()},f[3].toDouble(),f[4].toDouble(),f[5].toDouble(),f[6]};
-        if(now<b.ms && b.ms>a.ms) {
-            return cutscene::Playback::interpolate(a,b,now);
-        }
-        if(b.ms>before && b.ms<=now && b.cue!="-") events<<b.cue;
-        a=b;
+        path.append({f[0].toInt(),{f[1].toDouble(),f[2].toDouble()},f[3].toDouble(),f[4].toDouble(),f[5].toDouble(),f[6]});
     }
-    return a;
+    return path;
+}
+KeyPose KeyPose::sample(const QList<KeyPose> &path,int before,int now,QStringList &events) {
+    auto next=std::upper_bound(path.cbegin(),path.cend(),before,[](int t,const KeyPose &k){return t<k.ms;});
+    for(;next!=path.cend() && next->ms<=now;++next)
+        if(next->cue!="-") events<<next->cue;
+    return cutscene::Playback::sample(path,now);
+}
+KeyPose KeyPose::sample(const QString &keys,int before,int now,QStringList &events) {
+    return sample(decode(keys),before,now,events);
 }
 RoomTools::Pose RoomTools::view(Pose player) const {
     if(!cameraKeys.isEmpty()) {
-        QStringList unused;
-        auto key=KeyPose::sample(cameraKeys,cameraTime,cameraTime,unused);
+        auto key=cutscene::Playback::sample(cameraPath,cameraTime);
         return {key.point,key.height,key.yaw};
     }
     Pose target=player;
@@ -79,7 +82,7 @@ RoomTools::Pose RoomTools::view(Pose player) const {
 void RoomTools::tick(int ms) {
     if(!cameraKeys.isEmpty() && cameraTime<60000) {
         int next=qMin(60000,cameraTime+ms);
-        KeyPose::sample(cameraKeys,cameraTime,next,cues);
+        KeyPose::sample(cameraPath,cameraTime,next,cues);
         cameraTime=next;
     }
     remaining=qMax(0,remaining-ms);
@@ -100,7 +103,7 @@ QJsonObject RoomTools::save() const {
         {"view",QJsonArray{camera,from.eye.x(),from.eye.y(),from.y,from.yaw,duration,remaining,effect,age}}};
 }
 void RoomTools::load(const QJsonObject &data) {
-    cameraKeys=data["cameraKeys"].toString();cameraTime=data["cameraTime"].toInt();
+    cameraKeys=data["cameraKeys"].toString();cameraPath=KeyPose::decode(cameraKeys);cameraTime=data["cameraTime"].toInt();
     auto bounds=data["boxes"].toObject(),graphs=data["graphs"].toObject();
     for(auto i=bounds.begin();i!=bounds.end();++i) boxes[QUuid(i.key())]=HitBox::parse(i.value().toString());
     for(auto i=graphs.begin();i!=graphs.end();++i) {

@@ -461,6 +461,16 @@ QQuaternion Preview::viewRotation() const {
     return QQuaternion::fromAxisAndAngle(0, 0, 1, -camera.pitch) *
            QQuaternion::fromAxisAndAngle(0, 1, 0, camera.heading);
 }
+void Preview::syncActors() {
+    if(actors->renderDirty.isEmpty())return;
+    for(auto id:actors->renderDirty) {
+        const int i=actors->indexOf(id);
+        if(i>=0)syncObject(i,actors->level.objects.at(i));
+    }
+    actors->renderDirty.clear();
+    editorLevel()->invalidateShadows();
+}
+
 void Preview::syncObject(int index, const Object &obj) {
     if (!previewError.isEmpty()) return;
     auto *entity = game->current_level->getEntity(index);
@@ -788,7 +798,7 @@ void Preview::stepCut(int ms,bool skip) {
     auto &room=state.room;
     const auto &plan=cutPlayback.load(room.cut);
     const int before=room.cutTime;
-    const int at=skip?plan.duration:qMin(plan.duration,qMax(0,before)+ms);
+    const int at=plan.advance(before,ms,skip);
     room.cutTime=at;
     if(before<0) {
         keys.clear();state.controls.held.clear();cutOrigins.clear();
@@ -796,7 +806,7 @@ void Preview::stepCut(int ms,bool skip) {
     if(actors) for(auto i=plan.tracks.begin();i!=plan.tracks.end();++i) {
         if(i.key()=="camera") continue;
         const QUuid id(i.key());
-        const int index=actors->level.objectIndex(id);
+        const int index=actors->indexOf(id);
         if(index<0 || actors->destroyed.contains(id)) continue;
         const auto old=actors->level.objects.at(index);
         if(before<0) {
@@ -806,19 +816,11 @@ void Preview::stepCut(int ms,bool skip) {
         }
         if(!cutOrigins.contains(id)) continue;
         actors->level.objects[index]=cutPose(cutOrigins[id],*i,at);
+        actors->renderDirty.insert(id);
         actors->inherit(old);
     }
-    if(actors) for(auto id:actors->changed) {
-        const int index=actors->level.objectIndex(id);
-        if(index>=0) syncObject(index,actors->level.objects[index]);
-    }
-    if(ms && (state.audioActive() || !state.effectCooldowns.isEmpty())) state.advance(ms,[](const QString &){});
-    if(!skip) for(const auto &cue:plan.cues) if(cue[0].toInt()>before && cue[0].toInt()<=at) {
-        const auto value=cue[2].toString();
-        if(cue[1]=="message") {message=value;messageTime.start();}
-        else if(cue[1]=="music") state.startMusic(value);
-        else {state.requestEffect(value,false);++state.counters[plan.name+"Sounds"];}
-    }
+    if(actors) syncActors();
+    plan.playCues(state,ms,before,at,skip,message,messageTime);
     tracks.sync(state);
     if(at>=plan.duration) {
         setView.reset();
@@ -1637,10 +1639,7 @@ void Preview::keyPressEvent(QKeyEvent *e) {
     }
     if (!isPlaying() && e->key()==Qt::Key_Escape && pickRuleTarget && pickRuleTarget(-1)) { e->accept();return; }
     if (isPlaying() && !state.dialogue.isEmpty()) {
-        const int count=state.dialogue.size()-2;
-        if (e->key()==Qt::Key_Up || e->key()==Qt::Key_Left) state.choice=(state.choice+count-1)%count;
-        if (e->key()==Qt::Key_Down || e->key()==Qt::Key_Right) state.choice=(state.choice+1)%count;
-        if (!e->isAutoRepeat() && (e->key()==Qt::Key_Return || e->key()==Qt::Key_Enter)) runRules(state.answer());
+        if (state.dialogueKey(e->key(),e->isAutoRepeat())) runRules(state.answer());
         render(); e->accept();return;
     }
     if (isPlaying() && !ending.isEmpty()) {
@@ -1860,12 +1859,11 @@ bool Preview::runRules(const QString &trigger) {
     if (actors && !ctx.commands.isEmpty()) {
         bool rebuild=false;
         for (const auto &cmd:ctx.commands) rebuild|=actors->command(cmd.first,cmd.second,state);
-        if (rebuild) buildLevel(actors->level);
-        else {
-            for (auto id:actors->changed) {
-                int i=actors->level.objectIndex(id);
-                if (i>=0) syncObject(i,actors->level.objects[i]);
-            }
+        if (rebuild) {
+            buildLevel(actors->level);
+            actors->renderDirty.clear();
+        } else {
+            syncActors();
             restoreHidden();
         }
     }
@@ -2276,18 +2274,12 @@ void Preview::stepActors(double dt) {
     }
     QList<QUuid> finished;
     for(auto i=actors->motion.cbegin();i!=actors->motion.cend();++i)
-        if(i->mode=="timeline" && i->phase>=i->track.section(';',-1).section(',',0,0).toInt()) finished<<i.key();
+        if(i->finished()) finished<<i.key();
     if (actors->stream(camera.eye)) {
         buildLevel(actors->level);
-        for(auto id:finished) actors->motion.remove(id);
-        return;
-    }
-    for (auto it=actors->motion.cbegin();it!=actors->motion.cend();++it) {
-        const int i=actors->level.objectIndex(it.key());
-        if (i>=0) syncObject(i,actors->level.objects[i]);
-    }
-    if (!actors->motion.isEmpty()) editorLevel()->invalidateShadows();
-    for(auto id:finished) actors->motion.remove(id);
+        actors->renderDirty.clear();
+    } else syncActors();
+    for(auto id:finished)actors->motion.remove(id);
 }
 
 void Preview::collisions() {
@@ -2303,9 +2295,12 @@ void Preview::collisions() {
         const auto &e=room.level.objects.at(i).event;
         return e.remove && completed.value(currentRoom).contains(e.id)?-1:i;
     };
+    std::optional<double> playerGround;
+    QHash<QPair<int,int>,bool> overlaps;
     auto bounds=[&](int k,Vector &low,Vector &high) {
         if(k<0) {
-            const auto ground=state.room.gravity?state.room.feet:room.level.ground(camera.eye);
+            if(!playerGround)playerGround=state.room.gravity?state.room.feet:room.level.ground(camera.eye);
+            const auto ground=*playerGround;
             low={float(camera.eye.x()-.25),float(ground),float(camera.eye.y()-.25)};
             high={float(camera.eye.x()+.25),float(ground+1.4),float(camera.eye.y()+.25)};
             return HitBox{1,255};
@@ -2322,9 +2317,17 @@ void Preview::collisions() {
         return HitBox{};
     };
     auto intersects=[&](int i,int j) {
+        const QPair<int,int> pair{i,j};
+        const auto found=overlaps.constFind(pair);
+        if(found!=overlaps.cend())return found.value();
         Vector a,b,c,d;
-        const auto left=bounds(i,a,b),right=bounds(j,c,d);
-        return left.meets(right) && a.x<=d.x && a.y<=d.y && a.z<=d.z && b.x>=c.x && b.y>=c.y && b.z>=c.z;
+        const auto left=bounds(i,a,b);
+        const bool far=j<0 && (a.x>float(camera.eye.x()+.25) || b.x<float(camera.eye.x()-.25) ||
+                              a.z>float(camera.eye.y()+.25) || b.z<float(camera.eye.y()-.25));
+        const bool hit=!far && left.meets(bounds(j,c,d)) &&
+            a.x<=d.x && a.y<=d.y && a.z<=d.z && b.x>=c.x && b.y>=c.y && b.z>=c.z;
+        if(!room.watches.isEmpty() && overlaps.size()<512)overlaps.insert(pair,hit);
+        return hit;
     };
     const QList<QUuid> player{QUuid()};
     for(const auto &event:room.triggers) {
@@ -2338,7 +2341,7 @@ void Preview::collisions() {
                 if((j<0 && !partner.isNull()) || !intersects(i,j))continue;
                 const auto key=event+id.toString()+(j>=0?partner.toString():QString());
                 now.insert(key);
-                if(!room.contacts.contains(key))room.pending.append({event,id});
+                if(!room.contacts.contains(key))room.enqueue(event,id);
             }
         }
     }
@@ -2392,6 +2395,10 @@ void Preview::collisions() {
     }
     // Drain only the current batch. Actions can enqueue new signals, open
     // dialogue or replace the room. Keep unconsumed edges for the next tick.
+    if(room.pendingOverflow) {
+        state.record("Object event limit reached");
+        room.pendingOverflow=false;
+    }
     int count=qMin(64,int(room.pending.size()));
     while(count-- && !room.pending.isEmpty() && ending.isEmpty() && state.dialogue.isEmpty() && state.room.panel.isEmpty()) {
         auto event=room.pending.takeFirst();

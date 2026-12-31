@@ -31,6 +31,20 @@ struct Playback {
             std::stable_sort(path.begin(),path.end(),[](const auto &a,const auto &b){return a.ms<b.ms;});
         return *this;
     }
+    int advance(int before,int ms,bool skip) const {
+        return skip?duration:qMin(duration,qMax(0,before)+ms);
+    }
+    template<class State>
+    void playCues(State &state,int ms,int before,int at,bool skip,QString &message,QElapsedTimer &timer) const {
+        if(ms && (state.audioActive() || !state.effectCooldowns.isEmpty())) state.advance(ms,[](const QString &){});
+        if(skip)return;
+        for(const auto &cue:cues) if(cue[0].toInt()>before && cue[0].toInt()<=at) {
+            const auto value=cue[2].toString();
+            if(cue[1]=="message") {message=value;timer.start();}
+            else if(cue[1]=="music") state.startMusic(value);
+            else {state.requestEffect(value,false);++state.counters[name+"Sounds"];}
+        }
+    }
     static KeyPose sample(const QList<KeyPose> &path,int at) {
         auto next=std::upper_bound(path.cbegin(),path.cend(),at,[](int t,const KeyPose &k){return t<k.ms;});
         const auto first=next==path.cbegin()?KeyPose{}:*(next-1);

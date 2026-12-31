@@ -85,9 +85,10 @@ int sourceCost(const QString &source) {
     }();
     return costs.value(source);
 }
-bool validGraph(const QJsonObject &r) {
+bool validGraph(const QJsonObject &r,QVector<Mesh> *snapshots) {
     const auto nodes = r["nodes"].toArray();
     if (nodes.isEmpty() || nodes.size()>32) return false;
+    if(snapshots)snapshots->resize(nodes.size());
     int total=0, work=0;
     for (int i=0;i<nodes.size();++i) {
         const auto n = nodes[i].toObject();
@@ -120,7 +121,15 @@ bool validGraph(const QJsonObject &r) {
             at=p["parent"].toInt(-1);
         }
         work+=copies;
-        total+=copies*(snapshot.isEmpty()?sourceCost(source):catalogSource(source)->build(snapshot).size());
+        if(snapshot.isEmpty())total+=copies*sourceCost(source);
+        else {
+            // Validate the actual seed used for every copy and hand off the
+            // unstyled mesh only for this generation request.
+            snapshot["seed"]=r["seed"];
+            auto mesh=catalogSource(source)->build(snapshot);
+            total+=copies*mesh.size();
+            if(snapshots)(*snapshots)[i]=std::move(mesh);
+        }
         if (work>256 || total>2048) return false;
     }
     return total>0;

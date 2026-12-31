@@ -87,6 +87,7 @@ def _restart():
     _actors = [[a["x"],a["y"],1,0]+([0,False] if a.get("route") else []) for a in GAME.get("actors",())]
     _failed = False
     _reset_logic()
+    _index_rules(GAME.get("rules",()))
     _items, _message, _ending = set(), "", ""
     _inherit(_items)
     _gems = set()

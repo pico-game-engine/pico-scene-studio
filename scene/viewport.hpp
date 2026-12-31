@@ -271,6 +271,7 @@ class Preview : public SelectionView {
     void restartGame();
     QElapsedTimer messageTime;
     QVector<int> eventObjects;
+    void syncActors();
     void syncObject(int index, const Object &object);
     QQuaternion viewRotation() const;
     void resetNavigation();

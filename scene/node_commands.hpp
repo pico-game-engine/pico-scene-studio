@@ -26,10 +26,10 @@ inline QList<QUuid> inspectTargets(const Graph &graph,int i) {
 }
 
 // Commands edit a working graph. The caller owns validation and Undo.
-inline void appendGroup(Graph &graph,Graph part,const QString &name={},std::optional<QPointF> drop={}) {
+inline void appendGroup(Graph &graph,Graph part,const QString &name={},std::optional<QPointF> drop={},GameKind kind=GameKind::Room) {
     if(part.isEmpty())return;
     isolateValues(part);
-    if(!name.isEmpty())subgraphs::isolate(part,graph);
+    if(!name.isEmpty())subgraphs::isolate(part,graph,kind);
     const auto box=bounds(graph);
     const auto origin=graph.isEmpty()?QPointF():QPointF(box.left(),box.bottom()+74);
     const auto delta=drop ? *drop-bounds(part).center() : origin-bounds(part).topLeft();

@@ -569,6 +569,14 @@ assert rules(vm,"start",[["start","always","","toggleSolid",1],
                          ["start","always","","toggleEnabled",0]],0,items)
 assert blocked(3,0) and not env["_invisible"] and not env["_disabled"]
 assert not rules(vm,"signal:s",[["signal:s","always","","emit","s"]],0,items)
+ask=[["start","always","","call","prompt"],
+     ["start","always","","add","skipped=1"],
+     ["function:prompt","always","","emit","sent"],
+     ["function:prompt","always","","ask","shop|Go?|Yes|No"],
+     ["signal:sent","always","","add","delivered=1"]]
+assert not rules(vm,"start",ask,0,items) and env["_dialogue"][0]=="shop"
+assert env["_counters"]["delivered"]==1 and "skipped" not in env["_counters"]
+env["_dialogue"].clear()
 # Count signals separately from their trigger, and drain accepted work on overflow.
 for burst in (31,32,33):
     rows=[["start","always","","emit","ping"]]*burst+[["signal:ping","always","","add","seen=1"]]
@@ -692,8 +700,15 @@ with patch.dict(env, GAME=minimal, _safe=(0,0,320,320), _levels=0, _message="", 
 env["GAME"] = game
 patrol = json.loads((root / "examples/Gem Patrol.picoscene").read_text())["tiles"]
 route = json.loads((root / "examples/Gate Patrol.picoscene").read_text())["tiles"]
+indexed = [["start","always","","call","twice|2|points"]]+[["pickup","always","","add","hits=1"]]*24
+indexed.append(["function:twice|amount:int|int","always","","return","arg.amount*2"])
+env.update(GAME=dict(route,rules=indexed), _mode="walking")
+env["_restart"]()
+env["_trigger"](vm,"start")
+assert env["_indexed_rows"] is indexed and env["_counters"]["points"]==4
 env.update(GAME=route, _mode="walking")
 env["_restart"]()
+assert env["_indexed_rows"] is not indexed and "twice" not in env["_function_signatures"]
 for x,y in [(2,1),(2,2),(3,2)]:
     env["_move_cell"](vm,x,y)
 assert env["_actors"][0][5] and "Pass" in env["_items"]

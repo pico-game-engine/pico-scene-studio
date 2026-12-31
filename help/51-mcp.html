@@ -576,7 +576,8 @@ The result includes the complete graph recipe and an <code>exposed</code> entry 
 <h3>Check node behavior</h3>
 <ol>
 <li>Use <code>graph.list</code> to read each action’s compatible <code>outcomes</code>. Attach prop requires an unconditional Game starts rule. For Lob projectile, declare each numeric <code>arg.</code> input on the enclosing function.</li>
-<li>Send the proposed nodes to <code>graph.check</code>. Read <code>issues</code> for possible signal queue and function call overruns. Use <code>graph.apply</code> with <code>preview=true</code> to review the compiled rules before applying.</li>
+<li>Send the proposed nodes to <code>graph.check</code>. Read <code>issues</code> for missing state machine functions and possible signal queue and function call overruns. As in <b>Check rules</b>, a successful <b>Cooldown ready</b> can reach a matching <b>Timer expires</b> handler. <b>Allow event</b> requires an <b>Object event</b> trigger. Use <code>graph.apply</code> with <code>preview=true</code> to review the compiled rules before applying.</li>
+<li>To <a href="49-subgraphs.html#copy-cooldown">copy a cooldown</a>, preview <code>graph.save_group</code> with the condition in <code>nodeIds</code>. Check for its timer handler, save with <code>confirm=true</code> and preview <code>graph.insert_preset</code> using the returned key. In the same scene, the copied timer and cooldown should have a matching new name. Use <code>graph.presets</code> with the timer node ID to inspect timer choices.</li>
 <li>Preview <code>graph.save_group</code> on a cutscene action to check its Done handler. For a prop copy, preview <code>object.behavior</code> and inspect <code>changes.added</code> for the new track targets and matching completion signal. Use <code>studio.undo</code> to reverse an applied behavior copy.</li>
 </ol>
 <h2 id="cutscene">Edit a cutscene</h2>
