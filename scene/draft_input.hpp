@@ -33,8 +33,8 @@ inline void show(QWidget *owner,QString title,QString label,QWidget *field,Submi
     error->hide();
     layout->addWidget(error);
     auto *buttons=new QDialogButtonBox(QDialogButtonBox::Apply|QDialogButtonBox::Cancel);
-    layout->addWidget(buttons);
     layout->addStretch();
+    layout->addWidget(buttons);
     auto *apply=buttons->button(QDialogButtonBox::Apply);
     auto *line=qobject_cast<QLineEdit*>(field);
     auto *box=qobject_cast<QComboBox*>(field);

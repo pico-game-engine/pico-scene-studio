@@ -16,6 +16,7 @@
 #include "subgraphs.hpp"
 #include "node_choices.hpp"
 #include "node_wires.hpp"
+#include "node_code_panel.hpp"
 #include "midi.hpp"
 #include <QBuffer>
 #include <QPlainTextEdit>
@@ -600,7 +601,7 @@ QJsonObject Editor::tool(const QString &name, const QJsonObject &args, const QSt
         result["revision"] = revision;
         return result;
     }
-    if (name == "graph.open_editor" && (args.contains("direction") || args.contains("preview")))
+    if (name == "graph.open_editor" && (args.contains("direction") || (args.contains("preview") && !args["editCode"].toBool())))
     {
         if (args.contains("nodeId") || args.contains("editCode") || !args.contains("direction"))
             return error("For graph selection supply index and direction only.");
@@ -2440,6 +2441,16 @@ QJsonObject Editor::tool(const QString &name, const QJsonObject &args, const QSt
             return error("No such node.");
         if (name == "graph.open_editor")
         {
+            if (args["editCode"].toBool() && args["preview"].toBool())
+            {
+                const auto &node = graph.at(i);
+                const auto source = graph.source(node);
+                return {{"revision", revision}, {"nodeId", node.id.toString(QUuid::WithoutBraces)},
+                        {"source", source.isEmpty() ? studio_nodes::nodeSource(node) : source},
+                        {"location", studio_nodes::codeLocation(graph, i)},
+                        {"rulePreview", studio_nodes::rulePreview(graph, i)},
+                        {"choices", studio_nodes::codeChoices(graph, i, kind)}};
+            }
             QTimer::singleShot(0, this, [this, i, expected = revision, code = args["editCode"].toBool()]
                                {
                 if(revision==expected && !nodeEditor->pending()) {

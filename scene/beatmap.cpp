@@ -172,7 +172,7 @@ void edit(QWidget *parent,TileGame &game,std::function<bool()> ready,Change chan
     count.setCurrentIndex(laneCount(base)==7?1:0);
     header->addWidget(&count);
     auto &buttons=d.control<QDialogButtonBox>(QDialogButtonBox::Apply|QDialogButtonBox::Cancel);
-    header->addWidget(&buttons);
+    header->addStretch();
     auto *issue=label("");
     auto report=[issue](const QString &text){issue->setText(text);issue->setVisible(!text.isEmpty());};
     report({});
@@ -265,6 +265,7 @@ void edit(QWidget *parent,TileGame &game,std::function<bool()> ready,Change chan
     auto &disable=d.control<QCheckBox>("Remove beatmap and return to tiles");layout.addWidget(&disable);
     QObject::connect(&disable,&QCheckBox::toggled,&d,dirty);
     layout.addStretch();
+    layout.addWidget(&buttons);
     auto chart=[=,&grid]{
         Obj draft=base;draft["linked"]=link->isChecked();
         Arr notes;for(int i=0;i<grid.lanes;i++)notes.append(keys[i]->value());

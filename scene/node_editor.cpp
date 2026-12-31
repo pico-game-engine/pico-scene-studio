@@ -355,6 +355,7 @@ namespace
             gameSettings->changed();
         }
         QPushButton *frameObject;
+        QToolButton *expandButton = new QToolButton;
         bool dirty = false;
         bool live = false;
         QLabel *feedback = new QLabel;
@@ -393,6 +394,23 @@ namespace
         QStackedWidget *ruleStack = new QStackedWidget;
         bool codePending() const override { return ruleStack->currentWidget() == codePanel && codePanel->dirty(); }
         RuleExplorer *explorer = new RuleExplorer(*canvas, scene);
+        QUuid codeObject;
+        bool revealGraph()
+        {
+            showSceneRules();
+            if (ruleStack->currentWidget() != codePanel) return true;
+            if (codePending())
+            {
+                codePanel->report("Apply or Cancel the current draft before opening another rule.");
+                codePanel->setFocus();
+                return false;
+            }
+            codePanel->clear();
+            ruleStack->setCurrentIndex(0);
+            setFocusProxy(canvas);
+            canvas->setFocus();
+            return true;
+        }
         SubgraphMenu *subgraphMenu = new SubgraphMenu(*canvas, *explorer, this);
         InterfaceDesigner *designer;
         QLabel *status = new QLabel;
@@ -433,7 +451,7 @@ namespace
                     indices.append(i);
             if (!preview)
             {
-                showSceneRules();
+                if (!revealGraph()) return {{"error", "Apply or Cancel the current code draft first."}};
                 if (canvas->current() != index || !canvas->shown(index) || direction == "only")
                     explorer->locate(index);
                 canvas->selected = group;
@@ -689,13 +707,7 @@ namespace
         {
             if (revealPanel)
                 revealPanel();
-            showSceneRules();
-            if (codePending())
-            {
-                codePanel->setFocus();
-                return;
-            }
-            ruleStack->setCurrentIndex(0);
+            if (!revealGraph()) return;
             catalog = projectNodes({});
             filterProject();
             explorer->findProject();
@@ -958,42 +970,72 @@ namespace
             };
         }
 
-        void pickStep(int source, QUuid id, QString outcome, int delay, QString op = {}, QString clip = {})
+        auto graphTarget() const
         {
+            return [this, project = manifestPath, room = currentRoom ? currentRoom() : QString(),
+                    selection = canvas->selected, before = encode(canvas->graph)]
+            {
+                return !adventure && manifestPath == project && (!currentRoom || currentRoom() == room) &&
+                       canvas->selected == selection && encode(canvas->graph) == before;
+            };
+        }
+        void pickStep(int source, QUuid id, QString outcome, int delay, QString op = {}, QString clip = {}, bool fromCode = false)
+        {
+            auto error = [this, fromCode](QString text) {
+                if (fromCode) codePanel->report(text);
+                else status->setText(text);
+            };
+            if (fromCode && (ruleStack->currentWidget() != codePanel || !codePanel->matches(canvas->graph) ||
+                             sourceRules != rules() || sourceLayout != scene.nodeLayout))
+            {
+                error("Rule changed. Reopen Edit Code.");
+                return;
+            }
+            const auto &working = fromCode ? codePanel->workingGraph() : canvas->graph;
             const int prop = scene.objectIndex(id);
             if (!id.isNull() && (prop < 0 ||
                                  (interactionTrigger(outcome) && scene.objects[prop].event.trigger.isEmpty())))
                 return;
             if (op.isEmpty())
             {
-                auto *list = new QMenu(this);
-                list->setAttribute(Qt::WA_DeleteOnClose);
-                const auto before = encode(canvas->graph);
-                const auto token = prop >= 0 ? scene.objects[prop].editor : nullptr;
-                const auto options = source >= 0 ? stepActions(canvas->graph, source, delay, canvas->catalog) : canvas->catalog.actionsFor(outcome);
+                const auto options = source >= 0 ? stepActions(working, source, delay, canvas->catalog) : canvas->catalog.actionsFor(outcome);
                 if (options.isEmpty())
                 {
-                    list->deleteLater();
-                    status->setText("Choose a connected action or an available branch.");
+                    error("Choose a connected Action or Else, or an available branch.");
                     return;
                 }
+                const auto token = prop >= 0 ? scene.objects[prop].editor : nullptr;
+                const auto valid = graphTarget();
+                const auto draft = fromCode ? encode(working) : QJsonArray{};
+                QList<WireChoice> rows;
                 for (const auto &item : options)
-                {
-                    list->addAction(caption(item), this, [=]
-                                    {
-                    if(!id.isNull() && (scene.objectIndex(id)!=prop || scene.objects[prop].editor!=token))return;
-                    if(before==encode(canvas->graph))pickStep(source,id,outcome,delay,item); })
-                        ->setToolTip(studio_hints::operation(item));
-                }
-                showNodePicker(list, QCursor::pos(), "Search actions");
+                    rows.append({caption(item), "Action", studio_hints::operation(item), [=]
+                    {
+                        if (!valid() || (fromCode && draft != encode(codePanel->workingGraph())) || (prop >= 0 && (scene.objectIndex(id) != prop || scene.objects[prop].editor != token)))
+                        {
+                            error("Branch changed. Choose the action again.");
+                            return;
+                        }
+                        pickStep(source, id, outcome, delay, item, {}, fromCode);
+                    }});
+                auto *list = new QMenu(this);
+                list->setAttribute(Qt::WA_DeleteOnClose);
+                showWirePicker(list, QCursor::pos(), "Search actions", std::move(rows));
                 return;
             }
-            auto next = canvas->graph;
+            auto next = working;
             int index = -1;
             auto issue = subgraphs::addStep(next, source, op, branchStepValue(next, source, op, id, clip), delay, index, id, outcome);
             if (!issue.isEmpty())
             {
-                status->setText(issue);
+                error(issue);
+                return;
+            }
+            if (fromCode)
+            {
+                // Branch extraction can create several helper nodes. None of
+                // them belong to the canvas or live scene until Apply.
+                codePanel->appended(next, index);
                 return;
             }
             canvas->checkpoint();
@@ -1261,10 +1303,12 @@ namespace
             issue->hide();
             layout->addWidget(issue);
             auto *buttons = new QDialogButtonBox(QDialogButtonBox::Cancel);
-            auto *accept = buttons->addButton(action, QDialogButtonBox::AcceptRole);
-            layout->addWidget(buttons);
+            auto *accept = buttons->addButton(action, action == "Apply" ? QDialogButtonBox::ApplyRole : QDialogButtonBox::AcceptRole);
             layout->addStretch();
+            layout->addWidget(buttons);
             connect(buttons, &QDialogButtonBox::rejected, tool, &QDialog::reject);
+            if (buttons->buttonRole(accept) == QDialogButtonBox::ApplyRole)
+                connect(accept, &QPushButton::clicked, buttons, &QDialogButtonBox::accepted);
             connect(buttons, &QDialogButtonBox::accepted, tool, [=]
                     {
             const QString error=apply(field);
@@ -1279,15 +1323,6 @@ namespace
             tool->present();
             field->setFocus();
             field->selectAll();
-        }
-        auto graphTarget() const
-        {
-            return [this, project = manifestPath, room = currentRoom ? currentRoom() : QString(),
-                    selection = canvas->selected, before = encode(canvas->graph)]
-            {
-                return !adventure && manifestPath == project && (!currentRoom || currentRoom() == room) &&
-                       canvas->selected == selection && encode(canvas->graph) == before;
-            };
         }
         void saveGroup()
         {
@@ -1606,11 +1641,16 @@ namespace
 
         void layoutCommands(int width)
         {
-            // Keep Add Rule, Add Node and Delete visible. All other actions also work
-            // through a named menu when this panel sits in a narrow side dock.
+            // Preserve Add Action at dock widths. Add Node also lives in More.
             const int room = width - 10;
-            auto *removeTool = tools.at(2);
-            removeTool->setToolButtonStyle(width < 415 && !removeTool->icon().isNull() ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon);
+            auto *actionTool = tools.at(1);
+            auto *nodeTool = tools.at(2);
+            auto *removeTool = tools.at(3);
+            for (auto *tool : {actionTool, nodeTool})
+                tool->setToolButtonStyle(width < 425 ? Qt::ToolButtonTextOnly : Qt::ToolButtonTextBesideIcon);
+            for (auto *tool : {tools.first(), removeTool})
+                tool->setToolButtonStyle(width < (tool == removeTool ? 460 : 380) && !tool->icon().isNull()
+                    ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon);
             int available = room;
             auto applicable = [](QToolButton *tool)
             { return !tool->defaultAction() || tool->defaultAction()->isVisible(); };
@@ -1627,8 +1667,13 @@ namespace
                     tool->hide();
                     continue;
                 }
+                if (tool == nodeTool && remaining < tool->sizeHint().width() + removeTool->sizeHint().width() + bar->spacing())
+                {
+                    tool->hide();
+                    continue;
+                }
                 remaining -= tool->sizeHint().width();
-                tool->setVisible(remaining >= 0 || tool == tools.first() || tool == removeTool || !tool->defaultAction());
+                tool->setVisible(remaining >= 0 || tool == tools.first() || tool == actionTool || tool == removeTool);
                 remaining -= bar->spacing();
             }
         }
@@ -1657,6 +1702,7 @@ namespace
         }
         void resizeEvent(QResizeEvent *event) override
         {
+            expandButton->setToolButtonStyle(event->size().width()<550 ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon);
             fitNodeWorkspace(event->size().width());
             layoutCommands(event->size().width());
             bottom->setDirection(event->size().width() < 550 ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
@@ -1685,7 +1731,8 @@ namespace
             header->setContentsMargins(4, 0, 5, 0);
             scope->setObjectName("CommandTabs");
             scope->setExpanding(false);
-            scope->setElideMode(Qt::ElideRight);
+            scope->setUsesScrollButtons(true);
+            scope->setElideMode(Qt::ElideNone);
             scope->addTab("Scene rules");
             scope->addTab("Object");
             scope->addTab("Game Flow");
@@ -1700,9 +1747,9 @@ namespace
             expandGraph->setShortcut(QKeySequence("Ctrl+Shift+Space"));
             expandGraph->setShortcutContext(Qt::WidgetWithChildrenShortcut);
             addAction(expandGraph);
-            auto *expandButton = new QToolButton;
+            expandGraph->setIcon(studio_icons::glyph(studio_icons::Mark::Expand));
             expandButton->setDefaultAction(expandGraph);
-            expandButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
+            expandButton->setAccessibleName(expandGraph->text());
             header->addWidget(expandButton);
             frameObject = button("Frame", header, [this]
                                  {if (frameTarget) frameTarget(); });
@@ -1731,10 +1778,31 @@ namespace
             ruleStack->addWidget(scenePage);
             ruleStack->addWidget(codePanel);
             codePanel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
+            codePanel->propName = [this](const QString &value) { return propName(value); };
+            codePanel->append = [this](int i) { pickStep(i, {}, {}, 0, {}, {}, true); };
+            codePanel->reviewRemoval = [this](const Graph &graph, QSet<int> &drop, QString &issue)
+            {
+                if (!codePanel->matches(canvas->graph) || sourceRules != rules() || sourceLayout != scene.nodeLayout)
+                {
+                    issue = "Rule changed. Reopen Edit Code.";
+                    return false;
+                }
+                return Canvas::confirmRemoval(codePanel, graph, drop, "node", issue);
+            };
             codePanel->done = [this]
             {
+                codePanel->clear();
                 ruleStack->setCurrentIndex(0);
-                canvas->setFocus();
+                if (!codeObject.isNull() && selectedProp == codeObject && scope->isTabEnabled(1))
+                {
+                    scope->setCurrentIndex(1);
+                    object->setFocus();
+                }
+                else
+                {
+                    setFocusProxy(canvas);
+                    canvas->setFocus();
+                }
                 if (pendingChanged)
                     pendingChanged();
             };
@@ -1742,20 +1810,29 @@ namespace
             {if(pendingChanged)pendingChanged(); };
             canvas->editCode = [this](int i)
             {
-                if (codePending() || i < 0 || i >= canvas->graph.size())
+                if (i < 0 || i >= canvas->graph.size() || codePending())
                     return;
+                codeObject = scope->currentIndex() == 1 ? selectedProp : QUuid();
+                showSceneRules();
                 canvas->finishEdit();
+                // Keep the launch view intact while the user visits cards in the draft.
+                if (!canvas->shown(i)) explorer->revealForEdit(i);
                 canvas->selected = {i};
                 canvas->refresh();
-                const auto snapshot = encode(canvas->graph);
-                codePanel->save = [this, i, snapshot](bool shared, const QString &source, bool preview) -> QString
+                codePanel->save = [this](int i, bool shared, const std::optional<QString> &source, bool preview) -> QString
                 {
-                    if (snapshot != encode(canvas->graph))
+                    if (!codePanel->matches(canvas->graph) || sourceRules != rules() || sourceLayout != scene.nodeLayout)
                         return "The graph changed. Cancel and reopen Edit Code.";
-                    auto next = canvas->graph;
-                    auto issue = node_code::change(next, i, shared, source, kind);
-                    if (!issue.isEmpty())
-                        return issue;
+                    auto next = codePanel->workingGraph();
+                    QString issue;
+                    // Accept untouched starter code without freezing its value
+                    // in an unnecessary local override.
+                    if (source)
+                    {
+                        issue = node_code::change(next, i, shared, *source, kind);
+                        if (!issue.isEmpty())
+                            return issue;
+                    }
                     QJsonArray rows;
                     int problem = -1;
                     issue = compile(next, kind, rows, &problem);
@@ -1768,16 +1845,29 @@ namespace
                         if (!issue.isEmpty())
                             return issue;
                     }
-                    if (!preview && encode(next) != snapshot)
+                    if (!preview && encode(next) != encode(canvas->graph))
                     {
                         canvas->checkpoint();
+                        const bool structural = encode(canvas->graph) != encode(codePanel->workingGraph());
                         canvas->graph = std::move(next);
+                        if (structural)
+                        {
+                            ++canvas->indexGeneration;
+                            canvas->selected.clear();
+                            if (i >= 0) canvas->selected.insert(i);
+                        }
+                        codePanel->committed(canvas->graph);
                         canvas->refresh();
+                        if (structural && i >= 0) explorer->locate(i);
                     }
                     return {};
                 };
                 ruleStack->setCurrentWidget(codePanel);
-                codePanel->open(canvas->graph, i);
+                setFocusProxy(codePanel);
+                QString from = codeObject.isNull() ? explorer->scopeName() : scope->tabText(1);
+                if (currentRoom && !manifestPath.isEmpty())
+                    from.prepend(QFileInfo(currentRoom()).completeBaseName() + " › ");
+                codePanel->open(canvas->graph, i, kind, from);
             };
             object = new ObjectNodes(source, library);
             object->pasteBehavior = [this](int i, ObjectEvent ev, QUuid id, QJsonArray rows, QJsonArray layout, QJsonObject *plan)
@@ -1970,11 +2060,19 @@ namespace
             object->pickOpenTarget(-1);
             pages->setCurrentIndex(i);
             fitNodeWorkspace(width());
+            frameObject->setVisible(i==1);
             lastAction->setVisible(i==1 && sceneStatus->currentWidget()==sceneAction);
             if(ribbonChanged)ribbonChanged();
             showFeedback();
-            if (i==0) { describeRules(); refreshLibrary(); }
-            frameObject->setVisible(i==1);
+            if (i==0) {
+                describeRules();
+                refreshLibrary();
+                if (ruleStack->currentWidget()==codePanel) {
+                    setFocusProxy(codePanel);
+                    codePanel->setFocus();
+                    return;
+                }
+            }
             if (i==2) flowEditor->refresh();
             if (i==3) {
                 if (!gameSettings->pending()) loadSettings();
@@ -1998,6 +2096,7 @@ namespace
                 auto *tool = new QToolButton;
                 tool->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
                 tool->setDefaultAction(action);
+                tool->setAccessibleName(label);
                 tools.append(tool);
                 bar->addWidget(tool);
                 if (tools.size() > 1)
@@ -2009,6 +2108,29 @@ namespace
             if(adventure)adventure->addHotspot();
             else canvas->append(starterRule()); });
             connect(canvas->start, &QPushButton::clicked, addRule, &QAction::trigger);
+            canvas->appendAction = [this](int i, const QString &op)
+            {
+                if (adventure || i < 0 || i >= canvas->graph.size() || codePending())
+                    return;
+                if (!op.isEmpty() && !stepActions(canvas->graph, i, 0, canvas->catalog).contains(op))
+                {
+                    status->setText("Choose an action available for this branch.");
+                    return;
+                }
+                pickStep(i, {}, {}, 0, op);
+            };
+            auto *append = command("Add Action", [this]
+            {
+                if (!sceneRulesVisible() && revealPanel) revealPanel();
+                showSceneRules();
+                if (ruleStack->currentWidget() == codePanel) { codePanel->addSelected(); return; }
+                canvas->appendAction(canvas->actionTarget(), {});
+            });
+            append->setShortcut(QKeySequence("Shift+Return"));
+            append->setShortcutContext(Qt::WidgetShortcut);
+            canvas->addAction(append);
+            append->setToolTip("Search actions for the selected branch. Select Action or Else to extend just that outcome (Shift+Enter).");
+            append->setStatusTip("Select a trigger, condition or connected outcome in Scene rules.");
             auto *add = new QToolButton;
             add->setText("Add Node");
             add->setPopupMode(QToolButton::InstantPopup);
@@ -2016,10 +2138,14 @@ namespace
             addNodeMenu = menu;
             subgraphsMenu = subgraphMenu;
             add->setMenu(menu);
+            overflow->addMenu(menu);
             bar->addWidget(add);
             tools.append(add);
             auto *erase = command("Delete", [this]
-                                  { canvas->erase(); });
+            {
+                if (ruleStack->currentWidget() == codePanel) codePanel->removeSelected();
+                else canvas->erase();
+            });
             tools.last()->setObjectName("RemoveSceneNode");
             tools.last()->setAccessibleName("Remove Node");
             erase->setToolTip("Remove selected nodes and their unused inputs. Review connected branches before removal.");
@@ -2087,7 +2213,7 @@ namespace
             gridSpacing->setToolTip("Choose spacing for Snap Nodes. Existing positions stay unchanged.");
             setNodeGrid(nodeGrid);
             overflow->addAction(expandGraph);
-            sceneCommands = {addRule, editNode, duplicate, link, erase, save, frameAll, arrange};
+            sceneCommands = {addRule, append, editNode, duplicate, link, erase, save, frameAll, arrange};
             for (auto *a : {editNode, link})
                 a->setStatusTip("Select one scene node.");
             for (auto *a : {duplicate, erase})
@@ -2268,12 +2394,17 @@ namespace
             updatePending();canvas->update(); });
             connect(note, &QLineEdit::editingFinished, note, [note]
                     { note->setProperty("typing", false); });
-            auto *step = new QPushButton("Add Step…");
-            step->setToolTip("Append to this branch now or after a delay. Select Action or Else to extend one outcome.");
+            auto *immediate = new QToolButton;
+            immediate->setDefaultAction(append);
+            immediate->setToolButtonStyle(Qt::ToolButtonTextOnly);
+            immediate->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+            auto *step = new QPushButton("Add Delayed Step…");
+            step->setToolTip("Choose a delay, then search actions for this branch.");
             auto *removeStep = new QPushButton("Remove Node");
             removeStep->setObjectName("RemoveNode");
             connect(removeStep, &QPushButton::clicked, erase, &QAction::trigger);
-            form->addRow(step, removeStep);
+            form->addRow(immediate, removeStep);
+            form->addRow(step);
             auto *removeRule = new QPushButton("Remove Rule…");
             removeRule->setObjectName("RemoveRule");
             form->addRow(removeRule);
@@ -2282,13 +2413,14 @@ namespace
             if(canvas->current()>=0)canvas->removeSelection(canvas->selected,"rule"); });
             connect(step, &QPushButton::clicked, this, [this]
                     {
-            const int i=canvas->current();
+            const int i=canvas->actionTarget();
             if(i<0)return;
             auto *field=new QSpinBox;
             field->setObjectName("NodeStepDelay");
-            field->setRange(0,3600000);
-            inputTool("Add Step","Delay in ms (0 runs immediately)","Choose action…",field,[this,i,valid=graphTarget()](auto *input)->QString{
-                if(!valid() || i!=canvas->current())return "Branch changed. Cancel and select the branch again.";
+            field->setRange(1,3600000);
+            field->setValue(500);
+            inputTool("Add Delayed Step","Delay in ms","Choose action…",field,[this,i,valid=graphTarget()](auto *input)->QString{
+                if(!valid() || i!=canvas->actionTarget())return "Branch changed. Cancel and select the branch again.";
                 if(stepActions(canvas->graph,i,input->value(),canvas->catalog).isEmpty())
                     return "Choose a connected action or an available branch.";
                 pickStep(i,{},QString(),input->value());
@@ -2582,7 +2714,7 @@ namespace
                 propertyStack->setCurrentIndex(enabled ? 1 : 0);
                 canvas->start->setText(enabled ? "Add hotspot…" : "Add Rule");
                 addRule->setText(enabled ? "Add hotspot…" : "Add Rule");
-                for (auto *action : {save, undo, redo, subgraphMenu->menuAction(), duplicate, interfaceAction})
+                for (auto *action : {append, save, undo, redo, subgraphMenu->menuAction(), duplicate, interfaceAction})
                     action->setVisible(!enabled);
                 for (auto *b : {check, applyButton, revertButton})
                     b->setVisible(!enabled);
@@ -2663,7 +2795,10 @@ namespace
                 form->setRowVisible(argument, true);
                 note->setEnabled(i >= 0);
                 note->setText(i < 0 ? QString() : canvas->graph[i].note);
-                step->setEnabled(i >= 0);
+                const int target = canvas->actionTarget();
+                const bool canAppend = target >= 0 && (canvas->graph[target].type < Action || canvas->extendsOutcome(target));
+                append->setEnabled(canAppend);
+                step->setEnabled(canAppend);
                 removeStep->setEnabled(count > 0);
                 removeRule->setEnabled(i >= 0);
                 argument->setPlaceholderText({});
@@ -2962,7 +3097,7 @@ namespace
         }
         void insertAudio(const QString &track, bool effect) override
         {
-            showSceneRules();
+            if (!revealGraph()) return;
             if (!effect)
             {
                 int existing = -1;
@@ -2979,8 +3114,7 @@ namespace
         }
         void insertPreset(const Preset &preset) override
         {
-            showSceneRules();
-            insertGroup(&preset, true);
+            if (revealGraph()) insertGroup(&preset, true);
         }
         bool applyObjectPreset(const Preset &preset) override
         {
@@ -2989,8 +3123,8 @@ namespace
         }
         void showLibrary() override
         {
+            if (!revealGraph()) return;
             side->show();
-            showSceneRules();
             refreshLibrary();
             side->setCurrentWidget(presets);
             presets->search->setFocus();
@@ -3081,8 +3215,7 @@ namespace
         }
         void locateNode(int index, QUuid prop = {}) override
         {
-            showSceneRules();
-            explorer->locate(index, prop);
+            if (revealGraph()) explorer->locate(index, prop);
         }
         bool pending() const override { return dirty || codePending() || gameSettings->pending() || flowEditor->pending(); }
         void setLiveUpdates(bool enabled) override
@@ -3177,16 +3310,17 @@ namespace
         {
             if (index < 0 || index >= canvas->graph.size())
                 return;
-            showSceneRules();
-            canvas->openBranch(index);
+            if (!adventure && (code || canvas->graph[index].op == "code") && !codePending())
+            {
+                canvas->editCode(index);
+                return;
+            }
+            if (!revealGraph()) return;
+            explorer->revealForEdit(index);
             canvas->selected = {index};
             canvas->refresh();
-            if (adventure)
-                canvas->editNode(index);
-            else if (code || canvas->graph[index].op == "code")
-                canvas->editCode(index);
-            else
-                canvas->designer(index);
+            if (adventure) canvas->editNode(index);
+            else canvas->designer(index);
         }
         void reload() override
         {
@@ -3197,7 +3331,9 @@ namespace
         void reloadGraph()
         {
             paths.reset();
+            codePanel->clear();
             ruleStack->setCurrentIndex(0);
+            if (scope->currentIndex()==0) setFocusProxy(canvas);
             kind = scene.tiles ? GameKind::Tiles : scene.arena ? GameKind::Arena
                                                                : GameKind::Room;
             canvas->finishEdit(true);
@@ -3322,7 +3458,7 @@ namespace
             if (codePending())
             {
                 showSceneRules();
-                codePanel->setToolTip("Apply Code or Cancel before saving the graph.");
+                codePanel->report("Apply or Cancel the current draft before saving the graph.");
                 return false;
             }
             object->finishEdit();

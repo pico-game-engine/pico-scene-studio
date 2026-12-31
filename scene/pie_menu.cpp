@@ -34,7 +34,7 @@ class CanvasPie final : public QWidget {
         for (int i = 0; i < this->layout.size(); ++i) {
             const auto cmd = this->layout[i];
             QString label = pieLabel(context,cmd);
-            if ((cmd==PieCommand::Trigger || cmd==PieCommand::Select || cmd==PieCommand::AddAction || cmd==PieCommand::FlowEdit ||
+            if ((cmd==PieCommand::Trigger || cmd==PieCommand::Select || cmd==PieCommand::AddAction || cmd==PieCommand::AddConnected || cmd==PieCommand::FlowEdit ||
                  cmd==PieCommand::NodeDesigner || cmd==PieCommand::EditAsset || cmd==PieCommand::Delete) && actions.value(cmd))
                 label=actions.value(cmd)->text();
             if (selectionCount > 1 && (cmd == PieCommand::Duplicate || cmd == PieCommand::Remove))

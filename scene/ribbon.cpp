@@ -515,10 +515,15 @@ void SceneRibbon::layoutRibbon() {
         // Leave room for the contextual rules group before moving it into More.
         const bool compactGameplay=tab==Gameplay && (!expanded?w<1080:
             w<1150 || (showRules && w<1700 && (g->name=="Audio" || g->name=="Logic" || g->name=="Interface")));
+        // The three creation commands use the same plus icon. Keep them
+        // distinguishable and compact secondary tools before hiding the group.
+        const bool ruleTools=showRules && g->name=="Scene rules";
         auto style=[&](QAbstractButton *button,bool large){
             styleButton(button,large);
-            const bool keepLabel=g->large.contains(button) && w>=(expanded && tab==Adventure?670:expanded?760:960);
-            if(((prefix=="mesh/" && !expanded) || compactGameplay || (tab==Adventure && w<(expanded?(g->name=="Logic"?1050:1530):1550)) || (!prefix.isEmpty() && w<(expanded?690:910))) && !button->icon().isNull() && !keepLabel)
+            const bool keepLabel=(g->large.contains(button) && w>=(expanded && tab==Adventure?670:expanded?760:960)) ||
+                ((ruleTools || g->name=="Nodes") && button->text().startsWith("Add "));
+            const bool compactRules=ruleTools && w<1650 && (w<1450 || button->text()=="Edit Node" || button->text()=="Duplicate Nodes");
+            if(((prefix=="mesh/" && !expanded) || compactGameplay || compactRules || (tab==Adventure && w<(expanded?(g->name=="Logic"?1050:1530):1550)) || (!prefix.isEmpty() && w<(expanded?690:910))) && !button->icon().isNull() && !keepLabel)
                 if(auto *tool=qobject_cast<QToolButton*>(button))tool->setToolButtonStyle(Qt::ToolButtonIconOnly);
         };
         int col=6;

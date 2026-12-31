@@ -241,7 +241,7 @@ void EditorSettings::show(QWidget *parent) const {
     auto *apply=buttons->button(QDialogButtonBox::Apply);
     auto *ok=buttons->button(QDialogButtonBox::Ok);
     ok->setObjectName("SaveSettings");
-    ok->setIcon(editorToolIcon(studio_icons::glyph(Mark::Check).pixmap(32),true));
+    ok->setIcon(studio_icons::glyph(Mark::Check));
     bar->addWidget(buttons);
 
     const auto state=inspect();

@@ -438,6 +438,7 @@ namespace studio_nodes
             cancel.setObjectName("CancelLayers");
             cancel.setIcon(studio_icons::glyph(studio_icons::Mark::Close));
             use.setObjectName("Main");
+            use.setProperty("studioApply",true);
             use.setIcon(studio_icons::glyph(studio_icons::Mark::Check));
             footer->addWidget(&hint, 1);
             footer->addWidget(&cancel);

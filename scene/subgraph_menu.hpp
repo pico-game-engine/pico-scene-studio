@@ -80,16 +80,7 @@ namespace studio_nodes
             if (row < 0)
                 return;
             const auto signature = graph[row].value;
-            QString arg = fn;
-            if (signature.contains('|'))
-            {
-                QStringList defaults;
-                for (auto param : signature.section('|', 1, 1).split(','))
-                    defaults << (param.endsWith(":item") ? "item@Coin" : param.endsWith(":music") ? "music@Loop@125@262.330.392"
-                                                                     : param.endsWith(":fx")      ? "fx@Coin@80@784.1047"
-                                                                                                  : "0");
-                arg += "|" + defaults.join(',') + "|local.result";
-            }
+            const auto arg = subgraphs::callExample(signature);
             if (source < 0)
             {
                 canvas.append(fromRules(QJsonArray{QJsonValue(QJsonArray{"start", "always", "", "call", arg})}));

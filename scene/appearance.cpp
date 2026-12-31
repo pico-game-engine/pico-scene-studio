@@ -66,6 +66,7 @@ void applyTheme(int index) {
         QTabBar#DockTabs::tab:hover:!selected { background:%3; }
         QTabBar#DockTabs:focus { border:1px solid %5; }
         QTabBar#CommandTabs::tab { background:%2; color:%1; padding:2px 12px; border-bottom:2px solid transparent; }
+        QTabBar#CommandTabs QToolButton { padding:0px; }
         QTabBar#CommandTabs::tab:selected { border-bottom-color:%5; font-weight:bold; }
         QTabBar#CommandTabs::tab:hover { background:%4; }
         QFrame#CommandDivider { background:%7; border:none; }
@@ -100,7 +101,11 @@ void applyTheme(int index) {
         QDialog#EditorSettings QToolButton:disabled { background:transparent; }
         QDialog#EditorSettings QComboBox:focus, QDialog#EditorSettings QSpinBox:focus,
         QDialog#EditorSettings QToolButton:focus { border-color:%5; }
-        QPushButton#SaveSettings { background:%5; color:%6; border-color:%5; font-weight:bold; }
+        /* WinLayout puts Reject immediately before Apply, independent of the host style. */
+        QDialogButtonBox[studioDraft="true"] { button-layout:0; }
+        QPushButton[studioApply="true"]:enabled { background:%5; color:%6; border-color:%5; }
+        QPushButton[studioApply="true"]:enabled:focus,QPushButton[studioApply="true"]:enabled:hover { border-color:%1; }
+        QPushButton#SaveSettings { font-weight:bold; }
         QPushButton#SaveSettings:focus, QPushButton#SaveSettings:hover { border-color:%1; }
         QToolButton#PanelButton { padding:2px; }
         QToolButton#PanelButton:hover { background:%5; color:%6; }

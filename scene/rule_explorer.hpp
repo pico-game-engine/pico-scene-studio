@@ -178,7 +178,7 @@ class RuleExplorer final : public QWidget {
     QToolButton *back=new QToolButton,*forward=new QToolButton,*overview=new QToolButton,*browse=new QToolButton;
     QGridLayout *layout=new QGridLayout(this);
     quint64 generation=0;
-    struct Location { int node=-1; QUuid prop; bool definition=false; };
+    struct Location { int node=-1; QUuid prop; bool definition=false; QString query; };
     Location current;
     QList<Location> past,future;
     QHash<int,Canvas::Camera> views;
@@ -219,6 +219,21 @@ class RuleExplorer final : public QWidget {
         return visible;
     }
     void updatePath() {
+        QString previous;
+        if(!past.isEmpty()) {
+            const auto &last=past.last();
+            if(last.node<0)previous="Overview";
+            else if(last.node<canvas.graph.size()) {
+                const auto row=rows.value(last.node);
+                previous=row?row->text(0).section(" · ",0,0).simplified():caption(canvas.graph.at(last.node).op);
+                if(last.definition)previous=subgraphs::owner(canvas.graph,last.node)+" › "+previous;
+            }
+        }
+        const QString label=previous.isEmpty()?QString("Back"):"Back to "+previous;
+        back->setText(fontMetrics().elidedText(label,Qt::ElideRight,145));
+        back->setToolTip(label+" (Alt+Left)");
+        back->setAccessibleName(label);
+        back->setToolButtonStyle(width()>=820?Qt::ToolButtonTextBesideIcon:Qt::ToolButtonIconOnly);
         const auto fn=subgraphs::owner(canvas.graph,current.node);
         path->setVisible(current.definition && !fn.isEmpty() && width()>=390 && !browse->isChecked());
         if(fn.isEmpty())return;
@@ -326,15 +341,17 @@ class RuleExplorer final : public QWidget {
     void navigate(Location next,bool record=true,bool clearSearch=true) {
         canvas.finishEdit();
         remember();
+        current.query=search->text();
         if (record && (current.node!=next.node || current.prop!=next.prop || current.definition!=next.definition)) {
             if (past.size()>=100) past.removeFirst();
             past.append(current);
             future.clear();
         }
-        const bool filterChanged=next.prop!=current.prop || (clearSearch && !search->text().isEmpty());
+        if(!clearSearch)next.query=current.query;
+        const bool filterChanged=next.prop!=current.prop || next.query!=current.query;
         current=next;
         if (current.node>=0 && !index.branch(current.node).props.contains(current.prop)) current.prop={};
-        if (clearSearch) {QSignalBlocker guard(search);search->clear();}
+        if (search->text()!=next.query) {QSignalBlocker guard(search);search->setText(next.query);}
         selectTab();
         if (filterChanged || current.prop!=next.prop) populate();
         else highlight();
@@ -352,6 +369,7 @@ class RuleExplorer final : public QWidget {
     }
     void travel(QList<Location> &from,QList<Location> &to) {
         if (from.isEmpty()) return;
+        current.query=search->text();
         to.append(current);
         navigate(from.takeLast(),false);
     }
@@ -492,8 +510,15 @@ public:
             add("Show in graph",[this,item]{activate(item);});
             const int i=item->data(0,Qt::UserRole).toInt();
             if(i<0 || i>=canvas.graph.size()) return;
+            if(canvas.appendAction && (canvas.graph[i].type<Action || canvas.extendsOutcome(i)))
+                add("Add Action",[this,i,id=canvas.graph.at(i).id]{
+                    if(i<canvas.graph.size() && canvas.graph.at(i).id==id)canvas.appendAction(i,{});
+                });
             if(canvas.editCode)add("Edit Code",[this,i,id=canvas.graph.at(i).id]{
                 if(i<canvas.graph.size() && canvas.graph.at(i).id==id)canvas.editCode(i);
+            });
+            add("Remove Node",[this,i,id=canvas.graph.at(i).id]{
+                if(i<canvas.graph.size() && canvas.graph.at(i).id==id)canvas.removeSelection({i});
             });
             add("Remove Rule…",[this,i,id=canvas.graph.at(i).id]{
                 if(i<canvas.graph.size() && canvas.graph.at(i).id==id)canvas.removeSelection({i},"rule");
@@ -576,6 +601,15 @@ public:
         projectQuery->selectAll();
     }
     QUuid activeProp() const {return current.prop;}
+    QString scopeName() const {
+        return current.prop.isNull()?QString("Scene rules"):tabs->tabText(tabs->currentIndex());
+    }
+    void revealForEdit(int node) {
+        if(node==current.node && canvas.shown(node))return;
+        const bool sameScope=index.branch(node).props.contains(current.prop) || current.prop.isNull();
+        navigate({node,current.prop,current.definition && activeFunction()==subgraphs::owner(canvas.graph,node)},
+                 true,!sameScope || !rows.contains(node));
+    }
     QString activeFunction() const {return subgraphs::owner(canvas.graph,current.node);}
     void locate(int node,QUuid prop={},bool definition=false) {
         if (node<0 || node>=canvas.graph.size()) {canvas.frameAll();return;}

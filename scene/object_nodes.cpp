@@ -150,8 +150,12 @@ ObjectNodes::ObjectNodes(const Scene &source, const Library &assets) : scene(sou
                                             : op == "denied"    ? "Denied"
                                                                 : "Contact");
         b->setAccessibleName(b->text() + " actions");
-        b->setToolTip(studio_hints::operation(op) + " Add a sound, music or another action.");
-        b->setPopupMode(QToolButton::InstantPopup);
+        b->setToolTip(studio_hints::operation(op) + " Click to search actions. Use the arrow for quick actions and linked rules.");
+        b->setPopupMode(QToolButton::MenuButtonPopup);
+        connect(b, &QToolButton::clicked, this, [this, op] {
+            if (addOutcome && index >= 0 && index < scene.objects.size())
+                addOutcome(scene.objects[index].id, op, {}, {});
+        });
         auto *popup = new QMenu(b);
         b->setMenu(popup);
         connect(popup, &QMenu::aboutToShow, this, [this, popup, op]

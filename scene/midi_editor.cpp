@@ -787,7 +787,7 @@ class Sequencer : public Editor, private Transport {
         layout.addWidget(&info);
         auto &buttons=dialog.control<QDialogButtonBox>(QDialogButtonBox::Cancel);
         auto *clear=buttons.addButton("Clear range",QDialogButtonBox::DestructiveRole);
-        auto *apply=buttons.addButton("Apply ramp",QDialogButtonBox::AcceptRole);
+        auto *apply=buttons.addButton("Apply ramp",QDialogButtonBox::ApplyRole);
         apply->setObjectName("LaneApply");
         layout.addWidget(&buttons);
         auto input=[=,&control,&smooth] {

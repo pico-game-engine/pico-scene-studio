@@ -534,7 +534,15 @@ MotionPanel::MotionPanel(const Obj &room,QWidget *canvas,std::function<QString(O
     layout->addStretch();
     root->addWidget(d->message=new QLabel);
     d->message->setWordWrap(true);d->message->setTextFormat(Qt::PlainText);
-    root->addLayout(pair(button("Apply",[this]{
+    auto *footer=new QHBoxLayout;
+    root->addLayout(footer);
+    footer->addStretch();
+    footer->addWidget(button("Cancel",[this]{
+        d->cancelDrag();d->ready=false;
+        if(!d->settingsKey.isEmpty())d->settings.remove(d->settingsKey);
+        d->leave();
+    }));
+    footer->addWidget(button("Apply",[this]{
         d->cancelDrag();
         if(d->base!=d->target()){d->save();return;}
         auto result=d->room;
@@ -543,11 +551,7 @@ MotionPanel::MotionPanel(const Obj &room,QWidget *canvas,std::function<QString(O
         if(issue.isEmpty())issue=d->apply(result);
         if(!issue.isEmpty()){d->message->setText(issue);d->message->show();return;}
         d->base=d->target();d->save();d->leave();
-    }),button("Cancel",[this]{
-        d->cancelDrag();d->ready=false;
-        if(!d->settingsKey.isEmpty())d->settings.remove(d->settingsKey);
-        d->leave();
-    })));
+    }));
     connect(d->mode,&QComboBox::currentIndexChanged,this,[this,stack](int n){
         d->cancelDrag();stack->setCurrentIndex(n);d->refreshClip();
         d->index=n==1?d->points().size()-1:d->areas().size()-1;d->sync();

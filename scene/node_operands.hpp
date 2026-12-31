@@ -4,6 +4,7 @@
 #include <functional>
 
 namespace logic::node_code {
+QString operandIssue(const QString &,const QString &);
 using OperandMap=std::function<QString(Type,const QString &,const QString &)>;
 void mapCode(Node &node,const QString &body,GameKind kind,const OperandMap &fn);
 }

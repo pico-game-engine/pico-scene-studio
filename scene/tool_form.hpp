@@ -18,6 +18,7 @@
 // The editor owns the dock. Each tool owns its controls and working copy until
 // its tab is accepted or cancelled, even when another tab has focus.
 class ToolShelf final : public QTabWidget {
+    static void pinDraftButtons(QDialog *tool);
 public:
     CanvasPanel *panel;
     explicit ToolShelf(QMainWindow *host,QString title="Tools",QString id="ToolPanel") {
@@ -59,6 +60,7 @@ public:
         page->setFrameShape(QFrame::NoFrame);
         page->setWidgetResizable(true);
         tool->setParent(page,Qt::Widget);
+        pinDraftButtons(tool);
         page->setWidget(tool);
         auto *close=new QToolButton;
         close->setObjectName("PanelButton");
@@ -82,7 +84,8 @@ public:
             if(!host || !tool->isVisible()) return;
             auto *dock=qobject_cast<QDockWidget*>(panel->parentWidget());
             if(!dock || !(host->dockWidgetArea(dock)&(Qt::LeftDockWidgetArea|Qt::RightDockWidgetArea))) return;
-            int width=qMin(host->width()*2/3,tool->minimumSizeHint().width()+32);
+            const int content=qMax(tool->minimumSizeHint().width(),tool->property("draftWidth").toInt());
+            int width=qMin(host->width()*2/3,content+32);
             if(width>panel->width()) panel->restoreDockExtent({width,panel->height()});
         });
     }

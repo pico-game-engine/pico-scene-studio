@@ -102,6 +102,11 @@ class Canvas final : public QWidget, public audio_studio::ClipTarget {
     std::function<void(TriggerRequest,std::optional<Preset>)> configureTrigger;
     std::function<void()> changed;
     std::function<void(int)> designer,editCode;
+    std::function<void(int,QString)> appendAction;
+    bool extendsOutcome(int i) const {
+        return appendAction && !chain && i>=0 && i<graph.size() &&
+               graph[i].type>=Action && graph[i].input>=0;
+    }
     std::function<ValueChoices(int)> choices;
     std::function<void(int)> newName;
     void selectValue(int i,const QString &value) {
@@ -214,6 +219,24 @@ class Canvas final : public QWidget, public audio_studio::ClipTarget {
         refresh();
     }
     int current() const { return selected.size()==1 ? *selected.begin() : -1; }
+    // Add Rule selects the complete path. Accept it only when every selected
+    // node belongs to a single, unambiguous outcome.
+    int actionTarget() const {
+        if(selected.size()<=1)return current();
+        int outcome=-1;
+        for(int i:selected) {
+            if(i<0 || i>=graph.size())return -1;
+            if(graph[i].type<Action)continue;
+            if(outcome>=0)return -1;
+            outcome=i;
+        }
+        int i=outcome;
+        for(int count=0;count<selected.size();++count) {
+            if(i<0 || i>=graph.size() || !selected.contains(i))return -1;
+            i=graph[i].input;
+        }
+        return i<0?outcome:-1;
+    }
     void checkpoint() { if (!eventTools && !chain) checkpoint(graph); }
     void checkpoint(const Graph &before) {
         if (undo.size()>=60) undo.removeFirst();
@@ -284,12 +307,16 @@ class Canvas final : public QWidget, public audio_studio::ClipTarget {
         return true;
     }
     void insertBlock(Type type,const QString &op) {
-        const int source=current();
+        const int source=type==Action?actionTarget():current();
         const auto pos=source>=0 ? graph[source].pos+QPointF(222,0) :
             world(rect().center())-QPointF(widthNode/2,heightNode/2);
         addNode(type,op,freePosition(pos),source);
     }
     void addNode(Type type, QString op, QPointF pos, int source, bool upstream=false) {
+        if(!upstream && type==Action && extendsOutcome(source)) {
+            appendAction(source,op);
+            return;
+        }
         if(op=="watch" && configureTrigger) {
             configureTrigger({{},-1,upstream?source:-1,pos},{});
             return;
@@ -633,13 +660,16 @@ class Canvas final : public QWidget, public audio_studio::ClipTarget {
     int dropTarget(const DropGuide &g,QPointF pixel) const {
         return !g.clip.isEmpty() && !eventTools?valueTarget(world(pixel)):hit(world(pixel));
     }
+    bool canDropBlock(int i,Type type) const {
+        return i<0 || accepts(graph[i].type,type) || (type==Action && extendsOutcome(i));
+    }
     QString dropIssue(const DropGuide &g,int i) const {
         if(chain) {
             if(g.op!="hotspot" && i<0 && current()<0)return "Choose an action or drop on a step";
         } else if(eventTools) {
             if(!eventTools->clipPort || !eventTools->clipPort(-1))return "No available object outcome";
         } else if(!g.clip.isEmpty())return clipTargetIssue(graph,i,g.clip);
-        else if(i>=0 && g.block>=0 && !accepts(graph[i].type,Type(g.block)))
+        else if(g.block>=0 && !canDropBlock(i,Type(g.block)))
             return "Drop on a compatible output or empty space";
         return {};
     }
@@ -749,7 +779,7 @@ private:
         const auto pt=world(e->position());
         if(copy.block>=0) {
             const int i=hit(pt);
-            if(i>=0 && !accepts(graph[i].type,Type(copy.block))) {report("Drop on a compatible output or empty space.");return;}
+            if(!canDropBlock(i,Type(copy.block))) {report("Drop on a compatible output or empty space.");return;}
             if(copy.op=="watch" && configureTrigger) {
                 configureTrigger({copy.triggerKind,-1,-1,freePosition(pt)},copy);
                 e->acceptProposedAction();
@@ -784,6 +814,23 @@ private:
     int hit(QPointF p) const {
         for (int i=graph.size()-1;i>=0;--i)
             if (shown(i) && QRectF(graph[i].pos,QSizeF(widthNode,heightNode)).contains(p)) return i;
+        return -1;
+    }
+    // Keep the value diamond, socket and breakpoint hit areas free. Notes and
+    // live diagnostics keep their existing space under the card.
+    bool hasShortcuts(int i) const {
+        return editCode && !chain && !eventTools && zoom>=.75 && !live.contains(i) &&
+               graph[i].note.isEmpty() && !wiring && valueWire<0 && !moving;
+    }
+    static QRectF shortcutBox(bool add) { return {add?2.:96.,92,68,16}; }
+    int shortcutAt(QPointF point,bool &add) const {
+        if(!editCode || miniature())return -1;
+        for(int i=graph.size()-1;i>=0;--i) {
+            if(!shown(i) || !hasShortcuts(i))continue;
+            const auto local=point-graph[i].pos;
+            add=shortcutBox(true).contains(local);
+            if((add && extendsOutcome(i)) || shortcutBox(false).contains(local))return i;
+        }
         return -1;
     }
     void paintEvent(QPaintEvent *) override {
@@ -933,6 +980,18 @@ private:
                     p.setPen(color);
                 }
                 p.drawText(QRect(116,0,38,28),Qt::AlignRight|Qt::AlignVCenter,QString("#%1").arg(generatorGraph?i:chain?i+1:order));
+            }
+            if(hasShortcuts(i) && !drag) {
+                for(bool add:{true,false}) {
+                    if(add && !extendsOutcome(i))continue;
+                    const auto area=shortcutBox(add);
+                    const bool hot=underMouse() && area.contains(pt-n.pos);
+                    p.setPen(hot ? QColor("#83f3c1") : QColor("#435c67"));
+                    p.setBrush(hot ? QColor("#21463f") : QColor("#1d2b35"));
+                    p.drawRoundedRect(area,4,4);
+                    p.setPen(add ? QColor("#83f3c1") : QColor("#c2d6e5"));
+                    p.drawText(area,Qt::AlignCenter,add ? "+ Action" : "</> Code");
+                }
             }
             if(!n.note.isEmpty() && !live.contains(i)) {
                 p.setPen(QColor("#ffcf83"));
@@ -1108,6 +1167,7 @@ private:
     void connectNode(int i,bool fromRibbon=false) {
         if(chain){chain->add(i);return;}
         if(i<0 || i>=graph.size() || eventTools)return;
+        if(extendsOutcome(i)){appendAction(i,{});return;}
         if(fromRibbon)last=rect().center();
         // An action has no output. Branch from its source or fill a missing input.
         const bool branch=graph[i].type>=Action && graph[i].input>=0;
@@ -1209,7 +1269,8 @@ private:
         if (!eventTools && i>=0) {
             actions[C::Frame]=commands.addAction("Frame",this,[this,i]{focusNode(i);});
             actions[C::Duplicate]=commands.addAction("Duplicate",this,&Canvas::duplicateNodes);
-            actions[C::AddConnected]=commands.addAction("Add Connected",this,[this,i]{connectNode(i);});
+            actions[C::AddConnected]=commands.addAction(extendsOutcome(i)?"Add Action":"Add Connected",this,
+                [this,i,id=graph[i].id]{if(i<graph.size() && graph[i].id==id)connectNode(i);});
         } else if (!eventTools) {
             actions[C::AddRule]=commands.addAction("Add Rule",this,[this,point]{addRuleAt(point);});
             actions[C::Trigger]=commands.addAction("Trigger",this,[this,point]{addAt(Trigger,point);});
@@ -1290,6 +1351,12 @@ private:
             return;
         }
         if (index<0) {
+            bool add=false;
+            const int target=shortcutAt(pt,add);
+            if(target>=0 && e->modifiers()==Qt::NoModifier) {
+                if(add)appendAction(target,{});else editCode(target);
+                return;
+            }
             selected.clear();
             const auto frames=groupFrames();
             for (auto it=frames.cbegin();it!=frames.cend();++it) {
@@ -1329,7 +1396,8 @@ private:
         } else if (!wiring && valueWire<0 && !boxing) {
             const auto pt=world(last);
             const int i=hit(pt);
-            const bool field=i>=0 && (operationBox(i).contains(pt-graph[i].pos) ||
+            bool add=false;
+            const bool field=i<0 ? shortcutAt(pt,add)>=0 : (operationBox(i).contains(pt-graph[i].pos) ||
                 (hasField(i) && valueBox.contains(pt-graph[i].pos)));
             setCursor(miniature() && i>=0 ? Qt::PointingHandCursor : valuePort(pt)>=0 || port(pt,true)>=0 || port(pt,false)>=0 ? Qt::CrossCursor :
                       field ? Qt::PointingHandCursor : i>=0 ? Qt::OpenHandCursor : Qt::ArrowCursor);
@@ -1387,6 +1455,11 @@ private:
                 "Drag headers to arrange. Select to edit, click a socket to add a child or drag a wire to change parent. Right-click or Shift+F10 for commands.");
             if(chain)return studio_hints::show(this,help,i<0?"Action nodes":graph[i].op,
                 (i<0?QString():graph[i].value+"\n")+"Drag headers to arrange. Click a field to edit or a socket to add a step. Drag a wire to reorder compatible steps. Right-click or Shift+F10 for commands.");
+            bool add=false;
+            if(i<0 && shortcutAt(pt,add)>=0)
+                return studio_hints::show(this,help,add?"Add Action":"Edit Code",
+                    add?"Search actions for this outcome. Shift+Enter extends the selection.":
+                        "Open the rule, its code and available variables and functions.");
             if(i<0) return studio_hints::show(this,help,eventTools?"Object Nodes":"Scene rules",
                 eventTools?"Right-click or press Shift+F10 to add a trigger or action.":"Use Add Node to create a rule. Drag a connection to empty space for compatible nodes.");
             const auto &n=graph[i];

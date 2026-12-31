@@ -266,9 +266,9 @@ public:
             message(issue.isEmpty()?"Scene saved":issue);
         };
         if(allowOnce)once=button(bottom,"Play once && save",[save]{save(true);});
+        auto *close=button(bottom,"Cancel",cancel);
         apply=button(bottom,label,[save]{save(false);});
         apply->setObjectName("PublishArrangement");
-        auto *close=button(bottom,"Cancel",cancel);
         for(auto pair:{qMakePair(QKeySequence(QKeySequence::Undo),undo),qMakePair(QKeySequence(QKeySequence::Redo),redo),qMakePair(QKeySequence(Qt::Key_Escape),close)}) {
             auto *key=new QShortcut(pair.first,this);
             key->setContext(Qt::WidgetWithChildrenShortcut);

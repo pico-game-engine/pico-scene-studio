@@ -3,6 +3,8 @@
 #include "command_strip.hpp"
 #include <QApplication>
 #include <QEvent>
+#include <QDialogButtonBox>
+#include "appearance.hpp"
 #include <QPointer>
 #include <QPainterPath>
 
@@ -206,7 +208,7 @@ QIcon commandIcon(QString text) {
         };
         auto mark=[&](QString names,M m){bind(names,glyph(m));};
         auto asset=[&](QString names,I i){bind(names,author::icon(i));};
-        mark("Add|Add Rule|Add Node|Add Connected|Add Button|Add keyframe|Add layer|Add Slice|Add transition|Insert Group|Add event",M::Add);
+        mark("Add|Add Rule|Add Action|Add Node|Add Connected|Add Button|Add keyframe|Add layer|Add Slice|Add transition|Insert Group|Add event",M::Add);
         mark("Apply|Apply tool|Apply transform|Apply UV transform|Check project|Check|Check rules|Check UVs|Finish|OK|Use preset|Use on prop|Keep existing frames|Assign|Assign to Slice|Set value|Update part",M::Check);
         mark("Search|Search commands",M::Search);
         mark("Ribbon",M::Ribbon);
@@ -318,7 +320,21 @@ class ButtonIcons final : public QObject {
     using QObject::QObject;
     bool eventFilter(QObject *obj,QEvent *event) override {
         if(event->type()!=QEvent::Polish)return false;
+        if(auto *box=qobject_cast<QDialogButtonBox*>(obj)) {
+            for(auto *button:box->buttons())if(box->buttonRole(button)==QDialogButtonBox::ApplyRole) {
+                box->setProperty("studioDraft",true);
+                button->setProperty("studioApply",true);
+            }
+            return false;
+        }
         auto *b=qobject_cast<QAbstractButton*>(obj);
+        if(auto *push=qobject_cast<QPushButton*>(b)) {
+            if(push->text()=="Apply" || push->property("studioApply").toBool()) {
+                push->setProperty("studioApply",true);
+                if(push->text().startsWith("Apply"))
+                    push->setIcon(editorToolIcon(glyph(Mark::Check).pixmap(32),true));
+            }
+        }
         if(!b || !b->icon().isNull())return false;
         auto *tool=qobject_cast<QToolButton*>(b);
         if(!tool && !qobject_cast<QPushButton*>(b))return false;

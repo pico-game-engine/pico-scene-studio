@@ -1,5 +1,6 @@
 #pragma once
 #include <QMenu>
+#include <QItemSelectionModel>
 #include <QShortcut>
 #include <QPersistentModelIndex>
 #include <functional>
@@ -7,11 +8,16 @@
 // Keep menus attached to the row under the pointer. The model can be
 // repopulated during the nested popup event loop, e.g. by automatic checks.
 template<class View, class Populate>
-void itemShortcuts(View *view, Populate populate) {
-    auto show=[view,populate](QPoint point) {
+void itemShortcuts(View *view, Populate populate, bool keepSelection=false) {
+    auto show=[view,populate,keepSelection](QPoint point) {
         auto *item=view->itemAt(point);
         if(!item) return;
-        view->setCurrentItem(item);
+        // A context click within an existing batch acts on that batch.
+        // Clicking an unselected item targets only the item under the pointer.
+        if(keepSelection)
+            view->selectionModel()->setCurrentIndex(view->indexAt(point),
+                item->isSelected()?QItemSelectionModel::NoUpdate:QItemSelectionModel::ClearAndSelect);
+        else view->setCurrentItem(item);
         QPersistentModelIndex index(view->currentIndex());
         auto *menu=new QMenu(view);
         menu->setAttribute(Qt::WA_DeleteOnClose);

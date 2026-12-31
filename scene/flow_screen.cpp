@@ -218,11 +218,12 @@ void editScreen(QWidget *parent,const QJsonObject &screen,GameDisplay display,st
         hint->setWordWrap(true);panel->addWidget(hint);
     }
     panel->addStretch();
-    auto *buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
-    buttons->button(QDialogButtonBox::Ok)->setText("Apply");
+    auto *buttons=new QDialogButtonBox(QDialogButtonBox::Apply|QDialogButtonBox::Cancel);
+    auto *commit=buttons->button(QDialogButtonBox::Apply);
+    commit->setDefault(true);
     outer->addWidget(buttons);
     QObject::connect(buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);
-    QObject::connect(buttons,&QDialogButtonBox::accepted,&d,[view,&d]{
+    QObject::connect(commit,&QPushButton::clicked,&d,[view,&d]{
         const auto lines=view->node["title"].toString().split('\n');
         if (lines.size()>32 || std::any_of(lines.begin(),lines.end(),[](QString s){return s.size()>32;})) {
             QMessageBox::warning(&d,"Credits","Use up to 32 lines with up to 32 characters each.");return;

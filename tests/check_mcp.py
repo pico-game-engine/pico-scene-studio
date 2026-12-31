@@ -205,6 +205,16 @@ def node_code(folder):
         )
 
     assert before["nodes"][2]["builtInCode"] == "add(value)"
+    view = call("graph.open_editor", index=2, editCode=True, preview=True)
+    assert view["location"] == "#1 Add to counter"
+    assert view["source"] == "coins += 1" and "coins=1" in view["rulePreview"]
+    examples = {entry["label"]: entry["code"] for entry in view["choices"]}
+    assert examples["coins"] == "coins += 1"
+    assert examples["chime()"] == "chime()"
+    assert examples["player.health"] == "if player.health < 25:\n    pass"
+    update(2, code=examples["player.health"].replace("pass", examples["chime()"]), preview=True)
+    call("graph.open_editor", True, index=999, editCode=True, preview=True)
+    assert call("graph.list") == before
     update(2, True, code="import os")
     update(2, True, code="message(123)", codeScope="project")
     update(2, True, code="original()", resetCode=True)
@@ -214,6 +224,9 @@ def node_code(folder):
     update(2, codeScope="level", code="coins += 3")
     script = "if player.health < 25:\n    coins += 50\nelse:\n    coins += 10"
     update(5, code=script)
+    for i, body in [(2, "coins += 3"), (5, script)]:
+        view = call("graph.open_editor", nodeId=before["nodes"][i]["nodeId"], editCode=True, preview=True)
+        assert view["source"] == body
     draft = update(2, codeScope="level", code="coins += 4", preview=True)
     assert draft["affectedNodeIds"] == [before["nodes"][2]["nodeId"]]
     current = call("graph.list")
@@ -249,7 +262,18 @@ def node_code(folder):
     step = call(
         "graph.add_step", revision=call("studio.status")["revision"], index=0, op="code"
     )
-    assert call("graph.list")["nodes"][step["index"]]["op"] == "code"
+    added = call("graph.list")
+    assert added["nodes"][step["index"]]["op"] == "code"
+    ids = [step["nodeId"], added["nodes"][2]["nodeId"]]
+    removal = dict(nodeIds=ids, revision=added["revision"])
+    call("graph.remove", True, nodeIds=ids + ["missing"], revision=added["revision"])
+    plan = call("graph.remove", preview=True, **removal)
+    assert set(ids).issubset(plan["removedNodeIds"]) and len(plan["removedNodeIds"]) == 4
+    assert call("graph.list") == added
+    call("graph.remove", **removal)
+    assert call("graph.list")["nodes"] == plan["nodes"]
+    call("studio.undo", revision=call("studio.status")["revision"])
+    assert call("graph.list")["nodes"] == added["nodes"]
     preview = call(
         "graph.update_node",
         revision=call("studio.status")["revision"],
@@ -1321,6 +1345,16 @@ def routed_callbacks(folder, edit):
     rule("function:credit", "add", "coins=1")
     rule("signal:unused", "message", "Unrelated")
     edit("graph.apply", nodes=nodes)
+    choices = call("graph.open_editor", index=3, editCode=True, preview=True)["choices"]
+    examples = {entry["label"]: entry["code"] for entry in choices}
+    assert examples["reward"] == 'call("reward|0|local.result")'
+    assert "outer" not in examples and "Unrelated" not in examples
+    assert "observed" in examples and "arg.n" in examples
+    choices = call("graph.open_editor", index=7, editCode=True, preview=True)["choices"]
+    examples = {entry["label"]: entry["code"] for entry in choices}
+    assert examples["arg.n"] == 'return("arg.n")' and "pass" not in examples
+    call("graph.update_node", index=7, code=examples["arg.n"], preview=True,
+         revision=call("studio.status")["revision"])
     edit(
         "graph.route_result",
         index=3,

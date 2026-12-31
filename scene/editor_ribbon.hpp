@@ -359,7 +359,10 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
         graph->action(action);
     }
     auto *rules=ribbon->group(R::Gameplay,"Scene rules");
-    for(auto *a:nodeEditor->sceneCommands)rules->action(a,a->text()=="Delete"?"Delete Nodes":QString());
+    for(auto *a:nodeEditor->sceneCommands) {
+        if(a->text()=="Add Action")indexCommand(a,"Gameplay › Add Action");
+        rules->action(a,a->text()=="Delete"?"Delete Nodes":QString());
+    }
     auto *game=ribbon->group(R::Gameplay,"Game");
     game->action(cmd.flow,{},viewportIcon(ViewportIcon::Flow));
     game->action(cmd.gameSettings,{},viewportIcon(ViewportIcon::Hud));

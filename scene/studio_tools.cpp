@@ -26,6 +26,45 @@
 #include <QStandardPaths>
 #include <QUuid>
 #include <QVBoxLayout>
+#include <algorithm>
+
+// Keep the dialog, its controls and all signal connections alive together.
+// Only split a top-level form. Workspaces with their own nested bars manage them.
+void ToolShelf::pinDraftButtons(QDialog *tool)
+{
+    auto *layout = tool->layout();
+    if (!layout) return;
+    const auto boxes = tool->findChildren<QDialogButtonBox *>(QString(), Qt::FindDirectChildrenOnly);
+    for (auto *box : boxes)
+    {
+        if (layout->indexOf(box) < 0 || !box->button(QDialogButtonBox::Cancel)) continue;
+        const auto buttons = box->buttons();
+        if (std::none_of(buttons.begin(), buttons.end(), [box](auto *b) {
+            return box->buttonRole(b) == QDialogButtonBox::ApplyRole;
+        })) continue;
+
+        layout->removeWidget(box);
+        auto *fields = new QWidget;
+        fields->setLayout(layout);
+        auto *scroll = new QScrollArea;
+        scroll->setObjectName("DraftFields");
+        scroll->setFrameShape(QFrame::NoFrame);
+        scroll->setWidgetResizable(true);
+        scroll->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
+        scroll->setWidget(fields);
+        // Keep the shelf's initial width estimate based on the actual fields.
+        tool->setProperty("draftWidth", fields->minimumSizeHint().width());
+        auto *outer = new QVBoxLayout(tool);
+        outer->setContentsMargins(0, 0, 0, 0);
+        outer->setSpacing(0);
+        outer->addWidget(scroll, 1);
+        auto *footer = new QHBoxLayout;
+        footer->setContentsMargins(5, 3, 5, 4);
+        footer->addWidget(box);
+        outer->addLayout(footer);
+        return;
+    }
+}
 
 namespace
 {

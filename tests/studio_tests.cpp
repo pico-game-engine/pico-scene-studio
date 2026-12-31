@@ -8,6 +8,7 @@
 #include "score.hpp"
 #include "midi_ports.hpp"
 #include "node_canvas.hpp"
+#include "node_code_panel.hpp"
 #include "pie_layout.hpp"
 #include "event_dialog.hpp"
 #include <QPlainTextEdit>
@@ -200,6 +201,14 @@ struct StudioTest
         auto *box = form->findChild<QDialogButtonBox *>();
         auto *apply = box->button(QDialogButtonBox::Apply);
         auto *cancel = box->button(QDialogButtonBox::Cancel);
+        auto *fields = form->findChild<QScrollArea *>("DraftFields");
+        CHECK(fields && fields->isAncestorOf(grid) && !fields->isAncestorOf(box));
+        QTest::qWait(35);
+        const auto footer = apply->mapTo(form, QPoint());
+        fields->verticalScrollBar()->setValue(fields->verticalScrollBar()->maximum());
+        CHECK(apply->mapTo(form, QPoint()) == footer && cancel->x() < apply->x());
+        CHECK(apply->property("studioApply").toBool() && !cancel->property("studioApply").toBool());
+        CHECK(!apply->visibleRegion().isEmpty() && !cancel->visibleRegion().isEmpty());
         QPushButton *loop = nullptr;
         for (auto *b : form->findChildren<QPushButton *>())
             if (b->text() == "Loop bar")
@@ -1840,8 +1849,88 @@ struct StudioTest
             QTest::qWait(20);
             CHECK(panel->isVisible() && canvas->current() == 5 && scope->currentIndex() == 0);
         };
+        auto *branches = panel->findChild<QListWidget *>("CodeBranches");
+        auto *search = panel->findChild<QLineEdit *>("CodeSearch");
+        auto *tabs = panel->findChild<QTabBar *>("CodePanes");
+        CHECK(branches && search && tabs && panel->findChild<QListWidget *>("CodeChoices"));
+        canvas->restore(studio_nodes::Canvas::Camera{1, graph[2].pos + QPointF(130, 103)});
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, canvas->rect().center());
+        QTest::qWait(20);
+        CHECK(panel->isVisible() && canvas->current() == 2 && !tabs->isVisible());
+        host->resize(345, 470);
+        QTest::qWait(20);
+        CHECK(tabs->isVisible() && editor->isVisible());
+        auto *applyCode = panel->findChild<QPushButton *>("ApplyCode");
+        auto *cancelCode = panel->findChild<QPushButton *>("CancelCode");
+        auto *from = panel->findChild<QLabel *>("CodeOrigin");
+        CHECK(from && from->accessibleName().contains("#1 ") && applyCode && cancelCode);
+        const auto position = applyCode->pos();
+        for (int page : {0, 2, 1})
+        {
+            tabs->setCurrentIndex(page);
+            QTest::qWait(15);
+            CHECK(applyCode->isVisible() && cancelCode->isVisible() && applyCode->pos() == position);
+            CHECK(cancelCode->geometry().right() < applyCode->x() && panel->rect().contains(applyCode->geometry()));
+        }
+        QTest::keyClick(editor, Qt::Key_Space, Qt::ControlModifier);
+        CHECK(search->isVisible() && search->hasFocus());
+        search->setText("player.health");
+        QTest::keyClick(search, Qt::Key_Return);
+        CHECK(editor->isVisible() && editor->textCursor().selectedText() == "pass");
+        QTest::keyClick(editor, Qt::Key_Space, Qt::ControlModifier);
+        search->setText("message(");
+        QTest::keyClick(search, Qt::Key_Return);
+        const QString inserted = "coins += 1\nif player.health < 25:\n    message(\"Ready!\")";
+        CHECK(editor->toPlainText() == inserted);
+        click("Check");
+        CHECK(encode(graph) == initial);
+        tabs->setCurrentIndex(0);
+        branches->setCurrentRow(0, QItemSelectionModel::ClearAndSelect);
+        branches->setFocus();
+        QTest::keyClick(branches, Qt::Key_Return);
+        CHECK(editor->toPlainText() == "start()" && host->codePending());
+        CHECK(from->accessibleName().contains("Next draft"));
+        QTest::keyClick(editor, Qt::Key_Left, Qt::AltModifier);
+        CHECK(editor->toPlainText() == inserted && host->codePending());
+        tabs->setCurrentIndex(0);
+        branches->setCurrentRow(0, QItemSelectionModel::ClearAndSelect);
+        branches->setFocus();
+        QTest::keyClick(branches, Qt::Key_Return);
+        editor->setPlainText("pickup()");
+        const auto recovery = host->draftData();
+        CHECK(recovery["nodeCode"].toObject()["others"].toArray().size() == 1);
+        click("Cancel");
+        CHECK(canvas->current() == 2 && editor->toPlainText() == inserted);
+        click("Cancel");
+        host->restoreDraft(recovery);
+        CHECK(editor->toPlainText() == "pickup()");
+        click("Cancel");
+        CHECK(editor->toPlainText() == inserted);
+        click("Cancel");
+        CHECK(!host->codePending() && encode(graph) == initial);
+        host->resize(840, 416);
+        QTest::qWait(20);
         open(false);
-        CHECK(!host->pending() && editor->toPlainText() == "add(value)");
+        CHECK(!host->pending() && editor->toPlainText() == "coins += 2");
+        auto *context = host->findChild<QLabel *>("NodeRulePreview");
+        CHECK(context && context->text().contains(caption("pickup")) && context->text().contains("coins=2"));
+        scope->setCurrentIndex(1);
+        CHECK(editor->toPlainText() == "add(value)" && !host->pending());
+        scope->setCurrentIndex(0);
+        CHECK(editor->toPlainText() == "coins += 2");
+        for (auto node : {Node{Action, "message", "Welcome here \\ next"}, Node{Action, "set", "coins=-2"},
+                          Node{Action, "chime"}, Node{Action, "code"}})
+        {
+            auto example = graph;
+            example[2] = node;
+            example[2].input = 1;
+            const auto code = studio_nodes::nodeSource(node);
+            CHECK(!code.contains("(value)"));
+            QJsonArray before, after;
+            CHECK(compile(example, GameKind::Room, before).isEmpty());
+            CHECK(node_code::change(example, 2, false, code, GameKind::Room).isEmpty());
+            CHECK(compile(example, GameKind::Room, after).isEmpty() && before == after);
+        }
         editor->setPlainText("import os");
         click("Apply Code");
         CHECK(panel->isVisible() && host->codePending() && encode(graph) == initial);
@@ -1852,6 +1941,16 @@ struct StudioTest
         editor->setPlainText(body);
         click("Check");
         CHECK(encode(graph) == initial && !scope->isEnabled());
+        host->locateNode(2);
+        host->openNodeEditor(2, true);
+        CHECK(canvas->current() == 5 && editor->toPlainText() == body);
+        click("Check");
+        host->hide();
+        host->show();
+        host->showSettings();
+        host->showSceneRules();
+        QTest::qWait(25);
+        CHECK(editor->isVisible() && editor->toPlainText() == body && host->codePending());
         const auto capture = qEnvironmentVariable("STUDIO_TOOL_CAPTURE");
         if (!capture.isEmpty())
             CHECK(host->grab().save(QDir(capture).filePath("node-code.png")));
@@ -1891,6 +1990,263 @@ struct StudioTest
         QJsonArray rows;
         CHECK(compile(future, GameKind::Room, rows).isEmpty());
         CHECK(rows[0].toArray()[0] == "pickup" && rows[0].toArray()[1] == "healthBelow");
+        host->openNodeEditor(5, true);
+        editor->setPlainText("coins += 8");
+        graph[5].note = "Changed";
+        click("Apply Code");
+        CHECK(panel->isVisible() && graph[5].code == body);
+        click("Cancel");
+    }
+
+    static void chooseAction(QString name)
+    {
+        auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        CHECK(menu);
+        auto *search = menu->findChild<QLineEdit *>();
+        CHECK(search && search->placeholderText() == "Search actions");
+        search->setText(name);
+        QTest::keyClick(search, Qt::Key_Return);
+        QTest::qWait(20);
+    }
+
+    static void appendAction()
+    {
+        using namespace logic;
+        Scene scene;
+        Library library;
+        scene.rules.append(QJsonArray{"start", "chance", "50", "message", "Yes", "message", "No"});
+        std::unique_ptr<NodeEditor> host(NodeEditor::create(scene, library));
+        host->setLiveUpdates(false);
+        host->resize(345, 470);
+        host->show();
+        host->showSceneRules();
+        QTest::qWait(40);
+        studio_nodes::Canvas *canvas = nullptr;
+        for (auto *w : host->findChildren<QWidget *>())
+            if (auto *c = dynamic_cast<studio_nodes::Canvas *>(w); c && c->isVisible())
+                canvas = c;
+        CHECK(canvas);
+        auto &graph = canvas->graph;
+        graph[3].code = "coins += 2";
+        const auto initial = encode(graph);
+        host->locateNode(3);
+        canvas->setFocus();
+        QTest::qWait(30);
+        QToolButton *append = nullptr;
+        for (auto *button : host->findChildren<QToolButton *>())
+            if (button->text() == "Add Action" && button->isVisible() && !button->visibleRegion().isEmpty())
+                append = button;
+        CHECK(append && append->isEnabled());
+        canvas->selected = {0, 1, 2, 3};
+        canvas->refresh();
+        CHECK(!append->isEnabled());
+        host->locateNode(3);
+        append->click();
+        CHECK(QApplication::activePopupWidget());
+        QTest::keyClick(QApplication::activePopupWidget(), Qt::Key_Escape);
+        CHECK(!QApplication::activePopupWidget() && encode(graph) == initial);
+        canvas->setFocus();
+        QTest::keyClick(canvas, Qt::Key_Return, Qt::ShiftModifier);
+        chooseAction("Play chime");
+        auto checkBranch = [&](int side)
+        {
+            QJsonArray rows;
+            CHECK(compile(graph, GameKind::Room, rows).isEmpty());
+            CHECK(graph[side].op == "call" && graph[side].code.isEmpty());
+            CHECK(graph.last().op == "chime" && graph.last().input >= 0);
+            CHECK(graph[graph.last().input].value == graph[side].value);
+            CHECK(rows.first().toArray()[1] == "chance" && rows.first().toArray()[5] == "call");
+            canvas->history(true);
+            CHECK(encode(graph) == initial);
+        };
+        checkBranch(3);
+        host->locateNode(2);
+        for (auto *a : host->sceneCommands)
+            if (a->text() == "Add Connected") a->trigger();
+        chooseAction("Play chime");
+        checkBranch(2);
+        host->locateNode(3);
+        canvas->insertBlock(Action, "chime");
+        checkBranch(3);
+        const int undoSize = canvas->undo.size(), redoSize = canvas->redo.size();
+        host->openNodeEditor(3, true);
+        auto *panel = host->findChild<QWidget *>("NodeCodePanel");
+        auto *apply = panel->findChild<QPushButton *>("ApplyCode");
+        auto *remove = panel->findChild<QPushButton *>("RemoveCodeNode");
+        auto *branches = host->findChild<QListWidget *>("CodeBranches");
+        host->findChild<QTabBar *>("CodePanes")->setCurrentIndex(0);
+        CHECK(branches && branches->isVisible());
+        auto *last = branches->item(branches->count() - 1);
+        CHECK(last && last->data(Qt::UserRole).toInt() == 3 && last->data(Qt::UserRole + 1).toBool());
+        host->activateWindow();
+        QTest::qWait(30);
+        branches->setCurrentItem(last);
+        branches->setFocus();
+        QTest::keyClick(branches, Qt::Key_Return);
+        chooseAction("Play chime");
+        auto *editor = host->findChild<QPlainTextEdit *>("NodeCodeSource");
+        CHECK(editor->isVisible() && editor->toPlainText() == "chime()");
+        host->activateWindow();
+        QTest::qWait(30);
+        QTest::keyClick(editor, Qt::Key_Escape);
+        CHECK(!editor->isVisible() && !host->codePending() && encode(graph) == initial);
+        CHECK(canvas->undo.size() == undoSize && canvas->redo.size() == redoSize);
+        auto stage = [&] {
+            host->openNodeEditor(3, true);
+            host->findChild<QTabBar *>("CodePanes")->setCurrentIndex(0);
+            QTest::qWait(20);
+            auto *add = branches->item(branches->count() - 1);
+            branches->scrollToItem(add);
+            QTest::mouseClick(branches->viewport(), Qt::LeftButton, {}, branches->visualItemRect(add).center());
+            chooseAction("Play chime");
+            CHECK(editor->isVisible() && editor->toPlainText() == "chime()");
+            CHECK(host->codePending() && apply->isEnabled() && encode(graph) == initial);
+        };
+        stage();
+        const auto draft = host->draftData();
+        CHECK(draft["graph"].toArray() == initial);
+        host->reload();
+        host->restoreDraft(draft);
+        CHECK(host->codePending() && editor->toPlainText() == "chime()" && encode(graph) == initial);
+        apply->click();
+        CHECK(!editor->isVisible() && graph.last().code.isEmpty());
+        checkBranch(3);
+        stage();
+        host->findChild<QTabBar *>("CodePanes")->setCurrentIndex(0);
+        CHECK(remove->isVisible() && remove->isEnabled());
+        remove->click();
+        CHECK(!host->codePending() && encode(graph) == initial && !apply->isEnabled());
+        host->activateWindow();
+        QTest::qWait(30);
+        QTest::keyClick(editor, Qt::Key_Escape);
+        host->resize(1024, 540);
+        host->openNodeEditor(2, true);
+        QTest::qWait(30);
+        CHECK(remove->isVisible() && branches->isVisible());
+        auto selectCard = [&](int row, Qt::KeyboardModifiers modifiers) {
+            branches->scrollToItem(branches->item(row));
+            const auto center = branches->visualItemRect(branches->item(row)).center();
+            QTest::mouseClick(branches->viewport(), Qt::LeftButton, modifiers, center);
+        };
+        selectCard(4, Qt::ControlModifier);
+        CHECK(remove->text() == "Remove 2 Nodes" && !host->codePending());
+        selectCard(4, Qt::ControlModifier);
+        CHECK(remove->text() == "Remove Node" && branches->selectedItems().size() == 1);
+        selectCard(2, {});
+        selectCard(4, Qt::ShiftModifier);
+        CHECK(remove->text() == "Remove 2 Nodes" && branches->selectedItems().size() == 2);
+        auto *all = panel->findChild<QPushButton *>("SelectAllCodeNodes");
+        CHECK(all && all->isVisible());
+        all->click();
+        CHECK(remove->text() == "Remove 4 Nodes");
+        selectCard(2, {});
+        branches->setFocus();
+        QTest::keyClick(branches, Qt::Key_A, Qt::ControlModifier);
+        CHECK(remove->text() == "Remove 4 Nodes");
+        remove->click();
+        CHECK(encode(graph) == initial && host->codePending());
+        QTest::keyClick(editor, Qt::Key_Escape);
+        CHECK(encode(graph) == initial && !host->codePending());
+        host->openNodeEditor(2, true);
+        selectCard(4, Qt::ControlModifier);
+        branches->customContextMenuRequested(branches->visualItemRect(branches->item(2)).center());
+        auto *batch = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        CHECK(batch && batch->actions().last()->text() == "Remove 2 Nodes");
+        batch->close();
+        batch->actions().last()->trigger();
+        CHECK(encode(graph) == initial && host->codePending());
+        apply->click();
+        CHECK(graph.isEmpty());
+        canvas->history(true);
+        CHECK(encode(graph) == initial);
+        host->openNodeEditor(2, true);
+        auto openRemove = [&] {
+            auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            CHECK(menu);
+            for (auto *action : menu->actions())
+                if (action->text() == "Remove Node") {
+                    menu->close();
+                    action->trigger();
+                    return;
+                }
+            qFatal("Missing Remove Node");
+        };
+        CHECK(canvas->current() == 2);
+        const auto point = branches->visualItemRect(branches->item(4)).center();
+        QContextMenuEvent ctx(QContextMenuEvent::Mouse, point, branches->viewport()->mapToGlobal(point));
+        QApplication::sendEvent(branches->viewport(), &ctx);
+        openRemove();
+        CHECK(host->codePending() && encode(graph) == initial);
+        apply->click();
+        CHECK(graph.size() == 3 && graph[2].value == "Yes");
+        canvas->history(true);
+        CHECK(encode(graph) == initial);
+        host->openNodeEditor(2, true);
+        host->activateWindow();
+        QTest::qWait(30);
+        branches->setCurrentRow(4, QItemSelectionModel::ClearAndSelect);
+        branches->setFocus();
+        QTest::keyClick(branches, Qt::Key_F10, Qt::ShiftModifier);
+        CHECK(QApplication::activePopupWidget());
+        QTest::keyClick(QApplication::activePopupWidget(), Qt::Key_Escape);
+        CHECK(!host->codePending() && encode(graph) == initial);
+        host->activateWindow();
+        QTest::qWait(30);
+        branches->setFocus();
+        QTest::keyClick(branches, Qt::Key_Delete);
+        CHECK(host->codePending() && encode(graph) == initial);
+        apply->click();
+        CHECK(graph.size() == 3 && graph[2].value == "Yes");
+        canvas->history(true);
+        CHECK(encode(graph) == initial);
+        host->openNodeEditor(3, true);
+        remove->click();
+        CHECK(host->codePending() && encode(graph) == initial);
+        graph[0].note = "Different target";
+        apply->click();
+        CHECK(editor->isVisible() && graph.size() == 4 && graph[0].note == "Different target");
+        QTest::keyClick(editor, Qt::Key_Escape);
+        graph[0].note.clear();
+        host->locateNode(2);
+        append->click();
+        graph[2].note = "Changed";
+        chooseAction("Play chime");
+        CHECK(graph.size() == 4 && graph[2].note == "Changed");
+
+        scene.rules = {};
+        scene.rules.append(QJsonArray{"start", "always", "", "message", "Welcome"});
+        host->reload();
+        int published = 0;
+        host->publishRules = [&](const QJsonArray &rows, const QJsonArray &layout) {
+            ++published;
+            scene.rules = rows;
+            scene.nodeLayout = layout;
+        };
+        host->setLiveUpdates(true);
+        host->openNodeEditor(2, true);
+        const auto liveGraph = encode(graph);
+        auto *add = branches->item(branches->count() - 1);
+        QTest::mouseClick(branches->viewport(), Qt::LeftButton, {}, branches->visualItemRect(add).center());
+        chooseAction("Play chime");
+        editor->setPlainText("invalid code");
+        apply->click();
+        CHECK(host->codePending() && published == 0 && encode(graph) == liveGraph);
+        auto cancel = [&] {
+            for (auto *b : panel->findChildren<QPushButton *>())
+                if (b->text() == "Cancel" && b->isVisible()) { b->click(); return; }
+            qFatal("Missing Cancel");
+        };
+        cancel();
+        CHECK(!host->codePending() && published == 0 && encode(graph) == liveGraph);
+        host->openNodeEditor(2, true);
+        remove->click();
+        CHECK(host->codePending() && published == 0 && encode(graph) == liveGraph);
+        cancel();
+        CHECK(!host->codePending() && published == 0 && encode(graph) == liveGraph);
+        host->openNodeEditor(2, true);
+        remove->click();
+        apply->click();
+        CHECK(published == 1 && scene.rules.isEmpty() && graph.isEmpty() && !host->pending());
     }
 
     static void catalogAccess(Editor &host, studio_nodes::Canvas *canvas)
@@ -2094,6 +2450,7 @@ struct StudioTest
     {
         loadEditorAppearance();
         nodeCode();
+        appendAction();
         wireTargets();
         const auto output = qEnvironmentVariable("STUDIO_TOOL_CAPTURE");
         Editor host;
@@ -2786,6 +3143,10 @@ struct StudioTest
             CHECK(clip.effect);
             applyFx = apply;
         };
+        success->click();
+        CHECK(QApplication::activePopupWidget() && QApplication::activePopupWidget()->findChild<QLineEdit *>());
+        QTest::keyClick(QApplication::activePopupWidget(), Qt::Key_Escape);
+        CHECK(!host.nodeEditor->pending() && events->isVisible());
         success->menu()->popup(success->mapToGlobal(QPoint()));
         auto *sound = success->menu()->actions().at(1);
         CHECK(sound->text() == "Play sound");
@@ -2802,7 +3163,7 @@ struct StudioTest
         // Add Step uses the same insertion path, including timed one-shot music.
         QPushButton *addStep = nullptr;
         for (auto *b : host.nodeEditor->findChildren<QPushButton *>())
-            if (b->text() == "Add Step…")
+            if (b->text() == "Add Delayed Step…")
                 addStep = b;
         CHECK(addStep && addStep->isEnabled());
         addStep->click();
@@ -2830,15 +3191,7 @@ struct StudioTest
         CHECK(stepTab == host.toolShelf->form(host.toolShelf->currentIndex()) && delay->value() == 200);
         CHECK(logic::encode(canvas->graph) == created);
         stepTab->findChild<QDialogButtonBox *>()->accepted();
-        auto *actions = qobject_cast<QMenu *>(QApplication::activePopupWidget());
-        CHECK(actions);
-        for (auto *a : actions->actions())
-            if (a->text() == "Play music once")
-            {
-                a->trigger();
-                break;
-            }
-        actions->hide();
+        chooseAction("Play music once");
         CHECK(!applyFx && canvas->current() >= 0 && canvas->graph[canvas->current()].op == "musicOnce");
         CHECK(clips->isVisible() && clips->currentText() == "Meadow" && clips->findText("Coin") < 0);
         canvas->history(true);
@@ -3071,6 +3424,15 @@ struct StudioTest
         CHECK(tree->topLevelItemCount() == 3 && tree->topLevelItem(2)->childCount() == 5);
         findRule("#32");
         CHECK(canvas->current() == reward);
+        host.nodeEditor->openNodeEditor(reward, true);
+        auto *sourceLabel = host.nodeEditor->findChild<QLabel *>("CodeOrigin");
+        CHECK(sourceLabel && sourceLabel->accessibleName().contains("brass-key #3") &&
+              sourceLabel->accessibleName().contains("#32 Give item"));
+        host.nodeEditor->findChild<QPushButton *>("CodeBack")->click();
+        CHECK(canvas->isVisible() && canvas->current() == reward && search->text() == "#32");
+        host.nodeEditor->locateNode(98);
+        back->click();
+        CHECK(canvas->current() == reward && search->text() == "#32" && objectTabs->currentIndex() == 3);
         canvas->frame();
         search->clear();
         QTest::qWait(40);
@@ -5477,6 +5839,10 @@ fi
         CHECK(button("Add Rule"));
         button("Add Rule")->click();
         settle();
+        CHECK(button("Add Action") && button("Add Action")->isEnabled());
+        button("Add Action")->click();
+        CHECK(QApplication::activePopupWidget());
+        QTest::keyClick(QApplication::activePopupWidget(), Qt::Key_Escape);
         CHECK(button("Duplicate Nodes") && button("Duplicate Nodes")->isEnabled());
         CHECK(button("Arrange Nodes") && button("Arrange Nodes")->isEnabled());
         button("Arrange Nodes")->click();
@@ -5510,7 +5876,7 @@ fi
         CHECK(!libraryPin->isChecked() && !w.libraryPanel->isVisible());
         r->restore(wide);
         settle();
-        CHECK(r->configure({{"pins", QStringList{"Gameplay › Subgraphs"}}}, true).isEmpty());
+        CHECK(r->configure({{"pins", QStringList{"Gameplay › Subgraphs", "Gameplay › Add Action"}}}, true).isEmpty());
         CHECK(r->state() == wide);
         CHECK(!r->configure({{"pins", QStringList{"Missing command"}}}, false).isEmpty());
         CHECK(r->state() == wide);

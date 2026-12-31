@@ -5,8 +5,6 @@
 // Code is compiled entirely in Studio. The player gets ordinary, validated
 // operations. No text from the editor is evaluated as Python or shell code.
 namespace logic::node_code {
-QString operandIssue(const QString &,const QString &);
-
 QString original(const Node &node) {
     if(node.op=="code")return "pass";
     return node.op+(node.takesValue()?"(value)":"()");

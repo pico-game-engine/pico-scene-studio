@@ -23,6 +23,14 @@ inline QString owner(const Graph &g,int i) {
     const auto r=root(g,i);
     return r<0 ? QString() : name(g[r]);
 }
+inline QString callExample(const QString &signature) {
+    if(!signature.contains('|'))return signature;
+    QStringList defaults;
+    for(const auto &param:signature.section('|',1,1).split(','))
+        defaults << (param.endsWith(":item") ? "item@Coin" : param.endsWith(":music") ? "music@Loop@125@262.330.392"
+                     : param.endsWith(":fx") ? "fx@Coin@80@784.1047" : "0");
+    return signature.section('|',0,0)+"|"+defaults.join(',')+"|local.result";
+}
 inline int entry(const Graph &g,const QString &fn) {
     if(!fn.isEmpty())for(int i=0;i<g.size();++i)
         if(g[i].op=="function" && name(g[i])==fn)return i;
@@ -296,7 +304,7 @@ inline QString splitBranches(Graph &g,int condition,QString &yes,QString &no) {
         const auto fn=i==a?yes:no;
         Node body=g[i];
         g[i].id=QUuid::createUuid();
-        g[i].op="call";g[i].value=fn;g[i].sharedValue={};g[i].note.clear();
+        g[i].op="call";g[i].value=fn;g[i].sharedValue={};g[i].note.clear();g[i].code.clear();
         body.type=Action;body.input=g.size();body.pos=QPointF(222,y);
         body.group=0;body.name.clear();
         g.append(Node{Trigger,"function",fn,QPointF(0,y)});
@@ -342,7 +350,7 @@ inline QString addStep(Graph &g,int source,QString op,QString value,int delay,in
             const auto fn=unique("sequence",reserved(g));
             auto body=g[source];
             g[source].op="call";g[source].value=fn;
-            g[source].id=QUuid::createUuid();g[source].sharedValue={};g[source].note.clear();
+            g[source].id=QUuid::createUuid();g[source].sharedValue={};g[source].note.clear();g[source].code.clear();
             source=g.size();
             body.input=source;body.pos={222,bottom};body.group=0;body.name.clear();
             g.append(Node{Trigger,"function",fn,{0,bottom}});
