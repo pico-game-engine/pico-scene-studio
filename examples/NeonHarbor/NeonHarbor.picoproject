@@ -1,0 +1,13 @@
+{
+  "assetProject": "de010255-6469-41b5-9021-dc7744c6de96",
+  "game": {
+    "title": "Neon Harbor",
+    "board": 3
+  },
+  "hud": {
+    "corner": "Top left",
+    "item": ""
+  },
+  "openingScene": "scenes/main.picoscene",
+  "version": 1
+}

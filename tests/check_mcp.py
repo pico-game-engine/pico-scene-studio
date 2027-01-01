@@ -1157,7 +1157,7 @@ def integer_routes(folder, edit):
     assert len(builtins) == len({row["pixels"] for row in builtins}) == 450
     assert any(row["name"] == "Rocket" and row["category"] == "Space" for row in builtins)
     grass = next(row for row in builtins if row["name"] == "Grass")
-    assert len(catalog["mapTiles"]) == 8 and not catalog["brush"]["active"]
+    assert len(catalog["mapTiles"]) == 255 and not catalog["brush"]["active"]
     assert call("studio.panels", panel="tileAssets", open=True)["panels"]["tileAssets"]
     assert not call("studio.panels", panel="tileAssets", toggle=True)["panels"]["tileAssets"]
     rocket = next(row for row in builtins if row["name"] == "Rocket")
@@ -1189,7 +1189,7 @@ def integer_routes(folder, edit):
     preview = edit("tiles.edit", brush=choice, preview=True)["brush"]
     assert preview["pending"] and preview["slot"] == 1
     assert call("tiles.inspect", library=True)["brush"] == catalog["brush"]
-    call("tiles.edit", True, revision=catalog["revision"], brush=dict(slot=9))
+    call("tiles.edit", True, revision=catalog["revision"], brush=dict(slot=256))
     call("tiles.edit", True, revision=catalog["revision"], brush=dict(pixels="invalid"))
     assert edit("tiles.edit", brush=choice)["brush"] == preview
     assert call("tiles.inspect", library=True)["brush"] == preview

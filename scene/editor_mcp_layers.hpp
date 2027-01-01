@@ -167,7 +167,7 @@ QJsonObject Editor::tilesTool(const QString &name,const QJsonObject &args) {
     }
     const bool edit=name!="tiles.inspect";
     const QStringList layers{"Gameplay","Background","Foreground","Collision"};
-    const QStringList marks{".#*P",".12345678",".12345678",".#"};
+    const QStringList marks{".#*P","0–255","0–255",".#"};
     const int cols=draft.rows.first().size(),rows=draft.rows.size();
     const int w=args["width"].toInt(cols),h=args["height"].toInt(rows);
     if(w<3 || w>TileGame::maxColumns || h<3 || h>TileGame::maxRows) return error("Use 3–192 columns and 3–64 rows.");
@@ -192,8 +192,18 @@ QJsonObject Editor::tilesTool(const QString &name,const QJsonObject &args) {
         const int layer=layers.indexOf(s["layer"].toString());
         const int x=s["x"].toInt(-1),y=s["y"].toInt(-1);
         const int dx=s.contains("width")?s["width"].toInt():1,dy=s.contains("height")?s["height"].toInt():1;
-        const auto mark=s["mark"].toString();
-        if(layer<0 || mark.size()!=1 || !marks[layer].contains(mark)) return error("Check layer and mark against tiles.inspect.");
+        auto mark=s["mark"].toString();
+        if(layer==1 || layer==2) {
+            bool ok=false;
+            int id=s["mark"].toInt(-1);
+            if(mark==".")id=0;
+            else if(!mark.isEmpty()) {
+                id=mark.toInt(&ok);
+                if(!ok || mark!=QString::number(id) || id==0)return error("Use a tile ID from 1 to 255 or . to erase.");
+            }
+            if(id<0 || id>TileGame::maxTiles)return error("Use tile IDs from 0 to 255.");
+            mark=TileGame::tileMark(id);
+        } else if(layer<0 || mark.size()!=1 || !marks[layer].contains(mark)) return error("Check layer and mark against tiles.inspect.");
         if(x<0 || y<0 || dx<=0 || dy<=0 || x>w-dx || y>h-dy || (mark=="P" && (dx!=1 || dy!=1)))
             return error("Choose a rectangle inside the map and paint Player start one cell at a time.");
         area+=dx*dy;
@@ -209,10 +219,10 @@ QJsonObject Editor::tilesTool(const QString &name,const QJsonObject &args) {
     for(auto sprite:args["sprites"].toArray()) {
         auto spec=sprite.toObject();
         const int frame=spec["frame"].toInt(-1);
-        if(!knownFields(spec,{"frame","pixels","edits","recipe"}) || frame<0 || frame>=18 || updated.contains(frame))
-            return error("Use each frame index at most once, from 0 to 17.");
+        if(!knownFields(spec,{"frame","pixels","edits","recipe"}) || frame<0 || frame>=TileGame::firstTileFrame+TileGame::maxTiles || updated.contains(frame))
+            return error("Use each frame index at most once, from 0 to 264.");
         updated.insert(frame);
-        if(frame>=4) draft.initArt();
+        if(frame>=4) draft.ensureTile(frame-9);
         if(spec.contains("recipe")) {
             if(spec.contains("pixels"))return error("Choose a recipe or pixel data.");
             QImage image;
@@ -258,7 +268,7 @@ QJsonObject Editor::tilesTool(const QString &name,const QJsonObject &args) {
     data.remove("rules");
     draft.initArt();
     Arr sprites;
-    for(int i=0;i<18;++i) {
+    for(int i=0;i<draft.art.size()+4;++i) {
         const auto label=i<2 || (i>=4 && i<10)?QString("Player · frame %1").arg(i<2?i+1:i-1):
                          i<4?QString("Gem · frame %1").arg(i-1):QString("Tile %1").arg(i-9);
         sprites.append(Obj{{"frame",i},{"name",label},{"pixels",draft.pixelFrame(i)}});
