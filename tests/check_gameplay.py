@@ -53,7 +53,7 @@ with patch.dict(sys.modules,{"picoware_boards":boards}):
 # The PicoCalc FIFO has explicit press/hold/release edges. Its usual
 # vm.button path discards key-up and returns -1 between driver polls.
 def check_keyboard():
-    events, polling, fifo, buttons = [], [], [], []
+    events, polling, fifo, buttons, idle = [], [], [], [], []
     def frame(vm, button=None):
         if button is None: button=vm.button
         buttons.append(button)
@@ -66,15 +66,27 @@ def check_keyboard():
                 _trigger=lambda vm,event:events.append(event))
     codes={ord("j"):16,32:43,0xd4:73,0x08:5,0xe7:107}
     vm=SimpleNamespace(input_manager=SimpleNamespace(key_to_button=lambda code:codes.get(code,-1)),button=-1)
+    vm.set_low_power_mode_allowed=idle.append
     def play(*words):
         fifo.extend(words)
-        for word in words:game["run"](vm)
+        for _ in range(len(fifo)):
+            if fifo:game["run"](vm)
         assert not fifo
     modules={"picoware_boards":SimpleNamespace(BOARD_ID=3),
              "picoware_keyboard":SimpleNamespace(set_background_poll=polling.append),
              "picoware_southbridge":SimpleNamespace(read_keyboard=lambda:fifo.pop(0))}
     with patch.dict(sys.modules,modules):
         play(0x16a,0,0x26a,0,0x36a)
+        assert events==["pressed:Jump"]+["held:Jump"]*3+["released:Jump"],events
+        events.clear()
+        play(0x16a,*([0x26a]*6),0x36a,0x16a,0x36a)
+        assert events==["pressed:Jump","held:Jump","released:Jump"]*2,events
+        events.clear()
+        fifo.extend([0x26a]*9+[0x16a])
+        game["run"](vm)
+        assert fifo==[0x26a,0x16a] and not events
+        play(0,0,0,0x36a)
+        assert idle==[False]
         assert events==["pressed:Jump"]+["held:Jump"]*4+["released:Jump"],events
         events.clear()
         play(0x16a,0x120,0x36a,0,0x320)
@@ -90,9 +102,11 @@ def check_keyboard():
             game["run"](vm,edge)
         assert events==["pressed:Jump"]+["held:Jump"]*3+["released:Jump"]
         assert polling==[False,True]
+        assert idle==[False,True]
         play(0)
         game["stop"](vm)
         assert polling==[False,True,False,True]
+        assert idle==polling
         try:
             game["run"](vm)  # Simulate a driver exception on an empty test FIFO.
         except IndexError:
@@ -100,10 +114,16 @@ def check_keyboard():
         else:
             raise AssertionError("Driver error was swallowed")
         assert polling[-2:]==[False,True]
+        assert idle==polling
+        vm._stack_depth=0
+        vm.low_power_mode_allowed=False
+        codes[0x41]=80
+        play(0x141)  # Home releases the FIFO and preserves a prior idle override.
+        assert polling[-2:]==[False,True] and idle[-2:]==[False,False]
         modules["picoware_boards"].BOARD_ID=9
         vm.button=16
         game["run"](vm)
-        assert buttons[-1]==16 and len(polling)==6
+        assert buttons[-1]==16 and len(polling)==len(idle)==8
 check_keyboard()
 
 # Standalone adventure packages append the adapter without gameplay.py.
@@ -383,7 +403,7 @@ for tiles in (False, True):
         else:
             raise AssertionError(target)
         assert not stopped and result["_screen"] is level
-    result.update(FLOW_ID="flow", _flow_path=lambda:"slot")
+    result.update(FLOW_ID="flow", _flow_path=lambda slot="flow":"slot" if slot=="flow" else slot)
     result["FLOW"]["old"] = dict(level,checkpoint=True,map=0)
     for source,counts in (("deleted",{}),("",{"score":0.5})):
         result["_read_save"] = lambda path:["flow","old",source,[],counts,[],{},{}, ""]
@@ -410,6 +430,22 @@ assert not writes and result["_protect_slot"]
 result.update(_screen=None, _protect_slot=False)
 result["_visit"](vm,"old")
 assert len(writes)==1 and writes[0][:2]==["flow","old"]
+
+# The SD flow stores only the requested slot. Load falls back after deletion.
+slots = {}
+result.update(_screen=None, _read_save=slots.__getitem__, _write_save=slots.__setitem__,
+              _delete_save=lambda key:slots.pop(key,None))
+result["FLOW"].update(store=dict(kind="save",value="second",to=["old"]),
+                      resume=dict(kind="load",value="second",to=["lose"]),
+                      erase=dict(kind="deleteSave",value="second",to=["win"]))
+result["_visit"](vm,"store")
+assert list(slots)==["second"]
+result["_visit"](vm,"resume")
+assert result["_flow_status"]=="Resumed" and result["_screen"]["scene"]=="old"
+result["_visit"](vm,"erase")
+assert not slots and result["_screen"]["title"]=="Win"
+result["_visit"](vm,"resume")
+assert result["_screen"]["title"]=="Lose"
 
 # Capture before cleanup and consume the transfer once, before start rules.
 for tiles in (False,True):
@@ -549,6 +585,40 @@ with TemporaryDirectory() as folder:
         else:
             raise AssertionError("Short save reported success")
     assert read(path)==["new"]
+    Path(path+".bak").write_bytes(Path(path).read_bytes())
+    Path(path+".tmp").write_bytes(b"partial")
+    env["_delete_save"](path)
+    env["_delete_save"](path)
+    assert not os.listdir(folder)
+
+    # Real SD files, including a named scene slot and independent preferences.
+    power = []
+    device = SimpleNamespace(set_low_power_mode_allowed=power.append)
+    with patch.dict(env, __file__=path+".mpy", _options=None, _counters={}):
+        run = env["_option_action"]
+        run(device,"lowPower","off")
+        env["_restore_power"]()
+        assert power==[False,True]
+        for pair in ("music=0","sound=1","difficulty=-7","lowPower=0"):
+            run(device,"setSetting",pair)
+        env["_restore_power"]()
+        env["_options"] = None
+        env["_apply_idle"](device)
+        assert power[-2:]==[True,False]
+        env["_restore_power"]()
+        run(device,"getSetting","difficulty")
+        assert env["_counters"]["difficulty"]==-7 and env["_setting"]("music")==0
+        assert not env["_change_setting"](device,"setSetting","sound=2")
+        with patch("os.rename",side_effect=OSError(5)):
+            assert not env["_change_setting"](device,"setSetting","difficulty=3")
+        assert env["_setting"]("difficulty")==-7
+        write(path+".py.first.sav", {"score":3})
+        write(path+".py.second.sav", {"score":4})
+        env["_progress"](device,"deleteSave","first",set())
+        assert not Path(path+".py.first.sav").exists()
+        assert read(path+".py.second.sav")=={"score":4}
+        run(device,"deleteSetting","difficulty")
+        assert env["_setting"]("difficulty")==0 and env["_setting"]("music")==0
 
 locks = json.loads((root / "examples/Twin Locks.picoscene").read_text())
 indices = {o["objectId"]: i for i,o in enumerate(locks["objects"])}
@@ -648,8 +718,27 @@ tiles = root / "scene/tile_app.py"
 source = ast.parse(tiles.read_text())
 source.body = [f for f in source.body if isinstance(f, ast.FunctionDef)]
 exec(compile(source,str(tiles),"exec"),env)
+env.update(_pause_at=None,_pause_held=False,_wall_clock=None,_pause_offset=0)
+# A clear Cinder Crown patrol must work even when no large heap block is
+# available. Blocked routes still use the same breadth-first tie order.
+allocations = []
+def search_buffer(size):
+    allocations.append(size)
+    return bytearray(size)
+
+patrol = [47,8]
+with patch.dict(env, GAME=dict(rows=["."*144]*10), _actors=[patrol], bytearray=search_buffer):
+    assert env["_detour"](patrol,49,8) == (1,0)
+    assert env["_detour"](patrol,45,8) == (-1,0)
+    assert not allocations
+    env["_actors"].append([48,8])
+    assert env["_detour"](patrol,49,8) == (0,1)
+    assert sorted(allocations) == [180,768]
+    env["_actors"][1] = [49,8]
+    assert env["_detour"](patrol,49,8) == (0,0)
+
 game = json.loads((root / "examples/Market Day.picoscene").read_text())["tiles"]
-env.update(GAME=game, json=json, SAVE_ID="test", _mode="walking", BUTTON_UP=3, BUTTON_DOWN=4,
+env.update(GAME=game, _glides={}, json=json, SAVE_ID="test", _mode="walking", BUTTON_UP=3, BUTTON_DOWN=4,
            BUTTON_LEFT=5, BUTTON_RIGHT=6, ticks_add=lambda a,b:a+b, ticks_diff=lambda a,b:a-b)
 env["_validate_map"]()
 # Optional layers may be absent. Bad cells must never select player or actor art.
@@ -972,8 +1061,12 @@ for side in (65, 320):
         assert size == (len(pixels),1) and position[0]+size[0] <= side+2
         actual.extend(pixels)
     with patch.dict(env, Vector=lambda x,y:(x,y), a2b_base64=a2b_base64):
-        env["_small_artwork"](SimpleNamespace(image_bytearray=paint),BytesIO(data),2,3,side)
-    assert actual == image
+        env["_small_artwork"](SimpleNamespace(image_bytearray=paint),BytesIO(data),2,3,side,side)
+        assert actual == image
+        if side == 320:
+            actual.clear()
+            env["_small_artwork"](SimpleNamespace(image_bytearray=paint),BytesIO(data[len(data)//2:]),2,3,side,160)
+            assert actual == image[len(image)//2:]
 
 from struct import pack, unpack_from
 import gc
@@ -994,6 +1087,58 @@ storage.update(_edges=(),mem_free=lambda:65536)
 for size in (10, 11, 28, 32, 10):
     edges=storage["_pixel_edges"](size)
     assert edges==tuple(i*size//8 for i in range(9)) and storage["_pixel_edges"](size) is edges
+# Decode a mixed frame both as a native blit and clipped rectangles. Include
+# a high RGB565 bit, transparent edges and a cell size not divisible by 8.
+storage.update(_PALETTE=(0,0xffff,0x1234,0xabcd),_sd_stream=False)
+frame="01122003"*8
+storage["_sprites"]=[storage["_spans"](frame)]
+assert len(storage["_sprites"][0])==24
+bank={}
+data=storage["_backdrop"](bank,0,[],11,0)
+assert len(data)==242
+rects=[]
+draw=SimpleNamespace(_fill_rectangle=lambda *args:rects.append(args))
+for clip in (None,(2,1,10,9)):
+    rects.clear()
+    storage["_draw_sprite"](draw,[],0,0,11,0,clip)
+    painted=bytearray(242)
+    for x,y,w,h,ink in rects:
+        for v in range(y,y+h):
+            for u in range(x,x+w):
+                pos=(v*11+u)*2
+                painted[pos:pos+2]=ink.to_bytes(2,"little")
+    assert painted==b"".join(storage["_PALETTE"][int(frame[(x*8+7)//11])].to_bytes(2,"little")
+        if not clip or (2<=x<10 and 1<=y<9) else bytes(2) for y in range(11) for x in range(11))
+    if not clip: assert painted==data
+storage.update(_PALETTE=(0,1,2,3),_sd_stream=True)
+# Scroll, reverse and seek to a retry point. The window stays the same size
+# and every partial column is clipped to the map. Simulate load temporaries.
+columns=storage["_paint_columns"]
+collect=storage["_tile_collect"]
+storage["mem_free"]=lambda:12000
+storage["_tile_collect"]=lambda:storage.update(mem_free=lambda:63000)
+window={10:1,11:2,12:3}
+pattern="123"*16
+for pixel in (0,1,7,8,10,31,43,30,300,1):
+    rects.clear()
+    assert columns(draw,None,window,[],["."*48]*2,[pattern]*2,8,
+                   (2,1,26,17),2-pixel,pixel//8,(pixel+31)//8,36864)
+    assert len(window["window"])==6
+    strip=[]
+    for x,y,w,h,ink in rects:
+        assert (x,y,h)==(2+len(strip),1,16)
+        strip.extend([ink]*w)
+    assert strip==[int(pattern[(pixel+i)//8]) for i in range(24)]
+sprite=storage["_draw_sprite"]
+calls=[]
+storage["_draw_sprite"]=lambda *args:calls.append(args[2:6])
+rects.clear()
+mixed={10:None,11:2,12:bytearray(128),"edge":False}
+assert columns(draw,None,mixed,[],["..."],["123"],8,(0,0,16,8),-4,0,3,36864)
+assert calls==[(-4,0,8,10),(12,0,8,12)] and rects==[(4,0,8,8,2)]
+assert len(mixed["window"])==5
+storage["_draw_sprite"]=sprite
+storage["_tile_collect"]=collect
 fixed=storage["_fixed_background"]
 picture=bytearray(128)
 colors={9:0,10:picture}
@@ -1009,7 +1154,7 @@ with TemporaryDirectory() as work:
     data.write_bytes(b"".join(b"#@tile "+frame.encode()+b"\n" for frame in frames))
     storage.update(_DATA_FILE=str(data),_sprites=[i*72 for i in range(len(frames))],mem_free=lambda:65536)
     files=[]
-    for invalid in (b"#@tile 0", b"#@tile "+b"4"*64+b"\n"):
+    for invalid in (b"#@tile 0", b"#@tile "+b"8"*64+b"\n"):
         try:
             storage["_read_frame"](BytesIO(invalid),0)
         except ValueError:
@@ -1038,6 +1183,9 @@ with TemporaryDirectory() as work:
     storage["mem_free"]=lambda:30000
     evicted=storage["_recent_frames"].pop()[0]
     storage["_sprite_spans"](evicted,files)
+    assert len(storage["_recent_frames"])==17
+    storage["mem_free"]=lambda:15000
+    storage["_sprite_spans"](storage["_recent_frames"].pop()[0],files)
     assert len(storage["_recent_frames"])==4
     assert len(files)==1
     files[0].close()

@@ -1,4 +1,5 @@
 #pragma once
+#include "tile_projectile.hpp"
 #include "node_graph.hpp"
 #include "studio_hints.hpp"
 
@@ -66,6 +67,11 @@ namespace studio_nodes
             {"cameraPath", "0,-6,0,1.4,0,1,-;1500,-3,0,2,0,1,arrived"},
             {"once", "local.prize"},
             {"return", "arg.amount*(1+arg.bonus)"},
+            {"lowPower","off"},
+            {"setSetting","music=1"},
+            {"getSetting","music"},
+            {"deleteSetting","music"},
+            {"deleteSave","slot1"},
             {"profile", "on"},
             {"function", "reward"},
             {"call", "reward"},
@@ -78,6 +84,11 @@ namespace studio_nodes
             {"calc", "points=points+2*bonus"},
             {"gravity", "24"},
             {"jump", "10"},
+            {"retryPost", "5,5"},
+            {"travelPercent", "100"},
+            {"stomp", "10"},
+            {"stun", "4,2000"},
+            {"projectile", tile_projectile::defaults},
             {"velocity", "5,*"},
             {"acceleration", "12,*"},
             {"friction", "15"},

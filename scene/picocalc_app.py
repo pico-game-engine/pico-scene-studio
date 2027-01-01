@@ -584,6 +584,7 @@ def _load_room(name, vm=None, restoring=False):
     if _mix.get("keep")==0:
         _audio_action(vm,"stopMusic","")
     _leave_room()
+    _apply_idle(vm)
     _ground = None
     _terrain.clear()
     collect()

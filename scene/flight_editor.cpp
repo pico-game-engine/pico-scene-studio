@@ -569,7 +569,7 @@ class Form : public ToolForm {
         map = new Map(game);
         layout->addWidget(map, 1);
         auto *axes = new QHBoxLayout;
-        x = number("X", "Horizontal offset", -63, 63);
+        x = number("X", "Horizontal offset", 1-TileGame::maxColumns, TileGame::maxColumns-1);
         y = number("Y", "Vertical offset · negative climbs", -63, 63);
         duration = number("Duration", "Travel time in milliseconds", 1, 60000);
         duration->setSuffix(" ms");

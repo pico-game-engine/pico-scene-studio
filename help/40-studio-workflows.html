@@ -50,6 +50,14 @@
 <li>Choose <b>Inventory</b> and <b>Signal received</b>. Enter <code>bag</code>, click <b>Add layer</b> and set <b>Title</b> to Cargo. Click <b>Use layers</b>. The Node Editor returns with the new actions. Click <b>Apply</b> to update the scene.</li>
 <li>Use a prop with an <a href="10-events.html">Interact event</a>. In Play, interact with the prop and choose Show cargo. The inventory lists your items or shows Empty. For a conversation, use <b>Dialogue</b> and set its portrait and button signals the same way.</li>
 </ol>
+<h3 id="wind">Show the direction of an attack</h3>
+<ol>
+<li>Open <b>Gameplay → UI Designer</b>. Choose <b>Wind</b> under <b>Layer</b>, leave <b>Game starts</b> selected and click <b>Add layer</b>.</li>
+<li>Give the layer a label such as <code>Gust</code>. Choose <b>Right</b> or <b>Up</b> under <b>Direction</b>. Drag the outline to the danger area. The preview shows one frame of the effect.</li>
+<li>Click <b>Use layers</b>, then <b>Apply</b> in Scene rules. In Play, white streaks curl to the right or sparks rise. To end the effect, use <b>Remove HUD element</b> with the same label on a timer.</li>
+</ol>
+<p>In Honeybound’s Royal Apiary, select a <code>Wave</code> layer and enable <b>Solo selected layer</b> to see a single part of the Queen’s attack.</p>
+<p><img src="images/wind-layer.png" width="680" alt="Wind direction and placement in the Royal Apiary UI Designer"></p>
 <p><img src="images/ui-designer.png" width="680" alt="UI Designer showing health and a counter behind a Harbor menu and its layers"></p>
 <p>The preview uses sample values and one panel at a time. Every layer is a node. Use the graph to change conditions, remove actions or order them. A panel stops the current action chain, so place any setup actions first. Hiding the panel keeps the current draft. Choose <b>View → UI Designer</b> to return to it. <b>Cancel</b> discards the layer draft. If the scene rules have changed, cancel and reopen the designer before editing again.</p>
 <h2>Check walkthrough progress and HUD layers</h2>

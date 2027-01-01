@@ -1,4 +1,5 @@
 #include "flight_editor.hpp"
+#include "tile_projectile.hpp"
 #include "cutscene_timeline.hpp"
 #include "sprite_studio.hpp"
 #include "saved_items.hpp"
@@ -60,6 +61,7 @@ namespace studio_mcp
             info["builtInCode"] = logic::node_code::original(n);
             if (n.op == "watch")
                 info["trigger"] = prop_trigger::Spec::read(n.value).json();
+            if (n.op == "projectile") info["projectile"]=tile_projectile::fields(n.value);
             if (n.op == "flight") info["flight"]=flight_editor::fields(n.value);
             if (n.op == "after") info["delayMs"]=n.value.section('=',1).toInt();
             if (n.op == "cutscene")
@@ -125,7 +127,7 @@ namespace studio_mcp
         QHash<QUuid, QString> originals;
         if (!append) {
             for (const auto &node : logic::decode(scene.nodeLayout))
-                if (node.op == "flight" || node.op == "after") originals.insert(node.id, node.value);
+                if (node.op == "flight" || node.op == "projectile" || node.op == "after") originals.insert(node.id, node.value);
         }
         for (auto item : nodes)
         {
@@ -144,10 +146,19 @@ namespace studio_mcp
                     return QString("Expected text for %1.").arg(key);
             if (n.contains("join") && !QStringList{"AND", "OR", "AND NOT", "OR NOT"}.contains(n.value("join").toString()))
                 return "Invalid condition join.";
+            if(n.contains("projectile")) {
+                if(n["op"]!="projectile")return "Choose Fire projectile.";
+                auto value=n["value"].toString();
+                const auto old=originals.value(QUuid(n.value("nodeId").toString()));
+                if(old.isEmpty() || old==value || n["projectile"]!=tile_projectile::fields(old)) {
+                    if(auto issue=tile_projectile::patch(value,n["projectile"]);!issue.isEmpty())return issue;
+                    n["value"]=value;
+                }
+            }
             if (n.contains("flight") || n.contains("delayMs"))
             {
                 auto value = n["value"].toString();
-                const auto old = originals.value(QUuid(n["nodeId"].toString()));
+                const auto old = originals.value(QUuid(n.value("nodeId").toString()));
                 const bool rawEdit = !old.isEmpty() && n.contains("value") && value != old &&
                     (n["op"] == "flight" ? n["flight"] == flight_editor::fields(old)
                                          : n["delayMs"] == old.section('=', 1).toInt());
@@ -1440,7 +1451,10 @@ QJsonObject Editor::tool(const QString &name, const QJsonObject &args, const QSt
             Obj ports;
             for (auto it = graph.begin(); it != graph.end(); ++it)
                 ports[it.key()] = Arr::fromStringList(flow::outputs(it.value().toObject()));
-            return {{"graph", graph}, {"ports", ports}, {"levels", editor->levels}, {"revision", revision}};
+            Obj options;
+            for(auto it=flow::storageNodes().cbegin();it!=flow::storageNodes().cend();++it)
+                options[it.key()]=it.value();
+            return {{"settingsAndSaves",options},{"graph", graph}, {"ports", ports}, {"levels", editor->levels}, {"revision", revision}};
         }
         auto graph = args["graph"].toObject();
         if (name == "flow.edit")
@@ -2621,6 +2635,12 @@ QJsonObject Editor::tool(const QString &name, const QJsonObject &args, const QSt
             if (!issue.isEmpty())
                 return error(issue);
             details["sequence"] = cutscene::read(node.value);
+        }
+        if(args.contains("projectile")) {
+            if(node.op!="projectile" || args.contains("value") || args.contains("choice"))
+                return error("Patch projectile separately on a Fire projectile node.");
+            if(auto issue=tile_projectile::patch(node.value,args["projectile"]);!issue.isEmpty())return error(issue);
+            details["projectile"]=tile_projectile::fields(node.value);
         }
         if (args.contains("flight") || args.contains("delayMs")) {
             if(auto issue=flight_editor::patch(node.op,node.value,args);!issue.isEmpty())return error(issue);

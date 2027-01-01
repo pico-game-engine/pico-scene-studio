@@ -15,6 +15,18 @@ struct TileActor {
     int radius=0, waypoint=0;
     bool returning=false;
     int direction=1,phase=0; // Live movement state, kept out of the scene file.
+    // Visual interpolation only. Patrol decisions and saves use the logical cell.
+    QPointF glide;
+    int glideMs=0,stunMs=0;
+    bool touching=false;
+    bool defeated() const {return position==QPoint(-1,-1);}
+    bool enemy() const {return damage>0 && behavior!="still";}
+    void advanceGlide(int ms) {
+        if(glideMs<=0)return;
+        int left=qMax(0,glideMs-ms);
+        glide*=double(left)/glideMs;
+        glideMs=left;
+    }
     QJsonObject json() const;
 };
 
@@ -29,6 +41,7 @@ struct TilePit {
 };
 
 struct TileGame {
+    static constexpr int maxColumns=192, maxRows=64;
     QList<TileActor> actors;
     QList<TilePit> pits;
     bool supported(QPoint cell) const;
@@ -48,7 +61,8 @@ struct TileGame {
     bool linkedTile(QPoint cell) const;
     int actorAt(QPoint position) const;
     QString editActor(const QJsonObject &patch,bool creating);
-    int advanceActors(QPoint player);
+    void moveActor(TileActor &a,QPoint player);
+    int advanceActors(QPoint player,bool combat=false);
     QJsonArray actorState() const;
     bool restoreActors(const QJsonArray &data);
     QString title = "Gem Trail";

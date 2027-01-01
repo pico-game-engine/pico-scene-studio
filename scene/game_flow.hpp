@@ -8,6 +8,7 @@ class QPainter;
 namespace flow {
 constexpr int manifestLimit = 4 * 1024 * 1024;
 QString name(const QString &kind);
+const QMap<QString,QString> &storageNodes();
 QStringList outputs(const QJsonObject &node);
 QString destination(const QJsonObject &node, int port);
 QString levelId(const QJsonObject &graph, const QString &path);

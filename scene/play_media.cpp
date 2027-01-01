@@ -154,7 +154,7 @@ void TrackPlayer::Channel::play(QString value,int version,bool loop,QString chip
 void TrackPlayer::sync(const PlayState &state) {
     music.play(state.music,state.musicSerial,!state.musicOnce);
     if(music.output) {
-        music.output->setVolume(state.musicGain/100.0);
+        music.output->setVolume(state.setting("music") ? state.musicGain/100.0 : 0.);
         if(state.musicPaused && music.output->state()!=QAudio::SuspendedState) {
             music.repeat.stop();
             music.output->suspend();
@@ -167,7 +167,8 @@ void TrackPlayer::sync(const PlayState &state) {
             }
         }
     }
-    if (state.effectSerial!=effect.serial) effect.play(state.effect,state.effectSerial,false);
+    if (state.effectSerial!=effect.serial) effect.play(state.setting("sound")?state.effect:QString(),state.effectSerial,false);
+    if(effect.output)effect.output->setVolume(state.setting("sound")?1.:0.);
 }
 void TrackPlayer::preview(const QString &value,QString chip,int startTick) {effect.play(value,effect.serial+1,false,chip,startTick);}
 KeyMonitor::KeyMonitor() {
@@ -239,6 +240,29 @@ void drawWidgets(QPainter &p,const QRect &area,const PlayState &state,const QSet
         if (f.size()!=5) continue;
         int x=qMin(w-18,f[3].toInt()*w/320),y=qMin(h-19,f[4].toInt()*h/320);
         const auto type=f[1],key=f[2];
+        if (type=="wind") {
+            const int phase=state.windPhase/60;
+            x=qMin(x,w-96);
+            p.save();
+            p.setClipRect(0,0,w,h,Qt::IntersectClip);
+            if (key=="up") {
+                for (int i=0;i<5;++i) {
+                    const int u=x+6+20*i,v=y+11-(phase+5*i)%12;
+                    p.fillRect(u,v+2,2,6,QColor("#52dfef"));
+                    p.fillRect(u-1,v,4,4,Qt::white);
+                }
+            } else {
+                for (int i=0;i<3;++i) {
+                    const int u=x+(phase*4+i*17)%48,v=y+3+i*6;
+                    p.fillRect(u,v,38,2,QColor("#52dfef"));
+                    p.fillRect(u+13,v,26,2,Qt::white);
+                    p.fillRect(u+38,v-2,3,3,Qt::white);
+                    p.fillRect(u+34,v-3,6,2,Qt::white);
+                }
+            }
+            p.restore();
+            continue;
+        }
         if (type=="bar") {
             x=std::min(x,w-104);
             p.fillRect(x,y,104,16,QColor("#14272c"));

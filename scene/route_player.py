@@ -16,13 +16,13 @@ def route_point(game, now):
         dy = 0
     timers = {}
     for key, timer in game._timers.items():
-        timers[key] = time.ticks_diff(timer[0], now)
+        timers[key] = time.ticks_diff(timer[0], game.ticks_ms())
     return {"kind": "level", "room": screen["scene"], "save": game._flow_status,
             "position": [x+dx, y+dy], "camera": game._camera[:2] if game._camera else [0, 0],
             "hp": game._hp, "score": game._score, "grounded": bool(m["ground"]),
             "counters": game._counters, "timers": timers,
             "actions": [game._down] if game._down else [],
-            "outcome": ("failed" if game._failed else "won") if game._mode == "won" else "playing"}
+            "outcome": ("failed" if game._failed else "won") if game._mode == "won" else "paused" if getattr(game,"_pause_at",None) is not None else "playing"}
 
 
 def replay_route(vm, game, steps):
@@ -41,6 +41,9 @@ def replay_route(vm, game, steps):
             raise OSError(2)
         return json.loads(slots[path])
 
+    delete = getattr(game,"_delete_save",None)
+    if delete:
+        game._delete_save = lambda path: slots.pop(path,None)
     original = game.ticks_ms, game._write_save, game._read_save
     try:
         # Install before start, even when the opening level has a checkpoint.
@@ -81,6 +84,8 @@ def replay_route(vm, game, steps):
             game.stop(vm)
         finally:
             game.ticks_ms, game._write_save, game._read_save = original
+            if delete:
+                game._delete_save = delete
             slots.clear()
             gc.collect()
     if slots or (game.ticks_ms, game._write_save, game._read_save) != original:

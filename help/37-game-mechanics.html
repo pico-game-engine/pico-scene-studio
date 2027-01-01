@@ -20,10 +20,51 @@
 <li>Compare tapping Enter with holding J. Both keys use the <b>Jump</b> action in <a href="53-input-manager.html">Project → Input Manager…</a>. Run to the right, then step back. The camera gives you space to turn. A normal jump keeps the horizon steady. Collisions and zone triggers still use grid cells.</li>
 <li>Stop Play. Open <b>Gameplay → Node Editor</b> and find <b>Input pressed</b> and <b>Input released</b> for <code>Jump</code>. The jump starts with strength 14 and gravity 24. Releasing the jump key raises gravity to 35. Lower that second value, apply the rules and try another short jump. The bear should rise higher.</li>
 </ol>
+<h2 id="pollen">Give a tile actor a ranged attack</h2>
+<ol>
+<li>Open Glass Grotto in a Honeybound copy. Press F5 and wait for the first bee to stop and flash. Jump as the gold shot approaches. It keeps flying along its original path. Solid terrain stops it.</li>
+<li>Stop Play. In <b>Gameplay → Node Editor</b>, find <b>Fire projectile</b> under <b>Game starts</b>. Select the one with <b>Shooter</b> set to PollenBee1. In <b>Properties</b>, change <b>Pattern</b> from <b>Single</b> to <b>Three-way spread</b>. Click <b>Apply</b> and press F5 again. Three shots should fan out together. <b>Burst of three</b> fires them 200 ms apart, aiming each shot separately.</li>
+<li>To make the attack easier, lower <b>Cells/s</b> or raise <b>Warning (ms)</b>. Set <b>Damage</b> per hit. Choose <b>Pollen</b> or a tile under <b>Projectile</b>. Use <b>Recharge (ms)</b> for repeated attacks, or select <b>Once</b> and use a timer like the queen’s Pollen timer.</li>
+</ol>
+<p>The actor must be on screen and within seven cells to fire. Eight shots can be in flight. They expire after 2.6 seconds. One hit gives 450 ms of protection from other shots. <a href="#stomp">Stun nearby enemies</a> clears shots inside the stun radius. Use <code>Charge</code> and <code>Launch</code> signals to <a href="43-audio-studio.html#buzz">play separate effects</a>.</p>
+<p><img src="images/honeybound-pollen.png" alt="The first gold shot crosses Glass Grotto towards the bear."></p>
+<h2 id="posts">Place checkpoint posts on a scrolling course</h2>
+<ol>
+<li>Open Honeybound’s Clover Hollow in <b>Examples</b>. Choose <b>Gameplay → Scene rules</b> and expand <b>Game starts</b>. Select <b>Place checkpoint post</b> with <b>Value</b> <code>25,8</code>.</li>
+<li>Enter <code>26,8</code> in <b>Properties → Value</b> and click <b>Apply</b>. X counts from the left and Y from the top, starting at zero. Choose an empty cell above a solid floor, away from enemies. A wall, pit or out-of-map position cannot become a retry point.</li>
+<li>Press <b>Play</b> and run to the right. Look for <b>CHECKPOINT</b> above the map and a checkered flag. Cross its column on foot or in the air. The flag turns green with a check mark. After a fall, press Enter to retry from the furthest post reached.</li>
+<li>To add a post in another platform game, select <b>Game starts</b>, choose <b>Add Action → Place checkpoint post</b> and set its cell. To remove it, select the action and use <b>Delete</b>. Apply and test the course again.</li>
+</ol>
+<p><img src="images/checkpoint-post.png" width="680" alt="Place checkpoint post selected in the Clover Hollow Scene rules with Value 25,8"></p>
+<p><img src="images/checkpoint-approach.png" width="330" alt="Checkered flag and CHECKPOINT label on approach"> <img src="images/checkpoint-active.png" width="330" alt="A green flag with a check mark after activation"></p>
+<p>Posts are for rightward courses with platform physics. In Game Flow, enable the level checkpoint and route failure back to the same level. A retry starts the level afresh at the post, including enemies and health. Backtracking cannot move the retry point backwards. Leaving the level clears the post. Continue still uses the saved level entrance.</p>
+<h3 id="scrolling">How scrolling scenery works on PicoCalc</h3>
+<p>On a plain platform map that scrolls horizontally, the player prepares a narrow window of scenery automatically. It covers the visible columns, the partially visible edge and one extra column on each side. As the camera advances, a new column replaces the one that fell behind. Turning back or retrying from a distant post rebuilds any missing columns. You can put posts anywhere with safe ground. Their positions do not control loading.</p>
+<p>The compact map, collisions and patrol positions remain available across the course. The window holds drawing commands that reuse tile pictures. A tile cut by the edge of the screen is cropped into a reusable buffer before copying it to the display. This avoids drawing every strip of that picture separately whenever the camera moves between columns. If memory is tight, the game can still draw the visible tiles directly.</p>
+<ol>
+<li>Open Clover Hollow and press <b>Play</b>. Move right past the first platform. The camera follows without a scene change.</li>
+<li>Cross the first post and turn back. The earlier landscape reappears. The post stays green and collected honey stays collected.</li>
+<li>After a fall, press Enter. The game prepares the view around your active post and resets the other level objects. There is no need to divide the course into separate Game Flow levels.</li>
+</ol>
+<h3>Slow down running without changing the jump</h3>
+<ol>
+<li>Under <b>Game starts</b>, select <b>Ground and patrol speed</b> or add it using <b>Add Action</b>.</li>
+<li>Set <b>Value</b> to <code>70</code> and click <b>Apply</b>. A grounded runner set to six cells per second now covers 4.2. Continuous enemy patrols also move at 70%. Use 100 for full speed.</li>
+<li>Jump while running. The takeoff, steering in the air, gravity and stomp bounce keep their normal values. Projectiles and timed flight paths have separate controls.</li>
+</ol>
+<h2 id="stomp">Stomp a patrol and stun nearby enemies</h2>
+<ol>
+<li>Open Honeybound and press F9. Choose <b>New trail</b>. Stay still near the first patrol and watch it keep moving. Jump on its head to bounce and defeat it.</li>
+<li>Stop Play and open <b>Gameplay → Node Editor</b>. Find <b>Enable enemy stomps</b> under <b>Game starts</b>. Change the bounce speed from 10 to 12, apply and repeat the jump. The bear should bounce higher. Use a whole number from 1 to 30.</li>
+<li>Find <b>Stun nearby enemies</b> on the <code>BearRoar</code> signal. Its value <code>4,2000</code> gives the radius in cells and duration in milliseconds. Use <code>2,2000</code> and apply to shorten the range. Move near a patrol and press I or P. Three waves spread from the player, even if the attack misses. Only enemies inside the new radius freeze.</li>
+<li>Use <b>Project → Input Manager…</b> to change the two <b>Roar</b> keys. The <b>Ready</b> timer controls recharge. The <b>Rest</b> timer switches the HUD from the roar to the charging message.</li>
+</ol>
+<p>Enable enemy stomps turns on platform physics. Set gravity and walking controls too. It affects moving actors with positive contact damage. They move one cell every 160 ms times their <b>Move every</b> value, independently of player movement. A stomp sends the <code>Stomp</code> signal. Friendly actors, stationary characters and flight formations keep their own rules.</p>
+<p><img src="images/honeybound-roar.png" width="520" alt="Sound waves spread from the bear while two blue marks show the guard is stunned in Royal Apiary"></p>
 <h2 id="flight">Edit flight and preview the Bee Queen’s attacks</h2>
 <ol>
 <li>Open <b>Royal Apiary</b> in a copy of <a href="52-example-games.html#honeybound">Honeybound</a>. Choose <b>Tile Map → Actors → Edit flight…</b>. In <b>Phase</b> select <b>Buzz</b>. You can also select the <b>Fly formation</b> action under Buzz in <b>Gameplay → Node Editor</b> and choose <b>Properties → Edit flight…</b>.</li>
-<li>The gold rectangle marks home. Drag the solid teal handle down one cell, or change <b>Y</b> from −3 to −2. The destination changes from (2, 3) to (2, 4). Leave <b>Time</b> at 520 ms. Drag the slider to watch the queen climb and the hit areas follow her.</li>
+<li>The gold rectangle marks home. Drag the solid teal handle down one cell, or change <b>Y</b> from −3 to −2. The destination changes from (3, 3) to (3, 4). Leave <b>Time</b> at 520 ms. Drag the slider to watch the queen climb and the hit areas follow her.</li>
 <li>Click <b>Sting · 940 ms</b>. The red strip covers the ground. Jump to avoid 18 damage. Click <b>Gust · 6020 ms</b>. The red area moves above the ground. Stay low to avoid it. These times count from Buzz.</li>
 <li>Choose <b>Return</b>. Under <b>Active wing</b> select <b>RightWing</b> to see that target in green. This selection only previews a possible target. While the wings are closed neither target is vulnerable.</li>
 <li>Click <b>Cancel</b> and reopen Buzz. The climb is still three cells. Set <b>Y</b> to −2 again and click <b>Apply</b>. If you started with pending rule edits, apply the graph draft in Node Editor too. Play the level and check the lower climb. Stop and choose <b>Edit → Undo</b> to restore it.</li>
@@ -45,7 +86,7 @@
 </ol>
 <p><img src="images/cloud-map.png" width="640" alt="Tile Map with a 32 by 10 platform course, clouds and red collision hatching"></p>
 <p><img src="images/tileset.png" alt="Game and sprites showing the map size and Tile 7 in the pixel editor"></p>
-<p>Each map has up to 64 × 64 cells, eight editable 8 × 8 tiles, two art layers, a collision mask and the Gameplay layer. Use <b>Gameplay</b> for ordinary walls, gems and the single player start. Walls always block. Keep gems and the start clear of collision. Play checks for a connected path. Test jump heights yourself.</p>
+<p>Each map has up to 192 columns and 64 rows, eight editable 8 × 8 tiles, two art layers, a collision mask and the Gameplay layer. Use <b>Gameplay</b> for ordinary walls, gems and the single player start. Walls always block. Keep gems and the start clear of collision. Play checks for a connected path. Test jump heights yourself.</p>
 
 <h2 id="input">Remap controls and tune a jump</h2>
 <p>In a project, <a href="53-input-manager.html">Input Manager</a> lets you assign several keys to the same action, including PicoCalc letters and numbers. This standalone scene uses Bind control.</p>

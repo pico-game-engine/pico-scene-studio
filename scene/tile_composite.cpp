@@ -12,8 +12,8 @@ bool id(QString s) {
     return pattern.match(s).hasMatch();
 }
 bool point(QJsonValue v) {
-    const int x = v["x"].toInt(100), y = v["y"].toInt(100);
-    return x >= -63 && x <= 63 && y >= -63 && y <= 63;
+    const int x = v["x"].toInt(TileGame::maxColumns), y = v["y"].toInt(100);
+    return x > -TileGame::maxColumns && x < TileGame::maxColumns && y >= -63 && y <= 63;
 }
 QRect box(QJsonValue v) { return {xy(v), QSize(v["w"].toInt(), v["h"].toInt())}; }
 QRect rect(QString text) {
@@ -69,7 +69,7 @@ QString TileGame::validateComposites() const {
         QSet<QString> names;
         for (QJsonValue part : parts) {
             const auto name = part["name"].toString();
-            static const QRegularExpression pixels(R"(\A[0-3]{64}\z)");
+            static const QRegularExpression pixels(R"(\A[0-7]{64}\z)");
             if (part.toObject().size() != 4 || !point(part) || !id(name) || names.contains(name) ||
                 !pixels.match(part["pixels"].toString()).hasMatch() || part["pixels"] == QString(64, '0'))
                 return "Each part needs a unique name, a visible sprite and a local offset.";
@@ -77,7 +77,7 @@ QString TileGame::validateComposites() const {
         }
         QRect flight;
         auto validBox = [](QJsonValue v) {
-            return point(v) && v["w"].toInt() > 0 && v["w"].toInt() <= 64 && v["h"].toInt() > 0 &&
+            return point(v) && v["w"].toInt() > 0 && v["w"].toInt() <= TileGame::maxColumns && v["h"].toInt() > 0 &&
                    v["h"].toInt() <= 64;
         };
         if (!src["flight"].isUndefined()) {

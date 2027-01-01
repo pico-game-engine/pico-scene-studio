@@ -17,12 +17,30 @@
 <h2 id="honeybound">Honeybound</h2>
 <ol>
 <li>Choose <b>Project → Examples… → Honeybound</b> and click <b>Create Copy</b>. Clover Hollow opens in the tile painter.</li>
-<li>Press <b>F9</b> for <b>Play Game</b> and choose <b>New trail</b> with Enter. Hold Left or Right to run through sunny Clover Hollow. Tap <b>Enter</b> or <b>J</b> for a short jump or hold either key to jump higher.</li>
-<li>Collect honey to recover health. The bear flashes when hit. Patrols turn before pits, but the bear falls in. Press Enter to retry the current level or continue after a flag. Cross Glass Grotto, Lantern Marsh, Frostspire and Cinder Crown.</li>
-<li>In <b>Royal Apiary</b>, watch the Bee Queen’s warning. She flies up and dives left. Jump over the ground sting when you see <b>JUMP!</b> and stay on the ground for the gust when you see <b>STAY LOW!</b> Each attack costs 18 HP if it hits.</li>
-<li>Wait for the wing prompt to return after an attack. Land on the indicated moving wing from above, starting on the left. Steer the bounce to the opposite wing. <b>QueenHP</b> counts down from 4 to 0 as you hit alternating wings and win the giant honeypot. Choose <b>Continue</b> on the title screen to retry your last checkpoint.</li>
+<li>Press <b>F9</b> for <b>Play Game</b> and choose <b>New trail</b> with Enter. Hold Left or Right in Clover Hollow. The bear turns to face the direction of travel. Tap <b>Enter</b> or <b>J</b> for a short jump or hold either key to jump higher.</li>
+<li>Release the arrow during a jump. The bear carries momentum in the air and brakes on landing, including on raised blocks. Collect honey to recover health. The bear flashes when hit. Ground patrols move smoothly between cells and turn before pits, but the bear falls in. Press Enter to retry the current level or continue after a flag. Follow the honey to the flag in Clover Hollow (90 columns), Glass Grotto (102), Lantern Marsh (114), Frostspire (129) and Cinder Crown (144).</li>
+<li>Cross either checkered flag in each long course. A green check confirms the new retry position. Press Enter after dying to restart there. <a href="37-game-mechanics.html#posts">Move a post or change the running speed</a> in Scene rules.</li>
+<li>Jump onto a moving enemy as you descend. The enemy disappears and the bear bounces. Touching it from the side costs health. If you retry the level, the enemies return.</li>
+<li>Press <b>I</b> or <b>P</b> for <a href="37-game-mechanics.html#stomp">Bear Roar</a>. Listen for a growl and watch three waves spread from the bear, even when no enemies are nearby. Enemies within four cells freeze for two seconds. Look for two blue marks over their heads. You can safely pass or stomp them. When <b>Charging</b> changes back to <b>I/P ROAR</b>, you can roar again, six seconds after the last use. In Royal Apiary, Roar works on the guard. The queen keeps attacking.</li>
+<li>Watch the <a href="37-game-mechanics.html#pollen">flying bees</a> stop and flash gold. Listen for a rising buzz. Pollen Bees fire one shot, Guard Bees fire three in sequence and Royal Bees fire a fan. Jump over incoming pollen or press I or P to clear it within four cells. Stomping a bee makes it squash and burst. If you fall or lose your last HP, the bear tumbles. Press Enter to skip the animation and retry.</li>
+<li>In <b>Royal Apiary</b>, watch the Bee Queen’s warning. She flies up and dives left. Jump over the ground sting when you see <b>JUMP!</b> and stay on the ground for the gust when you see <b>STAY LOW!</b> The <a href="40-studio-workflows.html#wind">Wind layers</a> show rising sparks for the sting and sideways streaks for the gust. A sting or gust costs 18 HP. After the gust, watch for a pollen fan worth 12 HP per hit.</li>
+<li>Wait for the wing prompt to return after an attack. Land on the indicated moving wing from above, starting on the left. Steer the bounce to the opposite wing. <b>QueenHP</b> starts at 8. Each successful landing takes one point. If the prompt disappears, dodge the next attack and wait for the wings to reopen. At zero the queen flashes and bursts, leaving you the giant honeypot. Choose <b>Continue</b> on the title screen to retry your last checkpoint.</li>
 <li>Stop Play and open <a href="62-mixed-gameplay.html">Game Flow</a> to inspect the six checkpoints. In Royal Apiary, open <b>Gameplay → Node Editor</b> and follow the Buzz and Wings timers to change the warning times. Follow <a href="37-game-mechanics.html#flight">Fly formation</a> to adjust the dive.</li>
 </ol>
+<h3>Honey Tax Evasion</h3>
+<ol>
+<li>Press F9 for the animated Honeybound logo. Choose <b>New trail</b> to meet the Bee Queen and find out why a bear with one jar owes three jars in tax. Enter or J advances one page. I skips the whole scene. Pages advance automatically after 3 seconds.</li>
+<li>Complete the first course to watch the Queen’s tax collectors carry off the bear’s house. Each of the next four courses leads to another scene. Retries and <b>Continue</b> go straight to the saved level.</li>
+<li>Defeat the queen in Royal Apiary and press Enter to see <b>VICTORY   TAX REFUND</b>. Read the bear’s final bill before choosing <b>Play again</b> or <b>Exit</b>. To change the punchline, <a href="34-game-flow.html#story">edit the Story pages</a> of the last Splash Screen.</li>
+</ol>
+<h3>Pause a run or change the sound</h3>
+<ol>
+<li>Choose <b>Settings</b> on the main menu. Choose <b>Music off</b> to hear only effects. Select <b>Back</b> and start a run. The choice persists on the next launch.</li>
+<li>Press <b>Space</b> during a level. The bear, enemies, timers and audio pause. Press Space again to resume.</li>
+<li>To clear Continue, choose <b>Settings → Delete save</b>. <b>Cancel</b> is selected first. Confirm only if you want to erase the checkpoint.</li>
+</ol>
+<p><img src="images/honeybound-settings.png" width="320" alt="Settings menu with separate music and sound choices."> <img src="images/honeybound-pause.png" width="320" alt="Paused with Space to resume."></p>
+<p><img src="images/honeybound-logo.png" width="320" alt="The animated Honeybound logo above the bear and two bees."> <img src="images/honeybound-refund.png" width="320" alt="The queen receives a bill after the honey is returned."></p>
 <p>Open <a href="37-game-mechanics.html#flight">Actors → Edit flight…</a> in Royal Apiary to scrub both attacks and see when the wings reopen.</p>
 <p>In Clover Hollow, <a href="11-tile-games.html#pits">move the first pit</a> to see Bumble1’s <b>Ground patrol</b> turn at the new edge. Bumble2 keeps its drawn route.</p>
 <p>In <a href="11-tile-games.html#composites">Tile Map → Actors</a>, open <b>Edit composite · BeeQueen…</b> to see the moving targets. BeeQueen and HiveGuard each use one actor slot. HoneyPot is static scenery.</p>

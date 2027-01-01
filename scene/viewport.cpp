@@ -731,6 +731,7 @@ std::optional<int> Preview::setMode(Mode next) {
     const bool starting = next==Playing && mode==Editing;
     mode = next;
     if (starting) {
+        state.openSettings(world.target.settingsKey);
         state.controls.project=game_input::resolve(world.target.inputs,"desktop");
         startActors();
         state.random=QRandomGenerator::global()->bounded(65536);
@@ -1927,7 +1928,8 @@ void Preview::tickArena(double dt, bool fire) {
 
 void Preview::restartGame() {
     failed=false; state={}; openTargets.clear();
-    state.controls.project=game_input::resolve(world.target.inputs,"desktop");
+    state.openSettings(world.target.settingsKey);
+        state.controls.project=game_input::resolve(world.target.inputs,"desktop");
     state.random=QRandomGenerator::global()->bounded(65536);
     inventory.clear(); completed.clear(); inside.clear();
     keys.clear(); ending.clear(); message.clear(); prompt.clear();
@@ -2182,10 +2184,11 @@ void Preview::progress() {
     state.request.clear();
     auto notify=[&](QString text){message=text;messageTime.start();state.record(text);};
     QByteArray identity;
-    if(request=="save" || request=="load") {
+    if(request=="save" || request=="load" || request=="deleteSave") {
         auto current=world;
         current.rooms[current.entry]=scene;
         identity=saveSchema(current,library);
+        if(request=="deleteSave") {notify(state.deleteSlot(identity)?"Save deleted":state.slotError);return;}
     }
     if (request=="checkpoint" || request=="save") {
         auto data=state.snapshot(inventory);

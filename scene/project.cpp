@@ -243,6 +243,7 @@ QString loadPlayWorld(const QString &manifest, const QString &entryPath, const S
             if(!issue.isEmpty()) return "Input Manager · "+issue;
         }
         world.target=GameTarget::read(info);
+        if(world.target.settingsKey.isEmpty())world.target.settingsKey=manifest;
         if (j.contains("hud") && !ItemIndicator::read(j["hud"].toObject(), world.hud))
             return "Invalid project HUD.";
     }

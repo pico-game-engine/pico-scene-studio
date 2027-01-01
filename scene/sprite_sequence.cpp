@@ -1,4 +1,5 @@
 #include "sprite_studio.hpp"
+#include "tile_sprite.hpp"
 #include "asset_generator.hpp"
 #include <QBuffer>
 #include <QImageReader>
@@ -331,7 +332,7 @@ QString compose(const Library &library,const Obj &args,Obj &result) {
 }
 
 
-QList<QColor> tileColors() {return {Qt::transparent,QColor("#fff2c9"),QColor("#edb44e"),QColor("#59bba8")};}
+QList<QColor> tileColors() {return tile_art::palette;}
 static QList<int> tileSlots(int slot) {
     if(slot>=10)return {slot};
     if(slot==2 || slot==3)return {2,3};
@@ -349,7 +350,7 @@ static QString indexed(const QImage &image) {
     for(int i=0;i<64;++i) {
         const auto color=image.pixelColor(i%8,i/8);
         int best=0,distance=INT_MAX;
-        if(color.alpha()>=128)for(int j=1;j<4;++j) {
+        if(color.alpha()>=128)for(int j=1;j<palette.size();++j) {
             auto d=color.red()-palette[j].red(),e=color.green()-palette[j].green(),f=color.blue()-palette[j].blue();
             int score=d*d+e*e+f*f;
             if(score<distance){distance=score;best=j;}

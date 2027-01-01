@@ -84,7 +84,8 @@ Useful targeted checks:
   desktop MicroPython binary with `-X heapsize=768k /path/to/studio/tests/honeybound_sim.py /path/to/Picoware <app-module>`.
   Use the filename under `picoware/apps/games` without `.mpy` as the module.
   The replay checks the five courses, the boss, cached rendering, checkpoint
-  resume and jump height for a tap and a hold. For a targeted check, append
+  resume, jump height, braking on flat and raised ground, directional sprites
+  and patrol interpolation. For a targeted check, append
   the path to a Clover Hollow recording from Play Inspector. Use Enter or J
   for a stationary jump with at most one press or release per 20 ms tick.
   The simulator compares position, grounded state, camera, HP and score at
@@ -93,7 +94,7 @@ Useful targeted checks:
 - Test the full [Honeybound project route](help/05-play.html#project-route) with
   `build.play` and `{"example":"honeybound"}` as the route. Preview each target
   first. Set `PICOWARE_ROOT` to the absolute checkout path for the simulator.
-  The editor uses a temporary SD root and in-memory progress. Check 35 points
+  The editor uses a temporary SD root and in-memory progress. Check 59 points
   and an empty difference. Device testing requires explicit USB authorization,
   matching installed files, both preview digests and the same port.
   Keep the independent simulator assertions above when changing this route.

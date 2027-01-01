@@ -1,6 +1,8 @@
 #include "cutscene_timeline.hpp"
 #include "score.hpp"
 #include "gameplay.hpp"
+#include "tile_game.hpp"
+#include "tile_projectile.hpp"
 #include "prop_trigger.hpp"
 #include "expression.hpp"
 #include <QRegularExpression>
@@ -31,10 +33,27 @@ bool needsValue(const QString &op)
            op != "remember" && op != "cameraFollow" && op != "stopMusic" && op != "always" && op != "chime" && op != "code" && op != "empty" && op != "allow" && op != "checkpoint" && op != "respawn";
 }
 
+QString optionIssue(const QString &op,const QString &arg) {
+    static const QRegularExpression key(R"(\A[A-Za-z_][A-Za-z0-9_]{0,19}\z)");
+    const auto name=arg.section('=',0,0);
+    if(!key.match(name).hasMatch())return "Use a name of up to 20 letters, digits or underscores. Start with a letter or underscore.";
+    if(op!="setSetting" && op!="settingIs")
+        return arg==name?QString():"Use a name without a value.";
+    bool valid=false;
+    const auto value=arg.section('=',1);
+    const int n=value.toInt(&valid);
+    if(!valid || QString::number(n)!=value || n < -999999 || n>999999)
+        return "Use name=number, for example difficulty=2 (up to six digits).";
+    if((name=="music" || name=="sound" || name=="lowPower") && n!=0 && n!=1)
+        return "Use 0 for off or 1 for on.";
+    return {};
+}
+
 RuleVocabulary::RuleVocabulary(GameKind kind)
 {
     triggers << "pressed" << "held" << "released" << "function";
     tests << "compare" << "cooldown" << "once";
+    actions << "lowPower" << "setSetting" << "getSetting" << "deleteSetting" << "deleteSave";
     actions << "bind" << "calc" << "call" << "return" << "code";
     triggers << "timer" << "signal" << "choice" << "enter" << "leave";
     tests << "running" << "flag" << "count" << "chance";
@@ -66,7 +85,7 @@ RuleVocabulary::RuleVocabulary(GameKind kind)
     {
         triggers << "step";
         actions << "profile" << "cutscene" << "gravity" << "jump" << "velocity" << "acceleration" << "friction"
-                << "flight" << "cameraFollow" << "zoom" << "pan" << "shake" << "animation" << "pose";
+                << "retryPost" << "travelPercent" << "stomp" << "stun" << "projectile" << "flight" << "cameraFollow" << "zoom" << "pan" << "shake" << "animation" << "pose";
     }
     else
         triggers << "touch" << "interact";
@@ -179,7 +198,9 @@ namespace
             return number(value, 0, 255) ? QString() : "Use priority 0 to 255.";
         if (op == "fadeIn" || op == "fadeOut" || op == "fxCooldown")
             return number(value, op == "fxCooldown" ? 0 : 1, 60000) ? QString() : "Enter milliseconds up to 60000. Fades need at least 1 ms.";
-        if (op == "profile" || op == "keepMusic")
+        if (op=="setSetting" || op=="getSetting" || op=="deleteSetting" || op=="deleteSave")
+            return optionIssue(op,value);
+        if (op == "profile" || op == "keepMusic" || op=="lowPower")
             return value == "on" || value == "off" ? QString() : "Use on or off.";
         if (op == "inState")
             return identifier(value) ? QString() : "Enter a state name.";
@@ -363,6 +384,17 @@ namespace
             static const QRegularExpression frames(R"(\A[1-8]{1,8},[0-9]+\z)");
             return frames.match(clip).hasMatch() && number(clip.section(',', 1), 40, 2000) ? QString() : "Use walk=12,160 for frames 1 and 2 at 160 ms.";
         }
+        if (op == "projectile") return tile_projectile::validate(value);
+        if (op == "retryPost")
+            return value.count(',') == 1 && number(value.section(',',0,0),0,TileGame::maxColumns-1) &&
+                   number(value.section(',',1),0,TileGame::maxRows-2) ? QString() : "Use the checkpoint cell X,Y above solid ground.";
+        if (op == "travelPercent")
+            return number(value, 1, 100) ? QString() : "Use a ground and patrol speed from 1 to 100 percent.";
+        if (op == "stomp")
+            return number(value, 1, 30) ? QString() : "Use a bounce speed from 1 to 30.";
+        if (op == "stun")
+            return value.count(',') == 1 && number(value.section(',',0,0),1,64) && number(value.section(',',1),1,60000)
+                ? QString() : "Use radius in cells (1–64), duration in milliseconds (1–60000).";
         if (op == "zoom")
             return number(value, 50, 300) ? QString() : "Use 50 to 300 percent.";
         if (op == "gravity" || op == "friction" || op == "jump")
@@ -380,9 +412,9 @@ namespace
         if (op == "flight")
         {
             const auto v = value.split(',');
-            if (v.size() != 7 || !number(v[0],0,63) || !number(v[1],0,63)
-                || !number(v[2],1,64) || !number(v[3],1,64)
-                || !number(v[4],-63,63) || !number(v[5],-63,63) || !number(v[6],1,60000))
+            if (v.size() != 7 || !number(v[0],0,TileGame::maxColumns-1) || !number(v[1],0,63)
+                || !number(v[2],1,TileGame::maxColumns) || !number(v[3],1,64)
+                || !number(v[4],1-TileGame::maxColumns,TileGame::maxColumns-1) || !number(v[5],-63,63) || !number(v[6],1,60000))
                 return "Use column,row,width,height,offset X,offset Y,milliseconds.";
             return {};
         }
@@ -390,7 +422,7 @@ namespace
         {
             const bool pan = op == "pan";
             const auto fields = value.split(',');
-            return fields.size() == (pan ? 3 : 2) && number(fields[0], 0, pan ? 63 : 4) && (!pan || number(fields[1], 0, 63)) && number(fields.last(), 1, 60000) ? QString() : pan ? "Use column,row,milliseconds."
+            return fields.size() == (pan ? 3 : 2) && number(fields[0], 0, pan ? TileGame::maxColumns-1 : 4) && (!pan || number(fields[1], 0, 63)) && number(fields.last(), 1, 60000) ? QString() : pan ? "Use column,row,milliseconds."
                                                                                                                                                                                    : "Use cells (0–4),milliseconds.";
         }
         if (op == "health" || op == "healthBelow" || op == "hurtPlayer" || op == "recover")
@@ -405,9 +437,11 @@ namespace
         {
             const auto fields = value.split('|');
             if (fields.size() != 5 || !identifier(fields[0]) ||
-                !QStringList{"bar", "health", "counter", "text", "item", "icon"}.contains(fields[1]) ||
+                !QStringList{"bar", "health", "counter", "text", "item", "icon", "wind"}.contains(fields[1]) ||
                 fields[2].isEmpty() || fields[2].size() > 22 || !number(fields[3], 0, 300) || !number(fields[4], 0, 300))
                 return "Use Design HUD to choose a label, content and position.";
+            if (fields[1] == "wind" && ((fields[2] != "right" && fields[2] != "up") || fields[3].toInt() > 224))
+                return "Wind needs direction right or up and X 0–224.";
             return {};
         }
         if (op == "clearHud")
@@ -921,6 +955,7 @@ QString PlayState::requestEffect(const QString &clip, bool idleOnly)
 void PlayState::advance(int ms, const std::function<void(const QString &)> &fire,
                         const std::function<void(const QString &, QUuid)> &owned)
 {
+    windPhase = (windPhase + ms) % 720;
     // Rules follow game time, including on silent targets. Collect the due
     // events before dispatch so a newly started clip never consumes this frame.
     QStringList audio;
@@ -1380,6 +1415,12 @@ bool RuleContext::run(const QJsonArray &rules, const QString &trigger, PlayState
             }
             else if (action == "cameraPath")
                 state.room.startCamera(arg);
+            else if (action=="lowPower")
+                state.lowPower=arg;
+            else if (action=="getSetting")
+                state.counters[arg]=state.setting(arg);
+            else if (action=="setSetting" || action=="deleteSetting")
+                state.record(state.changeSetting(action,arg) ? "Settings saved" : "Settings failed");
             else if (action == "profile")
             {
                 state.profiler = {};
@@ -1681,7 +1722,7 @@ bool RuleContext::run(const QJsonArray &rules, const QString &trigger, PlayState
                         set.remove(id);
                 }
             }
-            else if (action == "checkpoint" || action == "respawn" || action == "save" || action == "load")
+            else if (action == "checkpoint" || action == "respawn" || action == "save" || action == "load" || action=="deleteSave")
             {
                 state.request = action;
                 state.slot = arg;
@@ -1760,6 +1801,7 @@ void PlayState::leaveRoom()
     if (roomMusic == 0)
         startMusic({});
     // Project controls span rooms. Only Bind control rules and physical presses are local.
+    lowPower.clear();
     controls.bindings.clear();
     controls.held.clear();
     remember = false;
@@ -1970,6 +2012,9 @@ bool PlayState::restore(const QJsonObject &data, QSet<QString> &items)
     items.clear();
     for (auto i = bag.begin(); i != bag.end(); ++i)
         fresh.give(items, i.key(), i.value().toInt());
+    fresh.settingsKey=settingsKey;
+    fresh.settings=settings;
+    fresh.lowPower=lowPower;
     fresh.executionLog = executionLog;
     *this = std::move(fresh);
     return true;
@@ -1981,6 +2026,50 @@ static QString savePath(const QByteArray &identity, const QString &slot)
     if (!identifier(slot) || !QDir().mkpath(root))
         return {};
     return root + "/" + QCryptographicHash::hash(identity, QCryptographicHash::Sha256).toHex() + "-" + slot + ".json";
+}
+
+bool PlayState::deleteSlot(const QByteArray &identity,const QByteArray &legacyIdentity) const
+{
+    slotError.clear();
+    for(const auto &key : {identity,legacyIdentity}) {
+        if(key.isEmpty())continue;
+        const auto path=savePath(key,slot);
+        if(path.isEmpty() || (QFile::exists(path) && !QFile::remove(path))) {
+            slotError="Cannot delete slot "+slot;
+            return false;
+        }
+    }
+    return true;
+}
+
+void PlayState::openSettings(const QString &key) {
+    settingsKey=key;
+    settings={};
+    if(key.isEmpty())return;
+    PlayState store;
+    store.slot="settings";
+    settings=store.readSlot("preferences:"+key.toUtf8());
+}
+
+int PlayState::setting(const QString &key) const {
+    return settings.value(key).toInt(key=="music" || key=="sound" ? 1 : 0);
+}
+
+bool PlayState::changeSetting(const QString &op,const QString &arg) {
+    if(!optionIssue(op,arg).isEmpty())return false;
+    auto next=settings;
+    if(op=="deleteSetting")next.remove(arg);
+    else next[arg.section('=',0,0)]=arg.section('=',1).toInt();
+    if(next==settings)return true;
+    if(next.size()>64)return false;
+    if(!settingsKey.isEmpty()) {
+        PlayState store;
+        store.slot="settings";
+        const auto id="preferences:"+settingsKey.toUtf8();
+        if(next.isEmpty() ? !store.deleteSlot(id) : !store.writeSlot(id,next))return false;
+    }
+    settings=next;
+    return true;
 }
 
 bool PlayState::writeSlot(const QByteArray &identity, const QJsonObject &data) const

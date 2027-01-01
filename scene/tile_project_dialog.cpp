@@ -1,3 +1,4 @@
+#include "tile_game.hpp"
 #include "draft_input.hpp"
 #include "item_shortcuts.hpp"
 #include "tile_project.hpp"
@@ -282,7 +283,7 @@ Read actorForm(ToolForm *d, QVBoxLayout *layout, const Obj &data, QString room, 
         return box;
     };
     auto *pace = spin("&Pace", "BatchPace", 1, 16), *damage = spin("&Damage", "BatchDamage", 0, 100);
-    auto *x = spin("Cell &X", "BatchX", 0, 63), *y = spin("Cell &Y", "BatchY", 0, 63);
+    auto *x = spin("Cell &X", "BatchX", 0, TileGame::maxColumns-1), *y = spin("Cell &Y", "BatchY", 0, 63);
     auto *advanced = new QLineEdit;
     advanced->setPlaceholderText("Optional route, radius or pixels as JSON");
     advanced->setObjectName("BatchAdvanced");

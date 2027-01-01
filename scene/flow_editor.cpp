@@ -11,6 +11,7 @@
 #include "pie_menu.hpp"
 #include <QContextMenuEvent>
 #include "game_flow.hpp"
+#include "flow_story.hpp"
 #include "selection_view.hpp"
 #include <QListWidget>
 #include <QTabWidget>
@@ -47,6 +48,7 @@ namespace
     }
     QString subtitle(const QJsonObject &node)
     {
+        if(storageNodes().contains(node["kind"].toString()))return node["value"].toString();
         if (node["kind"] == "branch")
             return node["test"].toString() + " " + node["value"].toString();
         if (node["kind"] == "level")
@@ -767,6 +769,8 @@ namespace
                 ++i;
             const auto id = "n" + QString::number(i);
             QJsonObject n{{"kind", kind}, {"x", qRound(pos.x())}, {"y", qRound(pos.y())}};
+            if(storageNodes().contains(kind))
+                n["value"]=kind=="deleteSetting"?"music":kind=="settingIs" || kind=="setSetting"?"music=1":"flow";
             if (kind == "level")
                 n["scene"] = path;
             if (!clip.isEmpty())
@@ -904,6 +908,9 @@ namespace
                     editDraft({{"operation","insertGroup"},{"group",group},{"x",anchor.x()},{"y",anchor.y()}}); });
                 groups->setEnabled(!groups->isEmpty());
             }
+            auto *storage=menu->addMenu("Settings and saves");
+            for(const auto &kind:storageNodes().keys())
+                storage->addAction(name(kind),this,[=]{addNode(kind,pos);})->setToolTip(studio_hints::flow(kind));
             for (QString kind : {"splash", "menu", "level", "branch", "music", "sound", "stopMusic", "fade", "over", "credits", "exit"})
                 menu->addAction(name(kind), this, [=]
                                 { addNode(kind, pos); })
@@ -913,6 +920,7 @@ namespace
         {
             if (kind == "music" || kind == "sound")
                 return "Open Audio Studio";
+            if(storageNodes().contains(kind))return "Edit "+name(kind);
             if (kind == "branch")
                 return "Edit Branch";
             if (kind == "level")
@@ -1178,7 +1186,48 @@ namespace
                 connect(value, &QLineEdit::textEdited, value, [this](QString s)
                         { field("value", s); });
             }
-            if (kind != "branch" && kind != "level" && kind != "start" && kind != "exit" && kind != "stopMusic")
+            if(storageNodes().contains(kind)) {
+                label(studio_hints::flow(kind));
+                const bool setting=kind=="setSetting" || kind=="settingIs" || kind=="deleteSetting";
+                const auto current=node["value"].toString();
+                if(setting) {
+                    const bool reset=kind=="deleteSetting";
+                    label("Game setting");
+                    auto *key=combo();
+                    key->setAccessibleName("Game setting");
+                    key->addItem("Music","music");
+                    key->addItem("Sound FX","sound");
+                    key->addItem("Low power mode","lowPower");
+                    key->addItem("Custom integer",QString(""));
+                    const auto name=current.section('=',0,0);
+                    const int index=key->findData(name);
+                    key->setCurrentIndex(index<0?3:index);
+                    connect(key,&QComboBox::activated,key,[=,this](int i){
+                        const auto k=i==3?QString("difficulty"):key->itemData(i).toString();
+                        field("value",k+(reset?"":"=1"),true);
+                    });
+                    if(index<0 || index==3) {
+                        label(reset?"Setting name":"Name and number (difficulty=2)");
+                        auto *value=new QLineEdit(current);
+                        value->setAccessibleName("Custom setting");
+                        layout->addWidget(value);
+                        connect(value,&QLineEdit::textEdited,value,[this](QString s){field("value",s);});
+                    } else if(!reset) {
+                        auto *value=combo();
+                        value->setAccessibleName("Setting value");
+                        value->addItems({"Off","On"});
+                        value->setCurrentIndex(current.section('=',1).toInt());
+                        connect(value,&QComboBox::activated,value,[this,name](int i){field("value",name+"="+QString::number(i));});
+                    }
+                } else {
+                    label("Save slot (flow for Continue)");
+                    auto *slot=new QLineEdit(current);
+                    slot->setAccessibleName("Save slot");
+                    layout->addWidget(slot);
+                    connect(slot,&QLineEdit::textEdited,slot,[this](QString s){field("value",s);});
+                }
+            }
+            if (!storageNodes().contains(kind) && kind != "branch" && kind != "level" && kind != "start" && kind != "exit" && kind != "stopMusic")
                 button(editLabel(kind) + "…", [this]
                        { canvas->open(); });
             if (kind == "credits")
@@ -1212,6 +1261,10 @@ namespace
                 }
                 button("Choose Image…", [this]
                        { loadImage(QFileDialog::getOpenFileName(this, "Choose Image", {}, "Images (*.png *.jpg *.jpeg *.bmp)")); });
+            }
+            if (kind=="splash") {
+                label("Story pages");
+                layout->addWidget(storyField(node,[this](QJsonValue pages){field("story",pages);}));
             }
             if (node.contains("ms"))
             {
@@ -1433,7 +1486,7 @@ namespace
                     auto g=canvas->graph;n["clip"]=value;g[id]=n;change(g);
                     return true; });
                 }
-                else if (kind == "branch")
+                else if (kind == "branch" || storageNodes().contains(kind))
                 {
                     tabs->setCurrentIndex(0);
                     inspect();

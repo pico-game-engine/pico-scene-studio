@@ -137,7 +137,7 @@ namespace studio_nodes
                 const auto fields = node.value.split('|');
                 if (fields.size() != 5)
                     continue;
-                const auto width = fields[1] == "icon" ? 18 : fields[1] == "bar" ? 104
+                const auto width = fields[1] == "wind" ? 96 : fields[1] == "icon" ? 18 : fields[1] == "bar" ? 104
                                                                                  : qMax(20, 8 * int(fields[2].size()));
                 boxes[j] = QRect(fields[3].toInt(), fields[4].toInt(), width, 20);
                 if (isolate.isChecked() && j != i)
@@ -158,8 +158,7 @@ namespace studio_nodes
                 else if (f.size() == 5)
                     state.hud[f[0]] = node.value;
                 const QSignalBlocker bx(x), by(y);
-                x.setRange(0, panel ? 56 : f.value(1) == "bar" ? 216
-                                                               : 300);
+                x.setRange(0, properties.maxX());
                 y.setRange(0, panel ? 102 : 300);
                 x.setValue(f.value(panel ? 2 : 3).toInt());
                 y.setValue(f.value(panel ? 3 : 4).toInt());
@@ -216,14 +215,14 @@ namespace studio_nodes
             if (trigger == "signal")
                 trigger += ":" + signal.text().trimmed();
             auto mode = type.currentData().toString();
-            const bool panel = type.currentIndex() >= 3;
+            const bool panel = QStringList{"menu", "dialogue", "inventory", "shop"}.contains(mode);
             QString label;
             int n = 0;
             do
                 label = "layer" + QString::number(++n);
             while (std::any_of(draft.cbegin(), draft.cend(), [&](const auto &node)
                                { return node.op == "hud" && node.value.startsWith(label + "|"); }));
-            QString value = label + "|" + (mode == "hud" ? "bar|HP" : mode == "counter" ? "counter|points"
+            QString value = label + "|" + (mode == "wind" ? "wind|right" : mode == "hud" ? "bar|HP" : mode == "counter" ? "counter|points"
                                                                                         : "text|Objective") +
                             "|8|" + QString::number(8 + (n - 1) % 12 * 24);
             if (panel)
@@ -343,6 +342,7 @@ namespace studio_nodes
             type.addItem("Health bar", "hud");
             type.addItem("Counter", "counter");
             type.addItem("Text", "text");
+            type.addItem("Wind", "wind");
             if (kind == GameKind::Room)
                 for (auto name : QStringList{"Menu", "Dialogue", "Inventory", "Shop"})
                     type.addItem(name, name.toLower());
@@ -462,7 +462,7 @@ namespace studio_nodes
                 int i = current();
                 if (i < 0)
                     return;
-                draft[i].value = properties.value(properties.bar() ? qMin(x.value(), 216) : x.value(), y.value());
+                draft[i].value = properties.value(qMin(x.value(), properties.maxX()), y.value());
                 layers.currentItem()->setText(label(draft[i]));
                 refresh();
                 if (changed)

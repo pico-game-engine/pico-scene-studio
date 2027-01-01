@@ -151,7 +151,7 @@ QJsonObject Editor::tilesTool(const QString &name,const QJsonObject &args) {
     const QStringList marks{".#*P",".12345678",".12345678",".#"};
     const int cols=draft.rows.first().size(),rows=draft.rows.size();
     const int w=args["width"].toInt(cols),h=args["height"].toInt(rows);
-    if(w<3 || w>64 || h<3 || h>64) return error("Use 3–64 rows and columns.");
+    if(w<3 || w>TileGame::maxColumns || h<3 || h>TileGame::maxRows) return error("Use 3–192 columns and 3–64 rows.");
     if(draft.start().x()>=w || draft.start().y()>=h) return error("Move Player start inside the new bounds before cropping.");
     for(const auto &a:std::as_const(draft.actors)) if(a.position.x()>=w || a.position.y()>=h)
         return error("Move "+a.name+" inside the new bounds before cropping.");
@@ -210,7 +210,7 @@ QJsonObject Editor::tilesTool(const QString &name,const QJsonObject &args) {
             if(!issue.isEmpty())return error(issue);
         } else if(!spec.contains("recipe")) {
             auto pixels=spec["pixels"].toString();
-            if(!QRegularExpression("^[0-3]{64}\\z").match(pixels).hasMatch())return error("Use 64 digits from 0 to 3.");
+            if(!QRegularExpression("^[0-7]{64}\\z").match(pixels).hasMatch())return error("Use 64 digits from 0 to 7.");
             draft.pixelFrame(frame)=pixels;
         }
     }
@@ -222,7 +222,7 @@ QJsonObject Editor::tilesTool(const QString &name,const QJsonObject &args) {
     if(auto issue=draft.terrainIssue();!issue.isEmpty())return error(issue);
     if(auto issue=draft.validateComposites();!issue.isEmpty())return error(issue);
     TileGame checked;
-    if(edit && !beatEdit && !TileGame::read(draft.json(),checked)) return error("Check title (1–28 characters) and 8×8 sprite frames (64 digits from 0 to 3).");
+    if(edit && !beatEdit && !TileGame::read(draft.json(),checked)) return error("Check title (1–28 characters) and 8×8 sprite frames (64 digits from 0 to 7).");
     const auto changed=edit && draft.json()!=original;
     if(!review.isEmpty()) {
         auto issue=tileWorkspace->applyTileDraft(draft,!preview);

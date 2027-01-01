@@ -44,7 +44,15 @@ struct RuleVocabulary {
     QStringList triggers{"start","pickup"}, tests{"always","has","lacks","equals","atleast","below"}, actions{"message","give","take","chime","finish","fail","set","add"};
     explicit RuleVocabulary(GameKind kind);
 };
+QString optionIssue(const QString &op,const QString &arg);
 struct PlayState {
+    // Preferences outlive a slot. Replays use an empty key for in-memory settings.
+    QString settingsKey,lowPower;
+    QJsonObject settings;
+    void openSettings(const QString &key);
+    int setting(const QString &key) const;
+    bool changeSetting(const QString &op,const QString &arg);
+    bool deleteSlot(const QByteArray &identity,const QByteArray &legacyIdentity={}) const;
     RoomTools room;
     FrameProfile profiler;
     RoomTools::Pose playerPose;
@@ -82,7 +90,7 @@ struct PlayState {
     void startMusic(const QString &clip,bool once=false);
     QString requestEffect(const QString &clip,bool idleOnly);
     int effectSerial=0, musicSerial=0;
-    int effectLeft=0, musicTime=0;
+    int effectLeft=0, musicTime=0, windPhase=0;
     bool musicPaused=false, musicOnce=false;
     bool audioActive() const { return effectLeft>0 || (!musicPaused && !music.isEmpty()); }
     QStringList dialogue;

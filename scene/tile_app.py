@@ -8,7 +8,7 @@ from picoware.system.buttons import BUTTON_UP, BUTTON_DOWN, BUTTON_LEFT, BUTTON_
 
 _DIRECTIONS = {BUTTON_UP: (0, -1), BUTTON_DOWN: (0, 1),
                BUTTON_LEFT: (-1, 0), BUTTON_RIGHT: (1, 0)}
-_PALETTE = (0, 0xff99, 0xeda9, 0x5dd5)
+_PALETTE = (0, 0xff99, 0xeda9, 0x5dd5, 0x28e7, 0xfa89, 0xa244, 0xa77f)
 
 
 def _start_cut(arg):
@@ -54,7 +54,7 @@ def _validate_map():
     if not isinstance(rows,list) or not 3 <= len(rows) <= 64 or not isinstance(rows[0],str):
         raise ValueError("Invalid tile map")
     width = len(rows[0])
-    if not 3 <= width <= 64:
+    if not 3 <= width <= 192:
         raise ValueError("Invalid tile width")
     if len(GAME.get("frames",())) != 4 or ("art" in GAME and len(GAME["art"]) != 14):
         raise ValueError("Invalid tile frame count")
@@ -77,7 +77,13 @@ def _validate_map():
                 raise ValueError("Collision at Player start")
 
 
+# Per-actor visual offsets in cells and remaining milliseconds. Neither
+# collision nor checkpoint storage depends on the display refresh rate.
+_glides = {}
+
+
 def _restart():
+    _glides.clear()
     global _tile_view, _tile_cut, _camera
     _camera = None
     _tile_view = None
@@ -108,12 +114,28 @@ def _restart():
         _beat_reset()
 
 
+def _retry_at(post):
+    global _player
+    if post and not _blocked_cell(*post) and _supported(*post):
+        _player = post
+        _motion["post"] = post
+        _motion["ground"] = True
+
+
 def _game_id():
     return [SAVE_ID, GAME.get("levelId",""), GAME["rows"]]
 
 
 def _capture():
     result = [_player, list(_gems), _score, dict(_motion)]
+    result[3].pop("posts",None)
+    result[3].pop("post",None)
+    result[3].pop("pulse",None)
+    result[3].pop("pulseMs",None)
+    if "guns" in _motion:
+        result[3]["emitters"] = [g[0] for g in _motion["guns"].values() if g[4]]
+    for key in ("shots","guns","pop","popMs","shotGrace","finale","finished"):
+        result[3].pop(key,None)
     if _actors:
         result.append([list(a) for a in _actors])
     return result
@@ -139,9 +161,13 @@ def _restore(data, vm):
         if route and (type(entry[4])!=int or not 0<=entry[4]<len(route) or type(entry[5])!=bool):
             raise ValueError()
         ax,ay,direction,phase = entry[:4]
-        if (any(type(n)!=int for n in entry[:4]) or _blocked_cell(ax,ay) or direction not in (-1,1)
-                or (actors[i]["behavior"]=="ground" and not _supported(ax,ay))
-                or not 0<=phase<actors[i]["pace"] or any(a[0]==ax and a[1]==ay for a in fresh)):
+        if (any(type(n)!=int for n in entry[:4]) or direction not in (-1,1) or not 0<=phase<actors[i]["pace"]):
+            raise ValueError()
+        if ax==ay==-1 and actors[i]["damage"] and actors[i]["behavior"]!="still":
+            fresh.append(list(entry))
+            continue
+        if (_blocked_cell(ax,ay) or (actors[i]["behavior"]=="ground" and not _supported(ax,ay))
+                or any(a[0]==ax and a[1]==ay for a in fresh)):
             raise ValueError()
         fresh.append(list(entry))
     x, y = player
@@ -156,6 +182,8 @@ def _restore(data, vm):
             raise ValueError()
     from math import isfinite
     if (not isinstance(motion,dict) or not 50<=motion["zoom"]<=300
+            or type(motion.get("travelPercent",100))!=int or not 1<=motion.get("travelPercent",100)<=100
+            or type(motion.get("stomp",0))!=int or not 0<=motion.get("stomp",0)<=30
             or type(motion["physics"])!=bool or type(motion["ground"])!=bool
             or any(not isfinite(motion[k]) for k in ("v0","v1","r0","r1","a0","a1","gravity","friction"))
             or any(type(motion[k])!=int for k in ("zoom","pan","shake","stride","poseTime"))
@@ -179,8 +207,22 @@ def _restore(data, vm):
             raise ValueError()
     _camera = _tile_view = _tile_cut = None
     _pending_tile.clear()
+    _glides.clear()
     _actors = fresh
+    old = _motion
     _motion = dict(motion)
+    for name in ("posts","post"):
+        if name in old:
+            _motion[name] = old[name]
+        else:
+            _motion.pop(name,None)
+    for key in ("shots","guns","pop","popMs","shotGrace","finale","finished"):
+        _motion.pop(key,None)
+    for spec in _motion.pop("emitters",()):
+        if any(row[j]=="projectile" and row[j+1]==spec for row in GAME.get("rules",()) for j in range(3,len(row)-1,2)):
+            _arm(_motion,spec)
+    _motion.pop("pulse",None)
+    _motion.pop("pulseMs",None)
     if "flight" in _motion:
         _motion["flight"] = tuple(_motion["flight"])
     _last_motion = ticks_ms()
@@ -198,6 +240,8 @@ def _check_zones(vm):
 
 def _trigger(vm, event):
     global _mode
+    if event=="start":
+        _apply_idle(vm)
     if GAME.get("rules"):
         _rules(vm,event,GAME["rules"],_score,_items)
         if _ending:
@@ -212,7 +256,7 @@ def _trigger(vm, event):
 
 def _spans(frame):
     # Draw runs of identical pixels with one LCD call per run.
-    if len(frame) != 64 or frame.strip("0123"):
+    if len(frame) != 64 or frame.strip("01234567"):
         raise ValueError("Invalid tile pixels")
     spans = []
     for y in range(8):
@@ -223,7 +267,10 @@ def _spans(frame):
             while end < 8 and frame[y * 8 + end] == frame[y * 8 + x]:
                 end += 1
             if color:
-                spans.append((x, y, end, 0xffff if _mono else _PALETTE[color]))
+                # One MicroPython small integer per run. The three nibbles
+                # above RGB565 store start column, row and exclusive end.
+                ink = 0xffff if _mono else _PALETTE[color]
+                spans.append((x<<24) | (y<<20) | (end<<16) | ink)
             x = end
     return spans
 
@@ -261,11 +308,14 @@ def _sprite_spans(sprite, files):
     # heap for compact spans ahead of the optional RGB565 blit buffers.
     crowded = len(_sprites)>18
     reserve = 32768 if crowded else 65536
+    limit = 32 if crowded else 16
     if len(_recent_frames)>=4 and mem_free()<=reserve:
         _tile_collect()
-    # A tile bank can be followed by up to 16 actor frames. Avoid cycling
-    # the whole visible set through SD on each frame in crowded scenes.
-    limit = 4 if len(_recent_frames)>=4 and mem_free()<=reserve else (32 if crowded else 16)
+        free = mem_free()
+        if free<=reserve:
+            # At moderate pressure replace one frame instead of throwing
+            # away a whole visible set. Keep the emergency four-frame cap.
+            limit = len(_recent_frames) if crowded and free>=16384 else 4
     while len(_recent_frames)>=limit:
         _recent_frames.pop()
     if not files:
@@ -296,11 +346,16 @@ def _draw_sprite(draw, files, x, y, cell, sprite, clip=None):
     spans = _sprite_spans(sprite, files)
     if rect and not clip:
         edges = _pixel_edges(cell)
-        for a,b,c,color in spans:
-            u,v = edges[a],edges[b]
-            rect(x+u,y+v,edges[c]-u,edges[b+1]-v,color)
+        for run in spans:
+            b = (run>>20)&15
+            u,v = edges[run>>24],edges[b]
+            rect(x+u,y+v,edges[(run>>16)&15]-u,edges[b+1]-v,run&65535)
         return
-    for left, top, end, color in spans:
+    for run in spans:
+        left = run>>24
+        top = (run>>20)&15
+        end = (run>>16)&15
+        color = run&65535
         px, py = left * cell // 8, top * cell // 8
         ex,ey = end*cell//8,(top+1)*cell//8
         if clip:
@@ -451,7 +506,10 @@ def _scroll(m,rows,w,h,cell):
     if ry and _blocked_cell(x,y+(1 if ry>0 else -1)):
         ry = 0
     px,py = x+rx,y+ry
-    if m["focus"] is None:
+    if _mode=="won" and _camera:
+        # The last playable frame owns the camera throughout the death arc.
+        cx,cy = _camera[0],_camera[1]
+    elif m["focus"] is None:
         dt = max(0,min(200,ticks_diff(now,_camera[2]))) if _camera else 0
         cx = _follow_axis(_camera[0] if _camera else None,px,w,len(rows[0]),.27,.53,dt)
         cy = _follow_axis(_camera[1] if _camera else None,py,h,len(rows),.20,.83,dt)
@@ -482,8 +540,9 @@ def _clip_rect(draw,clip,x,y,w,h,color):
 def _backdrop(bank,sprite,files,cell,reserve=65536):
     if sprite not in bank:
         spans = _sprite_spans(sprite,files)
-        if len(spans)==8 and all(a==0 and c==8 and color==spans[0][3] for a,b,c,color in spans):
-            bank[sprite] = spans[0][3]
+        # Eight full-width rows of one color, ignoring just the row bits.
+        if len(spans)==8 and all((run&0xf0fffff)==(8<<16 | (spans[0]&65535)) for run in spans):
+            bank[sprite] = spans[0]&65535
             return bank[sprite]
         if mem_free()<=reserve+cell*cell*2:
             _tile_collect()
@@ -493,7 +552,8 @@ def _backdrop(bank,sprite,files,cell,reserve=65536):
         # Native PicoCalc blits take packed little-endian RGB565.
         try:
             data = bytearray(cell*cell*2)
-            for a,b,c,color in spans:
+            for span in spans:
+                a,b,c,color = span>>24,(span>>20)&15,(span>>16)&15,span&65535
                 u = a*cell//8
                 run = bytes((color&255,color>>8))*(c*cell//8-u)
                 for v in range(b*cell//8,(b+1)*cell//8):
@@ -503,6 +563,32 @@ def _backdrop(bank,sprite,files,cell,reserve=65536):
         except MemoryError:
             bank[sprite] = None
     return bank.get(sprite)
+
+
+def _edge_tile(blit,bank,data,clip,x,y,cell):
+    # The LCD accepts a packed rectangle, with no source stride or clipping.
+    # Crop in native code into one reusable tile, never a screen-sized buffer.
+    scratch = bank.get("edge")
+    if scratch is False:
+        return False
+    try:
+        if scratch is None:
+            if mem_free()<24576+cell*cell*2:
+                _tile_collect()
+                if mem_free()<24576+cell*cell*2:
+                    return False
+            import framebuf
+            scratch = bank["edge"] = (bytearray(cell*cell*2),framebuf.FrameBuffer,framebuf.RGB565)
+        buf,frame,fmt = scratch
+        left,top = max(x,clip[0]),max(y,clip[1])
+        w,h = min(x+cell,clip[2])-left,min(y+cell,clip[3])-top
+        if w>0 and h>0:
+            frame(buf,w,h,fmt).blit(frame(data,cell,cell,fmt),x-left,y-top)
+            blit(left,top,w,h,buf)
+        return True
+    except (MemoryError,ImportError,AttributeError):
+        bank["edge"] = False
+        return False
 
 
 def _flight_offset(f):
@@ -550,7 +636,8 @@ def _paint_flight(draw,files,cell,left,top,clip,fg,f):
         # Wing deflection depends only on the horizontal span midpoint.
         # Avoid repeated float maths on identical runs in adjacent rows.
         last = -1
-        for a,b,c,color in _sprite_spans(9+int(mark),files):
+        for run in _sprite_spans(9+int(mark),files):
+            a,b,c,color = run>>24,(run>>20)&15,(run>>16)&15,run&65535
             if last!=a+c:
                 last=a+c
                 shift=round(abs(x+last/16-centre)*cell*beat)
@@ -591,7 +678,200 @@ def _fixed_background(bank,bg,rows,cell,ox,oy):
     return commands
 
 
-def _paint_platform(draw,files,rows,bg,fg,pose,cell,ox,oy,w,h,view):
+_PULSE_DURATION = 780
+
+
+def _paint_pulse(draw,clip,x,y,cell,remaining):
+    # Match TileBoard::drawPulse. Draw straight into the clipped map buffer.
+    x,y = x+cell//2,y+cell//2
+    u = max(1,cell//8)
+    edge = max(1,u//3)
+    for i in range(3):
+        age = _PULSE_DURATION-remaining-i*150
+        if age<0 or age>=480:
+            continue
+        r,h = cell*3//4+age*cell//320,u+age*cell//1600
+        for side in (-1,1):
+            for pad in (edge,0):
+                ink = _PALETTE[4 if pad else 2 if i==1 else 1]
+                a,b,w = x+side*r-u//2-pad,y-pad,u+2*pad
+                _clip_rect(draw,clip,a,b-h,w,2*(h+pad),ink)
+                a -= side*u
+                _clip_rect(draw,clip,a,b-h-u,w,w,ink)
+                _clip_rect(draw,clip,a,b+h,w,w,ink)
+                a -= side*u
+                _clip_rect(draw,clip,a,b-h-2*u,w,w,ink)
+                _clip_rect(draw,clip,a,b+h+u,w,w,ink)
+
+
+def _burst(draw,clip,x,y,u,age,duration,size):
+    r = u+size*age//duration
+    w = max(1,2*u*(duration-age)//duration)
+    for i in range(9):
+        if i!=4:
+            _clip_rect(draw,clip,x+(i%3-1)*r-w//2,y+(i//3-1)*r+r*age//(2*duration)-w//2,
+                       w,w,_PALETTE[1 if i%2 else 2])
+
+
+def _paint_combat(draw,files,clip,left,top,cell,px,py,age):
+    m = _motion
+    u = max(1,cell//8)
+    left += cell//2
+    top += cell//2
+    if age<800:
+        if _failed:
+            if age<380:
+                _burst(draw,clip,left+px,top+py,u,age,380,cell)
+        else:
+            f = m["flight"]
+            dx,dy = _flight_offset(f)
+            x = left+round((f[0]+dx+(f[2]-1)*.5)*cell)
+            y = top+round((f[1]+dy+(f[3]-1)*.5)*cell)
+            _burst(draw,clip,x,y,u,age,800,cell*2)
+            if age>=240:
+                _burst(draw,clip,x-cell//2,y-cell//2,u,age-240,560,cell)
+        return
+    if m.get("popMs"):
+        x,y,n = m["pop"]
+        x,y = left+round(x*cell),top+round(y*cell)
+        if m["popMs"]>260 and GAME["actors"][n]["pixels"]!=-1:
+            for run in _sprite_spans(len(_sprites)-len(_actors)+n,files):
+                a,b,c,color = run>>24,(run>>20)&15,(run>>16)&15,run&65535
+                sx,sy = a*cell//8,b*cell//16
+                _clip_rect(draw,clip,x-cell//2+sx,y+sy,c*cell//8-sx,(b+1)*cell//16-sy,color)
+        _burst(draw,clip,x,y,u,380-m["popMs"],380,cell)
+    if "shots" not in m:
+        return
+    for i in m["guns"]:
+        g = m["guns"][i]
+        if g[8] or g[9]:
+            x,y = _muzzle(i)
+            x,y = left+round(x*cell),top+round(y*cell)
+            ink = _PALETTE[1 if g[8]//85%2 else 2]
+            for side in (-1,1):
+                a = x+side*5*u-u
+                _clip_rect(draw,clip,a-1,y-u-1,2*u+2,2*u+2,_PALETTE[4])
+                _clip_rect(draw,clip,a,y-u,2*u,2*u,ink)
+            _clip_rect(draw,clip,x-u,y-8*u,2*u,3*u,ink)
+    for s in m["shots"]:
+        if s[4]:
+            x,y = left+round(s[0]*cell),top+round(s[1]*cell)
+            if s[6]:
+                _draw_sprite(draw,files,x-cell//4,y-cell//4,cell//2,9+s[6],clip)
+            else:
+                _clip_rect(draw,clip,x-2*u,y-2*u,4*u,4*u,_PALETTE[4])
+                _clip_rect(draw,clip,x-2*u,y-u,4*u,2*u,_PALETTE[2])
+                _clip_rect(draw,clip,x-u,y-2*u,2*u,4*u,_PALETTE[2])
+                _clip_rect(draw,clip,x-u,y-u,2*u,2*u,_PALETTE[1])
+
+
+def _make_column(bank,files,rows,bg,x,cell,reserve):
+    # Shared RGB565 buffers stay in the tile bank. Only small paint commands
+    # move through the window. Combine consecutive rows of flat color.
+    commands = []
+    y = 0
+    while y<len(bg):
+        mark = bg[y][x]
+        end = y+1
+        if mark!=".":
+            sprite = 9+int(mark)
+            data = bank[sprite] if sprite in bank else _backdrop(bank,sprite,files,cell,reserve)
+            if data is None:
+                # One missing packed tile can still use its palette spans.
+                data = -sprite
+            elif type(data)==int:
+                while end<len(bg) and bg[end][x]==mark and rows[end-1][x]!="*":
+                    end += 1
+                data |= ((end-y)*cell)<<16
+            commands.append((y*cell,data))
+        if rows[end-1][x]=="*":
+            commands.append(((end-1)*cell,None))
+        y = end
+    return (x,commands)
+
+
+def _paint_columns(draw,blit,bank,files,rows,bg,cell,clip,left,sx,ex,reserve):
+    # For single-height maps keep a ring covering the viewport plus a
+    # column on each side. Tags also handle reversals and camera jumps.
+    ox,oy,right,bottom = clip
+    count = (right-ox)//cell+3
+    ring = bank.get("window")
+    if ring is False:
+        return False
+    if ring is None or len(ring)!=count:
+        # Scene loading leaves the previous record and decode temporaries
+        # awaiting collection. Measure once before disabling the whole ring.
+        if mem_free()<reserve+16384:
+            _tile_collect()
+        if any("#" in row for row in rows) or mem_free()<16384:
+            bank["window"] = False
+            return False
+        ring = bank["window"] = [None]*count
+    rect = draw._fill_rectangle
+    for x in range(max(0,sx-1),min(len(rows[0]),ex+1)):
+        i = x%count
+        entry = ring[i]
+        if not entry or entry[0]!=x:
+            try:
+                entry = _make_column(bank,files,rows,bg,x,cell,reserve)
+            except MemoryError:
+                entry = None
+            if entry is None:
+                bank["window"] = False
+                return False
+            ring[i] = entry
+        if x<sx or x>=ex:
+            continue
+        tx = left+x*cell
+        edge = tx<ox or tx+cell>right
+        if edge:
+            start = max(ox,tx)
+            width = min(tx+cell,right)-start
+        else:
+            start,width = tx,cell
+        for offset,data in entry[1]:
+            ty = oy+offset
+            if data is None:
+                if (x,offset//cell) in _gems:
+                    _draw_sprite(draw,files,tx,ty,cell,2+_frame,clip)
+            elif type(data)==int:
+                if data<0:
+                    _draw_sprite(draw,files,tx,ty,cell,-data,clip)
+                else:
+                    rect(start,ty,width,data>>16,data&65535)
+            elif not edge:
+                blit(tx,ty,cell,cell,data)
+            elif not _edge_tile(blit,bank,data,clip,tx,ty,cell):
+                _draw_sprite(draw,files,tx,ty,cell,9+int(bg[offset//cell][x]),clip)
+    return True
+
+
+def _paint_posts(draw,clip,left,top,cell):
+    u = max(1,cell//8)
+    for col,row in _motion["posts"]:
+        x = left+col*cell
+        if x+cell<=clip[0] or x>=clip[2]:
+            continue
+        y = top+(row+1)*cell-12*u
+        lit = "post" in _motion and _motion["post"][0]>=col
+        dark = 0x1084
+        _clip_rect(draw,clip,x+u,y,2*u,12*u,dark)
+        _clip_rect(draw,clip,x,y+11*u,4*u,u,dark)
+        _clip_rect(draw,clip,x+u,y+u,7*u,6*u,dark)
+        _clip_rect(draw,clip,x+u,y,u,u,0xffff)
+        if lit:
+            _clip_rect(draw,clip,x+2*u,y+2*u,5*u,4*u,0x374f)
+            for i,j in ((2,3),(3,4),(4,5),(5,4),(6,3)):
+                _clip_rect(draw,clip,x+i*u,y+j*u,u,u,0xffff)
+        else:
+            for i in range(3):
+                for j in range(2):
+                    if (i+j)%2==0:
+                        _clip_rect(draw,clip,x+(2+2*i)*u,y+(2+2*j)*u,2*u,2*u,0xffff)
+            _clip_rect(draw,clip,x+u,y+7*u,2*u,u,0xff51)
+
+
+def _paint_platform(draw,files,rows,bg,fg,pose,cell,ox,oy,w,h,view,age=800):
     cx,cy,px,py = view
     clip = ox,oy,ox+w*cell,oy+h*cell
     sx,sy = cx//cell,cy//cell
@@ -603,10 +883,16 @@ def _paint_platform(draw,files,rows,bg,fg,pose,cell,ox,oy,w,h,view):
     if _backdrops and cell not in _backdrops:
         _backdrops.clear()
     bank = _backdrops.setdefault(cell,{}) if blit else None
-    reserve = 40960 if len(_actors)+len(GAME.get("pieces",()))>8 else 65536
+    reserve = 40960 if len(_sprites)>18 else 65536
+    if w<len(rows[0]) and len(_sprites)>18:
+        # Leave 4 KiB above the compact sprite bank's eviction threshold.
+        reserve = 36864
     fixed = blit and bg and w==len(rows[0]) and h==len(rows)
     commands = bank.get("fixed") if fixed else None
-    if commands is not None:
+    if (blit and bg and w<len(rows[0]) and h==len(rows) and hasattr(draw,"_fill_rectangle")
+            and _paint_columns(draw,blit,bank,files,rows,bg,cell,clip,left,sx,ex,reserve)):
+        pass
+    elif commands is not None:
         rect = draw._fill_rectangle
         for tx,ty,width,data in commands:
             if type(data)==int:
@@ -627,7 +913,7 @@ def _paint_platform(draw,files,rows,bg,fg,pose,cell,ox,oy,w,h,view):
                     sprite = 9+int(art[x])
                     data = None
                     if blit:
-                        data = _backdrop(bank,sprite,files,cell,reserve)
+                        data = bank[sprite] if sprite in bank else _backdrop(bank,sprite,files,cell,reserve)
                     if type(data)==int:
                         # A strip of solid sky needs only one clipped fill.
                         # Keep processing every cell for walls and pickups.
@@ -637,7 +923,7 @@ def _paint_platform(draw,files,rows,bg,fg,pose,cell,ox,oy,w,h,view):
                         _clip_rect(draw,clip,tx,ty,cell*(painted-x),cell,data)
                     elif data and ox<=tx<=clip[2]-cell and oy<=ty<=clip[3]-cell:
                         blit(tx,ty,cell,cell,data)
-                    else:
+                    elif not data or not _edge_tile(blit,bank,data,clip,tx,ty,cell):
                         _draw_sprite(draw,files,tx,ty,cell,sprite,clip)
                 if row[x]=="#":
                     _clip_rect(draw,clip,tx+1,ty+1,cell-2,cell-2,0xffff if _mono else 0xad55 if _levels else 0x432d)
@@ -647,9 +933,18 @@ def _paint_platform(draw,files,rows,bg,fg,pose,cell,ox,oy,w,h,view):
         if fixed and "fixed" not in bank and hasattr(draw,"_fill_rectangle"):
             bank["fixed"] = _fixed_background(bank,bg,rows,cell,ox,oy)
     flight=_motion.get("flight")
-    if flight:
+    if flight and (age>=800 or _failed or (age<360 and age//70%2==0)):
         _paint_flight(draw,files,cell,left,top,clip,fg,flight)
-    _draw_sprite(draw,files,left+px,top+py,cell,pose,clip)
+    if "posts" in _motion:
+        _paint_posts(draw,clip,left,top,cell)
+    if age>=800 and _motion.get("pulseMs"):
+        _paint_pulse(draw,clip,left+px,top+py,cell,_motion["pulseMs"])
+    drop = 0
+    if age<800 and _failed:
+        t = age/800
+        drop = int((3*t if _player[1]==len(rows)-1 else 12*t*t-8*t)*cell)
+        pose = 0
+    _draw_sprite(draw,files,left+px,top+py+drop,cell,pose,clip)
     if fg:
         for y in range(sy,ey):
             for x in range(sx,ex):
@@ -668,10 +963,24 @@ def _paint_platform(draw,files,rows,bg,fg,pose,cell,ox,oy,w,h,view):
             a = _actors[i]
             x,y = a[0],a[1]
             spec=GAME["actors"][i]
-            if spec["pixels"]==-1 or (flight and _carried(flight,x,y,i)):
+            if x<0 or spec["pixels"]==-1 or (flight and _carried(flight,x,y,i)):
                 continue
             sprite = len(_sprites)-len(_actors)+i
             opaque = not pieces and spec["behavior"]=="still"
+        if i>=0 and i in _glides:
+            glide = _glides[i]
+            # Continuous patrols can trail their destination by one cell.
+            if len(glide)>3 and (x<sx-1 or x>ex or y<sy-1 or y>ey):
+                continue
+            if len(glide)>3 or (x,y)!=_player:
+                tx,ty = left+x*cell+round(glide[0]*cell),top+y*cell+round(glide[1]*cell)
+                if tx<clip[2] and ty<clip[3] and tx+cell>ox and ty+cell>oy:
+                    _draw_sprite(draw,files,tx,ty,cell,sprite,clip)
+                    if len(glide)>3 and glide[3]:
+                        u=max(1,cell//8)
+                        _clip_rect(draw,clip,tx+u,ty-2*u,2*u,u,_PALETTE[7])
+                        _clip_rect(draw,clip,tx+5*u,ty-2*u,2*u,u,_PALETTE[7])
+            continue
         if sx<=x<ex and sy<=y<ey and (x,y)!=_player:
             tx,ty = left+x*cell,top+y*cell
             # Stationary multipart scenery can use the same blit path.
@@ -681,7 +990,7 @@ def _paint_platform(draw,files,rows,bg,fg,pose,cell,ox,oy,w,h,view):
                     and (abs(x*cell-px)>=cell or abs(y*cell-py)>=cell)
                     and (not bg or bg[y][x]==".") and (not fg or fg[y][x]==".")
                     and rows[y][x]=="."):
-                data = _backdrop(bank,sprite,files,cell,reserve)
+                data = bank[sprite] if sprite in bank else _backdrop(bank,sprite,files,cell,reserve)
                 if type(data)==int:
                     _clip_rect(draw,clip,tx,ty,cell,cell,data)
                     continue
@@ -689,6 +998,8 @@ def _paint_platform(draw,files,rows,bg,fg,pose,cell,ox,oy,w,h,view):
                     blit(tx,ty,cell,cell,data)
                     continue
             _draw_sprite(draw,files,tx,ty,cell,sprite,clip)
+    if age<800 or _motion.get("popMs") or "shots" in _motion:
+        _paint_combat(draw,files,clip,left,top,cell,px,py,age)
 
 
 def _tile_swap(draw):
@@ -709,7 +1020,11 @@ def _paint_tiles(vm, files):
     gap = min(28,height//4)
     score_height = 12 if height<100 else 20
     plain = GAME.get("plain")
-    if _mode != "walking":
+    age = 800
+    if _mode=="won" and _motion and _motion.get("stomp") and (_failed or _motion.get("flight")):
+        now = ticks_ms()
+        age = ticks_diff(now,_motion.setdefault("finale",now))
+    if _mode != "walking" and age>=800:
         draw.fill_screen(0 if plain else 0x1146)
         if _mode == "title":
             _center(draw, GAME["title"], mid-gap, 0xffff)
@@ -730,14 +1045,18 @@ def _paint_tiles(vm, files):
         pose = _player_frame(ticks_ms())
         if _motion and _motion["physics"]:
             view = _scroll(_motion,rows,w,h,cell)
-            if not (_hud or _dialogue or _tile_cut or _profile):
+            if "posts" in _motion:
+                for point in _motion["posts"]:
+                    if 0<point[0]-_player[0]<=4 and ("post" not in _motion or point[0]>_motion["post"][0]):
+                        label = "CHECKPOINT"
+            if not (_hud or _dialogue or _tile_cut or _profile or _glides or _motion.get("pulseMs") or "shots" in _motion or _motion.get("popMs") or age<800):
                 current = (view,cell,label,_score,pose,_frame,_motion.get("flight"),tuple((a[0],a[1]) for a in _actors))
                 if previous == current:
                     _tile_view = previous
                     return
             draw.fill_screen(0 if plain or _levels else 0x1146)
             _center(draw,label,top+2,0xffff)
-            _paint_platform(draw,files,rows,bg,fg,pose,cell,ox,oy,w,h,view)
+            _paint_platform(draw,files,rows,bg,fg,pose,cell,ox,oy,w,h,view,age)
             _draw_hud(draw,_items)
             _draw_dialogue(draw)
             _tile_swap(draw)
@@ -745,7 +1064,7 @@ def _paint_tiles(vm, files):
             return
         # Only reuse a stable view with no overlays. A change to the score
         # can remove a gem, so repaint the entire board on a pickup.
-        if not (_hud or _dialogue or _tile_cut or _profile):
+        if not (_hud or _dialogue or _tile_cut or _profile or _glides):
             layout = (sx,sy,w,h,cell,label,_score)
             actors = tuple((a[0],a[1]) for a in _actors)
             current = (layout,_player,pose,_frame,actors)
@@ -828,6 +1147,54 @@ def start(vm, in_flow=False):
     return True
 
 
+def _finish_frame(vm):
+    if _motion and "finale" in _motion and not _motion.get("finished"):
+        if ticks_diff(ticks_ms(),_motion["finale"])>=800:
+            _motion["finished"] = True
+        _draw(vm)
+
+
+# Only projects with a Pause input opt in. Freeze the shared clock, including
+# rule deadlines, music and projectile timers, without rewriting save data.
+_pause_at = _wall_clock = None
+_pause_offset = 0
+_pause_held = False
+
+
+def _play_clock():
+    return ticks_add(_wall_clock() if _pause_at is None else _pause_at, -_pause_offset)
+
+
+def _pause_game(vm,key):
+    global _pause_at, _wall_clock, _pause_offset, _pause_held, ticks_ms, _tile_view
+    pressed = _project_keys.get(key)=="Pause"
+    edge = pressed and not _pause_held
+    _pause_held = pressed
+    if not edge:
+        return pressed or _pause_at is not None
+    if _pause_at is None:
+        if _wall_clock is None:
+            _wall_clock = ticks_ms
+            ticks_ms = _play_clock
+        _pause_at = _wall_clock()
+        _quiet(vm)
+        if _down:
+            _input(vm,-1)
+        draw = _DisplayInk(vm.draw) if _levels else vm.draw
+        left,top,w,h = _safe
+        mid = top+h//2
+        draw.fill_rectangle(Vector(left,mid-27),Vector(w,54),0x10e4)
+        _center(draw,"Paused",mid-21,0xff51)
+        _center(draw,"Space to resume" if key==43 else "Press pause to resume",mid+3,0xffff)
+        draw.swap()
+    else:
+        _pause_offset = ticks_diff(_wall_clock(),ticks_ms())
+        _pause_at = None
+        _tile_view = None
+        _draw(vm)
+    return True
+
+
 def run(vm, key=None):
     global _mode, _frame, _last_frame, _center_held, _score, _player
     global _last_motion
@@ -835,6 +1202,8 @@ def run(vm, key=None):
         key = vm.button
     if key == BUTTON_BACK:
         vm.back()
+        return
+    if _mode=="walking" and _project_keys and _pause_game(vm,key):
         return
     confirm = key == BUTTON_CENTER and not _center_held
     _center_held = key == BUTTON_CENTER
@@ -844,9 +1213,12 @@ def run(vm, key=None):
         if _mode == "won" and not confirm:
             _begin_music("")
             _tick_audio(vm)
+            _finish_frame(vm)
         if confirm:
             _quiet(vm)
+            post = _motion.get("post") if _failed else None
             _restart()
+            _retry_at(post)
             _mode, _frame, _last_frame = "walking", 0, now
             _trigger(vm,"start")
             _draw(vm)
@@ -897,6 +1269,13 @@ def run(vm, key=None):
 
 
 def stop(vm):
+    global _wall_clock, _pause_at, _pause_offset, _pause_held, ticks_ms
+    if _wall_clock is not None:
+        ticks_ms = _wall_clock
+    _wall_clock = _pause_at = None
+    _pause_offset = 0
+    _pause_held = False
+    _glides.clear()
     global _tile_view,_camera
     _tile_view = _camera = None
     _quiet(vm)
@@ -935,34 +1314,84 @@ def _try_actor(a,dx,dy):
 def _detour(a,tx,ty):
     if a[0]==tx and a[1]==ty:
         return (0,0)
-    # Three bytes per queued cell, bounded like the desktop search.
+    # A clear short patrol has a unique shortest path. Stay inside the
+    # desktop search budget even on an open map and allocate no search grid.
+    if ty==a[1] and abs(tx-a[0])<=8:
+        dx = 1 if tx>a[0] else -1
+        x = a[0]
+        while x!=tx:
+            x += dx
+            if _blocked_cell(x,ty):
+                break
+            for other in _actors:
+                if other[0]==x and other[1]==ty:
+                    break
+            else:
+                continue
+            break
+        else:
+            return (dx,0)
+    # One bit per cell and three bytes per queued step. A wide tile map
+    # need not fit a contiguous byte per cell on the PicoCalc heap.
     width = len(GAME["rows"][0])
-    seen = bytearray(width*len(GAME["rows"]))
+    seen = bytearray((width*len(GAME["rows"])+7)//8)
     queue = bytearray(768)
     queue[0],queue[1] = a[0],a[1]
-    seen[a[1]*width+a[0]] = 1
     for other in _actors:
-        seen[other[1]*width+other[0]] = 1
+        if other[0]>=0:
+            cell = other[1]*width+other[0]
+            seen[cell>>3] |= 1<<(cell&7)
     steps = ((1,0),(-1,0),(0,1),(0,-1))
     head,end = 0,3
     while head<end:
         for i,(dx,dy) in enumerate(steps):
             x,y = queue[head]+dx,queue[head+1]+dy
-            if _blocked_cell(x,y) or seen[y*width+x]:
+            cell = y*width+x
+            if _blocked_cell(x,y) or seen[cell>>3] & (1<<(cell&7)):
                 continue
             first = queue[head+2] if head else i
             if x==tx and y==ty:
                 return steps[first]
             if end<768:
-                seen[y*width+x] = 1
+                seen[cell>>3] |= 1<<(cell&7)
                 queue[end],queue[end+1],queue[end+2] = x,y,first
                 end += 3
         head += 3
     return (0,0)
 
 
+def _move_actor(a,spec,kind,px,py):
+    if kind in ("route","navigate"):
+        pursue = kind=="navigate" or (not a[5] and abs(a[0]-px)+abs(a[1]-py)<=spec.get("radius",0))
+        tx,ty = (px,py) if pursue else spec["route"][a[4]]
+        dx,dy = _detour(a,tx,ty)
+        _try_actor(a,dx,dy)
+        if not pursue and a[0]==tx and a[1]==ty:
+            a[4] = (a[4]+1)%len(spec["route"])
+            a[5] = False
+    elif kind=="ground":
+        for attempt in range(2):
+            dx = a[2]
+            if _supported(a[0]+dx,a[1]) and _try_actor(a,dx,0):
+                break
+            if not attempt:
+                a[2] = -dx
+    elif kind=="chase":
+        dx,dy = px-a[0],py-a[1]
+        x,y = (dx>0)-(dx<0),(dy>0)-(dy<0)
+        if abs(dx)>=abs(dy):
+            if not _try_actor(a,x,0):
+                _try_actor(a,0,y)
+        elif not _try_actor(a,0,y):
+            _try_actor(a,x,0)
+    else:
+        dx,dy = (a[2],0) if kind=="horizontal" else (0,a[2])
+        if not _try_actor(a,dx,dy):
+            a[2] = -a[2]
+            _try_actor(a,-dx,-dy)
+
+
 def _actor_step(vm):
-    global _hp,_mode,_failed,_ending
     # Match TileGame.advanceActors. Ties go to the earlier actor.
     px,py = _player
     contact = None
@@ -972,6 +1401,8 @@ def _actor_step(vm):
     for i,a in enumerate(_actors):
         spec = GAME["actors"][i]
         kind = spec["behavior"]
+        if a[0]<0 or (_motion.get("stomp") and spec["damage"] and kind!="still"):
+            continue
         if flight and _carried(flight,a[0],a[1],i):
             if a[0]+flight[4]==px and a[1]+flight[5]==py:
                 contact=spec
@@ -987,46 +1418,32 @@ def _actor_step(vm):
         if a[3]<spec["pace"]:
             continue
         a[3] = 0
-        if kind in ("route","navigate"):
-            pursue = kind=="navigate" or (not a[5] and abs(a[0]-px)+abs(a[1]-py)<=spec.get("radius",0))
-            tx,ty = (px,py) if pursue else spec["route"][a[4]]
-            dx,dy = _detour(a,tx,ty)
-            _try_actor(a,dx,dy)
-            if not pursue and a[0]==tx and a[1]==ty:
-                a[4] = (a[4]+1)%len(spec["route"])
-                a[5] = False
-        elif kind=="ground":
-            for attempt in range(2):
-                dx = a[2]
-                if _supported(a[0]+dx,a[1]) and _try_actor(a,dx,0):
-                    break
-                if not attempt:
-                    a[2] = -dx
-        elif kind=="chase":
-            dx,dy = px-a[0],py-a[1]
-            x,y = (dx>0)-(dx<0),(dy>0)-(dy<0)
-            if abs(dx)>=abs(dy):
-                if not _try_actor(a,x,0):
-                    _try_actor(a,0,y)
-            elif not _try_actor(a,0,y):
-                _try_actor(a,x,0)
-        else:
-            dx,dy = (a[2],0) if kind=="horizontal" else (0,a[2])
-            if not _try_actor(a,dx,dy):
-                a[2] = -a[2]
-                _try_actor(a,-dx,-dy)
+        x0,y0 = a[0],a[1]
+        _move_actor(a,spec,kind,px,py)
+        if _motion["physics"] and (a[0]!=x0 or a[1]!=y0):
+            old = _glides.get(i)
+            _glides[i] = [(old[0] if old else 0)+x0-a[0],(old[1] if old else 0)+y0-a[1],min(240,spec["pace"]*60)]
         if a[0]==px and a[1]==py:
             contact = spec
             if kind=="route":
                 a[5] = True
     if contact:
-        if contact["damage"]:
-            _hp = max(0,_hp-contact["damage"])
-            _trigger(vm,"hurt" if _hp else "death")
-            if not _hp and not _ending:
-                _failed,_ending,_mode = True,"Game over","won"
-                _timers.clear()
-        _pending_tile.insert(0,"signal:"+contact["name"])
+        _actor_contact(vm,contact)
+
+
+def _take_hit(vm,damage):
+    global _hp,_mode,_failed,_ending
+    _hp = max(0,_hp-damage)
+    _trigger(vm,"hurt" if _hp else "death")
+    if not _hp and not _ending:
+        _failed,_ending,_mode = True,"Game over","won"
+        _timers.clear()
+
+
+def _actor_contact(vm,contact):
+    if contact["damage"]:
+        _take_hit(vm,contact["damage"])
+    _pending_tile.insert(0,"signal:"+contact["name"])
 
 
 def _finish_collection():
@@ -1065,6 +1482,11 @@ def _resume_tile(vm):
 
 def _move_cell(vm,x,y):
     global _player
+    if "posts" in _motion and x>_player[0]:
+        for post in _motion["posts"]:
+            if post[0]==x and ("post" not in _motion or x>_motion["post"][0]):
+                _motion["post"] = post
+                _notice("CHECKPOINT!")
     _player = x,y
     _motion["stride"] = 180
     if _actors:
@@ -1103,6 +1525,20 @@ def _motion_command(action,arg):
         m["power"],m["shake"] = int(parts[0]),int(parts[1])
     elif action=="zoom":
         m["zoom"] = int(arg)
+    elif action=="projectile":
+        _arm(m,arg)
+    elif action=="retryPost":
+        point = int(parts[0]),int(parts[1])
+        if not _blocked_cell(*point) and _supported(*point):
+            posts = m.setdefault("posts",[])
+            if point not in posts:
+                posts.append(point)
+    elif action=="travelPercent":
+        m["travelPercent"] = int(arg)
+    elif action=="stomp":
+        m["physics"],m["stomp"] = True,int(arg)
+    elif action=="stun":
+        m["pulse"] = int(parts[0]),int(parts[1])
     elif action=="jump":
         if m["ground"]:
             m["v1"],m["ground"] = -int(arg),False
@@ -1114,6 +1550,209 @@ def _motion_command(action,arg):
                     m[action[0]+str(i)] = int(parts[i])
         else:
             m[action] = int(arg)
+
+
+# Reuse eight shot slots. Position, velocity, lifetime, damage, sprite.
+def _arm(m,spec):
+    name,pattern,speed,damage,interval,warning,sprite = spec.split(",")
+    for i,actor in enumerate(GAME.get("actors",())):
+        if actor["name"]!=name:
+            continue
+        if "guns" not in m:
+            m["guns"] = {}
+            m["shots"] = [[0]*7 for _ in range(8)]
+        guns = m["guns"]
+        if i not in guns or guns[i][0]!=spec:
+            # Settings, then recharge, warning remaining, burst count and gap.
+            guns[i] = [spec,pattern,int(speed),int(damage),int(interval),int(warning),int(sprite),0,0,0,0]
+        m["physics"] = True
+        return
+
+
+def _muzzle(i):
+    x,y = _actors[i][0],_actors[i][1]
+    f = _motion.get("flight")
+    if _carried(f,x,y,i):
+        dx,dy = _flight_offset(f)
+        return x+dx+.5,y+dy+.5
+    g = _glides.get(i)
+    return (x+g[0],y+g[1]) if g else (x,y)
+
+
+def _fire(shots,g,x,y,dx,dy):
+    for s in shots:
+        if not s[4]:
+            s[0],s[1] = x,y
+            s[2],s[3] = dx*g[2],dy*g[2]
+            s[4],s[5],s[6] = 2600,g[3],g[6]
+            return True
+    return False
+
+
+def _projectiles(vm,m,ms,bx,by):
+    # Sweep the shot against terrain and the bear's movement in this tick.
+    x,y = _player[0]+m["r0"],_player[1]+m["r1"]
+    shots = m["shots"]
+    grace = max(0,m.get("shotGrace",0)-ms)
+    hit = 0
+    for s in shots:
+        if not s[4]:
+            continue
+        sx,sy = s[2]*ms*.001,s[3]*ms*.001
+        steps = 1+int(5*(abs(sx)+abs(sy)+abs(x-bx)+abs(y-by)))
+        for j in range(1,steps+1):
+            t = j/steps
+            px,py = s[0]+sx*t,s[1]+sy*t
+            if px<-.5 or py<-.5 or _blocked_cell(int(px+.5),int(py+.5)):
+                s[4] = 0
+                break
+            dx,dy = px-bx-(x-bx)*t,py-by-(y-by)*t
+            if dx*dx+dy*dy<.25:
+                if not grace:
+                    hit,grace = s[5],450
+                s[4] = 0
+                break
+        s[0] += sx
+        s[1] += sy
+        s[4] = max(0,s[4]-ms)
+    m["shotGrace"] = grace
+    if hit:
+        _take_hit(vm,hit)
+        if _mode!="walking" or _restored or _dialogue:
+            return
+    guns = m["guns"]
+    if not guns:
+        return
+    rows = GAME["rows"]
+    _,_,w,h = _window(rows)
+    if m["focus"] is None and _camera:
+        left,top = _camera[0],_camera[1]
+    else:
+        cx,cy = m["focus"] if m["focus"] is not None else (bx,by)
+        left = max(0,min(len(rows[0])-w,cx-w//2))
+        top = max(0,min(len(rows)-h,cy-h//2))
+    warn = launched = False
+    for i in range(len(_actors)):
+        g = guns.get(i)
+        if not g:
+            continue
+        if _actors[i][0]<0:
+            del guns[i]
+            continue
+        px,py = _muzzle(i)
+        dx,dy = x-px,y-py
+        dist = dx*dx+dy*dy
+        glide = _glides.get(i)
+        if ((glide and len(glide)>3 and glide[3]) or dist>49
+                or not (left<=px<=left+w-1 and top<=py<=top+h-1)):
+            g[8] = g[9] = 0
+            if not g[4]:
+                del guns[i]
+            continue
+        if g[7]:
+            g[7] = max(0,g[7]-ms)
+            continue
+        if not g[8] and not g[9]:
+            if dist>=2.25:
+                g[8],warn = g[5],True
+            continue
+        if g[8]:
+            g[8] = max(0,g[8]-ms)
+            if g[8]:
+                continue
+            g[9] = 3 if g[1]=="burst" else 1
+        else:
+            g[10] -= ms
+            if g[10]>0:
+                continue
+        if dist>=1:
+            length = dist**.5
+            dx,dy = dx/length,dy/length
+            launched = _fire(shots,g,px,py,dx,dy) or launched
+            if g[1]=="spread":
+                for sine in (-.384,.384):
+                    _fire(shots,g,px,py,dx*.92333-dy*sine,dy*.92333+dx*sine)
+        g[10] = 200
+        g[9] -= 1
+        if not g[9]:
+            g[7] = g[4]
+            if not g[4]:
+                del guns[i]
+    if warn:
+        _trigger(vm,"signal:Charge")
+    if launched and _mode=="walking" and not _restored and not _dialogue:
+        _trigger(vm,"signal:Launch")
+
+
+def _patrols(vm,ms,bx,by):
+    # Same continuous clock and swept top contact as TileBoard::patrols.
+    m = _motion
+    pulse = m.pop("pulse",None)
+    if pulse:
+        m["pulseMs"] = _PULSE_DURATION
+        for shot in m.get("shots",()):
+            if shot[4] and (shot[0]-bx)**2+(shot[1]-by)**2<=pulse[0]*pulse[0]:
+                shot[4] = 0
+    px,py = _player
+    x,y = px+m["r0"],py+m["r1"]
+    # A patrol can start two one-cell steps in a 200 ms tick. Allow one
+    # more cell for its initial glide and one for the contact envelope.
+    lo,hi = min(x,bx)-4,max(x,bx)+4
+    for i,a in enumerate(_actors):
+        spec = GAME["actors"][i]
+        kind = spec["behavior"]
+        if a[0]<0 or not spec["damage"] or kind=="still":
+            continue
+        g = _glides.get(i)
+        if not g or len(g)==3:
+            # Offset, travel time, stun time, contact latch. Reuse across frames.
+            g = _glides[i] = [0,0,0,0,False]
+        near = pulse or lo<=a[0]<=hi
+        if near:
+            sx,sy = bx-a[0]-g[0],by-a[1]-g[1]
+        gun = m["guns"].get(i) if "guns" in m else None
+        if pulse and sx*sx+sy*sy<=pulse[0]*pulse[0]:
+            g[3] = pulse[1]
+            if gun:
+                gun[7] = gun[8] = gun[9] = 0
+        left = 0 if gun and (gun[8] or gun[9]) else ms-g[3]
+        g[3] = max(0,-left)
+        while left>0:
+            if not g[2]:
+                x0,y0 = a[0],a[1]
+                _move_actor(a,spec,kind,px,py)
+                speed = m.get("travelPercent",100)
+                g[0],g[1],g[2] = x0-a[0],y0-a[1],(spec["pace"]*16000+speed//2)//speed
+            step = min(left,g[2])
+            scale = (g[2]-step)/g[2]
+            g[0] *= scale
+            g[1] *= scale
+            g[2] -= step
+            left -= step
+        if not near:
+            # Keep patrol phase, stun and firing clocks in sync offscreen.
+            g[4] = False
+            continue
+        dx,dy = x-a[0]-g[0],y-a[1]-g[1]
+        if y>by and sy<=-.8 and dy>-.8 and abs(sx+(-.8-sy)/(dy-sy)*(dx-sx))<.8:
+            m["pop"] = a[0]+g[0],a[1]+g[1],i
+            m["popMs"] = 380
+            if gun:
+                del m["guns"][i]
+            a[0],a[1] = -1,-1
+            del _glides[i]
+            m["v1"],m["ground"] = -m["stomp"],False
+            _trigger(vm,"signal:Stomp")
+            return
+        hit = not g[3] and abs(dx)<.68 and abs(dy)<.72
+        enter = hit and not g[4]
+        g[4] = hit
+        if enter:
+            if kind=="route":
+                a[5] = True
+            _actor_contact(vm,spec)
+            _resume_tile(vm)
+            return
 
 
 def _motion_tick(vm,ms):
@@ -1132,7 +1771,23 @@ def _motion_tick(vm,ms):
         dirty=True
     if not m["physics"]:
         return dirty
+    if _glides:
+        dirty = True
+        for i in range(len(_actors)):
+            glide = _glides.get(i)
+            if not glide or len(glide)>3:
+                continue
+            if ms>=glide[2]:
+                del _glides[i]
+            else:
+                scale = 1-ms/glide[2]
+                glide[0] *= scale
+                glide[1] *= scale
+                glide[2] -= ms
     before = _player
+    if m.get("stomp") or "shots" in m:
+        bx,by = before[0]+m["r0"],before[1]+m["r1"]
+    speed = m.get("travelPercent",100)*.01
     left = min(ms,200)
     while left>0:
         dt = min(left,10)*.001
@@ -1144,7 +1799,7 @@ def _motion_tick(vm,ms):
                 drag = m["friction"]*dt
                 v -= max(-drag,min(drag,v))
             m[vkey] = v
-            m[rkey] += v*dt
+            m[rkey] += v*dt*speed if not axis and m["ground"] else v*dt
             rem = m[rkey]
             if axis and v:
                 m["ground"] = False
@@ -1163,6 +1818,22 @@ def _motion_tick(vm,ms):
                 m[rkey] -= step
                 if not _move_cell(vm,x,y):
                     return True
+    if m.get("popMs"):
+        m["popMs"] = max(0,m["popMs"]-min(200,ms))
+        dirty = True
+    if m.get("pulseMs"):
+        m["pulseMs"] = max(0,m["pulseMs"]-ms)
+        dirty = True
+    if m.get("stomp") and (_actors or "pulse" in m):
+        _patrols(vm,min(ms,200),bx,by)
+        dirty = True
+        if _mode!="walking" or _restored or _dialogue:
+            return True
+    if "shots" in m:
+        _projectiles(vm,m,min(ms,200),bx,by)
+        dirty = True
+        if _mode!="walking" or _restored or _dialogue:
+            return True
     if f and _flight_cells(f)!=_flight_cells(m["flight"]):
         _check_zones(vm)
     return bool(dirty or _player!=before or m["v0"] or m["v1"] or _camera is not None)

@@ -42,7 +42,7 @@ struct Plan {
         }
         if(doc.contains("format") && doc["format"]!=format)return "Unknown project route format.";
         auto rows=doc["steps"].toArray();
-        if(rows.isEmpty() || rows.size()>256)return "Use 1–256 project steps.";
+        if(rows.isEmpty() || rows.size()>320)return "Use 1–320 project steps.";
         QSet<QString> labels;
         for(const QJsonValue row:rows) {
             const auto key=row["key"].toString();
@@ -73,7 +73,7 @@ struct Plan {
         reference=doc.value("checkpoints").toArray();
         inputs=doc["inputs"].toArray();
         if(doc.contains("checkpoints")) {
-            if(reference.size()!=marks.size() || inputs.isEmpty() || inputs.size()>256)
+            if(reference.size()!=marks.size() || inputs.isEmpty() || inputs.size()>320)
                 return "Keep the original checkpoint names or start a new reference.";
             for(int i=0;i<marks.size();++i)
                 if(reference.at(i)["name"]!=marks.at(i)["name"] || !reference.at(i)["state"].isObject())

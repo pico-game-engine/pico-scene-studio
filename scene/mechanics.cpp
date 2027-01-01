@@ -1,4 +1,6 @@
 #include "mechanics.hpp"
+#include "tile_projectile.hpp"
+#include "tile_game.hpp"
 #include <QJsonArray>
 #include <cmath>
 #include <algorithm>
@@ -54,7 +56,15 @@ double TileFlight::flap() const {
 void TileMotion::command(const QString &op,const QString &arg,QPoint player) {
     const auto args=arg.split(',');
     int a=args[0].toInt(),b=args.value(1).toInt();
-    if(op=="zoom") zoom=a;
+    if(op=="retryPost") {
+        const QPoint post(a,b);
+        if(!posts.contains(post)) posts.append(post);
+    }
+    else if(op=="travelPercent") travelPercent=std::clamp(a,1,100);
+    else if(op=="stomp") {physics=true;stomp=a;}
+    else if(op=="projectile") {physics=true;projectiles[args[0]]=arg;}
+    else if(op=="stun") {stunRadius=a;stunMs=b;}
+    else if(op=="zoom") zoom=a;
     else if(op=="flight") {
         const QRect area(a,b,args[2].toInt(),args[3].toInt());
         if(area!=flight.area) flight={};
@@ -109,7 +119,8 @@ void TileMotion::tick(int ms,QPoint &player,const std::function<bool(QPoint)> &b
             const double a=axis ? acceleration.y()+gravity : acceleration.x();
             v=std::clamp(v+a*dt,-30.,30.);
             if(!axis && !a) v-=std::clamp(v,-friction*dt,friction*dt);
-            rem+=v*dt;
+            // Leave velocity intact so takeoff and airborne steering keep their range.
+            rem+=v*dt*(!axis && grounded ? travelPercent*.01 : 1.);
             if(axis && v) grounded=false;
             if(std::abs(rem)<.5) {
                 if(axis && rem>=0 && v>=0 && blocked(player+QPoint(0,1))) {rem=v=0;grounded=true;}
@@ -139,6 +150,11 @@ QJsonObject TileMotion::save() const {
     QJsonObject saved{{"values",QJsonArray{offset.x(),offset.y(),velocity.x(),velocity.y(),acceleration.x(),acceleration.y(),
         gravity,friction,zoom,follow,focus.x(),focus.y(),physics,grounded,from.x(),from.y(),target.x(),target.y(),
         pan,duration,shake,power,pose,poseTime,walk}},{"clips",sheet}};
+    QJsonArray firing;
+    for(const auto &spec:projectiles)if(spec.section(',',4,4)!="0")firing.append(spec);
+    if(!firing.isEmpty())saved["projectiles"]=firing;
+    if(travelPercent!=100) saved["travelPercent"]=travelPercent;
+    if(stomp) saved["stomp"]=stomp;
     const auto &f=flight;
     if(!f.area.isEmpty()) saved["flight"]=QJsonArray{f.area.x(),f.area.y(),f.area.width(),f.area.height(),
         f.from.x(),f.from.y(),f.target.x(),f.target.y(),f.duration,f.elapsed,f.phase};
@@ -152,11 +168,19 @@ void TileMotion::restore(const QJsonObject &data) {
     zoom=std::clamp(r[8].toInt(),50,300);follow=r[9].toBool();focus=point(10);physics=r[12].toBool();grounded=r[13].toBool();
     from=point(14);target=point(16);pan=qMax(0,r[18].toInt());duration=qMax(pan,r[19].toInt());
     shake=r[20].toInt();power=r[21].toInt();pose=r[22].toString();poseTime=r[23].toInt();walk=r[24].toInt();
+    travelPercent=std::clamp(data["travelPercent"].toInt(100),1,100);
+    stomp=std::clamp(data["stomp"].toInt(),0,30);
+    projectiles.clear();
+    for(const auto &entry:data["projectiles"].toArray()) {
+        auto spec=entry.toString();
+        if(tile_projectile::validate(spec).isEmpty())projectiles[spec.section(',',0,0)]=spec;
+    }
+    stunRadius=stunMs=0;
     flight={};
     const auto f=data["flight"].toArray();
     if(f.size()==11 && f[8].toInt()>0 && f[8].toInt()<=60000 && f[9].toInt()>=0 && f[9].toInt()<=f[8].toInt()) {
         const QRect area(f[0].toInt(),f[1].toInt(),f[2].toInt(),f[3].toInt());
-        if(!area.isEmpty() && QRect(0,0,64,64).contains(area))
+        if(!area.isEmpty() && QRect(0,0,TileGame::maxColumns,TileGame::maxRows).contains(area))
             flight={area,{f[4].toDouble(),f[5].toDouble()},{f[6].toDouble(),f[7].toDouble()},
                     f[8].toInt(),f[9].toInt(),f[10].toInt()%960};
     }

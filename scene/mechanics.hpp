@@ -38,10 +38,12 @@ struct TileMotion {
     TileFlight flight;
     QPointF offset,velocity,acceleration,focus,from,target;
     double gravity=0,friction=0;
+    QList<QPoint> posts;
+    int travelPercent=100,stomp=0,stunRadius=0,stunMs=0;
     int zoom=100,pan=0,duration=0,shake=0,power=0,poseTime=0,walk=0;
     bool follow=true,physics=false,grounded=false;
     QString pose;
-    QMap<QString,QString> clips;
+    QMap<QString,QString> clips,projectiles;
     void command(const QString &op,const QString &arg,QPoint player);
     void tick(int ms,QPoint &player,const std::function<bool(QPoint)> &blocked,
               const std::function<bool(QPoint)> &move);

@@ -95,6 +95,8 @@ inline QList<Finding> inspectGraph(const QJsonArray &rows,const Scene &scene,int
         for(int i=3;i<row.size();i+=2) {
             const auto op=row[i].toString(),v=row[i+1].toString(),key=v.section('|',0,0);
             if(objectAction(op)) target(key);
+            if(op=="stomp")link("signal:Stomp");
+            if(op=="projectile") {link("signal:Charge");link("signal:Launch");}
             if(op=="ask") {
                 for(int j=1;j<=v.count('|')-1;++j) link("choice:"+key+"="+QString::number(j));
             } else {
@@ -103,7 +105,7 @@ inline QList<Finding> inspectGraph(const QJsonArray &rows,const Scene &scene,int
                 for(const auto &ref:refs)link(ref,op=="call" || op=="invoke" || op=="emit" || op=="strike");
             }
             if(row[1]!="always") continue;
-            if(QStringList{"finish","fail","return","panel","ask","checkpoint","save","load","respawn"}.contains(op))
+            if(QStringList{"finish","fail","return","panel","ask","checkpoint","save","load","deleteSave","respawn"}.contains(op))
                 stopped.insert(event);
             QString field;
             if(op=="set" || op=="calc") field="counter "+v.section('=',0,0);

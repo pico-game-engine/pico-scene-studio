@@ -1,5 +1,7 @@
 #include "tool_form.hpp"
 #include "game_flow.hpp"
+#include "flow_story.hpp"
+#include <QScrollArea>
 #include "asset_document.hpp"
 #include <QCheckBox>
 #include <QColorDialog>
@@ -50,7 +52,7 @@ class ScreenCanvas final : public QWidget {
         update();
     }
     void mousePressEvent(QMouseEvent *e) override {
-        if (!editable || !frame().contains(e->pos())) return;
+        if (storyPreview || !editable || !frame().contains(e->pos())) return;
         last=pixel(e->position());
         if (e->button()==Qt::RightButton) {
             if (image.valid(last)) colorChanged(image.pixelColor(last));
@@ -73,7 +75,12 @@ class ScreenCanvas final : public QWidget {
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);
         p.fillRect(rect(),QColor("#0d151a"));
-        paintScreen(p,rect(),display,node,image,choice,progress);
+        auto preview=node;
+        if(!storyPreview && preview.contains("story")) {
+            preview.remove("story");
+            preview.remove("title");
+        }
+        paintScreen(p,rect(),display,preview,image,choice,progress);
     }
 
   public:
@@ -83,11 +90,11 @@ class ScreenCanvas final : public QWidget {
     QColor ink=Qt::white;
     int brush=6,choice=0;
     double progress=.5;
-    bool editable=false,move=false;
+    bool editable=false,move=false,storyPreview=false;
     std::function<void()> changed;
     std::function<void(QColor)> colorChanged;
     explicit ScreenCanvas(const QJsonObject &screen,GameDisplay board) : display(board),node(screen),image(picture(screen)) {
-        setMinimumSize(300,300);
+        setMinimumSize(230,220);
         setObjectName("ScreenArtwork");
     }
     void remember() {
@@ -115,14 +122,20 @@ void editScreen(QWidget *parent,const QJsonObject &screen,GameDisplay display,st
     auto *view=new ScreenCanvas(screen,display);
     row->addWidget(view,1);
     auto *tools=new QWidget;
-    tools->setFixedWidth(272);
-    row->addWidget(tools);
+    auto *scroll=new QScrollArea;
+    scroll->setWidgetResizable(true);
+    scroll->setMinimumWidth(294);
+    scroll->setWidget(tools);
+    row->addWidget(scroll);
     auto *panel=new QVBoxLayout(tools);
     panel->setContentsMargins(4,0,2,0);
     auto *heading=new QLabel(d.windowTitle());
     heading->setObjectName("PanelHeading");
     panel->addWidget(heading);
+    auto *buttons=new QDialogButtonBox(QDialogButtonBox::Apply|QDialogButtonBox::Cancel);
+    auto *commit=buttons->button(QDialogButtonBox::Apply);
     auto *form=new QFormLayout;
+    form->setRowWrapPolicy(QFormLayout::WrapLongRows);
     panel->addLayout(form);
     if (kind=="credits") {
         auto *lines=new QPlainTextEdit(screen["title"].toString());
@@ -138,14 +151,62 @@ void editScreen(QWidget *parent,const QJsonObject &screen,GameDisplay display,st
             view->node["title"]=text;view->update();
         });
     }
+    if(kind=="splash") {
+        auto *preview=new QCheckBox("Preview story");
+        auto *slider=new QSlider(Qt::Horizontal);
+        slider->setObjectName("StoryPreview");
+        slider->setMinimumWidth(140);
+        slider->setRange(0,100);
+        slider->setAccessibleName("Story preview");
+        slider->setEnabled(false);
+        auto *pages=storyField(screen,[=](QJsonValue text){
+            view->node["story"]=text;
+            preview->setEnabled(!text.isUndefined());
+            if(text.isUndefined())preview->setChecked(false);
+            view->update();
+        });
+        preview->setEnabled(screen.contains("story"));
+        auto *label=new QLabel("Story pages");
+        label->setBuddy(pages);
+        form->addRow(label);
+        form->addRow(pages);
+        form->addRow(preview);
+        form->addRow(slider);
+        QObject::connect(preview,&QCheckBox::toggled,view,[=](bool enabled){
+            view->storyPreview=enabled;
+            view->setCursor(enabled?Qt::ArrowCursor:Qt::CrossCursor);
+            slider->setEnabled(enabled);
+            view->update();
+        });
+        auto scrub=[=]{
+            const int value=slider->value();
+            const auto count=view->node["story"].toString().count("\n\n")+1;
+            view->choice=count*value/101;
+            view->progress=(value*count%101)/100.;
+            view->update();
+        };
+        QObject::connect(slider,&QSlider::valueChanged,view,scrub);
+        auto *issueLabel=new QLabel;
+        issueLabel->setWordWrap(true);
+        form->addRow(issueLabel);
+        auto validate=[=]{
+            scrub();
+            const auto issue=storyIssue(view->node);
+            commit->setEnabled(issue.isEmpty());
+            issueLabel->setText(issue);
+            issueLabel->setVisible(!issue.isEmpty());
+        };
+        QObject::connect(pages,&QPlainTextEdit::textChanged,view,validate);
+        validate();
+    }
     if (screen.contains("ms")) {
         auto *time=new QSpinBox;time->setRange(100,60000);time->setSingleStep(100);time->setSuffix(" ms");
         time->setValue(screen["ms"].toInt());
         form->addRow("Duration",time);
-        QObject::connect(time,&QSpinBox::valueChanged,view,[=](int value){view->node["ms"]=value;});
+        QObject::connect(time,&QSpinBox::valueChanged,view,[=](int value){view->node["ms"]=value;view->update();});
         auto *skip=new QCheckBox("Allow skip");skip->setChecked(screen["skip"].toBool(true));
         form->addRow(skip);
-        QObject::connect(skip,&QCheckBox::toggled,view,[=](bool on){view->node["skip"]=on;});
+        QObject::connect(skip,&QCheckBox::toggled,view,[=](bool on){view->node["skip"]=on;view->update();});
     }
     if (kind=="credits" || kind=="fade") {
         auto *time=new QSlider(Qt::Horizontal);
@@ -210,16 +271,16 @@ void editScreen(QWidget *parent,const QJsonObject &screen,GameDisplay display,st
             view->image.fill(view->ink);view->update();
         });
         action(commands,"Clear",[=]{view->remember();view->image={};view->update();});
-        auto *undo=action(commands,"Undo",[=]{view->history(view->past,view->future);});
-        auto *redo=action(commands,"Redo",[=]{view->history(view->future,view->past);});
+        auto *history=pair();
+        auto *undo=action(history,"Undo",[=]{view->history(view->past,view->future);});
+        auto *redo=action(history,"Redo",[=]{view->history(view->future,view->past);});
         view->changed=[=]{undo->setEnabled(!view->past.isEmpty());redo->setEnabled(!view->future.isEmpty());};
         view->changed();
         auto *hint=new QLabel("Drag to paint or move the artwork. Right-click a pixel to pick its color.");
         hint->setWordWrap(true);panel->addWidget(hint);
     }
     panel->addStretch();
-    auto *buttons=new QDialogButtonBox(QDialogButtonBox::Apply|QDialogButtonBox::Cancel);
-    auto *commit=buttons->button(QDialogButtonBox::Apply);
+
     commit->setDefault(true);
     outer->addWidget(buttons);
     QObject::connect(buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);

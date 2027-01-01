@@ -109,6 +109,7 @@
 <p><b>Camera shake</b> · Tiles<br>Shake the tile camera for a short impact effect.</p>
 <p><b>Play cutscene</b> · 3D<br>Play a named sequence. Enter skips to the last pose. Listen for its Done signal and check the Skipped counter.</p>
 <p><b>Camera timeline</b> · Room<br>Move the camera through timed poses. Add cues to synchronize other actions.</p>
+<p><b>Fire projectile</b> · Tiles<br>Choose an actor to aim at the player. Set the pattern, speed, damage, recharge, warning and sprite in Properties. Zero recharge fires once. Charge signals the warning and Launch signals a shot. See <a href="37-game-mechanics.html#pollen">the Pollen Bee example</a>.</p>
 <p><b>Fly formation</b> · Tiles<br>Fly a formation of stationary actors and flap foreground wings. Use x,y,width,height,offset X,offset Y,milliseconds. Enclosed zones move with it. See <a href="37-game-mechanics.html#flight">the Bee Queen example</a>.</p>
 <p><b>Camera zoom</b> · Tiles<br>Set the tile camera magnification as a percentage.</p>
 <p><b>Cancel timer</b> · All three<br>Stop a named timer so it will no longer fire.</p>
@@ -135,7 +136,13 @@
 <p><b>Interaction off</b> · Room<br>Prevent the prop’s interaction from firing.</p>
 <p><b>Interaction on</b> · Room<br>Allow the player to interact with this prop again.</p>
 <p><b>Jump</b> · Tiles<br>Make the tile character jump with the specified strength.</p>
+<p><b>Ground and patrol speed</b> · Tiles<br>Set grounded horizontal travel and continuous enemy patrols to 1–100 percent of normal speed. Jumps, projectiles and timers keep their speed.</p>
+<p><b>Place checkpoint post</b> · Tiles<br>At Game starts, place a checkpoint at X,Y above solid ground. Crossing its column activates a retry from that post in this level. See <a href="37-game-mechanics.html#posts">checkpoint posts and retries</a>.</p>
+<p><b>Enable enemy stomps</b> · Tiles<br>Move damaging patrols continuously. Jump onto one to defeat it and bounce at this speed (1 to 30).</p>
+<p><b>Stun nearby enemies</b> · Tiles<br>After Enable enemy stomps, freeze nearby enemies and prevent contact damage. Use radius in cells,milliseconds.</p>
 <p><b>Jump in 3D</b> · Room<br>Give the grounded player an upward impulse. Configure Player physics first.</p>
+<p><b>Low power mode</b> · All three<br>Keep the display awake (off) or allow Picoware idle dimming (on) for this level.</p>
+<p><b>Delete save</b> · All three<br>Delete only this named scene save. Connect a confirmation choice first.</p>
 <p><b>Load game</b> · All three<br>Restore progress from the named save slot.</p>
 <p><b>Loop music</b> · All three<br>Repeat a melody until replaced or stopped. Select Audio Studio to edit its steps.</p>
 <p><b>Move prop</b> · Room<br>Move the selected prop by an X and Z offset.</p>
@@ -158,6 +165,9 @@
 <p><b>Return value</b> · All three<br>Supply the result of a function call using an expression.</p>
 <p><b>Rotate prop</b> · Room<br>Turn a prop by a relative angle in degrees.</p>
 <p><b>Run prop function</b> · Room<br>Run a function for this prop. Use self.calls for a separate counter on each instance. Nested calls keep the same owner.</p>
+<p><b>Set game setting</b> · All three<br>Save music=0, sound=1, lowPower=0 or a custom integer such as difficulty=2. Built-in switches take 0 or 1.</p>
+<p><b>Read game setting</b> · All three<br>Copy a saved preference to the counter with the same name. Missing custom settings read as zero.</p>
+<p><b>Reset game setting</b> · All three<br>Restore a preference to its default without changing saved progress.</p>
 <p><b>Save game</b> · All three<br>Save game progress to a named slot for later use.</p>
 <p><b>Send signal</b> · All three<br>Send a named signal to matching Signal received rules.</p>
 <p><b>Send state event</b> · Room<br>Send an event to the target prop’s state machine.</p>

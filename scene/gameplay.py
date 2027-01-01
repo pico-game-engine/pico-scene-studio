@@ -10,6 +10,83 @@ _project_keys = {}
 _sd_stream = False
 
 
+_options = None
+_idle_override = None
+
+
+def _option_path():
+    return __file__.rsplit(".",1)[0]+".settings"
+
+
+def _settings():
+    global _options
+    if _options is None:
+        _options = {}
+        try:
+            values = _read_save(_option_path())
+            if type(values)==dict and len(values)<=64:
+                for k,v in values.items():
+                    if type(k)==str and type(v)==int and -999999<=v<=999999:
+                        if k not in ("music","sound","lowPower") or v in (0,1):
+                            _options[k] = v
+        except (OSError,ValueError,MemoryError,NameError):
+            pass
+    return _options
+
+
+def _setting(key):
+    return _settings().get(key,1 if key in ("music","sound") else 0)
+
+
+def _set_idle(vm,allowed):
+    global _idle_override
+    if hasattr(vm,"set_low_power_mode_allowed"):
+        if _idle_override is None:
+            prior = globals().get("_restore_idle")
+            _idle_override = (vm.set_low_power_mode_allowed,
+                              getattr(vm,"low_power_mode_allowed",True) if prior is None else prior)
+        vm.set_low_power_mode_allowed(allowed)
+
+
+def _restore_power():
+    global _idle_override
+    if _idle_override is not None:
+        setter,previous = _idle_override
+        _idle_override = None
+        setter(bool(_setting("lowPower")) if globals().get("_polling") else previous)
+
+
+def _apply_idle(vm):
+    if not globals().get("_polling") and "lowPower" in _settings():
+        _set_idle(vm,bool(_setting("lowPower")))
+
+
+def _change_setting(vm,op,arg):
+    global _options
+    try:
+        values = dict(_settings())
+        key = arg.split("=")[0]
+        if op=="deleteSetting":
+            values.pop(key,None)
+        else:
+            value = int(arg.split("=")[1])
+            if not -999999<=value<=999999 or (key in ("music","sound","lowPower") and value not in (0,1)):
+                return False
+            values[key] = value
+        if values!=_options:
+            if len(values)>64:
+                return False
+            _write_save(_option_path(),values)
+            _options = values
+        if key in ("music","sound") and not _setting(key):
+            _quiet(vm,key)
+        if key=="lowPower":
+            _set_idle(vm,bool(_setting(key)))
+        return True
+    except (OSError,ValueError,MemoryError):
+        return False
+
+
 def _configure_display(draw):
     global _safe, _mono, _levels, _pico_tones, _project_keys, _sd_stream
     import picoware_boards as boards
@@ -158,6 +235,7 @@ _remember = False
 
 def _leave_room():
     global _down, _profile, _remember, _beat
+    _restore_power()
     _beat = None
     _remember = False
     _profile = None
@@ -320,6 +398,10 @@ def _progress(vm, action, slot, items):
         if slot:
             # Keep existing save slots when upgrading a .py game to bytecode.
             path = __file__.rsplit(".", 1)[0]+".py."+slot+".sav"
+        if action=="deleteSave":
+            _delete_save(path)
+            _notice("Save deleted")
+            return
         if action in ("checkpoint", "save"):
             now = ticks_ms()
             timers = {k:[max(1,ticks_diff(v[0],now)),v[1]] for k,v in _timers.items()}
@@ -423,7 +505,7 @@ def _progress(vm, action, slot, items):
     except MemoryError:
         _notice("Out of memory")
     except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError, OverflowError):
-        _notice("Save failed" if action=="save" else
+        _notice("Delete failed" if action=="deleteSave" else "Save failed" if action=="save" else
                 "No checkpoint" if action=="respawn" else "No compatible save")
 
 
@@ -869,6 +951,23 @@ def _inventory_action(action,arg,items,args):
     return True
 
 
+def _option_action(vm,action,arg):
+    if action=="lowPower":
+        _set_idle(vm,arg=="on")
+    elif action=="getSetting":
+        _counters[arg] = _setting(arg)
+    elif not _change_setting(vm,action,arg):
+        _notice("Settings failed")
+
+
+def _bind_button(arg):
+    name,key = arg.split("=")
+    for k in list(_bindings):
+        if _bindings[k]==name:
+            del _bindings[k]
+    _bindings[key] = name
+
+
 def _dispatch(vm, trigger, rows, score, items, arena, events, instance, budget, args=None):
     global _hp, _max_hp, _music, _profile, _remember
     global _ending, _failed, _random
@@ -934,6 +1033,8 @@ def _dispatch(vm, trigger, rows, score, items, arena, events, instance, budget, 
                 _start_cut(arg)
             elif action=="cameraPath":
                 _rt.start_camera(arg)
+            elif action in ("lowPower","getSetting","setSetting","deleteSetting"):
+                _option_action(vm,action,arg)
             elif action=="profile":
                 _profile = _Profile() if arg=="on" else None
             elif action in ("body","leap","rig","particles","panel"):
@@ -941,11 +1042,7 @@ def _dispatch(vm, trigger, rows, score, items, arena, events, instance, budget, 
                 if action=="panel":
                     return False
             elif action=="bind":
-                name,key = arg.split("=")
-                for k in list(_bindings):
-                    if _bindings[k]==name:
-                        del _bindings[k]
-                _bindings[key] = name
+                _bind_button(arg)
             elif action=="return":
                 return _expression(arg,False,instance,args)
             elif action=="call":
@@ -954,7 +1051,7 @@ def _dispatch(vm, trigger, rows, score, items, arena, events, instance, budget, 
             elif action=="calc":
                 name,expression = arg.split("=")
                 _counters[_scoped(name,instance)] = _expression(expression,False,instance,args)
-            elif action in ("gravity","velocity","acceleration","friction","jump","zoom","pan","flight","shake","cameraFollow","animation","pose"):
+            elif action in ("gravity","velocity","acceleration","friction","jump","retryPost","travelPercent","stomp","stun","projectile","zoom","pan","flight","shake","cameraFollow","animation","pose"):
                 _motion_command(action,arg)
             elif action=="health":
                 _max_hp = _hp = int(arg)
@@ -1026,7 +1123,7 @@ def _dispatch(vm, trigger, rows, score, items, arena, events, instance, budget, 
                     group.add(arg)
                 else:
                     group.discard(arg)
-            elif action in ("save","load","respawn","checkpoint"):
+            elif action in ("save","load","deleteSave","respawn","checkpoint"):
                 _progress(vm,action,arg,items)
                 return False
             elif action=="chime":
@@ -1048,13 +1145,33 @@ def _dispatch(vm, trigger, rows, score, items, arena, events, instance, budget, 
     return allowed
 
 
+def _draw_wind(draw,x,y,w,up):
+    phase = ticks_ms()//60%12
+    blue = 0xffff if _mono else 0x56fd
+    for i in range(5 if up else 3):
+        if up:
+            u,v = 6+20*i,y+11-(phase+5*i)%12
+            if u+3<=w:
+                draw.fill_rectangle(Vector(x+u,v+2),Vector(2,6),blue)
+                draw.fill_rectangle(Vector(x+u-1,v),Vector(4,4),0xffff)
+        else:
+            u,v = (phase*4+i*17)%48,y+3+i*6
+            if u+41<=w:
+                draw.fill_rectangle(Vector(x+u,v),Vector(38,2),blue)
+                draw.fill_rectangle(Vector(x+u+13,v),Vector(26,2),0xffff)
+                draw.fill_rectangle(Vector(x+u+38,v-2),Vector(3,3),0xffff)
+                draw.fill_rectangle(Vector(x+u+34,v-3),Vector(6,2),0xffff)
+
+
 def _draw_hud(draw, items):
     for label in sorted(_hud):
         _,kind,key,x,y = _hud[label].split("|")
         left,top,w,h = _safe
         x = left+min(w-18,int(x)*w//320)
         y = top+min(h-19,int(y)*h//320)
-        if kind=="bar":
+        if kind=="wind":
+            _draw_wind(draw,max(left,min(left+w-96,x)),y,w,key=="up")
+        elif kind=="bar":
             x = min(left+w-104,x)
             draw.fill_rectangle(Vector(x,y),Vector(104,16),0x10e4)
             if _hp:
@@ -1237,13 +1354,24 @@ def _tick_audio(vm):
         if ticks_diff(now,track[3])<0:
             return
         ms,notes,index,_ = track
-        if channel=="music" and music and _beat is not None:
+        if channel=="sound":
+            # Keep FX on the authored time grid even when the frame period
+            # is just shorter than one pitch step. Never replay expired steps.
+            late = ticks_diff(now,track[3])
+            index += late//ms
+            if index>=len(notes):
+                del _tracks[channel]
+                _quiet(vm,"sound")
+                return
+            track[2] = index
+            ms -= late%ms
+        elif music and _beat is not None:
             elapsed = music[1]+max(0,ticks_diff(now,music[0]))
             index = elapsed//ms%len(notes)
             track[2] = index
             ms -= elapsed%ms
         hz = notes[index]
-    if hz and vm:
+    if hz and vm and _setting(channel):
         try:
             if vm.audio is None:
                 if track[0]:

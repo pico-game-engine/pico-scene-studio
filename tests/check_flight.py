@@ -50,6 +50,36 @@ def verify(s, work):
             raise AssertionError(args)
 
     original = nodes()
+    # The same action can be edited in Properties and through structured MCP.
+    shot = next(n for n in original if n["op"] == "projectile")
+    assert shot["projectile"] == dict(actor="BeeQueen", speed=4, pattern="spread",
+                                      damage=12, intervalMs=0, warningMs=650, sprite=0)
+    target = dict(index=shot["index"])
+    for patch in ({"damage":101}, {"pattern":"laser"}, {"intervalMs":15}, {"sprite":9}):
+        reject("graph.update_node", **target, projectile=patch)
+    preview = s.edit("graph.update_node", **target, projectile={"damage":15}, preview=True)
+    assert nodes() == original
+    s.edit("graph.update_node", **target, projectile={"damage":15})
+    assert nodes() == preview["nodes"]
+    s.edit("studio.undo")
+    assert nodes() == original
+
+    def graph_button(label):
+        button = next(c for c in controls() if c.get("text") == label and c["enabled"])
+        s.call("ui.key", id=button["id"], key="Space")
+        time.sleep(.15)
+
+    s.call("graph.open_editor", **target, direction="only")
+    invoke("Shotdamage", number=15)
+    graph_button("Revert")
+    assert nodes() == original
+    s.call("graph.open_editor", **target, direction="only")
+    invoke("Shotdamage", number=15)
+    graph_button("Apply")
+    assert nodes() == preview["nodes"]
+    s.edit("studio.undo")
+    assert nodes() == original
+
     buzz = next(n for n in original if n.get("flight", {}).get("durationMs") == 520)
     assert buzz["editor"] == "Edit flight…"
     target = dict(nodeId=buzz["nodeId"])
@@ -70,7 +100,7 @@ def verify(s, work):
     assert sample(1190)["phase"] == "Clear"
     assert sample(1670)["phase"] == "Return"
     assert not any(a["active"] for a in sample(0)["areas"])
-    for wing, x in (("LeftWing", 2), ("RightWing", 6)):
+    for wing, x in (("LeftWing", 3), ("RightWing", 6)):
         area, = [a for a in sample(1670, wing=wing)["areas"] if a["active"]]
         assert area["name"] == wing and area["x"] == x
     for ms, region, dodge in ((940, "ground", "Jump"), (6020, "air", "Stay low")):
@@ -111,7 +141,7 @@ def verify(s, work):
     # Start on a previously unselected wing and open the shared tool from Tile Map.
     b = control("TileBoard")
     size = min((b["width"]-24)//11, (b["height"]-48)//10)
-    s.call("ui.pointer", id=b["id"], x=(b["width"]-11*size)//2+2*size+size//2,
+    s.call("ui.pointer", id=b["id"], x=(b["width"]-11*size)//2+3*size+size//2,
            y=(b["height"]+16-10*size)//2+6*size+size//2, shift=True, right=True)
     invoke("CompositeFlight")
     invoke("FlightPhase", row=1)
@@ -133,7 +163,7 @@ def verify(s, work):
     m = control("FlightMap")
     size = min((m["width"]-12)//11, (m["height"]-12)//10)
     x = m["width"]//2 - size//2
-    y = m["height"]//2 - size//2
+    y = m["height"]//2 - size
     s.call("ui.pointer", id=m["id"], x=x, y=y, endX=x, endY=y+size)
     assert nodes() == original
     s.call("studio.panels", panel="tools", open=False)
@@ -148,7 +178,7 @@ def verify(s, work):
     m = control("FlightMap")
     size = min((m["width"]-12)//11, (m["height"]-12)//10)
     x = m["width"]//2 - 3*size//2
-    y = m["height"]//2 + 5*size//2
+    y = m["height"]//2 + 2*size
     s.call("ui.pointer", id=m["id"], x=x, y=y, endX=x+size, endY=y)
     invoke("FlightDelay", number=1800)
     press("FlightApply")
@@ -188,6 +218,9 @@ def verify(s, work):
         with zipfile.ZipFile(work/"trial.zip") as package:
             package.extractall(work/"trial")
         subprocess.run([sim, "-X", "heapsize=1m", HERE/"honeybound_sim.py", pico, "Game_Honeybound", "flight"],
+                       cwd=work/"trial", check=True, timeout=60)
+
+        subprocess.run([sim, "-X", "heapsize=768k", HERE/"honeybound_sim.py", pico, "Game_Honeybound", "pollen"],
                        cwd=work/"trial", check=True, timeout=60)
 
     # Rules-only scenes must be usable before any layout has been saved.

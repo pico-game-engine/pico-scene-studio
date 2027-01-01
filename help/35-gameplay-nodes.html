@@ -51,6 +51,14 @@
 </ol>
 <p><b>Trade items</b> with <code>Coin=2|Pass=1</code> charges two coins and gives a pass together. <b>Use quantity</b> with <code>Pass=1</code> spends one pass. Each quantity is 1–9999. Insufficient stock stops the action chain without spending anything. <b>Give item</b> adds one, <b>Take item</b> removes one and <b>Has item</b> checks for at least one.</p>
 <p><b>Chance (%)</b> accepts 0–100. Change 100 to 50 for a chance of a bonus. <b>Random item</b> chooses one of two to eight entries such as <code>Apple|Berry</code>. <b>Random seed</b> accepts 1–65535. Without a seed the sequence can vary from run to run. Use the same seed and action order to reproduce a playthrough. Market Day uses 7 and awards Apple on its first trade.</p>
+<h2 id="preferences">Read a setting and keep the display awake</h2>
+<ol>
+<li>In <b>Gameplay → Node Editor → Scene rules</b>, select <b>Game starts</b> and add <b>Low power mode</b>. Choose <b>Keep awake</b> in Properties. On PicoCalc this suppresses idle dimming for the level. <b>Allow dimming</b> lets Picoware manage the display.</li>
+<li>On a difficulty button add <b>Set game setting</b>. In <b>Setting value</b> select <b>New setting value…</b> and enter <code>difficulty=2</code>. On game start add <b>Read game setting</b> and choose <code>difficulty</code>. Apply the rules. After pressing the button and restarting, the counter named difficulty reads 2.</li>
+<li>Use <b>Reset game setting</b> to return a custom value to zero. Use <b>Delete save</b> after confirmation to clear a named scene slot. Other slots and settings remain available.</li>
+</ol>
+<p>Music and Sound FX default to on. Use <code>music=0</code> or <code>sound=0</code> to mute them, and 1 to enable them. <code>lowPower=1</code> permits dimming across launches. A game stores up to 64 settings. Names start with a letter or underscore and contain up to 20 letters, digits or underscores. Custom values range from −999999 to 999999. Use <a href="34-game-flow.html#storage">Game Flow</a> to set these from the title menu.</p>
+<p><img src="images/honeybound-idle.png" width="780" alt="Low power mode selected in Scene rules with Keep awake in Properties."></p>
 <h2 id="save">Keep progress through doors and across launches</h2>
 <p><b>Set flag</b>, <b>Clear flag</b> and <b>Flag set</b> use a name such as <code>paid</code>. Unset flags are false. Flags and <a href="22-gameplay.html#counters">counters</a> travel through doors. Prefix a name with <code>local.</code> to clear it when leaving the room, for example <code>local.market</code> or <code>local.visits=1</code>. Prop overrides and active timers belong to the current room. Restarting a run or starting a new Game Flow level clears live state.</p>
 <ol>

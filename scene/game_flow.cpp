@@ -1,4 +1,5 @@
 #include "flow_checks.hpp"
+#include "flow_story.hpp"
 #include "project_assets.hpp"
 #include "game_flow.hpp"
 #include "flow_progress.hpp"
@@ -16,8 +17,17 @@
 
 namespace flow
 {
+    const QMap<QString,QString> &storageNodes()
+    {
+        static const QMap<QString,QString> kinds{{"save","Save game"},{"load","Load game"},
+            {"deleteSave","Delete save"},{"setSetting","Set game setting"},
+            {"deleteSetting","Reset game setting"},{"settingIs","Check game setting"}};
+        return kinds;
+    }
+
     QString name(const QString &kind)
     {
+        if(storageNodes().contains(kind))return storageNodes()[kind];
         static const QMap<QString, QString> names{{"start", "Game Start"}, {"splash", "Splash Screen"}, {"branch", "Branch"}, {"menu", "Main Menu"}, {"level", "Level"}, {"over", "Game Over"}, {"credits", "Credits"}, {"music", "Music"}, {"sound", "Sound FX"}, {"stopMusic", "Stop Music"}, {"fade", "Transition"}, {"exit", "Exit"}};
         return names.value(kind);
     }
@@ -25,8 +35,9 @@ namespace flow
     QStringList outputs(const QJsonObject &node)
     {
         const auto kind = node["kind"].toString();
-        if (kind == "branch")
+        if (kind == "branch" || kind=="settingIs")
             return {"True", "False"};
+        if(kind=="load")return {"No compatible save"};
         if (kind == "exit")
             return {};
         if (kind == "level")
@@ -157,6 +168,7 @@ namespace flow
         const auto label = name(kind);
         if (!idPattern.match(id).hasMatch() || label.isEmpty() || (kind == "start") != (id == "start"))
             return "Unknown Game Flow node or invalid ID.";
+        if(auto issue=storyIssue(n);!issue.isEmpty())return issue;
         const bool menu = kind == "menu" || kind == "over";
         const bool timed = kind == "splash" || kind == "fade" || kind == "credits";
         if (!n["to"].isArray())
@@ -197,8 +209,12 @@ namespace flow
         if ((!menu && n.contains("choices")) || (!timed && (n.contains("ms") || n.contains("skip"))) ||
             (n.contains("skip") && !n["skip"].isBool()) || (n.contains("title") && !n["title"].isString()) ||
             (kind != "level" && n.contains("scene")) || n.contains("condition") ||
-            (kind != "branch" && (n.contains("test") || n.contains("value"))))
+            (kind != "branch" && (n.contains("test") || (n.contains("value") && !storageNodes().contains(kind)))))
             return label + " has invalid fields. Use Branch for conditions and timed screens for duration or skip.";
+        if(storageNodes().contains(kind)) {
+            const auto issue=optionIssue(kind,n["value"].toString());
+            if(!issue.isEmpty())return label+" · "+issue;
+        }
         if (kind == "branch")
         {
             const auto issue = branchIssue(n);
@@ -246,6 +262,8 @@ namespace flow
                     report("Use one Level per scene. Reconnect to the existing node for " + path);
                 scenes.insert(path);
             }
+            if(kind=="save" && !graph[destination(n,0)].toObject()["checkpoint"].toBool())
+                report("Save game must connect directly to a Level with Save checkpoint on entry enabled.");
             const auto ports = outputs(n);
             if ((kind == "menu" || kind == "over") && (ports.isEmpty() || ports.size() > 6))
                 report(label + " needs 1–6 buttons.");
@@ -738,10 +756,11 @@ _room_api = _engine_api()
             node.remove("map");
             node.remove("adventure");
             node.remove("image");
+            node.remove("second");
             if (node.contains("art"))
             {
                 const auto &board = world.target.display;
-                const int side = world.target.automatic ? 320 : qMin(board.width, board.height);
+                const int side = world.target.automatic || node.contains("story") ? 320 : qMin(board.width, board.height);
                 auto image = picture(node).scaled(side, side, Qt::IgnoreAspectRatio, Qt::FastTransformation);
                 if (image.isNull())
                 {
@@ -754,6 +773,7 @@ _room_api = _engine_api()
                 // The player streams up to four rows, including a partial final strip.
                 for (int y = 0; y < side; y += 4)
                 {
+                    if(node.contains("story") && y==160)node["second"]=records.size();
                     QByteArray strip;
                     strip.reserve(side * 4);
                     for (int row = y; row < qMin(y + 4, side); ++row)

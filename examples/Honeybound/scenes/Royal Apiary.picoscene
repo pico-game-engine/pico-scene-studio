@@ -1,7 +1,7 @@
 {
     "assetProject": "d4fcc13a-fefe-409e-ad6a-22a51b87b0cc",
     "nodeLayout": {
-        "$asset": "281505edcbb9280859acf5e964eb09772e3d1a5c8892f5f6300f312acbc5339d"
+        "$asset": "bd43c7975e441ee22c7758f7336cfbbd6d7b0c11a9377962806f27b610d2c44f"
     },
     "sceneVersion": 8,
     "tiles": {
@@ -11,11 +11,11 @@
                 "damage": 12,
                 "name": "HiveGuard",
                 "pace": 3,
-                "pixels": "0110011011111111022222202202202211222211022222200020020000000000",
+                "pixels": "0440044047544574745555474451154444144144042222400445544000400400",
                 "radius": 0,
                 "route": [
                     [
-                        0,
+                        7,
                         8
                     ],
                     [
@@ -31,38 +31,38 @@
                 "damage": 0,
                 "name": "BeeQueen",
                 "pace": 1,
-                "pixels": "0000000100020021000220220002122200022211000022220022222202222222",
+                "pixels": "0000000400004042000042210000422200044445004222220042412200424422",
                 "x": 4,
                 "y": 6
             }
         ],
         "art": [
             {
-                "$asset": "386d89ac79da1cde8d96481996fa0c2b8c8744c26d5dace4875825a025a8b902"
+                "$asset": "6227b0275c269091539971ccb311b1515ef9f63c80f420a0c002323ecc0d0f06"
             },
             {
-                "$asset": "79afde9d1c94ab70503c0d426111b5495f56e14c9c4cbf21757e5080ee93bc66"
+                "$asset": "24c159365bf9dfbf9f679c1f2ca7062b37c33794e1ef289743ec71c22934d981"
             },
             {
-                "$asset": "ea643cc6db0f1879c4139c5f190002f9e23a041e523a1f955a59bad774d9a3d5"
+                "$asset": "ea630122f3ba4ba845efd6c1317be464ef55251a889807fef6cee58ebbad25e6"
             },
             {
-                "$asset": "e8404dde80d4eaa0b6449b9bb310134428ef54098b6aa4cae2c6c09e90940ba8"
+                "$asset": "6d2014bcf834623a30a02724196f03a280210e1e068c057f6153648d788a8868"
             },
             {
-                "$asset": "386d89ac79da1cde8d96481996fa0c2b8c8744c26d5dace4875825a025a8b902"
+                "$asset": "0638946b870d266c57d8d54ca83984beeccc4b63ae56b3c4f9901f1cf86eeb2b"
             },
             {
-                "$asset": "79afde9d1c94ab70503c0d426111b5495f56e14c9c4cbf21757e5080ee93bc66"
+                "$asset": "14499921c992382744213f7850d2508cfd670e94ec513ebae4e1ce895280ace8"
             },
             {
                 "$asset": "dbe32643d92fc9123beac60935aa6b7203f3cacb0b7da7989f46344b7e0d01a5"
             },
             {
-                "$asset": "bc24dd4ca38aa6c56fab0acd8471a9217c62bf0d9d0933ecc3c86157f9ab69bc"
+                "$asset": "88cb9eaa61b91060f19a1ebdb1facab7fda0e852ead3e8c57fdf163d9eb8408e"
             },
             {
-                "$asset": "199b09b431c9cb39a7205a735d4e6b6e99e7fb4dad67be319e6b0723887850f4"
+                "$asset": "14f442cc55cfff83f489759ee3e38aecffea88f96c24d2d5a45a1e347786bd6f"
             },
             {
                 "$asset": "1c2b5c7a360d7845678206a6b3f4f88c9a0010fa37f1a13c977543da2e55f284"
@@ -82,10 +82,10 @@
         ],
         "frames": [
             {
-                "$asset": "b731bfaeba5fa4f277e311d5af8051ad52f946933783110ddfbb83a3d2c6d6ef"
+                "$asset": "ddf454023bbae481a5b69cb4cc381752d2f7afd9f02fec4e2dbc12d1c08bdfc0"
             },
             {
-                "$asset": "e8404dde80d4eaa0b6449b9bb310134428ef54098b6aa4cae2c6c09e90940ba8"
+                "$asset": "230a61115fe49b116cbc72912f0e7ac2b4e6e9ba935592181732d16924465342"
             },
             {
                 "$asset": "d6015ba0dc541d36ba0ea1cb3b5bf88c2f89c72874e16c3e5f909ce54d440def"
@@ -114,7 +114,7 @@
             "...........",
             "...........",
             "...........",
-            "..23..23...",
+            "...2..3....",
             "...........",
             "...........",
             "..........."
@@ -189,7 +189,7 @@
                 "",
                 "animation",
                 {
-                    "$asset": "b8e1f45f98259b1e6655a0ebbacedf4fa15ffdb0d2013ca6b3ba5d20724f59ce"
+                    "$asset": "ac78f1add88c624a07366952e17100399b96cedba5760ea856b0822b70d45dd9"
                 }
             ],
             [
@@ -297,6 +297,15 @@
                 "death",
                 "always",
                 "",
+                "sound",
+                {
+                    "$asset": "855aa96b6ff8a091495bb5c49e81adcd3516b8de76cb7353840ebdeca55de950"
+                }
+            ],
+            [
+                "death",
+                "always",
+                "",
                 "fail",
                 "Try again!"
             ],
@@ -305,7 +314,7 @@
                 "always",
                 "",
                 "set",
-                "QueenHP=4"
+                "QueenHP=8"
             ],
             [
                 "start",
@@ -344,7 +353,7 @@
                 "always",
                 "",
                 "flight",
-                "2,6,6,3,-1,0,1650"
+                "3,6,4,2,-1,0,1650"
             ],
             [
                 "start",
@@ -361,14 +370,14 @@
                 "Dive=Target*Open"
             ],
             [
-                "enter:2,6,2,1",
+                "enter:3,6,1,1",
                 "equals",
                 "Dive=1",
                 "set",
                 "Target=2"
             ],
             [
-                "enter:2,6,2,1",
+                "enter:3,6,1,1",
                 "equals",
                 "Dive=1",
                 "hud",
@@ -377,21 +386,21 @@
                 }
             ],
             [
-                "enter:2,6,2,1",
+                "enter:3,6,1,1",
                 "equals",
                 "Dive=1",
                 "emit",
-                "Stomp"
+                "WingHit"
             ],
             [
-                "enter:6,6,2,1",
+                "enter:6,6,1,1",
                 "equals",
                 "Dive=2",
                 "set",
                 "Target=1"
             ],
             [
-                "enter:6,6,2,1",
+                "enter:6,6,1,1",
                 "equals",
                 "Dive=2",
                 "hud",
@@ -400,11 +409,11 @@
                 }
             ],
             [
-                "enter:6,6,2,1",
+                "enter:6,6,1,1",
                 "equals",
                 "Dive=2",
                 "emit",
-                "Stomp"
+                "WingHit"
             ],
             [
                 "enter:0,6,11,4",
@@ -428,28 +437,28 @@
                 "Floor=0"
             ],
             [
-                "enter:4,6,2,3",
+                "enter:4,6,2,2",
                 "equals",
                 "Open=1",
                 "hurtPlayer",
                 "20"
             ],
             [
-                "signal:Stomp",
+                "signal:WingHit",
                 "always",
                 "",
                 "velocity",
                 "*,-13"
             ],
             [
-                "signal:Stomp",
+                "signal:WingHit",
                 "always",
                 "",
                 "add",
                 "QueenHP=-1"
             ],
             [
-                "signal:Stomp",
+                "signal:WingHit",
                 "always",
                 "",
                 "sound",
@@ -458,11 +467,20 @@
                 }
             ],
             [
-                "signal:Stomp",
+                "signal:WingHit",
                 "always",
                 "",
                 "emit",
                 "CheckQueen"
+            ],
+            [
+                "signal:CheckQueen",
+                "equals",
+                "QueenHP=0",
+                "sound",
+                {
+                    "$asset": "802d2f39d04772283a2e9caec733b8df4d8e161dbf094c4b38845c1d094325ac"
+                }
             ],
             [
                 "signal:CheckQueen",
@@ -476,7 +494,7 @@
                 "always",
                 "",
                 "flight",
-                "2,6,6,3,-2,0,360"
+                "3,6,4,2,-3,0,360"
             ],
             [
                 "timer:Buzz",
@@ -529,7 +547,7 @@
                 "always",
                 "",
                 "flight",
-                "2,6,6,3,0,-3,520"
+                "3,6,4,2,0,-3,520"
             ],
             [
                 "timer:Buzz",
@@ -560,7 +578,7 @@
                 "",
                 "hud",
                 {
-                    "$asset": "ebfdc2becca04dc63b04c59835d2f7d5e07acddab82c107a3e42e21031822bf3"
+                    "$asset": "5e14caca008248d11630234bf4433d94a2a52384ec1370d9cc114c6d7dadd735"
                 }
             ],
             [
@@ -569,7 +587,7 @@
                 "",
                 "hud",
                 {
-                    "$asset": "e1faa32807323ec874b0b896f2a86d971d2d0becb956d5c372c033574d199edf"
+                    "$asset": "9d5e2d22cc4ddc6fe2c7b9ba49ee5899181cd5b53dcedcee41c351ccfe43cb06"
                 }
             ],
             [
@@ -578,7 +596,7 @@
                 "",
                 "hud",
                 {
-                    "$asset": "0100325e774689b6d8d05284861e0878744bdd004e0b85bf325e06e4756623c1"
+                    "$asset": "a700b966d6829fdae9381556e4ac1b50fd253345d336468ffe37554c59d2a3c0"
                 }
             ],
             [
@@ -653,7 +671,7 @@
                 "always",
                 "",
                 "flight",
-                "2,6,6,3,-1,-2,800"
+                "3,6,4,2,1,-2,800"
             ],
             [
                 "timer:Gust",
@@ -677,7 +695,7 @@
                 "",
                 "hud",
                 {
-                    "$asset": "5d24c51ba105023f7cf67d0bbb5929bcff89b132068b2c1bf859e921de94c14e"
+                    "$asset": "5e03c5b3d310825612ab42f119a5b1aace879ddd0ad523fc142a1f49d1d22887"
                 }
             ],
             [
@@ -686,7 +704,7 @@
                 "",
                 "hud",
                 {
-                    "$asset": "1752d97c12db876612365cc74ea892baf553b04269ee40fa808c668d69a116d1"
+                    "$asset": "855c3f85e91448e6076dec79c08c1fcd43254a0cc06cd7788478d56ac0e41242"
                 }
             ],
             [
@@ -695,7 +713,7 @@
                 "",
                 "hud",
                 {
-                    "$asset": "b9af28c1849d2af6fe13423ec880dc3157817274b355e1d74b444c1f7c958cd6"
+                    "$asset": "0bfe3c27f9b58e810849835c024b043450cde13e14fbe813899419bd86944013"
                 }
             ],
             [
@@ -745,7 +763,7 @@
                 "always",
                 "",
                 "flight",
-                "2,6,6,3,0,0,480"
+                "3,6,4,2,0,0,480"
             ],
             [
                 "timer:Clear",
@@ -766,7 +784,7 @@
                 "always",
                 "",
                 "flight",
-                "2,6,6,3,-1,0,2500"
+                "3,6,4,2,-1,0,2500"
             ],
             [
                 "timer:Return",
@@ -785,6 +803,282 @@
                 {
                     "$asset": "12fa7e514ab7a933a9b38dfb7b2ee3289667b181acf2e1dd7d6ba9691be94a8e"
                 }
+            ],
+            [
+                "pressed:right",
+                "always",
+                "",
+                "animation",
+                {
+                    "$asset": "ac78f1add88c624a07366952e17100399b96cedba5760ea856b0822b70d45dd9"
+                }
+            ],
+            [
+                "pressed:right",
+                "always",
+                "",
+                "animation",
+                {
+                    "$asset": "a3ace34bbd967855f18a008916fd28fb433450740f4ca8da52d36a8a9049bceb"
+                }
+            ],
+            [
+                "pressed:right",
+                "always",
+                "",
+                "friction",
+                "5"
+            ],
+            [
+                "pressed:right",
+                "always",
+                "",
+                "set",
+                "Coast=0"
+            ],
+            [
+                "released:right",
+                "always",
+                "",
+                "set",
+                "Coast=1"
+            ],
+            [
+                "released:right",
+                "equals",
+                "Air=0",
+                "friction",
+                "75"
+            ],
+            [
+                "pressed:left",
+                "always",
+                "",
+                "animation",
+                {
+                    "$asset": "a20fbd75c6871cfe867c03becf8bcd04a39f478bd42a047dbce07fe50eefe86d"
+                }
+            ],
+            [
+                "pressed:left",
+                "always",
+                "",
+                "animation",
+                {
+                    "$asset": "80f2fb56ca5d37a1a93b6711e701230d24314c9d58846f719414bfcc7ad8274d"
+                }
+            ],
+            [
+                "pressed:left",
+                "always",
+                "",
+                "friction",
+                "5"
+            ],
+            [
+                "pressed:left",
+                "always",
+                "",
+                "set",
+                "Coast=0"
+            ],
+            [
+                "released:left",
+                "always",
+                "",
+                "set",
+                "Coast=1"
+            ],
+            [
+                "released:left",
+                "equals",
+                "Air=0",
+                "friction",
+                "75"
+            ],
+            [
+                "pressed:Jump",
+                "always",
+                "",
+                "friction",
+                "5"
+            ],
+            [
+                "leave:0,8,11,1",
+                "always",
+                "",
+                "set",
+                "Air=1"
+            ],
+            [
+                "enter:0,8,11,1",
+                "always",
+                "",
+                "set",
+                "Air=0"
+            ],
+            [
+                "enter:0,8,11,1",
+                "equals",
+                "Coast=1",
+                "friction",
+                "75"
+            ],
+            [
+                "start",
+                "always",
+                "",
+                "stomp",
+                "10"
+            ],
+            [
+                "start",
+                "always",
+                "",
+                "hud",
+                {
+                    "$asset": "ef1bcd309b5219007c4352bced6f0ddccbbb3014739ed35fffa50a897192de99"
+                }
+            ],
+            [
+                "signal:Stomp",
+                "always",
+                "",
+                "add",
+                "Stomps=1"
+            ],
+            [
+                "signal:Stomp",
+                "always",
+                "",
+                "sound",
+                {
+                    "$asset": "f890473f94e17f4bfd7e4ae76845a62b1cca0fb8b6b1d6898512d39c88e699db"
+                }
+            ],
+            [
+                "signal:Stomp",
+                "always",
+                "",
+                "pose",
+                "walk,230"
+            ],
+            [
+                "pressed:Roar",
+                "equals",
+                "Charging=0",
+                "emit",
+                "BearRoar"
+            ],
+            [
+                "signal:BearRoar",
+                "always",
+                "",
+                "stun",
+                "4,2000"
+            ],
+            [
+                "signal:BearRoar",
+                "always",
+                "",
+                "set",
+                "Charging=1"
+            ],
+            [
+                "signal:BearRoar",
+                "always",
+                "",
+                "sound",
+                {
+                    "$asset": "3d73dde145e883cb5d1080a0ab4db8e8fc7633b072299964dcafd6eb827f015d"
+                }
+            ],
+            [
+                "signal:BearRoar",
+                "always",
+                "",
+                "hud",
+                {
+                    "$asset": "d72861431aae1209ce44adcde049f1066aa26c7c3a4e8e9f94088aa900cb6382"
+                }
+            ],
+            [
+                "signal:BearRoar",
+                "always",
+                "",
+                "after",
+                "Rest=2000"
+            ],
+            [
+                "signal:BearRoar",
+                "always",
+                "",
+                "after",
+                "Ready=6000"
+            ],
+            [
+                "timer:Rest",
+                "always",
+                "",
+                "hud",
+                {
+                    "$asset": "3480e4ca9152b3176856a42a95c02b8964958fa79c09db1e7afb0b0b62d3a4c8"
+                }
+            ],
+            [
+                "timer:Ready",
+                "always",
+                "",
+                "set",
+                "Charging=0"
+            ],
+            [
+                "timer:Ready",
+                "always",
+                "",
+                "hud",
+                {
+                    "$asset": "ef1bcd309b5219007c4352bced6f0ddccbbb3014739ed35fffa50a897192de99"
+                }
+            ],
+            [
+                "timer:Gust",
+                "always",
+                "",
+                "after",
+                "Pollen=940"
+            ],
+            [
+                "timer:Pollen",
+                "always",
+                "",
+                "projectile",
+                "BeeQueen,spread,4,12,0,650,0"
+            ],
+            [
+                "signal:Charge",
+                "always",
+                "",
+                "soundIdle",
+                {
+                    "$asset": "b19c82d839c501552c15195fae44716f7760ca9dfab1303bc85b30b6323347ec"
+                }
+            ],
+            [
+                "signal:Launch",
+                "always",
+                "",
+                "soundIdle",
+                {
+                    "$asset": "5266c46a6ce9fda50a4d91c859e6cbd7d14c31e2a775ac45883ed4f2eaeb10d3"
+                }
+            ],
+            [
+                "start",
+                "always",
+                "",
+                "travelPercent",
+                "70"
             ]
         ],
         "sound": false,
@@ -795,19 +1089,19 @@
                     {
                         "h": 1,
                         "name": "LeftWing",
-                        "w": 2,
-                        "x": -2,
+                        "w": 1,
+                        "x": -1,
                         "y": 0
                     },
                     {
                         "h": 1,
                         "name": "RightWing",
-                        "w": 2,
+                        "w": 1,
                         "x": 2,
                         "y": 0
                     },
                     {
-                        "h": 3,
+                        "h": 2,
                         "name": "Body",
                         "w": 2,
                         "x": 0,
@@ -815,68 +1109,46 @@
                     }
                 ],
                 "flight": {
-                    "h": 3,
-                    "w": 6,
-                    "x": -2,
+                    "h": 2,
+                    "w": 4,
+                    "x": -1,
                     "y": 0
                 },
                 "parts": [
                     {
                         "name": "Queen00",
-                        "pixels": "0000000100020021000220220002122200022211000022220022222202222222",
+                        "pixels": "0000000400004042000042210000422200044445004222220042412200424422",
                         "x": 0,
                         "y": 0
                     },
                     {
                         "name": "Queen10",
-                        "pixels": "1000000012002000220220002212200011222000222200002222220022222220",
+                        "pixels": "4000000024040000122400002224000054444000222224002214240022442400",
                         "x": 1,
                         "y": 0
                     },
                     {
                         "name": "Queen01",
-                        "pixels": "0222002202220022021122220222220000222222000111110000333100222222",
+                        "pixels": "0045522400042222000044440000422200004444000004220000004400000004",
                         "x": 0,
                         "y": 1
                     },
                     {
                         "name": "Queen11",
-                        "pixels": "2200222022002220222211200022222022222200111110001333000022222200",
+                        "pixels": "4225540022224000444400002224000044440000224000004400000040000000",
                         "x": 1,
                         "y": 1
-                    },
-                    {
-                        "name": "Queen02",
-                        "pixels": "0022222202000000022222220022222200000000000222220000022200000001",
-                        "x": 0,
-                        "y": 2
-                    },
-                    {
-                        "name": "Queen12",
-                        "pixels": "2222220000000020222222202222220000000000222220002220000010000000",
-                        "x": 1,
-                        "y": 2
                     }
                 ],
                 "wings": [
                     {
                         "tile": 2,
-                        "x": -2,
-                        "y": 0
-                    },
-                    {
-                        "tile": 3,
                         "x": -1,
                         "y": 0
                     },
                     {
-                        "tile": 2,
-                        "x": 2,
-                        "y": 0
-                    },
-                    {
                         "tile": 3,
-                        "x": 3,
+                        "x": 2,
                         "y": 0
                     }
                 ]

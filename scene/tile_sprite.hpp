@@ -2,7 +2,9 @@
 #include <QPainter>
 
 namespace tile_art {
-inline const QColor palette[] = {Qt::transparent, QColor("#fff2c9"), QColor("#edb44e"), QColor("#59bba8")};
+inline const QList<QColor> palette = {Qt::transparent, QColor("#fff2c9"), QColor("#edb44e"), QColor("#59bba8"),
+                                       QColor("#281c38"), QColor("#ff514f"), QColor("#a04b26"), QColor("#a0eeff")};
+inline const QStringList colorNames{"Transparent","Cream","Gold","Teal","Ink","Coral","Chestnut","Ice"};
 
 inline void sprite(QPainter &p, QRect area, const QString &frame) {
     for (int y = 0; y < 8; ++y)

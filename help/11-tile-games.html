@@ -54,10 +54,11 @@
 <li>Open <b>Gem Patrol.picoscene</b>. In <b>Tile Map</b>, hold <b>Shift</b> and right-click the orange character beside the first gem. The <b>Edit actor · Scout</b> tab opens. You can also choose <b>Actors → Edit Scout…</b>.</li>
 <li>Check that <b>Behavior</b> is <b>Chase player</b>, <b>Move every</b> is 1 step and <b>Contact damage</b> is 20. Click <b>OK</b>. Press <b>F5</b>, then <b>Enter</b>. Press Right twice. You should see <b>Scout caught you!</b>, followed by 80 HP. Guard moves one cell along the bottom row.</li>
 <li>Click <b>Stop</b>. Choose <b>Actors → New actor…</b>. Enter <b>Lookout</b> in <b>Name / signal</b>. Set <b>Column (X)</b> to 10 and <b>Row (Y)</b> to 1. Coordinates start at zero in the upper left.</li>
-<li>Choose <b>Patrol vertically</b>, set <b>Move every</b> to 2 steps and <b>Contact damage</b> to 5. Pick a <b>Paint color</b>, draw on the 8 × 8 grid and click <b>OK</b>. Lookout appears with a red border. Start again and walk right twice to see Lookout move down one cell.</li>
+<li>Choose <b>Patrol vertically</b>, set <b>Move every</b> to 2 steps and <b>Contact damage</b> to 5. Pick <b>Coral</b> under <b>Paint color</b>, draw on the 8 × 8 grid and click <b>OK</b>. Lookout appears with a red border. Start again and walk right twice to see Lookout move down one cell.</li>
 </ol>
 <p><img src="images/tile-actors.png" width="680" alt="Scout in the actor editor with its sprite, chase settings and starting cell beside a gem"></p>
 <p>Choose <b>Stand still</b> for a stationary character. <b>Patrol horizontally</b> and <b>Patrol vertically</b> reverse at obstacles. <b>Chase player</b> tries the longer distance first, then the other axis if blocked. Walls, collision cells and other actors block movement. Waiting and blocked moves leave actors in place.</p>
+<p>In platform games using <a href="37-game-mechanics.html#stomp">Enable enemy stomps</a>, moving enemies with contact damage patrol continuously. Each step of <b>Move every</b> adds 160 ms to the time taken to cross one cell. A value of 3 takes 480 ms.</p>
 <h3 id="movement">Share a jump across levels</h3>
 <ol>
 <li>Open a copy of Honeybound. Stop Play and save your work. Choose <b>Project → Share Scene Rules…</b>, or open <b>Actors → Share Scene Rules…</b> on Tile Map or Gameplay.</li>
@@ -107,7 +108,7 @@
 <h2 id="composites">Move a composite sprite and its hit areas</h2>
 <ol>
 <li>Make a <a href="52-example-games.html">Honeybound</a> copy and open <b>Royal Apiary</b>. In <b>Tile Map</b>, choose <b>Gameplay</b>. The green square marks the origin. Gold outlines show the two wing targets and body.</li>
-<li>Drag either wing one cell right. The queen, both wings and the three hit areas move together. In <b>Node Editor</b> the left target starts at column 3 and the right at 7. The floor still spans row 8. Use <b>Edit → Undo</b> to restore the fight. Dragging too far left would put the dive outside the map, so Studio keeps the previous position.</li>
+<li>Drag either wing one cell right. The queen, both wings and the three hit areas move together. In <b>Node Editor</b> the left target starts at column 4 and the right at 7. The floor still spans row 8. Use <b>Edit → Undo</b> to restore the fight. Dragging too far left would put the dive outside the map, so Studio keeps the previous position.</li>
 <li>Shift + right-click any part, including a wing, or point at it and press <b>Shift+F10</b> or the Menu key with the map focused. You can also choose <b>Actors → Edit composite · BeeQueen…</b> or open the named item in Project Explorer. Pick a name if parts overlap. Right-drag still erases map cells. Ungroup before painting over linked foreground tiles.</li>
 <li>Choose <b>Edit shared layout</b>. Set a part’s X and Y in cells relative to the origin. Select a row and use <b>Move up</b> to draw it earlier or <b>Move down</b> to draw it later. Change a hit area’s name, position or width and height. Review the picture, affected uses and rule counts. <b>Apply</b> updates the shared source. <b>Cancel</b> leaves the scene alone.</li>
 </ol>
@@ -123,7 +124,7 @@
 <p>Closing the Tools dock keeps a draft. If the scene changed, cancel and reopen the editor before applying. Review <a href="13-packaging.html#checkpoints">checkpoint compatibility</a> before replacing an older game. Grouping changes the saved actor list. The <a href="51-mcp.html#composites">MCP example</a> uses the same preview and Undo.</p>
 <h2>Paint layers and change map size</h2>
 <ol>
-<li>Choose <b>Game and sprites…</b>. In the <a href="15-workspace.html#tools">Tools dock</a>, set <b>Columns</b> to 24 and click <b>OK</b>. The new columns appear on the right.</li>
+<li>Choose <b>Game and sprites…</b>. In the <a href="15-workspace.html#tools">Tools dock</a>, increase <b>Columns</b> to 144 and click <b>OK</b>. The new columns appear on the right. Maps support 3–192 columns and 3–64 rows. When extending a course, move the exit and extend any full-width zones in the Node Editor.</li>
 <li>Change the <b>Gameplay</b> list to <b>Background</b> and paint with <b>Tile 1</b>. Choose <b>Collision</b> and paint the same tile. Red hatching marks the blocked cell.</li>
 <li>Return to <b>Gameplay</b>. Play to see the map scroll and the collision stop movement. For jumps, camera moves and animated player states try <a href="37-game-mechanics.html#platform">Cloud Run</a>.</li>
 </ol>
@@ -149,7 +150,7 @@
 <h2>Draw a two-frame sprite and change the title</h2>
 <p>Keep one <b>Game and sprites</b> form open while drawing. If another edit changes the sprite frames, settings or map size, reopen the form to load those changes. Painting on the map while the form is open keeps your brush strokes.</p>
 <ol>
-<li>Click <b>Game and sprites…</b>. Enter your game title. Under <b>Sprite</b>, choose <b>Gem · frame 1</b>. Pick <b>Cream</b> under <b>Paint color</b> and click a pixel to add a highlight.</li>
+<li>Click <b>Game and sprites…</b>. Enter your game title. Under <b>Sprite</b>, choose <b>Gem · frame 1</b>. Pick <b>Ice</b> under <b>Paint color</b> and click a pixel to add a light blue highlight. Choose <b>Ink</b> for a dark outline.</li>
 <li>Switch to <b>Gem · frame 2</b> and put the highlight one pixel lower. Each frame has an 8 × 8 grid. Drag to paint several pixels or right-click to erase. Edit player frames the same way. The default alternates frames 1 and 2. Use <a href="37-game-mechanics.html#animation">Animation state</a> to use frames 3 through 8.</li>
 <li>Leave <b>Play pickup sound</b> checked for a chime, or clear it for a silent pickup. Click <b>OK</b> and press <b>F5</b>. The title screen shows your new name. During play the gem alternates between the two frames.</li>
 </ol>

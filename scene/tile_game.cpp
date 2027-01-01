@@ -108,9 +108,9 @@ bool TileGame::read(const QJsonObject &j, TileGame &game) {
     if (result.title.trimmed().isEmpty() || result.title.size() > 28 || !j["sound"].isBool()) return false;
     result.sound = j["sound"].toBool();
     const auto rows = j["rows"].toArray(), frames = j["frames"].toArray();
-    if (rows.size() < 3 || rows.size() > 64 || frames.size() != 4) return false;
+    if (rows.size() < 3 || rows.size() > maxRows || frames.size() != 4) return false;
     const auto width = rows.first().toString().size();
-    if (width < 3 || width > 64) return false;
+    if (width < 3 || width > maxColumns) return false;
     int starts = 0;
     for (const auto &v : rows) {
         const auto row = v.toString();
@@ -123,7 +123,7 @@ bool TileGame::read(const QJsonObject &j, TileGame &game) {
     for (int i = 0; i < 4; ++i) {
         result.frames[i] = frames[i].toString();
         if (result.frames[i].size() != 64) return false;
-        for (auto c : result.frames[i]) if (c < '0' || c > '3') return false;
+        for (auto c : result.frames[i]) if (c < '0' || c > '7') return false;
     }
     if(j.contains("art")) {
         const auto art=j["art"].toArray();
@@ -131,7 +131,7 @@ bool TileGame::read(const QJsonObject &j, TileGame &game) {
         for(auto f:art) {
             const auto s=f.toString();
             if(s.size()!=64) return false;
-            for(auto c:s) if(c<'0' || c>'3') return false;
+            for(auto c:s) if(c<'0' || c>'7') return false;
             result.art<<s;
         }
     }
@@ -244,8 +244,8 @@ QString TileGame::editActor(const QJsonObject &patch,bool creating) {
     if(actor.pace<1 || actor.pace>16 || actor.damage<0 || actor.damage>100)
         return "Use a pace of 1–16 player steps and damage of 0–100.";
     actor.pixels=fields["pixels"].toString();
-    if(actor.pixels.size()!=64 || actor.pixels.contains(QRegularExpression("[^0-3]")) || actor.pixels==QString(64,'0'))
-        return "Draw a visible 8 × 8 sprite using palette digits 0–3.";
+    if(actor.pixels.size()!=64 || actor.pixels.contains(QRegularExpression("[^0-7]")) || actor.pixels==QString(64,'0'))
+        return "Draw a visible 8 × 8 sprite using palette digits 0–7.";
     if(creating) actors.append(actor);
     else actors[index]=actor;
     return {};
@@ -271,41 +271,48 @@ static QPoint detour(const TileGame &game,QPoint start,QPoint target) {
     return {};
 }
 
-// Advance once per successful player move. Insertion order breaks ties between
-// actors. A player entering an occupied cell makes contact before it can move.
-int TileGame::advanceActors(QPoint player) {
-    for(auto &a:actors) {
-        if(a.position==player || a.behavior=="still" || ++a.phase<a.pace) continue;
-        a.phase=0;
-        auto move=[&](QPoint delta) {
-            const auto next=a.position+delta;
-            if(delta.isNull() || blocked(next) || actorAt(next)>=0) return false;
-            if(a.behavior=="ground" && !supported(next))return false;
-            a.position=next;
-            return true;
-        };
-        if(a.behavior=="navigate" || a.behavior=="route") {
-            const bool pursue=a.behavior=="navigate" || (!a.returning && (a.position-player).manhattanLength()<=a.radius);
-            auto goal=pursue ? player : a.route.at(a.waypoint);
-            move(detour(*this,a.position,goal));
-            if(!pursue && a.position==goal) {
-                a.waypoint=(a.waypoint+1)%a.route.size();
-                a.returning=false;
-            }
-        } else if(a.behavior=="chase") {
-            const auto d=player-a.position;
-            QPoint x(qBound(-1,d.x(),1),0),y(0,qBound(-1,d.y(),1));
-            if(qAbs(d.y())>qAbs(d.x())) qSwap(x,y);
-            if(!move(x)) move(y);
-        } else {
-            const QPoint axis=a.behavior=="vertical"?QPoint(0,1):QPoint(1,0);
-            if(!move(axis*a.direction)) {
-                a.direction=-a.direction;
-                move(axis*a.direction);
-            }
+// Both step-driven actors and real-time patrols use the same path planner.
+void TileGame::moveActor(TileActor &a,QPoint player) {
+    auto move=[&](QPoint delta) {
+        const auto next=a.position+delta;
+        if(delta.isNull() || blocked(next) || actorAt(next)>=0) return false;
+        if(a.behavior=="ground" && !supported(next))return false;
+        a.glide-=QPointF(delta);
+        a.glideMs=qMin(240,a.pace*60);
+        a.position=next;
+        return true;
+    };
+    if(a.behavior=="navigate" || a.behavior=="route") {
+        const bool pursue=a.behavior=="navigate" || (!a.returning && (a.position-player).manhattanLength()<=a.radius);
+        auto goal=pursue ? player : a.route.at(a.waypoint);
+        move(detour(*this,a.position,goal));
+        if(!pursue && a.position==goal) {
+            a.waypoint=(a.waypoint+1)%a.route.size();
+            a.returning=false;
+        }
+    } else if(a.behavior=="chase") {
+        const auto d=player-a.position;
+        QPoint x(qBound(-1,d.x(),1),0),y(0,qBound(-1,d.y(),1));
+        if(qAbs(d.y())>qAbs(d.x())) qSwap(x,y);
+        if(!move(x)) move(y);
+    } else {
+        const QPoint axis=a.behavior=="vertical"?QPoint(0,1):QPoint(1,0);
+        if(!move(axis*a.direction)) {
+            a.direction=-a.direction;
+            move(axis*a.direction);
         }
     }
+}
+
+// Advance once per successful player move. Insertion order breaks ties.
+int TileGame::advanceActors(QPoint player,bool combat) {
+    for(auto &a:actors) {
+        if(a.defeated() || (combat && a.enemy()) || a.position==player || a.behavior=="still" || ++a.phase<a.pace) continue;
+        a.phase=0;
+        moveActor(a,player);
+    }
     int index=actorAt(player);
+    if(index>=0 && combat && actors[index].enemy())return -1;
     if(index>=0 && actors[index].behavior=="route") actors[index].returning=true;
     return index;
 }
@@ -328,6 +335,7 @@ bool TileGame::restoreActors(const QJsonArray &data) {
         const auto v=data[i].toArray();
         auto &a=next[i];
         if(v.size()!=(a.route.isEmpty()?4:6)) return false;
+        a.glide={};a.glideMs=a.stunMs=0;a.touching=false;
         a.position={v[0].toInt(-1),v[1].toInt(-1)};
         a.direction=v[2].toInt();
         a.phase=v[3].toInt(-1);
@@ -335,8 +343,9 @@ bool TileGame::restoreActors(const QJsonArray &data) {
             a.waypoint=v[4].toInt(-1); a.returning=v[5].toBool();
             if(a.waypoint<0 || a.waypoint>=a.route.size() || !v[5].isBool()) return false;
         }
-        if(blocked(a.position) || (a.behavior=="ground" && !supported(a.position)) || occupied.contains(a.position) ||
-           (a.direction!=1 && a.direction!=-1) || a.phase<0 || a.phase>=a.pace) return false;
+        if((a.direction!=1 && a.direction!=-1) || a.phase<0 || a.phase>=a.pace)return false;
+        if(a.defeated() && a.enemy() && v[0].toInt()==-1 && v[1].toInt()==-1)continue;
+        if(blocked(a.position) || (a.behavior=="ground" && !supported(a.position)) || occupied.contains(a.position)) return false;
         occupied.insert(a.position);
     }
     actors=next;
@@ -400,6 +409,14 @@ TileGame::Check TileGame::check(const QJsonArray &actions) const {
     if(auto error=cutsceneError(actions);!error.isEmpty()) return {error};
     if(auto error=pitRuleIssue(actions);!error.isEmpty())return {error};
     if(auto error=tileFlightIssue(*this,actions);!error.isEmpty())return {error};
+    for(const auto entry:actions) {
+        const auto row=entry.toArray();
+        for(int i=3;i+1<row.size();i+=2)if(row[i]=="projectile") {
+            const auto name=row[i+1].toString().section(',',0,0);
+            if(std::none_of(actors.cbegin(),actors.cend(),[&](const TileActor &a){return a.name==name;}))
+                return {"Choose an existing firing actor instead of "+name+"."};
+        }
+    }
     if(blocked(start())) return {"Clear the collision layer at Player start."};
     const int gems=gemCount();
     if (!rulesGoal && !gems) return {"Paint at least one Gem before playing."};

@@ -2337,6 +2337,58 @@ namespace
             auto *valueLabel = new QLabel;
             valueLabel->setBuddy(values);
             form->addRow(valueLabel, values);
+            auto *pattern=new QComboBox;
+            pattern->setObjectName("ShotPattern");
+            pattern->addItems({"Single","Burst of three","Three-way spread"});
+            form->addRow("Pattern",pattern);
+            auto shotField=[this](int field,QString text) {
+                const int i=canvas->current();
+                if(i<0 || canvas->graph[i].op!="projectile")return;
+                auto value=canvas->graph[i].value;
+                auto parts=value.split(',');
+                if(parts.size()!=7)return;
+                parts[field]=text;
+                canvas->selectValue(i,parts.join(','));
+            };
+            connect(pattern,&QComboBox::activated,this,[shotField](int row){
+                shotField(1,tile_projectile::patterns.value(row));
+            });
+            auto shotNumber=[&](QString label,int field,int lo,int hi) {
+                auto *box=new QSpinBox;
+                box->setObjectName("Shot"+tile_projectile::keys[field]);
+                box->setRange(lo,hi);
+                box->setKeyboardTracking(false);
+                form->addRow(label,box);
+                connect(box,&QSpinBox::valueChanged,this,[shotField,field](int v){shotField(field,QString::number(v));});
+                return box;
+            };
+            auto *speed=shotNumber("Cells/s",2,1,16);
+            auto *damage=shotNumber("Damage",3,1,100);
+            auto *interval=shotNumber("Recharge (ms)",4,0,60000);
+            interval->setSpecialValueText("Once");
+            interval->setSingleStep(500);
+            auto *warning=shotNumber("Warning (ms)",5,100,5000);
+            auto *shotSprite=new QComboBox;
+            shotSprite->setObjectName("ShotSprite");
+            shotSprite->addItem("Pollen");
+            for(int t=1;t<=8;++t)shotSprite->addItem(QString("Tile %1").arg(t));
+            form->addRow("Projectile",shotSprite);
+            connect(shotSprite,&QComboBox::activated,this,[shotField](int row){shotField(6,QString::number(row));});
+            auto showShot=[=](const QString &value) {
+                const bool on=!value.isNull();
+                for(QWidget *box:QList<QWidget*>{pattern,speed,damage,interval,warning,shotSprite})
+                    form->setRowVisible(box,on);
+                if(!on)return;
+                const auto v=value.split(',');
+                pattern->setCurrentIndex(tile_projectile::patterns.indexOf(v.value(1)));
+                int field=2;
+                for(auto *box:{speed,damage,interval,warning}) {
+                    QSignalBlocker blocker(box);
+                    box->setValue(v.value(field++).toInt());
+                }
+                shotSprite->setCurrentIndex(v.value(6).toInt());
+            };
+            showShot({});
             auto *design = new QPushButton;
             design->setObjectName("DesignNode");
             design->setIcon(studio_icons::commandIcon("Edit"));
@@ -2370,11 +2422,17 @@ namespace
                 const auto type = choiceType(node.op);
                 auto *field = new QLineEdit;
                 field->setObjectName("NewNode" + type);
-                inputTool("New " + type.toLower(), type + " name", "Apply", field, [this, i, valid = graphTarget()](auto *input) -> QString
+                const auto label=node.op=="setSetting" ? QString("Name and number (difficulty=2)") : type+" name";
+                inputTool("New " + type.toLower(), label, "Apply", field, [this, i, valid = graphTarget()](auto *input) -> QString
                           {
                 if(!valid() || i!=canvas->current())return "Node changed. Cancel and reopen the node.";
                 const auto name=input->text().trimmed();
                 if(name.isEmpty())return "Enter a name.";
+                const auto op=canvas->graph[i].op;
+                if(op=="setSetting" || op=="getSetting" || op=="deleteSetting" || choiceType(op)=="Save slot") {
+                    const auto error=optionIssue(op,name);
+                    if(!error.isEmpty())return error;
+                }
                 canvas->selectValue(i,name);
                 return {}; });
             };
@@ -2779,6 +2837,7 @@ namespace
                 copyId->setVisible(i >= 0);
                 earlier->setEnabled(canvas->neighbor(-1) >= 0);
                 later->setEnabled(canvas->neighbor(1) >= 0);
+                showShot(i>=0 && canvas->graph[i].op=="projectile" ? canvas->graph[i].value : QString());
                 form->setRowVisible(join, false);
                 picking = -1;
                 form->setRowVisible(props, false);
@@ -2950,9 +3009,9 @@ namespace
                     valueLabel->setText(label);
                     values->setAccessibleName(label);
                     fillChoices(values, canvas->choices(i), n.value);
-                    if (!audioValue(n.op))
+                    if (canCreateChoice(n.op))
                         values->addItem("New " + type.toLower() + "…");
-                    values->setToolTip((audioValue(n.op) || type == "Input") ? "Choose by name. Right-click or Shift+F10 to open the editor." : "Choose a name used in this scene or create one.");
+                    values->setToolTip(n.op=="lowPower" ? "Keep awake or let Picoware dim the display after its idle timeout." : n.op=="projectile" ? "Choose an existing tile actor to fire at the player." : (audioValue(n.op) || type == "Input") ? "Choose by name. Right-click or Shift+F10 to open the editor." : "Choose a name used in this scene or create one.");
                     form->setRowVisible(values, true);
                 }
                 if (namedValue(n.op) || !design->isHidden())
@@ -2974,6 +3033,7 @@ namespace
                     {"particles", "rain, snow, dust, sparks or off · Count, duration in ms (0 loops), X, Y"},
                     {"body", "Gravity, speed, acceleration, friction"},
                     {"leap", "Upward speed in units per second"},
+                    {"setSetting","music=0, sound=1, lowPower=0 or difficulty=2"},
                     {"profile", "on or off · Desktop Play Inspector and device overlay"},
                     {"rig", "eye,ms   ·   follow,distance,lift,ms   ·   fixed,X,Z,height,yaw,ms"}};
                 if (QStringList{"fadeIn", "fadeOut", "keepMusic", "musicMarker", "fxPriority", "fxCooldown", "fxRepeat"}.contains(n.op))
@@ -3028,7 +3088,7 @@ namespace
             if(i>=0 && namedValue(canvas->graph[i].op)) {
                 const auto &n=canvas->graph[i];
                 fillChoices(values,canvas->choices(i),n.value);
-                if(!audioValue(n.op)) values->addItem("New "+choiceType(n.op).toLower()+"…");
+                if(canCreateChoice(n.op)) values->addItem("New "+choiceType(n.op).toLower()+"…");
             }
             updatePending();
             undo->setEnabled(!canvas->undo.isEmpty());

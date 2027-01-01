@@ -143,6 +143,12 @@ namespace studio_nodes
         const auto type = choiceType(node.op);
         if (type.isEmpty())
             return result;
+        if(node.op=="lowPower")return {{"Keep awake","off","Picoware"},{"Allow dimming","on","Picoware"}};
+        if(node.op=="projectile") {
+            if(scene && scene->tiles)for(const auto &actor:scene->tiles->actors)
+                result.append({actor.name,actor.name+","+node.value.section(',',1),"Tile actors"});
+            return result;
+        }
         const bool audio = audioValue(node.op), fx = logic::effectClip(node.op);
         QSet<QString> seen;
         auto add = [&](QString value, const QString &source)
@@ -152,7 +158,8 @@ namespace studio_nodes
             if (audio && !value.startsWith("arg.") && !audio_studio::audible(value))
                 return;
             seen.insert(value);
-            result.append({audio ? clipName(value) : value, value, source});
+            const bool setting=type=="Setting" || type=="Setting value";
+            result.append({audio ? clipName(value) : setting ? settingLabel(value) : value, value, source});
         };
         if (audio)
         {
@@ -191,6 +198,14 @@ namespace studio_nodes
         }
         else
         {
+            if(type=="Setting value") {
+                for(auto name:{"music","sound","lowPower"})
+                    for(auto suffix:{"=0","=1"})add(QString(name)+suffix,"Built-in");
+            }
+            if(type=="Setting") {
+                for(auto key:{"music","sound","lowPower"})add(key,"Built-in");
+                for(const auto &n:graph)if(n.op=="setSetting")add(n.value.section('=',0,0),"Scene");
+            }
             if (type == "Input")
                 for (const auto &action : projectInfo(manifest)["inputs"].toObject().keys())
                     add(action, "Project");

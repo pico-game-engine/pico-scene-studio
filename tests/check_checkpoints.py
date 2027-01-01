@@ -161,14 +161,14 @@ def exercise(s, folder, pico, sim):
         slot[6] = {"Lost": 1}
         simulator("updated.zip", "invalid-item", json.dumps(slot).encode())
     target.unlink()
-    graph["n1"]["to"][0] = "n3"
+    graph["n12"]["to"][0] = graph["n2"]["to"][0]
     level = graph.pop("n2")
     change(graph)
     assert review()["status"] == "incompatible"
     reject("build.checkpoint", **args, **confirm)
     assert not target.exists() and source.read_bytes() == before
 
-    graph["n1"]["to"][0] = "n2"
+    graph["n12"]["to"][0] = "n2"
     graph["n2"] = level
     level["carry"] = "item:Key,flag:ready,counter:gold,quest:watch"
     change(graph)

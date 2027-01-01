@@ -32,6 +32,23 @@
 <p><img src="images/flow-logo.png" width="610" alt="Logo Editor showing a sample logo and the brush, image and timing tools"></p>
 <p><img src="images/flow-menu-editor.png" width="610" alt="Main Menu Editor with the three buttons and a live preview"></p>
 <p>Double-click a screen or level to open the corresponding editor directly. <b>Edit Credits</b> and <b>Edit Transition</b> include a <b>Preview</b> slider. Right-click empty space for the canvas pie. You can <a href="17-pie-menus.html#flow">customize both pies</a>.</p>
+<h2 id="storage">Add settings and save slots to a menu</h2>
+<ol>
+<li>Open <b>Project → Game Flow</b> in a copy of Honeybound. Follow the Settings button to <b>Music off</b>. Select its <b>Set game setting</b> node. The Inspector shows <b>Music</b> and <b>Off</b>.</li>
+<li>Choose <b>Add Node → Settings and saves → Set game setting</b>. Select <b>Custom integer</b> and enter <code>difficulty=2</code>. Connect a menu button to it and its Next output back to the menu. Use <b>Check game setting</b> with the same value to route True and False to different screens. <b>Reset game setting</b> removes a saved preference.</li>
+<li>For a second checkpoint, choose <b>Save game</b>, enter <code>trail2</code> as the save slot and connect Next directly to a Level with checkpoint saving enabled. Play through that button. The slot records the level entrance once the level opens.</li>
+<li>Connect another button to <b>Load game</b> with slot <code>trail2</code>. Wire <b>No compatible save</b> to the menu. Loading returns to that entrance. For deletion, route through a confirmation menu with Cancel first, then <b>Delete save</b> for the same slot. The next load takes the fallback.</li>
+</ol>
+<p>The default slot <code>flow</code> belongs to Continue. Other checkpoint levels still save to <code>flow</code> unless reached through an explicit Save game node. <a href="35-gameplay-nodes.html#preferences">Scene rules</a> share game settings and have their own save slots. Deleting progress keeps preferences.</p>
+<h2 id="story">Animate a story between levels</h2>
+<ol>
+<li>Make a copy of <a href="52-example-games.html#honeybound">Honeybound</a>. Open <b>Gameplay → Game Flow</b>. Follow the <b>Completed</b> wire from Clover Hollow through Music to the <b>Splash Screen</b> titled <b>02   THE DEDUCTION</b>. The failure wire returns directly to the level.</li>
+<li>Double-click that screen or right-click its header and choose <b>Edit Logo…</b>. With keyboard focus on the canvas, use Shift+F10. In <b>Story pages</b> change the first speaker or line. Each page takes a speaker and up to two lines of dialogue, with 1–32 characters per line. Leave one blank line between pages. Use up to 12 pages.</li>
+<li>Check <b>Preview story</b> and drag the slider to read each page and see the two poses. <b>Duration</b> sets milliseconds per page. With <b>Allow skip</b> checked, Enter or J advances a page and I skips the scene. The last page leads to Glass Grotto.</li>
+<li>Uncheck <b>Preview story</b> to paint. The top and bottom halves of the square image alternate every 600 ms. For <b>Import…</b> use a 320 × 320 PNG with two 320 × 160 frames stacked vertically. The PicoCalc reads one frame in strips. Clear <b>Story pages</b> to restore a single still image.</li>
+<li>Click <b>Apply</b> to update the draft, then <b>Save Flow</b>. <b>Cancel</b> leaves the screen unchanged. You can also edit <b>Story pages</b> in the Game Flow Inspector. Press F9 to see the logo and play the full story.</li>
+</ol>
+<p><img src="images/honeybound-story.png" width="720" alt="Logo Editor preview of the tax collectors carrying away the house."></p>
 <h2 id="levels">Connect two levels</h2>
 <ol>
 <li>Start a <a href="11-tile-games.html">Gem Trail example</a>. Choose <b>File → Save as…</b> and save a second map as <b>scenes/cave.picoscene</b> inside the project. Change the map and save it.</li>

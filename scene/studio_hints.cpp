@@ -37,6 +37,12 @@ QString flow(const QString &kind) {
     if(kind=="branch")return "Check the last level’s variables, flags or inventory and follow True or False.";
     if(kind=="music")return "Loop music across screens until Stop Music, a Level or Exit.";
     if(kind=="sound")return "Play the sound once, then follow Next.";
+    if(kind=="save")return "Save the next Level entrance in this slot. Enable Save checkpoint on entry on that Level.";
+    if(kind=="load")return "Resume the saved Level. Connect the fallback for a missing or incompatible save.";
+    if(kind=="deleteSave")return "Remove only the named Game Flow save. Connect a confirmation menu first.";
+    if(kind=="setSetting")return "Save a switch (music, sound, lowPower) or custom integer across launches.";
+    if(kind=="settingIs")return "Follow True if the saved setting equals this number. Missing custom settings read as zero.";
+    if(kind=="deleteSetting")return "Reset only this game setting to its default.";
     if(kind=="stopMusic")return "Silence screen music and continue immediately.";
     static const QHash<QString,QString> tips{
         {"start","The game begins here. Connect Next to the first screen or level."},

@@ -6,7 +6,8 @@
 namespace studio_nodes {
 // HUD and panel properties edit the same selected layer and share its position.
 class LayerProperties final : public QStackedWidget {
-    QComboBox display,mode,colors;
+    QComboBox display,mode,colors,direction;
+    QFormLayout *hudForm;
     QLineEdit name,key,title;
     QTableWidget buttons{4,2};
     Portrait face;
@@ -14,8 +15,14 @@ class LayerProperties final : public QStackedWidget {
 
     void edited() {
         if(loading) return;
+        showContent();
         buttons.setEnabled(mode.currentText()!="inventory");
         changed();
+    }
+    void showContent() {
+        const bool wind=display.currentData()=="wind";
+        hudForm->setRowVisible(&key,!wind);
+        hudForm->setRowVisible(&direction,wind);
     }
 public:
     std::function<void()> changed;
@@ -30,20 +37,24 @@ public:
         addWidget(empty);
 
         auto *hud=new QWidget;
-        auto *form=new QFormLayout(hud);
+        auto *form=hudForm=new QFormLayout(hud);
         form->setContentsMargins(0,0,0,0);
         form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
         auto *heading=new QLabel("HUD element");
         heading->setObjectName("PanelHeading");
         form->addRow(heading);
-        for(auto id:QStringList{"bar","health","counter","item","icon","text"})
+        for(auto id:QStringList{"bar","health","counter","item","icon","text","wind"})
             display.addItem(QMap<QString,QString>{{"bar","Health bar"},{"health","Health value"},{"counter","Counter"},
-                {"item","Item count"},{"icon","Item icon"},{"text","Text"}}.value(id),id);
+                {"item","Item count"},{"icon","Item icon"},{"text","Text"},{"wind","Wind"}}.value(id),id);
         name.setMaxLength(20);key.setMaxLength(22);
         name.setObjectName("LayerLabel");key.setObjectName("LayerText");
         form->addRow("Label",&name);
         form->addRow("Display",&display);
         form->addRow("Text or variable",&key);
+        direction.addItem("Right","right");
+        direction.addItem("Up","up");
+        direction.setObjectName("WindDirection");
+        form->addRow("Direction",&direction);
         addWidget(hud);
 
         auto *panel=new QWidget;
@@ -76,7 +87,7 @@ public:
         addWidget(panel);
 
         for(auto *field:{&name,&key,&title}) connect(field,&QLineEdit::textChanged,this,&LayerProperties::edited);
-        for(auto *choice:{&display,&mode}) connect(choice,&QComboBox::currentIndexChanged,this,&LayerProperties::edited);
+        for(auto *choice:{&display,&mode,&direction}) connect(choice,&QComboBox::currentIndexChanged,this,&LayerProperties::edited);
         connect(&buttons,&QTableWidget::cellChanged,this,&LayerProperties::edited);
         connect(&buttons,&QTableWidget::currentCellChanged,this,&LayerProperties::edited);
         connect(&colors,&QComboBox::currentIndexChanged,this,[this](int index){face.color=index;});
@@ -97,15 +108,21 @@ public:
         } else if(op=="hud") {
             name.setText(f.value(0));key.setText(f.value(2));
             display.setCurrentIndex(qMax(0,display.findData(f.value(1))));
+            direction.setCurrentIndex(f.value(1)=="wind" && f.value(2)=="up" ? 1 : 0);
+            showContent();
         }
         loading=false;
     }
-    bool bar() const {return currentIndex()==1 && display.currentData()=="bar";}
+    int maxX() const {
+        if(currentIndex()!=1) return 56;
+        return display.currentData()=="bar" ? 216 : display.currentData()=="wind" ? 224 : 300;
+    }
     int selectedButton() const {return buttons.isEnabled()?qMax(0,buttons.currentRow()):0;}
     QString value(int x,int y) const {
         const auto left=QString::number(x),top=QString::number(y);
         if(currentIndex()==1)
-            return QStringList{name.text(),display.currentData().toString(),key.text(),left,top}.join('|');
+            return QStringList{name.text(),display.currentData().toString(),
+                display.currentData()=="wind" ? direction.currentData().toString() : key.text(),left,top}.join('|');
         QStringList fields{mode.currentText(),title.text(),left,top,face.pixels==QString(64,'0')?"-":face.pixels};
         if(mode.currentText()!="inventory") for(int i=0;i<4;i++) {
             const auto label=buttons.item(i,0)->text().trimmed();

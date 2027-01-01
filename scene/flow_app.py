@@ -22,8 +22,9 @@ def _select_engine(tile):
         _sprites = {}
 
 
-def _flow_path():
-    return __file__.rsplit(".", 1)[0]+".flow.sav"
+def _flow_path(slot="flow"):
+    suffix = "" if slot=="flow" else "."+slot
+    return __file__.rsplit(".", 1)[0]+".flow"+suffix+".sav"
 
 
 def _checkpoint_record():
@@ -58,14 +59,14 @@ def _checkpoint_record():
         _flow_status = "Checkpoint failed"
 
 
-def _continue_route(fallback):
+def _continue_route(fallback,slot="flow"):
     global _flow_status, _previous_level, _adventure_flags, _outcome, _journal, _protect_slot
     # Failed Continue can follow the same wire as New Game. Do not let its
     # fallback level or later checkpoints overwrite the rejected save.
     _protect_slot = True
     _flow_status = "No compatible checkpoint"
     try:
-        schema, node, source, story, counts, flags, bag, journal, tracked = _read_save(_flow_path())
+        schema, node, source, story, counts, flags, bag, journal, tracked = _read_save(_flow_path(slot))
         if (schema != FLOW_ID or not isinstance(node, str) or node not in FLOW
                 or not isinstance(source, str) or (source and source not in LEVELS and source not in globals().get("ROOMS", ()))
                 or not isinstance(story, list) or not isinstance(flags, list)
@@ -196,12 +197,12 @@ def _caption(draw, text, y, color=0xffff):
     draw.text(Vector(x,y),text,color)
 
 
-def _small_artwork(draw,source,x,y,side):
+def _small_artwork(draw,source,x,y,side,rows):
     # A previous level can leave too little contiguous heap for a whole
     # encoded four-row strip. Each 256 base64 bytes give up to 192 pixels.
-    for row in range(0,side,4):
+    for row in range(0,rows,4):
         _flow_header(source,b"#@img")
-        size = side*min(4,side-row)
+        size = side*min(4,rows-row)
         at = 0
         while at<size:
             count = min(192,size-at)
@@ -218,25 +219,37 @@ def _small_artwork(draw,source,x,y,side):
             raise ValueError("Invalid artwork strip")
 
 
-def _artwork(draw):
+def _artwork(draw,panel=None):
     # Automatic packages carry one source image. Keep only a strip and one resized row.
     source_side = _screen["side"]
     width,height = int(draw.size.x),int(draw.size.y)
     side = min(width,height)
     x,y = (width-side)//2,(height-side)//2
-    draw.fill_screen(0)
+    pos = _screen["image"]
+    rows = side
+    if panel:
+        x,y,side,pose = panel
+        rows = side//2
+        if pose:
+            pos = _screen["second"]
+    else:
+        draw.fill_screen(0)
     with open(_DATA_FILE,"rb") as source:
-        source.seek(_screen["image"])
+        source.seek(pos)
         if source_side==side and not _levels:
             try:
-                for row in range(0,side,4):
-                    pixels = a2b_base64(memoryview(source.readline())[6:])
-                    draw.image_bytearray(Vector(x,y+row),Vector(side,min(4,side-row)),pixels)
+                for row in range(0,rows,4):
+                    # Avoid a byte-at-a-time readline on SD. Each record is
+                    # the six-byte header, padded base64 and one newline.
+                    height = min(4,rows-row)
+                    size = 7+4*((side*height+2)//3)
+                    pixels = a2b_base64(memoryview(source.read(size))[6:])
+                    draw.image_bytearray(Vector(x,y+row),Vector(side,height),pixels)
                     del pixels
             except MemoryError:
                 collect()
-                source.seek(_screen["image"])
-                _small_artwork(draw,source,x,y,side)
+                source.seek(pos)
+                _small_artwork(draw,source,x,y,side,rows)
             return
         pixels = bytearray(side*2 if _levels else side)
         if _levels:
@@ -245,7 +258,7 @@ def _artwork(draw):
             for c in range(256):
                 palette.append(_gray(((c>>5)*31//7<<11) | (((c>>2)&7)*9<<5) | ((c&3)*31//3)))
         strip = -1
-        for row in range(side):
+        for row in range(rows):
             sy = (2*row+1)*source_side//(2*side)
             while strip<sy//4:
                 data = source.readline()
@@ -269,6 +282,32 @@ def _screen_draw(draw, elapsed=0, buttons_only=False):
     kind = _screen["kind"]
     left,top,w,h = _safe
     line = 10 if h<100 else 17
+    if "story" in _screen:
+        # Stack two landscape frames in the ordinary square splash asset.
+        # Read only the current half. The next level is still unloaded.
+        side = max(0,min(w,2*(h-5*line-14)))
+        y = top+line+6
+        bottom = y+side//2
+        gold = 0xffff if _mono else 0xff51
+        if buttons_only:
+            # Keep the last pose in the framebuffer while changing dialogue.
+            draw.fill_rectangle(Vector(left,bottom+2),Vector(w,top+h-bottom-2),0x10e4)
+        else:
+            draw.fill_screen(0x10e4)
+            if side and "image" in _screen:
+                _artwork(draw,(left+(w-side)//2,y,side,elapsed//600%2))
+            _caption(draw,_screen.get("title",""),top+3,gold)
+            draw.fill_rectangle(Vector(left,bottom),Vector(w,2),gold)
+        gap = max(0,(top+h-bottom-4*line)//5)
+        pages = _screen["story"].split("\n\n")
+        for i,text in enumerate(pages[_choice].split("\n")):
+            _caption(draw,text,bottom+gap+i*(line+gap//2),0xffff if i else gold)
+        label = "%d / %d"%(_choice+1,len(pages))
+        if _screen.get("skip",True):
+            label += "   Enter/J next   I skip"
+        _caption(draw,label,top+h-line-3,0xffff if _mono else 0x86d7)
+        draw.swap()
+        return
     if not buttons_only:
         if "image" in _screen:
             _artwork(draw)
@@ -335,14 +374,16 @@ def _flow_node(target):
         scene = node.get("scene")
         if LEVELS.get(scene) != target or ("map" not in node and "adventure" not in node and scene not in globals().get("ROOMS", ())):
             raise ValueError("Missing Game Flow level")
-    elif node.get("checkpoint") or kind not in ("menu","over","exit","sound","splash","credits","fade","music","stopMusic","branch"):
+    elif node.get("checkpoint") or kind not in ("menu","over","exit","sound","splash","credits","fade","music","stopMusic","branch","save","load","deleteSave","setSetting","deleteSetting","settingIs"):
         raise ValueError("Invalid Game Flow destination")
     return node
 
 
-def _resolve(target, outcome):
+def _resolve(target, outcome, vm):
+    global _flow_status
     # Check the whole automatic chain before retiring a playable level.
     audio = []
+    slot,loaded = "flow",None
     for _ in range(len(FLOW)):
         node = _flow_node(target)
         kind = node["kind"]
@@ -351,8 +392,28 @@ def _resolve(target, outcome):
         elif kind in ("music","stopMusic"):
             audio.append((kind, node.get("clip","")))
             port = 0
+        elif kind=="load":
+            target = _continue_route(node["to"][0],node["value"])
+            if _flow_status=="Resumed":
+                loaded = (_outcome,_previous_level,_journal,_adventure_flags)
+            continue
+        elif kind=="save":
+            slot,port = node["value"],0
+        elif kind=="deleteSave":
+            try:
+                _delete_save(_flow_path(node["value"]))
+                _flow_status = "Save deleted"
+            except OSError:
+                _flow_status = "Delete failed"
+            port = 0
+        elif kind=="settingIs":
+            key,value = node["value"].split("=")
+            port = 0 if _setting(key)==int(value) else 1
+        elif kind in ("setSetting","deleteSetting"):
+            _flow_status = "Settings saved" if _change_setting(vm,kind,node["value"]) else "Settings failed"
+            port = 0
         else:
-            return node, audio
+            return node, audio, slot, loaded
         if len(node.get("to", ())) <= port:
             raise ValueError("Missing Game Flow output")
         target = node["to"][port]
@@ -369,10 +430,11 @@ def _visit(vm, target, key=None):
     elif _screen and _screen["kind"]=="level":
         items = _items if TILES else _inventory
         outcome = (dict(_counters),set(_flags),{name:_quantity(items,name) for name in items})
-    screen, audio = _resolve(target, outcome)
+    screen, audio, slot, loaded = _resolve(target, outcome, vm)
     _outcome = outcome
     retry = (_screen and _screen["kind"]=="level" and _failed and
              _screen.get("checkpoint") and target==LEVELS[_screen["scene"]])
+    post = _motion.get("post") if retry and TILES and _motion else None
     if not retry:
         _entry_carry = None
         if _screen and _screen["kind"]=="level":
@@ -389,11 +451,15 @@ def _visit(vm, target, key=None):
         _previous_level = "" if _failed else (_screen["scene"] if TILES else _room)
         _journal = (dict(_objectives),_tracked)
         _level_stop(vm)
+        _apply_idle(vm)
         if TILES:
             GAME = None
         collect()
         _tracks.clear()
         _audio_clock.clear()
+    if loaded:
+        _outcome,_previous_level,_journal,_adventure_flags = loaded
+        _flow_status = "Resumed"
     _screen = screen
     for action, clip in audio:
         _audio_action(vm, action, clip)
@@ -437,6 +503,8 @@ def _visit(vm, target, key=None):
         elif TILES:
             GAME = _record(_screen["map"])
             _level_start(vm, True)
+            if post:
+                _retry_at(post)
             _mode = "walking"
             _center_held = True
             if GAME.get("goal")=="rules" and _goal_text():
@@ -450,7 +518,7 @@ def _visit(vm, target, key=None):
         # A missing map or a failed first frame must not replace a good save.
         if checkpoint and not _protect_slot:
             try:
-                _write_save(_flow_path(), checkpoint)
+                _write_save(_flow_path(slot), checkpoint)
                 _flow_status = "Saved"
             except (OSError, ValueError, MemoryError):
                 _flow_status = "Checkpoint failed"
@@ -469,13 +537,14 @@ def start(vm):
     _previous_level, _carry_next = "", None
     _outcome = ({},set(),{})
     _configure_display(vm.draw)
+    _apply_idle(vm)
     _screen = None
     _visit(vm, _record(FLOW["start"])["to"][0])
     return True
 
 
 def run(vm, key=None):
-    global _choice, _previous, _frame_time, _protect_slot
+    global _choice, _previous, _frame_time, _protect_slot, _since
     if key is None:
         key = vm.button
     press = key != _previous
@@ -494,8 +563,18 @@ def run(vm, key=None):
     elif kind=="level":
         done = _mode=="won" if TILES else bool(_ending)
         if done:
-            _quiet(vm)
+            if TILES and not confirm and _motion and "finale" in _motion:
+                _tracks.pop("music",None)
+                _tick_audio(vm)
+                _finish_frame(vm)
+            else:
+                _quiet(vm)
         if not done:
+            if "skipKey" in _screen:
+                if key==_screen["skipKey"]:
+                    key = -1
+                else:
+                    del _screen["skipKey"]
             _level_run(vm,key)
         elif confirm:
             level = LEVELS.get(_room) if not TILES else None
@@ -516,7 +595,23 @@ def run(vm, key=None):
     elif kind!="exit":
         now = ticks_ms()
         elapsed = ticks_diff(now,_since)
-        if elapsed>=_screen["ms"] or (confirm and _screen.get("skip",True)):
+        if "story" in _screen:
+            from picoware.system.buttons import BUTTON_I, BUTTON_J
+            advance = press and _screen.get("skip",True) and key in (BUTTON_CENTER,BUTTON_J,BUTTON_I)
+            if advance or elapsed>=_screen["ms"]:
+                if (advance and key==BUTTON_I) or _choice>=_screen["story"].count("\n\n"):
+                    _visit(vm,_screen["to"][0],key)
+                    if _screen["kind"]=="level" and key>=0:
+                        _screen["skipKey"] = key
+                else:
+                    _choice += 1
+                    _screen_draw(vm.draw,0,True)
+                    _since = ticks_ms()
+            elif "image" in _screen and ticks_diff(now,_frame_time)>=600:
+                _screen["pose"] = 1-_screen.get("pose",0)
+                _screen_draw(vm.draw,600*_screen["pose"])
+                _frame_time = now
+        elif elapsed>=_screen["ms"] or (confirm and _screen.get("skip",True)):
             _visit(vm,_screen["to"][0],key)
         elif kind in ("credits","fade") and ticks_diff(now,_frame_time)>=40:
             _screen_draw(vm.draw,elapsed)
@@ -536,6 +631,7 @@ def stop(vm):
         if TILES:
             GAME = None
     _screen = None
+    _restore_power()
     _tracks.clear()
     _audio_clock.clear()
     collect()

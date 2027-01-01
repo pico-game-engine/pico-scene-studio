@@ -700,6 +700,8 @@ def check_catalog(kind):
         assert ids == graph[group + "s"] and len(set(ids)) == len(ids)
     assert ("watch" in graph["triggers"]) == (kind == "room")
     assert ("step" in graph["triggers"]) == (kind == "tiles")
+    for action in ("stomp", "stun", "travelPercent", "retryPost"):
+        assert (action in graph["actions"]) == (kind == "tiles")
     assert ("fire" in graph["triggers"]) == (kind == "arena")
     if kind != "room":
         assert not graph["objectTriggers"] and all(
@@ -2446,7 +2448,7 @@ with tempfile.TemporaryDirectory() as work:
             sprites=[
                 dict(frame=0, pixels="1" * 64),
                 dict(frame=2, pixels="2" * 64),
-                dict(frame=17, pixels="3" * 64),
+                dict(frame=17, pixels="4567" * 16),
             ],
         )
         test = edit("tiles.edit", preview=True, **tiles)
@@ -2465,7 +2467,7 @@ with tempfile.TemporaryDirectory() as work:
             revision=rev,
             strokes=stages + [dict(layer="Gameplay", mark="#", x=-1, y=1)],
         )
-        call("tiles.edit", True, revision=rev, sprites=[dict(frame=0, pixels="4" * 64)])
+        call("tiles.edit", True, revision=rev, sprites=[dict(frame=0, pixels="8" * 64)])
         call("tiles.edit", True, revision=rev, width=9)
         assert call("tiles.inspect") == original
         stages[-1]["x"] = 0
@@ -2484,6 +2486,18 @@ with tempfile.TemporaryDirectory() as work:
         call("scene.open", path="edited.picoscene")
         assert call("studio.panels", panel="designer", open=True)["panels"]["designer"]
         old_layers = call("hud.inspect")["layers"]
+        wind = dict(type="wind", label="Gust", content="right", x=224, y=161)
+        assert edit("hud.edit", layers=[wind], preview=True)["layers"][-1]["type"] == "wind"
+        assert call("hud.inspect")["layers"] == old_layers
+        for invalid in [dict(wind, content="down"), dict(wind, x=225)]:
+            call("hud.edit", True, revision=call("studio.status")["revision"], layers=[invalid])
+        added = edit("hud.edit", layers=[wind])["layers"][-1]
+        edit("hud.edit", layers=[dict(nodeId=added["nodeId"], content="up")])
+        assert call("hud.inspect")["layers"][-1]["content"] == "up"
+        edit("studio.undo")
+        assert call("hud.inspect")["layers"][-1] == added
+        edit("studio.undo")
+        assert call("hud.inspect")["layers"] == old_layers
         caption = dict(type="text", label="Goal", content="Four gems", x=8, y=28)
         created = edit("hud.edit", layers=[caption], preview=True)
         assert (
@@ -3247,10 +3261,88 @@ with tempfile.TemporaryDirectory() as work:
         call("play.stop")
         edit("studio.undo")
         assert call("graph.list")["rules"] == before
+        # A separate copy keeps destructive test choices away from the example.
+        call("project.create", path="storage-test", example="honeybound")
+        scene_rules = call("graph.list")
+        for op, value in (("lowPower", "off"), ("setSetting", "difficulty=-2"),
+                          ("getSetting", "difficulty"), ("deleteSetting", "difficulty"),
+                          ("save", "first"), ("load", "first"), ("deleteSave", "first")):
+            assert op in scene_rules["actions"]
+            edit("graph.add_step", index=0, op=op, value=value, preview=True)
+        for op, value in (("lowPower", "no"), ("setSetting", "music=3"),
+                          ("deleteSave", "../first"), ("setSetting", "difficulty=1000000")):
+            call("graph.add_step", True, revision=scene_rules["revision"], index=0,
+                 op=op, value=value, preview=True)
+        assert call("graph.list")["rules"] == scene_rules["rules"]
+        power = edit("graph.add_step", index=0, op="lowPower")
+        edit("graph.update_node", nodeId=power["nodeId"], choice="Allow dimming")
+        assert call("graph.list")["nodes"][power["index"]]["value"] == "on"
+        edit("studio.undo")
+        edit("studio.undo")
+        assert call("graph.list")["rules"] == scene_rules["rules"]
+        info = call("flow.inspect")
+        graph = info["graph"]
+        graph["n6"].update(choices=["Start", "Load", "Erase", "Reset", "Story", "Settings"],
+                           to=["n50", "n53", "n54", "n55", "n21", "n30"])
+        del graph["n6"]["resume"]
+        for node, kind, value, targets in (
+                ("n50", "setSetting", "difficulty=2", ["n51"]),
+                ("n51", "settingIs", "difficulty=2", ["n52", "n8"]),
+                ("n52", "save", "slot2", ["n1"]),
+                ("n53", "load", "slot2", ["n6"]),
+                ("n54", "deleteSave", "slot2", ["n6"]),
+                ("n55", "deleteSetting", "difficulty", ["n6"])):
+            assert kind in info["settingsAndSaves"]
+            graph = edit("flow.edit", graph=graph, operation="put", id=node,
+                         node=dict(kind=kind, value=value, to=targets))["graph"]
+        for node, changes in (("n50", dict(value="sound=2")), ("n52", dict(to=["n6"])),
+                              ("n53", dict(value="../save")), ("n51", dict(to=["n51","n8"]))):
+            call("flow.check", True, graph={**graph, node:dict(graph[node], **changes)})
+        assert "n50" not in call("flow.inspect")["graph"]
+        assert call("flow.check", graph=graph)["valid"]
+        edit("flow.save", graph=graph, overwrite=True)
+
+        def select_storage_button(index):
+            edit("play.project")
+            for key in ["J"] + ["Down"] * index + ["Return"]:
+                call("play.input", key=key)
+            game = call("play.inspect")["game"]
+            if index == 0:
+                call("play.input", key="Space")
+                paused = call("play.inspect")["game"]
+                assert "Paused" in paused["report"]
+                call("play.input", key="J")
+                time.sleep(.15)
+                assert call("play.inspect")["game"]["state"] == paused["state"]
+                call("play.input", key="Space")
+                assert "Playing" in call("play.inspect")["game"]["report"]
+            call("play.stop")
+            return game
+        assert select_storage_button(1)["screen"] == "n6"
+        assert select_storage_button(0)["checkpoint"] == "Saved"
+        assert select_storage_button(1)["checkpoint"] == "Resumed"
+        assert select_storage_button(2)["settings"] == {"difficulty":2}
+        assert select_storage_button(1)["screen"] == "n6"
+        assert select_storage_button(3)["settings"] == {}
+
         call("project.create", path="Honeybound", example="honeybound")
         graph = call("flow.inspect")["graph"]
         levels = [node for node in graph.values() if node.get("kind") == "level"]
         assert len(levels) == 6 and all(node["checkpoint"] for node in levels)
+        pages = [n for n in graph.values() if n.get("story")]
+        assert len(pages) == 8 and all(n["kind"] == "splash" and n["art"] for n in pages)
+        finale = graph[graph["n9"]["to"][0]]["to"][0]
+        assert graph[finale]["title"].startswith("VICTORY") and graph[finale]["to"] == ["n7"]
+        assert graph["n9"]["to"][1] == "n9"
+        def change_pages(node, text):
+            return edit("flow.edit", operation="put", id=node,
+                        node=dict(graph[node], story=text))["graph"]
+        for invalid in ("B"*33, "A\nB\nC\nD", "A\n\n"*12+"B", 3):
+            call("flow.check", True, graph=change_pages(finale, invalid))
+        call("flow.check", True, graph=change_pages("n6", "Wrong screen"))
+        draft = change_pages(finale, "BEAR\nWho gets the bill?\n\nQUEEN\nYou do.")
+        assert call("flow.check", graph=draft)["valid"]
+        assert call("flow.inspect")["graph"] == graph
         assert all((folder / "Honeybound" / node["scene"]).is_file() for node in levels)
         assert not call("tiles.inspect")["playError"]
         assert call("build.check")["dataBytes"] > 0
@@ -3273,7 +3365,7 @@ with tempfile.TemporaryDirectory() as work:
         traced = project_run("desktop", example, trace=True)
         assert traced["route"] == run["route"]
         profile = traced["profile"]
-        assert len(profile["updateUs"]) == 785 and profile["medianUs"] <= profile["p95Us"] <= profile["maxUs"]
+        assert len(profile["updateUs"]) == 1175 and profile["medianUs"] <= profile["p95Us"] <= profile["maxUs"]
         spans = profile["intervals"]
         assert [x["name"] for x in spans] == [x["name"] for x in traced["route"]["checkpoints"]]
         for span in spans:
@@ -3283,15 +3375,29 @@ with tempfile.TemporaryDirectory() as work:
         plain = edit("build.play", target="desktop", route=example)
         call("build.play", True, revision=call("studio.status")["revision"], target="desktop", route=example,
              trace=True, confirm=True, digest=plain["digest"], routeDigest=plain["routeDigest"])
-        assert not run["difference"] and run["ticks"] == 785 and run["gameMs"] == 63620
+        assert not run["difference"] and run["ticks"] == 1175 and run["gameMs"] == 163900
         points = {p["name"]: p["state"] for p in run["route"]["checkpoints"]}
-        assert len(points) == 35 and points["Pit death"]["outcome"] == "failed"
+        for name in ("Tax logo", "Tax notice", "Deduction", "Appeal", "Witnesses", "Books", "Audit", "Tax refund"):
+            assert points[name] == {"kind": "splash", "choice": 0}
+        assert points["One jar"]["choice"] == 1 and points["Receipt"]["choice"] == 5
+        assert points["Victory"]["kind"] == "over"
+        assert len(points) == 59 and points["Pit death"]["outcome"] == "failed"
+        for course, width in enumerate((90, 102, 114, 129, 144), 1):
+            middle = points[f"Course {course} midway"]
+            finish = points[f"Course {course} clear"]
+            assert middle["outcome"] == "playing" and .4*width < middle["position"][0] < .6*width
+            assert finish["outcome"] == "won" and round(finish["position"][0]) == width-2
+        for label in ("Roar I", "Roar P"):
+            assert points[label]["actions"] == ["Roar"] and points[label]["timers"]["Ready"] == 6000
+        assert points["Course 1 opening"]["counters"]["Stomps"] == 1
+        assert points["Course 1 opening"]["hp"] == 100
         assert points["Retry"]["hp"] == 100 and points["Held jump"]["actions"] == ["Jump"]
-        assert [points[f"Wing {i}"]["counters"]["QueenHP"] for i in range(1,5)] == [3,2,1,0]
+        assert [points[f"Wing {i}"]["counters"]["QueenHP"] for i in range(1,9)] == list(range(7,-1,-1))
         for attack in ("Sting hit", "Sting dodge", "Gust hit", "Gust dodge"):
             loss = points[attack+" warning"]["hp"] - points[attack]["hp"]
             assert loss == (18 if attack.endswith("hit") else 0)
-        assert points["Wing 4"]["outcome"] == "won" and points["Continue"]["save"] == "Resumed"
+        assert points["Wing 4"]["outcome"] == "playing"
+        assert points["Wing 8"]["outcome"] == "won" and points["Continue"]["save"] == "Resumed"
         saved = run["route"]
         route("saveProject", name="fight", route=saved, preview=True)
         assert not (folder / "Honeybound/fight.trail.json").exists()
@@ -3301,14 +3407,14 @@ with tempfile.TemporaryDirectory() as work:
         assert route("loadProject", name="fight")["route"] == saved
         assert not project_run("desktop", saved)["difference"]
         shorter = deepcopy(saved)
-        shorter["steps"][4]["repeat"] -= 1
+        shorter["steps"][9]["repeat"] -= 1
         diff = project_run("desktop", shorter)["difference"]
-        assert diff["field"] == "input" and diff["step"] == 5
+        assert diff["field"] == "input" and diff["step"] == 10
         assert diff["expected"]["repeat"] == 6 and diff["actual"]["repeat"] == 5
         changed = deepcopy(saved)
-        changed["checkpoints"][3]["state"]["hp"] = 44
+        next(p for p in changed["checkpoints"] if p["name"] == "Pit death")["state"]["hp"] = 44
         diff = project_run("desktop", changed)["difference"]
-        assert diff["name"] == "Pit death" and diff["expected"] == 44 and diff["actual"] == 89
+        assert diff["name"] == "Pit death" and diff["expected"] == 44 and diff["actual"] == points["Pit death"]["hp"]
         rev = call("studio.status")["revision"]
         for invalid in ({"steps":[]}, {"steps":[dict(key="Home",ms=10,checkpoint="Start")]},
                         {"steps":[dict(key="J",ms=1,repeat=256,checkpoint="Start")]},
@@ -3382,13 +3488,35 @@ with tempfile.TemporaryDirectory() as work:
         path.write_text(json.dumps(ref))
         call("scene.open", path="Honeybound/scenes/Royal Apiary.picoscene")
         route("load", name="jump", reject=True)
+        assert call("project.inspect")["settings"]["inputs"]["Roar"] == {"desktop":["I","P"],"device":["I","P"]}
+        for action, bad, good in (("travelPercent","0","85"), ("stomp","0","12"), ("stun","4,-1","3,1500")):
+            before = call("graph.list")
+            node = next(n for n in before["nodes"] if n["op"] == action)
+            target = dict(nodeId=node["nodeId"], revision=before["revision"])
+            call("graph.update_node", True, **target, value=bad)
+            proposed = call("graph.update_node", preview=True, **target, value=good)
+            assert call("graph.list")["nodes"] == before["nodes"]
+            call("graph.update_node", **target, value=good)
+            assert call("graph.list")["nodes"] == proposed["nodes"]
+            edit("studio.undo")
+            assert call("graph.list")["nodes"] == before["nodes"]
         apiary = call("graph.list")
+        assert not any(n["op"]=="retryPost" for n in apiary["nodes"])
+        post = dict(index=0, op="retryPost", value="5,8")
+        call("graph.add_step", True, revision=apiary["revision"], **dict(post,value="-1,8"))
+        edit("graph.add_step", preview=True, **post)
+        assert call("graph.list")["nodes"] == apiary["nodes"]
+        added = edit("graph.add_step", **post)
+        assert call("graph.list")["nodes"][added["index"]]["value"] == "5,8"
+        edit("studio.undo")
+        assert call("graph.list")["nodes"] == apiary["nodes"]
+        assert not any("signal:Stomp" in row["message"] for row in call("studio.problems")["issues"])
         assert "flight" in apiary["actions"]
         climb = next(n for n in apiary["nodes"] if n["op"] == "flight" and n["value"].endswith(",520"))
         assert climb["caption"] == "Fly formation"
-        target = dict(nodeId=climb["nodeId"], revision=apiary["revision"])
-        call("graph.update_node", True, **target, value="2,6,6,3,0,-2,0")
-        target["value"] = "2,6,6,3,0,-2,520"
+        target = dict(nodeId=climb["nodeId"], revision=call("studio.status")["revision"])
+        call("graph.update_node", True, **target, value="3,6,4,2,0,-2,0")
+        target["value"] = "3,6,4,2,0,-2,520"
         preview = call("graph.update_node", preview=True, **target)
         assert call("graph.list")["nodes"] == apiary["nodes"]
         call("graph.update_node", **target)

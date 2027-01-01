@@ -6,55 +6,344 @@
             "kind": "level",
             "scene": "scenes/main.picoscene",
             "to": [
-                "n2",
+                "n22",
                 "n1"
             ],
-            "x": 414,
+            "x": 1400,
             "y": 0
+        },
+        "n10": {
+            "art": {
+                "$asset": "282e01c0158dd5da3474aa97c2c45082b0ffc29c5bc108c5e2763f2eb35e5ea0"
+            },
+            "kind": "splash",
+            "ms": 1800,
+            "skip": true,
+            "story": "THE ROYAL TREASURY\nPresents, at your expense",
+            "title": "HONEY TAX EVASION",
+            "to": [
+                "n6"
+            ],
+            "x": 455,
+            "y": 0
+        },
+        "n11": {
+            "art": {
+                "$asset": "2c71f492e043f9370e0135b8ba938f77f6ec4e9001f0e5ecc25110489b9ca820"
+            },
+            "kind": "splash",
+            "ms": 3000,
+            "skip": true,
+            "story": "BEE QUEEN\nEffective yesterday, the honey\ntax is now 300 percent.\n\nBEAR\nI have one jar.\n\nBEE QUEEN\nThen you owe me three.\n\nBEAR\nI'll pay the one I understand.",
+            "title": "01   THE HONEY TAX",
+            "to": [
+                "n1"
+            ],
+            "x": 1175,
+            "y": 0
+        },
+        "n12": {
+            "art": {
+                "$asset": "12a1edcc7c1efc8ce5417685e6c56c420cd32bb7e406a395bcd67ba695d59e70"
+            },
+            "kind": "splash",
+            "ms": 3000,
+            "skip": true,
+            "story": "TAX BEE\nFor the other two jars, we've\ntaken your chair and your house.\n\nBEAR\nMy house?!\n\nTAX BEE\nWe've left you the doormat.\n\nBEAR\nIt says WELCOME. That was for\npeople who bring the house.",
+            "title": "02   THE DEDUCTION",
+            "to": [
+                "n2"
+            ],
+            "x": 455,
+            "y": 290
+        },
+        "n13": {
+            "art": {
+                "$asset": "74f2d1efefb5d81088118c3e30ad1a096ad5379dda55a90fb1235fed1508dfce"
+            },
+            "kind": "splash",
+            "ms": 3000,
+            "skip": true,
+            "story": "TAX BEE\nAnother fine. Unauthorized\njumping in a public cave.\n\nBEAR\nThere was a hole.\n\nTAX BEE\nYou could have fallen in.\nThat's free on Tuesdays.\n\nBEAR\nIt's Thursday.\n\nTAX BEE\nGood thing you jumped.",
+            "title": "03   THE APPEAL",
+            "to": [
+                "n3"
+            ],
+            "x": 1175,
+            "y": 290
+        },
+        "n14": {
+            "art": {
+                "$asset": "7eb95da35d722580c000255d6605b6c3fd10af5f926ff09c61ac1741f9561a60"
+            },
+            "kind": "splash",
+            "ms": 3000,
+            "skip": true,
+            "story": "FROG\nShe took our winter honey too.\nIt's all in one giant pot.\n\nBEAR\nSHE TOOK EVERYONE'S HONEY?!\n\nTAX BEE\nExcessive roaring. Five jars.\n\nFROG\nPut that on my bill. I've\nbeen wanting to say it.",
+            "title": "04   THE WITNESSES",
+            "to": [
+                "n4"
+            ],
+            "x": 455,
+            "y": 580
+        },
+        "n15": {
+            "art": {
+                "$asset": "dcd4c1bfd16746abf112069395e6f9d85d932f3beac367f7ba612a25b8712940"
+            },
+            "kind": "splash",
+            "ms": 3000,
+            "skip": true,
+            "story": "BEAR\nI found her accounts. All our\nhoney went to public works.\n\nFROG\nWhat did she build?\n\nBEAR\nA heated lid for the royal pot.\n\nFROG\nAnd what's that last expense?\n\nBEAR\nA smaller lid for the switch.",
+            "title": "05   THE BOOKS",
+            "to": [
+                "n5"
+            ],
+            "x": 1175,
+            "y": 580
+        },
+        "n16": {
+            "art": {
+                "$asset": "81140814940204540f3fd152a6e1d9e95680c348d6f8a766d5fafb790886a15e"
+            },
+            "kind": "splash",
+            "ms": 3000,
+            "skip": true,
+            "story": "BEE QUEEN\nThat pot is mine. Every drop\nwas collected legally.\n\nBEAR\nYou taxed the frogs for being\nwet. They live in a pond.\n\nBEE QUEEN\nAnd they can pay rent on it.\n\nBEAR\nI'm taking that pot back.\nKeep the little lid.",
+            "title": "06   THE AUDIT",
+            "to": [
+                "n9"
+            ],
+            "x": 455,
+            "y": 870
+        },
+        "n17": {
+            "art": {
+                "$asset": "162ede6e97970388c8246ac01babc45f1e426d84ec47a9ac57b99c4db5bb3b78"
+            },
+            "kind": "splash",
+            "ms": 3000,
+            "skip": true,
+            "story": "THE FOREST LEDGER\nEvery jar was filled again.\nThe bees put the house back.\n\nBEAR\nYour Majesty, one last bill.\nDelivery of one giant pot.\n\nBEE QUEEN\nHow much?\n\nBEAR\nThree hundred percent.\n\nBEE QUEEN\nOf what?\n\nBEAR\nI was hoping you'd know.",
+            "title": "VICTORY   TAX REFUND",
+            "to": [
+                "n7"
+            ],
+            "x": 1175,
+            "y": 870
         },
         "n2": {
             "checkpoint": true,
             "kind": "level",
             "scene": "scenes/Glass Grotto.picoscene",
             "to": [
-                "n3",
+                "n23",
                 "n2"
             ],
-            "x": 628,
+            "x": 680,
+            "y": 290
+        },
+        "n20": {
+            "clip": {
+                "$asset": "e3efb2dc99d76b579eec2143f8338cba14e6049d57d37a4467bd3d7a0c90ba9a"
+            },
+            "kind": "music",
+            "to": [
+                "n10"
+            ],
+            "x": 230,
             "y": 0
+        },
+        "n21": {
+            "clip": {
+                "$asset": "e7d6c48bb597cf68b2b4643a7af2e9c8cdf44c1963c677f864e2071dfaafe8bb"
+            },
+            "kind": "music",
+            "to": [
+                "n11"
+            ],
+            "x": 950,
+            "y": 0
+        },
+        "n22": {
+            "clip": {
+                "$asset": "e3efb2dc99d76b579eec2143f8338cba14e6049d57d37a4467bd3d7a0c90ba9a"
+            },
+            "kind": "music",
+            "to": [
+                "n12"
+            ],
+            "x": 230,
+            "y": 290
+        },
+        "n23": {
+            "clip": {
+                "$asset": "9e9578dd58ddde66d4eb4db0b4dbc4df24069f2ceeb74b3cdbae183ce46eb428"
+            },
+            "kind": "music",
+            "to": [
+                "n13"
+            ],
+            "x": 950,
+            "y": 290
+        },
+        "n24": {
+            "clip": {
+                "$asset": "e7d6c48bb597cf68b2b4643a7af2e9c8cdf44c1963c677f864e2071dfaafe8bb"
+            },
+            "kind": "music",
+            "to": [
+                "n14"
+            ],
+            "x": 230,
+            "y": 580
+        },
+        "n25": {
+            "clip": {
+                "$asset": "15ce72b743736388b38f0573d71ecdf4065cf0e23501fa0269f28b6266d49d15"
+            },
+            "kind": "music",
+            "to": [
+                "n15"
+            ],
+            "x": 950,
+            "y": 580
+        },
+        "n26": {
+            "clip": {
+                "$asset": "a03d2afefac5366af066e8032cbb6b965f5684233953dae94ca8d840fb026688"
+            },
+            "kind": "music",
+            "to": [
+                "n16"
+            ],
+            "x": 230,
+            "y": 870
+        },
+        "n27": {
+            "clip": {
+                "$asset": "e3efb2dc99d76b579eec2143f8338cba14e6049d57d37a4467bd3d7a0c90ba9a"
+            },
+            "kind": "music",
+            "to": [
+                "n17"
+            ],
+            "x": 950,
+            "y": 870
         },
         "n3": {
             "checkpoint": true,
             "kind": "level",
             "scene": "scenes/Lantern Marsh.picoscene",
             "to": [
-                "n4",
+                "n24",
                 "n3"
             ],
-            "x": 842,
-            "y": 0
+            "x": 1400,
+            "y": 290
+        },
+        "n30": {
+            "choices": [
+                "Music on",
+                "Music off",
+                "Sound FX on",
+                "Sound FX off",
+                "Delete save",
+                "Back"
+            ],
+            "kind": "menu",
+            "title": "Settings",
+            "to": [
+                "n31",
+                "n32",
+                "n33",
+                "n34",
+                "n35",
+                "n6"
+            ],
+            "x": 680,
+            "y": -350
+        },
+        "n31": {
+            "kind": "setSetting",
+            "to": [
+                "n30"
+            ],
+            "value": "music=1",
+            "x": 920,
+            "y": -470
+        },
+        "n32": {
+            "kind": "setSetting",
+            "to": [
+                "n30"
+            ],
+            "value": "music=0",
+            "x": 920,
+            "y": -330
+        },
+        "n33": {
+            "kind": "setSetting",
+            "to": [
+                "n30"
+            ],
+            "value": "sound=1",
+            "x": 1140,
+            "y": -470
+        },
+        "n34": {
+            "kind": "setSetting",
+            "to": [
+                "n30"
+            ],
+            "value": "sound=0",
+            "x": 1140,
+            "y": -330
+        },
+        "n35": {
+            "choices": [
+                "Cancel",
+                "Delete save"
+            ],
+            "kind": "menu",
+            "title": "Delete your checkpoint?",
+            "to": [
+                "n30",
+                "n36"
+            ],
+            "x": 920,
+            "y": -175
+        },
+        "n36": {
+            "kind": "deleteSave",
+            "to": [
+                "n6"
+            ],
+            "value": "flow",
+            "x": 1140,
+            "y": -175
         },
         "n4": {
             "checkpoint": true,
             "kind": "level",
             "scene": "scenes/Frostspire.picoscene",
             "to": [
-                "n5",
+                "n25",
                 "n4"
             ],
-            "x": 1056,
-            "y": 0
+            "x": 680,
+            "y": 580
         },
         "n5": {
             "checkpoint": true,
             "kind": "level",
             "scene": "scenes/Cinder Crown.picoscene",
             "to": [
-                "n9",
+                "n26",
                 "n5"
             ],
-            "x": 1270,
-            "y": 0
+            "x": 1400,
+            "y": 580
         },
         "n6": {
             "art": {
@@ -63,17 +352,19 @@
             "choices": [
                 "New trail",
                 "Continue",
+                "Settings",
                 "Exit"
             ],
             "kind": "menu",
             "resume": 2,
             "title": "",
             "to": [
-                "n1",
-                "n1",
+                "n21",
+                "n21",
+                "n30",
                 "n8"
             ],
-            "x": 200,
+            "x": 680,
             "y": 0
         },
         "n7": {
@@ -82,42 +373,43 @@
                 "Exit"
             ],
             "kind": "over",
-            "title": "The honey is yours!",
+            "title": "The forest is debt free!",
             "to": [
                 "n6",
                 "n8"
             ],
-            "x": 1740,
-            "y": 0
+            "x": 1400,
+            "y": 870
         },
         "n8": {
             "kind": "exit",
             "to": [
             ],
-            "x": 1740,
-            "y": 250
+            "x": 1665,
+            "y": 610
         },
         "n9": {
             "checkpoint": true,
             "kind": "level",
             "scene": "scenes/Royal Apiary.picoscene",
             "to": [
-                "n7",
+                "n27",
                 "n9"
             ],
-            "x": 1484,
-            "y": 0
+            "x": 680,
+            "y": 870
         },
         "start": {
             "kind": "start",
             "to": [
-                "n6"
+                "n20"
             ],
             "x": 0,
             "y": 0
         }
     },
     "game": {
+        "appId": "Game_Honeybound",
         "blankAdventure": true,
         "board": null,
         "inputs": {
@@ -129,6 +421,24 @@
                 "device": [
                     "Enter",
                     "J"
+                ]
+            },
+            "Pause": {
+                "desktop": [
+                    "Space"
+                ],
+                "device": [
+                    "Space"
+                ]
+            },
+            "Roar": {
+                "desktop": [
+                    "I",
+                    "P"
+                ],
+                "device": [
+                    "I",
+                    "P"
                 ]
             }
         }

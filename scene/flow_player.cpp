@@ -18,7 +18,9 @@ void paintScreen(QPainter &out,QRect area,GameDisplay display,const QJsonObject 
     QImage frame(display.size(),QImage::Format_RGB32);
     frame.fill(art.isNull() ? QColor("#101c22") : QColor(Qt::black));
     QPainter p(&frame);
-    if (!art.isNull()) {
+    const bool story=screen.contains("story");
+    if(story)frame.fill(0x101c22);
+    if (!story && !art.isNull()) {
         const int side=qMin(frame.width(),frame.height());
         p.drawImage(QRect((frame.width()-side)/2,(frame.height()-side)/2,side,side),art);
     }
@@ -40,7 +42,25 @@ void paintScreen(QPainter &out,QRect area,GameDisplay display,const QJsonObject 
         p.setPen(color);
         p.drawText(r,Qt::AlignCenter,text);
     };
-    if (kind=="menu" || kind=="over") {
+    if(story) {
+        const auto pages=screen["story"].toString().split("\n\n");
+        const auto lines=pages.value(choice).split('\n');
+        const int room=qMax(0,h-5*line-14);
+        const int side=qMin(w,room*2);
+        const int y=line+6;
+        if(!art.isNull() && side>0) {
+            const int pose=int(progress*screen["ms"].toInt()/600)%2;
+            p.drawImage(QRect((w-side)/2,y,side,side/2),art,QRect(0,pose*160,320,160));
+        }
+        caption(title,3,gold);
+        const int bottom=y+side/2;
+        const int gap=qMax(0,(h-bottom-4*line)/5);
+        p.fillRect(0,bottom,w,2,gold);
+        for(int i=0;i<lines.size();++i)
+            caption(lines[i],bottom+gap+i*(line+gap/2),i?Qt::white:gold);
+        const auto keys=screen["skip"].toBool(true) ? QString("   Enter/J next   I skip") : QString();
+        caption(QString("%1 / %2").arg(choice+1).arg(pages.size())+keys,h-line-3,QColor("#86dbbf"));
+    } else if (kind=="menu" || kind=="over") {
         const auto labels=outputs(screen);
         const int count=labels.size();
         const int row=qBound(line,qMax(0,h-line-6)/qMax(1,count),32);
@@ -94,11 +114,12 @@ class GameWindow final : public QDialog {
     QString checkpointStatus;
     bool scripted=false,pendingRetry=false;
     int gameTime=10000,since=0;
-    QJsonObject scratchSlot;
+    QHash<QString,QJsonObject> scratchSlots;
     QString pending;
 
-    QString resume(QString fallback) {
-        const auto record=scripted?scratchSlot:progress.readSlot(identity);
+    QString resume(QString fallback,QString slot="flow") {
+        progress.slot=slot;
+        const auto record=scripted?scratchSlots.value(slot):progress.readSlot(identity);
         const auto id=record["id"].toString();
         const auto seed=record["seed"].toObject();
         const auto node=world.flow[id].toObject();
@@ -154,11 +175,14 @@ class GameWindow final : public QDialog {
         since=gameTime;
         if(kind=="level" && !retry)checkpointStatus.clear();
         if(!retry)entrySeed={};
+        const auto retryPost=retry && level ? level->property("retryPost") : QVariant();
         clock.stop();
         if(level) {
             auto *view=dynamic_cast<Preview*>(level);
             auto state=level->property("adventureState");
             const auto data=state.isValid()?state.toJsonObject():view ? view->flowState() : tileFlowState(level);
+            if(!scripted)progress.openSettings(world.target.settingsKey);
+            else if(data.contains("playSettings"))progress.settings=data["playSettings"].toObject();
             if(state.isValid()) adventureFlags=data["flags"].toArray();
             outcome={{"bag",data["bag"]},{"flags",data["flags"]},{"counters",data["counters"]},
                      {"objectives",data["objectives"]},{"tracked",data["tracked"]}};
@@ -174,9 +198,32 @@ class GameWindow final : public QDialog {
         screenId=id;
         screen=world.flow[id].toObject();
         kind=screen["kind"].toString();
-        while(kind=="music" || kind=="stopMusic" || kind=="branch") {
+        progress.slot="flow";
+        audio.settings=progress.settings;
+        while(kind=="music" || kind=="stopMusic" || kind=="branch" || storageNodes().contains(kind)) {
             int port=0;
-            if(kind=="branch") {
+            const auto value=screen["value"].toString();
+            if(kind=="load") {
+                screenId=resume(destination(screen,0),value);
+                progress.slot="flow";
+                screen=world.flow[screenId].toObject();
+                kind=screen["kind"].toString();
+                continue;
+            } else if(kind=="save") {
+                progress.slot=value;
+            } else if(kind=="deleteSave") {
+                progress.slot=value;
+                if(scripted)scratchSlots.remove(value);
+                checkpointStatus=scripted || progress.deleteSlot(identity)?"Save deleted":progress.slotError;
+                progress.slot="flow";
+            } else if(kind=="settingIs") {
+                port=progress.setting(value.section('=',0,0))==value.section('=',1).toInt()?0:1;
+                lastBranch={{"id",screenId},{"test",kind},{"value",value},{"passed",port==0}};
+            } else if(kind=="setSetting" || kind=="deleteSetting") {
+                checkpointStatus=progress.changeSetting(kind,value)?"Settings saved":"Settings failed";
+                audio.settings=progress.settings;
+                if(!scripted)player.sync(audio);
+            } else if(kind=="branch") {
                 const bool passed=branchResult(screen,outcome);
                 lastBranch={{"id",screenId},{"test",screen["test"]},{"value",screen["value"]},{"passed",passed}};
                 port=passed ? 0 : 1;
@@ -204,11 +251,13 @@ class GameWindow final : public QDialog {
             const auto path=screen["scene"].toString();
             // Retry from the original entrance, never the failed attempt's loot.
             QJsonObject seed=entrySeed;
+            if(retryPost.isValid())seed["retryPost"]=QJsonArray{retryPost.toPoint().x(),retryPost.toPoint().y()};
             if(!retry && !previousLevel.isEmpty() && previousLevel!=path && !screen["carry"].toString().isEmpty()) {
                 seed=outcome;
                 seed["carry"]=screen["carry"];
             }
             if(screen["checkpoint"].toBool() && !retry)entrySeed=seed;
+            if(scripted)seed["playSettings"]=progress.settings;
             const auto entryFlags=adventureFlags;
             auto &room=world.rooms[path];
             if(!room.adventure.isEmpty()) {
@@ -239,7 +288,7 @@ class GameWindow final : public QDialog {
                 for(auto key:{"bag","flags","counters","objectives","tracked"})snapshot[key]=data[key];
                 const QJsonObject record{{"version",1},{"id",screenId},{"seed",snapshot},
                                                      {"from",previousLevel},{"adventure",entryFlags}};
-                if(scripted)scratchSlot=record;
+                if(scripted)scratchSlots[progress.slot]=record;
                 bool ok=scripted || progress.writeSlot(identity,record);
                 checkpointStatus=ok?"Saved":progress.slotError;
             }
@@ -255,11 +304,22 @@ class GameWindow final : public QDialog {
         }
         update();
     }
+    void advancePage(bool skip=false) {
+        if(!skip && screen.contains("story") && choice<screen["story"].toString().count("\n\n")) {
+            ++choice;
+            since=gameTime;
+            elapsed.restart();
+            update();
+        } else visit(destination(screen,0));
+    }
     void keyPressEvent(QKeyEvent *event) override {
         if (level || event->key()==Qt::Key_Escape) { QDialog::keyPressEvent(event); return; }
         if (event->isAutoRepeat()) return;
         const auto key=event->key();
-        if (key==Qt::Key_Return || key==Qt::Key_Enter || key==Qt::Key_Space) {
+        if(screen.contains("story")) {
+            if(screen["skip"].toBool(true) && (key==Qt::Key_Return || key==Qt::Key_Enter || key==Qt::Key_Space || key==Qt::Key_J || key==Qt::Key_I))
+                advancePage(key==Qt::Key_I);
+        } else if (key==Qt::Key_Return || key==Qt::Key_Enter || key==Qt::Key_Space) {
             if (kind=="menu" || kind=="over" || screen["skip"].toBool(true)) {
                 auto to=destination(screen,choice);
                 if(kind=="menu" && screen["resume"].toInt()==choice+1)to=resume(to);
@@ -288,6 +348,7 @@ class GameWindow final : public QDialog {
     QJsonObject inspect() const {
         QJsonObject data{{"screen",screenId},{"kind",kind},{"title",screen["title"].toString()},
                          {"choice",choice},{"outputs",QJsonArray::fromStringList(outputs(screen))}};
+        data["settings"]=progress.settings;
         if(!checkpointStatus.isEmpty())data["checkpoint"]=checkpointStatus;
         if(!lastBranch.isEmpty())data["lastBranch"]=lastBranch;
         if(!audio.music.isEmpty())data["music"]=audio.music.section('|',0,0);
@@ -317,7 +378,7 @@ class GameWindow final : public QDialog {
             tickTileRoute(level,ms,previous,key);
             if(advancing)visit(pending,pendingRetry);
         } else if(kind!="exit") {
-            if(timed() && gameTime-since>=screen["ms"].toInt())visit(destination(screen,0));
+            if(timed() && gameTime-since>=screen["ms"].toInt())advancePage();
             else if(key>=0 && previous!=key) {
                 QKeyEvent press(QEvent::KeyPress,key,Qt::NoModifier);
                 keyPressEvent(&press);
@@ -337,14 +398,15 @@ class GameWindow final : public QDialog {
         scripted=replay;
         progress.slot="flow";
         identity=progressId(world);
+        progress.openSettings(scripted?QString():world.target.settingsKey);
         setWindowTitle("Play Game");
         setObjectName("GameFlowPlayer");
         resize(560,560);
         stack->setContentsMargins(0,0,0,0);
         clock.setInterval(33);
         connect(&clock,&QTimer::timeout,this,[this] {
-            if (elapsed.elapsed()>=screen["ms"].toInt()) visit(destination(screen,0));
-            else if (kind!="splash") update();
+            if (elapsed.elapsed()>=screen["ms"].toInt()) advancePage();
+            else if (kind!="splash" || screen.contains("story")) update();
         });
         if(scripted)visit(destination(world.flow["start"].toObject(),0));
         else QTimer::singleShot(0,this,[this]{visit(destination(world.flow["start"].toObject(),0));});

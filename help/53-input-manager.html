@@ -4,6 +4,12 @@
 <body>
 <h1>Define game keys with Input Manager</h1>
 <p>Open a project. Choose <b>Project → Input Manager…</b> or open it beside <b>Game controls</b> in <a href="29-project-browser.html#board">Project Settings</a>. A single mapping works across the project's levels. For a standalone scene, use <b>Project → Create Project from Current Scene…</b> or keep using <a href="37-game-mechanics.html#input">Bind control</a>.</p>
+<h2>Pause a tile game with Space</h2>
+<ol>
+<li>In Input Manager create the action <code>Pause</code> with that spelling.</li>
+<li>Assign <b>Space</b> on desktop and PicoCalc. Apply and start a level. Press Space to pause, then Space again to resume.</li>
+</ol>
+<p>Other projects retain their Space binding. Games using direct PicoCalc keyboard polling keep the display awake and return idle control to Picoware on exit. <a href="35-gameplay-nodes.html#preferences">Low power mode</a> lets a level override this behaviour.</p>
 <h2>Try Jump on desktop and PicoCalc</h2>
 <ol>
 <li>Choose <b>All devices</b> under <b>Mapping</b>. Enter <code>Jump</code> and choose <b>Add Action</b>. Names are case sensitive. Use up to 20 letters, digits or underscores and start with a letter or underscore.</li>

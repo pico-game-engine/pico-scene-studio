@@ -3,6 +3,14 @@
 <title>Audio Studio — compose a music loop and a pickup sound with the piano roll and Sound FX</title></head>
 <body>
 <h1>Compose music and sound effects</h1>
+<h2 id="buzz">Shape a bee warning in Sound FX</h2>
+<ol>
+<li>Open Glass Grotto in Honeybound. In <b>Gameplay → Node Editor</b>, find the <code>Charge</code> signal, right-click its WingBuzz sound and choose <b>Open Audio Studio</b>.</li>
+<li>In <b>Sound FX</b>, press <b>Play</b>. The curve alternates between low and high pitches and climbs over eight steps. At 52 ms per step it lasts 416 ms. Raise the last point and listen again.</li>
+<li>Choose <b>Cancel</b> to keep the original or <b>Update node &amp; save</b> to keep the edit. Press F5. The warning finishes before the bee fires. The <code>Launch</code> signal plays PollenPop, a three-step drop in pitch. Both use <b>Play if quiet</b> so an active effect can take precedence.</li>
+</ol>
+<p>The PicoCalc plays a single pitch at a time. Use pitch changes and rests to shape the sound. Desktop chip timbres stay on the desktop.</p>
+<p><img src="images/honeybound-buzz.png" alt="Audio Studio showing WingBuzz and its eight steps in the Sound FX tab."></p>
 <h2>Open music from a rhythm stage</h2>
 <ol>
 <li>Open a copy of <a href="66-beat-foundry.html">Beat Foundry</a>. Choose <b>Rhythm → Beatmap… → Start music…</b>. The first machine opens its own arrangement. The Overlord also offers <b>Shift music…</b>.</li>

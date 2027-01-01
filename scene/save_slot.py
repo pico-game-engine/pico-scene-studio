@@ -11,6 +11,13 @@ def _remove_slot(path):
             raise
 
 
+def _delete_save(path):
+    # A backup is readable when the live file is absent. Remove it first.
+    _remove_slot(path+".bak")
+    _remove_slot(path+".tmp")
+    _remove_slot(path)
+
+
 def _write_save(path, data):
     value = json.dumps(data, separators=(",", ":")).encode()
     if len(value) > 65536:

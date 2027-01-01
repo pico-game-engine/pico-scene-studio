@@ -57,7 +57,7 @@ def verify(s, work):
     original, graph = state(), nodes()
     assert sorted(a["name"] for a in original["actors"]) == ["BeeQueen", "HiveGuard"]
     assert not original["uses"]["HoneyPot"]["actor"]
-    assert len(original["sources"]["BeeQueen"]["parts"]) == 6
+    assert len(original["sources"]["BeeQueen"]["parts"]) == 4
     assert len(original["sources"]["HoneyPot"]["parts"]) == 9
     s.call("project.archive", path="saved.zip")
     args = dict(path="saved.zip", destination="restored")
@@ -103,24 +103,24 @@ def verify(s, work):
     reject("place", name="Copy", source="HoneyPot", x=10, y=8)
     targets = original["sources"]["BeeQueen"]["areas"]
     assert [a["name"] for a in targets] == ["LeftWing", "RightWing", "Body"]
-    changed = [dict(targets[0], w=1), *targets[1:]]
+    changed = [dict(targets[0], h=2), *targets[1:]]
     actor("layout", name="BeeQueen", areas=changed)
-    assert "2,6,1,1" in nodes().values() and "2,6,2,1" not in nodes().values()
+    assert "3,6,1,2" in nodes().values() and "3,6,1,1" not in nodes().values()
     s.edit("studio.undo")
     assert state() == original and nodes() == graph
     expected = actor("move", True, name="BeeQueen", x=5, y=6)
     assert state() == original and nodes() == graph
     assert "7 zone rules" in expected["review"][-1]
-    point(2, 6, drag=1)
+    point(3, 6, drag=1)
     assert state() == expected["map"]
     moved = nodes()
     assert graph.keys() == moved.keys()
     for node, value in graph.items():
-        new = {"2,6,2,1": "3,6,2,1", "6,6,2,1": "7,6,2,1", "4,6,2,3": "5,6,2,3"}
-        assert moved[node] == new.get(value, value.replace("2,6,6,3,", "3,6,6,3,"))
+        new = {"3,6,1,1": "4,6,1,1", "6,6,1,1": "7,6,1,1", "4,6,2,2": "5,6,2,2"}
+        assert moved[node] == new.get(value, value.replace("3,6,4,2,", "4,6,4,2,"))
     s.edit("studio.undo")
     assert state() == original and nodes() == graph
-    point(7, 6)
+    point(6, 6)
     control("Composite/BeeQueen/")
     s.call("ui.invoke", id=control("CompositeX")["id"], number=5)
     s.call("studio.panels", panel="tools", open=False)
@@ -160,7 +160,7 @@ def verify(s, work):
         actor("ungroup", name=name)
         actor("deleteSource", name=name)
     legacy = state()
-    assert len(legacy["actors"]) == 16 and "sources" not in legacy
+    assert len(legacy["actors"]) == 14 and "sources" not in legacy
     s.edit("scene.save", overwrite=True)
     s.call("scene.open", path="Honeybound/scenes/main.picoscene")
     s.call("scene.open", path=path)
@@ -181,6 +181,7 @@ def verify(s, work):
     s.call("scene.open", path="Legacy/scenes/"+fixture.name)
     before = state()
     assert before["actors"] == json.loads(fixture.read_text())["tiles"]["actors"]
+    request["members"] = [a["name"] for a in before["actors"] if a["name"].startswith("Queen")]
     expected = actor("group", True, **request)
     point(4, 6)
     s.call("ui.invoke", id=control("ActorGroup")["id"])
