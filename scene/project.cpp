@@ -92,6 +92,7 @@ QString copyGameExample(const NewGame &game,QString &manifest) {
     if(game.id=="king")return createKingExample(game.folder,manifest);
     if(game.id=="picoTennis")return createTennisExample(game.folder,manifest);
     if(game.id=="kingRebuilt")return copyExample(game.folder,manifest,":/examples/KingRebuilt/");
+    if(game.id=="neonHarbor")return copyExample(game.folder,manifest,":/examples/NeonHarbor/");
     if(game.id=="honeybound")return copyExample(game.folder,manifest,":/examples/Honeybound/");
     if(game.id=="village")return copyExample(game.folder,manifest,":/examples/Village/");
     if(game.id=="moonvault")return copyExample(game.folder,manifest,":/examples/MoonVault/");

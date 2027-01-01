@@ -1514,6 +1514,39 @@ struct StudioTest
             CHECK(finish.isAccepted());
         };
         const auto rocket=assets->findItems("Rocket",Qt::MatchExactly).first()->data(Qt::UserRole).toString();
+        auto *third=slot3;
+        slot3=panel->findChild<QToolButton*>("MapTile255");
+        CHECK(slot3);
+        assign(rocket);
+        CHECK(slot3->isChecked() && w.scene.tiles->art[260]==rocket);
+        QTest::mouseClick(board,Qt::LeftButton,{},point());
+        CHECK(w.scene.tiles->tileAt(0,0,0)==255);
+        auto extended=w.scene.tiles->json();
+        TileGame readback;
+        CHECK(TileGame::read(extended,readback) && readback.json()==extended);
+        auto invalid=extended;
+        auto rows=invalid["layer0"].toArray();
+        auto row=rows[0].toArray();
+        row[0]=256;
+        rows[0]=row;
+        invalid["layer0"]=rows;
+        CHECK(!TileGame::read(invalid,readback));
+        slot3->setFocus();
+        QTest::keyClick(slot3,Qt::Key_F10,Qt::ShiftModifier);
+        choosePopup("Edit Tile 255 in Game and sprites…");
+        auto *lastFrame=tool(w,"Game and sprites");
+        CHECK(lastFrame->findChild<QComboBox*>("TileFrames")->currentIndex()==264);
+        lastFrame->reject();
+        QTest::qWait(70);
+        CHECK(w.scene.tiles->json()==extended);
+        QTest::keyClick(board,Qt::Key_Escape);
+        QTest::mouseClick(board,Qt::LeftButton,{},point());
+        CHECK(w.tileWorkspace->brushState()["slot"]==255 && w.scene.tiles->json()==extended);
+        w.history.undo();
+        w.history.undo();
+        CHECK(w.scene.tiles->json()==before);
+        w.tileWorkspace->deselect();
+        slot3=third;
         assign(rocket);
         CHECK(slot3->isChecked() && w.scene.tiles->art[8]==rocket && w.scene.tiles->cell(0,0,0)=='.');
         const auto saved=w.scene.tiles->json();
@@ -1598,6 +1631,12 @@ struct StudioTest
         sample("tile-library-narrow");
         for(int i=0;i<8;++i)w.scene.tiles->art[6+i]=QString(63,'2')+QString::number(i);
         w.tileWorkspace->refresh();
+        click();
+        CHECK(w.tileWorkspace->brushState()["slot"]==9 && w.tileWorkspace->brushState()["pending"].toBool());
+        w.tileWorkspace->deselect();
+        w.scene.tiles->ensureTile(TileGame::maxTiles);
+        for(int i=8;i<TileGame::maxTiles;++i)w.scene.tiles->art[6+i]=QString(64,'2');
+        w.tileWorkspace->refresh();
         const auto full=w.scene.tiles->json();
         click();
         auto *replace=panel->findChild<QComboBox*>("ReplaceTile");
@@ -1636,6 +1675,14 @@ struct StudioTest
         click();
         QTest::qWait(60);
         sample("tile-library");
+        QTest::keyClick(board,Qt::Key_Escape);
+        QTimer::singleShot(60,&w,[&]{
+            auto *pie=w.findChild<QWidget*>("CanvasPie");
+            CHECK(pie && pie->isVisible());
+            sample("tile-brush-pie");
+            QTest::keyClick(pie,Qt::Key_Escape);
+        });
+        QTest::mouseClick(board,Qt::RightButton,{},board->rect().center());
     }
 
     static void projectExplorer(const QDir &root)
@@ -8411,7 +8458,12 @@ fi
         {
             auto *form = host.toolShelf->form(host.toolShelf->currentIndex());
             auto *games = form->findChild<QListWidget *>();
-            CHECK(!QApplication::activeModalWidget() && games && games->count() == 18 && games->findItems("Beat Foundry", Qt::MatchExactly).size() == 1);
+            CHECK(!QApplication::activeModalWidget() && games && games->count() == 19 && games->findItems("Beat Foundry", Qt::MatchExactly).size() == 1);
+            const auto harbor = games->findItems("Neon Harbor", Qt::MatchExactly);
+            CHECK(harbor.size() == 1 && !harbor.first()->icon().isNull());
+            games->setCurrentItem(harbor.first());
+            CHECK(form->findChild<QLineEdit *>("ProjectName")->text() == "Neon Harbor");
+            CHECK(!form->findChild<QComboBox *>("TargetBoard")->isVisible());
             const auto honey = games->findItems("Honeybound", Qt::MatchExactly);
             CHECK(honey.size() == 1 && !honey.first()->icon().isNull());
             games->setCurrentItem(honey.first());

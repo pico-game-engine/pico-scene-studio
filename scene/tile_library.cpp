@@ -8,6 +8,7 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QLabel>
+#include <QScrollArea>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPushButton>
@@ -49,14 +50,15 @@ QJsonArray catalog(const QString &project) {
 }
 
 QString pixels(const TileGame &game,int slot) {
-    if(!game.art.isEmpty())return game.art.value(slot+5);
+    static const QString blank(64,'0');
+    if(!game.art.isEmpty())return game.art.value(slot+5,blank);
     static const auto defaults=[] {TileGame g;g.initArt();return g.art;}();
-    return defaults.value(slot+5);
+    return defaults.value(slot+5,blank);
 }
 
 QJsonArray mapTiles(const TileGame &game) {
     QSet<int> reserved;
-    for(const auto &pit:game.pits)for(QChar mark:pit.ground)reserved.insert(mark.digitValue());
+    for(const auto &pit:game.pits)for(QChar mark:pit.ground)reserved.insert(TileGame::tileId(mark));
     for(QJsonValue source:game.sources)for(QJsonValue wing:source["wings"].toArray())reserved.insert(wing["tile"].toInt());
     for(auto rule:game.rules) {
         const auto row=rule.toArray();
@@ -64,9 +66,11 @@ QJsonArray mapTiles(const TileGame &game) {
             if(row[i]=="projectile")reserved.insert(row[i+1].toString().section(',',-1).toInt());
     }
     QJsonArray result;
-    for(int slot=1;slot<=8;++slot) {
-        int uses=0;
-        for(int layer:{0,1})for(const auto &row:game.layers[layer])uses+=row.count(QChar('0'+slot));
+    std::array<int,TileGame::maxTiles+1> counts{};
+    for(int layer:{0,1})for(const auto &row:game.layers[layer])
+        for(auto c:row)if(const int id=TileGame::tileId(c);id>0)++counts[id];
+    for(int slot=1;slot<=TileGame::maxTiles;++slot) {
+        const int uses=counts[slot];
         const auto art=pixels(game,slot);
         const bool free=!reserved.contains(slot) && uses==0 &&
                         (art==QString(64,'0') || art==pixels(TileGame{},slot));
@@ -89,17 +93,17 @@ QJsonObject TileWorkspace::assignTile(const QJsonObject &request,bool preview) {
     if(!editingMap())return error("Stop Play and open a tile map.");
     const auto art=request["pixels"].toString();
     const int slot=request["slot"].toInt();
-    if(slot<1 || slot>8 || !tile_library::valid(art) || art==QString(64,'0') ||
+    if(slot<1 || slot>TileGame::maxTiles || !tile_library::valid(art) || art==QString(64,'0') ||
        request.size()!=2+request.contains("replace") ||
        (request.contains("replace") && !request["replace"].isBool()))
-        return error("Supply slot 1–8, 64 nonblank palette digits and optional replace=true.");
+        return error("Supply slot 1–255, 64 nonblank palette digits and optional replace=true.");
     const auto original=tile_library::mapTiles(game).at(slot-1).toObject();
     const bool changed=original["pixels"]!=art;
     const bool review=changed && !original["free"].toBool();
     if(review && !preview && !request["replace"].toBool())return error("Preview the slot and confirm with replace=true.");
     if(changed) {
         auto draft=game;
-        draft.initArt();
+        draft.ensureTile(slot);
         draft.art[slot+5]=art;
         const auto issue=applyTileDraft(draft,!preview);
         if(!issue.isEmpty())return error(issue);
@@ -210,6 +214,19 @@ class TileLibrary final : public ToolForm {
     QComboBox *target=new QComboBox;
     QPushButton *replace=new QPushButton("Use slot");
     QList<MapButton*> buttons;
+    QScrollArea *palette=new QScrollArea;
+    QGridLayout *grid=new QGridLayout;
+    int columns=0;
+    bool eventFilter(QObject *obj,QEvent *event) override {
+        if(obj==palette->viewport() && event->type()==QEvent::Resize) {
+            const int n=qMax(1,palette->viewport()->width()/(buttons.last()->sizeHint().width()+grid->spacing()));
+            if(n!=columns) {
+                columns=n;
+                for(int i=0;i<buttons.size();++i)grid->addWidget(buttons[i],i/n,i%n);
+            }
+        }
+        return ToolForm::eventFilter(obj,event);
+    }
     QJsonArray bank,catalog;
     QString review;
     bool direct=false;
@@ -317,6 +334,7 @@ public:
         assets->setIconSize({48,48});
         assets->setGridSize({82,assets->fontMetrics().height()+63});
         assets->setMinimumSize(180,92);
+        assets->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Ignored);
         assets->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         assets->setVerticalScrollMode(QListView::ScrollPerPixel);
         layout->addWidget(assets,1);
@@ -347,9 +365,11 @@ public:
             auto *menu=new QMenu(assets);
             QObject::connect(choices,&QAction::destroyed,menu,&QObject::deleteLater);
             choices->setMenu(menu);
+            QMenu *range=nullptr;
             for(QJsonValue tile:bank) {
                 const int slot=tile["slot"].toInt();
-                menu->addAction(tileIcon(tile["pixels"].toString()),QString("Tile %1").arg(slot),this,
+                if((slot-1)%16==0)range=menu->addMenu(QString("Tiles %1–%2").arg(slot).arg(qMin(slot+15,TileGame::maxTiles)));
+                range->addAction(tileIcon(tile["pixels"].toString()),QString("Tile %1").arg(slot),this,
                                 [this,slot,art=item->data(Qt::UserRole).toString()]{assign(art,slot);});
             }
             for(QJsonValue tile:bank)if(tile["pixels"]==item->data(Qt::UserRole).toString()) {
@@ -358,15 +378,25 @@ public:
             }
         });
         auto *row=new QHBoxLayout;
-        row->addWidget(new QLabel("Map tiles · 8 slots"),1);
+        row->addWidget(new QLabel("Map tiles · 255 slots"),1);
         clear->setAutoDefault(false);
         row->addWidget(clear);
         layout->addLayout(row);
         connect(clear,&QPushButton::clicked,this,[this]{review.clear();workspace->deselect();});
-        auto *grid=new QGridLayout;
+        palette->setAccessibleName("Map tiles");
+        palette->setWidgetResizable(true);
+        palette->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
+        palette->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Ignored);
+        palette->setMinimumHeight(82);
+        palette->setMaximumHeight(204);
+        auto *cells=new QWidget;
+        cells->setLayout(grid);
+        grid->setContentsMargins(0,0,0,0);
         grid->setSpacing(3);
-        layout->addLayout(grid);
-        for(int slot=1;slot<=8;++slot) {
+        palette->setWidget(cells);
+        layout->addWidget(palette,1);
+        layout->setStretchFactor(assets,2);
+        for(int slot=1;slot<=TileGame::maxTiles;++slot) {
             auto *button=new MapButton(workspace,slot);
             buttons<<button;
             button->assign=[this](QString art,int slot){return assign(art,slot);};
@@ -377,7 +407,7 @@ public:
             button->setCheckable(true);
             button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
             button->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);
-            grid->addWidget(button,(slot-1)/4,(slot-1)%4);
+            grid->addWidget(button,slot-1,0);
             connect(button,&QToolButton::clicked,this,[this,slot](bool on){
                 if(on)workspace->selectBrush({{"slot",slot}});
                 else workspace->deselect();
@@ -391,6 +421,7 @@ public:
             };
             connect(button,&QToolButton::customContextMenuRequested,this,menu);
         }
+        palette->viewport()->installEventFilter(this);
         hint->setWordWrap(true);
         hint->setTextFormat(Qt::PlainText);
         layout->addWidget(hint);
@@ -456,20 +487,23 @@ public:
         if(next!=bank) {
             bank=next;
             QSignalBlocker block(target);
-            target->clear();
             for(QJsonValue tile:bank) {
                 const int slot=tile["slot"].toInt();
-                const auto icon=tileIcon(tile["pixels"].toString());
                 const auto label=QString("Tile %1").arg(slot);
-                target->addItem(icon,label);
-                buttons[slot-1]->art=tile["pixels"].toString();
-                buttons[slot-1]->setIcon(icon);
+                if(buttons[slot-1]->art!=tile["pixels"].toString()) {
+                    buttons[slot-1]->art=tile["pixels"].toString();
+                    const auto icon=tileIcon(buttons[slot-1]->art);
+                    if(target->count()<slot)target->addItem(icon,label);
+                    else target->setItemIcon(slot-1,icon);
+                    buttons[slot-1]->setIcon(icon);
+                }
                 buttons[slot-1]->setToolTip(label+QString(" · %1 cells\nDrop artwork here. Right-click or Shift+F10 to edit.").arg(tile["cells"].toInt()));
             }
         }
         for(int i=0;i<buttons.size();++i)buttons[i]->setChecked(active==i+1 && !state["pending"].toBool());
         highlight();
         clear->setEnabled(state["active"].toBool() || state.contains("actor"));
+        if(active)palette->ensureWidgetVisible(buttons[active-1],0,4);
         if(active)hint->setText(QString("%1 · Tile %2 · %3").arg(state["layer"].toString()).arg(active)
              .arg(state["pending"].toBool()?"Paint to apply. Esc cancels.":"Ready to paint. Esc deselects."));
         else if(state.contains("actor"))hint->setText(state["actor"].toString()+" selected · Use Actors to edit.");
