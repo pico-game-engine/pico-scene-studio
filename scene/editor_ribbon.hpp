@@ -371,6 +371,9 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
     auto *sprites=gameplay("Game and sprites…","Edit the win condition, objective and sprites.",
         [this]{if(tileWorkspace)tileWorkspace->settings();});
     game->action(sprites);
+    auto *tileAssets=gameplay("Asset Library","Pick a 2D tile to paint. Click it again or press Esc to deselect.",nullptr);
+    bindTool("tileAssets",tileAssets,&Editor::showTileLibrary);
+    game->action(tileAssets);
     auto *beatmap=gameplay("Beatmap…","Draw four or seven lanes, import MIDI or practice a bar.",
         [this]{if(tileWorkspace)tileWorkspace->beatmap();});
     game->action(beatmap,{},studio_icons::commandIcon("Music"));
@@ -382,12 +385,42 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
         [this,actorMenu]{if(tileWorkspace)actorMenu->popup(ribbon->mapToGlobal(QPoint(8,ribbon->height())));});
     actors->setMenu(actorMenu);
     game->action(actors);
-    auto *pit=gameplay("Pit","Select the Pit brush on the Gameplay layer. Drag across ground to cut or drag a pit to move it.",
-        [this]{
-            if(!tileWorkspace || !scene.tiles || !scene.tiles->beatmap.isEmpty())return;
-            ribbon->tabs->setCurrentIndex(R::Design);
-            tileWorkspace->selectPit();
-        });
+    // Tile Map shares the same actions with Gameplay, the command palette and the pie.
+    auto *paint=ribbon->group(R::TileMap,"Brushes");
+    auto *layers=ribbon->group(R::TileMap,"Layers");
+    auto *art=ribbon->group(R::TileMap,"Tiles");
+    auto *tileGameGroup=ribbon->group(R::TileMap,"Game");
+    auto *viewMap=ribbon->group(R::TileMap,"View");
+    tileCommands.sprites=sprites;
+    tileCommands.actors=actors;
+    tileCommands.assets=tileAssets;
+    actors->setCheckable(true);
+    auto *pit=tileCommands.group->actions().last();
+    auto mapCommands=tileCommands.group->actions();
+    mapCommands<<tileCommands.clear<<tileCommands.display;
+    for(auto *action:mapCommands) {
+        addAction(action);
+        indexCommand(action,(action==pit?"Gameplay › ":"Tile Map › ")+action->text());
+    }
+    for(auto *action:tileCommands.group->actions()) {
+        auto *button=paint->action(action,{},action->icon());
+        if(action==pit) {
+            button->setObjectName("TilePit");
+            button->setMenu(tileCommands.pits);
+            button->setPopupMode(QToolButton::MenuButtonPopup);
+        }
+    }
+    paint->action(tileCommands.clear,{},tileCommands.clear->icon());
+    layers->addSelector(tileCommands.layers);
+    layers->addSelector(tileCommands.tiles);
+    art->action(tileAssets,{},{},true)->setObjectName("TileLibraryButton");
+    tileGameGroup->action(actors)->setObjectName("TileActors");
+    tileGameGroup->action(sprites,{},studio_icons::glyph(studio_icons::Mark::Settings));
+    tileGameGroup->action(beatmap,{},studio_icons::commandIcon("Music"));
+    viewMap->action(tileCommands.display,{},{},true)->setObjectName("TileDisplay");
+    connect(tileCommands.display,&QAction::triggered,this,[this]{
+        tileCommands.display->menu()->popup(ribbon->mapToGlobal(QPoint(8,ribbon->height())));
+    });
     game->action(pit);
     auto *sceneRules=gameplay("Scene rules","Open the scene graph in Node Editor.",nullptr);
     auto syncRules=bindPanel("sceneRules",sceneRules,nodeToggle,
@@ -463,9 +496,16 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
         updateArrangeActions();updateVisibilityActions();
         bool tiles=scene.tiles.has_value();
         bool room=!tiles && !scene.arena;
+        const bool map=tiles && scene.tiles->beatmap.isEmpty();
+        layers->showWhen(map);
+        if(tileAssets->isVisible()!=map) {
+            for(auto *action:mapCommands)action->setVisible(map);
+            tileAssets->setVisible(map);
+            ribbon->updatePins();
+        }
         if(sprites->isVisible()!=tiles || panelsAction->isVisible()!=room) {
             sprites->setVisible(tiles);beatmap->setVisible(tiles);
-            actors->setVisible(tiles);pit->setVisible(tiles);
+            actors->setVisible(tiles);
             panelsAction->setVisible(room);
             ribbon->updatePins();
         }
@@ -502,7 +542,8 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
         cutscene->setStatusTip(scene.arena?"Cutscenes are available in rooms and tile games.":stop->isEnabled()?"Stop Play to edit cutscenes.":"");
         beatmap->setEnabled(!stop->isEnabled());
         actors->setEnabled(!stop->isEnabled() && (!scene.tiles || scene.tiles->beatmap.isEmpty()));
-        pit->setEnabled(actors->isEnabled());
+        for(auto *action:mapCommands)if(action!=tileCommands.clear)action->setEnabled(actors->isEnabled());
+        tileAssets->setEnabled(actors->isEnabled());
         sprites->setEnabled(!stop->isEnabled());
         const auto issue=nodeEditor->blockingIssue();
         const int count=issues.size();

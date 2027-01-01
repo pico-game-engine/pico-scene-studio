@@ -2,6 +2,7 @@
 #include "main.cpp"
 #include "play_collision.hpp"
 #include "tile_camera.hpp"
+#include "tile_library.hpp"
 #include "midi.hpp"
 #include "editor_themes.hpp"
 #include "offscreen.hpp"
@@ -1345,6 +1346,296 @@ struct StudioTest
                 CHECK(html.contains(logic::caption(op).toHtmlEscaped().toUtf8()));
             }
         }
+    }
+
+    static void tileLibrary(const QDir &root)
+    {
+        loadEditorAppearance();
+        Editor w;
+        w.resize(1310,850);
+        w.show();
+        QTest::qWait(80);
+        w.newProject(false, Starter::Exploration, root.filePath("TileLibrary"));
+        const auto room=relativeProjectScene(w.project,w.file);
+        QString a,b;
+        CHECK(w.writeLevel("firstmap",false,a,false,{},{},"tiles").isEmpty());
+        CHECK(w.writeLevel("secondmap",false,b,false,{},{},"tiles").isEmpty());
+        w.roomsDock->show();
+        QTest::qWait(100);
+        auto *tree=w.explorer->findChild<QTreeWidget*>("ProjectTree");
+        auto open=[&](QString level) {
+            tree->expandAll();
+            for(QTreeWidgetItemIterator it(tree);*it;++it) {
+                auto data=(*it)->data(0,Qt::UserRole).toJsonObject();
+                if(data["kind"]!="level" || data["room"]!=level)continue;
+                tree->scrollToItem(*it);
+                auto point=tree->visualItemRect(*it).center();
+                const auto before=w.roomsDock->width();
+                QTest::mouseClick(tree->viewport(),Qt::LeftButton,{},point);
+                QTest::mouseDClick(tree->viewport(),Qt::LeftButton,{},point);
+                QTest::qWait(100);
+                CHECK(relativeProjectScene(w.project,w.file)==level);
+                CHECK(w.roomsDock->width()==before);
+                return;
+            }
+            qFatal("Missing level");
+        };
+        open(a);
+        for(int extent:{383,253}) {
+            w.resizeDocks({w.roomsDock},{extent},Qt::Horizontal);
+            QTest::qWait(60);
+            CHECK(w.roomsDock->width()==extent);
+            open(b);open(room);open(a);
+        }
+        w.roomsDock->hide();
+        auto *board=w.tileWorkspace->inputTarget();
+        auto *button=w.findChild<QToolButton*>("TileLibraryButton");
+        CHECK(button && button->isVisible() && !button->isChecked());
+        auto sample=[&](QString name) {
+            const auto path=qEnvironmentVariable("STUDIO_TEST_SCREENSHOTS");
+            if(!path.isEmpty())CHECK(w.grab().save(QDir(path).filePath(name+".png")));
+        };
+        const auto before=w.scene.tiles->json();
+        button->click();
+        QTest::qWait(100);
+        CHECK(button->isChecked());
+        auto *panel=tool(w,"Asset Library");
+        auto *assets=panel->findChild<QListWidget*>("TileAssets");
+        auto *search=panel->findChild<QLineEdit*>("TileSearch");
+        CHECK(assets && search && assets->dragEnabled());
+        QSet<QString> builtins, names;
+        QList<QListWidgetItem *> builtInItems;
+        for(int i=0;i<assets->count();++i) {
+            auto *item=assets->item(i);
+            if(item->data(Qt::UserRole+1)=="Project")continue;
+            const auto pixels=item->data(Qt::UserRole).toString();
+            CHECK(tile_library::valid(pixels) && pixels!=QString(64,'0') && !builtins.contains(pixels));
+            CHECK(!item->text().isEmpty() && !names.contains(item->text()));
+            names.insert(item->text());
+            builtins.insert(pixels);
+            builtInItems.append(item);
+        }
+        CHECK(builtins.size()==450);
+        const auto output=qEnvironmentVariable("STUDIO_TEST_SCREENSHOTS");
+        if(!output.isEmpty()) {
+            constexpr int columns=15, width=96;
+            QPixmap sheet(columns*width,((builtInItems.size()+columns-1)/columns)*76);
+            sheet.fill(QColor("#16272f"));
+            QPainter painter(&sheet);
+            painter.setPen(Qt::white);
+            for(int i=0;i<builtInItems.size();++i) {
+                auto *item=builtInItems.at(i);
+                int x=(i%columns)*width,y=(i/columns)*76;
+                painter.drawPixmap(x+(width-48)/2,y+4,item->icon().pixmap(48,48));
+                painter.drawText(QRect(x,y+53,width,22),Qt::AlignCenter,item->text());
+            }
+            painter.end();
+            CHECK(sheet.save(QDir(output).filePath("all-tiles.png")));
+        }
+        auto *entry=assets->findItems("Grass",Qt::MatchExactly).first();
+        auto click=[&] {
+            assets->scrollToItem(entry);
+            QTest::mouseClick(assets->viewport(),Qt::LeftButton,{},assets->visualItemRect(entry).center());
+        };
+        auto active=[&]{return w.tileWorkspace->brushState()["active"].toBool();};
+        auto point=[&]{
+            const auto camera=w.tileWorkspace->mapView({})["camera"].toObject();
+            const auto at=camera["origin"].toArray();
+            return QPoint(at[0].toInt(),at[1].toInt())+QPoint(1,1)*camera["cell"].toInt()/2;
+        };
+        CHECK(!active());
+        search->setText("space rocket");
+        QTest::keyClick(search,Qt::Key_Return);
+        QTest::keyClick(assets,Qt::Key_Return);
+        CHECK(active() && assets->currentItem()->text()=="Rocket");
+        CHECK(w.tileWorkspace->brushState()["pixels"].toString()==assets->currentItem()->data(Qt::UserRole).toString());
+        QTest::keyClick(assets,Qt::Key_Escape);
+        CHECK(!active() && w.scene.tiles->json()==before);
+        search->clear();
+        QTest::qWait(50);
+        QTest::mouseClick(board,Qt::LeftButton,{},point());
+        CHECK(w.tileWorkspace->brushState()["mark"]==".");
+        QTest::keyClick(board,Qt::Key_Escape);
+        CHECK(!active());
+        CHECK(w.scene.tiles->json()==before);
+        click();
+        CHECK(active() && w.tileWorkspace->brushState()["pending"].toBool());
+        click();
+        CHECK(!active());
+        search->setText("ground grass");
+        QTest::keyClick(search,Qt::Key_Return);
+        QTest::keyClick(assets,Qt::Key_Return);
+        CHECK(active());
+        button->click();
+        CHECK(!button->isChecked());
+        button->click();
+        QTest::qWait(75);
+        CHECK(button->isChecked() && search->text()=="ground grass" && active());
+        search->clear();
+        QTest::qWait(50);
+        auto pos=point();
+        QTest::mousePress(board,Qt::LeftButton,{},pos);
+        QTest::keyClick(board,Qt::Key_Escape);
+        QTest::mouseRelease(board,Qt::LeftButton,{},pos);
+        CHECK(w.scene.tiles->json()==before && active());
+        QTest::mouseClick(board,Qt::LeftButton,{},pos);
+        CHECK(w.scene.tiles->cell(0,0,0)=='1' && w.scene.tiles->art[6]==entry->data(Qt::UserRole).toString());
+        QTest::keyClick(board,Qt::Key_Escape);
+        CHECK(!active());
+        QTimer::singleShot(40,&w,[&]{
+            auto *pie=w.findChild<QWidget*>("CanvasPie");
+            CHECK(pie && pie->isVisible());
+            QTest::keyClick(pie,Qt::Key_Escape);
+        });
+        QTest::mouseClick(board,Qt::RightButton,{},pos);
+        CHECK(!active());
+        QTest::mouseClick(board,Qt::LeftButton,{},pos);
+        CHECK(w.tileWorkspace->brushState()["slot"]==1 && w.tileWorkspace->brushState()["layer"]=="Background");
+        QTest::keyClick(board,Qt::Key_Escape);
+        QTest::keyClick(board,Qt::Key_5);
+        CHECK(w.tileWorkspace->brushState()["slot"]==5);
+        QTest::keyClick(board,Qt::Key_Escape);
+        CHECK(w.scene.tiles->cell(0,0,0)=='1');
+        w.history.undo();
+        CHECK(w.scene.tiles->json()==before);
+        auto *slot3=panel->findChild<QToolButton*>("MapTile3");
+        auto assign=[&](QString pixels) {
+            tile_library::Drag drag(w.tileWorkspace,pixels);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
+            QPointF at=slot3->rect().center();
+#else
+            QPoint at=slot3->rect().center();
+#endif
+            QDragEnterEvent enter(at,Qt::CopyAction,&drag,Qt::LeftButton,{});
+            QApplication::sendEvent(slot3,&enter);
+            CHECK(enter.isAccepted());
+            QDropEvent finish(at,Qt::CopyAction,&drag,Qt::LeftButton,{});
+            QApplication::sendEvent(slot3,&finish);
+            CHECK(finish.isAccepted());
+        };
+        const auto rocket=assets->findItems("Rocket",Qt::MatchExactly).first()->data(Qt::UserRole).toString();
+        assign(rocket);
+        CHECK(slot3->isChecked() && w.scene.tiles->art[8]==rocket && w.scene.tiles->cell(0,0,0)=='.');
+        const auto saved=w.scene.tiles->json();
+        assign(entry->data(Qt::UserRole).toString());
+        auto *confirm=panel->findChild<QPushButton*>("UseTileSlot");
+        CHECK(confirm->isVisible() && w.scene.tiles->json()==saved);
+        QTest::keyClick(confirm,Qt::Key_Escape);
+        CHECK(!confirm->isVisible() && w.scene.tiles->json()==saved);
+        assign(entry->data(Qt::UserRole).toString());
+        confirm->click();
+        CHECK(w.scene.tiles->art[8]==entry->data(Qt::UserRole).toString());
+        w.history.undo();
+        CHECK(w.scene.tiles->json()==saved);
+        w.history.undo();
+        CHECK(w.scene.tiles->json()==before);
+        w.tileWorkspace->deselect();
+        auto drop=[&](QString pixels,int index,bool valid,bool commit) {
+            tile_library::Drag drag(w.tileWorkspace,pixels,index);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
+            QPointF at=point();
+#else
+            QPoint at=point();
+#endif
+            QDragEnterEvent enter(at,Qt::CopyAction,&drag,Qt::LeftButton,{});
+            QApplication::sendEvent(board,&enter);
+            CHECK(enter.isAccepted()==valid);
+            if(!valid)return;
+            QDragMoveEvent move(at,Qt::CopyAction,&drag,Qt::LeftButton,{});
+            QApplication::sendEvent(board,&move);
+            CHECK(move.isAccepted());
+            if(!commit) {
+                QDragLeaveEvent leave;
+                QApplication::sendEvent(board,&leave);
+                return;
+            }
+            QDropEvent finish(at,Qt::CopyAction,&drag,Qt::LeftButton,{});
+            QApplication::sendEvent(board,&finish);
+            CHECK(finish.isAccepted() && active());
+        };
+        auto grass=entry->data(Qt::UserRole).toString();
+        drop(grass,1,false,false);
+        drop(grass,0,true,false);
+        CHECK(!active() && w.scene.tiles->json()==before);
+        drop(grass,0,true,true);
+        CHECK(w.scene.tiles->cell(0,0,0)=='1' && w.scene.tiles->art[6]==grass);
+        w.history.undo();
+        CHECK(w.scene.tiles->json()==before);
+        w.history.redo();
+        QTest::mouseClick(board,Qt::RightButton,{},point());
+        CHECK(w.scene.tiles->cell(0,0,0)=='.');
+        drop(grass,1,true,true);
+        CHECK(w.scene.tiles->cell(0,0,0)=='1');
+        w.tileWorkspace->deselect();
+        auto *slot=panel->findChild<QToolButton*>("MapTile1");
+        slot->click();
+        CHECK(active());
+        auto *other=panel->findChild<QToolButton*>("MapTile3");
+        QContextMenuEvent ctx(QContextMenuEvent::Mouse,other->rect().center(),other->mapToGlobal(other->rect().center()));
+        QApplication::sendEvent(other,&ctx);
+        choosePopup("Edit Tile 3 in Game and sprites…");
+        auto *settings=tool(w,"Game and sprites");
+        CHECK(settings->findChild<QComboBox*>("TileFrames")->currentIndex()==12);
+        CHECK(!button->isChecked());
+        settings->reject();
+        QTest::qWait(80);
+        CHECK(button->isChecked() && active());
+        other->setFocus();
+        QTest::keyClick(other,Qt::Key_F10,Qt::ShiftModifier);
+        choosePopup("Edit Tile 3 in Game and sprites…");
+        settings=tool(w,"Game and sprites");
+        CHECK(settings->findChild<QComboBox*>("TileFrames")->currentIndex()==12);
+        const auto oldArt=w.scene.tiles->art;
+        QTest::mouseClick(settings->findChild<QWidget*>("SpritePixels"),Qt::LeftButton,{},QPoint(10,10));
+        settings->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        QTest::qWait(70);
+        CHECK(w.scene.tiles->art[8][0]=='2' && w.scene.tiles->art[6]==grass);
+        w.history.undo();
+        CHECK(w.scene.tiles->art==oldArt);
+        w.resize(665,690);
+        QTest::qWait(90);
+        CHECK(button->isVisible() && board->isVisible() && other->isVisible());
+        sample("tile-library-narrow");
+        for(int i=0;i<8;++i)w.scene.tiles->art[6+i]=QString(63,'2')+QString::number(i);
+        w.tileWorkspace->refresh();
+        const auto full=w.scene.tiles->json();
+        click();
+        auto *replace=panel->findChild<QComboBox*>("ReplaceTile");
+        CHECK(!active() && replace && replace->isVisible());
+        replace->setCurrentIndex(2);
+        panel->findChild<QPushButton*>("UseTileSlot")->click();
+        CHECK(active() && w.scene.tiles->json()==full);
+        w.scene.tiles->art[8]=QString(64,'5');
+        w.tileWorkspace->refresh();
+        CHECK(!active());
+        click();
+        replace->setCurrentIndex(2);
+        panel->findChild<QPushButton*>("UseTileSlot")->click();
+        drop(grass,0,true,true);
+        CHECK(w.scene.tiles->art[8]==grass && w.scene.tiles->cell(0,0,0)=='3');
+        w.history.undo();
+        CHECK(w.scene.tiles->art[8]==QString(64,'5') && w.scene.tiles->cell(0,0,0)=='1');
+        w.resize(1250,850);
+        w.setDocument(starterWorld(Starter::Tiles).rooms.first(),{},{});
+        QTest::qWait(80);
+        w.showTileLibrary();
+        QTest::qWait(100);
+        panel=tool(w,"Asset Library");
+        assets=panel->findChild<QListWidget*>("TileAssets");
+        entry=assets->findItems("Grass",Qt::MatchExactly).first();
+        board=w.tileWorkspace->inputTarget();
+        const auto gameBefore=w.scene.tiles->json();
+        const int unit=w.tileWorkspace->mapView({})["camera"].toObject()["cell"].toInt();
+        QTest::mouseClick(board,Qt::LeftButton,{},point());
+        CHECK(w.tileWorkspace->brushState()["mark"]=="#");
+        QTest::keyClick(board,Qt::Key_Escape);
+        QTest::mouseClick(board,Qt::LeftButton,{},point()+w.scene.tiles->start()*unit);
+        CHECK(w.tileWorkspace->brushState()["mark"]=="P");
+        QTest::keyClick(board,Qt::Key_Escape);
+        CHECK(w.scene.tiles->json()==gameBefore);
+        click();
+        QTest::qWait(60);
+        sample("tile-library");
     }
 
     static void projectExplorer(const QDir &root)
@@ -3702,6 +3993,14 @@ struct StudioTest
         QTest::qWait(80);
         auto *board = host.tileWorkspace->findChild<QWidget *>("TileBoard");
         CHECK(board && host.scene.tiles->actors.size() == 3);
+        const auto actorCamera=host.tileWorkspace->mapView({})["camera"].toObject();
+        auto pickedOrigin=actorCamera["origin"].toArray();
+        auto pickedActor=host.scene.tiles->actors.first();
+        const int cellWidth=actorCamera["cell"].toInt();
+        QTest::mouseClick(board,Qt::LeftButton,{},QPoint(pickedOrigin[0].toInt(),pickedOrigin[1].toInt())+pickedActor.position*cellWidth+QPoint(cellWidth/2,cellWidth/2));
+        CHECK(host.tileWorkspace->brushState()["actor"]==pickedActor.name);
+        CHECK(host.findChild<QToolButton*>("TileActors")->isChecked());
+        launch("Wall");
         const int unit = qMin((board->width() - 24) / 12, (board->height() - 48) / 10);
         const QPoint boardOrigin((board->width() - 12 * unit) / 2, (board->height() - 10 * unit + 16) / 2);
         const auto initialMap = host.scene.tiles->json();
@@ -6111,7 +6410,7 @@ fi
         w.nodeEditor->reload();
         w.setDocument(starterWorld(Starter::Tiles).rooms.first(), {}, {});
         settle();
-        CHECK(r->tiles->isVisible() && !r->tabs->isTabVisible(R::Terrain));
+        CHECK(button("Floor") && !r->tabs->isTabVisible(R::Terrain));
         capture("ribbon-tiles", r);
         checkIcons();
         QTest::keyClick(&w, Qt::Key_F10);
@@ -10776,6 +11075,8 @@ int main(int argc, char **argv)
         StudioTest::editorSettings();
     else if (app.arguments().contains("--rhythm"))
         StudioTest::rhythmEditor(QDir(tmp.path()));
+    else if (app.arguments().contains("--tile-library"))
+        StudioTest::tileLibrary(QDir(tmp.path()));
     else if (app.arguments().contains("--explorer"))
         StudioTest::projectExplorer(QDir(tmp.path()));
     else if (app.arguments().contains("--ribbon"))

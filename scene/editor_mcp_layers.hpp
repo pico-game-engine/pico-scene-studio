@@ -1,5 +1,6 @@
 #pragma once
 #include "tile_edit.hpp"
+#include "tile_library.hpp"
 #include "sprite_studio.hpp"
 #include "interface_layer.hpp"
 #include "node_commands.hpp"
@@ -120,6 +121,24 @@ QJsonObject Editor::tilesTool(const QString &name,const QJsonObject &args) {
     if(!scene.tiles || !tileWorkspace) return error("Open a 2D collection game first.");
     TileGame draft=*scene.tiles;
     const bool preview=args["preview"].toBool();
+    if(name=="tiles.edit" && args.contains("assign")) {
+        if(!knownFields(args,{"assign","revision","preview"}))return error("Assign artwork separately from other edits.");
+        auto result=tileWorkspace->assignTile(args["assign"].toObject(),preview);
+        if(result.contains("error"))return error(result["error"].toString());
+        result["revision"]=revision;
+        return result;
+    }
+    if(name=="tiles.edit" && args.contains("brush")) {
+        if(!knownFields(args,{"brush","revision","preview"}))return error("Choose a brush separately from editing the map.");
+        const auto state=tileWorkspace->selectBrush(args["brush"].toObject(),preview);
+        if(state.contains("error"))return error(state["error"].toString());
+        return {{"revision",revision},{"changed",false},{"brush",state}};
+    }
+    if(name=="tiles.inspect" && args["library"].toBool()) {
+        if(!draft.beatmap.isEmpty())return error("Open a tile map first.");
+        return {{"revision",revision},{"library",tile_library::catalog(project)},
+                {"mapTiles",tile_library::mapTiles(draft)},{"brush",tileWorkspace->brushState()}};
+    }
     const bool beatEdit=name=="tiles.edit" && (args.contains("beatmap") || args.contains("song") || args.contains("track")
         || args["fromMusic"].toBool() || args.contains("startClip") || args.contains("shiftClip"));
     if(beatEdit) {

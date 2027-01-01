@@ -17,7 +17,6 @@
 #include <QSettings>
 #include <QTabWidget>
 #include <QTimer>
-#include <QToolBar>
 #include <QActionGroup>
 #include <algorithm>
 
@@ -152,9 +151,6 @@ SceneRibbon::SceneRibbon(QWidget *parent,QStringList labels,QString settingsPref
     view=new QComboBox(body);
     view->setAccessibleName("Scene view");
     view->addItems({"3D View","2D Layout","Split","Quad View"});
-    tiles=new QWidget(body);
-    (new QHBoxLayout(tiles))->setContentsMargins(0,0,0,0);
-    tiles->hide();
     more=popup(body,"More…");
     more->setToolTip("More commands for this tab");
     connect(more->menu(),&QMenu::aboutToShow,this,&SceneRibbon::fillMore);
@@ -181,7 +177,7 @@ SceneRibbon::Group *SceneRibbon::group(int tab,QString name) {
     caption->setFont(f);
     auto *divider=commandDivider();
     divider->setParent(panel);
-    auto *g=new Group{this,tab,name,caption,panel,{},{}};
+    auto *g=new Group{this,tab,name,caption,panel,{},{},{}};
     groups<<g;
     return g;
 }
@@ -189,6 +185,10 @@ void SceneRibbon::Group::showWhen(bool enabled) {
     if(available==enabled)return;
     available=enabled;
     ribbon->updateLayout();
+}
+void SceneRibbon::Group::addSelector(QComboBox *box) {
+    box->setParent(panel);
+    selectors<<box;
 }
 void SceneRibbon::Group::add(QAbstractButton *button,bool primary) {
     button->setParent(panel);
@@ -384,12 +384,12 @@ void SceneRibbon::customize() {
     layout.addWidget(new QLabel("Drag groups to reorder them. Unchecked groups stay in More…"));
     layout.addWidget(&pages);
     QList<QListWidget*> lists;
-    const int count=tabs->count()+int(!ordered(Adventure).isEmpty());
+    const int count=tabs->count()+int(!ordered(Adventure).isEmpty())+int(!ordered(TileMap).isEmpty());
     for(int i=0;i<count;++i) {
         auto *list=new GroupOrder;
         list->setDragDropMode(QAbstractItemView::InternalMove);
         lists<<list;
-        pages.addTab(list,i==Adventure?"Adventure":prefix.isEmpty() && i==Design?"Design":tabs->tabText(i));
+        pages.addTab(list,i==TileMap?"Tile Map":i==Adventure?"Adventure":prefix.isEmpty() && i==Design?"Design":tabs->tabText(i));
         for(auto *g:ordered(i)) {
             auto *item=new QListWidgetItem(g->name,list);
             item->setCheckState(hidden.contains(groupKey(g))?Qt::Unchecked:Qt::Checked);
@@ -477,22 +477,7 @@ void SceneRibbon::layoutRibbon() {
         x+=size.width()+5;
     }
     const int tab=activeTab();
-    const bool brush=tileMode && tab==Design;
-    tiles->setVisible(brush);
-    tiles->setGeometry(5,0,w-10,h);
-    for(auto *g:groups)if(brush || tab!=g->tab || !g->available)g->panel->hide();
-    if(brush){
-        if(auto *bar=tiles->findChild<QToolBar*>("TileBrushes")) {
-            bar->setToolButtonStyle(w<940?Qt::ToolButtonIconOnly:Qt::ToolButtonTextBesideIcon);
-            // Keep the two menu names beside their icons when brushes shrink.
-            for(auto *a:bar->actions()) {
-                auto *button=qobject_cast<QToolButton*>(bar->widgetForAction(a));
-                if(button && button->menu())
-                    button->setToolButtonStyle(w<620?Qt::ToolButtonIconOnly:Qt::ToolButtonTextBesideIcon);
-            }
-        }
-        more->hide();return;
-    }
+    for(auto *g:groups)if(tab!=g->tab || !g->available)g->panel->hide();
     const int row=qMax(30,fontMetrics().height()+14);
     QList<QPair<Group*,int>> widths;
     int total=x;
@@ -510,7 +495,7 @@ void SceneRibbon::layoutRibbon() {
             b->setVisible(on);
             if(on)visible<<b;
         }
-        if(visible.isEmpty()){g->panel->hide();continue;}
+        if(visible.isEmpty() && g->selectors.isEmpty()){g->panel->hide();continue;}
         // Stack secondary commands in pairs. A primary action gets both rows.
         // Leave room for the contextual rules group before moving it into More.
         const bool compactGameplay=tab==Gameplay && (!expanded?w<1080:
@@ -523,7 +508,7 @@ void SceneRibbon::layoutRibbon() {
             const bool keepLabel=(g->large.contains(button) && w>=(expanded && tab==Adventure?670:expanded?760:960)) ||
                 ((ruleTools || g->name=="Nodes") && button->text().startsWith("Add "));
             const bool compactRules=ruleTools && w<1650 && (w<1450 || button->text()=="Edit Node" || button->text()=="Duplicate Nodes");
-            if(((prefix=="mesh/" && !expanded) || compactGameplay || compactRules || (tab==Adventure && w<(expanded?(g->name=="Logic"?1050:1530):1550)) || (!prefix.isEmpty() && w<(expanded?690:910))) && !button->icon().isNull() && !keepLabel)
+            if(((tab==TileMap && w<(expanded?1050:1370)) || (prefix=="mesh/" && !expanded) || compactGameplay || compactRules || (tab==Adventure && w<(expanded?(g->name=="Logic"?1050:1530):1550)) || (!prefix.isEmpty() && w<(expanded?690:910))) && !button->icon().isNull() && !keepLabel)
                 if(auto *tool=qobject_cast<QToolButton*>(button))tool->setToolButtonStyle(Qt::ToolButtonIconOnly);
         };
         int col=6;
@@ -545,6 +530,18 @@ void SceneRibbon::layoutRibbon() {
             }
             a->setGeometry(col,b || big?3:expanded?row/2+3:3,cw,(big?row*2:row)-2);
             col+=cw+3;
+        }
+        for(int i=0;i<g->selectors.size();++i) {
+            auto *box=g->selectors[i];
+            auto *below=expanded ? g->selectors.value(i+1) : nullptr;
+            int width=box->sizeHint().width();
+            if(below) {
+                width=qMax(width,below->sizeHint().width());
+                below->setGeometry(col,row+3,width,row-2);
+                ++i;
+            }
+            box->setGeometry(col,3,width,row-2);
+            col+=width+3;
         }
         int width=qMax(col+3,expanded?g->caption->sizeHint().width()+12:0);
         g->caption->setVisible(expanded);
@@ -570,9 +567,25 @@ void SceneRibbon::fillMore() {
     for(auto *g:ordered(activeTab())) {
         if(!g->available || !g->panel->isHidden())continue;
         menu->addSection(g->name);
+        for(auto *box:g->selectors) {
+            auto *choices=menu->addMenu(box->accessibleName());
+            choices->setEnabled(box->isEnabled());
+            for(int i=0;i<box->count();++i) {
+                auto *item=choices->addAction(box->itemIcon(i),box->itemText(i),box,[box,i] {
+                    box->setCurrentIndex(i);
+                    emit box->activated(i);
+                });
+                item->setCheckable(true);
+                item->setChecked(box->currentIndex()==i);
+            }
+        }
         for(auto *b:g->buttons) {
             auto *t=qobject_cast<QToolButton*>(b);
-            if(t && t->defaultAction())menu->addAction(t->defaultAction());
+            if(t && t->defaultAction()) {
+                menu->addAction(t->defaultAction());
+                if(t->menu() && t->popupMode()==QToolButton::MenuButtonPopup)
+                    menu->addMenu(t->menu());
+            }
             else if(t && t->menu()) {
                 auto *a=menu->addAction(b->icon(),labelOf(b));
                 a->setMenu(t->menu());a->setEnabled(b->isEnabled());
@@ -593,8 +606,6 @@ void SceneRibbon::keyTips(bool commands) {
         auto *label=new QLabel(c,this);
         label->setStyleSheet("background:#ffe5a0;color:#171c21;border-radius:3px;padding:1px 4px;font-weight:bold");
         label->adjustSize();
-        if(tiles->isVisible() && tiles->isAncestorOf(target) && mode==Expanded)
-            point.ry()-=label->height()+1;
         label->move(target->mapTo(this,point)-QPoint(label->width()/2,0));
         label->show();label->raise();
         hints<<label;
@@ -632,18 +643,11 @@ void SceneRibbon::keyTips(bool commands) {
                 if(tool && tool->menu())tool->showMenu();else b->click();
             });
         };
-        if(tiles->isVisible()) {
-            if(auto *bar=tiles->findChild<QToolBar*>()) {
-                for(auto *a:bar->actions()) {
-                    auto *widget=bar->widgetForAction(a);
-                    if(auto *button=qobject_cast<QToolButton*>(widget))add(button);
-                    else if(auto *box=qobject_cast<QComboBox*>(widget);box && box->isVisible() && box->isEnabled())
-                        badge(box,{box->width()/2,0},QChar('A'+int(keys.size())),[box]{box->setFocus();box->showPopup();});
-                }
-                for(auto *b:bar->findChildren<QToolButton*>(QString(),Qt::FindDirectChildrenOnly))
-                    if(!b->defaultAction() && b->menu())add(b);
-            }
-        } else for(auto *g:ordered(activeTab()))for(auto *b:g->buttons)add(b);
+        for(auto *g:ordered(activeTab())) {
+            for(auto *b:g->buttons)add(b);
+            for(auto *box:g->selectors)if(box->isVisible() && box->isEnabled())
+                badge(box,{box->width()/2,0},QChar('A'+int(keys.size())),[box]{box->setFocus();box->showPopup();});
+        }
         add(more);
         if(keys.isEmpty())tabs->setFocus();
     }

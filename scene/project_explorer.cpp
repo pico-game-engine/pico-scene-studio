@@ -229,6 +229,7 @@ ProjectExplorer::ProjectExplorer(QWidget *parent):QWidget(parent) {
     bar->addWidget(add,1);bar->addWidget(remove,1);bar->addWidget(options);
     auto *menu=new QMenu(add);add->setMenu(menu);
     addAsset=menu->addAction("Add Asset",this,[this]{run("asset",{});});
+    tileAssets=menu->addAction("Asset Library",this,[this]{run("tileAssets",{});});
     for(auto op:{"New level…","New group…"})menu->addAction(op,this,[this,op]{
         command(QString(op).startsWith("New level")?"new":"addGroup",dataOf(tree->currentItem()));
     });
@@ -443,6 +444,7 @@ void ProjectExplorer::load(const QString &project,const QString &file,const Scen
     startRow->setVisible(manifest.isEmpty());
     adventure=!scene.adventure.isEmpty();
     addAsset->setVisible(!adventure && !scene.tiles && !scene.arena);
+    tileAssets->setVisible(scene.tiles && scene.tiles->beatmap.isEmpty());
     add->setToolTip(manifest.isEmpty()?"Add an asset. New levels and groups ask for a project folder first.":"Add to the selected group");
     if(isVisible())populate(inspect(scene,library,flowGraph)["items"].toArray());
 }
@@ -610,6 +612,7 @@ void ProjectExplorer::showMenu(Obj item,QPoint position,bool tab) {
     } else if(level || group || kind=="levels") {
         if(level && !active)option("Open level","open");
         if(tab && opened.size()>1)option("Close tab","close");
+        if(level && active && tileAssets->isVisible())option("Asset Library","tileAssets");
         if(level && active && addAsset->isVisible())option("Add Asset","asset");
         if(standalone) {
             option("Create project from current level…","create");
@@ -633,6 +636,7 @@ void ProjectExplorer::showMenu(Obj item,QPoint position,bool tab) {
         else if(kind=="prefab" && !addAsset->isVisible())menu.addAction("Open a 3D room to insert a prefab")->setEnabled(false);
         else if(kind=="model" && !addAsset->isVisible())option("Show in Project Assets","assets");
         else if(auto label=openLabel(kind);!label.isEmpty())option(label,"open");
+        if(tileAssets->isVisible() && item["type"]=="sprite")option("Open in Asset Library","tileAssets");
         if(kind=="model" && blocked.isEmpty())
             menu.addAction("Create 2D animation…",this,[this,id=item["assetId"].toString()]{
                 sprites::openProjectModel(this,QFileInfo(manifest).absoluteDir(),id);

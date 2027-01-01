@@ -80,6 +80,10 @@ constexpr CommandInfo commands[] = {
     {"merge-vertices","Merge","Merge selected vertices at their center."},
     {"face-from-vertices","Make face","Create a face from the selected vertices."},
     {"pit","Pit","Drag across solid ground to cut a pit, drag a pit to move it or right-click it to restore ground."},
+    {"tile-assets","Asset Library","Toggle the 2D tile library."},
+    {"deselect","Deselect","Put the current brush or selection away."},
+    {"pick-tile","Pick","Select the brush or object at this cell."},
+    {"edit-tile","Edit here","Open the editor for this tile, sprite, pit or actor."},
 };
 static_assert(std::size(commands)==int(C::Count));
 
@@ -93,7 +97,7 @@ const std::array<PieDefinition, int(PieContext::Count)> menus{{
     definition("placement", "City placement", {C::Placement,C::Frame,C::More}, {C::Remove,C::Properties}),
     definition("canvas", "Empty canvas", {C::AddAsset,C::FrameScene,C::Select,C::SceneNodes,C::View,C::More},
                {C::Frame,C::Quad,C::ShowAll,C::UnlockAll}),
-    definition("brushes", "Tile brushes", {C::Floor,C::Wall,C::Gem,C::PlayerStart,C::Pit}, {C::Sprites}),
+    definition("brushes", "Tile brushes", {C::Floor,C::Wall,C::Gem,C::PlayerStart,C::Pit,C::TileAssets,C::PickTile,C::EditTile}, {C::Sprites,C::Deselect}),
     definition("multiple", "Multiple objects", {C::Move,C::TransformGroup,C::Align,C::Distribute,C::Duplicate,C::Isolate,C::Frame,C::More},
                {C::Hide,C::Lock,C::Remove,C::Properties}),
     definition("start", "Player start", {C::Move,C::Rotate,C::Frame,C::ResetDirection,C::Properties}, {}),

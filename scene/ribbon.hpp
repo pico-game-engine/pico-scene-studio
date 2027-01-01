@@ -14,7 +14,7 @@ class QHBoxLayout;
 // share the editor's enabled state, checkmarks, shortcuts and handlers.
 class SceneRibbon final : public QWidget {
   public:
-    enum Tab { Design, Insert, Terrain, City, Gameplay, View, Build, Adventure };
+    enum Tab { Design, Insert, Terrain, City, Gameplay, View, Build, Adventure, TileMap };
     enum Mode { Expanded, Compact, Collapsed };
     struct Group {
         SceneRibbon *ribbon;
@@ -24,6 +24,8 @@ class SceneRibbon final : public QWidget {
         QWidget *panel;
         QList<QAbstractButton *> buttons;
         QSet<QAbstractButton *> large;
+        QList<QComboBox *> selectors;
+        void addSelector(QComboBox *selector);
         bool available=true;
         QToolButton *action(QAction *source,QString label={},QIcon icon={},bool primary=false);
         void add(QAbstractButton *button,bool primary=false);
@@ -33,7 +35,6 @@ class SceneRibbon final : public QWidget {
     Group *group(int tab,QString title);
     QTabBar *tabs;
     QComboBox *view;
-    QWidget *tiles;
     QHBoxLayout *quick;
     QToolButton *problems,*search,*modeButton;
     void finish(const QList<QPointer<QAction>> &commands);
@@ -66,7 +67,7 @@ class SceneRibbon final : public QWidget {
     Mode mode=Expanded;
     bool unfolded=false,tileMode=false,playingTiles=false,ready=false,scheduled=false;
     bool adventureMode=false;
-    int activeTab() const { return adventureMode && tabs->currentIndex()==Design ? Adventure : tabs->currentIndex(); }
+    int activeTab() const { return tileMode && tabs->currentIndex()==Design ? (adventureMode ? Adventure : TileMap) : tabs->currentIndex(); }
     void layoutRibbon();
     void fillMore();
     QList<Group *> ordered(int tab) const;

@@ -232,9 +232,6 @@ class Browser final : public ToolForm {
         QJsonValue data;
         auto error=Store(root).read(item.id,data);
         if (!error.isEmpty()) {detail->setText(error);return;}
-        if (item.kind=="sprite" && !data.isObject()) {
-            detail->setText(item.path+"\nTile artwork · Edit in Game and sprites…");return;
-        }
         use(item,data);
     }
 public:

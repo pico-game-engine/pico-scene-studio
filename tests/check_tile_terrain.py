@@ -67,6 +67,7 @@ def verify(s, work):
     initial = s.call("tiles.inspect")
     original, graph = initial["map"], nodes()
     assert len(original["rows"][0]) == 90
+    assert sum(row.count("6") for row in original["layer0"]) == 1
     wide = s.edit("tiles.edit", width=192, preview=True)["map"]
     assert len(wide["rows"][0]) == 192 and state() == original
     try:

@@ -59,6 +59,7 @@
 #include "viewport.hpp"
 #include "arrange.hpp"
 #include "canvas_panel.hpp"
+#include "dock_extent.hpp"
 #include "appearance.hpp"
 #include "command_strip.hpp"
 #include "ribbon.hpp"
@@ -211,6 +212,7 @@ class Editor : public QMainWindow {
     int breakRow=0;
     QString breakDescription;
     std::function<void(const QString &)> breakCommand;
+    TileCommands tileCommands{this};
     TileWorkspace *tileWorkspace = nullptr;
     king::Workspace *kingWorkspace = nullptr;
     QList<QAction*> adventureCommands;
@@ -222,6 +224,7 @@ class Editor : public QMainWindow {
     QList<QAction *> meshCommands;
     QList<QAction *> hiddenCommands;
     void setUpWorkspace();
+    void showTileLibrary() {if(tileWorkspace)tileWorkspace->openLibrary(project);}
     bool canAddRivals(int count);
     void openNodes();
     void playGame();
@@ -4132,7 +4135,7 @@ void Editor::setUpWorkspace() {
         statusBar()->showMessage("Adventure  ·  F5 plays this room  ·  F7 debugs  ·  F9 plays from the opening");
         return;
     }
-    tileWorkspace = new TileWorkspace(*scene.tiles, [this]{ beforeEdit("edit tile game"); }, this, ribbon->tiles);
+    tileWorkspace = new TileWorkspace(*scene.tiles, [this]{ beforeEdit("edit tile game"); }, this, tileCommands);
     tileWorkspace->projectTools=[this](bool actors){showTileProject(actors);};
     tileWorkspace->editFlight=[this]{nodeEditor->editFlight();};
     tileWorkspace->applyTileDraft=[this](const TileGame &draft,bool commit)->QString {
@@ -4172,7 +4175,10 @@ void Editor::setUpWorkspace() {
     };
     tileWorkspace->refresh();
     connect(new QShortcut(QKeySequence(Qt::Key_Escape), tileWorkspace), &QShortcut::activated,
-            tileWorkspace, &TileWorkspace::stop);
+            tileWorkspace, [this]{
+                if(stop->isEnabled())tileWorkspace->stop();
+                else tileWorkspace->deselect();
+            });
 }
 
 void Editor::bindAudio() {
@@ -4185,6 +4191,11 @@ void Editor::bindAudio() {
 }
 
 void Editor::resetScene() {
+    // Removing the central map temporarily gives its space to the adjacent docks.
+    // Keep the live splitter position even when restoring the previous 3D layout.
+    auto *owner=dock_groups::groupOf(roomsDock);
+    if(!owner)owner=roomsDock;
+    const auto extent=owner && owner->isVisible() && !owner->isFloating() ? owner->size() : QSize();
     if(propertiesPanel) propertiesPanel->resetTarget();
     cutscenePanel->toggleAction()->setChecked(false);
     nodeEditor->cuts->clear();
@@ -4217,6 +4228,9 @@ void Editor::resetScene() {
     refreshList();
     changeMode(Preview::Editing);
     setUpWorkspace();
+    if(!extent.isEmpty()) QTimer::singleShot(0,centralWidget(),[this,owner=QPointer<QDockWidget>(owner),extent] {
+        if(owner && !owner->isFloating())dock_groups::restoreExtent(this,owner,extent);
+    });
     if (!openingFlowLevel) nodeEditor->flowEditor->reset(project);
     nodeEditor->reload();
     nodeEditor->prepareDesigner(true);
@@ -5063,7 +5077,10 @@ QString Editor::manageAsset(const QString &source,const QJsonObject &request,QJs
 void Editor::showProjectAssets(const QString &source,QString preferred) {
     project_assets::browse(this,source,[this,source](const project_assets::Entry &entry,const QJsonValue &data) {
         if (source!=project) return;
-        if (studio_tracker::isSequence(entry.path)) {
+        if (entry.kind=="sprite" && data.isString()) {
+            if(tileWorkspace && scene.tiles->beatmap.isEmpty())tileWorkspace->openLibrary(project,data.toString());
+            else statusBar()->showMessage("Open a tile map to use this artwork.",5000);
+        } else if (studio_tracker::isSequence(entry.path)) {
             audioPanel->open();
             audio->openMidi(QFileInfo(project).absoluteDir().filePath(entry.path),data=="sound");
         } else if (entry.kind=="music" || entry.kind=="sound") {

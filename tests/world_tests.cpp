@@ -226,11 +226,13 @@ int main(int argc, char **argv)
         QWidget toolbar;
         new QVBoxLayout(&toolbar);
         int edits = 0;
-        TileWorkspace workspace(game, [&]{ ++edits; }, nullptr, &toolbar);
+        TileCommands commands(&toolbar);
+        TileWorkspace workspace(game, [&]{ ++edits; }, nullptr, commands);
         workspace.resize(640, 640);
         workspace.show();
         QApplication::processEvents();
         auto *board = workspace.inputTarget();
+        CHECK(workspace.selectBrush({{"slot",1}})["active"].toBool());
         QTest::mousePress(board, Qt::LeftButton, {}, board->rect().center());
         game.resizeMap(32, 32);
         workspace.refresh();

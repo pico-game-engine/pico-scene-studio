@@ -235,6 +235,7 @@ dashboard::Model Editor::dashboardModel(bool capture) {
         assetPage.tasks.append({"Asset Editor","Model, paint, animate and import artwork.",route(cmd.editAsset)});
         assetPage.tasks.append({"Generate Asset…","Start with a procedural model.",route(cmd.generate)});
     } else {
+        if(!beat)assetPage.tasks.append({"Asset Library","Choose a 2D tile brush for the map.",[this]{showTileLibrary();}});
         assetPage.tasks.append({"Game and sprites…","Edit tile art and player frames.",[this]{tileWorkspace->settings();}});
         assetPage.tasks.append({"Beatmap…","Draw four or seven lanes or import a MIDI take.",[this]{tileWorkspace->beatmap();}});
     }

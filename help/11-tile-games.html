@@ -4,18 +4,44 @@
 <body>
 <h1>Paint a 2D tile map and build a collection game</h1>
 <p><a href="66-beat-foundry.html">Play Beat Foundry, draw a rhythm chart and record MIDI taps</a>.</p>
+<h2 id="library">Paint with the 2D Asset Library</h2>
+<ol>
+<li>Open <b>Project → Examples… → Gem Trail</b> and choose <b>Tile Map → Asset Library</b>. Type <b>grass</b> in <b>Search tiles…</b>. Click <b>Grass</b> once. The brush switches to <b>Background</b> and the tile follows your pointer over the map.</li>
+<li>Drag across a few empty floor cells. Release to keep the grassy strip. You can also drag a thumbnail directly onto one cell, then keep painting. To draw over the player or gems, choose <b>Foreground</b>. Artwork alone leaves collision unchanged.</li>
+<li>Click the active thumbnail again, choose <b>Deselect</b> or press <b>Esc</b>. Left-click now picks from the map. Right-click opens the brush pie. Neither click changes the map. Choose <b>Edit → Undo</b> to restore both the cells and any artwork introduced by that stroke.</li>
+</ol>
+<p><img src="images/tile-library.png" width="760" alt="Gem Trail with the 2D Asset Library, a selected grass brush and eight map tiles"></p>
+<p>The library includes 450 tiles in 41 categories. Search by category and name together. For example, type <b>space rocket</b> to find the rocket. Choose <b>All tiles</b> and clear the search to see the whole library.</p>
+<p>Build connected routes with <b>Paths</b>, <b>Rivers</b>, <b>Pipes</b>, <b>Roads</b>, <b>Rails</b>, <b>Hedges</b>, <b>Bridges</b>, <b>Walls</b>, <b>Tubes</b>, <b>Cables</b>, <b>Magma</b> and <b>Ropes</b>. Letters show which edges connect. For example, <b>Path NE</b> joins the top and right edges. In asset projects, <b>Project</b> also lists saved 8 × 8 artwork. Painting copies the pixels into this level. The original stays available to other levels.</p>
+<h2 id="slots">Assign artwork to a slot</h2>
+<ol>
+<li>Find <b>Rocket</b> in the <b>Space</b> category. Drag its thumbnail onto the number <b>3</b> under <b>Map tiles · 8 slots</b>. From the keyboard, focus Rocket, press <b>Shift+F10</b> or <b>Menu</b> and choose <b>Assign to slot… → Tile 3</b>.</li>
+<li>An unused blank or default slot updates immediately. If the slot already has artwork or references, check the affected cells. Choose <b>Replace tile</b> to update every use or <b>Cancel</b> to leave the slot alone. This can change projectiles, composite parts and scenery restored by a pit.</li>
+<li>Tile 3 now shows the rocket and is ready to paint. The assignment leaves cell numbers unchanged. Paint a cell, then choose <b>Edit → Undo</b> once to undo the stroke and again to undo the assignment.</li>
+</ol>
+<p>Each level has eight tile slots shared by Background and Foreground. The 450 library tiles are available to every level. Actors, player frames and gem frames have separate artwork. Click a numbered tile to paint with that exact slot or drag it to the map. Right-click it or press <b>Menu</b> or <b>Shift+F10</b> and choose <b>Edit Tile 3 in Game and sprites…</b> for Tile 3. Click <b>OK</b> to update every use, or <b>Cancel</b> to keep the artwork. Use <b>Game and sprites…</b> to draw your own tiles.</p>
+<p>Studio reuses matching artwork and fills unused blank or default slots first. If all eight are occupied, click the new tile, choose a slot and check the number of affected cells. Choose <b>Use slot</b> and paint to replace its artwork everywhere, including other uses such as projectiles. Press <b>Esc</b> before painting to leave the slot alone. Right-drag erases cells and keeps the slot artwork.</p>
+<p>Maps open with no brush. Use <b>Enter</b> in search to focus the results and <b>Enter</b> again to choose a tile. Hide the library to keep the brush and search. <b>Gameplay → Asset Library</b> and <b>Project Explorer → Add → Asset Library</b> reopen the same Tools tab. See <a href="51-mcp.html#tile-library">tile brushes through MCP</a>.</p>
+<h2 id="pick">Pick a brush or select an actor</h2>
+<ol>
+<li>Open <b>Gem Trail</b>. Press <b>Esc</b> to deselect. Click a wall. <b>Wall</b> lights up in <b>Brushes</b>. Only the next stroke paints.</li>
+<li>Press <b>Esc</b> again and click a gem or the player. Studio selects <b>Gem</b> or <b>Player start</b>. Click a painted tile with no brush to select its layer and numbered slot. A plain floor selects <b>Floor</b>.</li>
+<li>In <b>Gem Patrol</b>, click Scout with no brush. The cell is outlined, <b>Actors</b> lights up and the status bar names Scout. Use <b>Shift + right-click</b> to edit that actor. Selecting an actor or a composite never paints copies.</li>
+</ol>
+<p>With the canvas focused, press <b>I</b> to pick under the pointer even while painting tools are selected, or <b>1–8</b> for a numbered slot. Actors and composites take priority, then pits, foreground art, gameplay marks and background art. Choose <b>Collision</b>, deselect, then pick a hatched cell to select collision through artwork.</p>
+<p>Right-click with no brush or press <b>B</b> to open the <a href="17-pie-menus.html#brushes">brush pie</a>. <b>Pick</b> selects a cell and <b>Edit here</b> opens the matching editor where available. <b>Shift + right-click</b>, <b>Menu</b> and <b>Shift+F10</b> open the editor directly over art, actors or pits, and the pie on plain ground. With a brush active, right-drag erases. Press <b>Esc</b> during a stroke to cancel it, then again to deselect.</p>
 <h2 id="navigate">Zoom and pan the Tile Map</h2>
 <ol>
 <li>Open <b>Project → Examples… → Honeybound</b>. Point at the bear or a pit and scroll up to zoom in. Scroll down to zoom out. The tile under the pointer stays in place.</li>
-<li>Hold the middle mouse button and drag the map to inspect another part of the course. Try a left drag to paint, then press <b>Esc</b> before releasing to cancel the stroke. Finish or cancel a stroke before moving the view.</li>
+<li>Hold the middle mouse button and drag the map to inspect another part of the course. Choose <b>Wall</b>. Try a left drag to paint, then press <b>Esc</b> before releasing to cancel the stroke. Finish or cancel a stroke before moving the view.</li>
 <li>Choose <b>Tile Map → Display → Full Map</b> or press <b>Home</b> to see the whole course again. <b>Zoom In</b> and <b>Zoom Out</b> in the same menu zoom around the center.</li>
 </ol>
-<p>With the canvas focused, use <b>+</b> and <b>−</b> to zoom and the <b>arrow keys</b> to look around. Navigation leaves the scene, Undo history and Play camera unchanged. Right-drag still erases. Shift + right-click or Shift+F10 still opens editing choices for the tile under the pointer.</p>
+<p>With the canvas focused, use <b>+</b> and <b>−</b> to zoom and the <b>arrow keys</b> to look around. Navigation leaves the scene, Undo history and Play camera unchanged. With a brush active, right-drag still erases. Shift + right-click or Shift+F10 opens editing choices for the tile under the pointer.</p>
 <p><img src="images/tile-map-zoom.png" width="760" alt="Clover Hollow zoomed in for tile editing in Studio"></p>
 <h2>Preview and cancel a brush stroke</h2>
 <ol>
-<li>Open <b>Project → Examples… → Gem Trail</b>. Move the brush across the map. Mint marks an available cell. Red explains a protected start or patrol route.</li>
-<li>Drag with the left button to paint, or the right button to erase. Press <b>Esc</b> before releasing to discard the entire preview. <b>Shift+right-click</b> still opens the brush menu.</li>
+<li>Open <b>Project → Examples… → Gem Trail</b>. Choose <b>Wall</b> and move the brush across the map. Mint marks an available cell. Red explains a protected start or patrol route.</li>
+<li>Drag with the left button to paint, or the right button to erase. Press <b>Esc</b> before releasing to discard the entire preview. Press <b>B</b> for the brush pie.</li>
 <li>Repeat the stroke and release. An amber border marks the last cell. One <b>Undo</b> restores the previous map. <b>Redo</b> puts the stroke back.</li>
 </ol>
 <p><a href="43-audio-studio.html">Compose music and sound effects in Audio Studio</a> and add them to the scene.</p>
@@ -145,7 +171,7 @@
 </ol>
 <h2>Change the route</h2>
 <ol>
-<li>Choose <b>Wall</b> from the brush strip or focus the map and press <b>Shift+F10</b> or the <b>Menu</b> key to open the brush pie. <b>Shift</b> + right-click opens the pie on an empty cell. Over an actor, the same shortcut opens its editor. Left-drag across a few floor tiles to build a barrier. A fast stroke fills the cells between pointer positions through the release tile. Right-click a wall to turn it back into floor. <b>Edit → Undo</b> reverses a whole brush stroke.</li>
+<li>Choose <b>Wall</b> in <b>Brushes</b> or focus the map and press <b>B</b> to open the brush pie. <b>Shift</b> + right-click opens the pie on an empty cell. Over an actor, the same shortcut opens its editor. Left-drag across a few floor tiles to build a barrier. A fast stroke fills the cells between pointer positions through the release tile. Right-click a wall to turn it back into floor. <b>Edit → Undo</b> reverses a whole brush stroke.</li>
 <li>Choose <b>Gem</b> and click an empty tile beside the player. The gem count increases. Choose <b>Player start</b> and click a different floor tile to move the spawn. The old start becomes floor.</li>
 <li>Leave a path from the start to each gem. Press <b>F5</b>. If a gem is unreachable, the editor tells you how many are cut off. Right-drag through the barrier to open a passage and try again. Players can walk up, down, left and right.</li>
 </ol>

@@ -4,7 +4,11 @@
 #include <QDialog>
 #include <QWidget>
 #include <functional>
+#include <QPointer>
 class TileBoard;
+class QComboBox;
+class QActionGroup;
+class TileLibrary;
 namespace cutscene { struct Playback; }
 QWidget *tileCutPreview(TileGame &game,QWidget *parent);
 void scrubTileCut(QWidget *view,const cutscene::Playback &sequence,int at);
@@ -13,9 +17,19 @@ struct PlayDebugger;
 class QLabel;
 class QMenu;
 
+// The ribbon persists across levels. Each workspace connects the same controls
+// to the current map and owns only its document-specific handlers.
+struct TileCommands {
+    explicit TileCommands(QWidget *parent);
+    QActionGroup *group;
+    QAction *clear,*editTile,*display,*sprites=nullptr,*actors=nullptr,*assets=nullptr;
+    QComboBox *layers,*tiles;
+    QMenu *pits;
+};
+
 class TileWorkspace : public QWidget {
   public:
-    TileWorkspace(TileGame &game, std::function<void()> beforeEdit, QWidget *parent, QWidget *commandHost);
+    TileWorkspace(TileGame &game, std::function<void()> beforeEdit, QWidget *parent, TileCommands &commands);
     void refresh();
     void togglePlay();
     QWidget *inputTarget() const;
@@ -39,7 +53,14 @@ class TileWorkspace : public QWidget {
     void separatePlay();
     void stop();
     std::function<void(const QString &, bool, bool, const QString &)> controlsChanged;
-    void settings();
+    void settings(int frame=-1);
+    void openLibrary(const QString &project,const QString &preferred={});
+    QJsonObject brushState() const;
+    QJsonObject selectBrush(const QJsonObject &request,bool preview=false);
+    void deselect();
+    QJsonObject assignTile(const QJsonObject &request,bool preview=false);
+    QJsonObject pickCell(QPoint cell,bool preview=false);
+    bool editingMap() const;
     void beatmap();
     void actors(int index=-1);
     void composite(QString use={},QString source={},QString member={});
@@ -51,11 +72,16 @@ class TileWorkspace : public QWidget {
     QJsonArray actorPositions() const;
   private:
     void syncControls();
+    void syncLibrary();
+    QPointer<TileLibrary> library;
+    QComboBox *layers, *tiles;
+    QActionGroup *group;
+    QAction *noBrush;
     TileGame &game;
     std::function<void()> beforeEdit;
     TileBoard *board, *separate = nullptr;
     QDialog *window = nullptr;
-    QWidget *tools;
+    TileCommands &commands;
     QLabel *separateHint = nullptr;
 };
 

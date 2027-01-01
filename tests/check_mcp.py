@@ -1152,6 +1152,59 @@ def integer_routes(folder, edit):
     edit("project.create_level", name="Reuse")
     blank = call("tiles.inspect")
     assert blank["gems"] == 0 and blank["map"]["plain"] and not blank["goalText"]
+    catalog = call("tiles.inspect", library=True)
+    builtins = [row for row in catalog["library"] if row["category"] != "Project"]
+    assert len(builtins) == len({row["pixels"] for row in builtins}) == 450
+    assert any(row["name"] == "Rocket" and row["category"] == "Space" for row in builtins)
+    grass = next(row for row in builtins if row["name"] == "Grass")
+    assert len(catalog["mapTiles"]) == 8 and not catalog["brush"]["active"]
+    assert call("studio.panels", panel="tileAssets", open=True)["panels"]["tileAssets"]
+    assert not call("studio.panels", panel="tileAssets", toggle=True)["panels"]["tileAssets"]
+    rocket = next(row for row in builtins if row["name"] == "Rocket")
+    slot = dict(slot=3, pixels=rocket["pixels"])
+    plan = edit("tiles.edit", assign=slot, preview=True)
+    assert plan["changed"] and not plan["requiresReview"] and call("tiles.inspect") == blank
+    assert edit("tiles.edit", assign=slot)["brush"]["slot"] == 3
+    saved = call("tiles.inspect", library=True)
+    assert saved["mapTiles"][2]["cells"] == 0 and saved["mapTiles"][2]["pixels"] == slot["pixels"]
+    swap = dict(slot=3, pixels=grass["pixels"])
+    assert edit("tiles.edit", assign=swap, preview=True)["requiresReview"]
+    call("tiles.edit", True, revision=saved["revision"], assign=swap)
+    call("tiles.edit", True, revision=saved["revision"], assign=dict(slot=0,pixels=slot["pixels"]))
+    assert call("tiles.inspect", library=True)["mapTiles"] == saved["mapTiles"]
+    assert edit("tiles.edit", assign=dict(**swap,replace=True))["brush"]["pixels"] == grass["pixels"]
+    edit("studio.undo")
+    assert call("tiles.inspect", library=True)["mapTiles"] == saved["mapTiles"]
+    edit("studio.undo")
+    assert call("tiles.inspect")["map"] == blank["map"]
+    assert edit("tiles.edit", brush=dict(mark="#"))["brush"]["mark"] == "#"
+    assert edit("tiles.edit", brush=dict(pick=blank["start"]), preview=True)["brush"]["mark"] == "P"
+    assert call("tiles.inspect", library=True)["brush"]["mark"] == "#"
+    assert edit("tiles.edit", brush=dict(pick=blank["start"]))["brush"]["mark"] == "P"
+    edit("tiles.edit", brush=dict(active=False))
+    catalog = call("tiles.inspect", library=True)
+    call("tiles.edit", True, revision=catalog["revision"], brush=dict(pick=[-1,0]))
+    blank = call("tiles.inspect")
+    choice = dict(pixels=grass["pixels"], layer="Foreground")
+    preview = edit("tiles.edit", brush=choice, preview=True)["brush"]
+    assert preview["pending"] and preview["slot"] == 1
+    assert call("tiles.inspect", library=True)["brush"] == catalog["brush"]
+    call("tiles.edit", True, revision=catalog["revision"], brush=dict(slot=9))
+    call("tiles.edit", True, revision=catalog["revision"], brush=dict(pixels="invalid"))
+    assert edit("tiles.edit", brush=choice)["brush"] == preview
+    assert call("tiles.inspect", library=True)["brush"] == preview
+    assert not edit("tiles.edit", brush=dict(active=False))["brush"]["active"]
+    assert call("tiles.inspect") == blank
+    stroke = dict(sprites=[dict(frame=10, pixels=grass["pixels"])],
+                  strokes=[dict(layer="Foreground", mark="1", x=1, y=1)])
+    painted = edit("tiles.edit", preview=True, **stroke)
+    assert call("tiles.inspect") == blank
+    assert edit("tiles.edit", **stroke)["map"] == painted["map"]
+    assert call("tiles.inspect", library=True)["mapTiles"][0]["cells"] == 1
+    picked = edit("tiles.edit", brush=dict(pick=[1,1]))["brush"]
+    assert picked["slot"] == 1 and picked["layer"] == "Foreground"
+    edit("studio.undo")
+    assert call("tiles.inspect")["map"] == blank["map"]
     x, y = blank["start"]
     edit("tiles.edit", strokes=[dict(layer="Gameplay", mark="*", x=x + 3, y=y)])
     edit(

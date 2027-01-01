@@ -62,6 +62,7 @@ void Editor::projectAction(QString action,QJsonObject item) {
     }
     if(action=="openFile"){openFile->trigger();return;}
     if(action=="asset"){openLibrary();return;}
+    if(action=="tileAssets" && !item.contains("assetId")){showTileLibrary();return;}
     if(project.isEmpty() && (action=="create" || action=="new" || action=="addGroup")) {
         newProject(true);
         if(project.isEmpty() || action=="create")return;
@@ -140,7 +141,9 @@ void Editor::projectAction(QString action,QJsonObject item) {
         QJsonValue data;
         auto issue=project_assets::Store(root).read(item["assetId"].toString(),data);
         if(!issue.isEmpty()){warn(issue);return;}
-        if(kind=="music" || kind=="sound") {
+        if(tileWorkspace && scene.tiles->beatmap.isEmpty() && item["type"]=="sprite" && data.isString())
+            tileWorkspace->openLibrary(project,data.toString());
+        else if(kind=="music" || kind=="sound") {
             audio->openTrack({data.toString(),kind=="sound"});audioPanel->open();
         } else if(kind=="model" && !tileWorkspace && !scene.arena) {
             Asset asset;

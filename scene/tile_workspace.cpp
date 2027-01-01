@@ -1,4 +1,6 @@
 #include "tile_sprite.hpp"
+#include "tile_library.hpp"
+#include <QDragEnterEvent>
 #include "tile_combat.hpp"
 #include "tool_form.hpp"
 #include "rhythm.hpp"
@@ -23,7 +25,7 @@
 #include <QCursor>
 #include <QPaintEvent>
 #include "pie_menu.hpp"
-#include <QToolBar>
+#include <QShortcut>
 #include <QActionGroup>
 #include "viewport_shading.hpp"
 #include <QToolButton>
@@ -270,8 +272,15 @@ class TileBoard : public QWidget {
             if(single)menu->addAction("Edit actor · "+source.actors[i].name,this,[this,i]{editActor(i);});
             menu->popup(mapToGlobal(pixel));return;
         }
-        if(i>=0 && editActor) editActor(i);
-        else brushPie(mapToGlobal(mapRect().contains(pixel)?pixel:mapRect().center()));
+        if(i>=0 && editActor) {editActor(i);return;}
+        const auto pt=cellAt(pixel);
+        if(pt.x()>=0) {
+            auto *owner=static_cast<TileWorkspace*>(parentWidget());
+            const auto hit=owner->pickCell(pt,true);
+            if(hit.contains("slot")) {owner->settings(hit["slot"].toInt()+9);return;}
+            if(hit["mark"]=="P" || hit["mark"]=="*") {owner->settings(hit["mark"]=="P"?0:2);return;}
+        }
+        brushPie(mapToGlobal(mapRect().contains(pixel)?pixel:mapRect().center()));
     }
     QJsonArray actorPositions() const {
         QJsonArray result;
@@ -345,7 +354,34 @@ class TileBoard : public QWidget {
             clipFrame=std::clamp(seq[elapsed/rate].digitValue()-1,0,7);
         } else clipFrame=-1;
     }
-    char brush='#';
+    char brush=0;
+    bool armed=false;
+    QString pendingArt,selectedArt,selectedActor;
+    std::optional<QPoint> pickOrigin,selectedCell;
+    QPoint cellAt(QPoint pixel) const {
+        const auto map=mapRect();
+        if(!map.contains(pixel))return {-1,-1};
+        const auto d=pixel-map.topLeft();
+        const int unit=map.width()/source.rows.first().size();
+        return {d.x()/unit,d.y()/unit};
+    }
+    QPoint shortcutPoint() const {
+        auto pos=mapFromGlobal(QCursor::pos());
+        if(mapRect().contains(pos) && rect().contains(pos))return pos;
+        if(selectedCell) {
+            const int unit=mapRect().width()/source.rows.first().size();
+            return mapRect().topLeft()+*selectedCell*unit+QPoint(unit/2,unit/2);
+        }
+        return rect().intersected(mapRect()).center();
+    }
+    void resetBrush() {
+        cancelStroke();
+        armed=false;
+        pendingArt.clear();
+        selectedArt.clear();
+        selectedActor.clear();
+        selectedCell.reset();
+    }
     ViewportShading shading = ViewportShading::Textured;
     std::function<void()> record, edited, modeChanged;
     std::function<void(bool)> levelEnded;
@@ -487,8 +523,11 @@ class TileBoard : public QWidget {
         if(!session.beatmap.isEmpty() && mode==Walking)return beat.lanes==7?"Arrows, 9, letter O and zero · Hold long notes":"Match the arrows on the gold line · Hold long notes";
         switch (mode) {
         case Editing:
+            if(!selectedActor.isEmpty())return selectedActor+" selected · Actors to edit · Esc deselects · Right-click for brush pie";
+            if(!armed)return "Left-click picks · Right-click or B opens brush pie · 1–8 select tiles · Shift+right-click edits · Middle-drag pans";
+            if(!pendingArt.isEmpty())return QString("Tile %1 · Paint to use this artwork · Esc deselects · Right-drag erases").arg(tileId);
             if(!layer && brush=='!')return "Pit · Drag across ground to cut · Drag a pit to move · Right-click to restore · Esc cancels";
-            return "Wheel zooms · Middle-drag pans · Home fits · Drag to paint or move · Right-drag erases · Esc cancels · Shift + right-click or Shift+F10 to edit";
+            return "Wheel zooms · Middle-drag pans · Home fits · Drag to paint or move · Right-drag erases · Esc cancels or deselects · Shift + right-click or Shift+F10 to edit";
         case Title: return "Enter to start";
         case Walking:
             if(!state.controls.bindings.isEmpty() || !state.controls.project.isEmpty()) {
@@ -1056,7 +1095,12 @@ class TileBoard : public QWidget {
         const int unit=map.width()/source.rows.first().size();
         auto box=[=](QPoint cell){return QRect(map.topLeft()+cell*unit,QSize(unit,unit)).adjusted(1,1,-1,-1);};
         if(selectedCell && map.contains(box(*selectedCell)))canvas_feedback::border(p,box(*selectedCell));
-        if(!pointer)return;
+        if(dropCell) {
+            canvas_feedback::destination(p,box(*dropCell),true,dropIssue.isEmpty());
+            if(!dropIssue.isEmpty())canvas_feedback::hint(p,rect(),box(*dropCell).center(),dropIssue,false);
+            return;
+        }
+        if(!pointer || (!armed && moving.isEmpty()))return;
         if(!map.contains(*pointer)) {
             if(painting)canvas_feedback::hint(p,rect(),*pointer,"Move inside the map",false);
             return;
@@ -1064,6 +1108,12 @@ class TileBoard : public QWidget {
         const auto pos=*pointer-map.topLeft();
         const QPoint cell(pos.x()/unit,pos.y()/unit);
         const auto issue=brushIssue(cell);
+        if(!painting && issue.isEmpty() && (layer==1 || layer==2)) {
+            p.save();
+            p.setOpacity(.75);
+            sprite(p,box(cell),pendingArt.isEmpty()?tile_library::pixels(source,tileId):pendingArt);
+            p.restore();
+        }
         canvas_feedback::destination(p,box(cell),true,issue.isEmpty());
         if(!issue.isEmpty())canvas_feedback::hint(p,rect(),*pointer,issue,false);
         else if(pitStart && !pitReview.isEmpty())canvas_feedback::hint(p,rect(),*pointer,pitReview,true);
@@ -1073,9 +1123,67 @@ class TileBoard : public QWidget {
         }
     }
     void cancelStroke() {
-        pitStart.reset();pitReview.clear();moving.clear();moveIssue.clear();
+        pickOrigin.reset();pitStart.reset();pitReview.clear();moving.clear();moveIssue.clear();
         painting.reset();baseMap={};previous.reset();pointer.reset();
         stroke=false;strokeButton=Qt::NoButton;update();
+    }
+    const tile_library::Drag *tileDrag(const QDropEvent *e) const {
+        auto *drag=dynamic_cast<const tile_library::Drag*>(e->mimeData());
+        if(!drag || drag->owner!=parentWidget() || !canNavigate() || !tile_library::valid(drag->art))return nullptr;
+        if(drag->slot && (drag->slot<1 || drag->slot>8 || tile_library::pixels(source,drag->slot)!=drag->art))return nullptr;
+        return drag;
+    }
+    void dragEnterEvent(QDragEnterEvent *e) override {
+        if(tileDrag(e))e->acceptProposedAction();
+    }
+    void dragMoveEvent(QDragMoveEvent *e) override {
+        dropCell.reset();
+        if(dropTile(e,false))e->acceptProposedAction();
+        else e->ignore();
+        update();
+    }
+    void dragLeaveEvent(QDragLeaveEvent *) override {
+        dropCell.reset();
+        update();
+    }
+    void dropEvent(QDropEvent *e) override {
+        dropCell.reset();
+        update();
+        if(dropTile(e,true))e->acceptProposedAction();
+    }
+    bool dropTile(QDropEvent *e,bool commit) {
+        const auto *drag=tileDrag(e);
+        const auto pixel=e->position().toPoint();
+        const auto map=mapRect();
+        if(!drag || !map.contains(pixel))return false;
+        const int unit=map.width()/source.rows.first().size();
+        const auto d=pixel-map.topLeft();
+        const QPoint cell(d.x()/unit,d.y()/unit);
+        const int paintLayer=layer==2?2:1;
+        if(!commit)dropCell=cell;
+        dropIssue=tilePaintIssue(source,paintLayer,cell.x(),cell.y(),'1');
+        if(paintLayer==2 && source.linkedTile(cell))dropIssue="Move or ungroup the composite first.";
+        if(!dropIssue.isEmpty())return false;
+        auto *owner=static_cast<TileWorkspace*>(parentWidget());
+        QJsonObject choice=drag->slot?QJsonObject{{"slot",drag->slot}}:QJsonObject{{"pixels",drag->art}};
+        if(!drag->slot && pendingArt==drag->art) {
+            choice["slot"]=tileId;
+            choice["replace"]=true;
+        }
+        const auto result=owner->selectBrush(choice,!commit);
+        if(result.contains("error")) {
+            dropIssue="No free slots. Click the tile to choose a replacement.";
+            return false;
+        }
+        if(commit) {
+            setFocus();
+            strokeButton=Qt::LeftButton;
+            painting=source;
+            baseMap=source.json();
+            paintTile(pixel);
+            completeStroke();
+        }
+        return true;
     }
     void leaveEvent(QEvent *) override {pointer.reset();update();}
     void wheelEvent(QWheelEvent *e) override {
@@ -1103,10 +1211,15 @@ class TileBoard : public QWidget {
         if (brushPie && e->button()==Qt::RightButton && e->modifiers().testFlag(Qt::ShiftModifier)) {
             contextAt(e->pos()); return;
         }
+        if(!armed && e->button()==Qt::RightButton && brushPie) {
+            brushPie(e->globalPosition().toPoint());
+            return;
+        }
         if ((e->button()!=Qt::LeftButton && e->button()!=Qt::RightButton) || !mapRect().contains(e->pos()))return;
+        if(!armed && e->button()==Qt::LeftButton)pickOrigin=e->pos();
         setFocus();
         strokeButton=e->button();
-        if(!layer && brush=='!') {
+        if(armed && !layer && brush=='!') {
             const auto d=e->pos()-mapRect().topLeft();
             int unit=mapRect().width()/source.rows.first().size();
             pitStart=QPoint(d.x()/unit,d.y()/unit);
@@ -1120,6 +1233,7 @@ class TileBoard : public QWidget {
                 grab=QPoint(d.x()/unit,d.y()/unit)-TileGame::offset(source.uses.value(moving));
             }
         }
+        if(!armed && moving.isEmpty())return;
         painting=source;
         baseMap=source.json();
         pointer=e->pos();
@@ -1153,8 +1267,20 @@ class TileBoard : public QWidget {
     }
     void mouseReleaseEvent(QMouseEvent *e) override {
         if(e->button()==Qt::MiddleButton) {endPan();return;}
+        if(pickOrigin && e->button()==Qt::LeftButton) {
+            const auto cell=cellAt(e->pos());
+            if(cell==cellAt(*pickOrigin) && (e->pos()-*pickOrigin).manhattanLength()<QApplication::startDragDistance()) {
+                cancelStroke();
+                static_cast<TileWorkspace*>(parentWidget())->pickCell(cell);
+                return;
+            }
+            pickOrigin.reset();
+        }
         if(!painting || e->button()!=strokeButton)return;
         if(pitStart || previous || !moving.isEmpty())paintTile(e->pos());
+        completeStroke();
+    }
+    void completeStroke() {
         if(stroke && source.json()==baseMap && painting->json()!=baseMap) {
             if(pitStart || !moving.isEmpty()) {
                 applyTileDraft(*painting,true);
@@ -1169,7 +1295,7 @@ class TileBoard : public QWidget {
     }
     void contextMenuEvent(QContextMenuEvent *e) override {
         if (mode == Editing && brushPie && e->reason() == QContextMenuEvent::Keyboard) {
-            contextAt(mapFromGlobal(QCursor::pos()));
+            contextAt(shortcutPoint());
             e->accept();
         } else QWidget::contextMenuEvent(e);
     }
@@ -1199,8 +1325,22 @@ class TileBoard : public QWidget {
                 }
             }
         }
-        if(painting && (e->type()==QEvent::Hide || e->type()==QEvent::WindowDeactivate))cancelStroke();
-        if(painting && (e->type()==QEvent::ShortcutOverride || e->type()==QEvent::KeyPress) &&
+        if((painting || pickOrigin) && (e->type()==QEvent::Hide || e->type()==QEvent::WindowDeactivate))cancelStroke();
+        if(brushPie && canNavigate() && !pickOrigin && (e->type()==QEvent::ShortcutOverride || e->type()==QEvent::KeyPress)) {
+            auto *key=static_cast<QKeyEvent*>(e);
+            const int k=key->key();
+            if(!(key->modifiers() & ~Qt::KeypadModifier) && (k==Qt::Key_B || k==Qt::Key_I || (k>=Qt::Key_1 && k<=Qt::Key_8))) {
+                if(e->type()==QEvent::KeyPress && !key->isAutoRepeat()) {
+                    auto *owner=static_cast<TileWorkspace*>(parentWidget());
+                    if(k==Qt::Key_B)brushPie(mapToGlobal(shortcutPoint()));
+                    else if(k==Qt::Key_I)owner->pickCell(cellAt(shortcutPoint()));
+                    else owner->selectBrush({{"slot",k-Qt::Key_0}});
+                }
+                e->accept();
+                return true;
+            }
+        }
+        if((painting || pickOrigin) && (e->type()==QEvent::ShortcutOverride || e->type()==QEvent::KeyPress) &&
            static_cast<QKeyEvent*>(e)->key()==Qt::Key_Escape) {
             if(e->type()==QEvent::KeyPress)cancelStroke();
             e->accept();
@@ -1227,7 +1367,7 @@ class TileBoard : public QWidget {
     void keyPressEvent(QKeyEvent *e) override {
         if (mode == Editing && brushPie && (e->key() == Qt::Key_Menu ||
             (e->key() == Qt::Key_F10 && e->modifiers() == Qt::ShiftModifier))) {
-            if (!e->isAutoRepeat()) contextAt(mapFromGlobal(QCursor::pos()));
+            if (!e->isAutoRepeat()) contextAt(shortcutPoint());
             e->accept();
             return;
         }
@@ -1492,12 +1632,19 @@ class TileBoard : public QWidget {
         const int steps = std::max({1, std::abs(delta.x()), std::abs(delta.y())});
         for (int i = 1; i <= steps; ++i) {
             const QPoint point = from + delta * (double(i)/steps);
+            if(!stroke && !pendingArt.isEmpty() && strokeButton==Qt::LeftButton &&
+               brushIssue(point).isEmpty()) {
+                painting->initArt();
+                painting->art[5+tileId]=pendingArt;
+                stroke=true;
+            }
             paintTileCell(*painting,layer,point.x(),point.y(),mark(),[this]{stroke=true;});
         }
     }
     std::optional<TileGame> painting;
     QJsonObject baseMap;
-    std::optional<QPoint> selectedCell,pointer;
+    std::optional<QPoint> pointer,dropCell;
+    QString dropIssue;
     double editCell=0;
     QPoint editOffset;
     std::optional<QPoint> panFrom;
@@ -1683,12 +1830,58 @@ void openPitTool(TileWorkspace *workspace, TileBoard *board, TileGame &game, int
 }
 }
 
-TileWorkspace::TileWorkspace(TileGame &game, std::function<void()> beforeEdit, QWidget *parent, QWidget *commandHost)
-    : QWidget(parent), game(game), beforeEdit(std::move(beforeEdit)) {
+TileCommands::TileCommands(QWidget *parent) {
+    group=new QActionGroup(parent);
+    group->setExclusionPolicy(QActionGroup::ExclusionPolicy::ExclusiveOptional);
+    auto brush=[&](QString name,char mark,QString tip) {
+        auto *action=new QAction(studio_icons::commandIcon(name),name,group);
+        action->setData(QString(QChar(mark)));
+        action->setToolTip(tip);
+        action->setCheckable(true);
+    };
+    brush("Floor",'.',"Paint walkable floor on Gameplay.");
+    brush("Wall",'#',"Paint solid walls on Gameplay.");
+    brush("Gem",'*',"Place gems on Gameplay.");
+    brush("Player start",'P',"Move the player start on Gameplay.");
+    brush("Pit",'!',"Drag on ground to cut a pit, drag a pit to move it or right-click to restore ground. Shift+right-click edits.");
+    pits=new QMenu("Pit tools",parent);
+    layers=new QComboBox(parent);
+    layers->setAccessibleName("Paint layer");
+    layers->setToolTip("Choose a paint layer. Tile brushes use Background or Foreground.");
+    layers->addItems({"Gameplay","Background","Foreground","Collision"});
+    tiles=new QComboBox(parent);
+    tiles->setAccessibleName("Tileset");
+    for(int i=1;i<=8;i++)tiles->addItem(QString("Tile %1").arg(i));
+    tiles->setPlaceholderText("No tile");
+    tiles->setToolTip("Choose a map tile. Right-click or Shift+F10 to edit its saved artwork.");
+    editTile=new QAction("Edit tile in Game and sprites…",tiles);
+    tiles->addAction(editTile);
+    tiles->setContextMenuPolicy(Qt::ActionsContextMenu);
+    for(auto key:{QKeySequence(Qt::Key_Menu),QKeySequence("Shift+F10")}) {
+        auto *shortcut=new QShortcut(key,tiles);
+        shortcut->setContext(Qt::WidgetShortcut);
+        QObject::connect(shortcut,&QShortcut::activated,tiles,[box=tiles,edit=editTile]{
+            if(box->currentIndex()<0)return;
+            auto *menu=new QMenu(box);
+            menu->setAttribute(Qt::WA_DeleteOnClose);
+            menu->addAction(edit);
+            menu->popup(box->mapToGlobal(box->rect().bottomLeft()));
+        });
+    }
+    clear=new QAction(studio_icons::glyph(studio_icons::Mark::Close),"Deselect",parent);
+    clear->setToolTip("Deselect (Esc). Left-click to pick. Right-click for the brush pie.");
+    display=new QAction(studio_icons::commandIcon("Display"),"Display",parent);
+    display->setToolTip("Zoom with the wheel, pan with middle-drag or press Home for Full Map. Change shading.");
+    display->setMenu(new QMenu(parent));
+}
+
+TileWorkspace::TileWorkspace(TileGame &game, std::function<void()> beforeEdit, QWidget *parent, TileCommands &controls)
+    : QWidget(parent), game(game), beforeEdit(std::move(beforeEdit)), commands(controls) {
     auto *outer=new QVBoxLayout(this);
     outer->setContentsMargins(0,0,0,0);
     board=new TileBoard(game,this); outer->addWidget(board);
     board->setObjectName("TileBoard");
+    board->setAcceptDrops(true);
     applyTileDraft=[this](const TileGame &draft,bool commit) {
         if(commit && draft.json()!=this->game.json()){this->beforeEdit();this->game=draft;}
         return QString();
@@ -1697,89 +1890,86 @@ TileWorkspace::TileWorkspace(TileGame &game, std::function<void()> beforeEdit, Q
     board->editComposite=[this](QString name){composite(name);};
     board->editActor=[this](int i){actors(i);};
     board->editPit=[this](int index){openPitTool(this,board,this->game,index,[this]{refresh();});};
-    auto *brushes = new QToolBar("Tile brushes", commandHost);
-    brushes->setObjectName("TileBrushes");
-    brushes->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-    brushes->setIconSize({16,16});
-    commandHost->layout()->addWidget(brushes);
-    connect(this, &QObject::destroyed, brushes, [brushes] { delete brushes; });
-    tools=brushes;
-    auto *group=new QActionGroup(brushes);
-    QHash<PieCommand, QAction *> pieActions;
-    struct Brush { PieCommand command; const char *label; char tile; };
-    for (auto brush : {Brush{PieCommand::Floor,"Floor",'.'}, {PieCommand::Wall,"Wall",'#'},
-                       {PieCommand::Gem,"Gem",'*'}, {PieCommand::PlayerStart,"Player start",'P'}, {PieCommand::Pit,"Pit",'!'}}) {
-        auto *action=brushes->addAction(studio_icons::commandIcon(brush.label),brush.label);
-        pieActions.insert(brush.command,action);
-        action->setCheckable(true); group->addAction(action); action->setChecked(brush.tile=='#');
-        connect(action,&QAction::triggered,this,[this,c=brush.tile]{board->brush=c; board->setFocus();board->update();syncControls();});
+    layers=commands.layers;
+    tiles=commands.tiles;
+    group=commands.group;
+    noBrush=commands.clear;
+    if(auto *action=group->checkedAction())action->setChecked(false);
+    layers->setCurrentIndex(0);
+    tiles->setEnabled(false);
+    tiles->setCurrentIndex(-1);
+    connect(noBrush,&QAction::triggered,this,&TileWorkspace::deselect);
+    connect(commands.editTile,&QAction::triggered,this,[this] {
+        if(tiles->currentIndex()>=0)settings(tiles->currentIndex()+10);
+    });
+    const QHash<QChar,PieCommand> marks{{'.',PieCommand::Floor},{'#',PieCommand::Wall},{'*',PieCommand::Gem},
+                                        {'P',PieCommand::PlayerStart},{'!',PieCommand::Pit}};
+    QHash<PieCommand,QAction*> pieActions;
+    for(auto *action:group->actions()) {
+        const auto mark=action->data().toString().at(0);
+        pieActions.insert(marks.value(mark),action);
+        connect(action,&QAction::triggered,this,[this,action,c=mark.toLatin1()](bool on){
+            // The Gameplay command and pit menu always request the Pit tool.
+            if(c=='!' && !on) {action->setChecked(true);on=true;}
+            board->resetBrush();
+            layers->setCurrentIndex(0);
+            board->brush=c;
+            board->armed=on;
+            board->setFocus();
+            syncControls();
+        });
     }
     auto *pitAction=pieActions[PieCommand::Pit];
-    auto *pitButton=qobject_cast<QToolButton*>(brushes->widgetForAction(pitAction));
-    pitAction->setProperty("tileOnly",true);
-    pitButton->setObjectName("TilePit");
-    pitButton->setAccessibleName("Pit");
-    pitAction->setToolTip("Drag across solid ground to cut a pit. Drag a pit to move it. Right-click restores ground. Shift + right-click or Shift+F10 edits a pit.");
-    auto *pitMenu=new QMenu(pitButton);
-    pitButton->setMenu(pitMenu);
-    pitButton->setPopupMode(QToolButton::MenuButtonPopup);
-    connect(pitMenu,&QMenu::aboutToShow,this,[this,pitMenu,pitAction] {
+    auto *pitMenu=commands.pits;
+    connect(pitMenu,&QMenu::aboutToShow,this,[this,pitMenu] {
         pitMenu->clear();
-        pitMenu->addAction("Use pit brush",pitAction,&QAction::trigger);
+        pitMenu->addAction("Use pit brush",this,[this]{selectPit();});
         pitMenu->addAction("New pit…",this,[this]{board->editPit(-1);});
         for(int i=0;i<this->game.pits.size();++i) {
             const auto &p=this->game.pits[i];
             pitMenu->addAction(QString("Edit pit at %1, %2 · %3 cells…").arg(p.x).arg(p.y).arg(p.width()),this,[this,i]{board->editPit(i);});
         }
     });
-    brushes->addSeparator();
-    auto *layers=new QComboBox;
-    layers->setAccessibleName("Paint layer");
-    layers->addItems({"Gameplay","Background","Foreground","Collision"});
-    brushes->addWidget(layers);
-    auto *tiles=new QComboBox;
-    tiles->setAccessibleName("Tileset");
-    for(int i=1;i<=8;i++) tiles->addItem(QString("Tile %1").arg(i));
-    brushes->addWidget(tiles);
-    auto selectLayer=[this,tiles,group](int i) {
-        board->layer=i;tiles->setEnabled(i==1 || i==2);
-        group->setEnabled(!i);board->update();syncControls();
-    };
-    selectPit=[layers,pitAction] {
+    selectPit=[this,pitAction] {
         layers->setCurrentIndex(0);
-        pitAction->trigger();
+        if(!pitAction->isChecked())pitAction->trigger();
     };
-    selectLayer(0);
-    connect(layers,&QComboBox::currentIndexChanged,this,selectLayer);
-    connect(tiles,&QComboBox::currentIndexChanged,this,[this](int i){board->tileId=i+1;});
-    pieActions[PieCommand::Sprites] = brushes->addAction(studio_icons::glyph(studio_icons::Mark::Settings),"Game and sprites…",this,&TileWorkspace::settings);
-    pieActions[PieCommand::Sprites]->setIconText("Game and sprites…");
+    connect(layers,&QComboBox::currentIndexChanged,this,[this](int i) {
+        const bool art=i==1 || i==2;
+        if(!art || !board->armed || (board->layer!=1 && board->layer!=2)) {
+            board->resetBrush();
+            board->armed=i==3;
+        }
+        if(auto *action=group->checkedAction();i && action)action->setChecked(false);
+        board->layer=i;
+
+        tiles->setEnabled(art);
+        QSignalBlocker block(tiles);
+        tiles->setCurrentIndex(art && board->armed?board->tileId-1:-1);
+        syncControls();
+    });
+    connect(layers,&QComboBox::activated,this,[this](int i) {
+        if(i==3 && !board->armed) {
+            board->armed=true;
+            syncControls();
+        }
+    });
+    connect(tiles,&QComboBox::currentIndexChanged,this,[this](int i){
+        if(i>=0)selectBrush({{"slot",i+1}});
+    });
+    pieActions[PieCommand::Sprites]=commands.sprites;
+    pieActions[PieCommand::TileAssets]=commands.assets;
+    pieActions[PieCommand::Deselect]=noBrush;
     board->editBeat=[this]{
         rhythm::edit(this,this->game,[this]{return board->mode==TileBoard::Editing && !window;},
             changeBeat,openBeatAudio);
     };
-    auto *chart=brushes->addAction(studio_icons::commandIcon("Music"),"Beatmap…",this,&TileWorkspace::beatmap);
-    chart->setToolTip("Edit notes, MIDI lanes and practice speed");
-    chart->setIconText("Beatmap…");
-    for(auto *action:brushes->actions())if(action!=chart && action!=pieActions[PieCommand::Sprites])
-        action->setProperty("tileOnly",true);
-    // Native toolbar overflow can forward actions, but drops embedded menu widgets.
-    auto menuButton=[brushes](QString title,QString tip) {
-        auto *menu=new QMenu(title,brushes);
-        auto *action=brushes->addAction(studio_icons::commandIcon(title),title,menu,[brushes,menu]{
-            menu->popup(brushes->mapToGlobal(QPoint(0,brushes->height())));
-        });
-        action->setToolTip(tip);
-        auto *button=qobject_cast<QToolButton*>(brushes->widgetForAction(action));
-        button->setObjectName("Tile"+title);
-        button->setMenu(menu);
-        button->setPopupMode(QToolButton::InstantPopup);
-        return menu;
-    };
-    auto *actorMenu=menuButton("Actors","Group sprites or edit actors. Drag a composite on Gameplay. Shift + right-click or Shift+F10 to edit.");
-    connect(actorMenu,&QMenu::aboutToShow,this,[this,actorMenu]{populateActors(actorMenu);});
-    brushes->addSeparator();
-    auto *menu=menuButton("Display","Wheel to zoom, middle-drag to pan, Home for Full Map. Change tile map shading.");
+    auto *menu=commands.display->menu();
+    // The menu survives level switches, its shading group and handlers do not.
+    connect(this,&QObject::destroyed,menu,[menu] {
+        menu->clear();
+        qDeleteAll(menu->findChildren<QActionGroup*>(QString(),Qt::FindDirectChildrenOnly));
+    });
     auto mapAction=[this,menu](ViewportIcon icon,QString text,double factor) {
         menu->addAction(viewportIcon(icon),text,board,[this,factor] {
             board->navigate(factor,board->rect().center());
@@ -1794,10 +1984,21 @@ TileWorkspace::TileWorkspace(TileGame &game, std::function<void()> beforeEdit, Q
         board->shading = *mode;
         board->update();
     });
-    for(auto *action:brushes->actions())if(action->text()=="Actors" || action->text()=="Display")
-        action->setProperty("tileOnly",true);
     board->brushPie=[this,pieActions](QPoint global) {
-        showPieMenu(board,global,PieContext::Brushes,pieActions);
+        const auto pixel=board->mapFromGlobal(global);
+        const auto cell=board->cellAt(pixel);
+        const auto hit=pickCell(cell,true);
+        auto actions=pieActions;
+        QAction pick("Pick"),edit("Edit here");
+        pick.setEnabled(!hit.contains("error"));
+        edit.setEnabled(hit.contains("actor") || hit.contains("slot") || hit["mark"]=="!" || hit["mark"]=="P" || hit["mark"]=="*");
+        actions[PieCommand::PickTile]=&pick;
+        actions[PieCommand::EditTile]=&edit;
+        connect(&pick,&QAction::triggered,this,[this,cell]{pickCell(cell);});
+        connect(&edit,&QAction::triggered,this,[this,pixel,hit,cell]{
+            if(board->cellAt(pixel)==cell && pickCell(cell,true)==hit)board->contextAt(pixel);
+        });
+        showPieMenu(board,global,PieContext::Brushes,actions);
     };
     board->modeChanged = [this] { syncControls(); };
     board->record=this->beforeEdit;
@@ -1807,11 +2008,17 @@ TileWorkspace::TileWorkspace(TileGame &game, std::function<void()> beforeEdit, Q
 QJsonArray TileWorkspace::actorPositions() const {return (separate?separate:board)->actorPositions();}
 void TileWorkspace::populateActors(QMenu *menu) {
     menu->clear();
+    auto markSelected=[this](QAction *action,const QString &name) {
+        if(board->selectedActor==name) {
+            action->setCheckable(true);
+            action->setChecked(true);
+        }
+    };
     menu->addAction("New actor…",this,[this]{actors();})->setEnabled(game.actors.size()<16);
     for(const auto &a:std::as_const(game.actors))if(!game.uses.contains(a.name))
-        menu->addAction("Edit "+a.name+"…",this,[this,name=a.name] {
+        markSelected(menu->addAction("Edit "+a.name+"…",this,[this,name=a.name] {
             for(int i=0;i<game.actors.size();++i) if(game.actors.at(i).name==name) {actors(i);return;}
-        });
+        }),a.name);
     menu->addSeparator();
     for (QJsonValue rule : game.rules) {
         if (rule[3]=="flight") {
@@ -1821,7 +2028,7 @@ void TileWorkspace::populateActors(QMenu *menu) {
     }
     menu->addAction("Group sprites…",this,[this]{composite();});
     for(auto name:game.uses.keys())
-        menu->addAction("Edit composite · "+name+"…",this,[this,name]{composite(name);});
+        markSelected(menu->addAction("Edit composite · "+name+"…",this,[this,name]{composite(name);}),name);
     if(!game.sources.isEmpty()) {
         auto *sources=menu->addMenu("Sprite sources");
         for(auto name:game.sources.keys())sources->addAction("Place or delete · "+name+"…",this,[this,name]{composite({},name);});
@@ -2255,11 +2462,19 @@ void TileWorkspace::actors(int index) {
     dialog.present();
 }
 
-void TileWorkspace::settings() {
+void TileWorkspace::settings(int frame) {
+    if(ToolForm::resume(this,"TileSettings")) {
+        if(frame>=0) {
+            auto *tabs=static_cast<ToolShelf*>(QWidget::window()->findChild<QTabWidget*>("StudioTools"));
+            tabs->form(tabs->currentIndex())->findChild<QComboBox*>("TileFrames")->setCurrentIndex(frame);
+        }
+        return;
+    }
     auto &dialog=*new ToolForm(this);
     auto &draft=dialog.keep<TileGame>(game);
     draft.initArt();
     auto initial=draft.art;
+    dialog.setObjectName("TileSettings");
     dialog.setWindowTitle("Game and sprites");
     auto &columns=dialog.control<QSpinBox>();auto &rows=dialog.control<QSpinBox>();
     columns.setObjectName("TileColumns");rows.setObjectName("TileRows");
@@ -2289,6 +2504,8 @@ void TileWorkspace::settings() {
     colors.addItems(tile_art::colorNames); colors.setCurrentIndex(2);
     auto &pixels=dialog.control<PixelGrid>(draft);
     connect(&frames,&QComboBox::currentIndexChanged,&dialog,[&](int i){ pixels.frame=i; pixels.update(); });
+    frames.setObjectName("TileFrames");
+    if(frame>=0)frames.setCurrentIndex(frame);
     connect(&colors,&QComboBox::currentIndexChanged,&dialog,[&](int i){ pixels.color=i; });
     form.addRow("Game title",&title); form.addRow("Win condition",&goal);
     form.addRow("Objective",&objective); form.addRow(&hint);
@@ -2362,7 +2579,15 @@ void TileWorkspace::settings() {
     cropHint.hide();
     auto &buttons=dialog.control<QDialogButtonBox>(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
     form.addRow(&buttons);
-    connect(&buttons,&QDialogButtonBox::accepted,&dialog,[this,&dialog,&columns,&rows,&cropHint] {
+    connect(&buttons,&QDialogButtonBox::accepted,&dialog,[this,&dialog,&columns,&rows,&cropHint,original=game] {
+        if(board->mode!=TileBoard::Editing || window || game.art!=original.art || game.frames!=original.frames || game.title!=original.title || game.sound!=original.sound ||
+           game.rulesGoal!=original.rulesGoal || game.objective!=original.objective ||
+           game.rows.size()!=original.rows.size() || game.rows.first().size()!=original.rows.first().size() || columns.value()<=game.start().x() || rows.value()<=game.start().y()) {
+            cropHint.setText(board->mode!=TileBoard::Editing || window?"Stop Play first.":
+                             "The map or artwork changed. Cancel and reopen Game and sprites.");
+            cropHint.show();
+            return;
+        }
         if(!game.uses.isEmpty() || !game.pits.isEmpty() || !game.groundPatrols().isEmpty()) {
             auto proposed=game;
             proposed.resizeMap(columns.value(),rows.value());
@@ -2377,13 +2602,7 @@ void TileWorkspace::settings() {
         dialog.accept();
     });
     connect(&buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
-    connect(&dialog,&QDialog::accepted,this,[this,&draft,&title,&goal,&objective,&sound,&columns,&rows,initial,original=game] {
-        if(game.art!=original.art || game.frames!=original.frames || game.title!=original.title || game.sound!=original.sound ||
-           game.rulesGoal!=original.rulesGoal || game.objective!=original.objective ||
-           game.rows.size()!=original.rows.size() || game.rows.first().size()!=original.rows.first().size() || columns.value()<=game.start().x() || rows.value()<=game.start().y()) {
-            QMessageBox::information(this,"Game and sprites","Sprites or player start changed. Reopen Game and sprites.");
-            return;
-        }
+    connect(&dialog,&QDialog::accepted,this,[this,&draft,&title,&goal,&objective,&sound,&columns,&rows,initial] {
         // Keep painting and gameplay changes made while this tab was open.
         for(const auto &actor:game.actors) if(actor.position.x()>=columns.value() || actor.position.y()>=rows.value()) {
             QMessageBox::information(this,"Crop map","Move "+actor.name+" inside the new bounds before cropping.");
@@ -2412,16 +2631,152 @@ void TileWorkspace::settings() {
     });
     dialog.present();
 }
+bool TileWorkspace::editingMap() const {
+    return board->mode==TileBoard::Editing && !window && game.beatmap.isEmpty();
+}
+
+void TileWorkspace::deselect() {
+    board->resetBrush();
+    if(auto *action=group->checkedAction())action->setChecked(false);
+    tiles->setCurrentIndex(-1);
+    board->setFocus();
+    syncControls();
+}
+
+QJsonObject TileWorkspace::brushState() const {
+    if(!board->selectedActor.isEmpty())return {{"active",false},{"actor",board->selectedActor},{"layer","Gameplay"}};
+    if(!board->armed)return {{"active",false}};
+    QJsonObject state{{"active",true},{"layer",layers->currentText()}};
+    if(board->layer==1 || board->layer==2) {
+        state["slot"]=board->tileId;
+        state["pending"]=!board->pendingArt.isEmpty();
+        state["pixels"]=board->pendingArt.isEmpty()?tile_library::pixels(game,board->tileId):board->pendingArt;
+    } else state["mark"]=QString(QChar(board->layer==3?'#':board->brush));
+    return state;
+}
+
+QJsonObject TileWorkspace::pickCell(QPoint cell,bool preview) {
+    const auto x=cell.x(),y=cell.y();
+    if(!editingMap() || !board->canNavigate() || x<0 || y<0 || y>=game.rows.size() || x>=game.rows.first().size())
+        return {{"error","Choose a cell inside the editable map."}};
+    // Match the rendering order. A composite can also be hit on a wing.
+    const auto composites=game.compositesAt(cell);
+    const int actor=game.actorAt(cell);
+    if(actor>=0 || !composites.isEmpty()) {
+        const auto name=actor>=0?game.actors[actor].name:composites.first();
+        if(!preview) {
+            deselect();
+            layers->setCurrentIndex(0);
+            board->selectedActor=name;
+            board->selectedCell=cell;
+            board->update();
+            syncControls();
+        }
+        return {{"active",false},{"actor",name},{"layer","Gameplay"}};
+    }
+    QJsonObject choice;
+    const auto mark=game.rows[y][x];
+    const int front=game.cell(1,x,y).digitValue(),back=game.cell(0,x,y).digitValue();
+    if(game.pitAt(cell)>=0)choice={{"mark","!"}};
+    else if(game.cell(2,x,y)=='#' && (board->layer==3 || (front<1 && back<1 && mark=='.')))
+        choice={{"layer","Collision"},{"mark","#"}};
+    else if(front>0)choice={{"layer","Foreground"},{"slot",front}};
+    else if(mark!='.' || back<1)choice={{"mark",QString(mark)}};
+    else choice={{"layer","Background"},{"slot",back}};
+    auto result=selectBrush(choice,preview);
+    if(!preview && !result.contains("error")) {
+        board->selectedCell=cell;
+        board->update();
+    }
+    return result;
+}
+
+QJsonObject TileWorkspace::selectBrush(const QJsonObject &request,bool preview) {
+    auto error=[](QString message){return QJsonObject{{"error",message}};};
+    if(!editingMap() || !board->canNavigate())return error("Finish the current interaction and open an editable tile map.");
+    if(request==QJsonObject{{"active",false}}) {
+        if(!preview)deselect();
+        return {{"active",false}};
+    }
+    if(request.contains("pick")) {
+        const auto at=request["pick"].toArray();
+        if(request.size()!=1 || at.size()!=2)return error("Use pick=[x,y].");
+        return pickCell({at[0].toInt(-1),at[1].toInt(-1)},preview);
+    }
+    if(request.contains("mark")) {
+        const auto mark=request["mark"].toString();
+        const auto layer=request.value("layer").toString("Gameplay");
+        const bool collision=layer=="Collision";
+        if(request.size()!=1+request.contains("layer") || mark.size()!=1 ||
+           (request.contains("layer") && !request["layer"].isString()) ||
+           (collision?mark!="#":layer!="Gameplay" || !QString(".#*P!").contains(mark)))return error("Choose a Gameplay mark or Collision #.");
+        if(!preview) {
+            if(collision) {
+                board->resetBrush();
+                layers->setCurrentIndex(3);
+                board->armed=true;
+                syncControls();
+            } else for(auto *action:group->actions())if(action->data().toString()==mark) {
+                if(!action->isChecked())action->trigger();
+                break;
+            }
+        }
+        return {{"active",true},{"layer",layer},{"mark",mark}};
+    }
+    for(auto key:request.keys())if(key!="slot" && key!="pixels" && key!="layer" && key!="replace")
+        return error("Choose a slot or artwork, or use active=false to deselect.");
+    const int layer=request.contains("layer")?layers->findText(request["layer"].toString()):board->layer==2?2:1;
+    if(layer!=1 && layer!=2)return error("Choose Background or Foreground.");
+    const auto art=request["pixels"].toString();
+    if(request.contains("pixels") && !tile_library::valid(art))return error("Choose 64 palette digits from 0 to 7.");
+    if(request.contains("replace") && (!request.contains("slot") || art.isEmpty() || !request["replace"].isBool()))
+        return error("Supply slot and pixels to replace a tile.");
+    const int slot=request.contains("slot")?request["slot"].toInt():art.isEmpty()?0:tile_library::available(game,art);
+    if(slot<1 || slot>8)return error("Choose a tile slot from 1 to 8. No free slot? Review a replacement first.");
+    const auto original=tile_library::pixels(game,slot);
+    const bool pending=!art.isEmpty() && original!=art;
+    if(pending && request.contains("slot") && !request["replace"].toBool())
+        return error("Review this slot and set replace=true to change its artwork.");
+    if(!preview) {
+        board->resetBrush();
+        layers->setCurrentIndex(layer);
+        QSignalBlocker block(tiles);
+        tiles->setCurrentIndex(slot-1);
+        board->tileId=slot;
+        board->armed=true;
+        board->selectedArt=art;
+        if(pending)board->pendingArt=art;
+        board->update();
+        syncControls();
+    }
+    return {{"active",true},{"layer",layers->itemText(layer)},{"slot",slot},{"pending",pending},{"pixels",pending?art:original}};
+}
+
 void TileWorkspace::beatmap() { board->editBeat(); }
 void TileWorkspace::refresh() {
     board->sourceChanged();
+    if(!board->selectedActor.isEmpty() && (!board->selectedCell ||
+       pickCell(*board->selectedCell,true)["actor"]!=board->selectedActor))board->resetBrush();
+    if(!board->selectedArt.isEmpty()) {
+        // Keep the brush through an erase or Undo only if it still fits
+        // without replacing other artwork. Reconfirm explicit replacements.
+        const auto art=board->selectedArt;
+        if(tile_library::pixels(game,board->tileId)==art)board->pendingArt.clear();
+        else if(tile_library::available(game,art)==board->tileId)board->pendingArt=art;
+        else {
+            board->resetBrush();
+            tiles->setCurrentIndex(-1);
+        }
+    }
     for(auto *preview:QWidget::window()->findChildren<QWidget*>("PatrolPreview"))preview->update();
-    for(auto *a:tools->actions())if(a->property("tileOnly").toBool())a->setVisible(game.beatmap.isEmpty());
     board->update(); syncControls();
 }
 void TileWorkspace::syncControls() {
     const auto *active=separate ? separate : board;
-    tools->setVisible(board->mode==TileBoard::Editing);
+    commands.editTile->setEnabled(tiles->currentIndex()>=0);
+    noBrush->setEnabled(editingMap() && (board->armed || !board->selectedActor.isEmpty()));
+    if(commands.actors)commands.actors->setChecked(!board->selectedActor.isEmpty());
+    syncLibrary();
     board->setToolTip(board->mode==TileBoard::Editing ? board->controlHint() : QString());
     if (separate) separateHint->setText(separate->controlHint());
     if (controlsChanged)

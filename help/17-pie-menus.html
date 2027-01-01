@@ -26,12 +26,14 @@
 <li>Right-click the matching canvas or node header. Choose <b>Save Flow</b>. After a valid graph saves, its asterisk disappears.</li>
 </ol>
 <p><img src="images/flow-canvas-pie.png" width="244" alt="Default Game Flow canvas wheel showing Add Node, Title Menu Setup, Scenes, Frame All, Check and Play Game"></p>
-<h2>Add a brush command without replacing a brush</h2>
+<h2 id="brushes">Open and customize the tile brush pie</h2>
 <ol>
-<li>Open <b>Pie Menu Editor…</b> and choose <b>Tile brushes</b>. Click the slice that should come before the new command.</li>
-<li>Select <b>Game and sprites…</b> in the command list, then click <b>Add Slice</b>. A new slice appears clockwise from the selected one. <b>Add Slice</b> is available for an unused command while the wheel has fewer than eight slices. Click <b>OK</b>.</li>
-<li>Open Gem Trail. Click the tile map and press <b>Shift+F10</b> or the <b>Menu</b> key, or hold <b>Shift</b> and right-click. Choose <b>Game and sprites…</b> to open the sprite editor.</li>
+<li>Open <b>Gem Trail</b> and right-click the map with no brush selected. Choose <b>Wall</b>. The ribbon shows Wall selected. Press <b>B</b> to reopen the pie even with a brush active. Press <b>Esc</b> to dismiss it.</li>
+<li>Open <b>Pie Menu Editor…</b> and choose <b>Tile brushes</b>. Select the slice you want to replace.</li>
+<li>Choose <b>Game and sprites…</b>, click <b>Assign to Slice</b>, then <b>OK</b>. With fewer than eight slices you can also use <b>Add Slice</b> to keep the current command. Return to the map, press <b>B</b> and choose <b>Game and sprites…</b>. The sprite editor opens in Tools. The same pie is available over plain ground with <b>Menu</b> or <b>Shift+F10</b>.</li>
 </ol>
+<p><img src="images/tile-brush-pie.png" width="760" alt="Gem Trail with the tile brush pie open alongside the library"></p>
+<p>The default wheel includes <b>Asset Library</b>, <b>Pick</b> and <b>Edit here</b>. Custom wheels keep their saved commands. See <a href="11-tile-games.html#pick">Pick a brush or select an actor</a>.</p>
 <p>You can also customize the <b>Empty canvas</b> pie for a right-click on open space and the <b>City placement</b> pie for a right-click on a grid-addressed road or lot. Each wheel supports two to eight distinct commands, up to the number available for that context. An unavailable command keeps its position until you can use it again.</p>
 <h2>Open the Asset Editor from a prop</h2>
 <p>On terrain, the <b>Edit Asset…</b> slice reads <b>Terrain Editor…</b>. In <b>Asset model</b>, <b>Select all</b> selects model geometry. In <b>Empty canvas</b>, <b>Select</b> takes the name of the last scene selection tool, <b>Box Select</b> or <b>Lasso Select</b>.</p>

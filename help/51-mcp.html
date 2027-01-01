@@ -486,6 +486,20 @@ The result includes the complete graph recipe and an <code>exposed</code> entry 
 <li>For a real <a href="14-usb-install.html">USB install</a>, launch a trusted client with <code>--mcp-device</code> in place of <code>--mcp</code>. Open the saved game, preview again and choose a port from <code>build.devices</code>. Call <code>build.install</code> with the current revision, <code>port</code>, preview <code>digest</code> and <code>confirm</code> set to true. This interrupts the running device. Look for <code>verified</code> after both SD checksums match.</li>
 </ol>
 <p>If the game exists, review the target before approving its replacement. Pass the returned <code>conflict</code> checksum as <code>approved</code> only to replace that exact installed version. For an older Apps copy, pass <code>legacy</code> as <code>legacyApproved</code> to back it up. Keep both approvals if both apply.</p>
+<h2 id="tile-library">Choose a 2D tile brush</h2>
+<ol>
+<li>Open a blank tile map. Use <code>studio.panels</code> with <code>panel="tileAssets"</code> and <code>open=true</code> to show the library. Call <code>tiles.inspect</code> with <code>library=true</code>. Find Grass in <code>library</code> and check <code>mapTiles</code> for slot numbers, frames, artwork and cell counts.</li>
+<li>Send <code>tiles.edit</code> with the current revision, <code>preview=true</code> and <code>brush={"pixels":"…","layer":"Background"}</code>, substituting the 64 digits for Grass. Repeat without preview to select it. <code>brush.slot</code> is 1 on an empty map. A pending brush leaves the map unchanged until a stroke.</li>
+<li>To paint the same cell as a drop, send <code>tiles.edit</code> with the revision, <code>sprites=[{"frame":10,"pixels":"…"}]</code> and <code>strokes=[{"layer":"Background","mark":"1","x":2,"y":1}]</code>. Preview first. The cell now shows grass. One <code>studio.undo</code> restores the map and its artwork.</li>
+</ol>
+<p>Use slot plus 9 for the frame. Send <code>brush={"slot":3}</code> alone with the revision to select an existing tile, or <code>brush={"active":false}</code> to deselect. When full, review every use before supplying pixels, slot and <code>replace=true</code> together in the brush. Selection and painting are separate operations.</p>
+<h3>Assign a tile and pick a cell</h3>
+<ol>
+<li>Call <code>tiles.inspect</code> with <code>library=true</code>. Find Rocket under Space. Send <code>tiles.edit</code> with the revision, <code>preview=true</code> and <code>assign={"slot":3,"pixels":"…"}</code> using Rocket’s 64 digits. Check <code>original.cells</code>, <code>original.reserved</code> and <code>requiresReview</code>.</li>
+<li>Stop to cancel. To assign, repeat without preview. Include <code>replace=true</code> inside <code>assign</code> only after reviewing a replacement. Tile 3 becomes active and no cell numbers change. <code>studio.undo</code> restores the previous artwork.</li>
+<li>Send <code>tiles.edit</code> with the current revision and <code>brush={"pick":[1,1]}</code> to sample a cell. Use <code>preview=true</code> to inspect without selecting. The result names the actor, layer and slot or gameplay mark as applicable. <code>brush={"mark":"#"}</code> selects Wall. Other marks are <code>.</code> for Floor, <code>*</code> for Gem, <code>P</code> for Player start and <code>!</code> for Pit.</li>
+</ol>
+<p>Use <code>studio.pie</code> with context <code>brushes</code> for the tile wheel. Use <code>studio.layout</code> for Tile Map ribbon groups, pins and order.</p>
 <h2 id="tiles">Paint a map and edit sprites</h2>
 <ol>
 <li>Open <b>Gem Audio.picoscene</b> and call <code>tiles.inspect</code>. The start is at <code>[1,1]</code> and the map has four gems. Coordinates start at zero in the upper left.</li>
