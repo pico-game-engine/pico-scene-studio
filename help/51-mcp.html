@@ -290,6 +290,12 @@ The result includes the complete graph recipe and an <code>exposed</code> entry 
 </ul>
 <p>To reset one value, send its entry from <code>defaults</code> in <code>settings</code>. If a write fails, Studio returns an error. Resolve the storage problem and retry. Use <code>midi.ports</code> for <b>Refresh ports</b> to read the backend, inputs and outputs without connecting.</p>
 <p>Read <code>capabilities.tracker</code> for module support and <code>capabilities.mcpMode</code> for session access. Graphics card and Blender executable selection stay local. Preferences cannot open MIDI ports or change MCP permissions.</p>
+<h2>Navigate the Tile Map through MCP</h2>
+<ol>
+<li>Open a tile level and call <code>studio.view</code> with <code>target="tiles"</code>. Read <code>camera.cell</code> for the tile size and <code>camera.origin</code> for the map’s upper-left corner in canvas pixels.</li>
+<li>Send <code>motion="zoom"</code>, <code>dy=-60</code> and <code>preview=true</code> to check the request. Repeat without preview to zoom in around the center. A positive dy zooms out.</li>
+<li>Use <code>motion="pan"</code> with <code>dx=-80</code> to move the map left and reveal more on the right. Use <code>motion="fit"</code> without distances to return to <a href="11-tile-games.html#navigate">Full Map</a>. These calls leave the project revision unchanged.</li>
+</ol>
 <h2>Check 3D startup memory</h2>
 <ol>
 <li>Call <code>build.budget</code> for the <b>Resource budget</b> report. Compare <code>peakBytes</code> with free heap after import. <code>beforeImportBytes</code> adds <code>playerAllowanceBytes</code> for the precompiled 3D player.</li>

@@ -19,6 +19,7 @@ class TileWorkspace : public QWidget {
     void refresh();
     void togglePlay();
     QWidget *inputTarget() const;
+    QJsonObject mapView(const QJsonObject &args);
     void updateRules();
     bool paused() const;
     void debugWith(PlayDebugger *debug);

@@ -13,6 +13,8 @@ QJsonObject Editor::designTool(const QString &name,const QJsonObject &args) {
         result["revision"]=revision;
         return result;
     }
+    if(name=="studio.view" && scene.tiles && tileWorkspace)
+        return tileWorkspace->mapView(args);
     if(scene.tiles) return error("Open a 3D scene first.");
     if(name=="studio.view") {
         QStringList views;

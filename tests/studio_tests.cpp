@@ -3712,6 +3712,48 @@ struct StudioTest
         CHECK(host.scene.tiles->json() == initialMap);
         const auto corner = boardOrigin + QPoint(unit / 2, unit / 2);
         CHECK(host.scene.tiles->rows[0][0] == '#');
+        {
+            auto camera = [&] { return host.tileWorkspace->mapView({})["camera"].toObject(); };
+            auto origin = [&] {
+                const auto p = camera()["origin"].toArray();
+                return QPoint(p[0].toInt(), p[1].toInt());
+            };
+            auto wheelAt = [&](QPoint pos) {
+                QWheelEvent event(pos, board->mapToGlobal(pos), {}, QPoint(0, 120), Qt::NoButton, {}, Qt::NoScrollPhase, false);
+                QApplication::sendEvent(board, &event);
+            };
+            const auto fit = camera();
+            const int history = host.history.index();
+            CHECK(origin() == boardOrigin && fit["cell"] == unit);
+            wheelAt(corner);
+            const int enlarged = camera()["cell"].toInt();
+            CHECK(enlarged > unit);
+            CHECK((origin() + QPoint(enlarged/2, enlarged/2) - corner).manhattanLength() <= 2);
+            const auto zoomed = origin();
+            const QPoint drag(68, 51);
+            QTest::mousePress(board, Qt::MiddleButton, {}, corner);
+            QTest::mouseMove(board, corner + drag);
+            QTest::mouseRelease(board, Qt::MiddleButton, {}, corner + drag);
+            CHECK(origin() == zoomed + drag);
+            QTest::keyClick(board, Qt::Key_Right);
+            CHECK(origin() == zoomed + drag - QPoint(64, 0));
+            CHECK(host.history.index() == history && host.scene.tiles->json() == initialMap);
+            const auto moved = camera();
+            const QPoint target = origin() + QPoint(enlarged/2, enlarged/2);
+            QTest::mousePress(board, Qt::RightButton, {}, target);
+            wheelAt(target);
+            QTest::mouseRelease(board, Qt::RightButton, {}, target);
+            CHECK(host.scene.tiles->rows[0][0] == '.' && camera() == moved);
+            host.history.undo();
+            CHECK(host.scene.tiles->json() == initialMap && camera() == moved);
+            QTest::keyClick(board, Qt::Key_Home);
+            CHECK(camera() == fit);
+            QTest::keyClick(board, Qt::Key_Plus);
+            CHECK(camera()["cell"].toInt() > unit);
+            QTest::keyClick(board, Qt::Key_Minus);
+            CHECK(camera()["cell"] == unit);
+            QTest::keyClick(board, Qt::Key_Home);
+        }
         auto stroke = [&](bool cancel)
         {
             QTest::mousePress(board, Qt::RightButton, {}, corner);

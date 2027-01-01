@@ -10,6 +10,8 @@
 #include "gameplay.hpp"
 #include "tile_workspace.hpp"
 #include "tile_camera.hpp"
+#include "view_navigation.hpp"
+#include "command_strip.hpp"
 #include "tile_route.hpp"
 #include "mcp.hpp"
 #include <QCryptographicHash>
@@ -486,7 +488,7 @@ class TileBoard : public QWidget {
         switch (mode) {
         case Editing:
             if(!layer && brush=='!')return "Pit · Drag across ground to cut · Drag a pit to move · Right-click to restore · Esc cancels";
-            return "Drag to paint or move a composite · Right-drag erases · Esc cancels · Shift + right-click or Shift+F10 to edit";
+            return "Wheel zooms · Middle-drag pans · Home fits · Drag to paint or move · Right-drag erases · Esc cancels · Shift + right-click or Shift+F10 to edit";
         case Title: return "Enter to start";
         case Walking:
             if(!state.controls.bindings.isEmpty() || !state.controls.project.isEmpty()) {
@@ -504,6 +506,7 @@ class TileBoard : public QWidget {
         return {};
     }
     void begin() {
+        endPan();
         cancelStroke();
         selectedCell.reset();
         session=source; mode=Title; frame=0; paused=false;
@@ -597,8 +600,19 @@ class TileBoard : public QWidget {
         return map.boundedTo({qMax(1,(area.width()-8)/cell),
                               qMax(1,(area.height()-scoreHeight()-8)/cell)});
     }
+    QRect editRect(int cell, QPoint offset) const {
+        const auto cells=visibleCells();
+        if(!cell)cell=qMax(1,qMin((width()-24)/cells.width(),(height()-48)/cells.height()));
+        const auto size=cells*cell;
+        // Keep a strip reachable even after a dock resize or a large drag.
+        auto origin=[](int pos,int span,int viewport) {
+            const int margin=std::min({48,span,viewport/2});
+            return std::clamp(pos,margin-span,viewport-margin);
+        };
+        return {QPoint(origin((width()-size.width())/2+offset.x(),size.width(),width()),
+                       origin((height()-size.height()+16)/2+offset.y(),size.height(),height())),size};
+    }
     QRect mapRect() const {
-        const int top = 32;
         const auto cells=visibleCells();
         if (mode!=Editing) {
             const QRect area=display.safeArea().adjusted(4,scoreHeight()+4,-4,-4);
@@ -607,9 +621,39 @@ class TileBoard : public QWidget {
             result.moveCenter(area.center());
             return result;
         }
-        const int cell=std::max(1,std::min((width()-24)/cells.width(),(height()-top-16)/cells.height()));
-        const QSize size=cells*cell;
-        return QRect(QPoint((width()-size.width())/2,(height()-size.height()+top-16)/2),size);
+        return editRect(qRound(editCell),editOffset);
+    }
+    bool canNavigate(bool dragging=false) const {
+        return mode==Editing && source.beatmap.isEmpty() && !painting && (dragging || !panFrom);
+    }
+    void navigate(double factor, QPointF anchor, QPoint pan={}) {
+        if(!canNavigate(!pan.isNull()))return;
+        if(factor==0) {
+            editCell=0;
+            editOffset={};
+        } else {
+            const auto before=mapRect();
+            const int cell=before.width()/visibleCells().width();
+            if(!editCell)editCell=cell;
+            // Retain fractional trackpad steps, but draw and hit-test whole pixels.
+            if(factor!=1) {
+                const int limit=qMax(192,editRect(0,{}).width()/visibleCells().width());
+                editCell=std::clamp(editCell*factor,1.,double(limit));
+                if(factor>=1.25 && qRound(editCell)==cell && cell<limit)editCell=cell+1;
+                if(factor<=.8 && qRound(editCell)==cell && cell>1)editCell=cell-1;
+            }
+            const int next=qRound(editCell);
+            const QPoint target=before.topLeft()+pan+
+                ((anchor-before.topLeft())*(1.-double(next)/cell)).toPoint();
+            const QPoint center=editRect(next,{}).topLeft();
+            editOffset=editRect(next,target-center).topLeft()-center;
+        }
+        update();
+    }
+    void endPan() {
+        if(!panFrom)return;
+        panFrom.reset();
+        unsetCursor();
     }
     void sourceChanged() {
         if(painting && source.json()!=baseMap)cancelStroke();
@@ -961,7 +1005,8 @@ class TileBoard : public QWidget {
         p.setPen(Qt::white);
         const auto area=display.safeArea();
         if (mode==Editing || mode==Walking) {
-            const auto bar=mode==Editing ? QRect(map.x(),map.y()-30,map.width(),24) :
+            const auto bar=mode==Editing ? QRect(map.x(),map.y()-30,map.width(),24)
+                       .intersected(rect().adjusted(12,0,-12,0)) :
                        QRect(area.x(),area.y(),area.width(),scoreHeight());
             auto text=mode==Editing ? QString("%1  ·  %2 × %3 tiles  ·  %4").arg(game.title).arg(rows.first().size()).arg(rows.size())
                        .arg(game.rulesGoal ? (game.goalText().isEmpty()?QString("Rules"):game.goalText()) : QString("%1 gems").arg(game.gemCount())) :
@@ -1033,8 +1078,26 @@ class TileBoard : public QWidget {
         stroke=false;strokeButton=Qt::NoButton;update();
     }
     void leaveEvent(QEvent *) override {pointer.reset();update();}
+    void wheelEvent(QWheelEvent *e) override {
+        if(mode!=Editing || !source.beatmap.isEmpty())return QWidget::wheelEvent(e);
+        if(canNavigate()) {
+            pointer=e->position().toPoint();
+            navigate(view_nav::magnification(*e),e->position());
+        }
+        e->accept();
+    }
     void mousePressEvent(QMouseEvent *e) override {
-        if(mode!=Editing)return;
+        if(mode!=Editing || panFrom)return;
+        if(e->button()==Qt::MiddleButton) {
+            if(canNavigate()) {
+                setFocus();
+                panFrom=e->pos();
+                pointer.reset();
+                setCursor(Qt::ClosedHandCursor);
+                update();
+            }
+            return;
+        }
         cancelStroke();
         if(!source.beatmap.isEmpty() && editBeat) {editBeat();return;}
         if (brushPie && e->button()==Qt::RightButton && e->modifiers().testFlag(Qt::ShiftModifier)) {
@@ -1065,6 +1128,11 @@ class TileBoard : public QWidget {
     }
     void mouseMoveEvent(QMouseEvent *e) override {
         if(mode!=Editing)return;
+        if(panFrom) {
+            navigate(1,{},e->pos()-*panFrom);
+            panFrom=e->pos();
+            return;
+        }
         const auto map=mapRect();
         const int unit=map.width()/source.rows.first().size();
         auto ordinary=[&](QPoint pt) {
@@ -1084,6 +1152,7 @@ class TileBoard : public QWidget {
         if(drag && !layer)update(QRect(map.x(),map.y()-30,map.width(),24));
     }
     void mouseReleaseEvent(QMouseEvent *e) override {
+        if(e->button()==Qt::MiddleButton) {endPan();return;}
         if(!painting || e->button()!=strokeButton)return;
         if(pitStart || previous || !moving.isEmpty())paintTile(e->pos());
         if(stroke && source.json()==baseMap && painting->json()!=baseMap) {
@@ -1106,6 +1175,30 @@ class TileBoard : public QWidget {
     }
     bool event(QEvent *e) override {
         if(e->type()==QEvent::WindowDeactivate) releaseInputs();
+        if(panFrom && (e->type()==QEvent::Hide || e->type()==QEvent::WindowDeactivate || e->type()==QEvent::UngrabMouse))
+            endPan();
+        if(canNavigate() && (e->type()==QEvent::ShortcutOverride || e->type()==QEvent::KeyPress)) {
+            auto *key=static_cast<QKeyEvent*>(e);
+            const auto mods=key->modifiers() & ~Qt::KeypadModifier;
+            if(!mods || (mods==Qt::ShiftModifier && key->key()==Qt::Key_Plus)) {
+                double factor=1;
+                QPoint pan;
+                switch(key->key()) {
+                case Qt::Key_Home: factor=0;break;
+                case Qt::Key_Plus: case Qt::Key_Equal: factor=1.25;break;
+                case Qt::Key_Minus: factor=.8;break;
+                case Qt::Key_Left: pan={64,0};break;
+                case Qt::Key_Right: pan={-64,0};break;
+                case Qt::Key_Up: pan={0,64};break;
+                case Qt::Key_Down: pan={0,-64};break;
+                }
+                if(factor!=1 || !pan.isNull()) {
+                    if(e->type()==QEvent::KeyPress)navigate(factor,rect().center(),pan);
+                    e->accept();
+                    return true;
+                }
+            }
+        }
         if(painting && (e->type()==QEvent::Hide || e->type()==QEvent::WindowDeactivate))cancelStroke();
         if(painting && (e->type()==QEvent::ShortcutOverride || e->type()==QEvent::KeyPress) &&
            static_cast<QKeyEvent*>(e)->key()==Qt::Key_Escape) {
@@ -1405,6 +1498,9 @@ class TileBoard : public QWidget {
     std::optional<TileGame> painting;
     QJsonObject baseMap;
     std::optional<QPoint> selectedCell,pointer;
+    double editCell=0;
+    QPoint editOffset;
+    std::optional<QPoint> panFrom;
     std::optional<QPoint> previous;
     Qt::MouseButton strokeButton = Qt::NoButton;
     TileGame &source;
@@ -1683,7 +1779,17 @@ TileWorkspace::TileWorkspace(TileGame &game, std::function<void()> beforeEdit, Q
     auto *actorMenu=menuButton("Actors","Group sprites or edit actors. Drag a composite on Gameplay. Shift + right-click or Shift+F10 to edit.");
     connect(actorMenu,&QMenu::aboutToShow,this,[this,actorMenu]{populateActors(actorMenu);});
     brushes->addSeparator();
-    auto *menu=menuButton("Display","Change tile map shading.");
+    auto *menu=menuButton("Display","Wheel to zoom, middle-drag to pan, Home for Full Map. Change tile map shading.");
+    auto mapAction=[this,menu](ViewportIcon icon,QString text,double factor) {
+        menu->addAction(viewportIcon(icon),text,board,[this,factor] {
+            board->navigate(factor,board->rect().center());
+            board->setFocus();
+        });
+    };
+    mapAction(ViewportIcon::ZoomIn,"Zoom In\t+",1.25);
+    mapAction(ViewportIcon::ZoomOut,"Zoom Out\t−",.8);
+    mapAction(ViewportIcon::Bounds,"Full Map\tHome",0);
+    menu->addSeparator();
     addShadingChoices(menu, "tiles/shading", false, [this](auto mode) {
         board->shading = *mode;
         board->update();
@@ -2324,6 +2430,35 @@ void TileWorkspace::syncControls() {
 }
 void TileWorkspace::debugWith(PlayDebugger *debug) {board->debugger=debug;}
 QWidget *TileWorkspace::inputTarget() const {return separate ? separate : board;}
+QJsonObject TileWorkspace::mapView(const QJsonObject &args) {
+    using studio_mcp::error;
+    if(args.contains("view") || (args.contains("target") && args["target"]!="tiles"))
+        return error("Use target tiles in Tile Map.");
+    if(window || !board->canNavigate())
+        return error("Finish the current interaction and open an editable tile map.");
+    const auto motion=args["motion"].toString();
+    const bool distance=args.contains("dx") || args.contains("dy");
+    for(auto key:{"dx","dy"})
+        if(args.contains(key) && (!args[key].isDouble() || !std::isfinite(args[key].toDouble()) ||
+            std::abs(args[key].toDouble())>10000))return error("Use a pixel distance between -10000 and 10000.");
+    const QPointF delta(args["dx"].toDouble(),args["dy"].toDouble());
+    if(args.contains("motion") || distance) {
+        if(motion=="fit") {
+            if(distance)return error("Full Map takes no distance.");
+        } else if(motion=="pan") {
+            if(delta.toPoint().isNull())return error("Pan at least one pixel.");
+        } else if(motion=="zoom") {
+            if(delta.isNull() || delta.x()!=0)return error("Zoom takes a nonzero dy only.");
+        } else return error("Choose pan, zoom or fit.");
+        if(!args["preview"].toBool()) {
+            if(motion=="pan")board->navigate(1,{},delta.toPoint());
+            else board->navigate(motion=="fit" ? 0 : 1./view_nav::zoomFactor(delta.y()),board->rect().center());
+        }
+    }
+    const auto map=board->mapRect();
+    return {{"target","tiles"},{"view","Tile Map"},{"motions",QJsonArray{"pan","zoom","fit"}},
+            {"camera",QJsonObject{{"cell",map.width()/game.rows.first().size()},{"origin",QJsonArray{map.x(),map.y()}}}}};
+}
 PlayState *TileWorkspace::liveState(bool includeFinished) {return (separate ? separate : board)->liveState(includeFinished);}
 QJsonObject TileWorkspace::playStatus() const {return (separate ? separate : board)->playStatus();}
 bool TileWorkspace::routeActive() const {return board->route.active();}

@@ -3326,6 +3326,17 @@ with tempfile.TemporaryDirectory() as work:
         assert select_storage_button(3)["settings"] == {}
 
         call("project.create", path="Honeybound", example="honeybound")
+        fitted = call("studio.view", target="tiles")["camera"]
+        call("studio.view", True, motion="fit", dx=1)
+        call("studio.view", True, motion="pan", dx=0)
+        call("studio.view", True, motion="orbit", dy=30)
+        call("studio.view", True, target="scene", motion="zoom", dy=-5)
+        assert call("studio.view", motion="zoom", dy=-100, preview=True)["camera"] == fitted
+        zoomed = call("studio.view", motion="zoom", dy=-100)["camera"]
+        assert zoomed["cell"] > fitted["cell"]
+        moved = call("studio.view", target="tiles", motion="pan", dx=50, dy=-25)["camera"]
+        assert moved["origin"] == [zoomed["origin"][0]+50, zoomed["origin"][1]-25]
+        assert call("studio.view", motion="fit")["camera"] == fitted
         graph = call("flow.inspect")["graph"]
         levels = [node for node in graph.values() if node.get("kind") == "level"]
         assert len(levels) == 6 and all(node["checkpoint"] for node in levels)
