@@ -186,6 +186,39 @@ int main(int argc, char **argv)
     }
     {
         auto game = TileGame::starter();
+        game.initArt();
+        game.layers[0] = QStringList(10, QString(12, '.'));
+        game.layers[0][9] = "123456781234";
+        game.layers[1] = QStringList(10, QString(12, '.'));
+        game.layers[1][9][7] = '8';
+        game.layers[2] = QStringList(10, QString(12, '.'));
+        game.rows[9][6] = '.';
+        game.layers[2][9][6] = '#';
+        game.actors.append(TileActor{"Walker", {5, 8}, "ground"});
+        game.actors.append(TileActor{"Flyer", {5, 7}, "horizontal"});
+        const auto initial = game.json();
+        QStringList changes;
+        CHECK(game.editPit({{"operation","paint"},{"x",6},{"y",9},{"width",2}}, changes).isEmpty());
+        CHECK(game.groundRange({5,8}).second == 5 && !game.supported({6,9}));
+        CHECK(game.cell(2,6,9)=='.' && game.cell(1,7,9)=='.' && game.rows[9][7]=='.');
+        CHECK(game.rules.size()==1 && !game.pitRuleIssue({}).isEmpty());
+        TileGame loaded;
+        CHECK(TileGame::read(game.json(),loaded) && loaded.json()==game.json());
+        const auto valid = loaded.actorState();
+        auto unsupported = valid;
+        unsupported[0] = QJsonArray{6,8,1,0};
+        CHECK(!loaded.restoreActors(unsupported) && loaded.actorState()==valid);
+        loaded.advanceActors({1,1});
+        CHECK(loaded.actors[0].position == QPoint(4,8) && loaded.actors[1].position == QPoint(6,7));
+        CHECK(loaded.restoreActors(valid));
+        CHECK(loaded.editPit({{"operation","move"},{"x",7},{"y",9},{"toX",7},{"toY",9}}, changes).isEmpty());
+        CHECK(loaded.supported({6,8}) && loaded.groundRange({5,8}).second == 6);
+        CHECK(loaded.rules[0].toArray()[0]=="enter:7,9,2,1");
+        CHECK(loaded.editPit({{"operation","erase"},{"x",8},{"y",9}}, changes).isEmpty());
+        CHECK(loaded.json()==initial);
+    }
+    {
+        auto game = TileGame::starter();
         game.resizeMap(64, 64);
         game.initArt();
         game.layers[0] = QStringList(64, QString(64, '8'));

@@ -151,6 +151,7 @@ static QByteArray buildIdentity(const GamePackage::Build &game) {
 }
 
 InstallResult installOnPicoCalc(QWidget *parent,const QString &name,const GamePackage::Build &game,const InstallRequest *request) {
+    if(!GamePackage::validAppId(name))return {{},"Invalid app ID. Check Project Settings."};
     QString tool;
     QStringList ports,devices,serials;
     const auto issue=findPicoCalcs(parent,tool,ports,devices,serials);
@@ -196,7 +197,7 @@ InstallResult installOnPicoCalc(QWidget *parent,const QString &name,const GamePa
         const auto cmd = run(parent,tool,{"connect",selector,"soft-reset","mount",tmp.filePath("upload"),
                                          "run",path,"umount","exec","--no-follow",
                                          "if not conflict:\n import time, machine\n time.sleep_ms(100)\n machine.reset()"},
-                             "Connecting to "+device+"…");
+                             "Connecting to "+device+"…\n"+game.paths(name).join('\n'));
         bool verified = false, legacy = false;
         QByteArray conflict;
         for (const auto &raw : cmd.output.split('\n')) {
@@ -231,7 +232,7 @@ InstallResult installOnPicoCalc(QWidget *parent,const QString &name,const GamePa
               ", then rename the Apps copy to "+name+".py.studio-previous?"
             : "Replace the existing Games copy of "+name+" (including its .py or .mpy player and any .dat file) with "+dest+"?";
         QMessageBox prompt(QMessageBox::Warning, legacy ? "Move game to Games?" : "Replace installed game?",
-                           message, QMessageBox::Cancel, parent);
+                           message+"\n\n"+game.paths(name).join('\n'), QMessageBox::Cancel, parent);
         auto *replace = prompt.addButton(legacy ? "Back Up and Install" : "Replace", QMessageBox::AcceptRole);
         prompt.setDefaultButton(QMessageBox::Cancel);
         prompt.exec();
@@ -245,7 +246,7 @@ InstallResult installOnPicoCalc(QWidget *parent,const QString &name,const GamePa
 }
 
 QString testInstalledGame(QWidget *parent,const QString &app,const GamePackage::Build &game,
-                          const QJsonObject &request,QJsonObject &result) {
+                          const QJsonObject &request,QJsonObject &result,const QByteArray &route) {
     const auto digest=game.digest();
     if(!QRegularExpression("^Game_[A-Za-z0-9_]+\\z").match(app).hasMatch() ||
        !QRegularExpression("^[a-f0-9]{64}\\z").match(digest).hasMatch()) return "Invalid game identity.";
@@ -293,16 +294,20 @@ QString testInstalledGame(QWidget *parent,const QString &app,const GamePackage::
     const QByteArray shot=request["capture"].toBool()?("Studio"+QUuid::createUuid().toByteArray(QUuid::Id128).left(12)+".bmp"):QByteArray();
     const auto prefix=buildIdentity(game)+"APP='"+app.toLatin1()+"'\nEXPECTED='"+digest.toLatin1()+"'\nSHOT='"+shot+
         "'\nCHECK_BACK="+QByteArray(back?"True":"False")+"\nSTEPS="+QJsonDocument(codes).toJson(QJsonDocument::Compact)+"\n";
-    if(!store(script,prefix+source.readAll())) return "Cannot prepare the device test.";
+    if(!store(script,prefix+route+source.readAll())) return "Cannot prepare the device test.";
     auto cmd=run(parent,tool,{"connect",selector,"soft-reset","run",script},"Testing "+app+" on "+port);
     const auto reset=run(parent,tool,{"connect",selector,"resume","reset"},"Restarting Picoware…");
     if(!cmd.error.isEmpty()) return commandError(cmd);
     if(!reset.error.isEmpty()) return commandError(reset);
     QByteArray bmp;
     QJsonObject stats;
+    QJsonArray points,blocks;
     bool done=false;
     for(auto line:cmd.output.split('\n')) {
         line=line.trimmed();
+        if(line.startsWith("STUDIO_TRACE "))blocks.append(QJsonDocument::fromJson(line.mid(13).toUtf8()).object());
+        if(line.startsWith("STUDIO_SLOT "))result["flowSave"]=line.mid(12);
+        if(line.startsWith("STUDIO_POINT "))points.append(QJsonDocument::fromJson(line.mid(13).toUtf8()).object());
         if(line.startsWith("STUDIO_PLAY ")) stats=QJsonDocument::fromJson(line.mid(12).toUtf8()).object();
         if(line.startsWith("STUDIO_BMP ")) bmp+=QByteArray::fromBase64(line.mid(11).toLatin1());
         if(line=="STUDIO_DONE "+digest) done=true;
@@ -314,6 +319,8 @@ QString testInstalledGame(QWidget *parent,const QString &app,const GamePackage::
         if(!QImage::fromData(bmp,"BMP").save(&png,"PNG")) return "Cannot read the device screenshot.";
         result["png"]=QString::fromLatin1(png.data().toBase64());
     }
+    if(!route.isEmpty())result["points"]=points;
+    if(!blocks.isEmpty())result["blocks"]=blocks;
     result["stats"]=stats;
     result["launched"]=true;
     return {};

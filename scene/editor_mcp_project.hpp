@@ -28,6 +28,9 @@ QJsonObject Editor::projectTool(const QString &name,const QJsonObject &args,cons
         header=QJsonDocument::fromJson(manifest.readAll()).object();
         if(header["version"]!=1) return error("Invalid project manifest.");
     } else if(name!="build.budget" && name!="game.settings") return error("Open a workspace project first.");
+    auto settings=game_input::readSettings(header["game"].toObject());
+    settings["appId"]=GamePackage::projectApp(project,settings,!header.contains("flow") &&
+        (settings["king"].toBool() || settings["adventure"].toBool()));
     if(name=="project.organize") {
         Obj result;
         if(args["operation"]=="closeTab") {
@@ -43,7 +46,6 @@ QJsonObject Editor::projectTool(const QString &name,const QJsonObject &args,cons
         return result;
     }
     if(name=="project.settings") {
-        auto settings=game_input::readSettings(header["game"].toObject());
         const auto before=settings.value("inputs").toObject();
         auto issue=mergeProjectSettings(settings,args["settings"].toObject());
         if(!issue.isEmpty()) return error(issue);
@@ -121,7 +123,7 @@ QJsonObject Editor::projectTool(const QString &name,const QJsonObject &args,cons
         Arr data;
         for(const auto &r:records) data.append(Obj{{"id",r.id},{"path",r.path},{"kind",r.kind},
             {"name",r.name},{"issue",r.issue},{"parents",Arr::fromStringList(r.parents)},{"duplicate",r.duplicate},{"uses",Arr::fromStringList(r.uses)}});
-        Obj result{{"rooms",Arr::fromStringList(rooms)},{"sharedGraph",header["sharedGraph"].toObject()},{"settings",game_input::readSettings(header["game"].toObject())},{"assets",data},
+        Obj result{{"rooms",Arr::fromStringList(rooms)},{"sharedGraph",header["sharedGraph"].toObject()},{"settings",settings},{"assets",data},
             {"revision",revision},{"currentRoom",current},{"openingRoom",header["openingScene"]},
             {"flowConfigured",header.contains("flow")},{"sharedAssets",!project_assets::projectId(project).isEmpty()}};
         if(!explorer->matches(rooms,header))updateRooms();

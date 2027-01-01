@@ -3,10 +3,21 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QMessageBox>
+#include <QGridLayout>
+#include <QLabel>
 
 QString chooseSavePath(QWidget *parent, const QString &title, const QString &suggestion,
-                       const QString &filters, bool appModule) {
+                       const QString &filters, bool appModule,const QString &preview) {
     QFileDialog dialog(parent, title, suggestion, filters);
+    if(!preview.isEmpty()) {
+        dialog.setOption(QFileDialog::DontUseNativeDialog);
+        if(auto *grid=qobject_cast<QGridLayout*>(dialog.layout())) {
+            auto *label=new QLabel(preview);
+            label->setWordWrap(true);
+            label->setTextInteractionFlags(Qt::TextSelectableByMouse);
+            grid->addWidget(label,grid->rowCount(),0,1,grid->columnCount());
+        }
+    }
     dialog.setAcceptMode(QFileDialog::AcceptSave);
     if (dialog.exec() != QDialog::Accepted) return {};
     const auto chosen = dialog.selectedFiles().value(0);

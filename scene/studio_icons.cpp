@@ -140,6 +140,9 @@ QIcon glyph(Mark mark) {
     case M::Arrange:
         box(2,9,6,6);box(16,3,6,6);box(16,15,6,6);
         line({{16,6},{12,6},{12,18},{16,18}});p.drawLine(8,12,12,12);break;
+    case M::Pit:
+        line({{2,8},{6,8},{6,19},{2,19}});line({{22,8},{18,8},{18,19},{22,19}});
+        p.drawLine(12,3,12,16);line({{9,13},{12,16},{15,13}});break;
     case M::Floor:
         for(int x:{3,13})for(int y:{3,13})box(x,y,8,8);break;
     case M::Wall:
@@ -274,7 +277,7 @@ QIcon commandIcon(QString text) {
         mark("Cancel|Close|Clear|Clear search|Clear route|None|Clear face tint|Clear parts and poses",M::Close);
         mark("Getting started|Set as opening scene",M::Home);
         mark("Contents|Article|First steps|Rooms|Project Explorer",M::List);
-        mark("Floor",M::Floor);mark("Wall",M::Wall);mark("Gem",M::Gem);mark("Player start",M::Flag);
+        mark("Floor",M::Floor);mark("Wall",M::Wall);mark("Pit",M::Pit);mark("Gem",M::Gem);mark("Player start",M::Flag);
         for(int i=0;i<3;++i) {
             const QString axis=QString("XYZ").mid(i,1);
             mark("Align "+axis+" to Active|Align "+axis,M(int(M::AlignX)+i));

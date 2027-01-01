@@ -1,4 +1,4 @@
-"""Run an exported Game_BF package with the Picoware MicroPython simulator."""
+"""Run an exported Game_Foundry package with the Picoware MicroPython simulator."""
 import sys
 root = sys.argv[1]
 sys.path.insert(0, root+"/src/MicroPython")
@@ -8,7 +8,7 @@ import sim_runtime
 sim_runtime.configure(root, ".", "", 1, "picocalc-pico2w", 0, True, False, False, False, "",
                       _network_mode="offline", _audio_mode="silent")
 from picoware.gui.draw import Draw
-import Game_BF as game
+import Game_Foundry as game
 
 
 class Speaker:
@@ -49,6 +49,12 @@ press(game.BUTTON_DOWN)
 press(game.BUTTON_CENTER)
 assert game.GAME["beatmap"]["machine"] == 0 and game._flow_status != "Resumed"
 assert game._mode == "walking"
+assert game._read_save(game._flow_path())[0] == "obsolete"
+# Only a deliberate Start shift should replace the rejected checkpoint.
+game.stop(vm)
+assert game.start(vm)
+press(game.BUTTON_CENTER)
+assert game._flow_status == "Saved"
 now += 60000
 game.run(vm, (0, 0, 0))
 now += 550

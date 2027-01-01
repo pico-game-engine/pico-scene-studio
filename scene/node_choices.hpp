@@ -36,6 +36,10 @@ inline QString displayValue(const logic::Node &n) {
     if(n.op=="call" || n.op=="function" || n.op=="hud") return n.value.section('|',0,0);
     if(n.op=="panel") return n.value.section('|',1,1);
     if(n.op=="cutscene") return cutscene::read(n.value)["name"].toString("Edit cutscene…");
+    if(n.op=="flight") {
+        const auto parts=n.value.split(',');
+        return QString("Move %1, %2 · %3 ms").arg(parts.value(4),parts.value(5),parts.value(6));
+    }
     if(n.op=="cameraPath") return "Edit timeline…";
     return n.value;
 }

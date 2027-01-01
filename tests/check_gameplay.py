@@ -406,6 +406,9 @@ else:
 assert not writes
 result.update(_screen=None, _draw=lambda vm:None)
 result["_visit"](vm,"old")
+assert not writes and result["_protect_slot"]
+result.update(_screen=None, _protect_slot=False)
+result["_visit"](vm,"old")
 assert len(writes)==1 and writes[0][:2]==["flow","old"]
 
 # Capture before cleanup and consume the transfer once, before start rules.
@@ -987,6 +990,19 @@ for path in [tiles,runtime]:
     functions=ast.parse(path.read_text())
     functions.body=[f for f in functions.body if isinstance(f,ast.FunctionDef)]
     exec(compile(functions,str(path),"exec"),storage)
+storage.update(_edges=(),mem_free=lambda:65536)
+for size in (10, 11, 28, 32, 10):
+    edges=storage["_pixel_edges"](size)
+    assert edges==tuple(i*size//8 for i in range(9)) and storage["_pixel_edges"](size) is edges
+fixed=storage["_fixed_background"]
+picture=bytearray(128)
+colors={9:0,10:picture}
+assert fixed(colors,["00.11"],["....."],8,1,2)==[(1,2,16,0),(25,2,8,picture),(33,2,8,picture)]
+for row in ["#....","....*","."*193]:
+    assert fixed(colors,["0"*len(row)],[row],8,1,2) is None
+assert fixed(colors,["2"],["."],8,1,2) is None
+storage["mem_free"]=lambda:32000
+assert fixed(colors,["0"],["."],8,1,2) is None
 with TemporaryDirectory() as work:
     data=Path(work)/"demo.dat"
     frames=[str(i%3+1)*64 for i in range(18)]

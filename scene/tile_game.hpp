@@ -18,8 +18,34 @@ struct TileActor {
     QJsonObject json() const;
 };
 
+struct TilePit {
+    int x=0,y=0;
+    // One saved gameplay, background, foreground and collision mark per column.
+    QString ground;
+    bool ownsRule=false;
+    int width() const {return ground.size()/4;}
+    QString zone() const;
+    QJsonObject json() const;
+};
+
 struct TileGame {
     QList<TileActor> actors;
+    QList<TilePit> pits;
+    bool supported(QPoint cell) const;
+    QPair<int,int> groundRange(QPoint start) const;
+    QJsonArray groundPatrols() const;
+    int pitAt(QPoint cell) const;
+    QString editPit(const QJsonObject &request,QStringList &review);
+    QString terrainIssue() const;
+    QString pitRuleIssue(const QJsonArray &actions) const;
+    // Source coordinates are relative to the use, in whole map cells.
+    QJsonObject sources, uses;
+    QString composite(const QString &operation,const QJsonObject &request,QStringList &review);
+    QString validateComposites() const;
+    QStringList compositesAt(QPoint cell) const;
+    QJsonObject spriteSource(QString use) const {return sources[uses[use]["source"].toString()].toObject();}
+    static QPoint offset(QJsonValue v) {return {v["x"].toInt(),v["y"].toInt()};}
+    bool linkedTile(QPoint cell) const;
     int actorAt(QPoint position) const;
     QString editActor(const QJsonObject &patch,bool creating);
     int advanceActors(QPoint player);

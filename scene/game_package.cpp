@@ -72,9 +72,29 @@ QString Build::digest() const { return sha256((extension+moduleDigest()+dataDige
 
 QJsonObject Build::details(const QString &name) const {
     const auto base="/sd/"+QString::fromLatin1(gamesDir)+name;
-    return {{"app",name},{"digest",digest()},{"bytes",size()},{"sdPath",base+extension},
+    const auto save=base+(standaloneAdventure?".sav":checkpointSchema.isEmpty()?".py.<slot>.sav":".flow.sav");
+    return {{"appId",name},{"savePath",save},{"checkpointSchema",checkpointSchema},{"app",name},{"digest",digest()},{"bytes",size()},{"sdPath",base+extension},
             {"compiled",extension==".mpy"},{"moduleDigest",moduleDigest()},{"moduleBytes",module.size()},
             {"dataPath",base+".dat"},{"dataDigest",dataDigest()},{"dataBytes",data.size()}};
+}
+
+QStringList Build::paths(const QString &name) const {
+    const auto info=details(name);
+    return {"Games entry   "+name,"Player   "+info["sdPath"].toString(),
+            "Data   "+info["dataPath"].toString(),"Save   "+info["savePath"].toString()};
+}
+
+bool validAppId(const QString &id) {
+    static const QRegularExpression allowed(R"(\AGame_[A-Za-z0-9_]{1,192}\z)");
+    return allowed.match(id).hasMatch();
+}
+
+QString projectApp(const QString &manifest,const QJsonObject &settings,bool standaloneAdventure) {
+    if(settings.contains("appId"))return settings.value("appId").toString();
+    if(standaloneAdventure)
+        return settings["king"].toBool()?"Game_SlightlyDeadKing":appName(settings["title"].toString("Adventure").replace(QRegularExpression("[^ -~]"),"?").left(36));
+    const auto base=QFileInfo(manifest).completeBaseName();
+    return appName(base.isEmpty()?"Untitled":base);
 }
 
 QString appName(const QString &projectName) {
@@ -197,6 +217,7 @@ QString archiveProject(const QString &path, const QString &manifest, const QStri
 }
 
 QString write(const QString &path, const QString &name, const Build &game, bool tiles, bool arena, const QJsonObject &info, bool flow) {
+    if(!QRegularExpression(R"(\A[A-Za-z0-9_]+\z)").match(name).hasMatch())return "Invalid module name.";
     const auto base = QByteArray(gamesDir) + name.toLatin1();
     const auto inside = base + game.extension.toLatin1();
     const auto assets = base + ".dat";
@@ -255,7 +276,11 @@ QString write(const QString &path, const QString &name, const Build &game, bool 
         if (!text.isEmpty()) credits += QString::fromLatin1(key) + "   " + text + "\n";
     }
     if (!credits.isEmpty()) credits += "\n";
+    auto schema=game.checkpointSchema;
+    schema["appId"]=name;
     return writeZip(path,[&](archive *zip) {
+        if(!game.checkpointSchema.isEmpty() &&
+           !addFile(zip,"GameFlow.json",QJsonDocument(schema).toJson(QJsonDocument::Compact)))return false;
         return addFile(zip,assets,game.data) && addFile(zip,inside,game.module) &&
                addFile(zip,"README.txt",credits.toUtf8()+readme);
     });

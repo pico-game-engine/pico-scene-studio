@@ -10,6 +10,7 @@
 #include "king.hpp"
 #include "input_map.hpp"
 #include "game_package.hpp"
+#include "checkpoint_review.hpp"
 #include "tile_storage.hpp"
 #include "score.hpp"
 #include "navigation.hpp"
@@ -66,6 +67,11 @@ static QString copyExample(const QString &folder, QString &manifest, const QStri
         if(relative.endsWith(".picoproject") || relative.endsWith(".picoscene")) {
             auto doc=QJsonDocument::fromJson(bytes).object();
             doc["assetProject"]=id;
+            if(relative.endsWith(".picoproject")) {
+                auto settings=doc["game"].toObject();
+                settings["appId"]=GamePackage::projectApp(name,settings,!doc.contains("flow") && settings["king"].toBool());
+                doc["game"]=settings;
+            }
             bytes=QJsonDocument(doc).toJson();
             if(relative.endsWith(".picoproject")) relative=name;
         }
@@ -134,6 +140,8 @@ QString createProject(const QString &folder, const PlayWorld &world, const Libra
         settings["blankAdventure"]=true;
     if(!settings.contains("inputs") && !world.target.inputs.isEmpty())
         settings["inputs"]=world.target.inputs;
+    settings["appId"]=GamePackage::projectApp(target.fileName()+".picoproject",settings,
+                                                world.flow.isEmpty() && settings["adventure"].toBool());
     header["game"] = settings;
     if (!world.flow.isEmpty()) {
         auto graph=world.flow;
@@ -775,12 +783,20 @@ static QByteArray playerSource(const PlayWorld &world, const Library &library, Q
     QFile slot(":/scene/save_slot.py");
     if (!slot.open(QIODevice::ReadOnly)) { error=slot.errorString(); return {}; }
     const auto rules=slot.readAll()+"\n"+logic.readAll();
+    bool tileProfile=false;
+    for(const auto &room:world.rooms) if(room.tiles)
+        for(const auto &row:room.tiles->rules)tileProfile|=usesAction(row.toArray(),"profile");
     if (entry->tiles) {
         error = entry->tiles->playError();
         if (!error.isEmpty()) { error.prepend(world.entry + ": "); return {}; }
         QFile player(":/scene/tile_app.py");
         if (!player.open(QIODevice::ReadOnly)) { error = player.errorString(); return {}; }
         auto app=player.readAll()+"\n"+chime.readAll()+"\n"+rules;
+        if(tileProfile) {
+            QFile timing(":/scene/frame_profile.py");
+            if(!timing.open(QIODevice::ReadOnly)) {error=timing.errorString();return {};}
+            app+="\n"+timing.readAll();
+        }
         if (!world.flow.isEmpty()) {
             app.replace("Center to restart","Center to continue");
             flow::appendPlayer(app,data ? *data : app,world,error);
@@ -806,7 +822,7 @@ static QByteArray playerSource(const PlayWorld &world, const Library &library, Q
     QFile actors(":/scene/actors.py");
     if (!actors.open(QIODevice::ReadOnly)) {error=actors.errorString();return {};}
     QByteArray app = runtime.readAll() + "\n" + chime.readAll();
-    bool extended=false,profile=false,adventure=false,sensors=false;
+    bool extended=false,profile=tileProfile,adventure=false,sensors=false;
     const QStringList tools{"cutscene","cameraPath","machine","notify","invoke","avatar","box","body","leap","rig","particles","panel"};
     for(const auto &room:world.rooms) for(auto v:room.rules) {
         const auto row=v.toArray();
@@ -914,6 +930,7 @@ GamePackage::Build buildGame(const PlayWorld &world,const Library &library,QStri
         error=GamePackage::compilePlayer(game,compiler);
         if(!error.isEmpty())return {};
     }
+    if(!world.flow.isEmpty())game.checkpointSchema=checkpoint::schema(world);
     game.budget=singleFile ? runtimeBudget(game.module) :
         measureBudget(game.extension==".mpy" ? game.data : game.data+"\n"+game.module,&game);
     return game;

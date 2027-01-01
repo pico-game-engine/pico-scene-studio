@@ -121,7 +121,7 @@ def rhythm(work):
         reject(s,"tiles.inspect",bar=129)
         c("build.package", path="BF.zip")
         with zipfile.ZipFile(work/"BF.zip") as z:
-            module=next(n for n in z.namelist() if n.endswith(("/Game_BF.py","/Game_BF.mpy")))
+            module=next(n for n in z.namelist() if n.endswith(("/Game_Foundry.py","/Game_Foundry.mpy")))
             assert b"_beat_judge" in z.read(module)
             guide=z.read("README.txt")
             assert b"9, the letter O and zero" in guide and b"move with the arrows in tile levels" not in guide.lower()

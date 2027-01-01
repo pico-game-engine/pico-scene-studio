@@ -458,7 +458,7 @@ class Canvas final : public QWidget, public audio_studio::ClipTarget {
             return;
         }
         if(!eventTools && designer && (graph[i].op=="watch" || graph[i].op=="function" || graph[i].op=="call" ||
-           graph[i].op=="cutscene" || graph[i].op=="cameraPath" || graph[i].op=="hud" || graph[i].op=="panel")) {
+           graph[i].op=="cutscene" || graph[i].op=="flight" || graph[i].op=="cameraPath" || graph[i].op=="hud" || graph[i].op=="panel")) {
             selected={i};refresh();designer(i);return;
         }
         if (propName && propReference(graph[i].op)) {

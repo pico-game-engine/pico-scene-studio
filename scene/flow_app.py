@@ -6,6 +6,7 @@ _screen = _outcome = None
 _adventure_flags = []
 _engines = globals().get("_engines")
 _flow_status = ""
+_protect_slot = False
 _entry_carry = None
 
 
@@ -58,13 +59,15 @@ def _checkpoint_record():
 
 
 def _continue_route(fallback):
-    global _flow_status, _previous_level, _adventure_flags, _outcome, _journal
+    global _flow_status, _previous_level, _adventure_flags, _outcome, _journal, _protect_slot
+    # Failed Continue can follow the same wire as New Game. Do not let its
+    # fallback level or later checkpoints overwrite the rejected save.
+    _protect_slot = True
     _flow_status = "No compatible checkpoint"
     try:
         schema, node, source, story, counts, flags, bag, journal, tracked = _read_save(_flow_path())
         if (schema != FLOW_ID or not isinstance(node, str) or node not in FLOW
                 or not isinstance(source, str) or (source and source not in LEVELS and source not in globals().get("ROOMS", ()))
-                or not _flow_node(node).get("checkpoint")
                 or not isinstance(story, list) or not isinstance(flags, list)
                 or not isinstance(tracked, str) or not isinstance(journal, dict)
                 or not isinstance(bag, dict) or not isinstance(counts, dict)
@@ -73,12 +76,30 @@ def _continue_route(fallback):
                 or any(type(v)!=int for v in counts.values())
                 or any(not isinstance(v,str) for v in journal.values())):
             return fallback
+        level = _flow_node(node)
+        if not level.get("checkpoint"):
+            return fallback
+        carry = level.get("carry", "")
+        names = [entry.strip() for entry in carry.split(",")]
+        if (counts or flags or bag or journal or tracked) and (not source or source == level["scene"]):
+            return fallback
+        if (any("item:"+key not in names for key in bag)
+                or any("flag:"+key not in names for key in flags)
+                or any(("quest:"+key[1:] if key.startswith("$") else "counter:"+key) not in names for key in counts)
+                or any("$"+key not in counts for key in journal)
+                or (tracked and tracked not in journal)):
+            return fallback
+        _protect_slot = False
         _outcome = (counts, set(flags), bag)
         _journal = (journal, tracked)
         _previous_level, _adventure_flags = source, story
         _flow_status = "Resumed"
         return node
-    except (OSError, ValueError, TypeError, KeyError, IndexError, MemoryError):
+    except OSError as error:
+        if error.args and error.args[0] == 2:
+            _protect_slot = False
+        return fallback
+    except (ValueError, TypeError, KeyError, IndexError, MemoryError):
         return fallback
 
 
@@ -427,7 +448,7 @@ def _visit(vm, target, key=None):
             _level_start(vm)
             _held = True
         # A missing map or a failed first frame must not replace a good save.
-        if checkpoint:
+        if checkpoint and not _protect_slot:
             try:
                 _write_save(_flow_path(), checkpoint)
                 _flow_status = "Saved"
@@ -440,7 +461,8 @@ def _visit(vm, target, key=None):
 
 
 def start(vm):
-    global _adventure_flags, _flow_status, _journal
+    global _adventure_flags, _flow_status, _journal, _protect_slot
+    _protect_slot = False
     _journal, _flow_status = ({}, ""), ""
     _adventure_flags = []
     global _screen, _outcome, _previous_level, _carry_next
@@ -453,7 +475,7 @@ def start(vm):
 
 
 def run(vm, key=None):
-    global _choice, _previous, _frame_time
+    global _choice, _previous, _frame_time, _protect_slot
     if key is None:
         key = vm.button
     press = key != _previous
@@ -485,6 +507,8 @@ def run(vm, key=None):
             dest = _screen["to"][_choice]
             if _screen.get("resume")==_choice+1:
                 dest = _continue_route(dest)
+            elif kind=="menu":
+                _protect_slot = False
             _visit(vm,dest,key)
         elif press and key in (BUTTON_UP,BUTTON_DOWN):
             _choice = (_choice+(1 if key==BUTTON_DOWN else -1)) % len(_screen["to"])

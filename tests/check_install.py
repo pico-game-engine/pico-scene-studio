@@ -2,6 +2,7 @@
 import contextlib
 import hashlib
 import io
+import json
 from pathlib import Path
 import sys
 import tempfile
@@ -174,6 +175,80 @@ def check(root):
     assert backup.read_bytes() == b"legacy" and old.read_bytes() == b"another"
 
 
+def interrupted_route():
+    # Simulate a disconnect after an in-memory write and before a checkpoint.
+    source = (Path(__file__).resolve().parents[1] / "scene/route_player.py").read_text()
+    env = {}
+    exec(source, env)
+    env["time"] = SimpleNamespace(ticks_ms=lambda: 23, ticks_add=lambda a,b: a+b)
+    game = SimpleNamespace()
+    persistent = {"slot": ["untouched"]}
+    game.ticks_ms, game._read_save, game._write_save = original = (
+        env["time"].ticks_ms, persistent.__getitem__, persistent.__setitem__)
+    def start(vm):
+        try:
+            game._read_save("slot")
+            raise AssertionError("Used persistent progress")
+        except OSError:
+            pass
+        game._write_save("slot", ["temporary"])
+        return True
+
+    def disconnect(vm, event):
+        assert game._read_save("slot") == ["temporary"] and game.ticks_ms() == 10075
+        raise OSError("disconnected")
+
+    stopped = []
+    game.start, game.run, game.stop = start, disconnect, stopped.append
+    try:
+        env["replay_route"](True, game, bytes([5,75,1,1]))
+        raise AssertionError("Accepted an incomplete run")
+    except OSError as error:
+        assert str(error) == "disconnected"
+    assert stopped == [True] and persistent == {"slot": ["untouched"]}
+    assert (game.ticks_ms, game._read_save, game._write_save) == original
+
+
+def route_profile():
+    source = (Path(__file__).resolve().parents[1] / "scene/route_profile.py").read_text()
+    elapsed = iter(range(0, 1000, 10))
+    blocks = []
+    env = dict(json=json, time=SimpleNamespace(ticks_us=lambda: next(elapsed), ticks_diff=lambda a,b:a-b),
+               gc=SimpleNamespace(mem_free=lambda: 40000, collect=lambda: None),
+               print=lambda tag, data: blocks.append(json.loads(data)))
+    exec(source, env)
+    profile = env["RouteProfile"]()
+    game = SimpleNamespace()
+    for key in ("_input", "_rules", "_read_frame", "_paint_platform", "_paint_flight",
+                "_draw_hud", "_tile_swap", "_tile_collect", "_read_tone", "collect"):
+        setattr(game, key, lambda: None)
+    def draw():
+        game._read_frame()
+        game.collect()
+        raise OSError("disconnected")
+    game._draw = draw
+    before = vars(game).copy()
+    try:
+        profile.attach(game)
+        game._draw()
+    except OSError as error:
+        assert str(error) == "disconnected"
+    finally:
+        profile.detach(game)
+    assert vars(game) == before and not profile.originals
+    for i in range(50):
+        profile.tick(i, i == 49)
+    assert [b["first"] for b in blocks] == [0, 24, 48]
+    assert [len(b["us"]) for b in blocks] == [24, 24, 2]
+    assert blocks[0]["costs"] == [0, 0, 10, 30, 0, 0, 0, 0, 10, 0]
+    assert blocks[0]["collections"] == blocks[0]["misses"] == 1
+    assert blocks[0]["maxGcUs"] == 10 and "freeBytes" not in blocks[0]
+    assert blocks[-1]["freeBytes"] == 40000 and blocks[-1]["probeGcUs"] == 10
+    assert not any(blocks[-1]["costs"]) and not blocks[-1]["misses"]
+
+
 if __name__ == "__main__":
+    interrupted_route()
+    route_profile()
     with tempfile.TemporaryDirectory() as folder:
         check(Path(folder))

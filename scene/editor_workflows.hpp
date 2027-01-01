@@ -158,6 +158,12 @@ void Editor::projectAction(QString action,QJsonObject item) {
     if(kind=="level")return;
     if(kind=="adventure" && kingWorkspace){kingWorkspace->openEntry(item);return;}
     int index=item["index"].toInt(-1);
+    if(kind=="composite") {
+        const auto name=item["name"].toString();
+        if(tileWorkspace && scene.tiles->uses.contains(name))tileWorkspace->composite(name);
+        else warn("Placement changed. Refresh Project Explorer.");
+        return;
+    }
     if(kind=="actor") {
         if(tileWorkspace && index>=0 && index<scene.tiles->actors.size() && scene.tiles->actors[index].name==item["name"].toString())
             tileWorkspace->actors(index);

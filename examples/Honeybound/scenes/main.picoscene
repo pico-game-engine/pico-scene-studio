@@ -7,22 +7,11 @@
     "tiles": {
         "actors": [
             {
-                "behavior": "route",
+                "behavior": "ground",
                 "damage": 11,
                 "name": "Bumble1",
                 "pace": 3,
                 "pixels": "0110011011111111022222202202202211222211022222200020020000000000",
-                "radius": 0,
-                "route": [
-                    [
-                        13,
-                        8
-                    ],
-                    [
-                        9,
-                        8
-                    ]
-                ],
                 "x": 11,
                 "y": 8
             },
@@ -131,6 +120,14 @@
             "##############..##############"
         ],
         "objective": "Right to run, Enter/J jump",
+        "pits": [
+            {
+                "ground": ".1.#.1.#",
+                "ownsRule": false,
+                "x": 14,
+                "y": 9
+            }
+        ],
         "plain": true,
         "rows": [
             "..............................",

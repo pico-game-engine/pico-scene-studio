@@ -1,4 +1,4 @@
-"""Run from an extracted Honeybound package, passing Picoware root and app module."""
+"""Run from an extracted Honeybound package, passing Picoware root, app module and optionally a Clover Hollow jump route."""
 import gc
 import hashlib
 import sys
@@ -53,6 +53,79 @@ def step(key=-1, ms=75):
     game.run(vm, event)
 
 
+def terrain_trial():
+    # Test the disposable copy where the first pit moved two columns left.
+    step()
+    step(enter)
+    step()
+    assert game._player == (1, 8)
+    assert [a["behavior"] for a in game.GAME["actors"]] == ["ground", "horizontal"]
+    assert game._blocked_cell(14, 9) and game._blocked_cell(15, 9)
+    assert not game._blocked_cell(12, 9) and not game._blocked_cell(13, 9)
+    walk, fly = [], []
+    for _ in range(40):
+        step(jump if game._player[0] == 4 and game._motion["ground"] else right)
+        x, y = game._player
+        walker, flyer = game._actors
+        if not walk or walk[-1] != walker[0]:
+            walk.append(walker[0])
+        if not fly or fly[-1] != flyer[0]:
+            fly.append(flyer[0])
+        assert 8 <= walker[0] <= 11 and walker[1] == 8
+        if y == 9:
+            assert x in (12, 13) and game._failed and game._mode == "won"
+            break
+    print("Walker", walk, "flyer", fly, "fall", game._player, game._failed)
+    assert walk[:5] == [11, 10, 9, 8, 9] and 11 in walk[5:]
+    assert 12 in fly and 13 in fly and 14 in fly and y == 9
+    step()
+    step(enter)
+    step()
+    assert game._mode == "walking" and game._player == (1, 8) and not game._failed
+    assert game._actors[0][:2] == [11, 8] and game._actors[1][:2] == [10, 7]
+    assert not game._blocked_cell(12, 9) and game._blocked_cell(14, 9)
+    print("Terrain retry passed")
+
+
+def jump_route(path):
+    """Check a saved Play Inspector jump route against exported Clover Hollow."""
+    import json
+    global clock
+    with open(path) as stream:
+        route = json.load(stream)
+    assert route["format"] == "studio-tile-route-1" and route["scene"] == "main.picoscene"
+    assert route["stepMs"] == 20 and 0 < len(route["frames"]) <= 1500
+    game._visit(vm, "n1")
+    assert game.GAME["title"] == "Clover Hollow"
+    buttons = {"Enter": enter, "J": jump, "Right": right, "Left": game.BUTTON_LEFT}
+    for i, frame in enumerate(route["frames"]):
+        events = frame["input"]
+        assert len(events) <= 1, ("Use at most one key edge per tick", i)
+        event = (0, -1, -1)
+        if events:
+            key = buttons[events[0]["key"]]
+            event = (1, key, key) if events[0]["down"] else (3, key, -1)
+        clock = game.ticks_add(clock, route["stepMs"])
+        game.run(vm, event)
+        current = game._motion
+        actual = {
+            "grounded": current["ground"],
+            "hp": game._hp,
+            "score": game._score,
+            "camera": game._camera[:2],
+            "position": [game._player[0]+current["r0"], game._player[1]+current["r1"]],
+        }
+        for field in actual:
+            observed = actual[field]
+            expected = frame["state"][field]
+            if field in ("camera", "position"):
+                same = all(abs(a-b) < .001 for a, b in zip(expected, observed))
+            else:
+                same = observed == expected
+            assert same, ((i+1)*route["stepMs"], field, expected, observed)
+    print("Clover Hollow route matched", len(route["frames"]), "ticks")
+
+
 def compare():
     # Compare cached RGB565 backgrounds with individual clipped paint spans.
     before = hashlib.sha256(vm.draw._buffer).digest()
@@ -77,7 +150,7 @@ def attack(cue, strike, leap, damage):
     advance_to(strike, 450)
     assert not game._counters["Open"] and "Wing" not in game._hud
     flight = game._flight_cells(game._motion["flight"])
-    assert flight[5] == (-3 if strike == "Sting" else -2)
+    assert flight[5] == (-3 if strike == "Sting" and mode != "flight" else -2)
     if leap:
         step(enter)
     advance_to(strike, 20)
@@ -98,6 +171,10 @@ def attack(cue, strike, leap, damage):
 
 def boss():
     assert game.GAME["title"] == "Royal Apiary"
+    assert len(game._actors) == 2
+    assert {a["name"] for a in game.GAME["actors"]} == {"BeeQueen", "HiveGuard"}
+    assert sum(1 for p in game.GAME["pieces"] if p[3] < 0) == 9
+    assert sum(1 for p in game.GAME["pieces"] if p[3] >= 0) == 6
     assert game._counters["QueenHP"] == 4 and "music" in game._tracks
     attack("Buzz", "Sting", False, 18)
     attack("Wings", "Gust", False, 0)
@@ -205,6 +282,29 @@ def trail():
 
 assert game.start(vm)
 try:
-    trail()
+    mode = sys.argv[3] if len(sys.argv) > 3 else ""
+    if mode == "terrain":
+        terrain_trial()
+    elif mode == "flight":
+        game._visit(vm, "n9")
+        boss()
+        print("Two-cell flight, both dodges and both hits passed")
+    elif mode == "seed":
+        game._visit(vm, "n1")
+        game._visit(vm, "n2")
+        assert game._flow_status == "Saved"
+    elif mode in ("compatible", "migrated", "rejected", "invalid-item"):
+        for key in (-1, game.BUTTON_DOWN, -1, enter, -1):
+            step(key)
+        if mode in ("compatible", "migrated"):
+            assert game.GAME["title"] == "Glass Grotto" and game._flow_status == "Resumed"
+        else:
+            assert game.GAME["title"] == "Clover Hollow" and game._flow_status == "No compatible checkpoint"
+            game._visit(vm, "n2")
+        print(mode, game._flow_status)
+    elif len(sys.argv) > 3:
+        jump_route(sys.argv[3])
+    else:
+        trail()
 finally:
     game.stop(vm)

@@ -3519,6 +3519,46 @@ struct StudioTest
         CHECK(host.scene.objects[0].position == position);
         sample("Gem Audio");
         CHECK(host.toolShelf->count() == 0);
+        // A right-click on a previously unselected preset and Shift+F10
+        // must resolve the same entry without inserting an independent copy.
+        {
+            host.nodePanel->open();
+            host.nodeEditor->showLibrary();
+            auto *tree=host.nodeEditor->findChild<QTreeWidget *>("PresetTree");
+            CHECK(tree);
+            auto entries=tree->findItems("Platform controls",Qt::MatchRecursive|Qt::MatchExactly);
+            CHECK(!entries.isEmpty());
+            auto *entry=entries.first();
+            entry->parent()->setExpanded(true);
+            tree->setCurrentItem(entry->parent());
+            tree->scrollToItem(entry);
+            tree->setFocus();
+            QTest::qWait(100);
+            const auto prior=host.nodeEditor->shareMovement;
+            QString selectedKey;
+            host.nodeEditor->shareMovement=[&](QString key,int index){CHECK(index==-1);selectedKey=key;};
+            for(bool keyboard:{false,true}) {
+                selectedKey.clear();
+                tree->setFocus();
+                if(keyboard)QTest::keyClick(tree,Qt::Key_F10,Qt::ShiftModifier);
+                else {
+                    auto point=tree->visualItemRect(entry).center();
+                    QContextMenuEvent ctx(QContextMenuEvent::Mouse,point,tree->viewport()->mapToGlobal(point));
+                    QApplication::sendEvent(tree->viewport(),&ctx);
+                }
+                QTest::qWait(50);
+                auto *menu=qobject_cast<QMenu *>(QApplication::activePopupWidget());
+                CHECK(menu && tree->currentItem()==entry);
+                auto *action=menu->actions().first();
+                CHECK(action->text()=="Insert linked movement…");
+                menu->hide();
+                action->trigger();
+                CHECK(selectedKey=="scene/builtin/Platform controls" && !host.nodeEditor->pending());
+                QTest::qWait(60);
+            }
+            host.nodeEditor->shareMovement=prior;
+            host.nodePanel->toggleAction()->setChecked(false);
+        }
         host.designerPanel->open();
         CHECK(type->findText("Menu") < 0 && layers->count() == 0);
         add->click();
@@ -3841,6 +3881,45 @@ struct StudioTest
         inspect("Sky Ferry", "ferry-profile");
         inspect("Beat the Clock", "clock-inspector");
         inspect("Timed Gate", "play-inspector");
+        sample("Cloud Run");
+        {
+            auto *panel = host.playInspector;
+            panel->restore({{"visible", true}, {"placed", true}, {"size", QSize(340, 620)}});
+            auto button = [panel](QString op) {
+                return panel->findChild<QToolButton *>("Route_" + op);
+            };
+            auto *tiles = host.tileWorkspace;
+            QTest::qWait(270);
+            CHECK(button("record") && button("record")->isVisible() && button("record")->isEnabled());
+            QTest::keyClick(button("record"), Qt::Key_Space);
+            CHECK(tiles->routeActive());
+            QTest::keyPress(tiles->inputTarget(), Qt::Key_Up);
+            QTest::qWait(255);
+            QTest::keyRelease(tiles->inputTarget(), Qt::Key_Up);
+            QTest::qWait(110);
+            panel->toggleAction()->setChecked(false);
+            CHECK(tiles->paused());
+            const int frozenMs = tiles->routeStatus()["elapsedMs"].toInt();
+            QTest::qWait(75);
+            CHECK(tiles->routeStatus()["elapsedMs"].toInt() == frozenMs);
+            panel->open();
+            host.togglePlayAction->trigger();
+            QTest::qWait(110);
+            button("stop")->click();
+            CHECK(!tiles->routeActive());
+            QTest::qWait(255);
+            button("replay")->click();
+            CHECK(tiles->routeReplaying());
+            for(int i=0; i<100 && tiles->routeActive(); ++i) QTest::qWait(20);
+            CHECK(tiles->routeStatus()["result"] == "Matched");
+            QTest::qWait(255);
+            button("clear")->click();
+            CHECK(tiles->routeStatus()["durationMs"] == 0);
+            QTest::qWait(250);
+            button("restore")->click();
+            CHECK(tiles->routeStatus()["durationMs"].toInt()>0);
+            panel->toggleAction()->setChecked(false);
+        }
         sample("Timed Gate");
         const auto &objects = host.scene.objects;
         for (int i = 0; i < objects.size(); ++i)
@@ -6005,7 +6084,7 @@ fi
             w.resize(width, 690);
             settle();
             capture("ribbon-tile-" + QString::number(width), r);
-            CHECK(button("Actors") && button("Display") && button("Game and sprites…"));
+            CHECK(button("Pit") && button("Actors") && button("Display") && button("Game and sprites…"));
         }
         if (!r->tabs->isVisible())
         {

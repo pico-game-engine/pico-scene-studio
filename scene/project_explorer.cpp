@@ -44,7 +44,7 @@ Obj dataOf(QTreeWidgetItem *item) {return item?item->data(0,Qt::UserRole).toJson
 QString openLabel(QString kind) {
     static const QMap<QString,QString> labels{
         {"adventure","Edit adventure entry…"},{"level","Open level"},{"screen","Edit screen"},{"flow","Open Game Flow"},
-        {"cutscene","Edit cutscene"},{"actor","Edit actor"},{"prop","Open Object Properties"},
+        {"cutscene","Edit cutscene"},{"actor","Edit actor"},{"composite","Edit composite"},{"prop","Open Object Properties"},
         {"music","Open Audio Studio"},{"sound","Open Audio Studio"},{"model","Edit Asset…"},
         {"prefab","Insert prefab…"},{"assets","Show in Project Assets"}};
     return labels.value(kind);
@@ -327,7 +327,9 @@ QJsonArray ProjectExplorer::levelItems(const QString &room,const Scene &level,co
         addItem(cut?"Cutscenes":"Music & Sounds",cut?"cutscene":logic::musicClip(n.op)?"music":"sound",
             text.isEmpty()?"Untitled":text,{{"room",room},{"index",i},{"op",n.op},{"nodeId",n.id.toString(QUuid::WithoutBraces)}});
     }
-    if(level.tiles)for(int i=0;i<level.tiles->actors.size();++i)
+    if(level.tiles)for(auto name:level.tiles->uses.keys())
+        addItem(level.tiles->uses.value(name)["actor"].toBool()?"Characters":"Objects","composite",name,{{"room",room}});
+    if(level.tiles)for(int i=0;i<level.tiles->actors.size();++i)if(!level.tiles->uses.contains(level.tiles->actors[i].name))
         addItem("Characters","actor",level.tiles->actors[i].name,{{"room",room},{"index",i}});
     for(int i=0;i<level.objects.size();++i) {
         const auto &obj=level.objects[i];

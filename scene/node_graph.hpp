@@ -93,15 +93,24 @@ namespace logic
         return {};
     }
 
+    inline bool movementParameter(const Node &node)
+    {
+        const auto &op = node.op;
+        return node.type == Action && node.sharedValue.isNull() && !node.value.startsWith("arg.") &&
+               (op == "jump" || op == "gravity" || op == "friction" || op == "velocity" || op == "acceleration");
+    }
+
     inline QString designerLabel(const Node &node)
     {
+        if (movementParameter(node))
+            return "Share movement…";
         if (node.op == "watch")
             return "Edit object trigger…";
         const auto &op = node.op;
         if (!clip_arg::kind(op).isEmpty() && node.value.startsWith("arg."))
             return "Choose caller…";
         static const QHash<QString, QString> labels{
-            {"pressed", "Open Input Manager"}, {"held", "Open Input Manager"}, {"released", "Open Input Manager"}, {"hud", "Open UI Designer"}, {"panel", "Open UI Designer"}, {"function", "Function parameters"}, {"call", "Call arguments"}, {"invoke", "Edit function"}, {"box", "Collision box"}, {"lob", "Edit lob"}, {"timeline", "Edit timeline"}, {"cameraPath", "Edit timeline"}, {"cutscene", "Edit cutscene"}, {"route", "Edit waypoints"}, {"guard", "Guard patrol"}, {"machine", "Edit states"}};
+            {"pressed", "Open Input Manager"}, {"held", "Open Input Manager"}, {"released", "Open Input Manager"}, {"hud", "Open UI Designer"}, {"panel", "Open UI Designer"}, {"function", "Function parameters"}, {"call", "Call arguments"}, {"invoke", "Edit function"}, {"box", "Collision box"}, {"lob", "Edit lob"}, {"timeline", "Edit timeline"}, {"flight", "Edit flight…"}, {"cameraPath", "Edit timeline"}, {"cutscene", "Edit cutscene"}, {"route", "Edit waypoints"}, {"guard", "Guard patrol"}, {"machine", "Edit states"}};
         return musicClip(op) || effectClip(op) ? QString("Open Audio Studio") : labels.value(op);
     }
 

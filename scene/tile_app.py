@@ -140,6 +140,7 @@ def _restore(data, vm):
             raise ValueError()
         ax,ay,direction,phase = entry[:4]
         if (any(type(n)!=int for n in entry[:4]) or _blocked_cell(ax,ay) or direction not in (-1,1)
+                or (actors[i]["behavior"]=="ground" and not _supported(ax,ay))
                 or not 0<=phase<actors[i]["pace"] or any(a[0]==ax and a[1]==ay for a in fresh)):
             raise ValueError()
         fresh.append(list(entry))
@@ -238,14 +239,22 @@ def _read_frame(source, offset):
     return _spans(line[7:71].decode())
 
 
+def _tile_collect():
+    from gc import collect
+    collect()
+
+
 def _sprite_spans(sprite, files):
     if not _sd_stream:
         return _sprites[sprite]
-    for i, entry in enumerate(_recent_frames):
+    # A tuple for each entry visited can trigger a collection mid-flight.
+    i = 0
+    for entry in _recent_frames:
         if entry[0]==sprite:
             if i:
                 _recent_frames.insert(0,_recent_frames.pop(i))
             return entry[1]
+        i += 1
     # Frame temporaries can push free heap below the cutoff. Reclaim them
     # before discarding a warm bank and rereading it on every scroll.
     # When a scene has more than a full art bank, reserve the remaining
@@ -253,8 +262,7 @@ def _sprite_spans(sprite, files):
     crowded = len(_sprites)>18
     reserve = 32768 if crowded else 65536
     if len(_recent_frames)>=4 and mem_free()<=reserve:
-        from gc import collect
-        collect()
+        _tile_collect()
     # A tile bank can be followed by up to 16 actor frames. Avoid cycling
     # the whole visible set through SD on each frame in crowded scenes.
     limit = 4 if len(_recent_frames)>=4 and mem_free()<=reserve else (32 if crowded else 16)
@@ -267,6 +275,16 @@ def _sprite_spans(sprite, files):
     return spans
 
 
+_edges = ()
+
+
+def _pixel_edges(cell):
+    global _edges
+    if not _edges or _edges[8]!=cell:
+        _edges = tuple(i*cell//8 for i in range(9))
+    return _edges
+
+
 def _draw_sprite(draw, files, x, y, cell, sprite, clip=None):
     if clip:
         left,top,right,bottom = clip
@@ -275,7 +293,14 @@ def _draw_sprite(draw, files, x, y, cell, sprite, clip=None):
         else:
             l,t,r,b = left-x,top-y,right-x,bottom-y
     rect = getattr(draw, "_fill_rectangle", None)
-    for left, top, end, color in _sprite_spans(sprite, files):
+    spans = _sprite_spans(sprite, files)
+    if rect and not clip:
+        edges = _pixel_edges(cell)
+        for a,b,c,color in spans:
+            u,v = edges[a],edges[b]
+            rect(x+u,y+v,edges[c]-u,edges[b+1]-v,color)
+        return
+    for left, top, end, color in spans:
         px, py = left * cell // 8, top * cell // 8
         ex,ey = end*cell//8,(top+1)*cell//8
         if clip:
@@ -318,15 +343,18 @@ def _score_text(playing):
 def _warm_platform(files):
     # The first swap has completed. Reuse its SD handle so pressing Jump
     # can use cached sounds and poses without reopening the file.
-    from gc import collect
-    collect()
+    _tile_collect()
     source = files[0]
-    remaining = 4
+    # Match the crowded sprite bank's lower reserve. Keep the 4 KiB
+    # margin above its eviction threshold and cap reads per level.
+    crowded = len(_sprites)>18
+    floor = 36864 if crowded else 73728
+    remaining = 8 if crowded else 4
     for rule in GAME.get("rules",()):
         for i in range(3,len(rule),2):
             if rule[i] not in ("sound","soundIdle") or type(rule[i+1])!=int:
                 continue
-            if mem_free()<73728:
+            if mem_free()<floor:
                 return
             source.seek(rule[i+1])
             data = source.read(128)
@@ -341,7 +369,7 @@ def _warm_platform(files):
     for name in ("run","interact","walk","idle"):
         if name in _motion:
             for digit in _motion[name].split(",")[0]:
-                if mem_free()<73728 or len(_recent_frames)>=16:
+                if mem_free()<floor+2048 or len(_recent_frames)>=(32 if crowded else 16):
                     return
                 i = int(digit)-1
                 if i<2 or GAME.get("art"):
@@ -458,8 +486,7 @@ def _backdrop(bank,sprite,files,cell,reserve=65536):
             bank[sprite] = spans[0][3]
             return bank[sprite]
         if mem_free()<=reserve+cell*cell*2:
-            from gc import collect
-            collect()
+            _tile_collect()
             if mem_free()<=reserve+cell*cell*2:
                 bank[sprite] = None
                 return None
@@ -500,9 +527,12 @@ def _paint_flight(draw,files,cell,left,top,clip,fg,f):
     dy-=(1-abs(f[10]-480)/480)*.18
     left+=round(dx*cell)
     top+=round(dy*cell)
+    for x,y,sprite,owner,opaque in GAME.get("pieces",()):
+        if owner>=0 and _carried(f,_actors[owner][0],_actors[owner][1],owner):
+            _draw_sprite(draw,files,left+x*cell,top+y*cell,cell,sprite,clip)
     for i,a in enumerate(_actors):
         x,y=a[0],a[1]
-        if _carried(f,x,y,i):
+        if GAME["actors"][i]["pixels"]!=-1 and _carried(f,x,y,i):
             _draw_sprite(draw,files,left+x*cell,top+y*cell,cell,len(_sprites)-len(_actors)+i,clip)
     if not fg:
         return
@@ -510,15 +540,55 @@ def _paint_flight(draw,files,cell,left,top,clip,fg,f):
     centre=f[0]+f[2]*.5
     beat=(1-abs(f[10]%320-160)/80)*.19
     y=f[1]
+    rect = getattr(draw,"_fill_rectangle",None)
+    edges = _pixel_edges(cell)
     for x in range(f[0],f[0]+f[2]):
         mark=fg[y][x]
         if mark==".":
             continue
         tx,ty=left+x*cell,top+y*cell
+        # Wing deflection depends only on the horizontal span midpoint.
+        # Avoid repeated float maths on identical runs in adjacent rows.
+        last = -1
         for a,b,c,color in _sprite_spans(9+int(mark),files):
-            shift=round(abs(x+(a+c)/16-centre)*cell*beat)
-            u,v=a*cell//8,b*cell//8
-            _clip_rect(draw,clip,tx+u,ty+v+shift,c*cell//8-u,(b+1)*cell//8-v,color)
+            if last!=a+c:
+                last=a+c
+                shift=round(abs(x+last/16-centre)*cell*beat)
+            u,v=edges[a],edges[b]
+            px,py=tx+u,ty+v+shift
+            w,h=edges[c]-u,edges[b+1]-v
+            if rect and px>=clip[0] and py>=clip[1] and px+w<=clip[2] and py+h<=clip[3]:
+                rect(px,py,w,h,color)
+            else:
+                _clip_rect(draw,clip,px,py,w,h,color)
+
+
+def _fixed_background(bank,bg,rows,cell,ox,oy):
+    # Reuse the native tile buffers already loaded for this view. A list
+    # of positions is much smaller than a second full-screen framebuffer.
+    if len(rows)*len(rows[0])>192 or any("#" in row or "*" in row for row in rows):
+        return None
+    if mem_free()<36864:
+        return None
+    commands = []
+    try:
+        for y,row in enumerate(bg):
+            x = 0
+            while x<len(row):
+                mark = row[x]
+                end = x+1
+                if mark!=".":
+                    data = bank.get(9+int(mark))
+                    if data is None:
+                        return None
+                    if type(data)==int:
+                        while end<len(row) and row[end]==mark:
+                            end += 1
+                    commands.append((ox+x*cell,oy+y*cell,(end-x)*cell,data))
+                x = end
+    except MemoryError:
+        return None
+    return commands
 
 
 def _paint_platform(draw,files,rows,bg,fg,pose,cell,ox,oy,w,h,view):
@@ -533,37 +603,49 @@ def _paint_platform(draw,files,rows,bg,fg,pose,cell,ox,oy,w,h,view):
     if _backdrops and cell not in _backdrops:
         _backdrops.clear()
     bank = _backdrops.setdefault(cell,{}) if blit else None
-    reserve = 40960 if len(_actors)>8 else 65536
-    for y in range(sy,ey):
-        ty = top+y*cell
-        row = rows[y]
-        art = bg[y] if bg else None
-        painted = sx
-        for x in range(sx,ex):
-            tx = left+x*cell
-            if not plain:
-                _clip_rect(draw,clip,tx,ty,cell,cell,0x2348 if (x+y)%2 else 0x29e8)
-            if art and x>=painted and art[x]!=".":
-                sprite = 9+int(art[x])
-                data = None
-                if blit:
-                    data = _backdrop(bank,sprite,files,cell,reserve)
-                if type(data)==int:
-                    # A strip of solid sky needs only one clipped fill.
-                    # Keep processing every cell for walls and pickups.
-                    painted = x+1
-                    while painted<ex and art[painted]==art[x]:
-                        painted += 1
-                    _clip_rect(draw,clip,tx,ty,cell*(painted-x),cell,data)
-                elif data and ox<=tx<=clip[2]-cell and oy<=ty<=clip[3]-cell:
-                    blit(tx,ty,cell,cell,data)
-                else:
-                    _draw_sprite(draw,files,tx,ty,cell,sprite,clip)
-            if row[x]=="#":
-                _clip_rect(draw,clip,tx+1,ty+1,cell-2,cell-2,0xffff if _mono else 0xad55 if _levels else 0x432d)
-                _clip_rect(draw,clip,tx+1,ty+1,cell-2,max(1,cell//8),0xffff if _levels else 0x74b3)
-            elif row[x]=="*" and (x,y) in _gems:
-                _draw_sprite(draw,files,tx,ty,cell,2+_frame,clip)
+    reserve = 40960 if len(_actors)+len(GAME.get("pieces",()))>8 else 65536
+    fixed = blit and bg and w==len(rows[0]) and h==len(rows)
+    commands = bank.get("fixed") if fixed else None
+    if commands is not None:
+        rect = draw._fill_rectangle
+        for tx,ty,width,data in commands:
+            if type(data)==int:
+                rect(tx,ty,width,cell,data)
+            else:
+                blit(tx,ty,cell,cell,data)
+    else:
+        for y in range(sy,ey):
+            ty = top+y*cell
+            row = rows[y]
+            art = bg[y] if bg else None
+            painted = sx
+            for x in range(sx,ex):
+                tx = left+x*cell
+                if not plain:
+                    _clip_rect(draw,clip,tx,ty,cell,cell,0x2348 if (x+y)%2 else 0x29e8)
+                if art and x>=painted and art[x]!=".":
+                    sprite = 9+int(art[x])
+                    data = None
+                    if blit:
+                        data = _backdrop(bank,sprite,files,cell,reserve)
+                    if type(data)==int:
+                        # A strip of solid sky needs only one clipped fill.
+                        # Keep processing every cell for walls and pickups.
+                        painted = x+1
+                        while painted<ex and art[painted]==art[x]:
+                            painted += 1
+                        _clip_rect(draw,clip,tx,ty,cell*(painted-x),cell,data)
+                    elif data and ox<=tx<=clip[2]-cell and oy<=ty<=clip[3]-cell:
+                        blit(tx,ty,cell,cell,data)
+                    else:
+                        _draw_sprite(draw,files,tx,ty,cell,sprite,clip)
+                if row[x]=="#":
+                    _clip_rect(draw,clip,tx+1,ty+1,cell-2,cell-2,0xffff if _mono else 0xad55 if _levels else 0x432d)
+                    _clip_rect(draw,clip,tx+1,ty+1,cell-2,max(1,cell//8),0xffff if _levels else 0x74b3)
+                elif row[x]=="*" and (x,y) in _gems:
+                    _draw_sprite(draw,files,tx,ty,cell,2+_frame,clip)
+        if fixed and "fixed" not in bank and hasattr(draw,"_fill_rectangle"):
+            bank["fixed"] = _fixed_background(bank,bg,rows,cell,ox,oy)
     flight=_motion.get("flight")
     if flight:
         _paint_flight(draw,files,cell,left,top,clip,fg,flight)
@@ -575,16 +657,26 @@ def _paint_platform(draw,files,rows,bg,fg,pose,cell,ox,oy,w,h,view):
                     continue
                 if fg[y][x]!=".":
                     _draw_sprite(draw,files,left+x*cell,top+y*cell,cell,9+int(fg[y][x]),clip)
-    for i,a in enumerate(_actors):
-        x,y = a[0],a[1]
-        if flight and _carried(flight,x,y,i):
-            continue
+    pieces=GAME.get("pieces",())
+    # Render the fixed commands first, followed by ordinary live actors.
+    for i in range(-len(pieces),len(_actors)):
+        if i<0:
+            x,y,sprite,owner,opaque=pieces[i]
+            if flight and owner>=0 and _carried(flight,_actors[owner][0],_actors[owner][1],owner):
+                continue
+        else:
+            a = _actors[i]
+            x,y = a[0],a[1]
+            spec=GAME["actors"][i]
+            if spec["pixels"]==-1 or (flight and _carried(flight,x,y,i)):
+                continue
+            sprite = len(_sprites)-len(_actors)+i
+            opaque = not pieces and spec["behavior"]=="still"
         if sx<=x<ex and sy<=y<ey and (x,y)!=_player:
             tx,ty = left+x*cell,top+y*cell
-            sprite = len(_sprites)-len(_actors)+i
             # Stationary multipart scenery can use the same blit path.
             # Keep alpha when the player overlaps even a fraction of a cell.
-            if (blit and GAME["actors"][i]["behavior"]=="still"
+            if (blit and opaque
                     and ox<=tx<=clip[2]-cell and oy<=ty<=clip[3]-cell
                     and (abs(x*cell-px)>=cell or abs(y*cell-py)>=cell)
                     and (not bg or bg[y][x]==".") and (not fg or fg[y][x]==".")
@@ -597,6 +689,12 @@ def _paint_platform(draw,files,rows,bg,fg,pose,cell,ox,oy,w,h,view):
                     blit(tx,ty,cell,cell,data)
                     continue
             _draw_sprite(draw,files,tx,ty,cell,sprite,clip)
+
+
+def _tile_swap(draw):
+    if _profile:
+        _profile.show(draw,True)
+    draw.swap()
 
 
 def _paint_tiles(vm, files):
@@ -632,7 +730,7 @@ def _paint_tiles(vm, files):
         pose = _player_frame(ticks_ms())
         if _motion and _motion["physics"]:
             view = _scroll(_motion,rows,w,h,cell)
-            if not (_hud or _dialogue or _tile_cut):
+            if not (_hud or _dialogue or _tile_cut or _profile):
                 current = (view,cell,label,_score,pose,_frame,_motion.get("flight"),tuple((a[0],a[1]) for a in _actors))
                 if previous == current:
                     _tile_view = previous
@@ -642,12 +740,12 @@ def _paint_tiles(vm, files):
             _paint_platform(draw,files,rows,bg,fg,pose,cell,ox,oy,w,h,view)
             _draw_hud(draw,_items)
             _draw_dialogue(draw)
-            draw.swap()
+            _tile_swap(draw)
             _tile_view = current
             return
         # Only reuse a stable view with no overlays. A change to the score
         # can remove a gem, so repaint the entire board on a pickup.
-        if not (_hud or _dialogue or _tile_cut):
+        if not (_hud or _dialogue or _tile_cut or _profile):
             layout = (sx,sy,w,h,cell,label,_score)
             actors = tuple((a[0],a[1]) for a in _actors)
             current = (layout,_player,pose,_frame,actors)
@@ -666,10 +764,15 @@ def _paint_tiles(vm, files):
                 for x,y in dirty:
                     if sx<=x<sx+w and sy<=y<sy+h:
                         _cell(draw,files,x,y,sx,sy,ox,oy,cell,bg,fg,pose)
+                for x,y,sprite,owner,opaque in GAME.get("pieces",()):
+                    if (x,y) in dirty and sx<=x<sx+w and sy<=y<sy+h and (x,y)!=_player:
+                        _draw_sprite(draw,files,ox+(x-sx)*cell,oy+(y-sy)*cell,cell,sprite)
                 for i,(x,y) in enumerate(actors):
+                    if GAME["actors"][i]["pixels"]==-1:
+                        continue
                     if (x,y) in dirty and sx<=x<sx+w and sy<=y<sy+h and (x,y)!=_player:
                         _draw_sprite(draw,files,ox+(x-sx)*cell,oy+(y-sy)*cell,cell,len(_sprites)-len(actors)+i)
-                draw.swap()
+                _tile_swap(draw)
                 _tile_view = current
                 return
         draw.fill_screen(0 if plain else 0x1146)
@@ -677,14 +780,19 @@ def _paint_tiles(vm, files):
         for y in range(sy,sy+h):
             for x in range(sx,sx+w):
                 _cell(draw,files,x,y,sx,sy,ox,oy,cell,bg,fg,pose)
+        for x,y,sprite,owner,opaque in GAME.get("pieces",()):
+            if sx<=x<sx+w and sy<=y<sy+h and (x,y)!=_player:
+                _draw_sprite(draw,files,ox+(x-sx)*cell,oy+(y-sy)*cell,cell,sprite)
         for i,a in enumerate(_actors):
+            if GAME["actors"][i]["pixels"]==-1:
+                continue
             x,y = a[0],a[1]
             if sx<=x<sx+w and sy<=y<sy+h and (x,y)!=_player:
                 _draw_sprite(draw,files,ox+(x-sx)*cell,oy+(y-sy)*cell,cell,len(_sprites)-len(_actors)+i)
     if _mode=="walking":
         _draw_hud(draw,_items)
     _draw_dialogue(draw)
-    draw.swap()
+    _tile_swap(draw)
     _tile_view = current
 
 
@@ -699,13 +807,16 @@ def start(vm, in_flow=False):
     _backdrops.clear()
     _recent_frames.clear()
     _sprites = GAME["frames"]+GAME.get("art",[])
+    if "bank" in GAME:
+        _sprites.extend(GAME["bank"])
     for actor in GAME.get("actors",()):
         _sprites.append(actor["pixels"])
     if not _sd_stream:
         with open(_DATA_FILE,"rb") as source:
             _room_tones(source,GAME.get("rules",()))
             for i,offset in enumerate(_sprites):
-                _sprites[i] = _read_frame(source,offset)
+                if offset!=-1:
+                    _sprites[i] = _read_frame(source,offset)
     _restart()
     if in_flow:
         # Game Flow applies its carry state and draws the first frame.
@@ -805,6 +916,11 @@ def _blocked_cell(x,y):
             ("layer2" in GAME and GAME["layer2"][y][x]=="#"))
 
 
+def _supported(x,y):
+    # The out-of-map movement barrier is not solid ground.
+    return y+1<len(GAME["rows"]) and _blocked_cell(x,y+1)
+
+
 def _try_actor(a,dx,dy):
     x,y = a[0]+dx,a[1]+dy
     if (not dx and not dy) or _blocked_cell(x,y):
@@ -879,6 +995,13 @@ def _actor_step(vm):
             if not pursue and a[0]==tx and a[1]==ty:
                 a[4] = (a[4]+1)%len(spec["route"])
                 a[5] = False
+        elif kind=="ground":
+            for attempt in range(2):
+                dx = a[2]
+                if _supported(a[0]+dx,a[1]) and _try_actor(a,dx,0):
+                    break
+                if not attempt:
+                    a[2] = -dx
         elif kind=="chase":
             dx,dy = px-a[0],py-a[1]
             x,y = (dx>0)-(dx<0),(dy>0)-(dy<0)

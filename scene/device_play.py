@@ -78,6 +78,22 @@ def check_return(vm, game):
     return elapsed
 
 
+def slot_digest(path):
+    digest = hashlib.sha256()
+    try:
+        f = open(path, "rb")
+    except OSError as error:
+        if error.args[0] == 2:
+            return None
+        raise
+    with f:
+        while True:
+            data = f.read(512)
+            if not data:
+                return digest.digest()
+            digest.update(data)
+
+
 def test():
     if BOARD_ID != BOARD_PICOCALC_PICO_2W:
         raise ValueError("Select a PicoCalc Pico 2 W")
@@ -85,6 +101,18 @@ def test():
     if not vm.storage.mount_vfs():
         raise OSError('Could not mount the SD card')
     verify(vm)
+    if "ROUTE" in globals():
+        game = vm.app_loader.load_app(APP, "games")
+        if not game:
+            raise ValueError("Cannot load verified game")
+        path = game._flow_path()
+        before = slot_digest(path)
+        replay_route(vm, game, ROUTE)
+        if slot_digest(path) != before:
+            raise ValueError("Game Flow save changed")
+        print("STUDIO_SLOT", "preserved" if before else "absent")
+        print("STUDIO_DONE", EXPECTED)
+        return
     gc.collect()
     before = gc.mem_free()
     start = time.ticks_ms()

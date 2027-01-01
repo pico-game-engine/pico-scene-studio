@@ -441,7 +441,7 @@ def song_timeline(folder, edit):
     call("project.archive", path="timeline.zip")
     call("build.package", path="score.zip")
     with zipfile.ZipFile(folder / "score.zip") as package:
-        payload = package.read("picoware/apps/games/Game_score.dat")
+        payload = package.read("picoware/apps/games/Game_timeline.dat")
         level = json.loads(payload.split(b"#@map ")[1])
         assert all(payload[at : at + 7] == b"#@tile " for at in level["frames"])
         for rule in level["rules"]:
@@ -568,8 +568,8 @@ def shared_audio(folder, edit):
     assert install["dataPath"] == "/sd/picoware/apps/games/Game_linked.dat"
     for label in ("together", "apart"):
         with zipfile.ZipFile(folder / (label + ".zip")) as package:
-            module = "picoware/apps/games/Game_" + label + ext
-            records = "picoware/apps/games/Game_" + label + ".dat"
+            module = "picoware/apps/games/Game_linked" + ext
+            records = "picoware/apps/games/Game_linked.dat"
             app = package.read(records)
             assert b"#@batch " in app
             for line in app.splitlines(keepends=True):
@@ -586,12 +586,12 @@ def shared_audio(folder, edit):
                 assert changed.encode() in app
                 assert hashlib.sha256(app).hexdigest() == install["dataDigest"]
             if os.environ.get("STUDIO_SHARED_CAPTURE"):
-                package.extract(
-                    module, Path(os.environ["STUDIO_SHARED_CAPTURE"]) / "sd"
-                )
-                package.extract(
-                    records, Path(os.environ["STUDIO_SHARED_CAPTURE"]) / "sd"
-                )
+                # The two versions now intentionally share a Games entry.
+                # Keep separate simulator aliases so both can run in one process.
+                dest = Path(os.environ["STUDIO_SHARED_CAPTURE"]) / "sd/picoware/apps/games"
+                dest.mkdir(parents=True, exist_ok=True)
+                for entry in (module, records):
+                    (dest / ("Game_" + label + Path(entry).suffix)).write_bytes(package.read(entry))
     expected = state()
     with reopened_archive(folder / "shared-source.zip"):
         call("project.open", path="linked.picoproject")
@@ -3229,6 +3229,24 @@ with tempfile.TemporaryDirectory() as work:
             "Virtual MIDI monitoring, takes, Undo, playback and port release passed",
             flush=True,
         )
+        call("project.create", path="tile-profile", example="tiles")
+        assert "profile" in call("graph.list")["actions"]
+        nodes = [dict(type="trigger",op="start",x=0,y=0),
+                 dict(type="action",op="profile",value="on",input=0,x=260,y=0),
+                 dict(type="action",op="every",value="beat=125",input=0,x=260,y=130)]
+        before = call("graph.list")["rules"]
+        edit("graph.apply", nodes=nodes, preview=True)
+        assert call("graph.list")["rules"] == before
+        edit("graph.apply", nodes=nodes)
+        call("play.start")
+        call("play.input",key="Enter")
+        time.sleep(.62)
+        profile = call("play.inspect")["tile"]["profile"]
+        assert profile["enabled"] and 0 < len(profile["frameMs"]) <= 24
+        assert "FPS" in profile["summary"]
+        call("play.stop")
+        edit("studio.undo")
+        assert call("graph.list")["rules"] == before
         call("project.create", path="Honeybound", example="honeybound")
         graph = call("flow.inspect")["graph"]
         levels = [node for node in graph.values() if node.get("kind") == "level"]
@@ -3236,7 +3254,134 @@ with tempfile.TemporaryDirectory() as work:
         assert all((folder / "Honeybound" / node["scene"]).is_file() for node in levels)
         assert not call("tiles.inspect")["playError"]
         assert call("build.check")["dataBytes"] > 0
+        initial = edit("build.checkpoint", preview=True)
+        assert not initial["written"] and len(initial["checkpoints"]) == 6
+        assert all(row["status"] == "unknown" for row in initial["checkpoints"])
+        def route(op, reject=False, **fields):
+            return call("play.route", reject, revision=call("studio.status")["revision"], operation=op, **fields)
+
+        def project_run(target, doc, **options):
+            args = dict(target=target, route=doc, **options)
+            plan = edit("build.play", **args)
+            assert not plan["launched"]
+            return edit("build.play", confirm=True, digest=plan["digest"],
+                        routeDigest=plan["routeDigest"], **args)
+
+        example = {"example": "honeybound"}
+        run = project_run("desktop", example)
+        assert not run["trace"] and "profile" not in run
+        traced = project_run("desktop", example, trace=True)
+        assert traced["route"] == run["route"]
+        profile = traced["profile"]
+        assert len(profile["updateUs"]) == 785 and profile["medianUs"] <= profile["p95Us"] <= profile["maxUs"]
+        spans = profile["intervals"]
+        assert [x["name"] for x in spans] == [x["name"] for x in traced["route"]["checkpoints"]]
+        for span in spans:
+            start = span["first"]
+            values = sorted(profile["updateUs"][start:start + span["ticks"]])
+            assert span["p95Us"] == values[(95 * len(values) - 1) // 100]
+        plain = edit("build.play", target="desktop", route=example)
+        call("build.play", True, revision=call("studio.status")["revision"], target="desktop", route=example,
+             trace=True, confirm=True, digest=plain["digest"], routeDigest=plain["routeDigest"])
+        assert not run["difference"] and run["ticks"] == 785 and run["gameMs"] == 63620
+        points = {p["name"]: p["state"] for p in run["route"]["checkpoints"]}
+        assert len(points) == 35 and points["Pit death"]["outcome"] == "failed"
+        assert points["Retry"]["hp"] == 100 and points["Held jump"]["actions"] == ["Jump"]
+        assert [points[f"Wing {i}"]["counters"]["QueenHP"] for i in range(1,5)] == [3,2,1,0]
+        for attack in ("Sting hit", "Sting dodge", "Gust hit", "Gust dodge"):
+            loss = points[attack+" warning"]["hp"] - points[attack]["hp"]
+            assert loss == (18 if attack.endswith("hit") else 0)
+        assert points["Wing 4"]["outcome"] == "won" and points["Continue"]["save"] == "Resumed"
+        saved = run["route"]
+        route("saveProject", name="fight", route=saved, preview=True)
+        assert not (folder / "Honeybound/fight.trail.json").exists()
+        route("saveProject", name="fight", route=saved)
+        route("saveProject", name="fight", route=saved, reject=True)
+        route("loadProject", name="../fight", reject=True)
+        assert route("loadProject", name="fight")["route"] == saved
+        assert not project_run("desktop", saved)["difference"]
+        shorter = deepcopy(saved)
+        shorter["steps"][4]["repeat"] -= 1
+        diff = project_run("desktop", shorter)["difference"]
+        assert diff["field"] == "input" and diff["step"] == 5
+        assert diff["expected"]["repeat"] == 6 and diff["actual"]["repeat"] == 5
+        changed = deepcopy(saved)
+        changed["checkpoints"][3]["state"]["hp"] = 44
+        diff = project_run("desktop", changed)["difference"]
+        assert diff["name"] == "Pit death" and diff["expected"] == 44 and diff["actual"] == 89
+        rev = call("studio.status")["revision"]
+        for invalid in ({"steps":[]}, {"steps":[dict(key="Home",ms=10,checkpoint="Start")]},
+                        {"steps":[dict(key="J",ms=1,repeat=256,checkpoint="Start")]},
+                        {"steps":[dict(key="J",ms=10,checkpoint="Same")]*2}):
+            call("build.play",True,revision=rev,target="desktop",route=invalid)
+        plan = edit("build.play", target="device", route=example, port="fake")
+        assert not plan["launched"]
+        for target in ("desktop","device"):
+            call("build.play",True,revision=rev,target=target,route=example,port="fake",
+                 confirm=True,digest=plan["digest"],routeDigest=plan["routeDigest"])
+
+        def finish_route():
+            for _ in range(150):
+                status = call("play.inspect")["route"]
+                if status["mode"] == "idle":
+                    return status
+                time.sleep(.02)
+            raise AssertionError(status)
+
+        original = call("studio.status")
+        assert route("record", preview=True)["mode"] == "idle"
+        assert not call("studio.status")["playing"]
+        assert route("record")["mode"] == "record"
+        call("play.input", key="J", mode="press")
+        time.sleep(.14)
+        call("play.input", key="J", mode="release")
+        time.sleep(.14)
+        route("stop")
+        ref = call("play.inspect", includeRoute=True)["route"]["recording"]
+        assert ref["initial"]["grounded"] and ref["revision"] == original["revision"]
+        assert min(f["state"]["position"][1] for f in ref["frames"]) < 8
+        events = [e for f in ref["frames"] for e in f["input"]]
+        assert events == [{"key": "J", "down": True}, {"key": "J", "down": False}]
+        converted = route("fromRecording")["route"]["steps"]
+        assert any(row["key"]=="J" for row in converted)
+        assert converted[-1]["checkpoint"]=="End of take"
+        path = folder / "Honeybound/scenes/jump.route.json"
+        route("save", name="../jump", reject=True)
+        route("save", name="jump", preview=True)
+        assert not path.exists()
+        route("save", name="jump")
+        assert json.loads(path.read_text()) == ref
+        route("save", name="jump", reject=True)
+        assert route("clear")["canRestore"]
+        route("restore")
+        assert call("play.inspect", includeRoute=True)["route"]["recording"] == ref
+        route("clear")
+        route("replay", reject=True)
+        route("load", name="jump")
+        call("studio.panels", panel="inspector", open=True)
+        route("replay")
+        call("studio.panels", panel="inspector", open=False)
+        frozen = call("play.inspect")
+        assert frozen["tile"]["mode"] == "paused"
+        time.sleep(.06)
+        assert call("play.inspect")["route"]["elapsedMs"] == frozen["route"]["elapsedMs"]
+        call("studio.panels", panel="inspector", open=True)
+        call("play.start")
+        call("play.input", True, key="Left")
+        assert finish_route()["result"] == "Matched"
+        route("compare")
+        diff = finish_route()["difference"]
+        call("studio.panels", panel="inspector", open=False)
+        assert diff["field"] == "input" and diff["expected"] and not diff["actual"]
+        assert call("play.inspect", includeRoute=True)["route"]["recording"] == ref
+        route("clear")
+        assert call("studio.status")["revision"] == original["revision"]
+        assert not call("studio.status")["modified"]
+        path.write_text('{"format":"wrong"}')
+        route("load", name="jump", reject=True)
+        path.write_text(json.dumps(ref))
         call("scene.open", path="Honeybound/scenes/Royal Apiary.picoscene")
+        route("load", name="jump", reject=True)
         apiary = call("graph.list")
         assert "flight" in apiary["actions"]
         climb = next(n for n in apiary["nodes"] if n["op"] == "flight" and n["value"].endswith(",520"))
@@ -6097,6 +6242,24 @@ else:
             raise AssertionError(
                 (fields, [c["name"] for c in items if c["name"]][-30:])
             )
+
+        call("project.create", path="Trail UI", example="honeybound")
+        call("studio.panels", panel="inspector", open=True)
+        call("ui.key", id=control(name="Trail_Projectroute", enabled=True)["id"], key="Space")
+        call("ui.invoke", id=control(name="Trail_Honeybound")["id"])
+        call("ui.invoke", id=control(name="TrailTrace")["id"])
+        call("ui.invoke", id=control(name="Trail_Desktop")["id"])
+        call("ui.invoke", id=control(name="TrailName")["id"], text="example")
+        call("studio.panels", panel="inspector", open=False)
+        call("studio.panels", panel="inspector", open=True)
+        call("ui.invoke", id=control(name="Trail_Save")["id"])
+        trail = call("play.route", revision=call("studio.status")["revision"],
+                     operation="loadProject", name="example")["route"]
+        assert trail["checkpoints"][-1]["state"]["save"] == "Resumed"
+        call("ui.invoke", id=control(name="Trail_Projectroute")["id"])
+        call("studio.panels", panel="inspector", open=False)
+
+        call("project.open", path="Ribbon Adventure/Ribbon Adventure.picoproject")
 
         def project_command(key):
             commands = call("studio.commands")["commands"]

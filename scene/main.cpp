@@ -1,4 +1,5 @@
 #include "king.hpp"
+#include "tile_edit.hpp"
 #include "adventure_debug.hpp"
 #include "sprite_studio.hpp"
 #include "king_workspace.hpp"
@@ -15,6 +16,7 @@
 #include "project_assets.hpp"
 #include "project_explorer.hpp"
 #include "shared_audio.hpp"
+#include "tile_project.hpp"
 #include "project_dashboard.hpp"
 #include <QRegularExpression>
 #include "tool_form.hpp"
@@ -40,7 +42,6 @@
 #include <QInputDialog>
 #include <QScrollArea>
 #include <QTimer>
-#include <QUndoView>
 #include "studio_tools.hpp"
 #include "world_editor.hpp"
 #include "terrain_panel.hpp"
@@ -70,6 +71,8 @@
 #include "project.hpp"
 #include "new_game.hpp"
 #include "game_package.hpp"
+#include "checkpoint_review.hpp"
+#include "mcp.hpp"
 #include "device_install.hpp"
 #include <QPlainTextEdit>
 #include <QDesktopServices>
@@ -300,6 +303,7 @@ class Editor : public QMainWindow {
     int checkRevision = -1, packageRevision = -1;
     QString packagePath;
     void setupDebug(QWidget *inspector,QVBoxLayout *layout);
+    QString playRoute(const QString &operation,const QString &name,bool preview,const QString &root={});
     ProjectExplorer *explorer=nullptr;
     struct LevelView {
         LayoutView::Framing map;
@@ -340,12 +344,18 @@ class Editor : public QMainWindow {
     void showProjectAssets(const QString &source,QString preferred={});
     QString shareGraph(const QJsonObject &request,QJsonObject &result);
     void shareGraphDialog();
+    QString stepHistory(bool back);
+    QString tileProjectReady();
+    QString refreshTileProject(const project_assets::ClipUndo &change);
+    QString tileProjectCommand(const QJsonObject &request,QJsonObject &reply);
+    void showTileProject(bool actors,QString preset={},int index=-1);
     QString manageAsset(const QString &source,const QJsonObject &request,QJsonObject &result);
     void upgradeProject();
     void storeModels(const QStringList &keys);
     QAction *projectAssetsAction,*upgradeAction;
     void buildApp(BuildTarget target = BuildTarget::AppFile);
     void showBuildOutput();
+    QJsonObject reviewCheckpoint(const QJsonObject &args,const QString &root);
     void adventureBuildResult(const QJsonObject &result,bool check,const QString &path);
     QString buildLog, lastOutput;
     QDialog *buildWindow = nullptr;
@@ -674,8 +684,15 @@ Editor::Editor() {
     auto *inputs=projects->addAction("Input Manager…",this,[this]{editInputs({});});
     projectActions << inputs;
     projectSettings=projects->addAction("Project Settings…",this,[this,inputs] {
-        editProjectInfo(this,projectInfo(project),[this,path=project](QJsonObject info){
-            if(path!=project) return;
+        auto original=projectInfo(project);
+        original.remove("inputs");
+        editProjectInfo(this,projectInfo(project),[this,path=project,original](QJsonObject info){
+            auto live=projectInfo(project);
+            live.remove("inputs");
+            if(path!=project || original!=live) {
+                statusBar()->showMessage("Project settings changed. Reopen Project Settings before saving.",6000);
+                return;
+            }
             // The Input Manager can save separately while this form is open.
             info["inputs"]=projectInfo(path).value("inputs");
             if(updateManifest(project,"game",info)) {
@@ -851,6 +868,13 @@ Editor::Editor() {
     history.setUndoLimit(100);
     undo = history.createUndoAction(this);
     redo = history.createRedoAction(this);
+    for(auto *action:{undo,redo}) {
+        disconnect(action,&QAction::triggered,&history,nullptr);
+        connect(action,&QAction::triggered,this,[this,action]{
+            const auto issue=stepHistory(action==undo);
+            if(!issue.isEmpty())statusBar()->showMessage(issue,8000);
+        });
+    }
     undo->setShortcuts(QKeySequence::Undo);
     redo->setShortcuts(QKeySequence::Redo);
     editMenu->addActions({undo, redo});
@@ -1689,6 +1713,7 @@ Editor::Editor() {
     nodeEditor->commitObject = [this](int index,const ObjectEvent &event,bool continuing,bool rename) {
         if (index==selected && objectNodes->isEnabled()) changeObjectEvent(index,event,continuing,rename);
     };
+    nodeEditor->shareMovement=[this](QString key,int index){showTileProject(false,key,index);};
     nodeEditor->projectGroupSaved = [this] { ++revision; };
     nodeEditor->pendingChanged = [this] {
         nodeEditor->cuts->modified();
@@ -3965,8 +3990,6 @@ void Editor::setUpWorkspace() {
     plus->setToolButtonStyle(adventure?Qt::ToolButtonTextBesideIcon:Qt::ToolButtonIconOnly);
     plus->setAccessibleName(adventure?"New Room":"New level");
     plus->setToolTip(adventure?"New Room…":"New level…");
-    play->setText(adventure?"Play Room":"Play Scene");
-    playRoomAction->setText(play->text());
     play->setToolTip(adventure?"Play this room with empty pockets (F5). Play Game starts at the opening (F9).":
                               "Play Scene · F5 starts or pauses this room. Use the arrow for other playback options.");
     QList<QPair<CanvasPanel *, QSize>> dockSizes;
@@ -3986,6 +4009,9 @@ void Editor::setUpWorkspace() {
         kingWorkspace = nullptr;
         tileWorkspace = nullptr;
     }
+    // Stopping the old tile session refreshes the shared Play button.
+    play->setText(adventure?"Play Room":"Play Scene");
+    playRoomAction->setText(play->text());
     const bool tiles = adventure || scene.tiles.has_value();
     if (wasTiles || tiles) {
         ribbon->setTiles(tiles,adventure);
@@ -4107,6 +4133,24 @@ void Editor::setUpWorkspace() {
         return;
     }
     tileWorkspace = new TileWorkspace(*scene.tiles, [this]{ beforeEdit("edit tile game"); }, this, ribbon->tiles);
+    tileWorkspace->projectTools=[this](bool actors){showTileProject(actors);};
+    tileWorkspace->editFlight=[this]{nodeEditor->editFlight();};
+    tileWorkspace->applyTileDraft=[this](const TileGame &draft,bool commit)->QString {
+        if(nodeEditor->pending() || nodeEditor->designerPending() || nodeEditor->cuts->pending())
+            return "Apply or cancel the pending gameplay draft before editing pits or composites.";
+        auto layout=scene.nodeLayout;
+        const bool changed=draft.rules!=scene.tiles->rules;
+        if(changed) {
+            if(auto issue=rebindTileLayout(layout,scene.tiles->rules,draft.rules);!issue.isEmpty())return issue;
+        }
+        if(commit && draft.json()!=scene.tiles->json()) {
+            beforeEdit("edit tile game");
+            *scene.tiles=draft;
+            scene.nodeLayout=layout;
+            if(changed)nodeEditor->reload();
+        }
+        return {};
+    };
     tileWorkspace->debugWith(&debugger);
     tileWorkspace->screen=[this]{return GameTarget::read(projectInfo(project));};
     tileWorkspace->changeBeat=[this](TileGame &game,const QJsonObject &options,bool commit){return changeBeat(game,options,commit);};
@@ -4914,6 +4958,7 @@ QString Editor::shareGraph(const QJsonObject &request,QJsonObject &result) {
 }
 
 void Editor::shareGraphDialog() {
+    if(scene.tiles)return showTileProject(false);
     const auto current=relativeProjectScene(project,file);
     auto rooms=projectScenes(project);
     rooms.removeAll(current);
@@ -5181,6 +5226,18 @@ void Editor::openProjectBrowser() {
     explorer->setFocus();
 }
 
+QJsonObject Editor::reviewCheckpoint(const QJsonObject &args,const QString &root) {
+    if(project.isEmpty())return studio_mcp::error("Open a Game Flow project first.");
+    if(nodeEditor->pending() || nodeEditor->codePending() || nodeEditor->cuts->pending())
+        return studio_mcp::error("Apply or cancel pending node edits first.");
+    PlayWorld world;
+    auto assets=library;
+    auto issue=flow::load(project,file,scene,assets,world,nodeEditor->flowEditor->draft());
+    if(!issue.isEmpty())return studio_mcp::error(issue);
+    if(world.flow.isEmpty())return studio_mcp::error("Save a Game Flow first.");
+    return checkpoint::review(projectInfo(project)["appId"].toString(),checkpoint::schema(world),args,root);
+}
+
 void Editor::showBuildOutput() {
     if (!buildWindow) {
         buildWindow = new ToolForm(this);
@@ -5200,6 +5257,15 @@ void Editor::showBuildOutput() {
         buildText->setReadOnly(true);
         buildText->setPlaceholderText("Build an app or package a game to see its output here.");
         layout->addWidget(buildText);
+        auto *review=checkpoint::panel(buildWindow,[this](const QJsonObject &args) {
+            const auto paths=QCoreApplication::arguments();
+            const auto root=paths.value(1).startsWith("--mcp")?QDir(paths.value(2)).canonicalPath():QString();
+            return reviewCheckpoint(args,root);
+        });
+        layout->addWidget(review);
+        auto *toggle=review->findChild<QToolButton *>("CheckpointReview");
+        connect(toggle,&QToolButton::toggled,buildHistory,&QWidget::setHidden);
+        connect(toggle,&QToolButton::toggled,buildText,&QWidget::setHidden);
         auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close);
         auto *diagnose=buttons->addButton("Problems",QDialogButtonBox::ActionRole);
         connect(diagnose,&QPushButton::clicked,buildWindow,[this]{buildWindow->reject();toolsForRibbon.check->trigger();});
@@ -5211,7 +5277,9 @@ void Editor::showBuildOutput() {
         });
         connect(buttons,&QDialogButtonBox::rejected,buildWindow,&QDialog::reject);
         layout->addWidget(buttons);
+        connect(toggle,&QToolButton::toggled,buttons,&QWidget::setHidden);
     }
+    if(!attempt.isEmpty())buildWindow->findChild<QToolButton *>("CheckpointReview")->setChecked(false);
     if(!buildLog.isEmpty() && !attempt.isEmpty()) {
         if((retryLabel=="Build" || retryLabel=="Install") &&
           (buildLog.contains("Build check passed") || buildLog.contains("Installed and verified") ||
@@ -5287,6 +5355,10 @@ void Editor::adventureBuildResult(const QJsonObject &result,bool check,const QSt
         packageRevision=revision;
         buildLog="Package ready\n"+path;
     }
+    if(result.contains("app")) {
+        buildLog+="\nGames entry   "+result["app"].toString()+"\nPlayer   "+result["sdPath"].toString()
+                  +"\nData   "+result["dataPath"].toString()+"\nSave   "+result["savePath"].toString();
+    }
 }
 
 void Editor::buildApp(BuildTarget targetKind) {
@@ -5300,7 +5372,11 @@ void Editor::buildApp(BuildTarget targetKind) {
         }
         QString path;
         if(!check) {
-            path=QFileDialog::getSaveFileName(this,"New PicoCalc package",QFileInfo(project).completeBaseName()+".zip","ZIP (*.zip)");
+            GamePackage::Build preview;
+            preview.extension=".mpy";
+            preview.standaloneAdventure=true;
+            path=chooseSavePath(this,"New PicoCalc package",QFileInfo(project).completeBaseName()+".zip","ZIP (*.zip)",false,
+                                preview.paths(projectInfo(project)["appId"].toString()).join('\n'));
             if(path.isEmpty()) return;
         }
         recordBuild(check ? "Check" : "Package");
@@ -5330,7 +5406,9 @@ void Editor::buildApp(BuildTarget targetKind) {
     QString name = source.completeBaseName();
     if (name.isEmpty())
         name = targetKind == BuildTarget::AppFile ? QStringLiteral("OneRoom") : QStringLiteral("Untitled");
-    const auto targetInfo=GameTarget::read(projectInfo(project));
+    const auto settings=projectInfo(project);
+    const auto appId=project.isEmpty()?GamePackage::appName(name):settings["appId"].toString();
+    const auto targetInfo=GameTarget::read(settings);
     QStringList report{QString("Target   %1").arg(targetInfo.label()),
                        "Source   " + (source.fileName().isEmpty() ? "Current scene" : source.fileName())};
     auto fail = [&](const QString &reason) {
@@ -5372,6 +5450,8 @@ void Editor::buildApp(BuildTarget targetKind) {
     QStringList bakedAssets;
     const auto game = buildGame(world,assets,error,&bakedAssets,targetKind==BuildTarget::AppFile);
     if (!error.isEmpty()) { fail(error); return; }
+    if(!GamePackage::validAppId(appId)) {fail("Invalid app ID. Check Project Settings.");return;}
+    if(targetKind!=BuildTarget::AppFile)report<<game.paths(appId);
     report<<game.budget;
     if (!bakedAssets.isEmpty()) {
         report << "" << "Textures baked to face colors" << bakedAssets;
@@ -5392,7 +5472,7 @@ void Editor::buildApp(BuildTarget targetKind) {
             fail("Install on PicoCalc requires PicoCalc (Pico 2 W) or Automatic. Use Package Game for another board.");
             return;
         }
-        const QString app = GamePackage::appName(name);
+        const auto app=appId;
         if(targetKind==BuildTarget::Test) {
             if(QCoreApplication::arguments().contains("--mcp") || QCoreApplication::arguments().contains("--mcp-ui")) { fail("Device access is disabled.");return; }
             bool ok=false;
@@ -5422,6 +5502,9 @@ void Editor::buildApp(BuildTarget targetKind) {
             box.exec();
             return;
         }
+        if(QCoreApplication::arguments().contains("--mcp") || QCoreApplication::arguments().contains("--mcp-ui")) {
+            fail("Device access is disabled.");return;
+        }
         const auto install = installOnPicoCalc(this,app,game);
         if (install.cancelled) {attempt.clear();return;}
         if (!install.device.isEmpty()) report << "Device   " + install.device;
@@ -5440,7 +5523,7 @@ void Editor::buildApp(BuildTarget targetKind) {
         showBuildOutput();
         return;
     }
-    const auto suggested = package ? name + ".zip" : GamePackage::appName(name) + ".py";
+    const auto suggested = package ? name + ".zip" : appId + ".py";
     QString output;
     if(quickPackage && package) {
         QSettings prefs("PicoGameEngine","SceneStudio");prefs.beginGroup("packages");
@@ -5448,16 +5531,16 @@ void Editor::buildApp(BuildTarget targetKind) {
         auto path=prefs.value(studio_commands::key(profile)).toString();
         if(!profile.isEmpty() && QDir(path).exists()) {
             output=QDir(path).filePath(suggested);
-            if(QFileInfo::exists(output) && QMessageBox::question(this,"Replace package","Replace "+output+"?",QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes)return;
+            if(QFileInfo::exists(output) && QMessageBox::question(this,"Replace package","Replace "+output+"?\n"+game.paths(appId).join('\n'),QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes)return;
             report<<"Profile   "+profile;
         }
     }
     auto builds=project_assets::directory(project,"builds");
     if(output.isEmpty()) output = chooseSavePath(this, (package ? "Package Game — " : "Build app — ")+world.target.label(),
-        (builds.isEmpty() ? source.absoluteDir() : QDir(builds)).filePath(suggested), package ? "Game packages (*.zip)" : "Picoware apps (*.py)", !package);
+        (builds.isEmpty() ? source.absoluteDir() : QDir(builds)).filePath(suggested), package ? "Game packages (*.zip)" : "Picoware apps (*.py)", !package,package?game.paths(appId).join('\n'):QString());
     if (output.isEmpty()) {attempt.clear();return;}
     const QFileInfo target(output);
-    const QString app = package ? GamePackage::appName(name) : target.completeBaseName();
+    const QString app = package ? appId : target.completeBaseName();
     error = package ? GamePackage::write(output,app,game,opening.tiles.has_value(),opening.arena.has_value(),packageInfo(project,world),!world.flow.isEmpty()) : writeBytesToFile(output,game.module);
     if (!error.isEmpty()) { fail("Cannot write "+output + ": " + error); return; }
     report << "" << (package ? "Package ready" : "App built")
@@ -5650,6 +5733,7 @@ void Editor::exportHeader() {
     showBuildOutput();
 }
 #include "editor_shared_audio.hpp"
+#include "editor_tile_project.hpp"
 #ifndef STUDIO_TESTS
 #include "editor_mcp.hpp"
 int main(int argc, char **argv) {

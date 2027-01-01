@@ -3,12 +3,20 @@
 <body>
 <h1>Install a game on PicoCalc over USB</h1>
 <p>Choose <b>Build → Install on PicoCalc…</b> to play the current build on your own device. You need a PicoCalc with a Pico 2 W running Picoware MicroPython, a writable SD card, and a USB data cable. The editor uses <b>mpremote</b> on your computer. For faster startup, <a href="13-packaging.html">set up mpy-cross</a> before building. Without it Studio installs a <b>.py</b> player with the same separate data file.</p>
+<p>Before replacing a game, use <b>Build → Check Game Compatibility</b> to verify the Games entry, both SD paths and the save path. <a href="13-packaging.html#checkpoints">Review checkpoints</a> against your earlier ZIP before updating. USB installation updates the player and data. The separate save stays in place.</p>
 <h2>Try a mapped key</h2>
 <ol>
 <li>After installing a game with <a href="53-input-manager.html">Input Manager</a> actions, choose <b>Build → Test Installed Game…</b>.</li>
 <li>For a tile game with Jump on J, enter <code>enter wait:250 j:150</code>. The first key starts the level. For mapped games the test sends a press, waits through empty polls and sends a release. Use <code>delete</code> for PicoCalc Delete. Backspace exits the game. Type <code>colon</code> for the colon key.</li>
 <li>Confirm only on the intended PicoCalc. Studio verifies the installed files, runs the sequence, captures the result and restarts Picoware. This can change game saves.</li>
 </ol>
+<h2 id="route">Replay with temporary saves</h2>
+<ol>
+<li>Open the same tile project you installed. Finish any work on the PicoCalc. Choose <a href="05-play.html#project-route">View → Play Inspector → Project route</a> and try a route with <b>Desktop</b>.</li>
+<li>For update timings and memory samples, tick <a href="05-play.html#tile-profile"><b>Trace</b></a> before starting the run. Enter the connected PicoCalc port in <b>USB port</b>, click <b>PicoCalc</b> and check the port before confirming the restart. Cancel leaves the device alone. Studio verifies both installed files before launching. If either differs, reopen the matching project or install the intended build separately.</li>
+<li>Wait for Picoware to restart and check the report for the first difference or <b>All matched</b>. Test saves live in RAM. Studio checks the existing Game Flow save after replay. If USB disconnects, reconnect and restart Picoware, then repeat the test. An incomplete run cannot verify cleanup.</li>
+</ol>
+<p>Device replay via <code>build.play</code> requires <code>--mcp-device</code>. Set <code>target</code> to <code>device</code> and include the same <code>port</code> in the preview and confirmation. Supply the route and both preview digests. Check <code>flowSave</code> and <code>stats.cleanup</code>. Ordinary timed keys under Test Installed Game still use the game's own saves.</p>
 <h2 id="back">Check Back and relaunch</h2>
 <ol><li>Install Cloud Run and open <b>Build → Test Installed Game…</b>.</li>
 <li>Enter <code>center right:350 back</code>. Use <code>back</code> only at the end, without a duration.</li>

@@ -1,6 +1,7 @@
 #include "score.hpp"
 #include "king.hpp"
 #include "game_flow.hpp"
+#include "input_map.hpp"
 #include "flow_progress.hpp"
 #include "viewport.hpp"
 #include "play_media.hpp"
@@ -91,9 +92,13 @@ class GameWindow final : public QDialog {
     QByteArray identity;
     PlayState progress;
     QString checkpointStatus;
+    bool scripted=false,pendingRetry=false;
+    int gameTime=10000,since=0;
+    QJsonObject scratchSlot;
+    QString pending;
 
     QString resume(QString fallback) {
-        const auto record=progress.readSlot(identity);
+        const auto record=scripted?scratchSlot:progress.readSlot(identity);
         const auto id=record["id"].toString();
         const auto seed=record["seed"].toObject();
         const auto node=world.flow[id].toObject();
@@ -141,10 +146,12 @@ class GameWindow final : public QDialog {
         if (next.isEmpty()) next=levelId(world.flow,node["scene"].toString());
         // Retire the current view after its key event has returned.
         const bool retry=failed && next==screenId && screen["checkpoint"].toBool();
+        if(scripted) { pending=next; pendingRetry=retry; return; }
         QTimer::singleShot(0,this,[this,next,retry]{visit(next,retry);});
     }
     void visit(const QString &id,bool retry=false) {
         advancing=false;
+        since=gameTime;
         if(kind=="level" && !retry)checkpointStatus.clear();
         if(!retry)entrySeed={};
         clock.stop();
@@ -176,7 +183,7 @@ class GameWindow final : public QDialog {
             } else {
                 audio.music=screen["clip"].toString();
                 ++audio.musicSerial;
-                player.sync(audio);
+                if(!scripted)player.sync(audio);
             }
             screenId=destination(screen,port);
             screen=world.flow[screenId].toObject();
@@ -187,7 +194,7 @@ class GameWindow final : public QDialog {
         if(kind=="sound") {
             audio.effect=screen["clip"].toString();
             ++audio.effectSerial;
-            player.sync(audio);
+            if(!scripted)player.sync(audio);
             screen["ms"]=score::duration(audio.effect);
             screen["skip"]=false;
         }
@@ -210,7 +217,7 @@ class GameWindow final : public QDialog {
                                       room.adventure["id"].toInt(),adventureFlags,[this,path]{completed(path,false);});
                 if(!level){reject();return;}
             } else if (room.tiles) {
-                level=playTileLevel(*room.tiles,this,world.target,[this,path](bool failed){completed(path,failed);},seed);
+                level=playTileLevel(*room.tiles,this,world.target,[this,path](bool failed){completed(path,failed);},seed,scripted?(gameTime&65535):-1);
             } else {
                 auto *view=new Preview(room,library);
                 level=view;
@@ -230,8 +237,10 @@ class GameWindow final : public QDialog {
                 const auto data=incoming.snapshot(bag);
                 QJsonObject snapshot;
                 for(auto key:{"bag","flags","counters","objectives","tracked"})snapshot[key]=data[key];
-                bool ok=progress.writeSlot(identity,{{"version",1},{"id",screenId},{"seed",snapshot},
-                                                     {"from",previousLevel},{"adventure",entryFlags}});
+                const QJsonObject record{{"version",1},{"id",screenId},{"seed",snapshot},
+                                                     {"from",previousLevel},{"adventure",entryFlags}};
+                if(scripted)scratchSlot=record;
+                bool ok=scripted || progress.writeSlot(identity,record);
                 checkpointStatus=ok?"Saved":progress.slotError;
             }
             setWindowTitle(checkpointStatus.isEmpty()?QString("Play Game"):"Play Game · Checkpoint · "+checkpointStatus);
@@ -242,7 +251,7 @@ class GameWindow final : public QDialog {
             setWindowTitle("Play Game");
             setFocus();
             elapsed.start();
-            if (kind=="sound" || kind=="fade" || kind=="splash" || kind=="credits") clock.start();
+            if (!scripted && timed()) clock.start();
         }
         update();
     }
@@ -301,8 +310,31 @@ class GameWindow final : public QDialog {
         }
         return data;
     }
-    GameWindow(QWidget *parent,PlayWorld source,Library assets)
+    bool timed() const { return kind=="sound" || kind=="fade" || kind=="splash" || kind=="credits"; }
+    void tick(int ms,int previous,int key) {
+        gameTime+=ms;
+        if(level) {
+            tickTileRoute(level,ms,previous,key);
+            if(advancing)visit(pending,pendingRetry);
+        } else if(kind!="exit") {
+            if(timed() && gameTime-since>=screen["ms"].toInt())visit(destination(screen,0));
+            else if(key>=0 && previous!=key) {
+                QKeyEvent press(QEvent::KeyPress,key,Qt::NoModifier);
+                keyPressEvent(&press);
+            }
+        }
+    }
+    QJsonObject point() const {
+        if(!level)return {{"kind",kind},{"choice",choice}};
+        auto data=tickTileRoute(level,0,-1,-1);
+        data["kind"]=kind;
+        data["room"]=screen["scene"];
+        data["save"]=checkpointStatus;
+        return data;
+    }
+    GameWindow(QWidget *parent,PlayWorld source,Library assets,bool replay=false)
         : QDialog(parent), world(std::move(source)), library(std::move(assets)), stack(new QVBoxLayout(this)) {
+        scripted=replay;
         progress.slot="flow";
         identity=progressId(world);
         setWindowTitle("Play Game");
@@ -314,9 +346,28 @@ class GameWindow final : public QDialog {
             if (elapsed.elapsed()>=screen["ms"].toInt()) visit(destination(screen,0));
             else if (kind!="splash") update();
         });
-        QTimer::singleShot(0,this,[this]{visit(destination(world.flow["start"].toObject(),0));});
+        if(scripted)visit(destination(world.flow["start"].toObject(),0));
+        else QTimer::singleShot(0,this,[this]{visit(destination(world.flow["start"].toObject(),0));});
     }
 };
+}
+
+QJsonArray trace(PlayWorld world,Library library,const QJsonArray &steps,QJsonArray *timings) {
+    GameWindow player(nullptr,std::move(world),std::move(library),true);
+    QJsonArray points;
+    int last=-1;
+    for(const QJsonValue step:steps) {
+        const int key=game_input::keys(true).value(step["key"].toString(),-1);
+        for(int i=0;i<step["repeat"].toInt();++i) {
+            QElapsedTimer clock;
+            if(timings)clock.start();
+            player.tick(step["ms"].toInt(),last,key);
+            if(timings)timings->append(clock.nsecsElapsed()/1000);
+            last=key;
+        }
+        if(step["checkpoint"].isString())points.append(player.point());
+    }
+    return points;
 }
 
 QDialog *startSession(QWidget *parent,PlayWorld world,Library library) {

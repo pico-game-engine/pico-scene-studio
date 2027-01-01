@@ -1,5 +1,6 @@
 #include "gameplay.hpp"
 #include "tile_game.hpp"
+#include "tile_edit.hpp"
 #include "rhythm.hpp"
 #include "cutscene.hpp"
 #include <QJsonArray>
@@ -53,6 +54,12 @@ QJsonObject TileGame::json() const {
     QJsonArray sprites;
     for (const auto &frame : frames) sprites.append(frame);
     QJsonObject data{{"title", title}, {"rows", QJsonArray::fromStringList(rows)}, {"frames", sprites}, {"sound", sound}};
+    if(!pits.isEmpty()) {
+        QJsonArray list;
+        for(const auto &pit:pits) list.append(pit.json());
+        data["pits"]=list;
+    }
+    if(!sources.isEmpty()) {data["sources"]=sources;data["uses"]=uses;}
     if(!beatmap.isEmpty()) data["beatmap"]=beatmap;
     if (plain) data["plain"]=true;
     if (rulesGoal) data["goal"]=goal();
@@ -145,6 +152,20 @@ bool TileGame::read(const QJsonObject &j, TileGame &game) {
         for(auto entry:j["actors"].toArray())
             if(!result.editActor(entry.toObject(),true).isEmpty()) return false;
     }
+    if(j.contains("sources") || j.contains("uses")) {
+        if(!j["sources"].isObject() || !j["uses"].isObject())return false;
+        result.sources=j["sources"].toObject();
+        result.uses=j["uses"].toObject();
+        if(!result.validateComposites().isEmpty())return false;
+    }
+    if(j.contains("pits")) {
+        if(!j["pits"].isArray())return false;
+        for(QJsonValue v:j["pits"].toArray()) {
+            if(!v["ownsRule"].isBool())return false;
+            result.pits.append({v["x"].toInt(-1),v["y"].toInt(-1),v["ground"].toString(),v["ownsRule"].toBool()});
+        }
+    }
+    if(!result.terrainIssue().isEmpty())return false;
     game = result;
     return true;
 }
@@ -202,8 +223,9 @@ QString TileGame::editActor(const QJsonObject &patch,bool creating) {
     actor.pace=fields["pace"].toInt();
     actor.damage=fields["damage"].toInt(-1);
     actor.behavior=fields["behavior"].toString();
-    if(!QStringList{"still","horizontal","vertical","chase","navigate","route"}.contains(actor.behavior))
-        return "Choose still, horizontal, vertical, chase, navigate or route.";
+    if(!QStringList{"still","horizontal","vertical","chase","navigate","route","ground"}.contains(actor.behavior))
+        return "Choose still, horizontal, vertical, chase, navigate, route or ground.";
+    if(actor.behavior=="ground" && !supported(actor.position))return "Choose solid ground below the patrol start.";
     actor.route.clear();
     actor.radius=0;
     if(actor.behavior=="route") {
@@ -258,6 +280,7 @@ int TileGame::advanceActors(QPoint player) {
         auto move=[&](QPoint delta) {
             const auto next=a.position+delta;
             if(delta.isNull() || blocked(next) || actorAt(next)>=0) return false;
+            if(a.behavior=="ground" && !supported(next))return false;
             a.position=next;
             return true;
         };
@@ -275,7 +298,7 @@ int TileGame::advanceActors(QPoint player) {
             if(qAbs(d.y())>qAbs(d.x())) qSwap(x,y);
             if(!move(x)) move(y);
         } else {
-            const QPoint axis=a.behavior=="horizontal"?QPoint(1,0):QPoint(0,1);
+            const QPoint axis=a.behavior=="vertical"?QPoint(0,1):QPoint(1,0);
             if(!move(axis*a.direction)) {
                 a.direction=-a.direction;
                 move(axis*a.direction);
@@ -312,7 +335,7 @@ bool TileGame::restoreActors(const QJsonArray &data) {
             a.waypoint=v[4].toInt(-1); a.returning=v[5].toBool();
             if(a.waypoint<0 || a.waypoint>=a.route.size() || !v[5].isBool()) return false;
         }
-        if(blocked(a.position) || occupied.contains(a.position) ||
+        if(blocked(a.position) || (a.behavior=="ground" && !supported(a.position)) || occupied.contains(a.position) ||
            (a.direction!=1 && a.direction!=-1) || a.phase<0 || a.phase>=a.pace) return false;
         occupied.insert(a.position);
     }
@@ -335,7 +358,7 @@ bool TileGame::blocked(QPoint p) const {
 QJsonObject TileGame::saveSchema() const {
     // Keep movement, collisions, rule order and actor indices stable across visual edits.
     auto data=json();
-    for (auto key:{"title","objective","sound","frames","art","layer0","layer1"}) data.remove(key);
+    for (auto key:{"title","objective","sound","frames","art","layer0","layer1","sources","uses","pits"}) data.remove(key);
     QJsonArray specs;
     for (const auto &actor:actors) {
         auto spec=actor.json();
@@ -375,16 +398,8 @@ QString TileGame::cutsceneError(const QJsonArray &actions) const {
 TileGame::Check TileGame::check(const QJsonArray &actions) const {
     if(!beatmap.isEmpty())return {rhythm::validate(beatmap)};
     if(auto error=cutsceneError(actions);!error.isEmpty()) return {error};
-    for (const auto &action:actions) {
-        const auto row=action.toArray();
-        for(int i=3;i+1<row.size();i+=2) if(row[i]=="flight") {
-            const auto v=row[i+1].toString().split(',');
-            const QRect area(v.value(0).toInt(),v.value(1).toInt(),v.value(2).toInt(),v.value(3).toInt());
-            const QRect map(0,0,rows.first().size(),rows.size());
-            if(!map.contains(area) || !map.contains(area.translated(v.value(4).toInt(),v.value(5).toInt())))
-                return {"Keep the formation and its flight destination inside the map."};
-        }
-    }
+    if(auto error=pitRuleIssue(actions);!error.isEmpty())return {error};
+    if(auto error=tileFlightIssue(*this,actions);!error.isEmpty())return {error};
     if(blocked(start())) return {"Clear the collision layer at Player start."};
     const int gems=gemCount();
     if (!rulesGoal && !gems) return {"Paint at least one Gem before playing."};

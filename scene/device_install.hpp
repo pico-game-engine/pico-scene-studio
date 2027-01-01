@@ -22,4 +22,4 @@ InstallResult installOnPicoCalc(QWidget *parent, const QString &name, const Game
                                 const InstallRequest *request=nullptr);
 
 QString testInstalledGame(QWidget *parent, const QString &app, const GamePackage::Build &game,
-                          const QJsonObject &request, QJsonObject &result);
+                          const QJsonObject &request, QJsonObject &result,const QByteArray &route={});

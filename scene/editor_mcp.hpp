@@ -1,3 +1,4 @@
+#include "flight_editor.hpp"
 #include "cutscene_timeline.hpp"
 #include "sprite_studio.hpp"
 #include "saved_items.hpp"
@@ -59,6 +60,8 @@ namespace studio_mcp
             info["builtInCode"] = logic::node_code::original(n);
             if (n.op == "watch")
                 info["trigger"] = prop_trigger::Spec::read(n.value).json();
+            if (n.op == "flight") info["flight"]=flight_editor::fields(n.value);
+            if (n.op == "after") info["delayMs"]=n.value.section('=',1).toInt();
             if (n.op == "cutscene")
                 info["sequence"] = cutscene::read(n.value);
             if (n.type == logic::Action)
@@ -117,6 +120,13 @@ namespace studio_mcp
         if (nodes.size() > 4096 - (append ? graph.size() : 0))
             return "Too many nodes.";
         Array layout = append ? logic::encode(graph) : Array{};
+        // A client using the original value field can round-trip graph.list
+        // without knowing about the extra flight and timer fields.
+        QHash<QUuid, QString> originals;
+        if (!append) {
+            for (const auto &node : logic::decode(scene.nodeLayout))
+                if (node.op == "flight" || node.op == "after") originals.insert(node.id, node.value);
+        }
         for (auto item : nodes)
         {
             auto n = item.toObject();
@@ -134,6 +144,17 @@ namespace studio_mcp
                     return QString("Expected text for %1.").arg(key);
             if (n.contains("join") && !QStringList{"AND", "OR", "AND NOT", "OR NOT"}.contains(n.value("join").toString()))
                 return "Invalid condition join.";
+            if (n.contains("flight") || n.contains("delayMs"))
+            {
+                auto value = n["value"].toString();
+                const auto old = originals.value(QUuid(n["nodeId"].toString()));
+                const bool rawEdit = !old.isEmpty() && n.contains("value") && value != old &&
+                    (n["op"] == "flight" ? n["flight"] == flight_editor::fields(old)
+                                         : n["delayMs"] == old.section('=', 1).toInt());
+                if (auto issue = flight_editor::patch(n["op"].toString(), value, n); !issue.isEmpty())
+                    return issue;
+                if (!rawEdit) n["value"] = value;
+            }
             if (n.contains("sequence"))
             {
                 if (n["op"] != "cutscene" || !n["sequence"].isObject())
@@ -593,6 +614,8 @@ QJsonObject Editor::tool(const QString &name, const QJsonObject &args, const QSt
         return error("Stale revision. Inspect the scene again.");
     if (args.contains("path") && target.isEmpty())
         return error("Choose a path inside the workspace.");
+    if (name == "build.checkpoint")
+        return reviewCheckpoint(args,root);
     if (name == "graph.list" && args["project"].toBool())
     {
         if (project.isEmpty() || args["search"].toString().trimmed().isEmpty())
@@ -798,7 +821,9 @@ QJsonObject Editor::tool(const QString &name, const QJsonObject &args, const QSt
         if (name == "adventure.king" || ((name == "build.package" || name == "build.check") && !king::usesFlow(project) && !nodeEditor->flowEditor->draft()))
         {
             auto request = args;
-            if (name == "build.package")
+            if (name == "build.package" && args["preview"].toBool())
+                request["operation"]="check";
+            else if (name == "build.package")
             {
                 if (!target.endsWith(".zip", Qt::CaseInsensitive))
                     return error("Choose a new ZIP path.");
@@ -812,7 +837,8 @@ QJsonObject Editor::tool(const QString &name, const QJsonObject &args, const QSt
             if (request["operation"] == "inspect")
                 result["canUndo"] = history.canUndo();
             if (request["operation"] == "check" || request["operation"] == "build")
-                adventureBuildResult(result, request["operation"] == "check", target);
+                if (name=="build.package" && args["preview"].toBool())result["written"]=false;
+                else adventureBuildResult(result, request["operation"] == "check", target);
             return result;
         }
         if (name == "play.start")
@@ -1030,6 +1056,8 @@ QJsonObject Editor::tool(const QString &name, const QJsonObject &args, const QSt
         {
             data["actors"] = tileWorkspace->actorPositions();
             data["tile"] = tileWorkspace->playStatus();
+            if(scene.tiles && scene.tiles->beatmap.isEmpty())
+                data["route"]=tileWorkspace->routeStatus(args["includeRoute"].toBool());
         }
         data["report"] = tileWorkspace ? tileWorkspace->inspectPlay() : playView()->inspectPlay();
         if (!tileWorkspace && playView()->liveActors())
@@ -1079,6 +1107,24 @@ QJsonObject Editor::tool(const QString &name, const QJsonObject &args, const QSt
         }
         return data;
     }
+    // Allow the inspector toggle during a route without enabling unrelated edits.
+    if (name == "studio.panels" && tileWorkspace && tileWorkspace->routeActive() &&
+        args["panel"] == "inspector" && args.size() == 2 && (args.contains("open") || args.contains("toggle")))
+        return workspaceTool(name, args, root);
+    if (name == "play.route")
+    {
+        if (!args.contains("revision")) return error("Supply the current scene revision.");
+        if (args["operation"]=="saveProject" || args["operation"]=="loadProject" || args["operation"]=="fromRecording") {
+            QJsonObject result;
+            const auto recording=tileWorkspace?tileWorkspace->routeStatus(true).value("recording").toObject():QJsonObject();
+            const auto issue=project_route::document(project,root,recording,args,result);
+            if(!issue.isEmpty())return error(issue);
+            return result;
+        }
+        const auto issue=playRoute(args["operation"].toString(),args["name"].toString(),args["preview"].toBool(),root);
+        if (!issue.isEmpty())return error(issue);
+        return tileWorkspace->routeStatus();
+    }
     if (name == "play.set_counter")
     {
         if (!breakState && (!stop->isEnabled() || !(tileWorkspace ? tileWorkspace->paused() : playView()->isPaused())))
@@ -1122,6 +1168,7 @@ QJsonObject Editor::tool(const QString &name, const QJsonObject &args, const QSt
     {
         if (!projectPlayer && !stop->isEnabled())
             return error("Start Play first.");
+        if(tileWorkspace && tileWorkspace->routeReplaying())return error("Stop Replay before sending live input.");
         auto key = args["key"].toString();
         if (key == "Enter")
             key = "Return";
@@ -1264,6 +1311,19 @@ QJsonObject Editor::tool(const QString &name, const QJsonObject &args, const QSt
         return error("Use layers or Cancel in UI Designer first.");
     if (name.startsWith("city."))
         return cityMcp(name, args, root);
+    if(name=="tiles.actor" && args["operation"]!="batch" &&
+       (args.contains("batch") || args.contains("digest") || args.contains("confirm") || !args["actor"].isObject()))
+        return error("Supply an actor, or choose operation batch to edit saved levels.");
+    if ((name=="tiles.actor" && args["operation"]=="batch") ||
+        (name=="project.share_rules" && args.contains("operation"))) {
+        if(project.isEmpty() || path(root,project).isEmpty())return error("Open a workspace project.");
+        if(name=="project.share_rules" && args["operation"]=="batch")return error("Use tiles.actor for batches.");
+        Obj reply;
+        const auto issue=tileProjectCommand(args,reply);
+        if(!issue.isEmpty())return error(issue);
+        reply["revision"]=revision;
+        return reply;
+    }
     if (name.startsWith("tiles."))
         return tilesTool(name, args);
     if (name == "studio.welcome" || name == "studio.repeat" || name == "studio.quit" || name == "studio.layout" ||
@@ -1434,10 +1494,7 @@ QJsonObject Editor::tool(const QString &name, const QJsonObject &args, const QSt
     {
         if (name == "studio.undo" ? !history.canUndo() : !history.canRedo())
             return error("No history entry available for "+name);
-        if (name == "studio.undo")
-            history.undo();
-        else
-            history.redo();
+        if(auto issue=stepHistory(name=="studio.undo");!issue.isEmpty())return error(issue);
         if (designerPanel->isVisible())
             nodeEditor->prepareDesigner();
         return status();
@@ -1813,6 +1870,9 @@ QJsonObject Editor::tool(const QString &name, const QJsonObject &args, const QSt
         const auto game = buildGame(world, assets, issue, &baked, name == "build.app");
         if (!issue.isEmpty() || game.module.isEmpty())
             return failed(issue.isEmpty() ? "Empty game" : issue);
+        const auto app=project.isEmpty()?GamePackage::projectApp(file,{}):projectInfo(project)["appId"].toString();
+        if(!GamePackage::validAppId(app))return failed("Invalid app ID. Check Project Settings.");
+        if(name!="build.app")report<<game.paths(app);
         report << game.budget;
         if (!baked.isEmpty())
             report << "Textures baked to face colors" << baked;
@@ -1822,7 +1882,9 @@ QJsonObject Editor::tool(const QString &name, const QJsonObject &args, const QSt
             checkRevision = revision;
             report << "Build check passed" << "Device heap and frame time require testing on hardware.";
             buildLog = report.join('\n');
-            return {{"runtime", Arr::fromStringList(game.budget)}, {"compiled", game.extension == ".mpy"}, {"moduleBytes", game.module.size()}, {"dataBytes", game.data.size()}, {"bytes", game.size()}, {"rooms", world.rooms.size()}, {"entry", world.entry}, {"includedRooms", Arr::fromStringList(world.rooms.keys())}, {"cutsceneSets", Arr::fromStringList(world.sets.keys())}};
+            return {{"appId",app},{"savePath",game.details(app)["savePath"]},{"sdPath",game.details(app)["sdPath"]},
+                    {"dataPath",game.details(app)["dataPath"]},{"checkpointSchema",game.checkpointSchema},
+                    {"runtime", Arr::fromStringList(game.budget)}, {"compiled", game.extension == ".mpy"}, {"moduleBytes", game.module.size()}, {"dataBytes", game.data.size()}, {"bytes", game.size()}, {"rooms", world.rooms.size()}, {"entry", world.entry}, {"includedRooms", Arr::fromStringList(world.rooms.keys())}, {"cutsceneSets", Arr::fromStringList(world.sets.keys())}};
         }
         auto base = QFileInfo(project.isEmpty() ? file : project).completeBaseName();
         if (base.isEmpty())
@@ -1831,7 +1893,6 @@ QJsonObject Editor::tool(const QString &name, const QJsonObject &args, const QSt
         {
             if (!world.target.automatic && world.target.display.id != 3)
                 return failed("Select a PicoCalc target first.");
-            const auto app = GamePackage::appName(base);
             auto result = game.details(app);
             const auto digest = result["digest"].toString();
             result["installed"] = false;
@@ -1839,6 +1900,15 @@ QJsonObject Editor::tool(const QString &name, const QJsonObject &args, const QSt
             if (name == "build.play")
             {
                 result.remove("installed");
+                if (args.contains("route") || args.contains("target") || args.contains("routeDigest") || args.contains("trace"))
+                {
+                    if (args["target"].toString()=="device" && args["confirm"].toBool() && !mcpDevice)
+                        return failed("Device routes require --mcp-device.");
+                    const auto problem=project_route::run(this,world,assets,game,app,args,result);
+                    if (!problem.isEmpty())return failed(problem);
+                    buildLog=result["summary"].toString();
+                    return result;
+                }
                 if (args["confirm"].toBool() && (!mcpDevice || args["port"].toString().isEmpty()))
                     return failed("Device Play requires --mcp-device and a port.");
                 const auto problem = testInstalledGame(this, app, game, args, result);
@@ -1893,11 +1963,18 @@ QJsonObject Editor::tool(const QString &name, const QJsonObject &args, const QSt
         }
         else
         {
+            if(args["preview"].toBool()) {
+                auto preview=game.details(app);
+                preview["written"]=false;
+                preview["path"]=target;
+                buildLog=report.join('\n');
+                return preview;
+            }
             if (!target.endsWith(".zip") || QFileInfo::exists(target))
                 return failed("Choose a new ZIP.");
             const auto &opening = world.rooms.constFind(world.entry).value();
-            const auto app = GamePackage::appName(QFileInfo(target).completeBaseName());
             output = game.details(app);
+            output["written"]=true;
             issue = GamePackage::write(target, app, game,
                                        opening.tiles.has_value(), opening.arena.has_value(), packageInfo(project, world), !world.flow.isEmpty());
             if (!issue.isEmpty())
@@ -1915,8 +1992,21 @@ QJsonObject Editor::tool(const QString &name, const QJsonObject &args, const QSt
     }
     if (name == "graph.update_node" && (args.contains("cue") || args.contains("dialogue")))
         return error("Edit dialogue and motion cues in an adventure room.");
+    if (name == "graph.update_node" && (args.contains("flight") || args.contains("delayMs"))) {
+        for(const auto &key:args.keys())
+            if(!QStringList{"index","nodeId","revision","flight","delayMs","flightPreview","preview"}.contains(key))
+                return error("Edit flight or delayMs separately from other node fields.");
+    }
     const bool replacing = (name == "graph.apply" || name == "graph.check") && args.contains("nodes");
     auto graph = replacing ? logic::Graph{} : currentGraph();
+    auto previewFlight = [&](Obj &result) -> QString {
+        if (!args.contains("flightPreview"))return {};
+        if (!scene.tiles || !args["flightPreview"].isObject())return "Choose a tile level and a flightPreview object.";
+        Obj frame;
+        auto issue=flight_editor::sample(*scene.tiles,graph,rows,args["flightPreview"].toObject(),frame);
+        result["flightPreview"]=frame;
+        return issue;
+    };
     if (name == "graph.list")
     {
         const studio_nodes::Catalog kit(kind);
@@ -1947,6 +2037,7 @@ QJsonObject Editor::tool(const QString &name, const QJsonObject &args, const QSt
             catalog.append(block);
         }
         Obj result{{"objectTriggers", kind == GameKind::Room ? studio_nodes::triggerChoices() : Arr{}}, {"catalog", catalog}, {"revision", revision}, {"nodes", nodes}, {"rules", rows}, {"triggers", Arr::fromStringList(v.triggers)}, {"conditions", Arr::fromStringList(v.tests)}, {"actions", Arr::fromStringList(v.actions)}};
+        if (auto issue=previewFlight(result);!issue.isEmpty())return error(issue);
         if (args.contains("search"))
             result["matches"] = studio_nodes::searchRules(scene, graph, args["search"].toString());
         return result;
@@ -2531,6 +2622,11 @@ QJsonObject Editor::tool(const QString &name, const QJsonObject &args, const QSt
                 return error(issue);
             details["sequence"] = cutscene::read(node.value);
         }
+        if (args.contains("flight") || args.contains("delayMs")) {
+            if(auto issue=flight_editor::patch(node.op,node.value,args);!issue.isEmpty())return error(issue);
+            details[node.op=="flight"?"flight":"delayMs"]=node.op=="flight" ?
+                QJsonValue(flight_editor::fields(node.value)) : QJsonValue(node.value.section('=',1).toInt());
+        }
         node.value = args["value"].toString(node.value);
         node.input = args["input"].toInt(node.input);
         if (args.contains("inputId"))
@@ -2574,6 +2670,7 @@ QJsonObject Editor::tool(const QString &name, const QJsonObject &args, const QSt
     }
     if (!issue.isEmpty())
         return {{"error", issue}, {"index", index}};
+    if(auto errorText=previewFlight(details);!errorText.isEmpty())return error(errorText);
     if (details.contains("index"))
         details["nodeId"] = graph[details["index"].toInt()].id.toString(QUuid::WithoutBraces);
     if (name != "graph.check")

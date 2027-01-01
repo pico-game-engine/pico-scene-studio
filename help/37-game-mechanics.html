@@ -20,15 +20,23 @@
 <li>Compare tapping Enter with holding J. Both keys use the <b>Jump</b> action in <a href="53-input-manager.html">Project → Input Manager…</a>. Run to the right, then step back. The camera gives you space to turn. A normal jump keeps the horizon steady. Collisions and zone triggers still use grid cells.</li>
 <li>Stop Play. Open <b>Gameplay → Node Editor</b> and find <b>Input pressed</b> and <b>Input released</b> for <code>Jump</code>. The jump starts with strength 14 and gravity 24. Releasing the jump key raises gravity to 35. Lower that second value, apply the rules and try another short jump. The bear should rise higher.</li>
 </ol>
-<h2 id="flight">Animate the Bee Queen with Fly formation</h2>
+<h2 id="flight">Edit flight and preview the Bee Queen’s attacks</h2>
 <ol>
-<li>Open <b>Royal Apiary</b> in your Honeybound copy. In <b>Gameplay → Node Editor</b>, follow the <code>Buzz</code> timer to <b>Fly formation</b>.</li>
-<li>Inspect <code>2,6,6,3,0,-3,520</code>. The first four numbers select the home rectangle by column, row, width and height. The next two give the destination in cells relative to home. The last number sets the travel time in milliseconds. Try changing −3 to −2 and apply the rules.</li>
-<li>Play this level. At the sting warning the queen rises two cells. The <code>Plunge</code> timer sends her down to the left. <code>Clear</code> brings her home. Undo the edit to restore the higher climb.</li>
+<li>Open <b>Royal Apiary</b> in a copy of <a href="52-example-games.html#honeybound">Honeybound</a>. Choose <b>Tile Map → Actors → Edit flight…</b>. In <b>Phase</b> select <b>Buzz</b>. You can also select the <b>Fly formation</b> action under Buzz in <b>Gameplay → Node Editor</b> and choose <b>Properties → Edit flight…</b>.</li>
+<li>The gold rectangle marks home. Drag the solid teal handle down one cell, or change <b>Y</b> from −3 to −2. The destination changes from (2, 3) to (2, 4). Leave <b>Time</b> at 520 ms. Drag the slider to watch the queen climb and the hit areas follow her.</li>
+<li>Click <b>Sting · 940 ms</b>. The red strip covers the ground. Jump to avoid 18 damage. Click <b>Gust · 6020 ms</b>. The red area moves above the ground. Stay low to avoid it. These times count from Buzz.</li>
+<li>Choose <b>Return</b>. Under <b>Active wing</b> select <b>RightWing</b> to see that target in green. This selection only previews a possible target. While the wings are closed neither target is vulnerable.</li>
+<li>Click <b>Cancel</b> and reopen Buzz. The climb is still three cells. Set <b>Y</b> to −2 again and click <b>Apply</b>. If you started with pending rule edits, apply the graph draft in Node Editor too. Play the level and check the lower climb. Stop and choose <b>Edit → Undo</b> to restore it.</li>
 </ol>
+<p><img src="images/flight-path.png" width="720" alt="Buzz in Edit flight with the home rectangle, a two-cell climb and the node’s Properties button"></p>
+<p>The hollow teal handle adjusts the preceding destination when that phase finished before this one began. The gold starting point is fixed when there is no completed preceding flight. The slider follows <b>Buzz</b>, <b>Plunge</b>, <b>Clear</b>, <b>Return</b> and <b>Wings</b>. The handles keep editing the selected phase. Select another phase to edit its path.</p>
+<p><img src="images/flight-attack.png" width="720" alt="Sting at its damage instant with the ground row shaded red"></p>
+<p><b>Time</b> sets travel duration. <b>Timer</b> selects a Start timer rule and the adjacent field changes its delay. For example, Buzz starts Plunge after 580 ms and Sting after 940 ms. If the next flight starts early, it takes over from the position reached so far. Hiding Tools keeps the draft. If the map or rules change, cancel and reopen the editor.</p>
+<p>The slider follows the first cycle of unconditional Start timer rules. A flight outside that chain previews on its own. Honeybound’s Enter and Leave rules track the floor, and its target and open counters control the wings. Use Play to verify player input, conditional branches and the exact game tick.</p>
 <p><img src="images/honeybound-flight.png" width="640" alt="The Bee Queen above the guard during the Sting warning in desktop Play"></p>
+<p>To move the entire home rectangle, drag the <a href="11-tile-games.html#composites">BeeQueen composite</a> in Tile Map. Its origin is at (4,6). LeftWing starts two cells to the left, RightWing two to the right. The body and wing rules follow the same flight.</p>
 <p>Fly formation activates platform physics. Set up movement inputs for the player. Use one formation per tile level. Keep both rectangles inside the map. Still actors travel together and foreground tiles on the top edge flap. Fully enclosed Enter and Leave zones follow the formation in whole cells. Floor collision, patrols and larger zones stay on the map. The small bob and wing flex are visual.</p>
-<p>In MCP, inspect <code>graph.list</code> for the <code>flight</code> action. Use <code>graph.update_node</code> to preview and apply a value or <code>graph.apply</code> for the whole graph. Check actor positions with <code>play.inspect</code>.</p>
+<p>For automation, <a href="51-mcp.html#flight">preview a flight and its damage instants with MCP</a>. The original seven fields remain available in <b>Advanced</b>.</p>
 <h2 id="layers">Paint a scrolling map and its collision layer</h2>
 <ol>
 <li>Stop Play. In <b>Tile Map</b>, click <b>Game and sprites…</b>. Set <b>Columns</b> to 36. Under <b>Sprite</b> choose <b>Tile 7</b>, change a pixel with <b>Paint color</b> and click <b>OK</b>. Both blocks change together. Shrinking a map crops all layers after confirmation.</li>

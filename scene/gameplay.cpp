@@ -65,7 +65,7 @@ RuleVocabulary::RuleVocabulary(GameKind kind)
     if (kind == GameKind::Tiles)
     {
         triggers << "step";
-        actions << "cutscene" << "gravity" << "jump" << "velocity" << "acceleration" << "friction"
+        actions << "profile" << "cutscene" << "gravity" << "jump" << "velocity" << "acceleration" << "friction"
                 << "flight" << "cameraFollow" << "zoom" << "pan" << "shake" << "animation" << "pose";
     }
     else

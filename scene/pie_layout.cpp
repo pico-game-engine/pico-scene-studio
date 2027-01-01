@@ -79,6 +79,7 @@ constexpr CommandInfo commands[] = {
     {"fill-hole","Fill hole","Close the selected boundary loop."},
     {"merge-vertices","Merge","Merge selected vertices at their center."},
     {"face-from-vertices","Make face","Create a face from the selected vertices."},
+    {"pit","Pit","Drag across solid ground to cut a pit, drag a pit to move it or right-click it to restore ground."},
 };
 static_assert(std::size(commands)==int(C::Count));
 
@@ -92,7 +93,7 @@ const std::array<PieDefinition, int(PieContext::Count)> menus{{
     definition("placement", "City placement", {C::Placement,C::Frame,C::More}, {C::Remove,C::Properties}),
     definition("canvas", "Empty canvas", {C::AddAsset,C::FrameScene,C::Select,C::SceneNodes,C::View,C::More},
                {C::Frame,C::Quad,C::ShowAll,C::UnlockAll}),
-    definition("brushes", "Tile brushes", {C::Floor,C::Wall,C::Gem,C::PlayerStart}, {C::Sprites}),
+    definition("brushes", "Tile brushes", {C::Floor,C::Wall,C::Gem,C::PlayerStart,C::Pit}, {C::Sprites}),
     definition("multiple", "Multiple objects", {C::Move,C::TransformGroup,C::Align,C::Distribute,C::Duplicate,C::Isolate,C::Frame,C::More},
                {C::Hide,C::Lock,C::Remove,C::Properties}),
     definition("start", "Player start", {C::Move,C::Rotate,C::Frame,C::ResetDirection,C::Properties}, {}),

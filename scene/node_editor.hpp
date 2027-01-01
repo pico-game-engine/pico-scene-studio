@@ -36,6 +36,7 @@ class NodeEditor : public QWidget {
     virtual bool applyObjectPreset(const studio_nodes::Preset &preset)=0;
     virtual void showLibrary() = 0;
     virtual void refreshLibrary() = 0;
+    std::function<void(QString,int)> shareMovement;
     std::function<void()> projectGroupSaved;
     std::function<QString(const QJsonArray &)> checkLinkedAudio;
     FlowEditor *flowEditor = nullptr;
@@ -58,6 +59,7 @@ class NodeEditor : public QWidget {
     virtual void openNodeEditor(int index,bool code=false)=0;
     virtual bool codePending() const=0;
     studio_nodes::CutscenePane *cuts=nullptr;
+    virtual void editFlight(int index=-1)=0;
     virtual void editCutscene()=0;
     virtual void locateNode(int index,QUuid prop={})=0;
     virtual bool pending() const = 0;

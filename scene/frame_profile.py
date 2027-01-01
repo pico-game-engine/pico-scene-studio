@@ -1,4 +1,4 @@
-# Included only when a room uses the Performance profiler node.
+# Included only when a room or tile level uses the Performance profiler node.
 from time import ticks_us
 
 
@@ -24,7 +24,7 @@ class _Profile:
         if not self.hot or self.costs[self.hot][0]<record[0]:
             self.hot = index
 
-    def show(self,draw):
+    def show(self,draw,tile=False):
         now = ticks_ms()
         elapsed = max(1,ticks_diff(now,self.last))
         self.last = now
@@ -35,7 +35,7 @@ class _Profile:
         heap = self.history[-1][1]
         x,y,w,h = _safe
         draw.fill_rectangle(Vector(x,y),Vector(w,40),0x10e4)
-        label = "%d FPS %dKB %dms"%(fps,heap,_frame_cost)
+        label = "%d FPS %dKB %dms"%(fps,heap,elapsed if tile else _frame_cost)
         if self.hot:
             cost,n = self.costs[self.hot]
             label += " #%d %dus"%(self.hot,cost//n)

@@ -1,0 +1,337 @@
+{
+    "assetProject": "d4fcc13a-fefe-409e-ad6a-22a51b87b0cc",
+    "nodeLayout": {
+        "$asset": "a6a6da70861b4601ee17f52e2eb543e223a9dcae76b5a3d1389cadf439cede0b"
+    },
+    "sceneVersion": 8,
+    "tiles": {
+        "actors": [
+            {
+                "behavior": "route",
+                "damage": 11,
+                "name": "Bumble1",
+                "pace": 3,
+                "pixels": "0110011011111111022222202202202211222211022222200020020000000000",
+                "radius": 0,
+                "route": [
+                    [
+                        13,
+                        8
+                    ],
+                    [
+                        9,
+                        8
+                    ]
+                ],
+                "x": 11,
+                "y": 8
+            },
+            {
+                "behavior": "route",
+                "damage": 11,
+                "name": "Bumble2",
+                "pace": 4,
+                "pixels": "0110011011111111022222202202202211222211022222200020020000000000",
+                "radius": 0,
+                "route": [
+                    [
+                        21,
+                        8
+                    ],
+                    [
+                        18,
+                        8
+                    ]
+                ],
+                "x": 20,
+                "y": 8
+            }
+        ],
+        "art": [
+            {
+                "$asset": "6abf4b27229b666f89657cc4014146b9f5f3950a02c774c684189beef9df9c8c"
+            },
+            {
+                "$asset": "ac4a32917aa71302267a89ad6817e4dff1d2922b5ce9d2369971757413c1586f"
+            },
+            {
+                "$asset": "ea643cc6db0f1879c4139c5f190002f9e23a041e523a1f955a59bad774d9a3d5"
+            },
+            {
+                "$asset": "e8404dde80d4eaa0b6449b9bb310134428ef54098b6aa4cae2c6c09e90940ba8"
+            },
+            {
+                "$asset": "386d89ac79da1cde8d96481996fa0c2b8c8744c26d5dace4875825a025a8b902"
+            },
+            {
+                "$asset": "79afde9d1c94ab70503c0d426111b5495f56e14c9c4cbf21757e5080ee93bc66"
+            },
+            {
+                "$asset": "dbe32643d92fc9123beac60935aa6b7203f3cacb0b7da7989f46344b7e0d01a5"
+            },
+            {
+                "$asset": "866972a5b1c2b5d239d90ba69005749877f8171d18c786e264db7fc80cfa0b1e"
+            },
+            {
+                "$asset": "3209df2c1e9304c1cd9d64ff4c7f6b582b015779384aa7b0d1f1360d71d24b2e"
+            },
+            {
+                "$asset": "1c2b5c7a360d7845678206a6b3f4f88c9a0010fa37f1a13c977543da2e55f284"
+            },
+            {
+                "$asset": "e1e7916dfe4621a4ae444877dae283979ffc5f36e4f81ef559cb27055ebc757c"
+            },
+            {
+                "$asset": "ae840acd743b56e135e709df4bd002728355f8a346dd6e4a8fd764e6c64a5e39"
+            },
+            {
+                "$asset": "bcebd8582dead61f8113465947ba3911d1f5eaf10679ba2076a0b2b9e39d6a26"
+            },
+            {
+                "$asset": "f9bb02b26a8b7315a4cedfe336e5f87e69d0b1bacea88414f62fb49316f2c22d"
+            }
+        ],
+        "frames": [
+            {
+                "$asset": "502406ad9c54435229f94e53149d915e38a145d00ffb35d188699d1abef0a4a3"
+            },
+            {
+                "$asset": "9c09cc1244b9824acc408abe45514347c7372e04516516462889b8754f4c892a"
+            },
+            {
+                "$asset": "d6015ba0dc541d36ba0ea1cb3b5bf88c2f89c72874e16c3e5f909ce54d440def"
+            },
+            {
+                "$asset": "9379a82434f4ba917465d0fb8abc42c261bb0bc41136b8daa6a587e393076cbc"
+            }
+        ],
+        "goal": "rules",
+        "layer0": [
+            "888888888888888888888888888888",
+            "888888868488888888888888688488",
+            "888888888888848888888888888888",
+            "884888888888888888884888888888",
+            "888888888888888888888888888888",
+            "888288888888288888888288888888",
+            "888388888828388888888388888888",
+            "888382888838388882888311882888",
+            "588353115835388853858311583575",
+            "11111111111111..11111111111111"
+        ],
+        "layer2": [
+            "..............................",
+            "..............................",
+            "..............................",
+            "..............................",
+            "..............................",
+            "..............................",
+            "..............................",
+            "......................##......",
+            "......##..............##......",
+            "##############..##############"
+        ],
+        "objective": "Right to run, Enter/J jump",
+        "plain": true,
+        "rows": [
+            "..............................",
+            "..............................",
+            "..............................",
+            "..............................",
+            "..............................",
+            ".......*...............*......",
+            "..............*...............",
+            "..............................",
+            ".P............................",
+            ".............................."
+        ],
+        "rules": [
+            [
+                "start",
+                "always",
+                "",
+                "gravity",
+                "35"
+            ],
+            [
+                "start",
+                "always",
+                "",
+                "friction",
+                "5"
+            ],
+            [
+                "start",
+                "always",
+                "",
+                "bind",
+                "right=Right"
+            ],
+            [
+                "start",
+                "always",
+                "",
+                "bind",
+                "left=Left"
+            ],
+            [
+                "start",
+                "always",
+                "",
+                "animation",
+                {
+                    "$asset": "37c20cba71b426e3b1ca747d71fb17b2b3948fdcced3d9375f6e8fbb04b3759b"
+                }
+            ],
+            [
+                "start",
+                "always",
+                "",
+                "animation",
+                {
+                    "$asset": "b8e1f45f98259b1e6655a0ebbacedf4fa15ffdb0d2013ca6b3ba5d20724f59ce"
+                }
+            ],
+            [
+                "start",
+                "always",
+                "",
+                "animation",
+                {
+                    "$asset": "a3ace34bbd967855f18a008916fd28fb433450740f4ca8da52d36a8a9049bceb"
+                }
+            ],
+            [
+                "start",
+                "always",
+                "",
+                "animation",
+                {
+                    "$asset": "9f60ff55559fad7a10696fd9246c1d6c052eeb14493cb69cab39b8d73a2b164b"
+                }
+            ],
+            [
+                "start",
+                "always",
+                "",
+                "zoom",
+                "145"
+            ],
+            [
+                "start",
+                "always",
+                "",
+                "music",
+                {
+                    "$asset": "e3efb2dc99d76b579eec2143f8338cba14e6049d57d37a4467bd3d7a0c90ba9a"
+                }
+            ],
+            [
+                "held:right",
+                "always",
+                "",
+                "velocity",
+                "6,*"
+            ],
+            [
+                "held:left",
+                "always",
+                "",
+                "velocity",
+                "-6,*"
+            ],
+            [
+                "pressed:Jump",
+                "always",
+                "",
+                "jump",
+                "14"
+            ],
+            [
+                "pressed:Jump",
+                "always",
+                "",
+                "gravity",
+                "24"
+            ],
+            [
+                "pressed:Jump",
+                "always",
+                "",
+                "pose",
+                "walk,390"
+            ],
+            [
+                "pressed:Jump",
+                "always",
+                "",
+                "sound",
+                {
+                    "$asset": "305b13f6ca142b2b88c98dd7ef685d464dd3f97f95eeac68cb65d315e320d73a"
+                }
+            ],
+            [
+                "released:Jump",
+                "always",
+                "",
+                "gravity",
+                "35"
+            ],
+            [
+                "pickup",
+                "always",
+                "",
+                "sound",
+                {
+                    "$asset": "4c04477e1e9b9743559eb1036f9f3144edb13c942bf59586a9d52d636d563e94"
+                }
+            ],
+            [
+                "pickup",
+                "always",
+                "",
+                "recover",
+                "8"
+            ],
+            [
+                "hurt",
+                "always",
+                "",
+                "pose",
+                "interact,630"
+            ],
+            [
+                "hurt",
+                "always",
+                "",
+                "sound",
+                {
+                    "$asset": "42a1ed43fd16168d973c625a1032766ed65f89dc07456a05b363737e85189f78"
+                }
+            ],
+            [
+                "death",
+                "always",
+                "",
+                "fail",
+                "Try again!"
+            ],
+            [
+                "enter:0,9,30,1",
+                "always",
+                "",
+                "fail",
+                "Fell in! Try again"
+            ],
+            [
+                "enter:28,0,2,9",
+                "always",
+                "",
+                "finish",
+                "Clover Hollow clear!"
+            ]
+        ],
+        "sound": false,
+        "title": "Clover Hollow"
+    },
+    "version": 11
+}

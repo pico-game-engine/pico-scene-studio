@@ -134,19 +134,17 @@ QJsonObject Editor::tilesTool(const QString &name,const QJsonObject &args) {
             if(!issue.isEmpty())return error(issue);
         }
     }
+    QStringList review;
+    if(name=="tiles.edit" && args.contains("pit")) {
+        if(!knownFields(args,{"pit","preview","revision"}))return error("Edit one pit at a time.");
+        if(auto issue=draft.editPit(args["pit"].toObject(),review);!issue.isEmpty())return error(issue);
+    }
     if(name=="tiles.actor") {
         const auto operation=args["operation"].toString();
         auto actor=args["actor"].toObject();
-        if(operation=="remove") {
-            int index=-1;
-            for(int i=0;i<draft.actors.size();++i) if(draft.actors.at(i).name==actor["name"]) index=i;
-            if(index<0 || actor.size()!=1) return error("Supply just the name of an existing actor.");
-            draft.actors.removeAt(index);
-        } else {
-            if(operation!="add" && operation!="update") return error("Choose add, update or remove.");
-            const auto issue=draft.editActor(actor,operation=="add");
-            if(!issue.isEmpty()) return error(issue);
-        }
+        if(operation!="add" && operation!="update" && operation!="remove") {
+            if(auto issue=draft.composite(operation,actor,review);!issue.isEmpty())return error(issue);
+        } else if(auto issue=project_assets::actorChange(draft,operation,actor);!issue.isEmpty())return error(issue);
     }
     const bool edit=name!="tiles.inspect";
     const QStringList layers{"Gameplay","Background","Foreground","Collision"};
@@ -182,7 +180,8 @@ QJsonObject Editor::tilesTool(const QString &name,const QJsonObject &args) {
         area+=dx*dy;
         if(area>65536) return error("Too many cells in one edit.");
         for(int r=y;r<y+dy;++r) for(int c=x;c<x+dx;++c) {
-            const auto issue=tilePaintIssue(draft,c,r,mark[0]);
+            if(layer==2 && draft.linkedTile({c,r}))return error("Move or ungroup the composite first.");
+            const auto issue=tilePaintIssue(draft,layer,c,r,mark[0]);
             if(!issue.isEmpty())return error(issue);
             paintTileCell(draft,layer,c,r,mark[0],[]{});
         }
@@ -220,10 +219,16 @@ QJsonObject Editor::tilesTool(const QString &name,const QJsonObject &args) {
         const auto issue=changeBeat(draft,args,!preview);
         if(!issue.isEmpty())return error(issue);
     }
+    if(auto issue=draft.terrainIssue();!issue.isEmpty())return error(issue);
+    if(auto issue=draft.validateComposites();!issue.isEmpty())return error(issue);
     TileGame checked;
     if(edit && !beatEdit && !TileGame::read(draft.json(),checked)) return error("Check title (1–28 characters) and 8×8 sprite frames (64 digits from 0 to 3).");
     const auto changed=edit && draft.json()!=original;
-    if(changed && !preview && !beatEdit) {
+    if(!review.isEmpty()) {
+        auto issue=tileWorkspace->applyTileDraft(draft,!preview);
+        if(!issue.isEmpty())return error(issue);
+        if(changed && !preview)tileWorkspace->refresh();
+    } else if(changed && !preview && !beatEdit) {
         beforeEdit("edit tile game");
         *scene.tiles=draft;
         tileWorkspace->refresh();
@@ -246,7 +251,10 @@ QJsonObject Editor::tilesTool(const QString &name,const QJsonObject &args) {
         bar=rhythm::practice(rhythm::timing(draft),draft.rules,args["bar"].toInt(1),args["speed"].toInt(100));
         if(bar.contains("error"))return error(bar["error"].toString());
     }
-    return {{"revision",revision},{"changed",changed},{"crop",crop},{"width",w},{"height",h},
+    Arr pits;
+    for(const auto &p:std::as_const(draft.pits))pits.append(Obj{{"x",p.x},{"y",p.y},{"width",p.width()},
+        {"zone",p.zone()},{"ownsRule",p.ownsRule}});
+    return {{"revision",revision},{"changed",changed},{"pits",pits},{"groundPatrols",draft.groundPatrols()},{"review",Arr::fromStringList(review)},{"crop",crop},{"width",w},{"height",h},
             {"start",Arr{draft.start().x(),draft.start().y()}},{"gems",draft.gemCount()},{"playError",check.error},{"goalWarning",check.warning},
             {"goal",draft.goal()},{"objective",draft.objective},{"goalText",draft.goalText()},
             {"startClip",rhythm::clip(draft.rules,"start")},{"shiftClip",rhythm::clip(draft.rules,"signal:Shift")},

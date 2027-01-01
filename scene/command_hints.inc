@@ -6,7 +6,7 @@
 {"Quit","Close Studio after resolving unsaved changes."},
 {"A Slightly Dead King Project","Create an editable copy of the eight-room adventure in a new folder."},
 {"PicoTennis Example","Create an editable copy of the three-court tennis game in a new folder."},
-{"Share Scene Rules","Preview and publish this saved room graph to selected levels with their own starting counters."},
+{"Share Scene Rules","Link tile movement with local overrides, or publish a saved room graph with per-level starting counters."},
 {"Test Installed Game","Verify the installed game, run a key sequence and capture the screen before restarting Picoware."},
 {"One Room Example","Create a project with a single editable room."},
 {"Key and Door Example","Start with an item pickup and a door that requires it."},

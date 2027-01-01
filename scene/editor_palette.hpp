@@ -2,7 +2,6 @@
 #pragma once
 #include <QKeySequenceEdit>
 #include <QCryptographicHash>
-#include <QUndoView>
 
 namespace studio_commands {
 using saved_items::key;
@@ -282,7 +281,32 @@ void Editor::setupCommands(QMenu *files,QMenu *projects,QMenu *editMenu,QMenu *v
         auto *d=new ToolForm(this);d->setWindowTitle("Undo history");
         auto *layout=new QVBoxLayout(d);
         auto *hint=new QLabel("Scene history · select a row to undo or redo.\nPending nodes, Game Flow and Asset Editor have local Undo.\nApplied scene nodes enter this history.");
-        layout->addWidget(hint);layout->addWidget(new QUndoView(&history));d->present();
+        // QUndoView calls setIndex directly, bypassing file conflict checks.
+        auto *rows=new QListWidget;
+        rows->setObjectName("SceneHistory");
+        rows->setAccessibleName("Scene history");
+        auto refresh=[this,rows] {
+            QSignalBlocker block(rows);
+            rows->clear();
+            rows->addItem("Initial state");
+            for(int i=0;i<history.count();++i)rows->addItem(history.text(i));
+            rows->setCurrentRow(history.index());
+        };
+        connect(&history,&QUndoStack::indexChanged,rows,refresh);
+        connect(rows,&QListWidget::currentRowChanged,d,[this,rows,hint](int target) {
+            if(target<0 || target>history.count())return;
+            while(history.index()!=target) {
+                const auto issue=stepHistory(target<history.index());
+                if(!issue.isEmpty()) {
+                    hint->setText(issue);
+                    QSignalBlocker block(rows);
+                    rows->setCurrentRow(history.index());
+                    break;
+                }
+            }
+        });
+        refresh();
+        layout->addWidget(hint);layout->addWidget(rows);d->present();
     });
     QAction *world=nullptr;
     for(auto *a:projects->actions()) if(a->text()=="World Map…")world=a;

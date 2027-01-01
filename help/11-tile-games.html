@@ -45,10 +45,10 @@
 <h2>Choose a brush with the keyboard</h2>
 <ol>
 <li>Press <b>F10</b> and the number over <b>Tile Map</b>. When the tabs have folded into a menu, press <b>T</b> and choose <b>Tile Map</b> instead.</li>
-<li>Press the displayed letter for a brush, a layer selector, <b>Actors</b> or <b>Display</b>. The brush becomes active or the corresponding menu opens. Press <b>Esc</b> to dismiss the hints.</li>
+<li>Press the displayed letter for a brush, a layer selector, <b>Actors</b> or <b>Display</b>. The brush becomes active or the corresponding menu opens. In the <b>Pit</b> menu choose <b>Use pit brush</b> to draw. Press <b>Esc</b> to dismiss the hints.</li>
 </ol>
 <p><img src="images/ribbon-tile-keys.png" width="650" alt="Tile Map with keyboard hints for the brushes, layer, sprite, actor and display controls"></p>
-<p>In a narrow window, hover over a brush icon for its name. <b>Gameplay</b> also offers <b>Actors</b> and <b>Game and sprites…</b>. Keep using right-drag to erase on the map. Actor contact counts as a source for the matching signal in <b>Problems</b>.</p>
+<p>In a narrow window, hover over a brush icon for its name. <b>Gameplay</b> also offers <b>Actors</b>, <b>Pit</b> and <b>Game and sprites…</b>. Keep using right-drag to erase on the map. Actor contact counts as a source for the matching signal in <b>Problems</b>.</p>
 <h2 id="actors">Add an actor or a patrolling enemy</h2>
 <ol>
 <li>Open <b>Gem Patrol.picoscene</b>. In <b>Tile Map</b>, hold <b>Shift</b> and right-click the orange character beside the first gem. The <b>Edit actor · Scout</b> tab opens. You can also choose <b>Actors → Edit Scout…</b>.</li>
@@ -58,6 +58,42 @@
 </ol>
 <p><img src="images/tile-actors.png" width="680" alt="Scout in the actor editor with its sprite, chase settings and starting cell beside a gem"></p>
 <p>Choose <b>Stand still</b> for a stationary character. <b>Patrol horizontally</b> and <b>Patrol vertically</b> reverse at obstacles. <b>Chase player</b> tries the longer distance first, then the other axis if blocked. Walls, collision cells and other actors block movement. Waiting and blocked moves leave actors in place.</p>
+<h3 id="movement">Share a jump across levels</h3>
+<ol>
+<li>Open a copy of Honeybound. Stop Play and save your work. Choose <b>Project → Share Scene Rules…</b>, or open <b>Actors → Share Scene Rules…</b> on Tile Map or Gameplay.</li>
+<li>Choose <b>Create link</b> and name it <b>Trail jump</b>. In Clover Hollow choose <b>jump 14 · pressed Jump</b>. Click <b>Match selected action in other levels</b>. Check each row. Levels with no match or more than one match stay on <b>Skip</b>.</li>
+<li>Tick <b>Local</b> beside Royal Apiary. Click <b>Preview changes</b>, then <b>Apply</b>. The group remembers the queen’s level at 14.</li>
+<li>Reopen <b>Share Scene Rules…</b>. Choose <b>Update group</b>, select <b>Trail jump</b> and enter <b>15</b>. Preview shows five changes from 14 to 15 and one local value at 14. Apply writes the saved levels. Use <b>Edit → Undo</b> once to restore all five and the group value.</li>
+</ol>
+<p><img src="images/tile-shared-movement.png" width="700" alt="Trail jump review with five changed levels and the Royal Apiary local override"></p>
+<p>Choose <b>Link more actions</b> to add a use. Choose <b>Override one use</b> to keep a different value or <b>Reset to group</b> to follow the group again. <b>Unlink one use</b> keeps a copy of the current rule. <b>Remove empty group</b> is available after unlinking every use. A manual change outside the tool blocks an update until you resolve that use. If a level has moved, unlink the old path and link the new one.</p>
+<p>Only the selected movement value is shared. See <a href="23-node-editor.html#linked-preset">linked presets</a> for the Node Library shortcut. Hide Tools to keep your draft or choose <b>Cancel</b> to discard it. Review again after changing a selection. If saved files changed, reopen the tool. Undo history belongs to the open scene, so undo before switching levels.</p>
+<h3 id="batch-actors">Batch edit actors</h3>
+<ol>
+<li>Open <b>Actors → Batch edit actors…</b> on Tile Map or Gameplay. Select Clover Hollow, <b>Update</b> and Bumble1. Set <b>Damage</b> to 6 and click <b>Add change</b>.</li>
+<li>Choose Cinder Crown and Ember1. Leave Damage at 6 and click <b>Add change</b>. Use <b>Remove change</b> to drop a queued row. Right-click a row or press <b>Shift+F10</b> for the same action.</li>
+<li>Choose <b>Preview changes</b>. Check both actor names and damage values. <b>Apply</b> saves both levels together. One <b>Undo</b> restores both. A missing actor or an invalid cell stops the whole batch.</li>
+</ol>
+<p><img src="images/tile-actor-batch.png" width="700" alt="Two queued actor damage changes with a before and after review"></p>
+<p>Set Task to <b>Add</b> with a unique name and a free X and Y cell, or <b>Remove</b> to delete a saved actor. Queue each actor once. <b>Keep</b> leaves an existing property alone. New actors use the usual defaults. Advanced accepts optional JSON fields for route, radius and pixels. Use the composite editor for a grouped sprite. <a href="51-mcp.html#linked-movement">Do the same tasks through MCP</a>.</p>
+<h3 id="pits">Move a pit and preview a ground patrol</h3>
+<ol>
+<li>Create a copy of <a href="52-example-games.html#honeybound">Honeybound</a>. In Clover Hollow choose <b>Actors → Edit Bumble1…</b>. Under <b>Behavior</b>, <b>Ground patrol</b> shows <b>Turn points</b> at columns 8 and 13. Coordinates start at zero.</li>
+<li>On <b>Tile Map</b>, choose the <b>Gameplay</b> layer and <b>Pit</b>. Drag the left cell of the two-cell gap from column 14 to 12 in row 9. Watch the floor, collision and death zone change together. Release to apply or press Esc during the drag to cancel.</li>
+<li>The yellow line now ends at column 11. Bumble1 turns before the gap. A character using <b>Patrol horizontally</b> can still fly across. A <b>Patrol route</b> keeps its own points.</li>
+<li>Press <b>F9</b> to play the game. Drop into the pit to fail on entry, then press Enter to retry. Stop Play and choose <b>Edit → Undo</b> to restore the gap and original turn points together.</li>
+</ol>
+<p><img src="images/tile-ground-patrol.png" width="700" alt="Bumble1 in Actors with turn columns 8 and 11 after moving the gap in Clover Hollow"></p>
+<p>Choose <b>Ground patrol</b> for a walker starting directly above solid ground. The preview follows connected ground on that row up to walls or gaps. Another actor can turn a walker earlier. Move the start before removing its support.</p>
+<h3>Cut, adopt or remove a pit</h3>
+<ol>
+<li>Choose <b>Gameplay → Pit</b> or select <b>Pit</b> in the brush pie. Drag across exposed solid ground in one row. Drag across an existing empty gap to adopt it if the floor tiles on both sides match.</li>
+<li>For precise coordinates open the arrow beside <b>Pit</b> and choose <b>New pit…</b> or the entry for a saved pit. You can also point to a pit and press <b>Shift+F10</b> or the <b>Menu</b> key, or hold Shift and right-click it.</li>
+<li>Choose <b>Move pit</b> and set the leftmost column and row. Review the affected cells and turn points, then click <b>Apply</b>. Hiding Tools keeps the draft. If the level changes, cancel and reopen the editor.</li>
+<li>With the Pit brush active, right-click a pit to restore its entire strip. In Tools choose <b>Remove pit</b> and <b>Apply</b> for the same result.</li>
+</ol>
+<p><img src="images/tile-pit.png" width="700" alt="Edit pit in Tools with the restored floor, shared death zone and updated turn points"></p>
+<p>A new pit remembers the original terrain and collision. An adopted gap uses the matching neighbors to reconstruct them. A local Enter and Fail rule follows the pit and disappears on removal. An existing death zone covering the whole gap stays independent, as in Clover Hollow. Use the <a href="51-mcp.html#tile-pits">MCP pit commands</a> for the same preview and Undo.</p>
 <h3 id="route">Draw a patrol and chase around a wall</h3>
 <ol>
 <li>Open <b>Gate Patrol.picoscene</b>. In <b>Tile Map</b>, Shift + right-click Scout at (4,1). You can also use the <b>Actors</b> menu. Choose <b>Patrol route</b>.</li>
@@ -68,6 +104,23 @@
 <p>Routes cycle through 1–32 walkable points. Pursuit uses horizontal plus vertical distance, up to 64 cells. Zero means <b>Patrol only</b>. After contact Scout returns to its next point before chasing again. Saves keep this progress. Choose <b>Find player around walls</b> for continuous pursuit. Both modes search up to 256 queued cells per move. An actor waits when it cannot find a route. Use closer points on large maps.</p>
 <p>Each map holds up to 16 actors. Give each a unique name. Set damage to 0 for a friendly character with a green border. In <a href="23-node-editor.html">Node Editor</a>, use <b>Signal received</b> with the same name to respond to contact. In this example, <b>Guide</b> restores up to 20 HP. Contact runs before gem collection. Lethal damage ends the run unless a death rule saves the player.</p>
 <p>To delete a character, open its editor and click <b>Remove actor</b>. <b>Edit → Undo</b> restores it. Check any rules that use its name. For automation, see <a href="51-mcp.html#actors">test contact with MCP</a>.</p>
+<h2 id="composites">Move a composite sprite and its hit areas</h2>
+<ol>
+<li>Make a <a href="52-example-games.html">Honeybound</a> copy and open <b>Royal Apiary</b>. In <b>Tile Map</b>, choose <b>Gameplay</b>. The green square marks the origin. Gold outlines show the two wing targets and body.</li>
+<li>Drag either wing one cell right. The queen, both wings and the three hit areas move together. In <b>Node Editor</b> the left target starts at column 3 and the right at 7. The floor still spans row 8. Use <b>Edit → Undo</b> to restore the fight. Dragging too far left would put the dive outside the map, so Studio keeps the previous position.</li>
+<li>Shift + right-click any part, including a wing, or point at it and press <b>Shift+F10</b> or the Menu key with the map focused. You can also choose <b>Actors → Edit composite · BeeQueen…</b> or open the named item in Project Explorer. Pick a name if parts overlap. Right-drag still erases map cells. Ungroup before painting over linked foreground tiles.</li>
+<li>Choose <b>Edit shared layout</b>. Set a part’s X and Y in cells relative to the origin. Select a row and use <b>Move up</b> to draw it earlier or <b>Move down</b> to draw it later. Change a hit area’s name, position or width and height. Review the picture, affected uses and rule counts. <b>Apply</b> updates the shared source. <b>Cancel</b> leaves the scene alone.</li>
+</ol>
+<p>Choose <a href="37-game-mechanics.html#flight">Edit flight…</a> in the queen’s composite editor or the <b>Actors</b> menu to preview the path. Apply placement changes first. Moving the flight destination leaves the saved home position in place.</p>
+<p><img src="images/tile-composite.png" width="720" alt="BeeQueen in the Tools dock with a preview of the wings, body and local targets beside Royal Apiary"></p>
+<h3>Group existing parts or reuse a source</h3>
+<ol>
+<li>Choose <b>Actors → Group sprites…</b> or <b>Group sprites…</b> in a saved stationary actor’s editor. Name the placement and select the parts. The first checked row sets the origin. Actors with movement, contact damage or their own Signal received rules must stay separate until you resolve those dependencies.</li>
+<li>For scenery like <b>HoneyPot</b>, check <b>Static decoration · no actor</b>. For a flying character include all stationary members of its formation. Review the foreground tiles, enclosed Enter and Leave zones and <a href="37-game-mechanics.html#flight">Fly formation</a> references before applying. An older scene keeps all individual actors until you apply the conversion.</li>
+<li>Choose <b>Duplicate</b> for a new name and origin. Each placement uses the same art and local rectangles. Rules stay in the scene. Use <b>Add area</b> to name a local rectangle and create a matching Enter or Leave zone in the Node Editor at its displayed map coordinates. <b>Remove area</b> detaches the rectangle and keeps its rules in place.</li>
+<li>Choose <b>Remove use</b> to take one placement off the map or <b>Ungroup</b> to restore individual actors and foreground tiles. Ungroup needs free actor slots, unique names and walkable cells. Both actions keep the source and leave rules at their current coordinates. Check those rules before Play. Use <b>Actors → Sprite sources</b> to place another copy or <b>Delete unused source</b> when no uses remain.</li>
+</ol>
+<p>Closing the Tools dock keeps a draft. If the scene changed, cancel and reopen the editor before applying. Review <a href="13-packaging.html#checkpoints">checkpoint compatibility</a> before replacing an older game. Grouping changes the saved actor list. The <a href="51-mcp.html#composites">MCP example</a> uses the same preview and Undo.</p>
 <h2>Paint layers and change map size</h2>
 <ol>
 <li>Choose <b>Game and sprites…</b>. In the <a href="15-workspace.html#tools">Tools dock</a>, set <b>Columns</b> to 24 and click <b>OK</b>. The new columns appear on the right.</li>

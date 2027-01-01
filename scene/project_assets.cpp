@@ -1,5 +1,10 @@
+#include "tile_project.hpp"
+#include "node_commands.hpp"
+#include "node_presets.hpp"
+#include "tile_game.hpp"
 #include "score.hpp"
 #include "project_assets.hpp"
+#include "game_package.hpp"
 #include "shared_audio.hpp"
 #include "audio_studio.hpp"
 #include "node_graph.hpp"
@@ -668,6 +673,7 @@ static QString publishFiles(const QDir &root,const QMap<QString,QByteArray> &ori
 }
 
 #include "project_clips.inc"
+#include "project_tiles.inc"
 
 // Explicitly publish a saved source graph. The selected rooms stay independent
 // between publishes, so opening the project never changes another document.
@@ -1015,6 +1021,10 @@ QString upgrade(const QString &manifest,const QString &folder,Library library,QS
     auto header=QJsonDocument::fromJson(readBytes(manifest,flow::manifestLimit)).object();
     const auto id=QUuid::createUuid().toString(QUuid::WithoutBraces);
     header["assetProject"]=id;
+    auto settings=header["game"].toObject();
+    settings["appId"]=GamePackage::projectApp(manifest,settings,!header.contains("flow") &&
+        (settings["king"].toBool() || settings["adventure"].toBool()));
+    header["game"]=settings;
     const auto name=target.fileName()+".picoproject";
     for (const auto &path:sources(source)) {
         if (!ensure(root,QFileInfo(path).path()) || !QFile::copy(source.filePath(path),root.filePath(path)))

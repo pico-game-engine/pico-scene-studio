@@ -17,11 +17,41 @@ inline QJsonObject writeTileData(QByteArray &records,const TileGame &game,const 
         for(int i=0;i<frames.size();++i) frames[i]=frame(frames.at(i));
         map[key]=frames;
     }
+    // Placements share the SD frame bank. Only an actor anchor needs live
+    // movement state. Local areas have already been compiled to zone rules.
+    map.remove("pits"); // Restoration data stays in Studio. The player runs normal zone rules.
+    map.remove("sources");
+    map.remove("uses");
+    if(!game.uses.isEmpty()) {
+        QJsonArray bank,pieces;
+        QMap<QString,int> indices;
+        QSet<QPoint> occupied;
+        for(auto it=game.uses.begin();it!=game.uses.end();++it) {
+            const auto origin=TileGame::offset(it.value());
+            const auto parts=game.spriteSource(it.key())["parts"].toArray();
+            int owner=-1;
+            for(int i=0;i<game.actors.size();++i)if(game.actors[i].name==it.key())owner=i;
+            for(QJsonValue part:parts) {
+                auto pixels=part["pixels"].toString();
+                if(!indices.contains(pixels)) {
+                    indices[pixels]=4+game.art.size()+bank.size();
+                    bank.append(frame(pixels));
+                }
+                auto pos=origin+TileGame::offset(part);
+                // Only the first layer may blit an opaque black backdrop.
+                pieces.append(QJsonArray{pos.x(),pos.y(),indices[pixels],owner, !occupied.contains(pos)});
+                occupied.insert(pos);
+            }
+        }
+        map["pieces"]=pieces;
+        map["bank"]=bank;
+    }
     if(map.contains("actors")) {
         auto actors=map.value("actors").toArray();
         for(int i=0;i<actors.size();++i) {
             auto actor=actors.at(i).toObject();
-            actor["pixels"]=frame(actor.value("pixels"));
+            if(game.uses.contains(actor["name"].toString()))actor["pixels"]=-1;
+            else actor["pixels"]=frame(actor.value("pixels"));
             actors[i]=actor;
         }
         map["actors"]=actors;

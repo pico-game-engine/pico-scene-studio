@@ -161,6 +161,7 @@ Obj assemble(Array rooms) {
     return story;
 }
 struct Project {
+    QString appId;
     Script script;
     Graphics art;
     int start=-1;
@@ -517,6 +518,7 @@ QString Project::load(const QString &manifest,const Obj &active) {
     if(!issue.isEmpty()) return issue;
     auto header=QJsonDocument::fromJson(bytes(manifest)).object();
     const auto game=header["game"].toObject();
+    appId=projectInfo(manifest)["appId"].toString();
     const bool royal=game["king"].toBool();
     art.blank=!illustrated(manifest,active);
     Obj config;
@@ -695,12 +697,18 @@ Obj projectCommand(const QString &manifest,const Obj &room,const Obj &args,const
     QScopedValueRollback<Project*> projectScope(current,&data);
     QScopedValueRollback<Graphics*> artScope(graphics,&data.art);
     auto op=args["operation"].toString();
+    if((op=="check" || op=="build") && !GamePackage::validAppId(data.appId))
+        return error("Invalid app ID. Check Project Settings.");
     if(op=="check") {
         GamePackage::Build game;
         issue=compileAdventure(game);
         if(!issue.isEmpty())return error(issue);
-        return {{"rooms",data.files.size()},{"images",data.art.images.size()},{"includedRooms",data.files},
-                {"compiled",true},{"moduleBytes",game.module.size()}};
+        auto result=game.details(data.appId);
+        for(auto key:{"digest","dataDigest","dataBytes","bytes"})result.remove(key);
+        result["rooms"]=data.files.size();
+        result["images"]=data.art.images.size();
+        result["includedRooms"]=data.files;
+        return result;
     }
     if(op!="inspect" && op!="play" && op!="build")
         return error("Edit the project's room with editRoom, studio.undo and scene.save.");
@@ -828,6 +836,7 @@ QByteArray source(bool device) {
     return code;
 }
 QString compileAdventure(GamePackage::Build &game) {
+    game.standaloneAdventure=true;
     game.module=source(true);
     return GamePackage::compilePlayer(game,GamePackage::findTool("mpy-cross"),true);
 }
@@ -839,7 +848,7 @@ Obj build(const QString &path) {
     game.data=pack(session().materialize());
     const auto info=session().original["info"].toObject();
     const auto title=info["title"].toString("A Slightly Dead King");
-    const QString name=info["king"].toBool(true) ? "Game_SlightlyDeadKing" : GamePackage::appName(title);
+    const QString name=current ? current->appId : QString("Game_SlightlyDeadKing");
     auto issue=GamePackage::write(tmp.filePath("game.zip"),name,game,false,false,
                                   {{"adventure",true},{"king",info["king"].toBool(true)},{"board",3},{"title",title}});
     if(!issue.isEmpty()) return error(issue);

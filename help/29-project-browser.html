@@ -44,6 +44,11 @@
 </ol>
 <p>With a saved <a href="34-game-flow.html">Game Flow</a>, the opening scene controls which document opens in Studio. The graph controls where Play Game and the SD app start. Use <a href="10-events.html">Go to scene</a> or a door to connect levels during play.</p>
 <p>With an agent, follow <a href="51-mcp.html#levels">Create a level and test the project</a> to link a new room and verify which levels the build includes.</p>
+<h2>Choose an App ID</h2>
+<ol>
+<li>Open <b>Project → Project Settings…</b>. For an existing installation, match <b>App ID</b> to its player filename without the extension. Start with <code>Game_</code> followed by 1–192 letters A–Z or a–z, digits or underscores.</li>
+<li>Choose <b>Save</b> and <b>Build → Check Game Compatibility</b>. Look for the same <b>Games entry</b> in Build Output. <a href="13-packaging.html#identity">The ID stays the same across ZIP names</a>. Use <b>Cancel</b> to leave the existing ID alone.</li>
+</ol>
 <h2 id="board">Choose the game screen in Project Settings</h2>
 <p>For game keys, open <a href="53-input-manager.html">Input Manager…</a> beside <b>Game controls</b>. Its Apply button saves the controls separately from these display settings.</p>
 <p>Choose <b>Project → Project Settings…</b> to set the screen for this project in the <b>Tools</b> dock. The New Game tab defaults to <b>Automatic · use device screen</b>. Projects saved before this setting was added and standalone scenes use PicoCalc (Pico 2 W), 320 × 320. To give a standalone scene its own setting, use <b>Project → Create Project from Current Scene…</b>.</p>

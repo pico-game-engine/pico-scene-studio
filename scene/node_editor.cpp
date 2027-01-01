@@ -3,6 +3,7 @@
 #include "project_assets.hpp"
 #include "studio_icons.hpp"
 #include "node_editor.hpp"
+#include "flight_editor.hpp"
 #include "king_workspace.hpp"
 #include "king.hpp"
 #include "studio_tools.hpp"
@@ -2296,6 +2297,13 @@ namespace
                           {
             auto *p=presets->entry(item);
             if(!p || !p->available) return;
+            if(kind==GameKind::Tiles && !p->saved() && !p->clip() && !p->object() && p->block<0) {
+                for(const auto &n:decode(p->data.toArray()))
+                    if(movementParameter(n)) {
+                        add("Insert linked movement…",[this,key=p->key()]{if(shareMovement)shareMovement(key,-1);});
+                        break;
+                    }
+            }
             if(p->clip()) {
                 const auto n=decode(p->data.toArray()).last();
                 add("Open Audio Studio",[this,n]{
@@ -2519,6 +2527,12 @@ namespace
             int i=canvas->current();
             if (i<0) return;
             const auto node=canvas->graph[i];
+            if(kind==GameKind::Tiles && movementParameter(node)) {
+                if(pending())status->setText("Apply or cancel your node edits and save the level first.");
+                else if(shareMovement)shareMovement({},i);
+                return;
+            }
+            if(node.op=="flight") {editFlight(i);return;}
             if(node.op=="watch") {
                 sceneTrigger({{},i});
                 return;
@@ -2905,7 +2919,11 @@ namespace
                     props->setPlaceholderText(props->count() ? "Select prop" : "No matching prop");
                     return;
                 }
-                if (n.op == "function" || n.op == "call" || n.op == "cutscene" || n.op == "cameraPath" || n.op == "hud" || effectClip(n.op) || musicClip(n.op) || n.op == "panel")
+                if (kind==GameKind::Tiles && movementParameter(n)) {
+                    form->setRowVisible(design,true);
+                    design->setText(designerLabel(n));
+                }
+                if (n.op == "function" || n.op == "call" || n.op == "cutscene" || n.op == "cameraPath" || n.op == "flight" || n.op == "hud" || effectClip(n.op) || musicClip(n.op) || n.op == "panel")
                 {
                     form->setRowVisible(design, true);
                     if (musicClip(n.op) || effectClip(n.op))
@@ -2913,6 +2931,7 @@ namespace
                     design->setText(!clip_arg::kind(n.op).isEmpty() && n.value.startsWith("arg.") ? "Choose caller…" : n.op == "function" ? "Function parameters…"
                                                                                                                    : n.op == "call"       ? "Call arguments…"
                                                                                                                    : n.op == "cutscene"   ? "Edit cutscene…"
+                                                                                                                   : n.op == "flight" ? designerLabel(n)
                                                                                                                    : n.op == "cameraPath" ? "Edit timeline…"
                                                                                                                    : n.op == "panel"      ? "Design panel…"
                                                                                                                    : n.op == "hud"        ? "Design HUD…"
@@ -3304,6 +3323,36 @@ namespace
                 if(dirty && !sceneRulesVisible() && returnToGraph)returnToGraph();
                 if(sceneRulesVisible() && canvas->current()!=i)locateNode(i);
                 return {}; }, creating, fromNode);
+        }
+
+        void editFlight(int index) override
+        {
+            if (!scene.tiles || adventure) return;
+            sync();
+            const auto original = encode(canvas->graph);
+            const auto map = scene.tiles->json();
+            flight_editor::open(this, *scene.tiles, canvas->graph, index,
+                [this, original, map](const Graph &next) -> QString {
+                    if (!scene.tiles || scene.tiles->json()!=map || sourceLayout!=scene.nodeLayout ||
+                        sourceRules!=rules() || encode(canvas->graph)!=original)
+                        return "The level or rules changed. Cancel and reopen Edit flight.";
+                    if (codePending() || designerPending() || cuts->pending() || gameSettings->pending())
+                        return "Finish the other gameplay draft first.";
+                    if (original==encode(next)) return {};
+                    QJsonArray rows;
+                    if (auto issue=compile(next,GameKind::Tiles,rows);!issue.isEmpty())return issue;
+                    if (auto issue=scene.checkTargets(rows);!issue.isEmpty())return issue;
+                    if (!dirty) {
+                        commit(rows,encode(next),scene.arena);
+                        reloadGraph();
+                    } else {
+                        canvas->checkpoint();
+                        canvas->graph=next;
+                        canvas->refresh();
+                        status->setText("Flight updated in the graph draft. Apply the rules to save it.");
+                    }
+                    return {};
+                });
         }
 
         void openNodeEditor(int index, bool code = false) override

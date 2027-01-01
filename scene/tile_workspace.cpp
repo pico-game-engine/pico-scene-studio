@@ -1,3 +1,4 @@
+#include "tile_sprite.hpp"
 #include "tool_form.hpp"
 #include "rhythm.hpp"
 #include "midi_ports.hpp"
@@ -8,6 +9,11 @@
 #include "gameplay.hpp"
 #include "tile_workspace.hpp"
 #include "tile_camera.hpp"
+#include "tile_route.hpp"
+#include "mcp.hpp"
+#include <QCryptographicHash>
+#include <QFile>
+#include <QFileInfo>
 #include "input_map.hpp"
 #include "tile_edit.hpp"
 #include "canvas_feedback.hpp"
@@ -28,6 +34,9 @@
 #include <QLabel>
 #include <QElapsedTimer>
 #include <QLineEdit>
+#include <QTableWidget>
+#include <QHeaderView>
+#include <QDialogButtonBox>
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QPainter>
@@ -45,18 +54,9 @@
 
 namespace {
 const QColor ink("#16272f"), floorA("#253a42"), floorB("#283e46"), wall("#46676c"), cap("#739798");
-const QColor palette[] = {Qt::transparent, QColor("#fff2c9"), QColor("#edb44e"), QColor("#59bba8")};
+using tile_art::palette;
 
-void sprite(QPainter &p, QRect area, const QString &frame) {
-    for (int y=0; y<8; ++y) for (int x=0; x<8;) {
-        const int first=x++;
-        while(x<8 && frame[y*8+x]==frame[y*8+first])++x;
-        const int color = frame[y*8+first].digitValue();
-        if (!color) continue;
-        const int x0=first*area.width()/8, y0=y*area.height()/8;
-        p.fillRect(area.x()+x0, area.y()+y0, x*area.width()/8-x0, (y+1)*area.height()/8-y0, palette[color]);
-    }
-}
+using tile_art::sprite;
 
 class PixelGrid : public QWidget {
   public:
@@ -97,10 +97,7 @@ class TileBoard : public QWidget {
         // Leave space for the docked audio transport and save controls at 720p.
         setMinimumSize(250,200);
         logicTimer.setInterval(20);
-        connect(&logicTimer,&QTimer::timeout,this,[this] {
-            if(debugger && debugger->paused) return;
-            if (mode!=Walking || paused || !state.dialogue.isEmpty() || !needsTick()) { logicTimer.stop(); return; }
-            const auto dt=logicTime.restart();
+        advance=[this](qint64 dt) {
             if(!session.beatmap.isEmpty()) {
                 state.advance(dt,[this](QString id){ runRules(id); });
                 beat.advance(dt,[this](QString id){beatEvent(id);});
@@ -136,11 +133,34 @@ class TileBoard : public QWidget {
                 camera.advance(actorPoint(),{int(field.first().size()),int(field.size())},visibleCells(),int(dt));
             else camera.tracking=false;
             animate(int(dt));update();
-            state.advance(int(qMin<qint64>(dt,3600000)),[this](const QString &event) {
+            if(!scripted) state.advance(int(qMin<qint64>(dt,3600000)),[this](const QString &event) {
                 runRules(event);
                 if (mode==Won) modeChanged();
                 update();
             });
+        };
+        connect(&logicTimer,&QTimer::timeout,this,[this] {
+            if(debugger && debugger->paused)return;
+            if(route.active()) {
+                if(paused)return;
+                const auto events=route.nextInput();
+                for(const QJsonValue v:events) {
+                    const bool down=v["down"].toBool();
+                    QKeyEvent key(down?QEvent::KeyPress:QEvent::KeyRelease,
+                                  game_input::keys(true).value(v["key"].toString()),Qt::NoModifier);
+                    if(down) keyPressEvent(&key);
+                    else keyReleaseEvent(&key);
+                }
+                if(mode==Walking && state.dialogue.isEmpty() && needsTick())advance(TileRoute::stepMs);
+                if(route.sample(events,routeState())) {
+                    route.stop(route.mode=="record"?"Recorded 30 s":route.difference.isEmpty()?"Matched":"Difference");
+                    finish();
+                    modeChanged();
+                }
+                return;
+            }
+            if (mode!=Walking || paused || !state.dialogue.isEmpty() || !needsTick()) { logicTimer.stop(); return; }
+            advance(logicTime.restart());
         });
         timer.setInterval(240);
         connect(&timer,&QTimer::timeout,this,[this]{ frame ^= 1; update(); });
@@ -166,6 +186,26 @@ class TileBoard : public QWidget {
     }
     std::function<void(QPoint)> brushPie;
     std::function<void(int)> editActor;
+    std::function<void(QString)> editComposite;
+    std::function<QString(const TileGame &,bool)> applyTileDraft;
+    std::function<void(int)> editPit;
+    std::optional<QPoint> pitStart;
+    QString moving,moveIssue,pitReview;
+    int pitUnder(QPoint pixel) const {
+        auto r=mapRect();
+        if(!r.contains(pixel))return -1;
+        const int unit=r.width()/source.rows.first().size();
+        const auto d=pixel-r.topLeft();
+        return source.pitAt({d.x()/unit,d.y()/unit});
+    }
+    QPoint grab;
+    QStringList compositesUnder(QPoint pixel) const {
+        auto r=mapRect();
+        if(source.uses.isEmpty() || !r.contains(pixel))return {};
+        const int unit=r.width()/source.rows.first().size();
+        const auto d=pixel-r.topLeft();
+        return source.compositesAt({d.x()/unit,d.y()/unit});
+    }
     int actorUnder(QPoint pixel) const {
         const auto map=mapRect();
         if(!map.contains(pixel)) return -1;
@@ -175,6 +215,19 @@ class TileBoard : public QWidget {
     void contextAt(QPoint pixel) {
         if(editBeat && !source.beatmap.isEmpty()){editBeat();return;}
         const int i=actorUnder(pixel);
+        auto names=compositesUnder(pixel);
+        const bool single=i>=0 && !source.uses.contains(source.actors[i].name);
+        const int pit=pitUnder(pixel);
+        if(pit>=0 && editPit && !single && names.isEmpty()) {editPit(pit);return;}
+        if((!names.isEmpty() || pit>=0) && editComposite) {
+            if(names.size()==1 && !single && pit<0) {editComposite(names.first());return;}
+            auto *menu=new QMenu(this);
+            menu->setAttribute(Qt::WA_DeleteOnClose);
+            if(pit>=0)menu->addAction("Edit pit…",this,[this,pit]{editPit(pit);});
+            for(auto name:names)menu->addAction("Edit composite · "+name,this,[this,name]{editComposite(name);});
+            if(single)menu->addAction("Edit actor · "+source.actors[i].name,this,[this,i]{editActor(i);});
+            menu->popup(mapToGlobal(pixel));return;
+        }
         if(i>=0 && editActor) editActor(i);
         else brushPie(mapToGlobal(mapRect().contains(pixel)?pixel:mapRect().center()));
     }
@@ -215,7 +268,7 @@ class TileBoard : public QWidget {
         room.cutTime=at;
         seekCut(plan,at);
         plan.playCues(state,ms,before,at,skip,notice,noticeTime);
-        tracks.sync(state);
+        if(!scripted)tracks.sync(state);
         if(at>=plan.duration) {
             state.motion=beforeCut;
             state.motion.grounded=session.blocked(player+QPoint(0,1));
@@ -253,13 +306,67 @@ class TileBoard : public QWidget {
     PlayDebugger *debugger=nullptr;
     QJsonObject playStatus() const {
         if(mode==Editing || mode==Title) return {{"mode",mode==Editing ? "editing" : "title"}};
-        return {{"mode",mode==Won ? "finished" : paused ? "paused" : "playing"},
+        QJsonArray history;
+        for(int ms:state.profiler.frames)history.append(ms);
+        return {{"profile",QJsonObject{{"enabled",state.profiler.enabled},{"frameMs",history},{"summary",state.profiler.summary()}}},
+                {"mode",mode==Won ? "finished" : paused ? "paused" : "playing"},
                 {"score",score},{"beatmap",beat.status()},{"x",player.x()},{"y",player.y()},{"failed",failed}};
     }
     QJsonObject flowState() const { return state.snapshot(items); }
     PlayState *liveState(bool includeFinished=false) {return mode==Walking || (includeFinished && mode==Won) ? &state : nullptr;}
     bool failed=false;
     TileCamera camera;
+    TileRoute route;
+    std::optional<TileRoute> clearedRoute;
+    QJsonObject routeSlot;
+    int routeSeed=-1;
+    bool scripted=false;
+    std::function<void(qint64)> advance;
+    void tick(int ms,int previous,int key) {
+        if(mode==Walking && state.dialogue.isEmpty() && state.room.cut.isEmpty()) {
+            state.advance(ms,[this](QString id){ runRules(id); });
+            if(mode!=Walking || !state.dialogue.isEmpty())return;
+        }
+        if(key!=previous) {
+            if(previous>=0 && mode==Walking) {
+                QKeyEvent release(QEvent::KeyRelease,previous,Qt::NoModifier);
+                keyReleaseEvent(&release);
+            }
+            if(key>=0) {
+                QKeyEvent press(QEvent::KeyPress,key,Qt::NoModifier);
+                keyPressEvent(&press);
+            }
+        }
+        if(mode==Walking && state.dialogue.isEmpty())advance(ms);
+    }
+    QJsonObject routeState() const {
+        QJsonObject timers,counters;
+        for(auto it=state.timers.cbegin();it!=state.timers.cend();++it) timers[it.key()]=it->remaining;
+        for(auto it=state.counters.cbegin();it!=state.counters.cend();++it) counters[it.key()]=it.value();
+        auto point=[](QPointF p){return QJsonArray{qRound(p.x()*1000)/1000.,qRound(p.y()*1000)/1000.};};
+        return {{"position",point(actorPoint())},{"grounded",state.motion.grounded},
+                {"camera",point(camera.tracking?camera.position:QPointF())},{"hp",state.hp},
+                {"score",score},{"counters",counters},{"timers",timers},
+                {"actions",QJsonArray::fromStringList(state.controls.active())},
+                {"outcome",mode==Won?(failed?"failed":"won"):"playing"}};
+    }
+    void queueKey(int key,bool down) {
+        if(route.replaying() || paused)return;
+        if(key==Qt::Key_Enter)key=Qt::Key_Return;
+        const bool direction=key==Qt::Key_Left || key==Qt::Key_Right || key==Qt::Key_Up || key==Qt::Key_Down ||
+                             key==Qt::Key_W || key==Qt::Key_A || key==Qt::Key_S || key==Qt::Key_D;
+        if(!state.controls.mapped(key) && !direction && key!=Qt::Key_Space && key!=Qt::Key_Return &&
+           state.dialogue.isEmpty())return;
+        const QString name=game_input::keys(true).key(key);
+        if(name.isEmpty())return;
+        if(route.pending.size()>=TileRoute::maxEvents) {
+            route.stop("Too many inputs in one tick");
+            finish();
+            modeChanged();
+            return;
+        }
+        route.pending.append(QJsonObject{{"key",name},{"down",down}});
+    }
     QPointF actorPoint() const {
         auto delta=state.motion.offset;
         if(delta.x() && session.blocked(player+QPoint(delta.x()>0 ? 1 : -1,0))) delta.setX(0);
@@ -274,7 +381,7 @@ class TileBoard : public QWidget {
         logicTimer.stop();
         items.clear(); state={}; cutPlayback={}; notice.clear(); ending.clear(); failed=false;
         state.controls.project=game_input::resolve(inputs,"desktop");
-        state.random=QRandomGenerator::global()->bounded(65536);
+        state.random=scripted?routeSeed:route.active()?route.header["seed"].toInt():QRandomGenerator::global()->bounded(65536);
         state.motion.grounded=session.blocked(player+QPoint(0,1));
         current.clear();elapsed=0;
         // Game Flow skips the tile title screen. A start rule may replace this hint.
@@ -301,7 +408,8 @@ class TileBoard : public QWidget {
     QString inspectPlay() const {
         if (mode==Editing) return {};
         if (mode==Title) return "Press Enter to start.";
-        return QString("%1    Score %2\n%3").arg(paused ? "Paused" : mode==Won ? "Finished" : "Playing")
+        const auto timing=state.profiler.summary();
+        return (timing.isEmpty()?QString():timing+"\n")+QString("%1    Score %2\n%3").arg(paused ? "Paused" : mode==Won ? "Finished" : "Playing")
             .arg(score).arg(state.describe(items));
     }
     QString controlHint() const {
@@ -309,7 +417,9 @@ class TileBoard : public QWidget {
         if(!source.beatmap.isEmpty() && mode==Editing)return "Click or Shift + F10 to edit the beatmap · F5 to play";
         if(!session.beatmap.isEmpty() && mode==Walking)return beat.lanes==7?"Arrows, 9, letter O and zero · Hold long notes":"Match the arrows on the gold line · Hold long notes";
         switch (mode) {
-        case Editing: return "Drag to paint · Right-drag to erase · Esc cancels · Shift + right-click for brushes or Edit actor";
+        case Editing:
+            if(!layer && brush=='!')return "Pit · Drag across ground to cut · Drag a pit to move · Right-click to restore · Esc cancels";
+            return "Drag to paint or move a composite · Right-drag erases · Esc cancels · Shift + right-click or Shift+F10 to edit";
         case Title: return "Enter to start";
         case Walking:
             if(!state.controls.bindings.isEmpty() || !state.controls.project.isEmpty()) {
@@ -330,10 +440,17 @@ class TileBoard : public QWidget {
         cancelStroke();
         selectedCell.reset();
         session=source; mode=Title; frame=0; paused=false;
-        if((session.plain || !session.beatmap.isEmpty()) && !levelEnded)startLevel();
-        timer.start(); update(); setFocus();
+        if((route.active() || session.plain || !session.beatmap.isEmpty()) && !levelEnded)startLevel();
+        if(route.active()) {
+            route.initial(routeState());
+            logicTimer.start();
+        }
+        if(!scripted)timer.start();
+        update(); setFocus();
     }
     void finish() {
+        route.stop();
+        routeSlot={};
         logicTimer.stop();
         timer.stop();
         port.reset();
@@ -356,6 +473,19 @@ class TileBoard : public QWidget {
     void updateRules() { if (mode!=Editing) session.rules=source.rules; }
     void releaseInputs() {
         if(mode!=Walking || paused) return;
+        if(route.active()) {
+            // Focus loss can occur between a real key press and the next tick.
+            if(!route.replaying()) {
+                auto keys=state.controls.held.keys();
+                for(const QJsonValue v:std::as_const(route.pending)) {
+                    const auto key=game_input::keys(true).value(v["key"].toString());
+                    if(v["down"].toBool()) {if(!keys.contains(key))keys.append(key);}
+                    else keys.removeAll(key);
+                }
+                for(int key:keys)if(route.active())queueKey(key,false);
+            }
+            return;
+        }
         if(debugger && debugger->paused) {
             beat.held=0;
             state.controls.held.clear();
@@ -369,13 +499,14 @@ class TileBoard : public QWidget {
         releaseInputs();
         // Keep the live map, inventory and score. Only future events see new rules.
         if (paused) session.rules=source.rules;
+        state.profiler.clock.invalidate();
         paused=!paused;
         if (paused) {
             if(session.beatmap.isEmpty())tracks.stop();
             else {auto frozen=state;frozen.musicPaused=true;tracks.sync(frozen);}
             logicTimer.stop();timer.stop();
         }
-        else { tracks.sync(state); syncTimers(); timer.start(); }
+        else { if(!scripted)tracks.sync(state); syncTimers(); timer.start(); }
         update(); setFocus();
     }
     GameDisplay display=gameDisplays[0];
@@ -433,6 +564,7 @@ class TileBoard : public QWidget {
             return;
         }
         if (mode==Editing) { drawBoard(p,event->region()); drawBrush(p); return; }
+        if(mode==Walking && !paused)state.profiler.frame();
         QImage frame(display.size(),QImage::Format_RGB32);
         frame.fill(session.plain || display.monochrome() ? Qt::black : ink);
         QPainter game(&frame);
@@ -544,6 +676,30 @@ class TileBoard : public QWidget {
                 p.drawRect(r.adjusted(0,0,-1,-1));
             }
         }
+        auto drawParts=[&](bool flying,QPoint base) {
+            for(auto it=game.uses.begin();it!=game.uses.end();++it) {
+                const auto anchor=TileGame::offset(it.value());
+                const bool carried=platform && it.value().toObject()["actor"].toBool() && motion.flight.carries(anchor,"still");
+                if(carried!=flying)continue;
+                auto src=game.spriteSource(it.key());
+                for(QJsonValue part:src["parts"].toArray()) {
+                    auto pt=anchor+TileGame::offset(part);
+                    if(!flying && mode!=Editing && pt==player)continue;
+                    sprite(p,QRect(base+pt*cell,QSize(cell,cell)),part["pixels"].toString());
+                }
+                if(mode==Editing) {
+                    p.setBrush(Qt::NoBrush);
+                    p.setPen(QPen(QColor("#75e5c4"),2));
+                    p.drawRect(QRect(base+anchor*cell,QSize(cell,cell)).adjusted(1,1,-1,-1));
+                    p.setPen(QPen(QColor("#ffce6b"),2,Qt::DashLine));
+                    for(QJsonValue a:src["areas"].toArray()) {
+                        const auto pt=anchor+TileGame::offset(a);
+                        QRect box(base+pt*cell,QSize(a["w"].toInt()*cell,a["h"].toInt()*cell));
+                        p.drawRect(box.adjusted(1,1,-2,-2));
+                    }
+                }
+            }
+        };
         if(platform) {
             const QPoint base=map.topLeft()-scroll;
             const auto &f=motion.flight;
@@ -551,7 +707,8 @@ class TileBoard : public QWidget {
                 auto drift=f.displacement();
                 drift.ry()-=(1.-std::abs(f.phase-480)/480.)*.18;
                 const auto origin=base+(drift*cell).toPoint();
-                for(const auto &a:game.actors) if(f.carries(a.position,a.behavior))
+                drawParts(true,origin);
+                for(const auto &a:game.actors) if(!game.uses.contains(a.name) && f.carries(a.position,a.behavior))
                     sprite(p,QRect(origin+a.position*cell,QSize(cell,cell)),a.pixels);
                 // Bend the two halves of the foreground about the centre.
                 const double centre=f.area.x()+f.area.width()*.5;
@@ -576,7 +733,9 @@ class TileBoard : public QWidget {
                 if(tile>0) sprite(p,QRect(base+QPoint(x,y)*cell,QSize(cell,cell)),game.art[5+tile]);
             }
         }
+        drawParts(false,map.topLeft()-scroll);
         for(const auto &a:game.actors) {
+            if(game.uses.contains(a.name))continue;
             if(platform && motion.flight.carries(a.position,a.behavior)) continue;
             if(mode!=Editing && a.position==player) continue;
             const auto pt=a.position-start;
@@ -588,6 +747,35 @@ class TileBoard : public QWidget {
                 p.setBrush(Qt::NoBrush);
                 p.drawRect(box.adjusted(0,0,-1,-1));
             }
+        }
+        if(mode==Editing) {
+            p.save();
+            for(const auto &pit:game.pits) {
+                QRect cut(map.topLeft()+QPoint(pit.x,pit.y)*cell,QSize(pit.width()*cell,cell));
+                p.fillRect(cut,QColor(217,70,62,68));
+                p.setPen(QPen(QColor("#ff9385"),2,Qt::DashLine));
+                p.setBrush(Qt::NoBrush);
+                p.drawRect(cut.adjusted(1,1,-2,-2));
+                p.setPen(QPen(QColor("#ffb5a7"),2));
+                auto c=cut.center();
+                int r=qMax(2,cell/6);
+                p.drawLine(c+QPoint(-r,-r),c+QPoint(0,r));
+                p.drawLine(c+QPoint(0,r),c+QPoint(r,-r));
+            }
+            for(const auto &a:game.actors)if(a.behavior=="ground") {
+                auto [left,right]=game.groundRange(a.position);
+                if(left<0)continue;
+                QPoint l=map.topLeft()+QPoint(left,a.position.y())*cell+QPoint(cell/4,cell-4);
+                QPoint r=l+QPoint((right-left)*cell+cell/2,0);
+                p.setPen(QPen(QColor("#302236"),4));
+                p.drawLine(l,r);
+                for(auto at:{l,r})p.drawLine(at,at-QPoint(0,qMax(3,cell/4)));
+                p.setPen(QPen(QColor("#fff27c"),2,Qt::DashLine));
+                p.drawLine(l,r);
+                p.setPen(QPen(QColor("#fff27c"),2));
+                for(auto at:{l,r})p.drawLine(at,at-QPoint(0,qMax(3,cell/4)));
+            }
+            p.restore();
         }
         if(platform) p.restore();
         p.setPen(Qt::white);
@@ -626,8 +814,12 @@ class TileBoard : public QWidget {
     }
     QString brushIssue(QPoint cell) const {
         const auto &game=painting?*painting:source;
+        if(pitStart)return moveIssue;
+        if(!layer && brush=='!')return {};
         if(!layer && game.rows[cell.y()][cell.x()]=='P' && mark()!='P')return "Move Player start first";
-        return tilePaintIssue(game,cell.x(),cell.y(),mark());
+        if(layer==2 && game.linkedTile(cell))return "Move or ungroup the composite first.";
+        if(!moving.isEmpty())return moveIssue;
+        return tilePaintIssue(game,layer,cell.x(),cell.y(),mark());
     }
     void drawBrush(QPainter &p) const {
         const auto map=mapRect();
@@ -644,8 +836,14 @@ class TileBoard : public QWidget {
         const auto issue=brushIssue(cell);
         canvas_feedback::destination(p,box(cell),true,issue.isEmpty());
         if(!issue.isEmpty())canvas_feedback::hint(p,rect(),*pointer,issue,false);
+        else if(pitStart && !pitReview.isEmpty())canvas_feedback::hint(p,rect(),*pointer,pitReview,true);
+        else if(!layer && brush=='!') {
+            const bool existing=source.pitAt(cell)>=0;
+            canvas_feedback::hint(p,rect(),*pointer,existing?"Drag to move · Right-click to restore":source.blocked(cell)?"Drag to cut a pit":"Drag over an existing gap to adopt",true);
+        }
     }
     void cancelStroke() {
+        pitStart.reset();pitReview.clear();moving.clear();moveIssue.clear();
         painting.reset();baseMap={};previous.reset();pointer.reset();
         stroke=false;strokeButton=Qt::NoButton;update();
     }
@@ -660,6 +858,20 @@ class TileBoard : public QWidget {
         if ((e->button()!=Qt::LeftButton && e->button()!=Qt::RightButton) || !mapRect().contains(e->pos()))return;
         setFocus();
         strokeButton=e->button();
+        if(!layer && brush=='!') {
+            const auto d=e->pos()-mapRect().topLeft();
+            int unit=mapRect().width()/source.rows.first().size();
+            pitStart=QPoint(d.x()/unit,d.y()/unit);
+        } else if(layer==0 && strokeButton==Qt::LeftButton) {
+            const auto hits=compositesUnder(e->pos());
+            if(hits.size()>1) {contextAt(e->pos());return;}
+            if(hits.size()==1) {
+                moving=hits.first();
+                const auto d=e->pos()-mapRect().topLeft();
+                int unit=mapRect().width()/source.rows.first().size();
+                grab=QPoint(d.x()/unit,d.y()/unit)-TileGame::offset(source.uses.value(moving));
+            }
+        }
         painting=source;
         baseMap=source.json();
         pointer=e->pos();
@@ -681,17 +893,21 @@ class TileBoard : public QWidget {
         const bool local=old && ordinary(*old) && !(drag && mark()=='P');
         pointer=e->pos();
         if(drag)paintTile(*pointer);
-        if(!local || !ordinary(*pointer)) { update(); return; }
+        if(pitStart || !moving.isEmpty() || !local || !ordinary(*pointer) || (drag && (layer==0 || layer==3))) { update(); return; }
         const int pad=unit+3;
         update(QRect(*old,*pointer).normalized().adjusted(-pad,-pad,pad,pad));
         if(drag && !layer)update(QRect(map.x(),map.y()-30,map.width(),24));
     }
     void mouseReleaseEvent(QMouseEvent *e) override {
         if(!painting || e->button()!=strokeButton)return;
-        if(previous)paintTile(e->pos());
+        if(pitStart || previous || !moving.isEmpty())paintTile(e->pos());
         if(stroke && source.json()==baseMap && painting->json()!=baseMap) {
-            if(record)record();
-            source=std::move(*painting);
+            if(pitStart || !moving.isEmpty()) {
+                applyTileDraft(*painting,true);
+            } else {
+                if(record)record();
+                source=std::move(*painting);
+            }
             selectedCell=previous;
             cancelStroke();
             if(edited)edited();
@@ -709,6 +925,12 @@ class TileBoard : public QWidget {
         if(painting && (e->type()==QEvent::ShortcutOverride || e->type()==QEvent::KeyPress) &&
            static_cast<QKeyEvent*>(e)->key()==Qt::Key_Escape) {
             if(e->type()==QEvent::KeyPress)cancelStroke();
+            e->accept();
+            return true;
+        }
+        if(route.active() && (e->type()==QEvent::KeyPress || e->type()==QEvent::KeyRelease)) {
+            auto *key=static_cast<QKeyEvent*>(e);
+            if(!key->isAutoRepeat())queueKey(key->key(),e->type()==QEvent::KeyPress);
             e->accept();
             return true;
         }
@@ -858,18 +1080,56 @@ class TileBoard : public QWidget {
         state.timers.clear();
         // Keep the pickup effect audible when the score replaces the map.
         state.music.clear();
-        tracks.sync(state);
+        if(!scripted)tracks.sync(state);
     }
     void paintTile(QPoint pixel) {
         if (mode != Editing) return;
         const auto map = mapRect();
         if (!map.contains(pixel)) {
+            if(pitStart || !moving.isEmpty())stroke=false;
             previous.reset();
             return;
         }
         const int cell = map.width() / source.rows.first().size();
         const QPoint offset = pixel - map.topLeft();
         const QPoint target(offset.x()/cell, offset.y()/cell);
+        if(pitStart) {
+            if(previous==target)return;
+            previous=target;
+            *painting=source;
+            const auto first=*pitStart;
+            const int index=source.pitAt(first);
+            QJsonObject request{{"x",first.x()},{"y",first.y()}};
+            if(strokeButton==Qt::RightButton)request["operation"]="erase";
+            else if(index>=0) {
+                request["operation"]="move";
+                request["toX"]=source.pits[index].x+target.x()-first.x();
+                request["toY"]=target.y();
+            } else {
+                request["operation"]=source.blocked(first)?"paint":"adopt";
+                request["x"]=qMin(first.x(),target.x());
+                request["width"]=qAbs(first.x()-target.x())+1;
+            }
+            QStringList review;
+            moveIssue=painting->editPit(request,review);
+            if(moveIssue.isEmpty())moveIssue=applyTileDraft(*painting,false);
+            stroke=moveIssue.isEmpty();
+            if(!stroke)*painting=source;
+            pitReview=review.join(" · ");
+            return;
+        }
+        if(!moving.isEmpty()) {
+            if(previous==target)return;
+            auto pos=target-grab;
+            QStringList review;
+            *painting=source;
+            moveIssue=painting->composite("move",{{"name",moving},{"x",pos.x()},{"y",pos.y()}},review);
+            if(moveIssue.isEmpty())moveIssue=applyTileDraft(*painting,false);
+            stroke=moveIssue.isEmpty();
+            if(!stroke)*painting=source;
+            previous=target;
+            return;
+        }
         const QChar tile = strokeButton == Qt::RightButton ? '.' : brush;
         // Mouse events can span several cells. Only the destination matters for a spawn.
         const QPoint from = layer==0 && tile == 'P' ? target : previous.value_or(target);
@@ -896,6 +1156,11 @@ class TileBoard : public QWidget {
     QString notice, ending;
     QElapsedTimer noticeTime;
     void syncTimers() {
+        if(scripted)return;
+        if(route.active()) {
+            if(!paused && !logicTimer.isActive())logicTimer.start();
+            return;
+        }
         if (mode!=Walking || !state.dialogue.isEmpty() || !needsTick()) logicTimer.stop();
         else if (!logicTimer.isActive()) { logicTime.start(); logicTimer.start(); }
     }
@@ -911,11 +1176,12 @@ class TileBoard : public QWidget {
             data["field"]=QJsonArray::fromStringList(field);
             if(!session.actors.isEmpty()) data["actors"]=session.actorState();
             if (request=="checkpoint") {state.checkpoint=data;notice="Checkpoint set";}
+            else if(scripted || route.active()) {routeSlot=data;notice="Route save";}
             else notice=state.writeSlot(identity,data) ? "Game saved" : state.slotError;
         } else {
             // Earlier desktop builds used the complete document as the slot key.
             const auto data=request=="respawn" ? state.checkpoint :
-                state.readSlot(identity,QJsonDocument(source.json()).toJson(QJsonDocument::Compact));
+                (scripted || route.active()) ? routeSlot : state.readSlot(identity,QJsonDocument(source.json()).toJson(QJsonDocument::Compact));
             QStringList saved;
             for (auto v:data["field"].toArray()) saved<<v.toString();
             const QPoint position(data["x"].toInt(-1),data["y"].toInt(-1));
@@ -939,7 +1205,7 @@ class TileBoard : public QWidget {
         state.tile=player;
         RuleContext ctx{items,notice,ending,score};
         ctx.beforeAction=[this](int row,const QString &line){
-            if(debugger && debugger->stop(state,row,line)) logicTime.restart();
+            if(!route.active() && debugger && debugger->stop(state,row,line)) logicTime.restart();
         };
         ctx.run(session.rules,trigger,state);
         if (!state.request.isEmpty()) progress();
@@ -947,7 +1213,7 @@ class TileBoard : public QWidget {
         if (ctx.chime) playChime(chime,this);
         if (ctx.notified) noticeTime.start();
         if (!ending.isEmpty()) mode=Won;
-        if (mode==Won) tracks.stop(); else tracks.sync(state);
+        if (mode==Won) tracks.stop(); else if(!scripted)tracks.sync(state);
         syncTimers();
     }
     bool stroke=false;
@@ -964,13 +1230,96 @@ void scrubTileCut(QWidget *view,const cutscene::Playback &sequence,int at) {
     static_cast<TileBoard*>(view)->scrub(sequence,at);
 }
 
+namespace {
+void openPitTool(TileWorkspace *workspace, TileBoard *board, TileGame &game, int index,
+                 std::function<void()> changed) {
+    if(board->mode!=TileBoard::Editing || index>=game.pits.size())return;
+    const bool create=index<0;
+    const auto pit=create?TilePit{}:game.pits[index];
+    const auto id=create?QString("NewPit"):"Pit/"+pit.zone();
+    if(ToolForm::resume(workspace,id))return;
+    const auto original=game.json();
+    auto *tab=new ToolForm(workspace);
+    tab->setObjectName(id);
+    tab->setWindowTitle(create?"New pit":QString("Edit pit · %1, %2").arg(pit.x).arg(pit.y));
+    auto *form=new QFormLayout(tab);
+    form->setRowWrapPolicy(QFormLayout::WrapLongRows);
+    auto *action=new QComboBox;
+    action->setObjectName("PitAction");
+    if(create) {
+        action->addItem("Cut solid ground","paint");
+        action->addItem("Adopt existing gap","adopt");
+    } else {
+        action->addItem("Move pit","move");
+        action->addItem("Remove pit","erase");
+    }
+    form->addRow("Action",action);
+    auto number=[&](QString label,QString name,int min,int max,int value) {
+        auto *spin=new QSpinBox;
+        spin->setObjectName(name);
+        spin->setRange(min,max);
+        spin->setValue(value);
+        form->addRow(label,spin);
+        return spin;
+    };
+    int cols=game.rows.first().size(),last=game.rows.size()-1;
+    auto *x=number("Column (X)","PitX",0,cols-1,pit.x);
+    auto *y=number("Row (Y)","PitY",1,last,create?last:pit.y);
+    auto *width=number("Width","PitWidth",1,cols,create?1:pit.width());
+    width->setReadOnly(!create);
+    auto *hint=new QLabel;
+    hint->setObjectName("PitReview");
+    hint->setWordWrap(true);
+    hint->setMinimumWidth(198);
+    form->addRow(hint);
+    auto *box=new QDialogButtonBox(QDialogButtonBox::Apply|QDialogButtonBox::Cancel);
+    form->addRow(box);
+    auto *apply=box->button(QDialogButtonBox::Apply);
+    apply->setObjectName("PitApply");
+    auto preview=[=,&game](bool commit) {
+        const auto op=action->currentData().toString();
+        x->setEnabled(op!="erase");y->setEnabled(op!="erase");
+        QJsonObject req{{"operation",op},{"x",create?x->value():pit.x},{"y",create?y->value():pit.y}};
+        if(create)req["width"]=width->value();
+        if(op=="move"){req["toX"]=x->value();req["toY"]=y->value();}
+        auto draft=game;
+        QStringList review;
+        QString issue;
+        if(board->mode!=TileBoard::Editing)issue="Stop Play first.";
+        else if(game.json()!=original)issue="The map changed. Cancel and reopen to check this pit.";
+        else issue=draft.editPit(req,review);
+        if(issue.isEmpty())issue=board->applyTileDraft(draft,commit);
+        if(issue.isEmpty()) {
+            for(QJsonValue v:draft.groundPatrols())
+                review<<QString("%1 turns at columns %2 and %3").arg(v["name"].toString()).arg(v["left"].toInt()).arg(v["right"].toInt());
+        }
+        hint->setText(issue.isEmpty()?review.join("\n"):issue);
+        if(commit && issue.isEmpty()){changed();tab->accept();}
+    };
+    auto update=[preview]{preview(false);};
+    for(auto *spin:{x,y,width})QObject::connect(spin,&QSpinBox::valueChanged,tab,update);
+    QObject::connect(action,&QComboBox::currentIndexChanged,tab,update);
+    QObject::connect(apply,&QPushButton::clicked,tab,[preview]{preview(true);});
+    QObject::connect(box,&QDialogButtonBox::rejected,tab,&QDialog::reject);
+    update();
+    tab->present();
+}
+}
+
 TileWorkspace::TileWorkspace(TileGame &game, std::function<void()> beforeEdit, QWidget *parent, QWidget *commandHost)
     : QWidget(parent), game(game), beforeEdit(std::move(beforeEdit)) {
     auto *outer=new QVBoxLayout(this);
     outer->setContentsMargins(0,0,0,0);
     board=new TileBoard(game,this); outer->addWidget(board);
     board->setObjectName("TileBoard");
+    applyTileDraft=[this](const TileGame &draft,bool commit) {
+        if(commit && draft.json()!=this->game.json()){this->beforeEdit();this->game=draft;}
+        return QString();
+    };
+    board->applyTileDraft=[this](const TileGame &draft,bool commit){return applyTileDraft(draft,commit);};
+    board->editComposite=[this](QString name){composite(name);};
     board->editActor=[this](int i){actors(i);};
+    board->editPit=[this](int index){openPitTool(this,board,this->game,index,[this]{refresh();});};
     auto *brushes = new QToolBar("Tile brushes", commandHost);
     brushes->setObjectName("TileBrushes");
     brushes->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -982,12 +1331,30 @@ TileWorkspace::TileWorkspace(TileGame &game, std::function<void()> beforeEdit, Q
     QHash<PieCommand, QAction *> pieActions;
     struct Brush { PieCommand command; const char *label; char tile; };
     for (auto brush : {Brush{PieCommand::Floor,"Floor",'.'}, {PieCommand::Wall,"Wall",'#'},
-                       {PieCommand::Gem,"Gem",'*'}, {PieCommand::PlayerStart,"Player start",'P'}}) {
+                       {PieCommand::Gem,"Gem",'*'}, {PieCommand::PlayerStart,"Player start",'P'}, {PieCommand::Pit,"Pit",'!'}}) {
         auto *action=brushes->addAction(studio_icons::commandIcon(brush.label),brush.label);
         pieActions.insert(brush.command,action);
         action->setCheckable(true); group->addAction(action); action->setChecked(brush.tile=='#');
-        connect(action,&QAction::triggered,this,[this,c=brush.tile]{board->brush=c; board->setFocus();board->update();});
+        connect(action,&QAction::triggered,this,[this,c=brush.tile]{board->brush=c; board->setFocus();board->update();syncControls();});
     }
+    auto *pitAction=pieActions[PieCommand::Pit];
+    auto *pitButton=qobject_cast<QToolButton*>(brushes->widgetForAction(pitAction));
+    pitAction->setProperty("tileOnly",true);
+    pitButton->setObjectName("TilePit");
+    pitButton->setAccessibleName("Pit");
+    pitAction->setToolTip("Drag across solid ground to cut a pit. Drag a pit to move it. Right-click restores ground. Shift + right-click or Shift+F10 edits a pit.");
+    auto *pitMenu=new QMenu(pitButton);
+    pitButton->setMenu(pitMenu);
+    pitButton->setPopupMode(QToolButton::MenuButtonPopup);
+    connect(pitMenu,&QMenu::aboutToShow,this,[this,pitMenu,pitAction] {
+        pitMenu->clear();
+        pitMenu->addAction("Use pit brush",pitAction,&QAction::trigger);
+        pitMenu->addAction("New pit…",this,[this]{board->editPit(-1);});
+        for(int i=0;i<this->game.pits.size();++i) {
+            const auto &p=this->game.pits[i];
+            pitMenu->addAction(QString("Edit pit at %1, %2 · %3 cells…").arg(p.x).arg(p.y).arg(p.width()),this,[this,i]{board->editPit(i);});
+        }
+    });
     brushes->addSeparator();
     auto *layers=new QComboBox;
     layers->setAccessibleName("Paint layer");
@@ -999,7 +1366,11 @@ TileWorkspace::TileWorkspace(TileGame &game, std::function<void()> beforeEdit, Q
     brushes->addWidget(tiles);
     auto selectLayer=[this,tiles,group](int i) {
         board->layer=i;tiles->setEnabled(i==1 || i==2);
-        group->setEnabled(!i);board->update();
+        group->setEnabled(!i);board->update();syncControls();
+    };
+    selectPit=[layers,pitAction] {
+        layers->setCurrentIndex(0);
+        pitAction->trigger();
     };
     selectLayer(0);
     connect(layers,&QComboBox::currentIndexChanged,this,selectLayer);
@@ -1028,7 +1399,7 @@ TileWorkspace::TileWorkspace(TileGame &game, std::function<void()> beforeEdit, Q
         button->setPopupMode(QToolButton::InstantPopup);
         return menu;
     };
-    auto *actorMenu=menuButton("Actors","Add actors and enemies. Shift + right-click an actor on the map to edit it.");
+    auto *actorMenu=menuButton("Actors","Group sprites or edit actors. Drag a composite on Gameplay. Shift + right-click or Shift+F10 to edit.");
     connect(actorMenu,&QMenu::aboutToShow,this,[this,actorMenu]{populateActors(actorMenu);});
     brushes->addSeparator();
     auto *menu=menuButton("Display","Change tile map shading.");
@@ -1050,10 +1421,27 @@ QJsonArray TileWorkspace::actorPositions() const {return (separate?separate:boar
 void TileWorkspace::populateActors(QMenu *menu) {
     menu->clear();
     menu->addAction("New actor…",this,[this]{actors();})->setEnabled(game.actors.size()<16);
-    for(const auto &a:std::as_const(game.actors))
+    for(const auto &a:std::as_const(game.actors))if(!game.uses.contains(a.name))
         menu->addAction("Edit "+a.name+"…",this,[this,name=a.name] {
             for(int i=0;i<game.actors.size();++i) if(game.actors.at(i).name==name) {actors(i);return;}
         });
+    menu->addSeparator();
+    for (QJsonValue rule : game.rules) {
+        if (rule[3]=="flight") {
+            menu->addAction("Edit flight…",this,[this]{if(editFlight)editFlight();});
+            break;
+        }
+    }
+    menu->addAction("Group sprites…",this,[this]{composite();});
+    for(auto name:game.uses.keys())
+        menu->addAction("Edit composite · "+name+"…",this,[this,name]{composite(name);});
+    if(!game.sources.isEmpty()) {
+        auto *sources=menu->addMenu("Sprite sources");
+        for(auto name:game.sources.keys())sources->addAction("Place or delete · "+name+"…",this,[this,name]{composite({},name);});
+    }
+    menu->addSeparator();
+    menu->addAction("Share Scene Rules…",this,[this]{if(projectTools)projectTools(false);});
+    menu->addAction("Batch edit actors…",this,[this]{if(projectTools)projectTools(true);});
 }
 namespace {
 class PatrolMap : public QWidget {
@@ -1061,7 +1449,7 @@ class PatrolMap : public QWidget {
     QLineEdit &points;
     QRect grid() const {
         const int cols=game.rows.first().size(),rows=game.rows.size();
-        const int cell=qMax(1,qMin(width()/cols,height()/rows));
+        const int cell=qMax(1,qMin(width()/cols,(height()-(ground?24:0))/rows));
         return QRect((width()-cols*cell)/2,0,cols*cell,rows*cell);
     }
     void paintEvent(QPaintEvent *) override {
@@ -1072,6 +1460,19 @@ class PatrolMap : public QWidget {
         for(int y=0;y<game.rows.size();++y) for(int x=0;x<game.rows[y].size();++x)
             p.fillRect(x*cell,y*cell,qMax(1,cell-1),qMax(1,cell-1),game.blocked({x,y})?QColor("#515767"):QColor("#18263b"));
         p.setPen(QPen(QColor("#ffcc66"),2));
+        if(ground) {
+            QPoint pos=ground();
+            auto [l,r]=game.groundRange(pos);
+            if(l>=0) {
+                const QPoint a(l*cell+cell/2,pos.y()*cell+cell/2),b(r*cell+cell/2,a.y());
+                p.drawLine(a,b);p.drawEllipse(a,3,3);p.drawEllipse(b,3,3);
+                p.fillRect(pos.x()*cell,pos.y()*cell,cell,cell,QColor("#72dfcb"));
+            }
+            p.resetTransform();
+            p.drawText(rect().adjusted(0,0,0,-1),Qt::AlignBottom|Qt::AlignHCenter,
+                       l<0?"Choose solid ground below":QString("Turn columns · %1 and %2").arg(l).arg(r));
+            return;
+        }
         QPolygon path;
         for(auto pair:points.text().split(';',Qt::SkipEmptyParts)) {
             int x=pair.section(',',0,0).toInt(),y=pair.section(',',1).toInt();
@@ -1082,6 +1483,7 @@ class PatrolMap : public QWidget {
         p.drawPolyline(path);
     }
     void mousePressEvent(QMouseEvent *e) override {
+        if(ground)return;
         auto path=points.text().split(';',Qt::SkipEmptyParts);
         if(e->button()==Qt::RightButton && !path.isEmpty()) path.removeLast();
         else if(e->button()==Qt::LeftButton && grid().contains(e->pos()) && path.size()<32) {
@@ -1093,6 +1495,7 @@ class PatrolMap : public QWidget {
         points.setText(path.join(';'));
     }
 public:
+    std::function<QPoint()> ground;
     PatrolMap(const TileGame &source,QLineEdit &edit):game(source),points(edit) {
         setMinimumSize(160,112);
         setToolTip("Click to append a patrol point. Right-click removes the last point. You can also type points below.");
@@ -1101,8 +1504,245 @@ public:
 };
 }
 
+void TileWorkspace::composite(QString use,QString source,QString member) {
+    if(board->mode!=TileBoard::Editing || window || (!use.isEmpty() && !game.uses.contains(use)))return;
+    const auto toolId="Composite/"+use+"/"+source+member;
+    if(ToolForm::resume(this,toolId))return;
+    const bool group=use.isEmpty() && source.isEmpty();
+    const auto original=game.json();
+    const auto placement=game.uses.value(use);
+    const auto key=use.isEmpty()?source:placement["source"].toString();
+    const auto src=game.sources.value(key);
+    auto *tab=new ToolForm(this);
+    tab->setObjectName(toolId);
+    tab->setWindowTitle(group?"Group sprites":use.isEmpty()?"Sprite source · "+source:"Edit composite · "+use);
+    auto *form=new QFormLayout(tab);
+    form->setRowWrapPolicy(QFormLayout::WrapLongRows);
+    form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    if(!use.isEmpty() && src["flight"].isObject()) {
+        auto *flight=new QPushButton("Edit flight…");
+        flight->setObjectName("CompositeFlight");
+        flight->setToolTip("Preview and edit the saved formation. Apply placement changes first.");
+        connect(flight,&QPushButton::clicked,tab,[this]{if(editFlight)editFlight();});
+        form->addRow(flight);
+    }
+    auto *op=new QComboBox;
+    op->setObjectName("CompositeAction");
+    if(group)op->addItem("Group sprites","group");
+    else if(use.isEmpty()) {
+        op->addItem("Place source","place");
+        op->addItem("Delete unused source","deleteSource");
+    } else {
+        op->addItem("Move","move");
+        op->addItem("Edit shared layout","layout");
+        op->addItem("Duplicate","place");
+        op->addItem("Ungroup","ungroup");
+        op->addItem("Remove use","removeUse");
+    }
+    form->addRow("Action",op);
+    auto *name=new QLineEdit;
+    name->setObjectName("CompositeName");name->setMaxLength(20);
+    form->addRow(group?"Name":"New name",name);
+    auto *decoration=new QCheckBox("Static decoration · no actor");
+    decoration->setObjectName("CompositeDecoration");
+    form->addRow(decoration);
+    auto spin=[&](QString label,QString id,int value,int max) {
+        auto *box=new QSpinBox;
+        box->setObjectName(id);box->setRange(0,max);box->setValue(value);
+        form->addRow(label,box);
+        return box;
+    };
+    auto *x=spin("Origin X","CompositeX",placement["x"].toInt(),game.rows.first().size()-1);
+    auto *y=spin("Origin Y","CompositeY",placement["y"].toInt(),game.rows.size()-1);
+    QList<QCheckBox*> members;
+    if(group) {
+        auto *tip=new QLabel("Select stationary parts in map order. The first checked row is the origin. Flight tiles and enclosed zones follow automatically.");
+        tip->setWordWrap(true);form->addRow(tip);
+        for(const auto &a:std::as_const(game.actors))if(!game.uses.contains(a.name)) {
+            auto *check=new QCheckBox(QString("%1   ·   %2, %3").arg(a.name).arg(a.position.x()).arg(a.position.y()));
+            check->setObjectName("Part_"+a.name);
+            check->setProperty("member",a.name);
+            check->setChecked(member==a.name);
+            QPixmap image(24,24);
+            image.fill(ink);
+            QPainter painter(&image);
+            sprite(painter,image.rect(),a.pixels);
+            painter.end();
+            check->setIcon(QIcon(image));
+            check->setEnabled(a.behavior=="still" && !a.damage);
+            if(!check->isEnabled())check->setToolTip("Only stationary parts with zero contact damage can be grouped.");
+            form->addRow(check);members<<check;
+        }
+    }
+    auto *picture=new QLabel;
+    picture->setAccessibleName("Sprite and local hit area preview");
+    picture->setAlignment(Qt::AlignCenter);
+    form->addRow(picture);
+    auto *layout=new QWidget;
+    auto *fields=new QVBoxLayout(layout);
+    fields->setContentsMargins(0,0,0,0);
+    form->addRow(layout);
+    auto table=[fields](QString title,QString id,QStringList labels) {
+        fields->addWidget(new QLabel(title));
+        auto *t=new QTableWidget(0,labels.size());
+        t->setObjectName(id);t->setAccessibleName(title);
+        t->setHorizontalHeaderLabels(labels);t->verticalHeader()->hide();
+        t->horizontalHeader()->setMinimumSectionSize(29);
+        t->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+        t->setSelectionBehavior(QAbstractItemView::SelectRows);
+        t->setSelectionMode(QAbstractItemView::SingleSelection);
+        t->setMinimumSize(205,128);t->setMaximumHeight(175);
+        fields->addWidget(t);return t;
+    };
+    auto append=[](QTableWidget *table,QJsonValue data) {
+        const QSignalBlocker silent(table);
+        int row=table->rowCount();table->insertRow(row);
+        const QStringList keys{"name","x","y","w","h"};
+        for(int c=0;c<table->columnCount();++c) {
+            auto *item=new QTableWidgetItem(data[keys.at(c)].toVariant().toString());
+            if(c==0 && table->columnCount()==3)item->setFlags(item->flags() & ~Qt::ItemIsEditable);
+            table->setItem(row,c,item);
+        }
+    };
+    auto *parts=table("Parts · back to front","CompositeParts",{"Name","X","Y"});
+    for(auto p:src["parts"].toArray())append(parts,p);
+    auto buttons=[fields](QString first,QString second) {
+        auto *row=new QHBoxLayout;
+        auto *a=new QPushButton(first),*b=new QPushButton(second);
+        row->addWidget(a);row->addWidget(b);
+        fields->addLayout(row);return std::make_pair(a,b);
+    };
+    auto order=buttons("Move up","Move down");
+    auto *areas=table("Local hit areas","CompositeAreas",{"Name","X","Y","W","H"});
+    areas->horizontalHeader()->setSectionResizeMode(0,QHeaderView::Interactive);
+    areas->setColumnWidth(0,90);
+    for(auto a:src["areas"].toArray())append(areas,a);
+    auto areaActions=buttons("Add area","Remove area");
+    auto *hint=new QLabel;
+    hint->setObjectName("CompositeReview");hint->setWordWrap(true);hint->setMinimumWidth(204);
+    form->addRow(hint);
+    auto *box=new QDialogButtonBox(QDialogButtonBox::Apply|QDialogButtonBox::Cancel);
+    form->addRow(box);
+    auto *apply=box->button(QDialogButtonBox::Apply);
+    apply->setObjectName("CompositeApply");
+    auto preview=[=](bool commit) {
+        const auto action=op->currentData().toString();
+        const bool placing=action=="place",editing=action=="layout";
+        form->setRowVisible(name,group || placing);
+        form->setRowVisible(decoration,group);
+        form->setRowVisible(x,placing || action=="move");
+        form->setRowVisible(y,placing || action=="move");
+        form->setRowVisible(layout,editing);
+        auto target=group || placing?name->text():action=="deleteSource"?key:use;
+        QJsonObject request{{"name",target}};
+        if(group) {
+            QJsonArray selected;
+            for(auto *check:members)if(check->isChecked())selected.append(check->property("member").toString());
+            request["members"]=selected;request["decoration"]=decoration->isChecked();
+        }
+        if(placing)request["source"]=key;
+        if(placing || action=="move") {request["x"]=x->value();request["y"]=y->value();}
+        if(editing) {
+            for(auto *t:{parts,areas}) {
+                QJsonArray rows;
+                const QStringList keys{"name","x","y","w","h"};
+                for(int r=0;r<t->rowCount();++r) {
+                    QJsonObject entry;
+                    for(int c=0;c<t->columnCount();++c) {
+                        auto text=t->item(r,c)->text();
+                        bool ok=false;
+                        int n=text.toInt(&ok);
+                        entry[keys.at(c)]=c && ok ? QJsonValue(n) : QJsonValue(text);
+                    }
+                    rows.append(entry);
+                }
+                request[t==parts?"parts":"areas"]=rows;
+            }
+        }
+        QStringList review;
+        auto next=game;
+        QString issue;
+        if(board->mode!=TileBoard::Editing || window)issue="Stop Play first.";
+        else if(game.json()!=original)issue="The map changed. Cancel and reopen this draft to review the current targets.";
+        else issue=next.composite(action,request,review);
+        if(issue.isEmpty())issue=applyTileDraft(next,commit);
+        const bool show=issue.isEmpty() && next.uses.contains(target) && action!="deleteSource";
+        form->setRowVisible(picture,show);
+        if(show) {
+            const auto draft=next.spriteSource(target);
+            QRect bounds(0,0,1,1);
+            for(auto field:{"parts","wings","areas"})for(QJsonValue v:draft[field].toArray())
+                bounds|=QRect(TileGame::offset(v),QSize(v["w"].toInt(1),v["h"].toInt(1)));
+            int size=qMax(1,qMin(218/bounds.width(),105/bounds.height()));
+            QPixmap image(bounds.size()*size);
+            image.fill(ink);
+            QPainter painter(&image);
+            for(auto field:{"parts","wings","areas"})for(QJsonValue v:draft[field].toArray()) {
+                QRect r((TileGame::offset(v)-bounds.topLeft())*size,QSize(v["w"].toInt(1),v["h"].toInt(1))*size);
+                if(v["w"].isDouble()) {
+                    painter.setPen(QPen(QColor("#ffce6b"),2,Qt::DashLine));
+                    painter.drawRect(r.adjusted(1,1,-2,-2));
+                } else sprite(painter,r,v["tile"].isDouble()?next.art[5+v["tile"].toInt()]:v["pixels"].toString());
+            }
+            painter.end();
+            picture->setPixmap(image);
+        }
+        hint->setText(issue.isEmpty()?review.join("\n"):issue);
+        if(commit && issue.isEmpty()) {
+            refresh();
+            tab->accept();
+        }
+    };
+    auto sync=[preview]{preview(false);};
+    for(auto *c:members)connect(c,&QCheckBox::toggled,tab,sync);
+    connect(decoration,&QCheckBox::toggled,tab,sync);
+    connect(op,&QComboBox::currentIndexChanged,tab,sync);
+    connect(name,&QLineEdit::textChanged,tab,sync);
+    for(auto *n:{x,y})connect(n,&QSpinBox::valueChanged,tab,sync);
+    for(auto *t:{parts,areas})connect(t,&QTableWidget::cellChanged,tab,sync);
+    for(int delta:{-1,1})connect(delta<0?order.first:order.second,&QPushButton::clicked,tab,[=]{
+        int r=parts->currentRow(),dest=r+delta;
+        if(r<0 || dest<0 || dest>=parts->rowCount())return;
+        const QSignalBlocker silent(parts);
+        for(int i=0;i<3;++i) {
+            auto *a=parts->takeItem(r,i);
+            parts->setItem(r,i,parts->takeItem(dest,i));parts->setItem(dest,i,a);
+        }
+        parts->setCurrentCell(dest,0);sync();
+    });
+    connect(areaActions.first,&QPushButton::clicked,tab,[=]{
+        append(areas,QJsonObject{{"name","Area"+QString::number(areas->rowCount()+1)},{"x",0},{"y",0},{"w",1},{"h",1}});
+        areas->setCurrentCell(areas->rowCount()-1,0);sync();
+    });
+    connect(areaActions.second,&QPushButton::clicked,tab,[=]{
+        if(areas->currentRow()>=0)areas->removeRow(areas->currentRow());
+        sync();
+    });
+    auto menu=[tab](QTableWidget *table,QPushButton *first,QPushButton *second) {
+        table->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(table,&QWidget::customContextMenuRequested,tab,[=](QPoint pos) {
+            auto *item=table->itemAt(pos);
+            if(!item)item=table->currentItem();
+            if(!item)return;
+            table->setCurrentItem(item);
+            auto *options=new QMenu(table);
+            options->setAttribute(Qt::WA_DeleteOnClose);
+            options->addAction("Edit "+table->horizontalHeaderItem(item->column())->text(),table,[table]{table->editItem(table->currentItem());})
+                ->setEnabled(item->flags().testFlag(Qt::ItemIsEditable));
+            for(auto *button:{first,second})options->addAction(button->text(),button,&QPushButton::click);
+            options->popup(table->viewport()->mapToGlobal(pos));
+        });
+    };
+    menu(parts,order.first,order.second);
+    menu(areas,areaActions.first,areaActions.second);
+    connect(apply,&QPushButton::clicked,tab,[preview]{preview(true);});
+    connect(box,&QDialogButtonBox::rejected,tab,&QDialog::reject);
+    sync();tab->present();
+}
+
 void TileWorkspace::actors(int index) {
     if(board->mode!=TileBoard::Editing || window || index>=game.actors.size()) return;
+    if(index>=0 && game.uses.contains(game.actors.at(index).name)){composite(game.actors.at(index).name);return;}
     const bool creating=index<0;
     auto initial=creating?TileActor{}:game.actors.at(index);
     if(creating) {
@@ -1122,6 +1762,15 @@ void TileWorkspace::actors(int index) {
     auto &name=dialog.control<QLineEdit>(initial.name);
     name.setObjectName("ActorName");name.setMaxLength(20);name.setReadOnly(!creating);
     form->addRow("Name / signal",&name);
+    if(!creating && initial.behavior=="still" && !initial.damage) {
+        auto *group=new QPushButton("Group sprites…");
+        group->setObjectName("ActorGroup");
+        group->setToolTip("Start with this saved part. Apply any actor changes before grouping.");
+        form->addRow(group);
+        connect(group,&QPushButton::clicked,&dialog,[this,initial]{
+            composite({},{},initial.name);
+        });
+    }
     auto number=[&](QString label,QString id,int low,int high,int value) {
         auto *spin=&dialog.control<QSpinBox>();
         spin->setObjectName(id);spin->setRange(low,high);spin->setValue(value);
@@ -1136,6 +1785,7 @@ void TileWorkspace::actors(int index) {
     behavior.addItem("Patrol vertically","vertical");behavior.addItem("Chase player","chase");
     behavior.addItem("Find player around walls","navigate");
     behavior.addItem("Patrol route","route");
+    behavior.addItem("Ground patrol","ground");
     behavior.setCurrentIndex(behavior.findData(initial.behavior));
     form->addRow("Behavior",&behavior);
     auto &points=dialog.control<QLineEdit>();
@@ -1149,12 +1799,20 @@ void TileWorkspace::actors(int index) {
     form->addRow("Points (X,Y)",&points);
     auto *radius=number("Pursuit radius","ActorRadius",0,64,initial.radius);
     radius->setSpecialValueText("Patrol only");
-    auto showRoute=[form,&behavior,&map,&points,radius] {
+    map.setObjectName("PatrolPreview");
+    auto showRoute=[form,&behavior,&map,&points,radius,x,y,tip=map.toolTip()] {
         bool on=behavior.currentData()=="route";
-        form->setRowVisible(&map,on); form->setRowVisible(&points,on); form->setRowVisible(radius,on);
+        const bool walk=behavior.currentData()=="ground";
+        if(walk)map.ground=[x,y]{return QPoint(x->value(),y->value());};
+        else map.ground={};
+        map.setToolTip(walk?"Turns at a wall, map edge or unsupported cell. The yellow endpoints follow terrain edits.":tip);
+        if(auto *label=qobject_cast<QLabel*>(form->labelForField(&map)))label->setText(walk?"Turn points":"Draw patrol");
+        form->setRowVisible(&map,on || walk);map.update();
+        form->setRowVisible(&points,on); form->setRowVisible(radius,on);
     };
     connect(&behavior,&QComboBox::currentIndexChanged,&dialog,showRoute);
     showRoute();
+    for(auto *spin:{x,y})connect(spin,&QSpinBox::valueChanged,&map,[&map]{map.update();});
     auto *pace=number("Move every","ActorPace",1,16,initial.pace);
     auto stepUnit=[pace](int n){pace->setSuffix(n==1?" step":" steps");};
     stepUnit(initial.pace);
@@ -1197,6 +1855,7 @@ void TileWorkspace::actors(int index) {
             auto issue=next.editActor(patch,creating);
             if(!issue.isEmpty()) {hint.setText(issue);return;}
         }
+        if(auto issue=next.validateComposites();!issue.isEmpty()){hint.setText(issue);return;}
         if(next.json()!=game.json()) {
             beforeEdit();game.actors=std::move(next.actors);refresh();
         }
@@ -1216,6 +1875,7 @@ void TileWorkspace::settings() {
     auto initial=draft.art;
     dialog.setWindowTitle("Game and sprites");
     auto &columns=dialog.control<QSpinBox>();auto &rows=dialog.control<QSpinBox>();
+    columns.setObjectName("TileColumns");rows.setObjectName("TileRows");
     columns.setRange(qMax(3,game.start().x()+1),64);
     rows.setRange(qMax(3,game.start().y()+1),64);
     columns.setValue(game.rows.first().size());rows.setValue(game.rows.size());
@@ -1308,9 +1968,27 @@ void TileWorkspace::settings() {
             });
         }
     }
+    auto &cropHint=dialog.control<QLabel>();
+    cropHint.setObjectName("TileCropIssue");
+    cropHint.setWordWrap(true);
+    form.addRow(&cropHint);
+    cropHint.hide();
     auto &buttons=dialog.control<QDialogButtonBox>(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
     form.addRow(&buttons);
-    connect(&buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+    connect(&buttons,&QDialogButtonBox::accepted,&dialog,[this,&dialog,&columns,&rows,&cropHint] {
+        if(!game.uses.isEmpty() || !game.pits.isEmpty() || !game.groundPatrols().isEmpty()) {
+            auto proposed=game;
+            proposed.resizeMap(columns.value(),rows.value());
+            auto issue=proposed.validateComposites();
+            if(issue.isEmpty())issue=proposed.terrainIssue();
+            if(!issue.isEmpty()) {
+                cropHint.setText(issue);
+                cropHint.show();
+                return;
+            }
+        }
+        dialog.accept();
+    });
     connect(&buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
     connect(&dialog,&QDialog::accepted,this,[this,&draft,&title,&goal,&objective,&sound,&columns,&rows,initial,original=game] {
         if(game.art!=original.art || game.frames!=original.frames || game.title!=original.title || game.sound!=original.sound ||
@@ -1328,6 +2006,7 @@ void TileWorkspace::settings() {
             if(point.x()>=columns.value() || point.y()>=rows.value()) {
                 QMessageBox::information(this,"Crop map","Move the patrol points inside the new bounds first.");return;
             }
+        draft.sources=game.sources;draft.uses=game.uses;draft.pits=game.pits;
         draft.actors=game.actors;
         draft.rows=game.rows;
         draft.layers=game.layers;
@@ -1340,6 +2019,7 @@ void TileWorkspace::settings() {
            QMessageBox::question(this,"Crop map","Remove cells outside the new size on all layers?")!=QMessageBox::Yes) return;
         draft.resizeMap(columns.value(),rows.value());
         if(game.art.isEmpty() && initial==draft.art) draft.art.clear();
+        if(!draft.validateComposites().isEmpty() || !draft.terrainIssue().isEmpty())return;
         if (draft.json()==game.json()) return;
         beforeEdit(); game=std::move(draft); refresh();
     });
@@ -1348,6 +2028,7 @@ void TileWorkspace::settings() {
 void TileWorkspace::beatmap() { board->editBeat(); }
 void TileWorkspace::refresh() {
     board->sourceChanged();
+    for(auto *preview:QWidget::window()->findChildren<QWidget*>("PatrolPreview"))preview->update();
     for(auto *a:tools->actions())if(a->property("tileOnly").toBool())a->setVisible(game.beatmap.isEmpty());
     board->update(); syncControls();
 }
@@ -1364,6 +2045,80 @@ void TileWorkspace::debugWith(PlayDebugger *debug) {board->debugger=debug;}
 QWidget *TileWorkspace::inputTarget() const {return separate ? separate : board;}
 PlayState *TileWorkspace::liveState(bool includeFinished) {return (separate ? separate : board)->liveState(includeFinished);}
 QJsonObject TileWorkspace::playStatus() const {return (separate ? separate : board)->playStatus();}
+bool TileWorkspace::routeActive() const {return board->route.active();}
+bool TileWorkspace::routeReplaying() const {return board->route.replaying();}
+QJsonObject TileWorkspace::routeStatus(bool includeFrames) const {
+    const auto &route=board->route;
+    auto info=route.status();
+    info["canRestore"]=board->clearedRoute.has_value() && route.frames.isEmpty() && !route.active();
+    if(includeFrames && !route.frames.isEmpty())info["recording"]=route.document();
+    return info;
+}
+
+QString TileWorkspace::routeCommand(const QString &operation,const QString &scene,int revision,const QString &path,bool preview) {
+    auto &route=board->route;
+    if(operation=="stop") {
+        if(!route.active())return "No active route.";
+        if(!preview)stop();
+        return {};
+    }
+    if(separate || board->mode!=TileBoard::Editing)return "Stop Play before starting a route.";
+    if(operation=="clear") {
+        if(route.frames.isEmpty())return "No route to clear.";
+        if(!preview) {
+            board->clearedRoute=std::move(route);
+            route={};
+        }
+        return {};
+    }
+    if(operation=="restore") {
+        if(!board->clearedRoute || !route.frames.isEmpty())return "No cleared route to restore.";
+        if(!preview) {
+            route=std::move(*board->clearedRoute);
+            board->clearedRoute.reset();
+        }
+        return {};
+    }
+    if(operation=="save") {
+        if(route.frames.isEmpty())return "Record a route first.";
+        if(QFileInfo::exists(path))return "Choose a new route name.";
+        const auto data=QJsonDocument(route.document()).toJson(QJsonDocument::Compact);
+        if(data.size()>TileRoute::maxBytes)return "Route exceeds 4 MiB.";
+        if(!preview)return studio_mcp::writeNew(path,data)["error"].toString();
+        return {};
+    }
+    if(!game.beatmap.isEmpty())return "Choose a tile scene without a beatmap.";
+    const auto target=screen?screen():GameTarget{};
+    const auto source=QJsonDocument(QJsonArray{game.json(),target.display.id,target.inputs}).toJson(QJsonDocument::Compact);
+    const auto fingerprint=QString::fromLatin1(QCryptographicHash::hash(source,QCryptographicHash::Sha256).toHex());
+    if(operation=="load" || operation=="record") {
+        if(!route.frames.isEmpty())return "Clear the current route first. Save it before clearing to keep a copy.";
+        if(operation=="load") {
+            QFile f(path);
+            if(!QFileInfo(path).isFile() || !f.open(QIODevice::ReadOnly) || f.size()>TileRoute::maxBytes)
+                return "Choose an existing route up to 4 MiB.";
+            TileRoute loaded;
+            const auto issue=loaded.load(f.read(TileRoute::maxBytes),scene,fingerprint);
+            if(issue.isEmpty() && !preview) {
+                route=std::move(loaded);
+                board->clearedRoute.reset();
+            }
+            return issue;
+        }
+    } else if(operation=="replay" || operation=="compare") {
+        if(route.frames.isEmpty())return "Record a route first.";
+        if(route.header["fingerprint"]!=fingerprint || route.header["scene"]!=scene)
+            return "The scene, board or inputs changed. Restore the original or record a new route.";
+    } else return "Choose record, replay, compare, stop, clear, restore, save or load.";
+    const auto issue=game.playError();
+    if(!issue.isEmpty() || preview)return issue;
+    board->setTarget(target);
+    board->clearedRoute.reset();
+    route.start(operation,scene,fingerprint,revision);
+    board->begin();
+    syncControls();
+    return {};
+}
 QJsonObject TileWorkspace::flowState() const {return (separate ? separate : board)->flowState();}
 int TileWorkspace::traceRow() const { return (separate ? separate : board)->traceRow(); }
 QString TileWorkspace::inspectPlay() const {
@@ -1413,12 +2168,21 @@ QString tileLevelReport(QWidget *level) {
     return static_cast<TileBoard*>(level)->inspectPlay();
 }
 
-QWidget *playTileLevel(TileGame &game, QWidget *parent, const GameTarget &target, std::function<void(bool)> done,const QJsonObject &carry) {
+QWidget *playTileLevel(TileGame &game, QWidget *parent, const GameTarget &target, std::function<void(bool)> done,const QJsonObject &carry,int seed) {
     auto *board=new TileBoard(game,parent);
     board->setTarget(target);
     board->modeChanged=[]{};
+    board->scripted=seed>=0;
+    board->routeSeed=seed;
     board->levelEnded=std::move(done);
     board->begin();
     board->startLevel(carry);
+    if(board->scripted) board->advance(0);
     return board;
+}
+
+QJsonObject tickTileRoute(QWidget *level,int ms,int previous,int key) {
+    auto *board=static_cast<TileBoard*>(level);
+    if(ms) {board->tick(ms,previous,key);return {};}
+    return board->routeState();
 }

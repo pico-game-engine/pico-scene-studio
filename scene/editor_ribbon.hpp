@@ -382,6 +382,13 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
         [this,actorMenu]{if(tileWorkspace)actorMenu->popup(ribbon->mapToGlobal(QPoint(8,ribbon->height())));});
     actors->setMenu(actorMenu);
     game->action(actors);
+    auto *pit=gameplay("Pit","Select the Pit brush on the Gameplay layer. Drag across ground to cut or drag a pit to move it.",
+        [this]{
+            if(!tileWorkspace || !scene.tiles || !scene.tiles->beatmap.isEmpty())return;
+            ribbon->tabs->setCurrentIndex(R::Design);
+            tileWorkspace->selectPit();
+        });
+    game->action(pit);
     auto *sceneRules=gameplay("Scene rules","Open the scene graph in Node Editor.",nullptr);
     auto syncRules=bindPanel("sceneRules",sceneRules,nodeToggle,
         [this]{nodePanel->open();nodeEditor->showSceneRules();},[this]{return nodeEditor->page()==Page::Rules;});
@@ -458,7 +465,7 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
         bool room=!tiles && !scene.arena;
         if(sprites->isVisible()!=tiles || panelsAction->isVisible()!=room) {
             sprites->setVisible(tiles);beatmap->setVisible(tiles);
-            actors->setVisible(tiles);
+            actors->setVisible(tiles);pit->setVisible(tiles);
             panelsAction->setVisible(room);
             ribbon->updatePins();
         }
@@ -495,6 +502,7 @@ void Editor::setupRibbon(QMenu *city,QMenu *terrain,SceneRibbon::Group *workspac
         cutscene->setStatusTip(scene.arena?"Cutscenes are available in rooms and tile games.":stop->isEnabled()?"Stop Play to edit cutscenes.":"");
         beatmap->setEnabled(!stop->isEnabled());
         actors->setEnabled(!stop->isEnabled() && (!scene.tiles || scene.tiles->beatmap.isEmpty()));
+        pit->setEnabled(actors->isEnabled());
         sprites->setEnabled(!stop->isEnabled());
         const auto issue=nodeEditor->blockingIssue();
         const int count=issues.size();

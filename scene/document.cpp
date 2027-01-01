@@ -1,3 +1,4 @@
+#include "tile_edit.hpp"
 #include "cutscene.hpp"
 #include "gameplay.hpp"
 #include "document.hpp"
@@ -53,8 +54,10 @@ bool Scene::canOpen(int source, int target) const
 
 QString Scene::checkTargets(const QJsonArray &rows) const
 {
-    if (tiles)
+    if (tiles) {
+        if (auto issue = tileFlightIssue(*tiles, rows); !issue.isEmpty()) return issue;
         return tiles->cutsceneError(rows);
+    }
     for (int n = 0; n < rows.size(); ++n)
     {
         const auto row = rows[n].toArray();

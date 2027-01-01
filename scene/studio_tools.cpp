@@ -2,6 +2,7 @@
 #include "project_assets.hpp"
 #include "tool_form.hpp"
 #include "game_flow.hpp"
+#include "game_package.hpp"
 #include "actors.hpp"
 #include "studio_tools.hpp"
 #include "input_map.hpp"
@@ -567,7 +568,10 @@ QJsonObject projectInfo(const QString &manifest)
 {
     if (manifest.isEmpty())
         return {};
-    auto info = game_input::readSettings(readJson(manifest, flow::manifestLimit).value("game").toObject());
+    const auto header=readJson(manifest, flow::manifestLimit);
+    auto info = game_input::readSettings(header.value("game").toObject());
+    info["appId"]=GamePackage::projectApp(manifest,info,!header.contains("flow") &&
+        (info["king"].toBool() || info["adventure"].toBool()));
     // Converted scenes and older non-adventure examples predate this setting.
     if (!info.contains("blankAdventure") && !info.value("king").toBool() && !info.value("adventure").toBool())
         info["blankAdventure"] = true;
@@ -589,7 +593,11 @@ QString mergeProjectSettings(QJsonObject &info, const QJsonObject &patch)
             next[key] = value.toString().trimmed();
             continue;
         }
-        if (key == "board" || key == "previewBoard")
+        if (key == "appId") {
+            if(!GamePackage::validAppId(value.toString()))
+                return "Start the app ID with Game_ and use 1–192 letters A–Z, digits or underscores after it.";
+        }
+        else if (key == "board" || key == "previewBoard")
         {
             bool valid = key == "board" && value == "auto";
             for (const auto &board : gameDisplays)
@@ -636,11 +644,18 @@ void editProjectInfo(QWidget *parent, QJsonObject info, std::function<void(QJson
     auto field = [&](const QString &label, const QString &key)
     {
         auto *edit = new QLineEdit(info.value(key).toString());
-        edit->setMaxLength(100);
+        edit->setMaxLength(key=="appId"?197:100);
         form->addRow(label, edit);
         return edit;
     };
     auto *name = field("Game title", "title");
+    auto *appId = field("App ID", "appId");
+    appId->setObjectName("ProjectAppId");
+    appId->setAccessibleName("App ID");
+    appId->setToolTip("Games entry and SD filename prefix. Changing it selects a different save.");
+    auto *identity=new QLabel;
+    identity->setWordWrap(true);
+    form->addRow(identity);
     auto *author = field("Author", "author");
     auto *version = field("Game version", "version");
     auto *manage = new QPushButton(inputs->text());
@@ -701,12 +716,21 @@ void editProjectInfo(QWidget *parent, QJsonObject info, std::function<void(QJson
     QObject::connect(colors, &QComboBox::currentIndexChanged, &d, refresh);
     refresh();
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
+    auto validateId=[=] {
+        auto draft=info;
+        const auto issue=mergeProjectSettings(draft,{{"appId",appId->text()}});
+        buttons->button(QDialogButtonBox::Save)->setEnabled(issue.isEmpty());
+        identity->setText(!issue.isEmpty()?issue:info["appId"]==appId->text()?
+            "ZIP names do not change the Games entry.":"Changing the ID selects a different game and save on the SD card.");
+    };
+    QObject::connect(appId,&QLineEdit::textChanged,&d,validateId);
+    validateId();
     QObject::connect(buttons, &QDialogButtonBox::accepted, &d, &QDialog::accept);
     QObject::connect(buttons, &QDialogButtonBox::rejected, &d, &QDialog::reject);
     form->addRow(buttons);
     QObject::connect(&d, &QDialog::accepted, &d, [=]() mutable
                      {
-        QJsonObject patch{{"preview332",palette->isChecked()},{"grayLevels",colors->currentData().toInt()},{"title",name->text()},
+        QJsonObject patch{{"appId",appId->text()},{"preview332",palette->isChecked()},{"grayLevels",colors->currentData().toInt()},{"title",name->text()},
                           {"version",version->text()},{"author",author->text()}};
         if(board->currentData().toInt()<0) {
             patch["board"]="auto";

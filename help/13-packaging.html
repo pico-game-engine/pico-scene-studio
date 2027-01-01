@@ -2,6 +2,29 @@
 <html lang="en"><head><meta charset="utf-8"><title>Package and share a Picoware game</title></head>
 <body>
 <h1>Package and share a Picoware game</h1>
+<h2 id="identity">Keep the same game across releases</h2>
+<ol>
+<li>Make a Honeybound example copy named <b>Honeybound</b>. Open <a href="29-project-browser.html#board">Project → Project Settings…</a>. <b>App ID</b> should show <code>Game_Honeybound</code>. Use the exact name of the installed player without its extension if an older package used a different name.</li>
+<li>Choose <b>Build → Check Game Compatibility</b>. Read <b>Games entry</b>, <b>Player</b>, <b>Data</b> and <b>Save</b> in <b>Build Output</b>. The Game Flow save should end in <code>Game_Honeybound.flow.sav</code>. In a game with named save slots, <code>&lt;slot&gt;</code> stands for the slot name chosen in your rules.</li>
+<li>Use <b>Package Game…</b> twice with different ZIP filenames. Both packages contain the same named player and data. A Game Flow ZIP also contains <code>GameFlow.json</code> for later checkpoint review. Keep the ZIP on your computer. Only the player and data go on the card.</li>
+</ol>
+<p>Studio uses the existing project name for older projects without an ID. Standalone adventures keep their original naming rules. Save Project Settings before renaming an older project file. Changing the ID selects a different Games entry and save path. It leaves files under the old name in place. Copies of the example are independent projects, even if they have the same app ID.</p>
+<h2 id="checkpoints">Review checkpoints before an update</h2>
+<ol>
+<li>Keep the original ZIP and a copy of the player's <code>.flow.sav</code> on your computer. Open the updated version of the same project. For a test, change a later level's checkpoint setting while keeping Glass Grotto as a checkpoint. Save the flow.</li>
+<li>Choose <b>Build → Build Output → Review checkpoints</b>. Enter the original package under <b>Previous ZIP</b> and click <b>Preview</b> to compare all checkpoint levels. Add your local save under <b>Checkpoint</b> to inspect carried items, counters, flags and quests. No USB connection is needed.</li>
+<li>Read the save status and level changes. For a <b>reviewable</b> Glass Grotto checkpoint, enter an unused path ending in <code>.flow.sav</code> under <b>New copy</b> and click <b>Preview</b> again. Verify that level names and carried values still mean the same thing. Click <b>Write copy</b> to make the new file or <b>Cancel</b> to clear the review. Hiding the panel preserves the fields.</li>
+<li>Test the copy with the updated package in a separate test folder. Place it beside the player under the exact <b>Save</b> filename. Choose <b>Continue</b>. The bear should start in Glass Grotto. Keep the original save until you have verified the result.</li>
+</ol>
+<p><img src="images/checkpoint-review.png" width="840" alt="Build Output reviewing a Glass Grotto save and listing checkpoint status for six Honeybound levels"></p>
+<ul>
+<li><b>compatible</b> means the current player recognizes the schema. Keep using the original save.</li>
+<li><b>reviewable</b> means the version changed and the level still accepts the saved progress. The copy changes only the version ID. Studio cannot check the meaning of your new rules.</li>
+<li><b>incompatible</b> means the target, previous level or carried state no longer fits. Studio blocks writing a copy.</li>
+<li><b>unknown</b> means Studio cannot match the save to a known version. Older ZIPs may lack the schema. If you have the exact old project, package that version again and compare it. For a save that already matches the current version you can leave <b>Previous ZIP</b> empty.</li>
+</ul>
+<p>With MCP, inspect <code>project.inspect</code> and use <code>project.settings</code> with <code>settings.appId</code>. Preview with <code>preview=true</code> and save with <code>overwrite=true</code>. Use <code>build.package</code> with <code>preview=true</code> or preview <code>build.install</code> to read <code>appId</code>, <code>sdPath</code>, <code>dataPath</code>, <code>savePath</code> and <code>checkpointSchema</code>.</p>
+<p>Call <code>build.checkpoint</code> with the current revision, <code>previousPackage</code>, optional <code>checkpoint</code> and <code>destination</code> in the workspace. Check <code>checkpoints</code>, <code>changes</code>, <code>status</code> and <code>canWrite</code>. To write, repeat the same request without <code>preview</code>, adding <code>confirm=true</code> and the returned <code>reviewDigest</code>. A changed review requires a new preview. Check <code>written</code>. This operation never installs a game or replaces an existing file.</p>
 <h2>Forget a package profile</h2>
 <ol>
 <li>Open <b>Build → Package profile…</b> and choose a saved name.</li>

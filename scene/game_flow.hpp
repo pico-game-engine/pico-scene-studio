@@ -27,6 +27,7 @@ QString encodePicture(const QImage &source);
 void appendPlayer(QByteArray &app, QByteArray &records, const PlayWorld &world, QString &error);
 void paintScreen(QPainter &p,QRect area,GameDisplay display,const QJsonObject &screen,const QImage &art,int choice,double progress);
 void editScreen(QWidget *parent,const QJsonObject &screen,GameDisplay display,std::function<void(QJsonObject)> apply);
+QJsonArray trace(PlayWorld world,Library library,const QJsonArray &steps,QJsonArray *timings=nullptr);
 QDialog *startSession(QWidget *parent,PlayWorld world,Library library);
 QWidget *inputTarget(QDialog *session);
 QJsonObject sessionInfo(QDialog *session);
