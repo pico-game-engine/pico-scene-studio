@@ -57,8 +57,9 @@ QStringList resourceBudget(const Scene &room,const Library &assets,qint64 *peak,
     QMap<QString,qint64> costs;
     int paged=0,active=0,roads=0;
     QHash<QString,int> directions;
-    QSet<QPair<int,int>> columns;
-    QSet<QPair<int,QPair<int,int>>> cells;
+    const bool indexed=room.objects.size()>=pageDirectoryThreshold;
+    QSet<QPair<bool,int>> columns;
+    QSet<QPair<bool,QPair<int,int>>> cells;
     constexpr int liveLimit=256;
     for(int index=0;index<room.objects.size();++index) {
         const auto &o=room.objects[index];
@@ -90,10 +91,10 @@ QStringList resourceBudget(const Scene &room,const Library &assets,qint64 *peak,
                 ++paged;
                 const bool road=asset->cityRoad(o);
                 roads+=road;
-                const int pitch=road ? 84 : room.objects.size()>=1000 ? 32 : 8;
+                const int pitch=road || indexed ? pageCellPitch : 8;
                 const int x=qFloor(o.position.x()/pitch),z=qFloor(o.position.y()/pitch);
-                columns.insert({pitch,x});
-                cells.insert({pitch,{x,z}});
+                columns.insert({road,x});
+                cells.insert({road,{x,z}});
                 if(QLineF(o.position,room.spawn).length()>radius+(road?46:0)) continue;
                 ++active;
             }
@@ -102,8 +103,13 @@ QStringList resourceBudget(const Scene &room,const Library &assets,qint64 *peak,
                 auto k=QJsonDocument(QJsonArray{o.asset,o.angle,o.rotationX,o.rotationZ,o.scale[0],o.scale[1],o.scale[2]}).toJson();
                 if(shapes.contains(k)) continue;
                 shapes.insert(k);
-                costs[asset->name]+=bytes*2;
-                scratch=qMax(scratch,bytes*2);
+                if(page && bytes>1024) {
+                    costs[asset->name]+=112; // Bounds and SD span
+                    scratch=qMax<qint64>(scratch,8192);
+                } else {
+                    costs[asset->name]+=asset->faces.size()*(playFaceBytes+40);
+                    scratch=qMax<qint64>(scratch,2048+bytes*2);
+                }
                 continue;
             }
             // Static collision data stays on SD. Include it in the source
@@ -143,7 +149,9 @@ QStringList resourceBudget(const Scene &room,const Library &assets,qint64 *peak,
     // measurements: allocator slack and compressed sizes vary with the build.
     const qint64 logic=rules+room.rules.size()*64+timers.size()*64+counts.size()*48+
                        (room.rules.size()>=24 ? triggers.size()*64+room.rules.size()*4 : 0);
-    const qint64 objects=room.objects.size()*4+paged*16+(room.objects.size()-paged+active)*112+
+    const qint64 pageBytes=indexed ? qMin<qint64>(paged*16,8*pageBlockCount*16) : paged*16;
+    if(indexed && paged) scratch=qMax<qint64>(scratch,2048);
+    const qint64 objects=room.objects.size()*4+pageBytes+(room.objects.size()-paged+active)*112+
                          shapes.size()*24+columns.size()*80+cells.size()*48;
     scratch=qMax<qint64>(scratch,rules*2);
     const qint64 activeAssets=size-staticFaces*38+render.directory()+render.cache;

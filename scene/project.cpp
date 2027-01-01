@@ -86,6 +86,7 @@ QString copyGameExample(const NewGame &game,QString &manifest) {
     if(game.id=="king")return createKingExample(game.folder,manifest);
     if(game.id=="picoTennis")return createTennisExample(game.folder,manifest);
     if(game.id=="kingRebuilt")return copyExample(game.folder,manifest,":/examples/KingRebuilt/");
+    if(game.id=="honeybound")return copyExample(game.folder,manifest,":/examples/Honeybound/");
     if(game.id=="village")return copyExample(game.folder,manifest,":/examples/Village/");
     if(game.id=="moonvault")return copyExample(game.folder,manifest,":/examples/MoonVault/");
     if(game.id=="candlelight")return copyExample(game.folder,manifest,":/examples/Candlelight/");
@@ -380,9 +381,22 @@ static bool writeRoom(QTextStream &out, const Scene &scene, const Library &libra
         if (!event.openTarget.isNull()) data["openTarget"]=scene.objectIndex(event.openTarget);
         record(out,"event",{index,data});
     };
+    // Keep authored slots in order. In big cities put the 16-byte placement
+    // records in spatial blocks so opening a room needs only their offsets.
+    QMap<QPair<bool,QPair<int,int>>,QByteArray> cells;
+    int pendingPages=0;
+    auto flushPages=[&] {
+        if(pendingPages) record(out,"slots",{pendingPages});
+        pendingPages=0;
+    };
     QVector<PlayFace> geometry;
     for (int index = 0; index < scene.objects.size(); ++index) {
         const auto &object = scene.objects[index];
+        const auto asset = library.constFind(object.asset);
+        const bool page=stream && !object.terrain && !(scene.arena && object.asset=="humanoid")
+            && asset!=library.cend() && asset->billboard.isEmpty()
+            && object.event.trigger.isEmpty() && !targets.contains(object.id);
+        if(!page) flushPages();
         if (object.terrain) {
             // Copies can share native meshes. Only scale and surface data affect
             // the local triangles. The player transforms the camera for each copy.
@@ -409,7 +423,6 @@ static bool writeRoom(QTextStream &out, const Scene &scene, const Library &libra
             record(out,"rival",{}); // Preserve event and collider indices after an edit.
             continue;
         }
-        const auto asset = library.constFind(object.asset);
         if (asset != library.cend() && !asset->billboard.isEmpty()) {
             if (asset->blankBillboard) {
                 error = QString("Object %1 (%2) is completely transparent. Paint it in Billboard or remove it.")
@@ -462,7 +475,6 @@ static bool writeRoom(QTextStream &out, const Scene &scene, const Library &libra
         }
         // Keep local collision faces and compile world-space faces for the renderer.
         const auto rotation = object.orientation();
-        const bool page=stream && object.event.trigger.isEmpty() && !targets.contains(object.id);
         const bool independent=page || movable.contains(object.id);
         QVector3D low,high;
         QByteArray packed;
@@ -493,9 +505,28 @@ static bool writeRoom(QTextStream &out, const Scene &scene, const Library &libra
                 else record(out,"shape",{encodePlayMesh(packed)});
             }
             // The top bit in the packed page shape identifies a road.
-            record(out,page?"page":"actor",{object.position.x(),object.position.y(),object.height,shapes.value(packed) | (road ? 32768 : 0)});
+            const int shape=shapes.value(packed) | (road ? 32768 : 0);
+            if(page && scene.objects.size()>=pageDirectoryThreshold) {
+                ++pendingPages;
+                const float x=object.position.x(),z=object.position.y();
+                auto &cell=cells[{road,{qFloor(x/pageCellPitch),qFloor(z/pageCellPitch)}}];
+                QDataStream block(&cell,QIODevice::Append);
+                block.setByteOrder(QDataStream::LittleEndian);
+                block.setFloatingPointPrecision(QDataStream::SinglePrecision);
+                block<<quint16(index)<<x<<z<<float(object.height)<<quint16(shape);
+            } else record(out,page?"page":"actor",{object.position.x(),object.position.y(),object.height,shape});
         } else writeCollider(out,object.position.x(),object.position.y(),object.height,low,high,packed);
         writeEvent(index,object.event);
+    }
+    flushPages();
+    for(auto it=cells.cbegin();it!=cells.cend();++it) {
+        const auto &cell=it.value();
+        QByteArray payload;
+        constexpr int bytes=pageBlockCount*16;
+        for(int at=0;at<cell.size();at+=bytes)
+            payload+="#@block "+cell.mid(at,bytes).toBase64()+"\n";
+        record(out,"cell",{it.key().first,it.key().second.first,it.key().second.second,cell.size()/16,payload.size()});
+        out<<payload;
     }
     writePlayGeometry(out, geometry, scene.shadows);
     return true;

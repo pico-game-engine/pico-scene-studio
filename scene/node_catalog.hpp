@@ -83,6 +83,7 @@ namespace studio_nodes
             {"friction", "15"},
             {"zoom", "150"},
             {"shake", "1,350"},
+            {"flight", "2,6,6,3,-1,-3,500"},
             {"pan", "12,4,1500"},
             {"animation", "walk=12,160"},
             {"pose", "interact,400"}};

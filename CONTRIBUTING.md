@@ -21,7 +21,7 @@ cd pico-scene-studio
 ```
 
 The first configure downloads Pico Game Engine at
-`c2461ca4ce7937045d09f427815d40c08f79904d`. For an offline build, pass
+`67b0da9fbecf75654688e0e87df6121c62adaddb`. For an offline build, pass
 `-DFETCHCONTENT_SOURCE_DIR_PICO_ENGINE=/absolute/path/to/pico-game-engine`
 to CMake. The basic editor starts without Python.
 
@@ -79,6 +79,12 @@ ctest --test-dir build -C Release --output-on-failure
 ```
 
 Useful targeted checks:
+
+- From a fresh extraction of a Honeybound board package, run the Picoware
+  desktop MicroPython binary with `-X heapsize=768k /path/to/studio/tests/honeybound_sim.py /path/to/Picoware <app-module>`.
+  Use the filename under `picoware/apps/games` without `.mpy` as the module.
+  The replay checks all five levels, cached rendering, checkpoint resume
+  and jump height for a tap and a hold.
 
 - `python3 tests/check_release_tools.py <editor-executable>` — adventure
   playback, font, cutscene scrubbing, debug restart/cleanup and package checks.

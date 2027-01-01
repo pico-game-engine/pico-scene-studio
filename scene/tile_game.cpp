@@ -375,6 +375,16 @@ QString TileGame::cutsceneError(const QJsonArray &actions) const {
 TileGame::Check TileGame::check(const QJsonArray &actions) const {
     if(!beatmap.isEmpty())return {rhythm::validate(beatmap)};
     if(auto error=cutsceneError(actions);!error.isEmpty()) return {error};
+    for (const auto &action:actions) {
+        const auto row=action.toArray();
+        for(int i=3;i+1<row.size();i+=2) if(row[i]=="flight") {
+            const auto v=row[i+1].toString().split(',');
+            const QRect area(v.value(0).toInt(),v.value(1).toInt(),v.value(2).toInt(),v.value(3).toInt());
+            const QRect map(0,0,rows.first().size(),rows.size());
+            if(!map.contains(area) || !map.contains(area.translated(v.value(4).toInt(),v.value(5).toInt())))
+                return {"Keep the formation and its flight destination inside the map."};
+        }
+    }
     if(blocked(start())) return {"Clear the collision layer at Player start."};
     const int gems=gemCount();
     if (!rulesGoal && !gems) return {"Paint at least one Gem before playing."};

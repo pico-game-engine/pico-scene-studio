@@ -1,6 +1,9 @@
 #include "document.hpp"
 #include "asset_document.hpp"
 #include "asset_storage.hpp"
+#include <QBuffer>
+#include <memory>
+#include <limits>
 #include <QCryptographicHash>
 #include <QDataStream>
 #include <QDir>
@@ -160,22 +163,39 @@ size_t assetStorageSize(const char *path)
     const QFileInfo file(QString::fromUtf8(path));
     return file.isFile() ? size_t(file.size()) : 0;
 }
+void *assetStorageOpen(const char *path)
+{
+    if (!path || !*path) return nullptr;
+    std::unique_ptr<QIODevice> source;
+    if (const auto *bytes = storageBuffer(path)) {
+        // A streamed material may outlive applyMaterial's scoped asset.
+        auto buffer = std::make_unique<QBuffer>();
+        buffer->setData(*bytes);
+        source = std::move(buffer);
+    } else {
+        source = std::make_unique<QFile>(QString::fromUtf8(path));
+    }
+    return source->open(QIODevice::ReadOnly) ? source.release() : nullptr;
+}
+void assetStorageClose(void *handle)
+{
+    delete static_cast<QIODevice *>(handle);
+}
+bool assetStorageSeek(void *handle, size_t offset)
+{
+    auto *source = static_cast<QIODevice *>(handle);
+    return source && offset <= quint64(source->size()) && source->seek(qint64(offset));
+}
+size_t assetStorageReadChunk(void *handle, void *target, size_t count)
+{
+    auto *source = static_cast<QIODevice *>(handle);
+    if (!source || !target || count > std::numeric_limits<qint64>::max()) return 0;
+    return size_t(std::max<qint64>(0, source->read(static_cast<char *>(target), qint64(count))));
+}
 size_t assetStorageRead(const char *path, void *target, size_t count)
 {
-    const auto *bytes = storageBuffer(path);
-    if (!target)
-        return 0;
-    if (!bytes)
-    {
-        QFile file(QString::fromUtf8(path));
-        if (!file.open(QIODevice::ReadOnly))
-            return 0;
-        return size_t(std::max<qint64>(0, file.read(static_cast<char *>(target), count)));
-    }
-    if (count > size_t(bytes->size()))
-        return 0;
-    std::memcpy(target, bytes->constData(), count);
-    return count;
+    std::unique_ptr<QIODevice> source(static_cast<QIODevice *>(assetStorageOpen(path)));
+    return assetStorageReadChunk(source.get(), target, count);
 }
 bool applyMaterial(Sprite3D &sprite, const Asset &asset)
 {

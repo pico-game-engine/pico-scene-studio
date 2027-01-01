@@ -66,7 +66,7 @@ RuleVocabulary::RuleVocabulary(GameKind kind)
     {
         triggers << "step";
         actions << "cutscene" << "gravity" << "jump" << "velocity" << "acceleration" << "friction"
-                << "cameraFollow" << "zoom" << "pan" << "shake" << "animation" << "pose";
+                << "flight" << "cameraFollow" << "zoom" << "pan" << "shake" << "animation" << "pose";
     }
     else
         triggers << "touch" << "interact";
@@ -375,6 +375,15 @@ namespace
             for (auto part : parts)
                 if (part != "*" && !number(part, -100, 100))
                     return "Use -100 to 100, or * to leave one axis unchanged.";
+            return {};
+        }
+        if (op == "flight")
+        {
+            const auto v = value.split(',');
+            if (v.size() != 7 || !number(v[0],0,63) || !number(v[1],0,63)
+                || !number(v[2],1,64) || !number(v[3],1,64)
+                || !number(v[4],-63,63) || !number(v[5],-63,63) || !number(v[6],1,60000))
+                return "Use column,row,width,height,offset X,offset Y,milliseconds.";
             return {};
         }
         if (op == "pan" || op == "shake")
@@ -1798,7 +1807,11 @@ QStringList PlayState::zoneEvents(const QJsonArray &rules, QPointF p)
             continue;
         const auto name = trigger.section(':', 1);
         const auto parts = name.split(',');
-        const double x = p.x() - parts[0].toDouble(), z = p.y() - parts[1].toDouble();
+        auto local = p;
+        const QRectF zone(parts[0].toDouble(),parts[1].toDouble(),parts[2].toDouble(),parts[3].toDouble());
+        if (QRectF(motion.flight.area).contains(zone))
+            local -= motion.flight.displacement().toPoint();
+        const double x = local.x() - zone.x(), z = local.y() - zone.y();
         const bool inside = x >= 0 && z >= 0 && x < parts[2].toDouble() && z < parts[3].toDouble();
         if (inside)
             now.insert(name);

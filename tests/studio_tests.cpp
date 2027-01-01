@@ -1,6 +1,7 @@
 #define STUDIO_TESTS
 #include "main.cpp"
 #include "play_collision.hpp"
+#include "tile_camera.hpp"
 #include "midi.hpp"
 #include "editor_themes.hpp"
 #include "offscreen.hpp"
@@ -7990,7 +7991,12 @@ fi
         {
             auto *form = host.toolShelf->form(host.toolShelf->currentIndex());
             auto *games = form->findChild<QListWidget *>();
-            CHECK(!QApplication::activeModalWidget() && games && games->count() == 17 && games->findItems("Beat Foundry", Qt::MatchExactly).size() == 1);
+            CHECK(!QApplication::activeModalWidget() && games && games->count() == 18 && games->findItems("Beat Foundry", Qt::MatchExactly).size() == 1);
+            const auto honey = games->findItems("Honeybound", Qt::MatchExactly);
+            CHECK(honey.size() == 1 && !honey.first()->icon().isNull());
+            games->setCurrentItem(honey.first());
+            CHECK(form->findChild<QLineEdit *>("ProjectName")->text() == "Honeybound");
+            CHECK(!form->findChild<QComboBox *>("TargetBoard")->isVisible());
             const auto village = games->findItems("Medieval Village", Qt::MatchExactly);
             CHECK(village.size() == 1 && !village.first()->icon().isNull());
             const auto rebuilt = games->findItems("King Rebuilt", Qt::MatchExactly);
@@ -9964,6 +9970,37 @@ fi
             return ctx.run(rows, name, state);
         };
         CHECK(event("start") && state.motion.physics && state.motion.zoom == 120);
+        PlayState swarm;
+        auto &motion = swarm.motion;
+        motion.command("flight", "2,6,6,3,-2,-2,400", {});
+        QPoint pilot(1,8);
+        const QJsonArray zones{QJsonArray{"enter:2,6,2,1","","","message","Wing"},
+                               QJsonArray{"leave:2,6,2,1","","","message","Left"},
+                               QJsonArray{"enter:0,8,11,1","","","message","Floor"}};
+        CHECK(swarm.zoneEvents(zones,{1,5}).isEmpty());
+        motion.tick(200,pilot,[](QPoint){return false;},[](QPoint){return true;});
+        CHECK(motion.flight.displacement()==QPointF(-1,-1));
+        CHECK(swarm.zoneEvents(zones,{1,5})==QStringList{"enter:2,6,2,1"});
+        TileMotion resumed;
+        resumed.restore(motion.save());
+        CHECK(resumed.flight.phase==200 && resumed.flight.displacement()==QPointF(-1,-1));
+        motion.tick(200,pilot,[](QPoint){return false;},[](QPoint){return true;});
+        CHECK(swarm.zoneEvents(zones,{1,5})==QStringList{"leave:2,6,2,1"});
+        CHECK(swarm.zoneEvents(zones,{1,8})==QStringList{"enter:0,8,11,1"});
+        motion.command("flight", "2,6,6,3,0,0,500", {});
+        CHECK(motion.flight.displacement()==QPointF(-2,-2));
+        TileCamera camera;
+        const QSize mapSize(40,20),window(11,10);
+        camera.advance({5,8},mapSize,window,0);
+        camera.advance({5.25,5},mapSize,window,50);
+        CHECK(camera.position==QPointF(0,3));
+        camera.advance({6,6},mapSize,window,50);
+        const auto first=camera.position;
+        CHECK(first.x()>0 && first.x()<.7 && first.y()==3);
+        camera.advance({4,8},mapSize,window,50);
+        CHECK(camera.position==first);
+        camera.advance({39,19},mapSize,window,50);
+        CHECK(camera.position==QPointF(29,10));
         CHECK(state.controls.press(Qt::Key_Right) == "east" && event("held:east"));
         CHECK(state.motion.animation() == "run");
         CHECK(state.controls.release(Qt::Key_Right) == "east" && event("released:east"));

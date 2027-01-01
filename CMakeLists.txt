@@ -14,7 +14,7 @@ find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets Multimedia)
 include(FetchContent)
 FetchContent_Declare(pico_engine
     GIT_REPOSITORY https://github.com/pico-game-engine/pico-game-engine.git
-    GIT_TAG c2461ca4ce7937045d09f427815d40c08f79904d)
+    GIT_TAG 67b0da9fbecf75654688e0e87df6121c62adaddb)
 FetchContent_MakeAvailable(pico_engine)
 set(port "${CMAKE_CURRENT_BINARY_DIR}/desktop")
 file(GLOB engine_files CONFIGURE_DEPENDS "${pico_engine_SOURCE_DIR}/engine/*.?pp")
@@ -27,6 +27,12 @@ foreach(src IN LISTS engine_files)
         file(READ "${port}/engine/vector.cpp" vector_src)
         string(REPLACE "(Vector){" "Vector{" vector_src "${vector_src}")
         file(WRITE "${port}/engine/vector.cpp" "${vector_src}")
+    elseif(name STREQUAL "sound.cpp")
+        # Game::update calls tick even before a song is set. Initialize
+        # the pinned engine's counters and song pointer in our port only.
+        file(READ "${src}" sound_src)
+        string(REPLACE "Sound::Sound()" "Sound::Sound() : time(0), currentSong{}, currentNoteIndex(0)" sound_src "${sound_src}")
+        file(WRITE "${port}/engine/sound.cpp" "${sound_src}")
     endif()
     if(name MATCHES "\\.cpp$")
         list(APPEND engine_sources "${port}/engine/${name}")
@@ -94,11 +100,13 @@ file(GLOB_RECURSE tennis_files CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURC
     "examples/PicoTennis/assets/*.picoasset" "examples/PicoTennis/graphs/*.picoasset"
     "examples/PicoTennis/scenes/*.picoscene")
 file(GLOB king_files CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "examples/King/assets/graphics/*.png" "examples/King/*.picoproject" "examples/King/scenes/*.picoscene")
+file(GLOB_RECURSE honeybound_files CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
+    "examples/Honeybound/*.picoasset" "examples/Honeybound/*.picoproject" "examples/Honeybound/*.picoscene")
 file(GLOB_RECURSE village_files CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "examples/Village/*.picoasset" "examples/Village/*.picoproject" "examples/Village/*.picoscene")
 file(GLOB_RECURSE moon_vault_files CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "examples/MoonVault/*.picoasset" "examples/MoonVault/*.picoproject" "examples/MoonVault/*.picoscene")
 file(GLOB rebuilt_king_files CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
     "examples/KingRebuilt/assets/graphics/*.png" "examples/KingRebuilt/*.picoproject" "examples/KingRebuilt/scenes/*.picoscene")
-qt_add_resources(studio-core studio_assets PREFIX "/" FILES ${village_files} ${rebuilt_king_files} ${moon_vault_files} ${king_files} examples/Candlelight/Candlelight.picoproject examples/Candlelight/scenes/Start.picoscene examples/Candlelight/scenes/Landing.picoscene scene/king.py scene/king_debug.py scene/king_desktop.py scene/king_device.py ${tennis_files} "examples/PicoTennis/PicoTennis.picoproject" scene/command_coverage.json "${bridge}" scene/blender_session.py packaging/studio.png ${assets} ${previews} scene/raster.comp library/exit-beacon.bin scene/device_play.py scene/install_app.py scene/game_chime.py scene/tile_app.py scene/beat_player.py scene/gem.wav scene/picocalc_app.py scene/arena.py scene/gameplay.py scene/save_slot.py scene/picocalc_keys.py scene/actors.py scene/prop_triggers.py scene/adventure.py scene/room_tools.py scene/frame_profile.py scene/flow_app.py scene/city_grid.hpp scene/scene_stream.hpp scene/scene_mesh.hpp scene/scene_billboard.hpp scene/scene_shadows.hpp)
+qt_add_resources(studio-core studio_assets PREFIX "/" FILES ${honeybound_files} ${village_files} ${rebuilt_king_files} ${moon_vault_files} ${king_files} examples/Candlelight/Candlelight.picoproject examples/Candlelight/scenes/Start.picoscene examples/Candlelight/scenes/Landing.picoscene scene/king.py scene/king_debug.py scene/king_desktop.py scene/king_device.py ${tennis_files} "examples/PicoTennis/PicoTennis.picoproject" scene/command_coverage.json "${bridge}" scene/blender_session.py packaging/studio.png ${assets} ${previews} scene/raster.comp library/exit-beacon.bin scene/device_play.py scene/install_app.py scene/game_chime.py scene/tile_app.py scene/beat_player.py scene/gem.wav scene/picocalc_app.py scene/arena.py scene/gameplay.py scene/save_slot.py scene/picocalc_keys.py scene/actors.py scene/prop_triggers.py scene/adventure.py scene/room_tools.py scene/frame_profile.py scene/flow_app.py scene/city_grid.hpp scene/scene_stream.hpp scene/scene_mesh.hpp scene/scene_billboard.hpp scene/scene_shadows.hpp)
 
 file(GLOB help_pages RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/help/*.html" "${CMAKE_CURRENT_SOURCE_DIR}/help/images/*.png")

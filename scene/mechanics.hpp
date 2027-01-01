@@ -1,5 +1,6 @@
 #pragma once
 #include <QSize>
+#include <QRect>
 #include <QPointF>
 #include <QJsonObject>
 #include <QMap>
@@ -24,7 +25,17 @@ struct Controls {
 
 // Coordinates are tile centres, in cells. Physics is opt-in. The grid walker
 // still travels one cell per unbound keypress.
+struct TileFlight {
+    QRect area;
+    QPointF from, target;
+    int duration=1, elapsed=0, phase=0;
+    QPointF displacement() const;
+    double flap() const;
+    bool carries(QPoint p,const QString &kind) const {return kind=="still" && area.contains(p);}
+};
+
 struct TileMotion {
+    TileFlight flight;
     QPointF offset,velocity,acceleration,focus,from,target;
     double gravity=0,friction=0;
     int zoom=100,pan=0,duration=0,shake=0,power=0,poseTime=0,walk=0;

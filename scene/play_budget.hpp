@@ -6,6 +6,9 @@
 // 512 bytes. Each triangle takes 38 bytes on SD and 40 in the native mesh.
 inline constexpr int playBatchFaces=512/40;
 inline constexpr int playFaceBytes=9*4+2;
+inline constexpr int pageDirectoryThreshold=1000;
+inline constexpr int pageCellPitch=84;
+inline constexpr int pageBlockCount=24;
 
 // PicoCalc streaming keeps the partition directory and pins complete render
 // batches up to _cache_left. Collision data is read separately, on demand.

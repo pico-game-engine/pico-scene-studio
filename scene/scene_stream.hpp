@@ -58,6 +58,11 @@ class StreamLevel : public v4::ShadowLevel {
             if (it->first->nearPoint(x,z)) { ++it; continue; }
             if (it->first->mesh->road) unmarkRoad(it->second);
             entity_remove(it->second);
+#ifdef ENGINE_ALLOW_STORAGE_SPRITES
+            auto texture = textures.find(it->first->mesh);
+            if (texture != textures.end() && --texture->second.users == 0)
+                textures.erase(texture);
+#endif
             it=live.erase(it);
         }
         // The immutable table is ordered by X. Search just the intersecting strip.
@@ -93,6 +98,31 @@ class StreamLevel : public v4::ShadowLevel {
     int placed;
     bool ready=false;
     std::unordered_map<const SceneryPage *,Entity *> live;
+#ifdef ENGINE_ALLOW_STORAGE_SPRITES
+    // shareTexture borrows storage. A separate owner survives eviction of
+    // any individual placement and releases the pixels with the last one.
+    struct Texture {
+        Sprite3D owner{false};
+        unsigned users=0;
+    };
+    std::unordered_map<const PageMesh *,Texture> textures;
+#endif
+
+    bool material(Sprite3D &sprite, const PageMesh &mesh) {
+        if (!sprite.fromUVPath(mesh.uv)) return false;
+#ifdef ENGINE_ALLOW_STORAGE_SPRITES
+        auto &texture=textures[&mesh];
+        if ((!texture.users && !texture.owner.fromTexturePath(mesh.texture,mesh.width,mesh.height)) ||
+            !sprite.shareTexture(&texture.owner)) {
+            if (!texture.users) textures.erase(&mesh);
+            return false;
+        }
+        ++texture.users;
+        return true;
+#else
+        return sprite.fromTexturePath(mesh.texture,mesh.width,mesh.height);
+#endif
+    }
 
     bool load(const SceneryPage &p) {
         const auto &m=*p.mesh;
@@ -103,8 +133,7 @@ class StreamLevel : public v4::ShadowLevel {
         Entity *entity=getEntity(getEntityCount()-1);
         auto *sprite=entity->sprite_3d;
         sprite->setDepthSortEnabled(m.depthSort);
-        if (m.texture && (!sprite->fromUVPath(m.uv) ||
-                          !sprite->fromTexturePath(m.texture,m.width,m.height))) {
+        if (m.texture && !material(*sprite,m)) {
             entity_remove(entity);
             return false;
         }

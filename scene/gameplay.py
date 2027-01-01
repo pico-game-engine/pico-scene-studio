@@ -244,7 +244,7 @@ def _index_rules(rows):
             _zone_rows.append(row)
 
 
-def _zone_events(rows, x, z):
+def _zone_events(rows, x, z, flight=None):
     global _zones
     if rows is _indexed_rows:
         rows = _zone_rows
@@ -257,6 +257,9 @@ def _zone_events(rows, x, z):
             continue
         name = event[6:]
         a, b, w, h = map(float, name.split(","))
+        if flight and flight[0]<=a and flight[1]<=b and a+w<=flight[0]+flight[2] and b+h<=flight[1]+flight[3]:
+            a += flight[4]
+            b += flight[5]
         hit = a <= x < a+w and b <= z < b+h
         if hit:
             inside.add(name)
@@ -951,7 +954,7 @@ def _dispatch(vm, trigger, rows, score, items, arena, events, instance, budget, 
             elif action=="calc":
                 name,expression = arg.split("=")
                 _counters[_scoped(name,instance)] = _expression(expression,False,instance,args)
-            elif action in ("gravity","velocity","acceleration","friction","jump","zoom","pan","shake","cameraFollow","animation","pose"):
+            elif action in ("gravity","velocity","acceleration","friction","jump","zoom","pan","flight","shake","cameraFollow","animation","pose"):
                 _motion_command(action,arg)
             elif action=="health":
                 _max_hp = _hp = int(arg)

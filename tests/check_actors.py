@@ -133,6 +133,30 @@ for cx,cz in [(0,0),(22.8,0),(-8,-8),(0,0)]:
 pages.clear()
 assert not pages and not pages.cells
 
+# Adjacent cells share a reader with model loads. A dense cell spans
+# multiple bounded blocks and must not enter the small-cell cache.
+from base64 import b64encode
+from binascii import a2b_base64
+from io import BytesIO
+from struct import pack
+env["a2b_base64"] = a2b_base64
+def block(first,count):
+    return b"#@block "+b64encode(b"".join(pack("<HfffH",i,i,0,0,1) for i in range(first,first+count)))+b"\n"
+data = block(0,24)+block(24,7)
+pages.source = BytesIO(data+block(31,1))
+pages.pitch = 84
+pages.index(pages.source,False,0,0,31,len(data))
+pages.index(pages.source,True,0,0,1,len(block(31,1)))
+assert {row[0] for row in pages.nearby(0,0,12)}==set(range(13))|{31}
+assert list(pages.cache)==[len(data)]
+pages.source = BytesIO(data[:-2])
+try:
+    list(pages.nearby(0,0,12))
+    raise AssertionError("Truncated placement accepted")
+except ValueError:
+    pass
+pages.clear()
+
 exec((root/"frame_profile.py").read_text().replace("from time import ticks_us",""),env)
 exec((root/"room_tools.py").read_text(),env)
 env.update(_heading=0,_eye_height=1.4,_eye_offset=1.4,_x=0,_z=0,_blocked=lambda x,z:False,

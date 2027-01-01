@@ -1,6 +1,6 @@
 # Pico Scene Studio dependencies
 
-- Pico Game Engine, revision c2461ca4ce7937045d09f427815d40c08f79904d, compiled into Studio. See LICENSE and https://github.com/pico-game-engine/pico-game-engine
+- Pico Game Engine, revision 67b0da9fbecf75654688e0e87df6121c62adaddb, compiled into Studio. See LICENSE and https://github.com/pico-game-engine/pico-game-engine
 - Qt 6 Core, Gui, Widgets, Network and Multimedia, including platform and multimedia plugins. See https://www.qt.io/licensing and the Qt license files supplied with the distribution.
 - libarchive handles ZIP output. See https://www.libarchive.org/ and the included notices.
 - zlib handles compression. See https://zlib.net/ and the included notice.

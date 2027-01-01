@@ -651,6 +651,15 @@ env.update(GAME=game, json=json, SAVE_ID="test", _mode="walking", BUTTON_UP=3, B
 env["_validate_map"]()
 # Optional layers may be absent. Bad cells must never select player or actor art.
 minimal = dict(rows=["P..","...","..*"],frames=list(range(4)))
+# The follow band lets the player jump or reverse without shifting the view.
+axis = env["_follow_axis"]
+assert axis(0,5.25,11,40,.27,.53,50)==0
+scroll = axis(0,6,11,40,.27,.53,50)
+assert 0 < scroll < .7
+assert axis(scroll,4,11,40,.27,.53,50)==scroll
+assert axis(3,5,10,20,.20,.83,50)==3
+assert axis(scroll,39,11,40,.27,.53,50)==29
+assert axis(0,0,1,1,.27,.53,50)==0
 env.update(GAME=minimal)
 env["_validate_map"]()
 for change in (dict(rows=["...","...","..*"]), dict(rows=["PP.","...","..*"]),
@@ -678,7 +687,7 @@ class TileDisplay:
 display = TileDisplay()
 tile_vm = SimpleNamespace(draw=display)
 noop_tile = lambda *args:None
-with patch.dict(env, GAME=minimal, _safe=(0,0,320,320), _levels=0, _message="", _tile_view=None,
+with patch.dict(env, GAME=minimal, _safe=(0,0,320,320), _levels=0, _message="", _tile_view=None, _motion=None, _sd_stream=False,
                 _player=(0,0), _frame=0, _score=0, _hud=[], _actors=[], _dialogue=[], _tile_cut=None,
                 _items=set(), _gems=set(), _window=lambda rows:(0,0,3,3), _score_text=lambda playing:"",
                 _player_frame=lambda now:0, _cell=noop_tile, _center=noop_tile,
@@ -787,7 +796,7 @@ with TemporaryDirectory() as folder:
     slot.write_text("{")
     env["_progress"](vm,"load","market",env["_items"])
     assert env["_message"]=="No compatible save" and env["_player"]==(3,1)
-    env.update(_down="Jump", _pending_tile=["pickup"], _recent_frames={}, _checkpoint=valid)
+    env.update(_down="Jump", _pending_tile=["pickup"], _recent_frames={}, _backdrops={}, _checkpoint=valid)
     env["stop"](vm)
     assert env["_down"] is None and env["_checkpoint"] is None
     assert not any(env[k] for k in ("_items","_actors","_tracks","_timers","_pending_tile","_flags"))
@@ -934,6 +943,35 @@ for question in ("step", "pickup", "enter:2,1,1,1"):
 # player's seek, eviction and collision paths without requiring native drawing.
 from binascii import a2b_base64, b2a_base64
 from io import BytesIO
+
+# Partial and exact 256-byte base64 groups must stop at the record boundary.
+with patch.dict(env, json=json, a2b_base64=a2b_base64):
+    for length in (32, 181, 182, 183, 184, 185, 186, 4096):
+        obj = {"a": "x"*length}
+        item = b"#@flow "+b2a_base64(json.dumps(obj).encode()).strip()+b"\n"
+        for reader in (env["_flow_json"], env["_flow_stream"]):
+            assert reader(BytesIO(item+item)) == obj
+            try:
+                reader(BytesIO(item[:-1]))
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("truncated flow accepted")
+
+# Compare strip fallback output even when a chunk crosses a row boundary.
+for side in (65, 320):
+    image = bytes(i%251 for i in range(side*side))
+    data = b"".join(b"#@img "+b2a_base64(image[i:i+side*4])
+                    for i in range(0,len(image),side*4))
+    actual = bytearray()
+    def paint(position, size, pixels):
+        assert position == (2+len(actual)%side,3+len(actual)//side)
+        assert size == (len(pixels),1) and position[0]+size[0] <= side+2
+        actual.extend(pixels)
+    with patch.dict(env, Vector=lambda x,y:(x,y), a2b_base64=a2b_base64):
+        env["_small_artwork"](SimpleNamespace(image_bytearray=paint),BytesIO(data),2,3,side)
+    assert actual == image
+
 from struct import pack, unpack_from
 import gc
 
@@ -972,6 +1010,19 @@ with TemporaryDirectory() as work:
     storage["mem_free"]=lambda:50000
     storage["_sprite_spans"](0,files)
     assert [entry[0] for entry in storage["_recent_frames"]]==[0,17,16,15]
+    # Actor-heavy platform scenes keep their visible frames in memory.
+    storage["_sprites"].extend(range(16))
+    storage["mem_free"]=lambda:55000
+    for i in range(18):
+        storage["_sprite_spans"](i,files)
+    assert len(storage["_recent_frames"])==18
+    bank={}
+    assert storage["_backdrop"](bank,0,files,28)==1
+    assert bank=={0:1}
+    storage["mem_free"]=lambda:30000
+    evicted=storage["_recent_frames"].pop()[0]
+    storage["_sprite_spans"](evicted,files)
+    assert len(storage["_recent_frames"])==4
     assert len(files)==1
     files[0].close()
     batches=b'#@batch [0,-1,"first"]\n#@batch [1,-1,"second"]\n'

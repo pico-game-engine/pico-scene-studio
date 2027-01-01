@@ -159,6 +159,7 @@
 {"cameraFollow","Return the tile camera to following the player."},
 {"zoom","Set the tile camera magnification as a percentage."},
 {"pan","Move the tile camera toward a point over a specified time."},
+{"flight","Fly a formation of stationary actors and flap foreground wings. Use x,y,width,height,offset X,offset Y,milliseconds. Enclosed zones move with it."},
 {"shake","Shake the tile camera for a short impact effect."},
 {"animation","Assign frames and timing to a named tile animation state."},
 {"pose","Play a temporary tile animation state before returning to normal movement."},

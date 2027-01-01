@@ -100,14 +100,64 @@ def _story_carry():
                 _adventure_flags.remove(name)
 
 
+def _flow_header(source,tag=b"#@flow"):
+    if source.read(len(tag))!=tag or source.read(1)!=b" ":
+        raise ValueError("Incomplete Game Flow record")
+
+
+def _flow_json(source):
+    _flow_header(source)
+    line = source.readline()
+    if not line.endswith(b"\n"):
+        raise ValueError("Incomplete Game Flow record")
+    return json.loads(a2b_base64(line))
+
+
+def _flow_stream(source):
+    # A long run can leave enough total heap but no contiguous allocation
+    # for the next map. Feed the JSON parser base64 groups on demand.
+    import io
+    class Record(getattr(io,"RawIOBase",io.IOBase)):
+        def __init__(self):
+            self.data = b""
+            self.at = 0
+            self.done = False
+        def readinto(self,buf):
+            if self.at==len(self.data):
+                if self.done:
+                    return 0
+                chunk = source.read(256)
+                end = chunk.find(b"\n")
+                if end>=0:
+                    self.done = True
+                    chunk = chunk[:end]
+                elif len(chunk)!=256:
+                    raise ValueError("Incomplete Game Flow record")
+                self.data = a2b_base64(chunk)
+                self.at = 0
+                if not self.data:
+                    return 0
+            if len(buf)==1:
+                buf[0] = self.data[self.at]
+                self.at += 1
+                return 1
+            count = min(len(buf),len(self.data)-self.at)
+            buf[:count] = self.data[self.at:self.at+count]
+            self.at += count
+            return count
+    _flow_header(source)
+    return json.load(Record())
+
+
 def _record(offset):
     with open(_DATA_FILE, "rb") as source:
         source.seek(offset)
-        tag, payload = source.readline().split(b" ", 1)
-        if tag != b"#@flow" or not payload.endswith(b"\n"):
-            raise ValueError("Incomplete Game Flow record")
-        data = json.loads(a2b_base64(payload))
-        del payload
+        try:
+            data = _flow_json(source)
+        except MemoryError:
+            collect()
+            source.seek(offset)
+            data = _flow_stream(source)
         if not isinstance(data, dict):
             raise ValueError("Invalid Game Flow record")
         if "rules" in data:
@@ -125,6 +175,28 @@ def _caption(draw, text, y, color=0xffff):
     draw.text(Vector(x,y),text,color)
 
 
+def _small_artwork(draw,source,x,y,side):
+    # A previous level can leave too little contiguous heap for a whole
+    # encoded four-row strip. Each 256 base64 bytes give up to 192 pixels.
+    for row in range(0,side,4):
+        _flow_header(source,b"#@img")
+        size = side*min(4,side-row)
+        at = 0
+        while at<size:
+            count = min(192,size-at)
+            pixels = a2b_base64(source.read(4*((count+2)//3)))
+            if len(pixels)!=count:
+                raise ValueError("Incomplete artwork strip")
+            start = 0
+            while start<count:
+                width = min(count-start,side-at%side)
+                draw.image_bytearray(Vector(x+at%side,y+row+at//side),Vector(width,1),pixels[start:start+width])
+                start += width
+                at += width
+        if source.read(1)!=b"\n":
+            raise ValueError("Invalid artwork strip")
+
+
 def _artwork(draw):
     # Automatic packages carry one source image. Keep only a strip and one resized row.
     source_side = _screen["side"]
@@ -135,8 +207,15 @@ def _artwork(draw):
     with open(_DATA_FILE,"rb") as source:
         source.seek(_screen["image"])
         if source_side==side and not _levels:
-            for row in range(0,side,4):
-                draw.image_bytearray(Vector(x,y+row),Vector(side,min(4,side-row)),a2b_base64(source.readline()[6:]))
+            try:
+                for row in range(0,side,4):
+                    pixels = a2b_base64(memoryview(source.readline())[6:])
+                    draw.image_bytearray(Vector(x,y+row),Vector(side,min(4,side-row)),pixels)
+                    del pixels
+            except MemoryError:
+                collect()
+                source.seek(_screen["image"])
+                _small_artwork(draw,source,x,y,side)
             return
         pixels = bytearray(side*2 if _levels else side)
         if _levels:

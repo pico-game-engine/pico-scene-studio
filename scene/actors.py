@@ -17,6 +17,45 @@ class _PageGrid:
         self.live = set()
         self.fixed = []
         self.count = 0
+        self.cache = {}
+        self.source = None
+    def reader(self):
+        # The placement directory and all model data share the same file.
+        if self.source is None:
+            self.source = open(_DATA_FILE,"rb")
+        return self.source
+    def index(self,source,road,u,v,n,size):
+        cells = self.streets if road else self.cells
+        start = source.tell()
+        if u not in cells:
+            cells[u] = {}
+        cells[u][v] = (start,n)
+        self.count += n
+        source.seek(start+size)
+    def blocks(self,entry):
+        if not isinstance(entry,tuple):
+            yield entry
+            return
+        start,n = entry
+        if start in self.cache:
+            yield self.cache[start]
+            return
+        source = self.reader()
+        source.seek(start)
+        while n:
+            count = min(n,24)
+            line = source.read(9+4*((16*count+2)//3))
+            if not line.startswith(b"#@block ") or line[-1:]!=b"\n":
+                raise ValueError("Missing scenery block")
+            data = a2b_base64(line[8:-1])
+            if len(data)!=16*count:
+                raise ValueError("Incomplete scenery block")
+            # Cache small neighboring cells only. Large cells are
+            # decoded one block at a time even at the largest radius.
+            if entry[1]<=24 and len(self.cache)<8:
+                self.cache[start] = data
+            yield data
+            n -= count
     def __len__(self):
         return self.count
     def add(self,i,row):
@@ -41,18 +80,21 @@ class _PageGrid:
                     if top<=v<=bottom:
                         yield data
     def nearby(self,x,z,r):
+        if len(self.cache)>=8:
+            self.cache.clear()
         yield from self.query(self.cells,self.pitch,x,z,r)
         # Include the far end of an 84-unit grid road and its shoulders.
         if self.streets:
             yield from self.query(self.streets,84,x,z,r+46)
     def query(self,cells,pitch,x,z,r):
         limit = r*r
-        for data in self.buckets(cells,pitch,x,z,r):
-            for pos in range(0,len(data),16):
-                row = unpack_from("<HfffH",data,pos)
-                dx,dz = x-row[1],z-row[2]
-                if dx*dx+dz*dz<=limit:
-                    yield row
+        for entry in self.buckets(cells,pitch,x,z,r):
+            for data in self.blocks(entry):
+                for pos in range(0,len(data),16):
+                    row = unpack_from("<HfffH",data,pos)
+                    dx,dz = x-row[1],z-row[2]
+                    if dx*dx+dz*dz<=limit:
+                        yield row
 
 _shapes, _pages, _models, _buffers = [], _PageGrid(), {}, {}
 _motions, _copies, _yaw = {}, {}, {}
@@ -128,7 +170,16 @@ def _stream():
         return
     if _page_origin and (_x-_page_origin[0])**2+(_z-_page_origin[1])**2<.25:
         return
-    _page_origin = (_x,_z)
+    try:
+        _update_pages()
+        _page_origin = (_x,_z)
+    finally:
+        if _pages.source is not None:
+            source,_pages.source = _pages.source,None
+            source.close()
+
+
+def _update_pages():
     load = []
     near = set()
     for row in _pages.nearby(_x,_z,_radius):
@@ -145,7 +196,7 @@ def _stream():
             _pages.roads.discard(i)
             del _models[i]
             _objects[i] = None
-    _pages.live = near
+    _pages.live.intersection_update(near)
     # Retain shared shapes across a page boundary even on a teleport.
     active = set(_models.values())
     for row in load:
@@ -157,15 +208,9 @@ def _stream():
     # allocation. On MicroPython these can otherwise fragment the free heap.
     if evicted and (load or mem_free()<32768):
         collect()
-    source = None
-    try:
-        for row in load:
-            if row[4] not in _buffers and source is None:
-                source = open(_DATA_FILE,"rb")
-            _read_model(source,row[0],row[1:])
-    finally:
-        if source:
-            source.close()
+    for row in load:
+        _read_model(_pages.reader() if row[4] not in _buffers else None,row[0],row[1:])
+        _pages.live.add(row[0])
     if not evicted and mem_free()<max(32768,_budget[1]*1024 if _budget else 0):
         collect()
 

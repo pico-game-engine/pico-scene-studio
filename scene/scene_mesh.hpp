@@ -45,7 +45,13 @@ inline bool addMesh(Level &level, const char *name, const Face *faces, unsigned 
     if (!entity)
         return false;
     entity->sprite_3d_type = SPRITE_3D_CUSTOM;
+#ifdef ENGINE_ALLOW_STORAGE_SPRITES
+    // Transient meshes avoid the PSRAM arena. Allow the engine to read
+    // their UVs on demand when a contiguous UV buffer cannot fit.
+    entity->sprite_3d = ENGINE_MEM_NEW Sprite3D(allowPsram, !allowPsram);
+#else
     entity->sprite_3d = ENGINE_MEM_NEW Sprite3D(allowPsram);
+#endif
     // Reserve once so adding faces doesn't repeatedly allocate and copy the mesh in PSRAM.
     if (!entity->sprite_3d || !entity->sprite_3d->reserveTriangles(count)) {
         ENGINE_MEM_DELETE entity;

@@ -34,6 +34,8 @@ const QList<Entry> examples = {
      "Collect the brass key and unlock a second room. Travel back to see how the inventory remembers your pickup."},
     {"tiles", Starter::Tiles, "Gem Trail", "tiles",
      "Collect four gems on a small tile map. Paint new paths and edit the two frames of each sprite."},
+    {"honeybound", {}, "Honeybound", "honeybound",
+     "Run with Left and Right. Jump with Enter or J. Cross five trails and stomp the Bee Queen’s wings in the sixth level."},
     {"beatFoundry", {}, "Beat Foundry", "tiles", "Restart five machines to the music. Match the arrows, 9, letter O and zero on the gold line. Play Game runs the campaign.", "Beat Foundry"},
     {"exploration", Starter::Exploration, "Beacon Run", "beacon",
      "Open the locked door and reach the animated exit beacon. Edit the key, door and finish rules in two rooms."},

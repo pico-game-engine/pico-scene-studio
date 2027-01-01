@@ -14,6 +14,21 @@
 <p><img src="images/cloud-play.png" width="640" alt="Cloud Run in desktop Play after the opening camera pan"></p>
 
 <p>The Skyline loop comes from <a href="50-midi.html#sources">Skyline.xm</a>. In <b>Tile Map</b>, Shift + right-click Wisp to inspect its horizontal patrol.</p>
+<h2 id="jump">Tune the jump in Honeybound</h2>
+<ol>
+<li>Choose <a href="52-example-games.html#honeybound">Project → Examples… → Honeybound</a>, then <b>Create Copy</b>. Press F9 and choose <b>New trail</b>.</li>
+<li>Compare tapping Enter with holding J. Both keys use the <b>Jump</b> action in <a href="53-input-manager.html">Project → Input Manager…</a>. Run to the right, then step back. The camera gives you space to turn. A normal jump keeps the horizon steady. Collisions and zone triggers still use grid cells.</li>
+<li>Stop Play. Open <b>Gameplay → Node Editor</b> and find <b>Input pressed</b> and <b>Input released</b> for <code>Jump</code>. The jump starts with strength 14 and gravity 24. Releasing the jump key raises gravity to 35. Lower that second value, apply the rules and try another short jump. The bear should rise higher.</li>
+</ol>
+<h2 id="flight">Animate the Bee Queen with Fly formation</h2>
+<ol>
+<li>Open <b>Royal Apiary</b> in your Honeybound copy. In <b>Gameplay → Node Editor</b>, follow the <code>Buzz</code> timer to <b>Fly formation</b>.</li>
+<li>Inspect <code>2,6,6,3,0,-3,520</code>. The first four numbers select the home rectangle by column, row, width and height. The next two give the destination in cells relative to home. The last number sets the travel time in milliseconds. Try changing −3 to −2 and apply the rules.</li>
+<li>Play this level. At the sting warning the queen rises two cells. The <code>Plunge</code> timer sends her down to the left. <code>Clear</code> brings her home. Undo the edit to restore the higher climb.</li>
+</ol>
+<p><img src="images/honeybound-flight.png" width="640" alt="The Bee Queen above the guard during the Sting warning in desktop Play"></p>
+<p>Fly formation activates platform physics. Set up movement inputs for the player. Use one formation per tile level. Keep both rectangles inside the map. Still actors travel together and foreground tiles on the top edge flap. Fully enclosed Enter and Leave zones follow the formation in whole cells. Floor collision, patrols and larger zones stay on the map. The small bob and wing flex are visual.</p>
+<p>In MCP, inspect <code>graph.list</code> for the <code>flight</code> action. Use <code>graph.update_node</code> to preview and apply a value or <code>graph.apply</code> for the whole graph. Check actor positions with <code>play.inspect</code>.</p>
 <h2 id="layers">Paint a scrolling map and its collision layer</h2>
 <ol>
 <li>Stop Play. In <b>Tile Map</b>, click <b>Game and sprites…</b>. Set <b>Columns</b> to 36. Under <b>Sprite</b> choose <b>Tile 7</b>, change a pixel with <b>Paint color</b> and click <b>OK</b>. Both blocks change together. Shrinking a map crops all layers after confirmation.</li>

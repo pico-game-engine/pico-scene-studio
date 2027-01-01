@@ -414,6 +414,7 @@ def _read_room(name, scenery=False):
     grid = None
     color_budget = None
     expected_objects = None
+    pending_pages = 0
     # Seek directly to this room's records on SD.
     with open(_DATA_FILE, "rb") as source:
         source.seek(ROOMS[name])
@@ -427,7 +428,7 @@ def _read_room(name, scenery=False):
                     raise ValueError("Incomplete terrain grid")
                 grid = None
             if line == b"#@end\n":
-                if expected_objects is not None and next_object != expected_objects:
+                if pending_pages or (expected_objects is not None and next_object != expected_objects):
                     raise ValueError("Incomplete room object list")
                 break
             tag, raw = line[2:].split(b" ", 1)
@@ -462,6 +463,17 @@ def _read_room(name, scenery=False):
                 # Wider cells limit the number of small bytearrays in cities.
                 _pages.pitch = 84 if count>=1000 else 8
                 _heading = radians(degrees)
+            elif tag == b"slots":
+                if not 0 < row[0] <= expected_objects-next_object:
+                    raise ValueError("Invalid scenery slots")
+                next_object += row[0]
+                pending_pages += row[0]
+            elif tag == b"cell":
+                road,u,v,n,size = row
+                if not 0 < n <= pending_pages or size != 9*((n+23)//24)+4*((16*n+2)//3):
+                    raise ValueError("Invalid scenery block")
+                pending_pages -= n
+                _pages.index(source,road,u,v,n,size)
             elif tag == b"obstacle":
                 _obstacles.append(row)
             elif tag == b"grid":

@@ -42,10 +42,29 @@ QString Controls::release(int key) {
     return std::find(held.cbegin(),held.cend(),name)==held.cend() ? name : QString();
 }
 
+QPointF TileFlight::displacement() const {
+    const double t=double(elapsed)/duration;
+    return from+(target-from)*(t*t*(3-2*t));
+}
+
+double TileFlight::flap() const {
+    return 1.-std::abs(phase%320-160)/80.;
+}
+
 void TileMotion::command(const QString &op,const QString &arg,QPoint player) {
     const auto args=arg.split(',');
     int a=args[0].toInt(),b=args.value(1).toInt();
     if(op=="zoom") zoom=a;
+    else if(op=="flight") {
+        const QRect area(a,b,args[2].toInt(),args[3].toInt());
+        if(area!=flight.area) flight={};
+        flight.area=area;
+        flight.from=flight.displacement();
+        flight.target={args[4].toDouble(),args[5].toDouble()};
+        flight.duration=args[6].toInt();
+        flight.elapsed=0;
+        physics=true;
+    }
     else if(op=="shake") {power=a;shake=b;}
     else if(op=="pan") {
         from=follow ? QPointF(player) : focus;
@@ -76,6 +95,10 @@ void TileMotion::tick(int ms,QPoint &player,const std::function<bool(QPoint)> &b
         pan=qMax(0,pan-ms);
         const double t=1.-double(pan)/duration;
         focus=from+(target-from)*(t*t*(3-2*t));
+    }
+    if(!flight.area.isEmpty()) {
+        flight.elapsed=qMin(flight.duration,flight.elapsed+ms);
+        flight.phase=(flight.phase+ms)%960;
     }
     if(!physics) return;
     for(int left=qMin(ms,200);left>0;left-=10) {
@@ -113,9 +136,13 @@ QPoint TileMotion::origin(QPoint player,QSize map,QSize window) const {
 QJsonObject TileMotion::save() const {
     QJsonObject sheet;
     for(auto i=clips.begin();i!=clips.end();++i) sheet[i.key()]=i.value();
-    return {{"values",QJsonArray{offset.x(),offset.y(),velocity.x(),velocity.y(),acceleration.x(),acceleration.y(),
+    QJsonObject saved{{"values",QJsonArray{offset.x(),offset.y(),velocity.x(),velocity.y(),acceleration.x(),acceleration.y(),
         gravity,friction,zoom,follow,focus.x(),focus.y(),physics,grounded,from.x(),from.y(),target.x(),target.y(),
         pan,duration,shake,power,pose,poseTime,walk}},{"clips",sheet}};
+    const auto &f=flight;
+    if(!f.area.isEmpty()) saved["flight"]=QJsonArray{f.area.x(),f.area.y(),f.area.width(),f.area.height(),
+        f.from.x(),f.from.y(),f.target.x(),f.target.y(),f.duration,f.elapsed,f.phase};
+    return saved;
 }
 void TileMotion::restore(const QJsonObject &data) {
     const auto r=data["values"].toArray();
@@ -125,6 +152,14 @@ void TileMotion::restore(const QJsonObject &data) {
     zoom=std::clamp(r[8].toInt(),50,300);follow=r[9].toBool();focus=point(10);physics=r[12].toBool();grounded=r[13].toBool();
     from=point(14);target=point(16);pan=qMax(0,r[18].toInt());duration=qMax(pan,r[19].toInt());
     shake=r[20].toInt();power=r[21].toInt();pose=r[22].toString();poseTime=r[23].toInt();walk=r[24].toInt();
+    flight={};
+    const auto f=data["flight"].toArray();
+    if(f.size()==11 && f[8].toInt()>0 && f[8].toInt()<=60000 && f[9].toInt()>=0 && f[9].toInt()<=f[8].toInt()) {
+        const QRect area(f[0].toInt(),f[1].toInt(),f[2].toInt(),f[3].toInt());
+        if(!area.isEmpty() && QRect(0,0,64,64).contains(area))
+            flight={area,{f[4].toDouble(),f[5].toDouble()},{f[6].toDouble(),f[7].toDouble()},
+                    f[8].toInt(),f[9].toInt(),f[10].toInt()%960};
+    }
     const auto sheet=data["clips"].toObject();
     clips.clear();
     for(auto i=sheet.begin();i!=sheet.end();++i) clips[i.key()]=i.value().toString();

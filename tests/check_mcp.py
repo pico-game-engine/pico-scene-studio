@@ -3229,10 +3229,32 @@ with tempfile.TemporaryDirectory() as work:
             "Virtual MIDI monitoring, takes, Undo, playback and port release passed",
             flush=True,
         )
+        call("project.create", path="Honeybound", example="honeybound")
+        graph = call("flow.inspect")["graph"]
+        levels = [node for node in graph.values() if node.get("kind") == "level"]
+        assert len(levels) == 6 and all(node["checkpoint"] for node in levels)
+        assert all((folder / "Honeybound" / node["scene"]).is_file() for node in levels)
+        assert not call("tiles.inspect")["playError"]
+        assert call("build.check")["dataBytes"] > 0
+        call("scene.open", path="Honeybound/scenes/Royal Apiary.picoscene")
+        apiary = call("graph.list")
+        assert "flight" in apiary["actions"]
+        climb = next(n for n in apiary["nodes"] if n["op"] == "flight" and n["value"].endswith(",520"))
+        assert climb["caption"] == "Fly formation"
+        target = dict(nodeId=climb["nodeId"], revision=apiary["revision"])
+        call("graph.update_node", True, **target, value="2,6,6,3,0,-2,0")
+        target["value"] = "2,6,6,3,0,-2,520"
+        preview = call("graph.update_node", preview=True, **target)
+        assert call("graph.list")["nodes"] == apiary["nodes"]
+        call("graph.update_node", **target)
+        assert call("graph.list")["nodes"] == preview["nodes"]
+        call("studio.undo", revision=call("studio.status")["revision"])
+        assert call("graph.list")["nodes"] == apiary["nodes"]
         call("project.create", path="Village", example="village")
         assert len(call("scene.objects")["objects"]) == 13
         assert call("build.check")["dataBytes"] > 0
         for invalid in (
+            {"preset": "honeybound"},
             {"preset": "village"},
             {"preset": "king"},
             {"preset": "kingRebuilt"},

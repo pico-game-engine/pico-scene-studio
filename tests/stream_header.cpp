@@ -13,6 +13,8 @@ class ShadowLevel {};
 #include "Eager.hpp"
 #include <cstdio>
 #include <cstdlib>
+#include <QTemporaryDir>
+#include <QFile>
 
 #define CHECK(condition) do { if(!(condition)) {std::fprintf(stderr,"Line %d: %s\n",__LINE__,#condition);std::exit(1);} } while(false)
 
@@ -89,4 +91,31 @@ int main() {
     CHECK(!retry.stream(84,0) && !retry.streamReady() && retry.getEntityCount()==0);
     CHECK(retry.activeCount()==0 && retry.roadHeight(0,0)==0);
     CHECK(retry.stream(0,0) && retry.streamReady() && retry.roadHeight(0,0)==2);
+
+    QTemporaryDir materials;
+    CHECK(materials.isValid());
+    const auto uv = materials.filePath("test.uv").toUtf8();
+    const auto rgb = materials.filePath("test.rgb565").toUtf8();
+    const float coords[] = {0,0,1,0,0,1};
+    uint16_t pixels[64*64];
+    for (unsigned i=0; i<64*64; ++i) pixels[i]=i;
+    QFile file(QString::fromUtf8(uv));
+    CHECK(file.open(QIODevice::WriteOnly) && file.write(reinterpret_cast<const char *>(coords),sizeof(coords))==sizeof(coords));
+    file.close();
+    file.setFileName(QString::fromUtf8(rgb));
+    CHECK(file.open(QIODevice::WriteOnly) && file.write(reinterpret_cast<const char *>(pixels),sizeof(pixels))==sizeof(pixels));
+    file.close();
+    const pico_studio::PageMesh art={"tile",face,1,false,false,uv.constData(),rgb.constData(),64,64};
+    const pico_studio::SceneryPage copies[]={{0,&art,0,0,0,0,0,0,1,1,1,10},
+                                              {1,&art,8,0,0,0,0,0,1,1,1,10}};
+    pico_studio::StreamLevel shared(game,Vector(840,840),nullptr,0,copies,2,10,2);
+    CHECK(shared.stream(0,0));
+    const uint16_t *a=nullptr,*b=nullptr;
+    uint16_t w=0,h=0;
+    CHECK(shared.entityFor(0)->sprite_3d->getTexture(a,w,h) && a && w==64 && h==64);
+    CHECK(shared.entityFor(1)->sprite_3d->getTexture(b,w,h) && a==b);
+    CHECK(shared.stream(14,0) && !shared.entityFor(0) && shared.entityFor(1));
+    CHECK(!std::memcmp(b,pixels,sizeof(pixels)));
+    CHECK(shared.stream(30,0) && !shared.activeCount());
+    CHECK(file.remove() && !shared.stream(0,0) && !shared.activeCount());
 }

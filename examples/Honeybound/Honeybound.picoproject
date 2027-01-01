@@ -1,0 +1,142 @@
+{
+    "assetProject": "d4fcc13a-fefe-409e-ad6a-22a51b87b0cc",
+    "flow": {
+        "n1": {
+            "checkpoint": true,
+            "kind": "level",
+            "scene": "scenes/main.picoscene",
+            "to": [
+                "n2",
+                "n1"
+            ],
+            "x": 414,
+            "y": 0
+        },
+        "n2": {
+            "checkpoint": true,
+            "kind": "level",
+            "scene": "scenes/Glass Grotto.picoscene",
+            "to": [
+                "n3",
+                "n2"
+            ],
+            "x": 628,
+            "y": 0
+        },
+        "n3": {
+            "checkpoint": true,
+            "kind": "level",
+            "scene": "scenes/Lantern Marsh.picoscene",
+            "to": [
+                "n4",
+                "n3"
+            ],
+            "x": 842,
+            "y": 0
+        },
+        "n4": {
+            "checkpoint": true,
+            "kind": "level",
+            "scene": "scenes/Frostspire.picoscene",
+            "to": [
+                "n5",
+                "n4"
+            ],
+            "x": 1056,
+            "y": 0
+        },
+        "n5": {
+            "checkpoint": true,
+            "kind": "level",
+            "scene": "scenes/Cinder Crown.picoscene",
+            "to": [
+                "n9",
+                "n5"
+            ],
+            "x": 1270,
+            "y": 0
+        },
+        "n6": {
+            "art": {
+                "$asset": "9020faad67192b4140b5b94bf23208e7fb149eadf851ed215c94426d7ab54837"
+            },
+            "choices": [
+                "New trail",
+                "Continue",
+                "Exit"
+            ],
+            "kind": "menu",
+            "resume": 2,
+            "title": "",
+            "to": [
+                "n1",
+                "n1",
+                "n8"
+            ],
+            "x": 200,
+            "y": 0
+        },
+        "n7": {
+            "choices": [
+                "Play again",
+                "Exit"
+            ],
+            "kind": "over",
+            "title": "The honey is yours!",
+            "to": [
+                "n6",
+                "n8"
+            ],
+            "x": 1740,
+            "y": 0
+        },
+        "n8": {
+            "kind": "exit",
+            "to": [
+            ],
+            "x": 1740,
+            "y": 250
+        },
+        "n9": {
+            "checkpoint": true,
+            "kind": "level",
+            "scene": "scenes/Royal Apiary.picoscene",
+            "to": [
+                "n7",
+                "n9"
+            ],
+            "x": 1484,
+            "y": 0
+        },
+        "start": {
+            "kind": "start",
+            "to": [
+                "n6"
+            ],
+            "x": 0,
+            "y": 0
+        }
+    },
+    "game": {
+        "blankAdventure": true,
+        "board": null,
+        "inputs": {
+            "Jump": {
+                "desktop": [
+                    "Enter",
+                    "J"
+                ],
+                "device": [
+                    "Enter",
+                    "J"
+                ]
+            }
+        }
+    },
+    "hud": {
+        "corner": "Top left",
+        "item": ""
+    },
+    "openingScene": "scenes/main.picoscene",
+    "version": 1
+}

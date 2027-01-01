@@ -60,7 +60,7 @@ class ShadowLevel : public Level {
         }
         const bool clear = isClearAllowed();
         if (clear)
-            game->draw->fillScreen(game->bg_color);
+            getDraw()->fillScreen(game->bg_color);
         setClearAllowed(false);
         const Camera &camera = *game->getCamera();
         visibleRoads.clear();
@@ -88,9 +88,9 @@ class ShadowLevel : public Level {
         }
         for (int index : visibleRoads) {
             Entity &road = *getEntity(index);
-            road.render(game->draw, game);
+            road.render(getDraw(), game);
             // PicoGTA clips long road triangles against every viewport edge.
-            render3DSprite(road.sprite_3d, game->draw, camera.position, camera.direction, camera.height, false);
+            render3DSprite(road.sprite_3d, getDraw(), camera.position, camera.direction, camera.height, false);
             if (shadowsEnabled)
                 drawRoadShadows(game, index);
             road.is_visible = false;
@@ -99,7 +99,7 @@ class ShadowLevel : public Level {
         for (int index : visibleRoads) getEntity(index)->is_visible = true;
         setClearAllowed(clear);
         if (clear)
-            game->draw->swap();
+            getDraw()->swap();
     }
 
   private:
@@ -146,7 +146,7 @@ class ShadowLevel : public Level {
     virtual void paint(Game *game, Polygon &poly) const {
         if (poly.n < 3) return;
         const auto &cam = *game->getCamera();
-        const Vector screen = game->draw->getDisplaySize();
+        const Vector screen = getDraw()->getDisplaySize();
         for (int i = 0; i < poly.n; ++i) {
             const Vector v = poly.p[i];
             const float x = v.x-cam.position.x, z = v.z-cam.position.y;
@@ -166,7 +166,7 @@ class ShadowLevel : public Level {
             x[i] = uint16_t(lroundf(fminf(screen.x-1, fmaxf(0, cx+screen.y*v.x/v.z))));
             y[i] = uint16_t(lroundf(fminf(screen.y-1, fmaxf(0, cy-screen.y*v.y/v.z))));
         }
-        game->draw->fillPolygonAlpha(x, y, poly.n, 0x1082, 112);
+        getDraw()->fillPolygonAlpha(x, y, poly.n, 0x1082, 112);
     }
     void shade(Game *game, Polygon &poly, const Entity &caster, const ShadowBox &b) const {
         if (poly.n < 3) return;
@@ -221,7 +221,7 @@ class ShadowLevel : public Level {
         shade(game, poly, caster, b);
     }
     virtual bool roadTriangle(Game *game, const Sprite3D &mesh, int index, Triangle3D &face) const {
-        return mesh.getTransformedTriangle(index, game->camera->position, face, game->camera->height);
+        return mesh.getTransformedTriangle(index, game->getCamera()->position, face, game->getCamera()->height);
     }
     void drawRoadShadows(Game *game, int roadIndex) const {
         const auto *mesh = getEntity(roadIndex)->sprite_3d;

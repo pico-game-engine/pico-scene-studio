@@ -339,6 +339,7 @@ namespace logic
             {"cameraFollow", "Camera follow"},
             {"zoom", "Camera zoom"},
             {"shake", "Camera shake"},
+            {"flight", "Fly formation"},
             {"pan", "Camera pan"},
             {"animation", "Animation state"},
             {"pose", "Play state"},

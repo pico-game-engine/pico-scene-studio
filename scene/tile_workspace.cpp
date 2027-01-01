@@ -7,6 +7,7 @@
 #include "studio_icons.hpp"
 #include "gameplay.hpp"
 #include "tile_workspace.hpp"
+#include "tile_camera.hpp"
 #include "input_map.hpp"
 #include "tile_edit.hpp"
 #include "canvas_feedback.hpp"
@@ -121,10 +122,19 @@ class TileBoard : public QWidget {
             for(auto name:state.controls.active()) runRules("held:"+name);
             if(mode!=Walking || !state.dialogue.isEmpty()) return;
             auto &m=state.motion;
+            const auto prior=m.flight.displacement().toPoint();
             m.tick(int(qMin<qint64>(dt,3600000)),player,
                 [this](QPoint p){return session.blocked(p);},
                 [this](QPoint p){movePlayer(p);return !restored && mode==Walking && state.dialogue.isEmpty();});
             if(mode!=Walking || !state.dialogue.isEmpty()) return;
+            if(prior!=m.flight.displacement().toPoint()) {
+                pendingStep={"zones"};
+                resumeStep();
+                if(mode!=Walking || !state.dialogue.isEmpty()) {modeChanged();return;}
+            }
+            if(m.physics && m.follow)
+                camera.advance(actorPoint(),{int(field.first().size()),int(field.size())},visibleCells(),int(dt));
+            else camera.tracking=false;
             animate(int(dt));update();
             state.advance(int(qMin<qint64>(dt,3600000)),[this](const QString &event) {
                 runRules(event);
@@ -170,8 +180,12 @@ class TileBoard : public QWidget {
     }
     QJsonArray actorPositions() const {
         QJsonArray result;
-        if(mode!=Editing) for(const auto &a:session.actors)
-            result.append(QJsonObject{{"name",a.name},{"x",a.position.x()},{"y",a.position.y()},{"waypoint",a.waypoint},{"returning",a.returning},{"phase",a.phase},{"direction",a.direction}});
+        const auto &flight=state.motion.flight;
+        if(mode!=Editing) for(const auto &a:session.actors) {
+            QPointF pos=a.position;
+            if(flight.carries(a.position,a.behavior)) pos+=flight.displacement();
+            result.append(QJsonObject{{"name",a.name},{"x",pos.x()},{"y",pos.y()},{"waypoint",a.waypoint},{"returning",a.returning},{"phase",a.phase},{"direction",a.direction}});
+        }
         return result;
     }
     int layer=0,tileId=1,clipFrame=0,elapsed=0;
@@ -245,7 +259,15 @@ class TileBoard : public QWidget {
     QJsonObject flowState() const { return state.snapshot(items); }
     PlayState *liveState(bool includeFinished=false) {return mode==Walking || (includeFinished && mode==Won) ? &state : nullptr;}
     bool failed=false;
+    TileCamera camera;
+    QPointF actorPoint() const {
+        auto delta=state.motion.offset;
+        if(delta.x() && session.blocked(player+QPoint(delta.x()>0 ? 1 : -1,0))) delta.setX(0);
+        if(delta.y() && session.blocked(player+QPoint(0,delta.y()>0 ? 1 : -1))) delta.setY(0);
+        return QPointF(player)+delta;
+    }
     void startLevel(const QJsonObject &carry={}) {
+        camera.tracking=false;
         tracks.stop();
         session.actors=source.actors;
         field=session.rows; player=session.start(); score=0; mode=Walking;
@@ -430,8 +452,26 @@ class TileBoard : public QWidget {
         const QSize cells=visibleCells();
         const int cell=map.width()/cells.width();
         const bool gray=mode!=Editing && display.levels;
-        const auto start=state.motion.origin(player,{int(rows.first().size()),int(rows.size())},cells);
-        QRect visible(start,cells);
+        const QSize bounds(int(rows.first().size()),int(rows.size()));
+        const auto &motion=state.motion;
+        const bool platform=mode==Walking && motion.physics;
+        auto start=motion.origin(player,bounds,cells);
+        QPoint scroll=start*cell;
+        if(platform) {
+            auto view=camera;
+            if(!view.tracking) view.advance(actorPoint(),bounds,cells,0);
+            auto pos=motion.follow ? view.position :
+                motion.focus-QPointF(cells.width()/2,cells.height()/2);
+            const int shake=motion.shake ? ((motion.shake/40)%2 ? motion.power : -motion.power) : 0;
+            scroll=(pos*cell).toPoint()+QPoint(shake,-shake)*cell;
+            scroll.setX(std::clamp(scroll.x(),0,(bounds.width()-cells.width())*cell));
+            scroll.setY(std::clamp(scroll.y(),0,(bounds.height()-cells.height())*cell));
+            start={scroll.x()/cell,scroll.y()/cell};
+            p.save();
+            p.setClipRect(map,Qt::IntersectClip);
+        }
+        const QPoint inset=scroll-start*cell;
+        QRect visible(start,cells+QSize(inset.x()!=0,inset.y()!=0));
         if(mode==Editing) {
             // The score strip can change independently of the painted segment.
             const auto part=dirty.intersected(map.adjusted(-2,-2,2,2)).boundingRect();
@@ -444,6 +484,7 @@ class TileBoard : public QWidget {
         }
         for (int y=visible.top();y<=visible.bottom();++y) for (int x=visible.left();x<=visible.right();++x) {
             QRect r(map.x()+(x-start.x())*cell,map.y()+(y-start.y())*cell,cell,cell);
+            r.translate(-inset);
             const auto tile=rows[y][x];
             if (mode == Editing && (shading == ViewportShading::Solid || shading == ViewportShading::Wireframe)) {
                 const bool wire = shading == ViewportShading::Wireframe;
@@ -487,13 +528,13 @@ class TileBoard : public QWidget {
                 sprite(p,r,game.frames[2+frame]);
                 marker(game.frames[2+frame],"*");
             }
-            if ((mode==Editing || mode==Title) ? tile=='P' : player==QPoint(x,y))
+            if (!platform && ((mode==Editing || mode==Title) ? tile=='P' : player==QPoint(x,y)))
             {
                 auto pixels=mode==Walking && clipFrame>=0 ? game.playerFrame(clipFrame) : game.frames[frame];
                 sprite(p,r,pixels.size()==64 ? pixels : game.frames[0]);
                 marker(pixels,"P");
             }
-            art(1);
+            if(!platform) art(1);
             if(mode==Editing && game.cell(2,x,y)=='#') {
                 p.fillRect(r,QColor(245,97,102,100));
                 p.setPen(QColor("#fd8888"));p.drawLine(r.topLeft(),r.bottomRight());
@@ -503,11 +544,44 @@ class TileBoard : public QWidget {
                 p.drawRect(r.adjusted(0,0,-1,-1));
             }
         }
+        if(platform) {
+            const QPoint base=map.topLeft()-scroll;
+            const auto &f=motion.flight;
+            if(!f.area.isEmpty()) {
+                auto drift=f.displacement();
+                drift.ry()-=(1.-std::abs(f.phase-480)/480.)*.18;
+                const auto origin=base+(drift*cell).toPoint();
+                for(const auto &a:game.actors) if(f.carries(a.position,a.behavior))
+                    sprite(p,QRect(origin+a.position*cell,QSize(cell,cell)),a.pixels);
+                // Bend the two halves of the foreground about the centre.
+                const double centre=f.area.x()+f.area.width()*.5;
+                for(int x=f.area.left();x<=f.area.right();++x) {
+                    const int y=f.area.top(), tile=game.cell(1,x,y).digitValue();
+                    if(tile<1)continue;
+                    const double slope=(x<centre ? -1 : 1)*f.flap()*.19;
+                    p.save();
+                    p.translate(origin+QPoint(x,y)*cell);
+                    p.translate(0,(x-centre)*cell*slope);
+                    p.shear(0,slope);
+                    sprite(p,QRect(0,0,cell,cell),game.art[5+tile]);
+                    p.restore();
+                }
+            }
+            const auto pixels=clipFrame>=0 ? game.playerFrame(clipFrame) : game.frames[frame];
+            sprite(p,QRect(base+(actorPoint()*cell).toPoint(),QSize(cell,cell)),
+                   pixels.size()==64 ? pixels : game.frames[0]);
+            for(int y=visible.top();y<=visible.bottom();++y) for(int x=visible.left();x<=visible.right();++x) {
+                if(y==f.area.top() && f.area.contains(x,y)) continue;
+                const int tile=game.cell(1,x,y).digitValue();
+                if(tile>0) sprite(p,QRect(base+QPoint(x,y)*cell,QSize(cell,cell)),game.art[5+tile]);
+            }
+        }
         for(const auto &a:game.actors) {
+            if(platform && motion.flight.carries(a.position,a.behavior)) continue;
             if(mode!=Editing && a.position==player) continue;
             const auto pt=a.position-start;
-            if(!QRect(QPoint(),cells).contains(pt)) continue;
-            const QRect box(map.topLeft()+pt*cell,QSize(cell,cell));
+            if(!QRect(QPoint(),platform ? visible.size() : cells).contains(pt)) continue;
+            const QRect box(map.topLeft()+pt*cell-inset,QSize(cell,cell));
             sprite(p,box,a.pixels);
             if(mode==Editing) {
                 p.setPen(a.damage?QColor("#fa847d"):QColor("#64dfc7"));
@@ -515,6 +589,7 @@ class TileBoard : public QWidget {
                 p.drawRect(box.adjusted(0,0,-1,-1));
             }
         }
+        if(platform) p.restore();
         p.setPen(Qt::white);
         const auto area=display.safeArea();
         if (mode==Editing || mode==Walking) {
@@ -742,7 +817,15 @@ class TileBoard : public QWidget {
         if (mode!=Walking || restored) pendingStep.clear();
     }
     void advanceActors() {
-        const int contact=session.advanceActors(player);
+        int contact=session.advanceActors(player);
+        const auto &f=state.motion.flight;
+        if(!f.area.isEmpty()) {
+            if(contact>=0 && f.carries(player,session.actors[contact].behavior))contact=-1;
+            const auto origin=player-f.displacement().toPoint();
+            const int flying=session.actorAt(origin);
+            if(flying>=0 && f.carries(origin,session.actors[flying].behavior) && (contact<0 || flying<contact))
+                contact=flying;
+        }
         if(contact>=0) {
             const auto actor=session.actors.at(contact);
             if(actor.damage) {
@@ -844,6 +927,7 @@ class TileBoard : public QWidget {
                 session.actors=std::move(next.actors);
                 player=position;field=saved;score=data["score"].toInt();failed=false;
                 notice=request=="respawn" ? "Respawned" : "Game loaded";
+                camera.tracking=false;
                 restored=true;
             } else notice=request=="respawn" ? "No checkpoint" : state.slotError.isEmpty() ? "Incompatible save for this game" : state.slotError;
         }

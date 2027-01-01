@@ -1,10 +1,16 @@
 #pragma once
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #define ENGINE_MAX_TRIANGLES_PER_SPRITE 2048
 #define ENGINE_STORAGE_INCLUDE "asset_storage.hpp"
 #define ENGINE_STORAGE_SIZE assetStorageSize
 #define ENGINE_STORAGE_READ assetStorageRead
+#define ENGINE_STORAGE_FILE_OPEN assetStorageOpen
+#define ENGINE_STORAGE_FILE_CLOSE assetStorageClose
+#define ENGINE_STORAGE_FILE_SEEK assetStorageSeek
+#define ENGINE_STORAGE_READ_FILE_CHUNK assetStorageReadChunk
+#define ENGINE_ALLOW_STORAGE_SPRITES 1
 #define ENGINE_LCD_TEXTURED_TRIANGLE lcd::texturedTriangle
 #define ENGINE_MEM_INCLUDE <new>
 #define ENGINE_MEM_NEW new

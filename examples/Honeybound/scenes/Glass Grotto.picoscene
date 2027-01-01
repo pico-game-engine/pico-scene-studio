@@ -1,0 +1,324 @@
+{
+    "assetProject": "d4fcc13a-fefe-409e-ad6a-22a51b87b0cc",
+    "nodeLayout": {
+        "$asset": "d6668d81cd69f0bc48654979690f79547fd7e00a00cc2e67b604513d72a7cea0"
+    },
+    "sceneVersion": 8,
+    "tiles": {
+        "actors": [
+            {
+                "behavior": "vertical",
+                "damage": 12,
+                "name": "Geode1",
+                "pace": 3,
+                "pixels": "0003300000313300031113303303303333333333033333303030030330000003",
+                "x": 10,
+                "y": 8
+            },
+            {
+                "behavior": "vertical",
+                "damage": 12,
+                "name": "Geode2",
+                "pace": 4,
+                "pixels": "0003300000313300031113303303303333333333033333303030030330000003",
+                "x": 23,
+                "y": 8
+            },
+            {
+                "behavior": "vertical",
+                "damage": 12,
+                "name": "Geode3",
+                "pace": 3,
+                "pixels": "0003300000313300031113303303303333333333033333303030030330000003",
+                "x": 30,
+                "y": 8
+            }
+        ],
+        "art": [
+            {
+                "$asset": "386d89ac79da1cde8d96481996fa0c2b8c8744c26d5dace4875825a025a8b902"
+            },
+            {
+                "$asset": "79afde9d1c94ab70503c0d426111b5495f56e14c9c4cbf21757e5080ee93bc66"
+            },
+            {
+                "$asset": "ea643cc6db0f1879c4139c5f190002f9e23a041e523a1f955a59bad774d9a3d5"
+            },
+            {
+                "$asset": "e8404dde80d4eaa0b6449b9bb310134428ef54098b6aa4cae2c6c09e90940ba8"
+            },
+            {
+                "$asset": "386d89ac79da1cde8d96481996fa0c2b8c8744c26d5dace4875825a025a8b902"
+            },
+            {
+                "$asset": "79afde9d1c94ab70503c0d426111b5495f56e14c9c4cbf21757e5080ee93bc66"
+            },
+            {
+                "$asset": "48e3ecef7da110e39b3290dff26411cc96ef6bbe524f6d7202dbcd9b702c85fc"
+            },
+            {
+                "$asset": "a46acdfb8cecdf9583b4e39d60feddfb1813797a069e366e203cce3e7312242c"
+            },
+            {
+                "$asset": "eb4bb1e6610212214a89790bb44b385563f178059cedd47a1867be558a34062d"
+            },
+            {
+                "$asset": "f6e4aac29d7e780d752c201c6e32b8b2c7857fdb25563423e992396841c32598"
+            },
+            {
+                "$asset": "751816cb21444d565c86c60b693be5c1e86060c8970433c7efad272d22787039"
+            },
+            {
+                "$asset": "2de410dd3b6b214ad2a0ab24b226f32d3cb209e6f6f2f79af67234cbb63f5386"
+            },
+            {
+                "$asset": "bcebd8582dead61f8113465947ba3911d1f5eaf10679ba2076a0b2b9e39d6a26"
+            },
+            {
+                "$asset": "6eb6569c0b07501c21f379fcd4f8ca9b588a7a93900fe43e51ffc2fe688eac6c"
+            }
+        ],
+        "frames": [
+            {
+                "$asset": "b731bfaeba5fa4f277e311d5af8051ad52f946933783110ddfbb83a3d2c6d6ef"
+            },
+            {
+                "$asset": "e8404dde80d4eaa0b6449b9bb310134428ef54098b6aa4cae2c6c09e90940ba8"
+            },
+            {
+                "$asset": "d6015ba0dc541d36ba0ea1cb3b5bf88c2f89c72874e16c3e5f909ce54d440def"
+            },
+            {
+                "$asset": "9379a82434f4ba917465d0fb8abc42c261bb0bc41136b8daa6a587e393076cbc"
+            }
+        ],
+        "goal": "rules",
+        "layer0": [
+            ".33.33633.33.33.33.33633.33.33.33.",
+            "....6..4............6.4.....6.....",
+            "............4..............4......",
+            "6.4.....6.......64......6.......4.",
+            ".........2........................",
+            ".........3.....2..................",
+            "...2.....3.....3.....2............",
+            "...3.....3.....3...113..........6.",
+            "5..3.5.1135....3...113...511..5.7.",
+            "1111111111111..1111111111111111111"
+        ],
+        "layer2": [
+            "..................................",
+            "..................................",
+            "..................................",
+            "..................................",
+            "..................................",
+            "..................................",
+            "..................................",
+            "...................##.............",
+            ".......##..........##.....##......",
+            "#############..###################"
+        ],
+        "objective": "2 / Glass Grotto",
+        "plain": true,
+        "rows": [
+            "..................................",
+            "..................................",
+            "..................................",
+            "..................................",
+            "..................................",
+            "........*...........*......*......",
+            ".............*....................",
+            "..................................",
+            ".P................................",
+            ".................................."
+        ],
+        "rules": [
+            [
+                "start",
+                "always",
+                "",
+                "gravity",
+                "35"
+            ],
+            [
+                "start",
+                "always",
+                "",
+                "friction",
+                "5"
+            ],
+            [
+                "start",
+                "always",
+                "",
+                "bind",
+                "right=Right"
+            ],
+            [
+                "start",
+                "always",
+                "",
+                "bind",
+                "left=Left"
+            ],
+            [
+                "start",
+                "always",
+                "",
+                "animation",
+                {
+                    "$asset": "37c20cba71b426e3b1ca747d71fb17b2b3948fdcced3d9375f6e8fbb04b3759b"
+                }
+            ],
+            [
+                "start",
+                "always",
+                "",
+                "animation",
+                {
+                    "$asset": "b8e1f45f98259b1e6655a0ebbacedf4fa15ffdb0d2013ca6b3ba5d20724f59ce"
+                }
+            ],
+            [
+                "start",
+                "always",
+                "",
+                "animation",
+                {
+                    "$asset": "a3ace34bbd967855f18a008916fd28fb433450740f4ca8da52d36a8a9049bceb"
+                }
+            ],
+            [
+                "start",
+                "always",
+                "",
+                "animation",
+                {
+                    "$asset": "9f60ff55559fad7a10696fd9246c1d6c052eeb14493cb69cab39b8d73a2b164b"
+                }
+            ],
+            [
+                "start",
+                "always",
+                "",
+                "zoom",
+                "145"
+            ],
+            [
+                "start",
+                "always",
+                "",
+                "music",
+                {
+                    "$asset": "e7d6c48bb597cf68b2b4643a7af2e9c8cdf44c1963c677f864e2071dfaafe8bb"
+                }
+            ],
+            [
+                "held:right",
+                "always",
+                "",
+                "velocity",
+                "6,*"
+            ],
+            [
+                "held:left",
+                "always",
+                "",
+                "velocity",
+                "-6,*"
+            ],
+            [
+                "pressed:Jump",
+                "always",
+                "",
+                "jump",
+                "14"
+            ],
+            [
+                "pressed:Jump",
+                "always",
+                "",
+                "gravity",
+                "24"
+            ],
+            [
+                "pressed:Jump",
+                "always",
+                "",
+                "pose",
+                "walk,390"
+            ],
+            [
+                "pressed:Jump",
+                "always",
+                "",
+                "sound",
+                {
+                    "$asset": "305b13f6ca142b2b88c98dd7ef685d464dd3f97f95eeac68cb65d315e320d73a"
+                }
+            ],
+            [
+                "released:Jump",
+                "always",
+                "",
+                "gravity",
+                "35"
+            ],
+            [
+                "pickup",
+                "always",
+                "",
+                "sound",
+                {
+                    "$asset": "4c04477e1e9b9743559eb1036f9f3144edb13c942bf59586a9d52d636d563e94"
+                }
+            ],
+            [
+                "pickup",
+                "always",
+                "",
+                "recover",
+                "8"
+            ],
+            [
+                "hurt",
+                "always",
+                "",
+                "pose",
+                "interact,630"
+            ],
+            [
+                "hurt",
+                "always",
+                "",
+                "sound",
+                {
+                    "$asset": "42a1ed43fd16168d973c625a1032766ed65f89dc07456a05b363737e85189f78"
+                }
+            ],
+            [
+                "death",
+                "always",
+                "",
+                "fail",
+                "Try again!"
+            ],
+            [
+                "enter:0,9,34,1",
+                "always",
+                "",
+                "fail",
+                "Fell in! Try again"
+            ],
+            [
+                "enter:32,0,2,9",
+                "always",
+                "",
+                "finish",
+                "Glass Grotto clear!"
+            ]
+        ],
+        "sound": false,
+        "title": "Glass Grotto"
+    },
+    "version": 11
+}
