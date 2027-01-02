@@ -341,7 +341,7 @@ class Map : public QWidget {
                                            : (x + y) % 2        ? "#233b46"
                                                                 : "#203540"));
                 for (int layer = 0; layer <= 1; ++layer) {
-                    int tile = game.tileAt(layer, x, y);
+                    int tile = game.cell(layer, x, y).digitValue();
                     if (tile <= 0 || game.art.size() <= 5 + tile) continue;
                     bool flies = layer == 1 && y == area.y() && area.contains(x, y);
                     p.setOpacity(flies ? 1. : .34);

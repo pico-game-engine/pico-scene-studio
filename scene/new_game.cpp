@@ -34,8 +34,6 @@ const QList<Entry> examples = {
      "Collect the brass key and unlock a second room. Travel back to see how the inventory remembers your pickup."},
     {"tiles", Starter::Tiles, "Gem Trail", "tiles",
      "Collect four gems on a small tile map. Paint new paths and edit the two frames of each sprite."},
-    {"neonHarbor", {}, "Neon Harbor", ":/help/images/neon-harbor.png",
-     "Fly with the arrows and collect seven signal rings. A PicoCalc graphics demo built from 255 different tiles."},
     {"honeybound", {}, "Honeybound", "honeybound",
      "Run with Left and Right. Jump with Enter or J to defeat enemies. Roar with I or P to stun them. Cross five trails and stomp the Bee Queen’s wings in the sixth level."},
     {"beatFoundry", {}, "Beat Foundry", "tiles", "Restart five machines to the music. Match the arrows, 9, letter O and zero on the gold line. Play Game runs the campaign.", "Beat Foundry"},

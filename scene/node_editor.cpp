@@ -2371,7 +2371,7 @@ namespace
             auto *shotSprite=new QComboBox;
             shotSprite->setObjectName("ShotSprite");
             shotSprite->addItem("Pollen");
-            for(int t=1;t<=TileGame::maxTiles;++t)shotSprite->addItem(QString("Tile %1").arg(t));
+            for(int t=1;t<=8;++t)shotSprite->addItem(QString("Tile %1").arg(t));
             form->addRow("Projectile",shotSprite);
             connect(shotSprite,&QComboBox::activated,this,[shotField](int row){shotField(6,QString::number(row));});
             auto showShot=[=](const QString &value) {
