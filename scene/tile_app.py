@@ -324,7 +324,7 @@ def _sprite_spans(sprite, files):
     crowded = len(_sprites)>18
     reserve = 32768 if crowded else 65536
     limit = 32 if crowded else 16
-    if crowded and _backdrops and any(b.get("strips") for b in _backdrops.values()):
+    if crowded and _backdrops and any(b.get("strips") or b.get("native") for b in _backdrops.values()):
         reserve,limit = 18432,36
     if len(_recent_frames)>=4 and mem_free()<=reserve:
         _tile_collect()
@@ -422,7 +422,7 @@ def _warm_platform(files):
     # Match the crowded sprite bank's lower reserve. Keep the 4 KiB
     # margin above its eviction threshold and cap reads per level.
     crowded = len(_sprites)>18
-    strips = any(b.get("strips") for b in _backdrops.values())
+    strips = any(b.get("strips") or b.get("native") for b in _backdrops.values())
     floor = 22528 if strips else 36864 if crowded else 73728
     remaining = 8 if crowded else 4
     for rule in GAME.get("rules",()):
@@ -836,6 +836,96 @@ def _make_column(bank,files,rows,bg,x,cell,reserve):
     return (x,commands)
 
 
+def _native_planes(files,bg,fg):
+    # Remap only the art used by this scene. Try a single bank first, then
+    # split along row boundaries if the PicoCalc heap is fragmented.
+    from engine import draw_tile_plane
+    _tile_collect()
+    cols = len(bg[0])
+    if any(0 in row for row in bg):
+        # Empty scenery cells need the strip renderer's black fill.
+        return False
+
+    def plane(rows,start,end,slots):
+        data = bytearray((end-start)*cols)
+        pos = 0
+        for y in range(start,end):
+            for mark in rows[y]:
+                data[pos] = slots[mark]
+                pos += 1
+        return data
+
+    def block(start,end,marks):
+        pixels = bytearray(len(marks)*64)
+        slots = bytearray(256)
+        for i,mark in enumerate(marks):
+            slots[mark] = i+1
+        back = plane(bg,start,end,slots)
+        front = plane(fg,start,end,slots) if fg else None
+        return (start,pixels,back,front),slots
+
+    pages = []
+    tables = []
+    pending = [(0,len(bg),None)]
+    while pending:
+        start,end,marks = pending.pop()
+        if marks is None:
+            ids = set()
+            for y in range(start,end):
+                ids.update(bg[y])
+                if fg:
+                    ids.update(fg[y])
+            ids.discard(0)
+            marks = bytes(ids)
+            del ids
+        try:
+            page,slots = block(start,end,marks)
+        except MemoryError:
+            if end-start>1:
+                mid = (start+end)//2
+                pending.append((mid,end,None))
+                pending.append((start,mid,None))
+            elif len(marks)>1:
+                # A single crowded row can exceed the largest free block.
+                # Draw disjoint IDs in separate passes. Zero skips the rest.
+                half = len(marks)//2
+                pending.append((start,end,marks[half:]))
+                pending.append((start,end,marks[:half]))
+            else:
+                return False
+            _tile_collect()
+            continue
+        pages.append(page)
+        tables.append(slots)
+    _tile_collect()
+    if mem_free()<18432:
+        return False
+    # A tile shared by several bands still requires just one SD read.
+    palette = bytes(((c>>8)&224)|((c>>6)&28)|((c>>3)&3) for c in _PALETTE)
+    if not files:
+        files.append(open(_DATA_FILE,"rb"))
+    source = files[0]
+    offset = -1
+    tile = bytearray(64)
+    for mark in range(1,256):
+        if not any(table[mark] for table in tables):
+            continue
+        at = _sprites[9+mark]
+        if at!=offset:
+            source.seek(at)
+        record = source.read(72)
+        if len(record)!=72 or record[-1]!=10 or not record.startswith(b"#@tile ") or record[7:71].strip(b"01234567"):
+            raise ValueError("Invalid tile pixels")
+        for i in range(64):
+            tile[i] = palette[record[7+i]-48]
+        for i,table in enumerate(tables):
+            if table[mark]:
+                pos = (table[mark]-1)*64
+                pages[i][1][pos:pos+64] = tile
+        offset = at+72
+    return draw_tile_plane,cols,pages
+
+
 def _scaled_columns(draw,blit,bank,files,bg,cell,clip,left):
     # Native scaling allocates a contiguous RGB565 output scanline per
     # call. Limit its width even on a fragmented heap after a scene change.
@@ -1042,7 +1132,21 @@ def _paint_platform(draw,files,rows,bg,fg,pose,cell,ox,oy,w,h,view,age=800):
         ex = sx+w+bool(dx%cell)
     fixed = blit and bg and w==len(rows[0]) and h==len(rows) and not scenery
     commands = bank.get("fixed") if fixed else None
-    if (blit and bg and (scenery or w<len(rows[0])) and h==len(rows) and hasattr(draw,"_fill_rectangle")
+    native = False
+    if (blit and scenery and bg and _sd_stream and not _levels and 8<=cell<=32 and
+            h==len(rows) and GAME.get("tileBytes") and not getattr(draw,"scale_set",False)):
+        native = bank.get("native")
+        if native is None:
+            try:
+                native = _native_planes(files,bg,fg)
+            except (ImportError,MemoryError):
+                native = False
+            bank["native"] = native
+    if native:
+        render,cols,pages = native
+        for y,pixels,back,front in pages:
+            render(back,pixels,cols,cell,ox,oy+y*cell,w,ox-left,False)
+    elif (blit and bg and (scenery or w<len(rows[0])) and h==len(rows) and hasattr(draw,"_fill_rectangle")
             and _paint_columns(draw,blit,bank,files,None if scenery else rows,bg,cell,clip,left,sx,ex,reserve)):
         pass
     elif commands is not None:
@@ -1119,10 +1223,13 @@ def _paint_platform(draw,files,rows,bg,fg,pose,cell,ox,oy,w,h,view,age=800):
         drop = int((3*t if _player[1]==len(rows)-1 else 12*t*t-8*t)*cell)
         pose = 0
     _draw_sprite(draw,files,left+px,top+py+drop,cell,pose,clip)
-    if fg:
+    if fg and native and not flight:
+        for y,pixels,back,front in pages:
+            render(front,pixels,cols,cell,ox,oy+y*cell,w,ox-left,True)
+    elif fg:
         # A transparent foreground tile can also appear on Background.
         # Keep its opacity test separate from the backdrop blit cache.
-        packed = scenery and bank and bank.get("strips") and h==len(rows)
+        packed = scenery and bank and (native or bank.get("strips")) and h==len(rows)
         if packed:
             front = bank.setdefault("front",{})
         for y in range(sy,ey):
