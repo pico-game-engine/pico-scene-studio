@@ -246,6 +246,8 @@ if(BUILD_TESTING)
         set(PICOWARE_SIMULATOR "" CACHE FILEPATH "Optional override for Picoware desktop MicroPython")
         add_test(NAME tile-composites COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_composites.py" $<TARGET_FILE:pico-scene-studio>)
         add_test(NAME tile-project-edits COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_tile_project.py" $<TARGET_FILE:pico-scene-studio>)
+        add_test(NAME tile-byte-ids COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_tile_ids.py"
+            $<TARGET_FILE:pico-scene-studio> "${PICOWARE_ROOT}" "${PICOWARE_SIMULATOR}")
         add_test(NAME tile-flight COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_flight.py"
             $<TARGET_FILE:pico-scene-studio> "${PICOWARE_ROOT}" "${PICOWARE_SIMULATOR}")
         add_test(NAME tile-terrain COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_tile_terrain.py"

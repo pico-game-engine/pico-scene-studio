@@ -570,8 +570,11 @@ void SceneRibbon::fillMore() {
         for(auto *box:g->selectors) {
             auto *choices=menu->addMenu(box->accessibleName());
             choices->setEnabled(box->isEnabled());
+            auto *range=choices;
             for(int i=0;i<box->count();++i) {
-                auto *item=choices->addAction(box->itemIcon(i),box->itemText(i),box,[box,i] {
+                if(box->count()>32 && i%16==0)
+                    range=choices->addMenu(box->itemText(i)+" – "+box->itemText(qMin(i+15,box->count()-1)));
+                auto *item=range->addAction(box->itemIcon(i),box->itemText(i),box,[box,i] {
                     box->setCurrentIndex(i);
                     emit box->activated(i);
                 });

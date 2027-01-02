@@ -1,4 +1,5 @@
 #pragma once
+#include "tile_game.hpp"
 #include <QJsonObject>
 #include <QRegularExpression>
 #include <QStringList>
@@ -26,8 +27,8 @@ inline QString validate(const QString &value) {
         return QString::number(n)==v[i] && n>=low && n<=high;
     };
     if(!in(2,1,16) || !in(3,1,100) || (!in(4,300,60000) && v[4]!="0") ||
-       !in(5,100,5000) || !in(6,0,8))
-        return "Use speed 1–16, damage 1–100, interval 0 or 300–60000 ms, warning 100–5000 ms and sprite 0–8.";
+       !in(5,100,5000) || !in(6,0,TileGame::maxTiles))
+        return "Use speed 1–16, damage 1–100, interval 0 or 300–60000 ms, warning 100–5000 ms and sprite 0–255.";
     return {};
 }
 inline QString patch(QString &value,const QJsonValue &change) {

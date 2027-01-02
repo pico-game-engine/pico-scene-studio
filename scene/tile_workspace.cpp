@@ -842,6 +842,22 @@ class TileBoard : public QWidget {
             };
             visible=part.isEmpty() || clip.isEmpty() ? QRect() : QRect(at(clip.topLeft()),at(clip.bottomRight()));
         }
+        const bool scenery=platform && (motion.backgroundSpeed!=100 || motion.rain);
+        if(scenery) {
+            const int dx=scroll.x()*motion.backgroundSpeed/100;
+            const int end=(dx+map.width()+cell-1)/cell;
+            for(int y=visible.top();y<=visible.bottom();++y) for(int x=dx/cell;x<end;++x) {
+                QRect r(map.x()+x*cell-dx,map.y()+y*cell-scroll.y(),cell,cell);
+                p.fillRect(r,gray || game.plain ? QColor(Qt::black) : (x+y)%2 ? floorA : floorB);
+                const int id=game.tileAt(0,x,y);
+                if(id>0)sprite(p,r,game.art[5+id]);
+            }
+            for(int i=0;i<motion.rain;++i) {
+                const int x=(i*83+i*i*7)%map.width();
+                const int y=(i*47+state.windPhase*map.height()/720)%map.height();
+                p.fillRect(map.left()+x,map.top()+y,1,qMax(2,cell/4),gray ? Qt::white : QColor("#478baf"));
+            }
+        }
         for (int y=visible.top();y<=visible.bottom();++y) for (int x=visible.left();x<=visible.right();++x) {
             QRect r(map.x()+(x-start.x())*cell,map.y()+(y-start.y())*cell,cell,cell);
             r.translate(-inset);
@@ -863,7 +879,7 @@ class TileBoard : public QWidget {
                 }
                 continue;
             }
-            p.fillRect(r,gray || (game.plain && mode!=Editing) ? QColor(Qt::black) : (x+y)%2 ? floorA : floorB);
+            if(!scenery)p.fillRect(r,gray || (game.plain && mode!=Editing) ? QColor(Qt::black) : (x+y)%2 ? floorA : floorB);
             auto marker=[&](const QString &pixels,const QString &label) {
                 if(mode!=Editing || !game.plain || pixels!=QString(64,'0'))return;
                 p.save();
@@ -873,13 +889,13 @@ class TileBoard : public QWidget {
                 p.restore();
             };
             auto art=[&](int layerIndex){
-                int tile=game.cell(layerIndex,x,y).digitValue();
+                int tile=game.tileAt(layerIndex,x,y);
                 if(tile>0) {
                     sprite(p,r,game.art[5+tile]);
                     if(layerIndex+1==layer)marker(game.art[5+tile],QString::number(tile));
                 }
             };
-            art(0);
+            if(!scenery)art(0);
             if (tile=='#') {
                 p.fillRect(r.adjusted(1,1,-1,-1),gray ? QColor("#aaaaaa") : wall);
                 p.fillRect(r.x()+1,r.y()+1,cell-2,std::max(1,cell/8),gray ? Qt::white : cap);
@@ -941,7 +957,7 @@ class TileBoard : public QWidget {
                 // Bend the two halves of the foreground about the centre.
                 const double centre=f.area.x()+f.area.width()*.5;
                 for(int x=f.area.left();x<=f.area.right();++x) {
-                    const int y=f.area.top(), tile=game.cell(1,x,y).digitValue();
+                    const int y=f.area.top(), tile=game.tileAt(1,x,y);
                     if(tile<1)continue;
                     const double slope=(x<centre ? -1 : 1)*f.flap()*.19;
                     p.save();
@@ -983,7 +999,7 @@ class TileBoard : public QWidget {
             } else sprite(p,QRect(playerTop,QSize(cell,cell)),pixels.size()==64 ? pixels : game.frames[0]);
             for(int y=visible.top();y<=visible.bottom();++y) for(int x=visible.left();x<=visible.right();++x) {
                 if(y==f.area.top() && f.area.contains(x,y)) continue;
-                const int tile=game.cell(1,x,y).digitValue();
+                const int tile=game.tileAt(1,x,y);
                 if(tile>0) sprite(p,QRect(base+QPoint(x,y)*cell,QSize(cell,cell)),game.art[5+tile]);
             }
         }
@@ -1079,7 +1095,7 @@ class TileBoard : public QWidget {
     QChar mark() const {
         if(strokeButton==Qt::RightButton)return '.';
         if(!layer)return brush;
-        return layer==3 ? QChar('#') : QChar('0'+tileId);
+        return layer==3 ? QChar('#') : TileGame::tileMark(tileId);
     }
     QString brushIssue(QPoint cell) const {
         const auto &game=painting?*painting:source;
@@ -1130,7 +1146,7 @@ class TileBoard : public QWidget {
     const tile_library::Drag *tileDrag(const QDropEvent *e) const {
         auto *drag=dynamic_cast<const tile_library::Drag*>(e->mimeData());
         if(!drag || drag->owner!=parentWidget() || !canNavigate() || !tile_library::valid(drag->art))return nullptr;
-        if(drag->slot && (drag->slot<1 || drag->slot>8 || tile_library::pixels(source,drag->slot)!=drag->art))return nullptr;
+        if(drag->slot && (drag->slot<1 || drag->slot>TileGame::maxTiles || tile_library::pixels(source,drag->slot)!=drag->art))return nullptr;
         return drag;
     }
     void dragEnterEvent(QDragEnterEvent *e) override {
@@ -1634,7 +1650,7 @@ class TileBoard : public QWidget {
             const QPoint point = from + delta * (double(i)/steps);
             if(!stroke && !pendingArt.isEmpty() && strokeButton==Qt::LeftButton &&
                brushIssue(point).isEmpty()) {
-                painting->initArt();
+                painting->ensureTile(tileId);
                 painting->art[5+tileId]=pendingArt;
                 stroke=true;
             }
@@ -1851,7 +1867,7 @@ TileCommands::TileCommands(QWidget *parent) {
     layers->addItems({"Gameplay","Background","Foreground","Collision"});
     tiles=new QComboBox(parent);
     tiles->setAccessibleName("Tileset");
-    for(int i=1;i<=8;i++)tiles->addItem(QString("Tile %1").arg(i));
+    for(int i=1;i<=TileGame::maxTiles;i++)tiles->addItem(QString("Tile %1").arg(i));
     tiles->setPlaceholderText("No tile");
     tiles->setToolTip("Choose a map tile. Right-click or Shift+F10 to edit its saved artwork.");
     editTile=new QAction("Edit tile in Game and sprites…",tiles);
@@ -2473,6 +2489,8 @@ void TileWorkspace::settings(int frame) {
     auto &dialog=*new ToolForm(this);
     auto &draft=dialog.keep<TileGame>(game);
     draft.initArt();
+    const int originalSize=draft.art.size();
+    draft.ensureTile(TileGame::maxTiles);
     auto initial=draft.art;
     dialog.setObjectName("TileSettings");
     dialog.setWindowTitle("Game and sprites");
@@ -2500,7 +2518,7 @@ void TileWorkspace::settings(int frame) {
     auto &frames=dialog.control<QComboBox>();auto &colors=dialog.control<QComboBox>();
     frames.addItems({"Player · frame 1","Player · frame 2","Gem · frame 1","Gem · frame 2"});
     for(int i=3;i<=8;i++) frames.addItem(QString("Player · frame %1").arg(i));
-    for(int i=1;i<=8;i++) frames.addItem(QString("Tile %1").arg(i));
+    for(int i=1;i<=TileGame::maxTiles;i++) frames.addItem(QString("Tile %1").arg(i));
     colors.addItems(tile_art::colorNames); colors.setCurrentIndex(2);
     auto &pixels=dialog.control<PixelGrid>(draft);
     connect(&frames,&QComboBox::currentIndexChanged,&dialog,[&](int i){ pixels.frame=i; pixels.update(); });
@@ -2602,7 +2620,7 @@ void TileWorkspace::settings(int frame) {
         dialog.accept();
     });
     connect(&buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
-    connect(&dialog,&QDialog::accepted,this,[this,&draft,&title,&goal,&objective,&sound,&columns,&rows,initial] {
+    connect(&dialog,&QDialog::accepted,this,[this,&draft,&title,&goal,&objective,&sound,&columns,&rows,initial,originalSize] {
         // Keep painting and gameplay changes made while this tab was open.
         for(const auto &actor:game.actors) if(actor.position.x()>=columns.value() || actor.position.y()>=rows.value()) {
             QMessageBox::information(this,"Crop map","Move "+actor.name+" inside the new bounds before cropping.");
@@ -2625,6 +2643,7 @@ void TileWorkspace::settings(int frame) {
            QMessageBox::question(this,"Crop map","Remove cells outside the new size on all layers?")!=QMessageBox::Yes) return;
         draft.resizeMap(columns.value(),rows.value());
         if(game.art.isEmpty() && initial==draft.art) draft.art.clear();
+        else while(draft.art.size()>originalSize && draft.art.last()==initial.last()) draft.art.removeLast();
         if(!draft.validateComposites().isEmpty() || !draft.terrainIssue().isEmpty())return;
         if (draft.json()==game.json()) return;
         beforeEdit(); game=std::move(draft); refresh();
@@ -2676,7 +2695,7 @@ QJsonObject TileWorkspace::pickCell(QPoint cell,bool preview) {
     }
     QJsonObject choice;
     const auto mark=game.rows[y][x];
-    const int front=game.cell(1,x,y).digitValue(),back=game.cell(0,x,y).digitValue();
+    const int front=game.tileAt(1,x,y),back=game.tileAt(0,x,y);
     if(game.pitAt(cell)>=0)choice={{"mark","!"}};
     else if(game.cell(2,x,y)=='#' && (board->layer==3 || (front<1 && back<1 && mark=='.')))
         choice={{"layer","Collision"},{"mark","#"}};
@@ -2732,7 +2751,7 @@ QJsonObject TileWorkspace::selectBrush(const QJsonObject &request,bool preview) 
     if(request.contains("replace") && (!request.contains("slot") || art.isEmpty() || !request["replace"].isBool()))
         return error("Supply slot and pixels to replace a tile.");
     const int slot=request.contains("slot")?request["slot"].toInt():art.isEmpty()?0:tile_library::available(game,art);
-    if(slot<1 || slot>8)return error("Choose a tile slot from 1 to 8. No free slot? Review a replacement first.");
+    if(slot<1 || slot>TileGame::maxTiles)return error("Choose a tile slot from 1 to 255. No free slot? Review a replacement first.");
     const auto original=tile_library::pixels(game,slot);
     const bool pending=!art.isEmpty() && original!=art;
     if(pending && request.contains("slot") && !request["replace"].toBool())

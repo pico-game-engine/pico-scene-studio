@@ -39,6 +39,7 @@ struct TileMotion {
     QPointF offset,velocity,acceleration,focus,from,target;
     double gravity=0,friction=0;
     QList<QPoint> posts;
+    int backgroundSpeed=100,rain=0;
     int travelPercent=100,stomp=0,stunRadius=0,stunMs=0;
     int zoom=100,pan=0,duration=0,shake=0,power=0,poseTime=0,walk=0;
     bool follow=true,physics=false,grounded=false;

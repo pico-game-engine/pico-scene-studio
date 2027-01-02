@@ -95,7 +95,7 @@ QString TileGame::terrainIssue() const {
             for (int j = 0; j < 3; ++j) {
                 QChar mark = prior[j + 1];
                 if (mark != '.' &&
-                    (layers[j].isEmpty() || (j == 2 ? mark != '#' : !QString("12345678").contains(mark))))
+                    (layers[j].isEmpty() || (j == 2 ? mark != '#' : tileId(mark)<1 || tileId(mark)>tileCount())))
                     return "Check the pit's saved terrain.";
             }
             used.insert(pos);

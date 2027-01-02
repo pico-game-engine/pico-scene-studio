@@ -83,6 +83,32 @@ def story():
     assert game._screen["kind"] == "level"
 
 
+def parallax():
+    game._visit(vm, "n1")
+    assert game._motion["backgroundSpeed"] == 42 and game._motion["rain"] == 22
+    assert game.GAME["layer0"][1][1] == 255 and not vm.draw.scale_set
+    cell = next(iter(game._backdrops))
+    bank = game._backdrops[cell]
+    assert len(bank["strips"][1]) <= 32 * 8 * 2
+    first = hashlib.sha256(vm.draw._buffer).digest()
+    for _ in range(12):
+        step(right)
+    assert game._player[0] > 1 and not vm.draw.scale_set
+    assert first != hashlib.sha256(vm.draw._buffer).digest()
+
+    def fragmented(*args):
+        assert vm.draw.scale_set
+        raise MemoryError
+
+    # A failed native scanline allocation must release scaling and let the
+    # caller repaint this same frame with the ordinary column renderer.
+    width = len(bank["strips"][1]) // (8 * 8 * 2)
+    assert not game._scaled_columns(vm.draw, fragmented, bank, [], [bytes(width)],
+                                    cell, (0, 0, width*cell, cell), 0)
+    assert bank["strips"] is False and not vm.draw.scale_set
+    step(right)
+
+
 def terrain_trial():
     # Test the disposable copy where the first pit moved two columns left.
     logo()
@@ -607,7 +633,9 @@ def pollen():
 assert game.start(vm)
 try:
     mode = sys.argv[3] if len(sys.argv) > 3 else ""
-    if mode == "posts":
+    if mode == "parallax":
+        parallax()
+    elif mode == "posts":
         posts()
     elif mode == "pollen":
         pollen()

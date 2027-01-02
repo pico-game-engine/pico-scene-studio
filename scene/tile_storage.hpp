@@ -7,6 +7,21 @@
 inline QJsonObject writeTileData(QByteArray &records,const TileGame &game,const QMap<QString,int> &clips) {
     auto map=game.json();
     if(!game.beatmap.isEmpty())map["beatmap"]=rhythm::timing(game);
+    // JSON transports binary rows as base64. Decode once on load so each
+    // art cell costs one byte on the device, including IDs above 127.
+    if(game.tileCount()>TileGame::legacyTiles) {
+        map["tileBytes"]=true;
+        for(int i=0;i<2;++i)if(!game.layers[i].isEmpty()) {
+            QJsonArray rows;
+            for(const auto &row:game.layers[i]) {
+                QByteArray ids;
+                ids.reserve(row.size());
+                for(auto mark:row)ids.append(char(TileGame::tileId(mark)));
+                rows.append(QString::fromLatin1(ids.toBase64()));
+            }
+            map["layer"+QString::number(i)]=rows;
+        }
+    }
     auto frame=[&](const QJsonValue &value) {
         const auto offset=records.size();
         records+="#@tile "+value.toString().toLatin1()+"\n";
@@ -14,7 +29,14 @@ inline QJsonObject writeTileData(QByteArray &records,const TileGame &game,const 
     };
     for(auto key:{"frames","art"})if(map.contains(key)) {
         auto frames=map.value(key).toArray();
-        for(int i=0;i<frames.size();++i) frames[i]=frame(frames.at(i));
+        // Sparse high IDs share a single blank record.
+        qint64 blank=-1;
+        for(int i=0;i<frames.size();++i) {
+            if(game.tileCount()>TileGame::legacyTiles && frames.at(i)==QString(64,'0')) {
+                if(blank<0)blank=frame(frames.at(i));
+                frames[i]=blank;
+            } else frames[i]=frame(frames.at(i));
+        }
         map[key]=frames;
     }
     // Placements share the SD frame bank. Only an actor anchor needs live
