@@ -1129,15 +1129,22 @@ for pixel in (0,1,7,8,10,31,43,30,300,1):
         assert (x,y,h)==(2+len(strip),1,16)
         strip.extend([ink]*w)
     assert strip==[int(pattern[(pixel+i)//8]) for i in range(24)]
-sprite=storage["_draw_sprite"]
-calls=[]
-storage["_draw_sprite"]=lambda *args:calls.append(args[2:6])
-rects.clear()
+# With no RGB565 buffer for slot 1, the ring keeps its decoded runs.
+# The same column still paints after eviction from the SD frame cache.
+spans=storage["_sprite_spans"]
+reads=[]
+def read_spans(index,files):
+    reads.append(index)
+    return storage["_spans"](str(index-9)*64)
+storage["_sprite_spans"]=read_spans
 mixed={10:None,11:2,12:bytearray(128),"edge":False}
-assert columns(draw,None,mixed,[],["..."],["123"],8,(0,0,16,8),-4,0,3,36864)
-assert calls==[(-4,0,8,10),(12,0,8,12)] and rects==[(4,0,8,8,2)]
-assert len(mixed["window"])==5
-storage["_draw_sprite"]=sprite
+for attempt in range(2):
+    rects.clear()
+    assert columns(draw,None,mixed,[],["..."],["123"],8,(0,0,16,8),-4,0,3,36864)
+    assert rects==[(0,y,4,1,1) for y in range(8)]+[(4,0,8,8,2)]+[(12,y,4,1,3) for y in range(8)]
+    assert len(mixed["window"])==5
+assert reads==[10,12,12]
+storage["_sprite_spans"]=spans
 storage["_tile_collect"]=collect
 fixed=storage["_fixed_background"]
 picture=bytearray(128)
@@ -1152,7 +1159,7 @@ with TemporaryDirectory() as work:
     data=Path(work)/"demo.dat"
     frames=[str(i%3+1)*64 for i in range(18)]
     data.write_bytes(b"".join(b"#@tile "+frame.encode()+b"\n" for frame in frames))
-    storage.update(_DATA_FILE=str(data),_sprites=[i*72 for i in range(len(frames))],mem_free=lambda:65536)
+    storage.update(_DATA_FILE=str(data),_backdrops={},_sprites=[i*72 for i in range(len(frames))],mem_free=lambda:65536)
     files=[]
     for invalid in (b"#@tile 0", b"#@tile "+b"8"*64+b"\n"):
         try:

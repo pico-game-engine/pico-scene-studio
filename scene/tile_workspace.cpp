@@ -842,6 +842,22 @@ class TileBoard : public QWidget {
             };
             visible=part.isEmpty() || clip.isEmpty() ? QRect() : QRect(at(clip.topLeft()),at(clip.bottomRight()));
         }
+        const bool scenery=platform && (motion.backgroundSpeed!=100 || motion.rain);
+        if(scenery) {
+            const int dx=scroll.x()*motion.backgroundSpeed/100;
+            const int end=(dx+map.width()+cell-1)/cell;
+            for(int y=visible.top();y<=visible.bottom();++y) for(int x=dx/cell;x<end;++x) {
+                QRect r(map.x()+x*cell-dx,map.y()+y*cell-scroll.y(),cell,cell);
+                p.fillRect(r,gray || game.plain ? QColor(Qt::black) : (x+y)%2 ? floorA : floorB);
+                const int id=game.tileAt(0,x,y);
+                if(id>0)sprite(p,r,game.art[5+id]);
+            }
+            for(int i=0;i<motion.rain;++i) {
+                const int x=(i*83+i*i*7)%map.width();
+                const int y=(i*47+state.windPhase*map.height()/720)%map.height();
+                p.fillRect(map.left()+x,map.top()+y,1,qMax(2,cell/4),gray ? Qt::white : QColor("#478baf"));
+            }
+        }
         for (int y=visible.top();y<=visible.bottom();++y) for (int x=visible.left();x<=visible.right();++x) {
             QRect r(map.x()+(x-start.x())*cell,map.y()+(y-start.y())*cell,cell,cell);
             r.translate(-inset);
@@ -863,7 +879,7 @@ class TileBoard : public QWidget {
                 }
                 continue;
             }
-            p.fillRect(r,gray || (game.plain && mode!=Editing) ? QColor(Qt::black) : (x+y)%2 ? floorA : floorB);
+            if(!scenery)p.fillRect(r,gray || (game.plain && mode!=Editing) ? QColor(Qt::black) : (x+y)%2 ? floorA : floorB);
             auto marker=[&](const QString &pixels,const QString &label) {
                 if(mode!=Editing || !game.plain || pixels!=QString(64,'0'))return;
                 p.save();
@@ -879,7 +895,7 @@ class TileBoard : public QWidget {
                     if(layerIndex+1==layer)marker(game.art[5+tile],QString::number(tile));
                 }
             };
-            art(0);
+            if(!scenery)art(0);
             if (tile=='#') {
                 p.fillRect(r.adjusted(1,1,-1,-1),gray ? QColor("#aaaaaa") : wall);
                 p.fillRect(r.x()+1,r.y()+1,cell-2,std::max(1,cell/8),gray ? Qt::white : cap);

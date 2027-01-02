@@ -167,6 +167,7 @@
 {"acceleration","Change the tile character’s acceleration. Use * to leave one axis alone."},
 {"friction","Adjust how quickly the tile character slows down."},
 {"cameraFollow","Return the tile camera to following the player."},
+{"parallax","In platform play, move Background at 0–100 percent of horizontal camera speed and add 0–48 rain streaks. Use 100,0 to reset."},
 {"zoom","Set the tile camera magnification as a percentage."},
 {"pan","Move the tile camera toward a point over a specified time."},
 {"flight","Fly a formation of stationary actors and flap foreground wings. Use x,y,width,height,offset X,offset Y,milliseconds. Enclosed zones move with it."},

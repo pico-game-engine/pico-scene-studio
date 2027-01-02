@@ -319,26 +319,30 @@ def _index_rules(rows):
         if event.startswith("function:") and "|" in event:
             _function_signatures[event.split("|",1)[0][9:]] = event
         if event.startswith(("enter:","leave:")):
-            _zone_rows.append(row)
+            if len(_by_trigger[event])==1:
+                _zone_rows.append(_zone_bounds(event))
+
+
+def _zone_bounds(event):
+    name = event[6:]
+    a,b,w,h = map(float,name.split(","))
+    return event,name,a,b,a+w,b+h
 
 
 def _zone_events(rows, x, z, flight=None):
     global _zones
     if rows is _indexed_rows:
-        rows = _zone_rows
-        if not rows:
+        bounds = _zone_rows
+        if not bounds:
             return ()
+    else:
+        bounds = (_zone_bounds(row[0]) for row in rows if row[0].startswith(("enter:","leave:")))
     events, inside = [], set()
-    for row in rows:
-        event = row[0]
-        if not (event.startswith("enter:") or event.startswith("leave:")):
-            continue
-        name = event[6:]
-        a, b, w, h = map(float, name.split(","))
-        if flight and flight[0]<=a and flight[1]<=b and a+w<=flight[0]+flight[2] and b+h<=flight[1]+flight[3]:
-            a += flight[4]
-            b += flight[5]
-        hit = a <= x < a+w and b <= z < b+h
+    for event,name,a,b,right,bottom in bounds:
+        if flight and flight[0]<=a and flight[1]<=b and right<=flight[0]+flight[2] and bottom<=flight[1]+flight[3]:
+            hit = a <= x-flight[4] < right and b <= z-flight[5] < bottom
+        else:
+            hit = a <= x < right and b <= z < bottom
         if hit:
             inside.add(name)
         if hit != (name in _zones) and hit == event.startswith("enter:") and event not in events:
@@ -1051,7 +1055,7 @@ def _dispatch(vm, trigger, rows, score, items, arena, events, instance, budget, 
             elif action=="calc":
                 name,expression = arg.split("=")
                 _counters[_scoped(name,instance)] = _expression(expression,False,instance,args)
-            elif action in ("gravity","velocity","acceleration","friction","jump","retryPost","travelPercent","stomp","stun","projectile","zoom","pan","flight","shake","cameraFollow","animation","pose"):
+            elif action in ("gravity","velocity","acceleration","friction","jump","retryPost","travelPercent","parallax","stomp","stun","projectile","zoom","pan","flight","shake","cameraFollow","animation","pose"):
                 _motion_command(action,arg)
             elif action=="health":
                 _max_hp = _hp = int(arg)

@@ -357,6 +357,7 @@ namespace logic
             {"friction", "Set friction"},
             {"cameraFollow", "Camera follow"},
             {"zoom", "Camera zoom"},
+            {"parallax", "Background scroll and rain"},
             {"shake", "Camera shake"},
             {"flight", "Fly formation"},
             {"pan", "Camera pan"},

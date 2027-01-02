@@ -64,6 +64,7 @@ void TileMotion::command(const QString &op,const QString &arg,QPoint player) {
     else if(op=="stomp") {physics=true;stomp=a;}
     else if(op=="projectile") {physics=true;projectiles[args[0]]=arg;}
     else if(op=="stun") {stunRadius=a;stunMs=b;}
+    else if(op=="parallax") {backgroundSpeed=a;rain=b;}
     else if(op=="zoom") zoom=a;
     else if(op=="flight") {
         const QRect area(a,b,args[2].toInt(),args[3].toInt());
@@ -153,6 +154,8 @@ QJsonObject TileMotion::save() const {
     QJsonArray firing;
     for(const auto &spec:projectiles)if(spec.section(',',4,4)!="0")firing.append(spec);
     if(!firing.isEmpty())saved["projectiles"]=firing;
+    if(backgroundSpeed!=100) saved["backgroundSpeed"]=backgroundSpeed;
+    if(rain) saved["rain"]=rain;
     if(travelPercent!=100) saved["travelPercent"]=travelPercent;
     if(stomp) saved["stomp"]=stomp;
     const auto &f=flight;
@@ -168,6 +171,8 @@ void TileMotion::restore(const QJsonObject &data) {
     zoom=std::clamp(r[8].toInt(),50,300);follow=r[9].toBool();focus=point(10);physics=r[12].toBool();grounded=r[13].toBool();
     from=point(14);target=point(16);pan=qMax(0,r[18].toInt());duration=qMax(pan,r[19].toInt());
     shake=r[20].toInt();power=r[21].toInt();pose=r[22].toString();poseTime=r[23].toInt();walk=r[24].toInt();
+    backgroundSpeed=std::clamp(data["backgroundSpeed"].toInt(100),0,100);
+    rain=std::clamp(data["rain"].toInt(),0,48);
     travelPercent=std::clamp(data["travelPercent"].toInt(100),1,100);
     stomp=std::clamp(data["stomp"].toInt(),0,30);
     projectiles.clear();

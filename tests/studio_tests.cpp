@@ -8458,7 +8458,11 @@ fi
         {
             auto *form = host.toolShelf->form(host.toolShelf->currentIndex());
             auto *games = form->findChild<QListWidget *>();
-            CHECK(!QApplication::activeModalWidget() && games && games->count() == 19 && games->findItems("Beat Foundry", Qt::MatchExactly).size() == 1);
+            CHECK(!QApplication::activeModalWidget() && games && games->count() == 20 && games->findItems("Beat Foundry", Qt::MatchExactly).size() == 1);
+            const auto midnight = games->findItems("Neon Harbor - Midnight Run", Qt::MatchExactly);
+            CHECK(midnight.size() == 1 && !midnight.first()->icon().isNull());
+            games->setCurrentItem(midnight.first());
+            CHECK(form->findChild<QLineEdit *>("ProjectName")->text() == "MidnightRun");
             const auto harbor = games->findItems("Neon Harbor", Qt::MatchExactly);
             CHECK(harbor.size() == 1 && !harbor.first()->icon().isNull());
             games->setCurrentItem(harbor.first());

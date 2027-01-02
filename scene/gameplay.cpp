@@ -85,7 +85,7 @@ RuleVocabulary::RuleVocabulary(GameKind kind)
     {
         triggers << "step";
         actions << "profile" << "cutscene" << "gravity" << "jump" << "velocity" << "acceleration" << "friction"
-                << "retryPost" << "travelPercent" << "stomp" << "stun" << "projectile" << "flight" << "cameraFollow" << "zoom" << "pan" << "shake" << "animation" << "pose";
+                << "retryPost" << "travelPercent" << "parallax" << "stomp" << "stun" << "projectile" << "flight" << "cameraFollow" << "zoom" << "pan" << "shake" << "animation" << "pose";
     }
     else
         triggers << "touch" << "interact";
@@ -388,6 +388,9 @@ namespace
         if (op == "retryPost")
             return value.count(',') == 1 && number(value.section(',',0,0),0,TileGame::maxColumns-1) &&
                    number(value.section(',',1),0,TileGame::maxRows-2) ? QString() : "Use the checkpoint cell X,Y above solid ground.";
+        if (op == "parallax")
+            return value.count(',') == 1 && number(value.section(',',0,0),0,100) && number(value.section(',',1),0,48)
+                ? QString() : "Use background speed (0–100 percent),rain streaks (0–48).";
         if (op == "travelPercent")
             return number(value, 1, 100) ? QString() : "Use a ground and patrol speed from 1 to 100 percent.";
         if (op == "stomp")

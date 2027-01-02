@@ -327,6 +327,21 @@ def tour(studio, folder):
         scenes = sorted((project.parent / "scenes").glob("*.picoscene"))
         build = studio.call("build.check")
         assert set(build["includedRooms"]) == {p.relative_to(project.parent).as_posix() for p in scenes}
+        if project.stem == "MidnightRun":
+            assert len(scenes) == 9
+            studio.edit("play.project")
+            try:
+                assert studio.call("play.inspect")["game"]["kind"] == "menu"
+                for key, kind in [("Return", "splash"), ("I", "level")]:
+                    studio.call("play.input", key=key)
+                    time.sleep(.1)
+                    game = studio.call("play.inspect")["game"]
+                    assert game["kind"] == kind, game["kind"]
+                assert game["checkpoint"] == "Saved" and game["room"] == "scenes/main.picoscene"
+                print("Midnight Run        Menu, briefing and Signal Heights checkpoint")
+            finally:
+                studio.call("play.stop")
+            continue
         if project.stem == "KingRebuilt":
             assert len(scenes) == 8 and build["images"] == 84
             story = studio.call("adventure.king", operation="story")["story"]

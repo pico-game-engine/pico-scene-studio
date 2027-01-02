@@ -9,6 +9,7 @@
 #include "tile_storage.hpp"
 #include "gameplay.hpp"
 #include "asset_document.hpp"
+#include <algorithm>
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
@@ -746,9 +747,19 @@ _room_api = _engine_api()
             return offset;
         };
         const auto clips = hasTiles ? room_audio::writeClips(records, world) : QMap<QString, int>{};
-        for (auto it = world.flow.begin(); it != world.flow.end(); ++it)
+        // A long backwards seek on a FAT SD card can stall a scrolling
+        // frame. Keep extended tile banks before the large splash images.
+        auto order = world.flow.keys();
+        if (hasTiles)
+            std::stable_partition(order.begin(), order.end(), [&](const QString &id) {
+                const auto node = world.flow.value(id).toObject();
+                if (node["kind"] != "level") return false;
+                const auto scene = world.rooms.constFind(node["scene"].toString());
+                return scene != world.rooms.cend() && scene->tiles && scene->tiles->tileCount() > TileGame::legacyTiles;
+            });
+        for (const auto &id : order)
         {
-            auto node = it.value().toObject();
+            auto node = world.flow.value(id).toObject();
             node.remove("x");
             node.remove("y");
             // Dispatch and file offsets come from the validated scene, never from
@@ -788,7 +799,7 @@ _room_api = _engine_api()
             if (node["kind"] == "level")
             {
                 auto path = node["scene"].toString();
-                levels[path] = it.key();
+                levels[path] = id;
                 if (!world.rooms.value(path).adventure.isEmpty())
                     node["adventure"] = world.rooms.value(path).adventure["id"];
                 else if (world.rooms.value(path).tiles)
@@ -798,7 +809,7 @@ _room_api = _engine_api()
                     node["map"] = store(map);
                 }
             }
-            offsets[it.key()] = store(node);
+            offsets[id] = store(node);
         }
         app += "FLOW_ID = '" + progressId(world) + "'\n";
         app += "FLOW, LEVELS, TILES = json.loads(a2b_base64(b'" +

@@ -14,6 +14,14 @@
 <p><img src="images/cloud-play.png" width="640" alt="Cloud Run in desktop Play after the opening camera pan"></p>
 
 <p>The Skyline loop comes from <a href="50-midi.html#sources">Skyline.xm</a>. In <b>Tile Map</b>, Shift + right-click Wisp to inspect its horizontal patrol.</p>
+<h2 id="parallax">Scroll a distant background and add rain</h2>
+<ol>
+<li>Create a <a href="52-example-games.html#midnight-run">Midnight Run</a> copy. Press F5 and run right. The skyline moves more slowly than the roofs.</li>
+<li>Stop Play. In <b>Gameplay → Node Editor</b>, select <b>Background scroll and rain</b> under <b>Game starts</b>. Its two values set horizontal speed as a percentage of camera movement (0–100) and the number of rain streaks (0–48).</li>
+<li>Change <code>42,22</code> to <code>0,0</code> and press F5. The skyline stays still as you run and the rain stops. Undo to bring back the original effect.</li>
+</ol>
+<p><img src="images/midnight-run.png" width="320" alt="Signal Heights in Play with a distant skyline, rain and the jet boots coil"></p>
+<p>The action applies during platform play. Paint walking surfaces on Foreground with matching collision cells. Gameplay, Collision and Foreground always move together. Use <code>100,0</code> to restore ordinary scrolling.</p>
 <h2 id="jump">Tune the jump in Honeybound</h2>
 <ol>
 <li>Choose <a href="52-example-games.html#honeybound">Project → Examples… → Honeybound</a>, then <b>Create Copy</b>. Press F9 and choose <b>New trail</b>.</li>

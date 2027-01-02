@@ -93,6 +93,7 @@ namespace studio_nodes
             {"acceleration", "12,*"},
             {"friction", "15"},
             {"zoom", "150"},
+            {"parallax", "45,16"},
             {"shake", "1,350"},
             {"flight", "2,6,6,3,-1,-3,500"},
             {"pan", "12,4,1500"},
