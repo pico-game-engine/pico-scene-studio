@@ -89,7 +89,7 @@ QString TileGame::validateComposites() const {
         }
         for (QJsonValue w : src["wings"].toArray())
             if (w.toObject().size() != 3 || !point(w) || !flight.contains(xy(w)) ||
-                xy(w).y() != flight.top() || w["tile"].toInt() < 1 || w["tile"].toInt() > tileCount())
+                xy(w).y() != flight.top() || w["tile"].toInt() < 1 || w["tile"].toInt() > 8)
                 return "Check foreground wing offsets.";
         names.clear();
         QSet<QString> bounds;
@@ -129,7 +129,7 @@ QString TileGame::validateComposites() const {
         }
         for (QJsonValue w : src["wings"].toArray()) {
             auto p = origin + xy(w);
-            if (occupied.contains(p) || tileAt(1, p.x(), p.y()) != w["tile"].toInt())
+            if (occupied.contains(p) || cell(1, p.x(), p.y()).digitValue() != w["tile"].toInt())
                 return "Move the composite before changing its foreground tiles.";
             occupied.insert(p);
         }
@@ -210,7 +210,7 @@ QString TileGame::composite(const QString &op, const Obj &request, QStringList &
             bounds = formation;
             src["flight"] = area(bounds.translated(-origin));
             for (int x = bounds.left(); x <= bounds.right(); ++x) {
-                int tile = tileAt(1, x, bounds.top());
+                int tile = cell(1, x, bounds.top()).digitValue();
                 if (tile > 0)
                     wings.append(
                         Obj{{"x", x - origin.x()}, {"y", bounds.top() - origin.y()}, {"tile", tile}});
@@ -285,7 +285,7 @@ QString TileGame::composite(const QString &op, const Obj &request, QStringList &
             if (!QRect(0, 0, rows.first().size(), rows.size()).contains(p) || cell(1, p.x(), p.y()) != '.')
                 return "Choose empty foreground cells inside the map for the wings.";
             if (layers[1].isEmpty()) layers[1] = QStringList(rows.size(), QString(rows.first().size(), '.'));
-            layers[1][p.y()][p.x()] = tileMark(w["tile"].toInt());
+            layers[1][p.y()][p.x()] = QChar('0' + w["tile"].toInt());
         }
     auto old = src;
     if (op == "layout") {

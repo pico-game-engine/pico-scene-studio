@@ -56,9 +56,7 @@ def _validate_map():
     width = len(rows[0])
     if not 3 <= width <= 192:
         raise ValueError("Invalid tile width")
-    packed = GAME.get("tileBytes",False)
-    slots = len(GAME.get("art",()))-6
-    if len(GAME.get("frames",())) != 4 or (not 9<=slots<=255 if packed else "art" in GAME and slots!=8):
+    if len(GAME.get("frames",())) != 4 or ("art" in GAME and len(GAME["art"]) != 14):
         raise ValueError("Invalid tile frame count")
     for key, marks in (("rows",".#*P"),("layer0",".12345678"),("layer1",".12345678"),("layer2",".#")):
         if key not in GAME:
@@ -68,17 +66,6 @@ def _validate_map():
             raise ValueError("Invalid tile layer " + key)
         if key in ("layer0","layer1") and "art" not in GAME:
             raise ValueError("Missing tile art")
-        if packed and key in ("layer0","layer1"):
-            for y,row in enumerate(layer):
-                # A restart may revisit the same already decoded map.
-                if isinstance(row,str):
-                    if len(row)!=4*((width+2)//3):
-                        raise ValueError("Invalid byte row")
-                    row = a2b_base64(row)
-                if not isinstance(row,bytes) or len(row)!=width or max(row)>slots:
-                    raise ValueError("Invalid tile ID")
-                layer[y] = row
-            continue
         for row in layer:
             if not isinstance(row,str) or len(row) != width or row.strip(marks):
                 raise ValueError("Invalid tile data in " + key)
@@ -476,7 +463,7 @@ def _cell(draw,files,x,y,sx,sy,ox,oy,cell,bg,fg,pose):
     px, py = ox+(x-sx)*cell, oy+(y-sy)*cell
     color = 0 if plain or _levels else (0x2348 if (x+y)%2 else 0x29e8)
     draw.fill_rectangle(Vector(px,py), Vector(cell,cell), color)
-    if bg and bg[y][x] not in (0,"."):
+    if bg and bg[y][x]!=".":
         _draw_sprite(draw,files,px,py,cell,9+int(bg[y][x]))
     if tile == "#":
         draw.fill_rectangle(Vector(px+1,py+1),Vector(cell-2,cell-2),0xffff if _mono else 0xad55 if _levels else 0x432d)
@@ -485,7 +472,7 @@ def _cell(draw,files,x,y,sx,sy,ox,oy,cell,bg,fg,pose):
         _draw_sprite(draw,files,px,py,cell,2+_frame)
     if (x,y)==_player:
         _draw_sprite(draw,files,px,py,cell,pose)
-    if fg and fg[y][x] not in (0,"."):
+    if fg and fg[y][x]!=".":
         _draw_sprite(draw,files,px,py,cell,9+int(fg[y][x]))
 
 
@@ -643,7 +630,7 @@ def _paint_flight(draw,files,cell,left,top,clip,fg,f):
     edges = _pixel_edges(cell)
     for x in range(f[0],f[0]+f[2]):
         mark=fg[y][x]
-        if mark in (0,"."):
+        if mark==".":
             continue
         tx,ty=left+x*cell,top+y*cell
         # Wing deflection depends only on the horizontal span midpoint.
@@ -677,7 +664,7 @@ def _fixed_background(bank,bg,rows,cell,ox,oy):
             while x<len(row):
                 mark = row[x]
                 end = x+1
-                if mark not in (0,"."):
+                if mark!=".":
                     data = bank.get(9+int(mark))
                     if data is None:
                         return None
@@ -786,7 +773,7 @@ def _make_column(bank,files,rows,bg,x,cell,reserve):
     while y<len(bg):
         mark = bg[y][x]
         end = y+1
-        if mark not in (0,"."):
+        if mark!=".":
             sprite = 9+int(mark)
             data = bank[sprite] if sprite in bank else _backdrop(bank,sprite,files,cell,reserve)
             if data is None:
@@ -922,7 +909,7 @@ def _paint_platform(draw,files,rows,bg,fg,pose,cell,ox,oy,w,h,view,age=800):
                 tx = left+x*cell
                 if not plain:
                     _clip_rect(draw,clip,tx,ty,cell,cell,0x2348 if (x+y)%2 else 0x29e8)
-                if art and x>=painted and art[x] not in (0,"."):
+                if art and x>=painted and art[x]!=".":
                     sprite = 9+int(art[x])
                     data = None
                     if blit:
@@ -963,7 +950,7 @@ def _paint_platform(draw,files,rows,bg,fg,pose,cell,ox,oy,w,h,view,age=800):
             for x in range(sx,ex):
                 if flight and y==flight[1] and flight[0]<=x<flight[0]+flight[2]:
                     continue
-                if fg[y][x] not in (0,"."):
+                if fg[y][x]!=".":
                     _draw_sprite(draw,files,left+x*cell,top+y*cell,cell,9+int(fg[y][x]),clip)
     pieces=GAME.get("pieces",())
     # Render the fixed commands first, followed by ordinary live actors.
@@ -1001,7 +988,7 @@ def _paint_platform(draw,files,rows,bg,fg,pose,cell,ox,oy,w,h,view,age=800):
             if (blit and opaque
                     and ox<=tx<=clip[2]-cell and oy<=ty<=clip[3]-cell
                     and (abs(x*cell-px)>=cell or abs(y*cell-py)>=cell)
-                    and (not bg or bg[y][x] in (0,".")) and (not fg or fg[y][x] in (0,"."))
+                    and (not bg or bg[y][x]==".") and (not fg or fg[y][x]==".")
                     and rows[y][x]=="."):
                 data = bank[sprite] if sprite in bank else _backdrop(bank,sprite,files,cell,reserve)
                 if type(data)==int:
@@ -1075,19 +1062,13 @@ def _paint_tiles(vm, files):
             _tile_swap(draw)
             _tile_view = current
             return
-        # In a stationary grid view a single pickup under the player only
-        # invalidates the score strip and cells already touched by movement.
-        # Avoid rereading a whole screen of distinct tiles from the SD card.
+        # Only reuse a stable view with no overlays. A change to the score
+        # can remove a gem, so repaint the entire board on a pickup.
         if not (_hud or _dialogue or _tile_cut or _profile or _glides):
             layout = (sx,sy,w,h,cell,label,_score)
             actors = tuple((a[0],a[1]) for a in _actors)
             current = (layout,_player,pose,_frame,actors)
-            pickup = (previous and len(previous)==5 and previous[0][0:5]==layout[0:5]
-                      and _score==previous[0][6]+1 and rows[_player[1]][_player[0]]=="*")
-            if previous and (previous[0] == layout or pickup):
-                if pickup:
-                    draw.fill_rectangle(Vector(left,top), Vector(width,score_height), 0 if plain else 0x1146)
-                    _center(draw,label,top+2,0xffff)
+            if previous and previous[0] == layout:
                 if previous == current:
                     _tile_view = previous
                     return

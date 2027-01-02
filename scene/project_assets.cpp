@@ -306,8 +306,7 @@ QString Store::encodeScene(QByteArray &bytes,const QString &id,const QString &na
         auto frames=body.value(key).toArray();
         for (int i=0;i<frames.size();++i) {
             // Keep unused tile slots inline. Only authored artwork belongs in Project Assets.
-            if ((body.value("plain").toBool() || (QString(key)=="art" && i>=TileGame::extraPlayerFrames+TileGame::legacyTiles)) &&
-                frames.at(i).toString()==QString(64,'0')) continue;
+            if (body.value("plain").toBool() && frames.at(i).toString()==QString(64,'0')) continue;
             frames[i]=put("sprite",name+"-"+key+"-"+QString::number(i+1),frames.at(i));
         }
         if (!frames.isEmpty()) body[key]=frames;

@@ -16,7 +16,7 @@ TileGame TileGame::blank(const QString &name) {
     game.rows[5][6]='P'; // Required start coordinate, even without artwork.
     const QString clear(64,'0');
     game.frames.fill(clear);
-    game.art=QStringList(extraPlayerFrames+legacyTiles,clear);
+    game.art=QStringList(14,clear);
     game.rulesGoal=true;
     game.sound=false;
     return game;
@@ -70,19 +70,7 @@ QJsonObject TileGame::json() const {
         data["actors"]=list;
     }
     if (!art.isEmpty()) data["art"]=QJsonArray::fromStringList(art);
-    for(int i=0;i<3;i++) if(!layers[i].isEmpty()) {
-        const auto key="layer"+QString::number(i);
-        if(i==2 || tileCount()<=legacyTiles) data[key]=QJsonArray::fromStringList(layers[i]);
-        else {
-            QJsonArray grid;
-            for(const auto &row:layers[i]) {
-                QJsonArray ids;
-                for(auto mark:row)ids.append(tileId(mark));
-                grid.append(ids);
-            }
-            data[key]=grid;
-        }
-    }
+    for(int i=0;i<3;i++) if(!layers[i].isEmpty()) data["layer"+QString::number(i)]=QJsonArray::fromStringList(layers[i]);
     if (!rules.isEmpty()) data.insert("rules",rules);
     return data;
 }
@@ -139,7 +127,7 @@ bool TileGame::read(const QJsonObject &j, TileGame &game) {
     }
     if(j.contains("art")) {
         const auto art=j["art"].toArray();
-        if(art.size()<extraPlayerFrames+legacyTiles || art.size()>extraPlayerFrames+maxTiles) return false;
+        if(art.size()!=14) return false;
         for(auto f:art) {
             const auto s=f.toString();
             if(s.size()!=64) return false;
@@ -153,20 +141,9 @@ bool TileGame::read(const QJsonObject &j, TileGame &game) {
         const auto layer=j[key].toArray();
         if(layer.size()!=rows.size() || (i<2 && result.art.isEmpty())) return false;
         for(auto v:layer) {
-            QString row;
-            if(i<2 && result.tileCount()>legacyTiles) {
-                const auto ids=v.toArray();
-                if(ids.size()!=width)return false;
-                for(auto value:ids) {
-                    const auto id=value.toInt(-1);
-                    if(id<0 || id>result.tileCount())return false;
-                    row+=tileMark(id);
-                }
-            } else {
-                row=v.toString();
-                if(row.size()!=width)return false;
-                for(auto c:row) if(i==2 ? c!='.' && c!='#' : tileId(c)<0 || tileId(c)>legacyTiles)return false;
-            }
+            const auto row=v.toString();
+            if(row.size()!=width) return false;
+            for(auto c:row) if(!(i==2 ? QString(".#") : QString(".12345678")).contains(c)) return false;
             result.layers[i]<<row;
         }
     }
@@ -195,8 +172,8 @@ bool TileGame::read(const QJsonObject &j, TileGame &game) {
 
 void TileGame::initArt() {
     if(!art.isEmpty()) return;
-    for(int i=0;i<extraPlayerFrames;i++) art<<frames[i%2];
-    for(int i=0;i<legacyTiles;i++) {
+    for(int i=0;i<6;i++) art<<frames[i%2];
+    for(int i=0;i<8;i++) {
         QString tile(64,'0');
         for(int y=0;y<8;y++) for(int x=0;x<8;x++)
             if((i<4 && y<2+i) || (i>=4 && (x+y+i)%5==0))
@@ -436,8 +413,6 @@ TileGame::Check TileGame::check(const QJsonArray &actions) const {
         const auto row=entry.toArray();
         for(int i=3;i+1<row.size();i+=2)if(row[i]=="projectile") {
             const auto name=row[i+1].toString().section(',',0,0);
-            if(row[i+1].toString().section(',',-1).toInt()>tileCount())
-                return {"Assign artwork to the projectile tile before playing."};
             if(std::none_of(actors.cbegin(),actors.cend(),[&](const TileActor &a){return a.name==name;}))
                 return {"Choose an existing firing actor instead of "+name+"."};
         }

@@ -42,7 +42,7 @@ bool paintTileCell(TileGame &game,int layer,int x,int y,QChar mark,Record before
         beforeChange();
         auto &rows=game.layers[layer-1];
         if(rows.isEmpty()) rows=QStringList(game.rows.size(),QString(game.rows.first().size(),'.'));
-        if(layer!=3) game.ensureTile(TileGame::tileId(mark));
+        if(layer!=3) game.initArt();
         rows[y][x]=mark;
     } else {
         const auto old=game.rows[y][x];

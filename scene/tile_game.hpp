@@ -42,23 +42,6 @@ struct TilePit {
 
 struct TileGame {
     static constexpr int maxColumns=192, maxRows=64;
-    static constexpr int maxTiles=255, legacyTiles=8, extraPlayerFrames=6, firstTileFrame=10;
-    // The editor shares a character grid with gameplay, collision and pit snapshots.
-    // Keep legacy marks intact and put extra IDs outside the gameplay alphabet.
-    static QChar tileMark(int id) {return id==0 ? QChar('.') : QChar(id<=legacyTiles ? '0'+id : 0xe000+id);}
-    static int tileId(QChar mark) {
-        if(mark=='.')return 0;
-        if(mark>='1' && mark<='8')return mark.unicode()-'0';
-        const int id=mark.unicode()-0xe000;
-        return id>legacyTiles && id<=maxTiles ? id : -1;
-    }
-    int tileCount() const {return art.isEmpty()?0:int(art.size())-extraPlayerFrames;}
-    int tileAt(int layer,int x,int y) const {return tileId(cell(layer,x,y));}
-    void ensureTile(int slot) {
-        initArt();
-        const QString blank(64,'0');
-        while(tileCount()<slot)art.append(blank);
-    }
     QList<TileActor> actors;
     QList<TilePit> pits;
     bool supported(QPoint cell) const;

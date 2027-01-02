@@ -122,7 +122,7 @@ def play(studio, path):
         data = resolve(data)
         title = path.parent.parent.name
     graph = studio.call("graph.list")
-    rows = data.get("tiles", data).get("rules", [])
+    rows = data.get("tiles", data)["rules"]
     checked = studio.call("graph.check")
     assert checked["rules"] == graph["rules"] == rows
     if "nodeLayout" in data:
@@ -145,16 +145,6 @@ def play(studio, path):
         assert goal["goal"] == "rules" and goal["gems"] == 0
     state = studio.call("play.start")
     try:
-        if title == "NeonHarbor":
-            assert state["tile"]["mode"] == "playing"
-            assert len(set(data["tiles"]["art"][6:])) == 255
-            for key in ["Right"] * 4 + ["Down"] * 2:
-                state = studio.call("play.input", key=key)
-            tile = state["tile"]
-            assert (tile["x"], tile["y"], tile["score"]) == (11, 14, 1)
-            assert [a["x"] for a in state["actors"]] == [9, 13]
-            print("Neon Harbor         255 tiles, two moving craft and one signal ring")
-            return
         if "tiles" in data:
             state = studio.call("play.input", key="Return")
         sequences = {"Star Courier": "Scout", "Boot Tax": "BootTax", "Sun Key": "Sunrise"}

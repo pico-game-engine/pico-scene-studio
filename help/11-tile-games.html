@@ -10,25 +10,18 @@
 <li>Drag across a few empty floor cells. Release to keep the grassy strip. You can also drag a thumbnail directly onto one cell, then keep painting. To draw over the player or gems, choose <b>Foreground</b>. Artwork alone leaves collision unchanged.</li>
 <li>Click the active thumbnail again, choose <b>Deselect</b> or press <b>Esc</b>. Left-click now picks from the map. Right-click opens the brush pie. Neither click changes the map. Choose <b>Edit → Undo</b> to restore both the cells and any artwork introduced by that stroke.</li>
 </ol>
-<p><img src="images/tile-library.png" width="760" alt="Gem Trail with the 2D Asset Library, a selected grass brush and a scrollable tile palette"></p>
+<p><img src="images/tile-library.png" width="760" alt="Gem Trail with the 2D Asset Library, a selected grass brush and eight map tiles"></p>
 <p>The library includes 450 tiles in 41 categories. Search by category and name together. For example, type <b>space rocket</b> to find the rocket. Choose <b>All tiles</b> and clear the search to see the whole library.</p>
 <p>Build connected routes with <b>Paths</b>, <b>Rivers</b>, <b>Pipes</b>, <b>Roads</b>, <b>Rails</b>, <b>Hedges</b>, <b>Bridges</b>, <b>Walls</b>, <b>Tubes</b>, <b>Cables</b>, <b>Magma</b> and <b>Ropes</b>. Letters show which edges connect. For example, <b>Path NE</b> joins the top and right edges. In asset projects, <b>Project</b> also lists saved 8 × 8 artwork. Painting copies the pixels into this level. The original stays available to other levels.</p>
 <h2 id="slots">Assign artwork to a slot</h2>
 <ol>
-<li>Find <b>Rocket</b> in the <b>Space</b> category. Drag its thumbnail onto the number <b>3</b> under <b>Map tiles · 255 slots</b>. From the keyboard, focus Rocket, press <b>Shift+F10</b> or <b>Menu</b> and choose <b>Assign to slot… → Tiles 1–16 → Tile 3</b>.</li>
+<li>Find <b>Rocket</b> in the <b>Space</b> category. Drag its thumbnail onto the number <b>3</b> under <b>Map tiles · 8 slots</b>. From the keyboard, focus Rocket, press <b>Shift+F10</b> or <b>Menu</b> and choose <b>Assign to slot… → Tile 3</b>.</li>
 <li>An unused blank or default slot updates immediately. If the slot already has artwork or references, check the affected cells. Choose <b>Replace tile</b> to update every use or <b>Cancel</b> to leave the slot alone. This can change projectiles, composite parts and scenery restored by a pit.</li>
 <li>Tile 3 now shows the rocket and is ready to paint. The assignment leaves cell numbers unchanged. Paint a cell, then choose <b>Edit → Undo</b> once to undo the stroke and again to undo the assignment.</li>
 </ol>
-<p>Each level has 255 tile slots shared by Background and Foreground. Scroll the numbered grid or select a tile in <b>Layers → Tileset</b>. The grid scrolls to the brush you select. The keys <b>1–8</b> select the first eight slots. The 450 library tiles are available to every level. Actors, player frames and gem frames have separate artwork. Click a numbered tile to paint with that exact slot or drag it to the map. Right-click it or press <b>Menu</b> or <b>Shift+F10</b> and choose <b>Edit Tile 3 in Game and sprites…</b> for Tile 3. Click <b>OK</b> to update every use, or <b>Cancel</b> to keep the artwork. Use <b>Game and sprites…</b> to draw your own tiles.</p>
-<p>Studio reuses matching artwork and fills unused blank or default slots first. If all 255 are occupied, click the new tile, choose a slot and check the number of affected cells. Choose <b>Use slot</b> and paint to replace its artwork everywhere, including other uses such as projectiles. Press <b>Esc</b> before painting to leave the slot alone. Right-drag erases cells and keeps the slot artwork.</p>
+<p>Each level has eight tile slots shared by Background and Foreground. The 450 library tiles are available to every level. Actors, player frames and gem frames have separate artwork. Click a numbered tile to paint with that exact slot or drag it to the map. Right-click it or press <b>Menu</b> or <b>Shift+F10</b> and choose <b>Edit Tile 3 in Game and sprites…</b> for Tile 3. Click <b>OK</b> to update every use, or <b>Cancel</b> to keep the artwork. Use <b>Game and sprites…</b> to draw your own tiles.</p>
+<p>Studio reuses matching artwork and fills unused blank or default slots first. If all eight are occupied, click the new tile, choose a slot and check the number of affected cells. Choose <b>Use slot</b> and paint to replace its artwork everywhere, including other uses such as projectiles. Press <b>Esc</b> before painting to leave the slot alone. Right-drag erases cells and keeps the slot artwork.</p>
 <p>Maps open with no brush. Use <b>Enter</b> in search to focus the results and <b>Enter</b> again to choose a tile. Hide the library to keep the brush and search. <b>Gameplay → Asset Library</b> and <b>Project Explorer → Add → Asset Library</b> reopen the same Tools tab. See <a href="51-mcp.html#tile-library">tile brushes through MCP</a>.</p>
-<p>Maps that use the original eight slots keep their existing format. Once you assign or paint a higher slot, save with this version of Studio and rebuild the game for your device. Older editors cannot open the extended map. Keep a project copy if you need to go back.</p>
-<h3>Try the last slot</h3>
-<ol>
-<li>Make a copy of <a href="52-example-games.html#neon-harbor">Neon Harbor</a> and open <b>Asset Library</b>.</li>
-<li>Press <b>Esc</b> on the map and click its bottom-right corner. Studio selects <b>Background</b> and highlights <b>Tile 255</b>.</li>
-<li>Right-click the highlighted slot or press <b>Shift+F10</b>. Choose <b>Edit Tile 255 in Game and sprites…</b>. Paint a pixel, click <b>OK</b> and check the water at the corner. Use <b>Undo</b> to restore it.</li>
-</ol>
 <h2 id="pick">Pick a brush or select an actor</h2>
 <ol>
 <li>Open <b>Gem Trail</b>. Press <b>Esc</b> to deselect. Click a wall. <b>Wall</b> lights up in <b>Brushes</b>. Only the next stroke paints.</li>

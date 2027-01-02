@@ -55,10 +55,8 @@ def verify(s, work):
     assert shot["projectile"] == dict(actor="BeeQueen", speed=4, pattern="spread",
                                       damage=12, intervalMs=0, warningMs=650, sprite=0)
     target = dict(index=shot["index"])
-    for patch in ({"damage":101}, {"pattern":"laser"}, {"intervalMs":15}, {"sprite":256}):
+    for patch in ({"damage":101}, {"pattern":"laser"}, {"intervalMs":15}, {"sprite":9}):
         reject("graph.update_node", **target, projectile=patch)
-    high = s.edit("graph.update_node", **target, projectile={"sprite":255}, preview=True)
-    assert high["nodes"][shot["index"]]["projectile"]["sprite"] == 255
     preview = s.edit("graph.update_node", **target, projectile={"damage":15}, preview=True)
     assert nodes() == original
     s.edit("graph.update_node", **target, projectile={"damage":15})
